@@ -17,6 +17,7 @@ Roles: **Payee** (requests money; advertises + runs a GATT server) and **Payer**
 | Service UUID (advert filter + GATT service) | `4272AAD2-26D1-41F7-96DE-69F41CD4E85D` — 128-bit, randomly generated (UUIDv4) and frozen; no registry applies to the 128-bit space |
 | GATT characteristic — `bundle` (read) | `29A03ABE-E002-4B66-A4D5-D8B07F5C195B`, read-only, returns the signed bundle |
 | GATT characteristic — `sas` (read/write, optional) | `28299596-338B-4BDA-8F5C-A74C471DCA6E`, ephemeral-DH for the Short Authentication String |
+| GATT characteristic — `uwb` (read/write, optional) | `0000C3A8-0000-1000-8000-00805F9B34FB` (`…QP04` in spec numbering), carries the UWB ranging token exchange (§5.2); **placeholder UUID pending #4865**, same batch as the SDK's `0xC3A7` placeholder — one constant changes per side when the real allocation lands |
 | Advert service-data company/16-bit alias | `0xF0B2` (Android service-data budget) — Bluetooth SIG-administered space, **not yet assigned to us**; see [readiness §6](../compliance/qrlesspay-readiness.md#6-legal-ip-and-standardisation--the-least-developed-area) |
 
 The three 128-bit UUIDs above are frozen normative values for this profile: any
@@ -36,7 +37,7 @@ accepted by scanners. Layout (≤24 bytes):
 
 | Field | Size | Notes |
 |-------|------|-------|
-| `ver` | 1 B | high nibble = protocol version (`1`); low nibble = flags: `0x1` amount-present, `0x2` **reserved** (see §11), `0x4` SAS-capable |
+| `ver` | 1 B | high nibble = protocol version (`1`); low nibble = flags: `0x1` amount-present, `0x2` **reserved** (see §11), `0x4` SAS-capable, `0x8` UWB-capable (§5.2) |
 | `name` | ≤12 B | payee **first name**, ASCII-folded (Czech diacritics → ASCII), UTF-8, truncated on a code-point boundary |
 | `sid` | 4 B | ephemeral session-id, CSPRNG, single-use per request screen |
 | `kh` | 2 B | first 2 bytes of `SHA-256(payee session public key)` — binds advert to the GATT bundle |
@@ -120,6 +121,98 @@ any flow depend on UWB or Channel Sounding being present.
   > transfers where strong proximity matters and UWB is absent, fall back to the
   > SAS code (§4) or to QR Platba — see the threat model's value-threshold item.
 
+  > **A cross-platform pair cannot range — not "poorly", at all.** Apple's
+  > Nearby Interaction and Android's FiRa stack do not interoperate, so two
+  > phones with working UWB radios still cannot range across the OS boundary
+  > (every iPhone↔Android pair, plus iPhone SE and radio-less Android devices).
+  > UWB is therefore the only cryptographic answer to a relay attack, and it is
+  > unavailable on most pairs — the threat model's coverage caveat applies to
+  > the mechanism section, not just to the threat model. The §5.2 token kind is
+  > what lets each side *detect* this from the bytes and downgrade; without it,
+  > an Apple token parsed as FiRa parameters yields a session built on nonsense
+  > and a distance derived from nonsense shown as "0.3 m" — worse than no
+  > ranging at all, because it manufactures exactly the confidence the
+  > proximity gate exists to earn.
+
+### 5.1 Capability announcement
+
+A payee with a UWB radio sets advert flag `0x8` (UWB-capable) in the §2 `ver`
+byte. A payer that also has UWB and sees the flag proceeds to the §5.2 token
+exchange; otherwise the flow silently uses the RSSI baseline. The flag is a
+**discovery hint only** — it commits neither side to ranging, and absence of the
+flag MUST NOT be treated as an anomaly.
+
+### 5.2 Parameter exchange (GATT characteristic `uwb`, `…QP04`)
+
+When both sides are UWB-capable, the peers exchange ranging configuration over
+the `uwb` characteristic (§1) before the GATT link closes (§7). The payer writes
+its token, the payee responds with its own; each side then attempts to start a
+ranging session with the peer's token under its own platform stack.
+
+A token is exactly:
+
+```
+offset  size  field
+0       1     magic = ASCII 'Q' (0x51)
+1       1     version = 0x01
+2       1     kind: 0x01 = FiRa controller, 0x02 = FiRa controlee, 0x03 = opaque (Apple NIDiscoveryToken)
+3..end  var   payload, opaque to the other platform
+```
+
+The three kinds exist because the platforms disagree on what a ranging token
+even *is*: FiRa splits a session into a **controller** (owns channel, preamble
+and session id) and a **controlee** (joins with an address), while Apple
+publishes a single opaque `NIDiscoveryToken`. A side writes whichever kind its
+own stack produces; it MUST NOT transcribe a token between kinds.
+
+### 5.3 Fail-closed parsing and downgrade
+
+- A token with an unrecognised magic, version or kind MUST be rejected
+  **as written** — the parser stops at the first failing field and MUST NOT
+  attempt a partial or guessed parse. This is *fail closed*: a token that
+  cannot be understood can never contribute a distance.
+- An implementation MUST only start a ranging session with a token of a kind
+  its own stack natively consumes. In particular, a kind-`0x03` (opaque)
+  token received on FiRa, or a FiRa controller/controlee token received on
+  Nearby Interaction, MUST trigger the **same** downgrade path as a missing
+  radio: fall back to the RSSI baseline (or SAS for high value, §4). The UI
+  MUST present this as "UWB unavailable on this pair", never as a failed or
+  partial ranging result.
+- An implementation MUST NOT display, log, or feed into the proximity gate
+  any distance produced from a token it could not parse or consume. A
+  distance derived from unparsed bytes is not a weak measurement; it is a
+  fabricated one.
+- Downgrade is **fail closed on the session, open on the flow**: the payment
+  itself is never blocked by a UWB failure — the RSSI baseline plus §6
+  confirmation remains the mandatory floor (§5 opening paragraph).
+
+### 5.4 Conformance test vectors
+
+The external `qrlesspay-sdk` reference implementation shares 19 UWB-token
+conformance cases with this profile, in both Kotlin and Swift, regenerated by
+CI and diffed (3 valid, 8 rejections, 8 policy decisions):
+
+- **Valid (3)** — one round-trip per kind: FiRa controller token parses with
+  controller payload intact; FiRa controlee token likewise; opaque token
+  carries the `NIDiscoveryToken` bytes opaquely. All three preserve payload
+  byte-for-byte through encode/decode.
+- **Rejections (8)** — fail-closed parsing: bad magic (not `0x51`); bad
+  version (`0x02`); unknown kind (`0x04`); empty payload;
+  truncated header (1–2 bytes); payload with embedded NUL / non-UTF-8 bytes
+  (rejected at the platform boundary, not by this codec — vectors pin where);
+  token
+  delivered with advert flag `0x8` clear (capability lie — MUST NOT be
+  ranged); kind the receiving stack cannot consume (cross-platform pair).
+- **Policy decisions (8)** — downgrade behaviour: flag clear on either side;
+  flag set, token exchange declined; cross-platform kind mismatch (opaque on
+  FiRa, controller on NI, controlee on NI); rejected token → RSSI baseline;
+  rejected token at high value → SAS offer; no distance surfaced to the
+  proximity gate in any of the above; UI copy states "UWB unavailable on
+  this pair" in each downgrade case.
+
+An implementation claiming UWB conformance MUST pass all 19 cases against
+the shared vectors.
+
 ## 6. Authorisation & settlement
 
 QRlessPay transfers a *proposal*; it never moves money on its own.
@@ -181,15 +274,23 @@ keys per §8, with graceful downgrade to the v1 baseline.
    payee session key (bound to the advert via `kh`) cannot decrypt-and-reswap
    the payload, and the IBAN is no longer readable off the air even during the
    transfer. Signature inside stays Ed25519 — encryption complements, never
-   replaces, the §3 verification order. Advert flag `0x8` = encryption-capable;
-   either side lacking it falls back to the v1 plaintext bundle.
+   replaces, the §3 verification order. **Flag reconciliation (with the §5.2
+   wire format, landed in the same pass as this issue's resolution):** the v1
+   advert flag nibble is now fully allocated — `0x1` amount, `0x2` reserved
+   (§11), `0x4` SAS, `0x8` UWB-capable (§5.1) — so v1.1 encryption-capability
+   cannot take an advert flag. It is instead negotiated implicitly: a payer
+   that writes its ephemeral X25519 key to `sas` is encryption-capable, and a
+   payee that answers with an AEAD ciphertext (rather than the plaintext
+   bundle) has accepted. Either side staying silent on `sas` falls back to
+   the v1 plaintext bundle — the same graceful-downgrade shape as §5.3.
 2. **SAS strengthening.** 6 digits (~20 bits) instead of 4 (~13 bits) for the
    numeric comparison, derived per §4; and a **default-on policy above a value
    threshold** (threshold = threat-model §8 open item 5) rather than
    opt-in-only. Below the threshold SAS stays optional to protect the tap-to-pay
    UX.
 3. **Strong distance bounding where hardware allows** — unchanged from §5 (UWB
-   secure ranging / BT6 Channel Sounding, optional, graceful downgrade). Listed
+   secure ranging / BT6 Channel Sounding, optional, graceful downgrade; the UWB
+   wire format is now normative in §5.1–§5.4). Listed
    here because with 1+2 in place, relay is the residual active attack and UWB
    is its only cryptographic answer.
 4. **Platform link security.** Where both stacks allow it without pairing-UX
