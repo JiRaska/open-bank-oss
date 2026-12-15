@@ -1,5 +1,94 @@
 # Changelog
 
+## [4.46.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.45.1...admin-ui-v4.46.0) (2026-12-14)
+
+
+### Features
+
+* **product-catalog:** protected account as a pack-bound catalog product (ADR-0405 slice 1) ([#18792](https://github.com/JiRaska/open-bank-oss/issues/18792)) ([4056ca9](https://github.com/JiRaska/open-bank-oss/commit/4056ca9c12b8770eec6af69a7e9ce73161a7fe15))
+
+## [4.45.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.45.0...admin-ui-v4.45.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **admin-ui:** align Playwright 1.66 with the visual test image ([#18864](https://github.com/JiRaska/open-bank-oss/issues/18864)) ([e3c4481](https://github.com/JiRaska/open-bank-oss/commit/e3c448170f5aaa9db012b5c4b3230389a02f0625))
+
+## [4.45.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.44.0...admin-ui-v4.45.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** emit case restrictions to ledger and snapshots ([#18776](https://github.com/JiRaska/open-bank-oss/issues/18776)) ([c0ca410](https://github.com/JiRaska/open-bank-oss/commit/c0ca410868fe3b2121c700f13b789cb783f02b2d))
+
+## [4.44.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.43.0...admin-ui-v4.44.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** send §304c(1) court notifications for protected accounts ([#18741](https://github.com/JiRaska/open-bank-oss/issues/18741)) ([822cace](https://github.com/JiRaska/open-bank-oss/commit/822cace69a49d9e21e07e9f85e6cbf5eed616f9e))
+
+
+### Bug Fixes
+
+* **infra:** keep argocd repo-server and redis caches off spot nodes ([#18756](https://github.com/JiRaska/open-bank-oss/issues/18756)) ([0778704](https://github.com/JiRaska/open-bank-oss/commit/07787041878d4da0723945d23780d193958d5690))
+
+
+### Security
+
+* **infra:** move every in-cluster OpenBao client onto the TLS listener ([#18717](https://github.com/JiRaska/open-bank-oss/issues/18717)) ([b444a70](https://github.com/JiRaska/open-bank-oss/commit/b444a70509c5b5130a99d084ab1595014c0d1488))
+
+## [4.43.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.42.0...admin-ui-v4.43.0) (2026-12-13)
+
+
+### Features
+
+* **admin-ui:** add behavioural diff / backtest panel to Product Studio ([#18770](https://github.com/JiRaska/open-bank-oss/issues/18770)) ([4db6149](https://github.com/JiRaska/open-bank-oss/commit/4db614921ddd3636dc3c091e03c7c7a951e3f02b))
+* **admin-ui:** add legal panel to Customer 360 ([#18769](https://github.com/JiRaska/open-bank-oss/issues/18769)) ([b9844c5](https://github.com/JiRaska/open-bank-oss/commit/b9844c56f747de00e4c6f491db7ed53e792b0a6a))
+* **admin-ui:** CNSA 2.0 crypto inventory for TLS key exchange and data at rest ([#18711](https://github.com/JiRaska/open-bank-oss/issues/18711)) ([e868654](https://github.com/JiRaska/open-bank-oss/commit/e868654458174dd8b07538e6d62471b7fc379428))
+* **admin-ui:** legal cases, replies, protected accounts and funds release screens ([#18732](https://github.com/JiRaska/open-bank-oss/issues/18732)) ([a27c0b0](https://github.com/JiRaska/open-bank-oss/commit/a27c0b0cedabc849e407728d0b1d4162d4884f5c)), closes [#16324](https://github.com/JiRaska/open-bank-oss/issues/16324)
+* **delegation:** sign approval receipts as v2 ES256 + ML-DSA-87 behind a format switch ([#18614](https://github.com/JiRaska/open-bank-oss/issues/18614)) ([c8f071f](https://github.com/JiRaska/open-bank-oss/commit/c8f071f57fc855b82dfba0f38efd99a42d5be073))
+
+
+### Bug Fixes
+
+* **admin-ui:** put agent profiles first and split IAOps workflows ([#18727](https://github.com/JiRaska/open-bank-oss/issues/18727)) ([f6f0ebb](https://github.com/JiRaska/open-bank-oss/commit/f6f0ebb859fd21fcd3dcbbc053ad8318aff45f6a))
+
+## [4.42.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.41.0...admin-ui-v4.42.0) (2026-12-12)
+
+
+### Features
+
+* **agent:** add product_diff MCP tool over the canonical behavioural diff ([#18635](https://github.com/JiRaska/open-bank-oss/issues/18635)) ([643140e](https://github.com/JiRaska/open-bank-oss/commit/643140e76fc6292be3b437fa8df49ee7f0cb36c0))
+* **product-catalog:** ML-DSA-87 half for product IR revision signatures (ADR-0403 D5) ([#18645](https://github.com/JiRaska/open-bank-oss/issues/18645)) ([b998680](https://github.com/JiRaska/open-bank-oss/commit/b99868071a8af69f3e4bc7ad21099b8251a574a7))
+
+## [4.41.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.40.0...admin-ui-v4.41.0) (2026-12-12)
+
+
+### Features
+
+* **audit:** dual-sign audit chain anchors with ML-DSA-87 (ADR-0403 D5) ([#18634](https://github.com/JiRaska/open-bank-oss/issues/18634)) ([1a0f31f](https://github.com/JiRaska/open-bank-oss/commit/1a0f31fead18b0111a8254ff1ac72551bf13459b))
+
+## [4.40.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.39.1...admin-ui-v4.40.0) (2026-12-12)
+
+
+### Features
+
+* **delegation:** approval receipt v2 dual ES256 + ML-DSA-87 verification (ADR-0403 D3 step 1) ([#18551](https://github.com/JiRaska/open-bank-oss/issues/18551)) ([f41ec98](https://github.com/JiRaska/open-bank-oss/commit/f41ec98898b47ced53159c19b93769cd10e836ef))
+* **libs:** enforce governed-artifact version overlap and payload-only references ([#18602](https://github.com/JiRaska/open-bank-oss/issues/18602)) ([237317d](https://github.com/JiRaska/open-bank-oss/commit/237317db3e3ad076702670145b41ba20572c5a9f))
+
+
+### Bug Fixes
+
+* **balance:** call ledger restriction permits as a dedicated machine identity ([#18598](https://github.com/JiRaska/open-bank-oss/issues/18598)) ([800169d](https://github.com/JiRaska/open-bank-oss/commit/800169d7416a48b1c7bfe0a7a947c6c1f6b74673))
+
+## [4.39.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.39.0...admin-ui-v4.39.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **admin-ui:** passport grant review follow-ups ([#18586](https://github.com/JiRaska/open-bank-oss/issues/18586)) ([d0e1f24](https://github.com/JiRaska/open-bank-oss/commit/d0e1f24af6743b90287e0e685af1fd5d401356c7)), closes [#18116](https://github.com/JiRaska/open-bank-oss/issues/18116)
+
 ## [4.39.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.38.0...admin-ui-v4.39.0) (2026-12-11)
 
 

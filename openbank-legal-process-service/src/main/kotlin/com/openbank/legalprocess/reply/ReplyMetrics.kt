@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class ReplyMetrics(private val registry: MeterRegistry?) {
     private val gauges = ConcurrentHashMap<String, AtomicReference<Double>>()
+    private val terminalCounter: Counter? = registry?.let { Counter.builder(SEND_FAILED_TOTAL).register(it) }
 
     init {
         SEND_OUTCOMES.forEach { sendCounter(it) }
@@ -29,6 +30,9 @@ class ReplyMetrics(private val registry: MeterRegistry?) {
     fun sent(outcome: String) = sendCounter(outcome)?.increment()
 
     fun failure(kind: String) = failureCounter(kind)?.increment()
+
+    /** A reply settled as SEND_FAILED: its own counter, never an outcome of [SENT]. */
+    fun sendFailed() = terminalCounter?.increment()
 
     /** Measured SLA state of open replies and the outbox. */
     fun measured(
@@ -42,6 +46,12 @@ class ReplyMetrics(private val registry: MeterRegistry?) {
         gauge(OLDEST_OVERDUE_AGE, oldestOverdueSeconds)
         gauge(OUTBOX_OLDEST_AGE, oldestPendingSendSeconds)
     }
+
+    /** Open replies not yet overdue but due within the at-risk window (statutory deadline at risk). */
+    fun atRisk(count: Long) = gauge(AT_RISK, count.toDouble())
+
+    /** Replies currently SEND_FAILED (not requeued, not superseded); measured, 0 when none. */
+    fun sendFailedNow(count: Long) = gauge(SEND_FAILED_CURRENT, count.toDouble())
 
     internal fun value(name: String): Double? = gauges[name]?.get()
 
@@ -64,10 +74,15 @@ class ReplyMetrics(private val registry: MeterRegistry?) {
         const val SENT = "openbank.legal.reply.sent"
         const val FAILURES = "openbank.legal.reply.send.failures"
         const val OVERDUE = "openbank.legal.reply.overdue"
+        const val AT_RISK = "openbank.legal.reply.deadline.at.risk"
         const val OLDEST_OVERDUE_AGE = "openbank.legal.reply.oldest.overdue.age.seconds"
 
         /** Age of the oldest SENT reply still without a verified signed copy; 0 when none. */
         const val MISSING_SIGNED_COPY_AGE = "openbank.legal.reply.signed.copy.missing.oldest.age.seconds"
+
+        /** Replies settled SEND_FAILED (counter) and currently SEND_FAILED (gauge), #18747. */
+        const val SEND_FAILED_TOTAL = "openbank.legal.reply.send.failed.terminal"
+        const val SEND_FAILED_CURRENT = "openbank.legal.reply.send.failed.current"
         const val OUTBOX_OLDEST_AGE = "openbank.legal.reply.outbox.oldest.pending.age.seconds"
 
         /** accepted: ISDS returned a dmID; recovered: a lost outcome was found by reconciliation; duplicate: two dmIDs. */

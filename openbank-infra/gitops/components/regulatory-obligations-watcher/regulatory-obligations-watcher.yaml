@@ -44,7 +44,7 @@ spec:
         app.kubernetes.io/part-of: regulatory-obligations-watcher
       annotations:
         # Generated with the bundle: subPath mounts require a pod rollout on policy changes.
-        openbank.tech/policy-checksum: "beb77a770dd4cfc7"
+        openbank.tech/policy-checksum: "a67dcb4157212850"
     spec:
       serviceAccountName: regulatory-obligations-watcher
       terminationGracePeriodSeconds: 45
@@ -60,7 +60,7 @@ spec:
         - name: regulatory-obligations-watcher
           # Not built yet: auto-deploy builds it on the first merge touching the module and re-pins
           # this line to sandbox-<sha>@sha256; until then the pod cannot pull and stays Pending.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-regulatory-obligations-watcher:sandbox-e04451da@sha256:3df5d9bd071ee94d5c6cfdf19897033df3971ee1d9446f2e6d557857b875216c
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-regulatory-obligations-watcher:sandbox-4056ca9c@sha256:b520be1f3e8e03bdc470fb5cd719b16bf65ea43a63b7ca87ee825c9f5c54ab0c
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -415,3 +415,55 @@ traffic rather than widening it.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-11 — Product-IR decision mode (ADR-0352 §9 phase 3 switch)
+
+**Tampering / elevation.** `openbank.interest.product-ir.decision-mode` now accepts `ir` beside the
+default `shadow`. Under `ir`, for an account pinned to a catalog revision (ADR-0341) and accruing under
+that revision's config, the accrual amount and the capitalised gross come from the signature-verified
+IR (`InterestIrDecisionService` → `InterestIrDecider`, the same mapping the shadow comparator holds the
+legacy path to). No new trust boundary: the same product-catalog read, the same immutable local copy,
+the same OpenBao Transit `verify`-only role, now shared through `VerifiedRevisionResolver`. Verification
+runs only in the preload (its own scheduler tick, first run at boot, each revision isolated), off the
+event loop (`Dispatchers.IO`); the accrual and capitalisation transactions read an already verified,
+identity-keyed in-memory IR, so a catalog or OpenBao outage can delay an accrual but cannot change an
+amount. **Fail-closed:** a pinned decision the IR cannot make is never decided by the legacy arithmetic
+and nothing is posted. **Availability:** the preload preflights every revision with a probe accrual and
+capitalisation; a revision the IR cannot decide structurally is recorded as not eligible
+(`openbank_interest_product_ir_preload_refusals_total{reason}`). Such deterministic refusals are counted
+apart (`irRefused`, distinct from transient failures) and alerted (`InterestProductIrRefused`), and they
+DO hold the accounting day: the close evidence reports them as refused (`PRODUCT_IR_REFUSED`) and
+liveness records no success, because a refused account accrued nothing and a closed day cannot be
+re-posted into. A retry cannot clear such a refusal, so the remediation is operator action: the preload
+eligibility probe and the alert fire before the first refused run, the operator sets `decision-mode`
+back to `shadow` and re-runs the business date (idempotent per account and day). Transient refusals
+(not preloaded, identity mismatch) also hold the day and clear on a re-run.
+**Spoofing (product identity):** interest holds no productId-to-productCode mapping, so a revision is
+accepted only when its rate config was cached for the product being decided and its product code is
+pinned under no other product (`PRODUCT_IR_IDENTITY_MISMATCH` otherwise). Operator overrides, unpinned
+accounts, any capitalisation set containing an override accrual, and withholding tax stay legacy. The
+boot guard refuses `ir` without verification or without the shadow scheduler. **Rollout:** default
+unchanged (`shadow`); `ir` per environment is a separate gitops change gated on ADR-0352 §9/§10 evidence.
+**Tampering (retry):** the decided gross is frozen with the capitalisation claim (`claimed_gross_amount`,
+V23, nullable, additive) and replayed on retry, so a mode change or refusal between a crashed attempt and
+its retry can neither change the amount the ledger idempotently replays nor stall the recovery. Rollback:
+set `decision-mode` back to `shadow`; V23 can stay (rollback note in the migration).
+
+## ADR-0392 — Record-only interest transactions
+
+The capitalization commit queues the customer credit together with the ledger receipt. A separate
+dispatcher calls transaction-service using the same named OIDC identity as the ledger post.
+Transaction-service checks the authenticated producer, original journal, account, side, currency
+and net amount before recording a completed transaction. Replays use the journal's deterministic
+transaction ID. The endpoint records an existing credit and has no ledger write path.
+
+Timeouts and transient refusals leave the command retryable with bounded backoff. Conflicting
+facts reach the outbox DEAD state without retry. A dispatcher outage can delay statement
+reconciliation after the ledger has already booked the credit. The outbox failure alert and the
+unbacked-postings sweep surface this gap.
+
+Enable `OPENBANK_INTEREST_RECORD_ONLY_ENABLED` only after every
+interest dispatcher runs a version that handles this internal command and transaction-service
+serves the record-only API with the authenticated synthetic classification preserved from the
+ledger read to the transaction and its event. Stop enqueueing and drain outstanding commands
+before rolling back to a version that routes all outbox rows to Kafka.

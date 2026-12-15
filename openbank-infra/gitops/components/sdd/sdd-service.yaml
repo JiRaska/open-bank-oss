@@ -33,7 +33,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sdd-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "68122f1b5cfb75af"
+        openbank.tech/policy-checksum: "ffaab86d135e31f3"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -45,7 +45,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sdd-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sdd-service:sandbox-40e48fb4@sha256:a07932b048b02c18d4dbff199800eefaa8875cc5ae3385770997521a0859eca1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sdd-service:sandbox-779d8768@sha256:78071eee7445eae6c3c07ced995a972ef367ef7793e6a50537bddc3e52736860
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

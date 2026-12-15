@@ -68,11 +68,6 @@ KNOWN_UNGRANTED: dict[str, str] = {
         "#4754 sibling, same shape. No literal and no prefix rule anywhere under "
         "openbank-infra/gitops/components. AUTHZ_ENFORCE defaults false for sepa-instant."
     ),
-    "ledger.restriction.revoke": (
-        "ADR-0397 D2 / #16324: the dedicated Balance identity and its production grant are "
-        "deferred with protected-funds arithmetic and the maker/checker caller. Legal "
-        "enforcement remains off and no staff or shared-client grant is introduced."
-    ),
 }
 
 

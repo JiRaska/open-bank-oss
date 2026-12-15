@@ -69,6 +69,20 @@ klientům); každé nese `currency` a `total`, uložené v `pension_return_repor
 při vzniku. Metrika `openbank_pension_state_contribution_return_amount_total` má label měny; hodnota
 mimo ISO 4217 se zapíše jako `currency="INVALID"`, takže množina labelů zůstává omezená.
 
+## Původ alokace příspěvku
+
+Před prvním pokynem do pension-fund-service za připsaný příspěvek služba uloží do plánu fondových
+pokynů celé rozhodnutí o alokaci (`V17__fund_contribution_allocation_snapshot`): identitu příspěvku
+(id, id platby, zdroj, zaměstnavatel, datum valuty, čas přijetí), poskytovatele, verzi
+jurisdikčního balíčku, datum rozhodnutí (datum valuty, u platby starší než smlouva datum účinnosti
+první volby), strategii zvolenou k tomuto datu s jejím id
+v registru, verzí a cílovými vahami a jeden klíč pokynu na každou část. Opakování přehraje uložený
+plán a strategii znovu nečte, takže strategie platná mezi pokusy ani změna NAV části nezmění. U plánu
+s původem `KNOWN` je stejný klíč platby s jiným příspěvkem odmítnut. Plány uložené před touto změnou
+mají původ `UNKNOWN`, porovnávají se jen klíčem platby a požadavkem a přehrávají se s původními klíči
+pokynů; nic se zpětně nedopočítává. Cílové váhy a verze jsou
+hodnoty registru při prvním zadání, nikoli historické.
+
 ## Vykazování účastníků pro výkazy ČNB
 
 `GET /api/v2/pension/reporting/participant-aggregates` vrací agregace za jedno období pro výkazy

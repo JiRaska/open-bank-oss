@@ -21,8 +21,11 @@ TWO HALVES, AND WHERE EACH RUNS
 
     CROSS-irVersion HALF: with exactly one supported version there is nothing to compare, and this
     script SAYS SO on every run (`cross-irVersion equivalence: NO-OP (one supported irVersion)`)
-    instead of passing silently. The day a second version ships, the equivalence table and its
-    comparison are added here and the no-op line disappears.
+    instead of passing silently. With two, the pair must have a row in EQUIVALENCE below, and
+    GoldenDeterminismTest must carry the comparison the row names: every golden scenario authored
+    under the older version is re-tagged with the newer one and must produce the same canonical
+    instruction bytes once irVersion and revisionHash are mapped back. A supported pair with no row,
+    or a row whose comparison test is gone, is red.
 
 SCOPE is derived from the filesystem (every *.json under a product-golden/ directory) and from
 IrVersion.SUPPORTED in the Kotlin source. Prints SUBJECTS=<n scenarios>.
@@ -53,6 +56,51 @@ IR_VERSION_SOURCE = "openbank-libs-domain/src/main/kotlin/com/openbank/libs/prod
 SKIP_DIRS = {"build", "node_modules", ".git", ".gradle"}
 SUPPORTED_RE = re.compile(r"val SUPPORTED:\s*Set<Int>\s*=\s*setOf\(([^)]*)\)")
 
+# The documented equivalence table (ADR-0352 §8: "identical, or a listed intentional difference").
+# For each supported (older, newer) pair: its KIND, the @TestFactory that re-runs every older golden under
+# the newer version, and — for the listed-difference kind — every intentional difference, each with the
+# @Test that demonstrates it. Kinds:
+#   identical            every revision of the older version behaves byte-identically when re-tagged
+#                        (modulo irVersion and revisionHash). No differences may be listed.
+#   listed-differences   the older goldens re-tagged are byte-identical, AND the newer version
+#                        intentionally differs for some older revisions outside the golden set; each such
+#                        difference is listed and must have its own @Test. At least one must be listed,
+#                        otherwise the kind is a lie and the row must say `identical`.
+# (1, 2) is listed-differences: IR v2 reads a running balance / accrued within one evaluation (#14210), so
+# a v1 revision that acts twice on the same balance in one hook (capitalise then accrue, fee then fee, ...)
+# evaluates differently when re-tagged; no golden does. openbank-libs/docs/product-ir.md documents it.
+EQUIVALENCE_KINDS = ("identical", "listed-differences")
+EQUIVALENCE: dict[tuple[int, int], dict] = {
+    (1, 2): {
+        "kind": "listed-differences",
+        "goldens": "re-tagged as the newer irVersion",
+        "differences": {
+            "running-state": "capitalise then accrue on one hook differs between v1 and v2",
+        },
+    },
+}
+
+
+def row_findings(pair: tuple[int, int], row: dict, test_text: str | None) -> list[str]:
+    """What is wrong with one equivalence row against the test file that must assert it."""
+    f: list[str] = []
+    kind, diffs = row.get("kind"), row.get("differences") or {}
+    label = f"{pair[0]} -> {pair[1]}"
+    if kind not in EQUIVALENCE_KINDS:
+        f.append(f"equivalence row {label}: kind {kind!r} is not one of {list(EQUIVALENCE_KINDS)}")
+    if kind == "identical" and diffs:
+        f.append(f"equivalence row {label}: kind 'identical' cannot list differences {sorted(diffs)}")
+    if kind == "listed-differences" and not diffs:
+        f.append(f"equivalence row {label}: kind 'listed-differences' lists none — say 'identical' if that is true")
+    if test_text is None:
+        return f
+    if not has_test_fn(test_text, row.get("goldens", ""), "TestFactory"):
+        f.append(f"{TEST_FILE}: no @TestFactory whose name contains '{row.get('goldens')}' — the {label} equivalence row is asserted by nothing")
+    for name, phrase in sorted(diffs.items()):
+        if not has_test_fn(test_text, phrase, "Test"):
+            f.append(f"{TEST_FILE}: no @Test whose name contains '{phrase}' — listed difference '{name}' of {label} is demonstrated by nothing")
+    return f
+
 
 def golden_dirs(root: pathlib.Path) -> list[pathlib.Path]:
     out = []
@@ -82,6 +130,38 @@ def supported_versions(root: pathlib.Path) -> set[int] | None:
     return out
 
 
+# One left-to-right scan, so whichever construct STARTS first wins: a `//` inside a string is string,
+# a quote inside a comment is comment. Raw strings before plain ones, so `"""` is not read as `""` + `"`.
+_KOTLIN_TOKENS = re.compile(
+    r'"""(?:.|\n)*?"""'           # raw string
+    r'|"(?:\\.|[^"\\\n])*"'        # plain string with escapes
+    r"|'(?:\\.|[^'\\\n])+'"        # char literal
+    r"|/\*(?:.|\n)*?\*/"           # block comment / KDoc
+    r"|//[^\n]*"                   # line comment
+)
+
+
+def _strip_kotlin_comments(text: str) -> str:
+    """Removes comments AND string literals (each replaced by an empty literal), so neither can make a
+    phrase look like code nor eat the code after it."""
+    def repl(m: re.Match) -> str:
+        t = m.group(0)
+        return '""' if t.startswith('"') or t.startswith("'") else ""
+    return _KOTLIN_TOKENS.sub(repl, text)
+
+
+def has_test_fn(text: str, phrase: str, annotation: str) -> bool:
+    """True only when an `@<annotation> fun `...`` whose backticked NAME contains [phrase] exists in code —
+    a comment, a KDoc or a string literal carrying the phrase does not count."""
+    if not phrase:
+        return False
+    code = _strip_kotlin_comments(text)
+    for m in re.finditer(rf"@{annotation}\s+fun\s+`([^`]*)`", code):
+        if phrase in m.group(1):
+            return True
+    return False
+
+
 def static_findings(root: pathlib.Path) -> tuple[list[str], list[str], list[str]]:
     """Return (findings, notices, scenario names)."""
     findings: list[str] = []
@@ -93,7 +173,14 @@ def static_findings(root: pathlib.Path) -> tuple[list[str], list[str], list[str]
     elif len(supported) == 1:
         notices.append(f"cross-irVersion equivalence: NO-OP (one supported irVersion: {sorted(supported)}) — nothing to compare until a second version ships")
     else:
-        findings.append(f"{IR_VERSION_SOURCE}: {len(supported)} supported irVersions but this script carries no equivalence table — add it before a second version ships")
+        pair = tuple(sorted(supported))
+        row = EQUIVALENCE.get(pair) if len(pair) == 2 else None
+        if row is None:
+            findings.append(f"{IR_VERSION_SOURCE}: supported irVersions {list(pair)} have no row in this script's equivalence table — add it before a second version ships")
+        else:
+            notices.append(f"cross-irVersion equivalence: {pair[0]} -> {pair[1]} is {row['kind']} (goldens: '{row['goldens']}'; listed differences: {sorted(row.get('differences') or {})})")
+            test = root / TEST_FILE
+            findings += row_findings(pair, row, test.read_text(encoding="utf-8") if test.is_file() else None)
     dirs = golden_dirs(root)
     if not dirs:
         findings.append(f"no {GOLDEN_DIR_NAME}/ directory found — the determinism test has nothing to run")
@@ -142,7 +229,14 @@ def static_findings(root: pathlib.Path) -> tuple[list[str], list[str], list[str]
     return findings, notices, names
 
 
-def junit_findings(junit_dir: pathlib.Path, names: list[str]) -> list[str]:
+def listed_difference_tests(root: pathlib.Path) -> list[str]:
+    """The test-function phrases of the active equivalence row's listed differences (none when one version)."""
+    supported = supported_versions(root) or set()
+    row = EQUIVALENCE.get(tuple(sorted(supported))) if len(supported) == 2 else None
+    return sorted((row or {}).get("differences", {}).values())
+
+
+def junit_findings(junit_dir: pathlib.Path, names: list[str], differences: list[str] | None = None) -> list[str]:
     findings: list[str] = []
     reports = sorted(junit_dir.rglob(f"TEST-*{TEST_CLASS}.xml"))
     if not reports:
@@ -158,6 +252,10 @@ def junit_findings(junit_dir: pathlib.Path, names: list[str]) -> list[str]:
     for n in names:
         if n not in passed:
             findings.append(f"{TEST_CLASS}: no passed test case for scenario {n}")
+    # A listed difference is only demonstrated by a test that RAN and PASSED — its source existing is not enough.
+    for phrase in differences or []:
+        if not any(name == f"{phrase}()" or phrase in name for name in passed):
+            findings.append(f"{TEST_CLASS}: no passed test case for listed difference '{phrase}'")
     return findings
 
 
@@ -165,7 +263,7 @@ def run(root: pathlib.Path, junit: pathlib.Path | None, enforce: bool) -> int:
     findings, notices, names = static_findings(root)
     print(f"SUBJECTS={len(names)}")
     if junit is not None:
-        findings += junit_findings(junit, names)
+        findings += junit_findings(junit, names, listed_difference_tests(root))
     for n in notices:
         print(f"::notice::{n}")
     for f in findings:
@@ -244,12 +342,51 @@ def self_test() -> int:
     case("a name that is not the file name is red", 1, "'name' must equal the file name", {a: {**_scenario(a), "name": "other"}}, [a])
     case("a @Disabled determinism test is red", 1, "carries @Disabled", {a: _scenario(a)}, [a], test_text="@Disabled class GoldenDeterminismTest { val n = GoldenScenarios.names() }")
     case("a determinism test not scoped to the index is red", 1, "does not iterate GoldenScenarios.names()", {a: _scenario(a)}, [a], test_text="class GoldenDeterminismTest { fun x() = 1 }")
-    case("two supported versions without an equivalence table is red", 1, "2 supported irVersions but this script carries no equivalence table", {a: _scenario(a)}, [a], supported="V1, V2")
+    case("two supported versions without an equivalence row is red", 1, "have no row in this script's equivalence table", {a: _scenario(a)}, [a], supported="V1, 3")
+    case("an equivalence row whose test is gone is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2")
+    case("an equivalence row with its test is green", 0, "cross-irVersion equivalence: 1 -> 2 is listed-differences", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @TestFactory\n    fun `every golden re-tagged as the newer irVersion is identical`() = 1\n    @Test\n    fun `capitalise then accrue on one hook differs between v1 and v2`() = 1 }\n")
+    case("an equivalence row whose phrase is only in a comment is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names() }\n// @TestFactory fun `every golden re-tagged as the newer irVersion`\n")
+    case("an equivalence row whose phrase is only in a string literal is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text='class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    val s = "@TestFactory fun `every golden re-tagged as the newer irVersion`"\n    val r = """\n@TestFactory\nfun `every golden re-tagged as the newer irVersion`() = 1\n"""\n}\n')
+    case("a real @TestFactory with // inside a string on the same line is green", 0, "cross-irVersion equivalence: 1 -> 2 is listed-differences", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text='class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    val u = "http://x"; @TestFactory fun `every golden re-tagged as the newer irVersion`() = listOf(u, "a//b").size\n    @Test fun `capitalise then accrue on one hook differs between v1 and v2`() = 1 }\n')
+    case("an equivalence row whose phrase names a plain @Test is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @Test\n    fun `every golden re-tagged as the newer irVersion`() = 1 }\n")
     case("a failed JUnit case is red", 1, "a.json did not pass", {a: _scenario(a)}, [a], junit_cases={a: False})
     case("a scenario absent from the JUnit report is red", 1, "no passed test case for scenario b.json", {a: _scenario(a), b: _scenario(b)}, [a, b], junit_cases={a: True})
     case("green static run says the cross-version half is a no-op", 0, "cross-irVersion equivalence: NO-OP", {a: _scenario(a), b: _scenario(b)}, [a, b])
     case("green static run reports SUBJECTS=2", 0, "SUBJECTS=2", {a: _scenario(a), b: _scenario(b)}, [a, b])
+    diff_test = ("class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @TestFactory\n    fun `every golden re-tagged as the newer irVersion is identical`() = 1\n"
+                 "    @Test\n    fun `capitalise then accrue on one hook differs between v1 and v2`() = 1 }\n")
+    diff_name = "capitalise then accrue on one hook differs between v1 and v2()"
+    case("a listed difference whose JUnit case FAILED is red", 1, "no passed test case for listed difference", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text=diff_test, junit_cases={a: True, diff_name: False})
+    case("a listed difference absent from the JUnit report is red", 1, "no passed test case for listed difference", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text=diff_test, junit_cases={a: True})
+    case("a listed difference whose JUnit case passed is green", 0, "JUnit verdict green", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text=diff_test, junit_cases={a: True, diff_name: True})
     case("green JUnit run is green", 0, "JUnit verdict green", {a: _scenario(a)}, [a], junit_cases={a: True, "one supported irVersion makes the cross-version half a no-op()": True})
+
+    # Equivalence-row kinds: a row whose kind cannot be true, or whose difference is demonstrated by nothing, is red.
+    good_test = ("@TestFactory fun `x re-tagged as the newer irVersion`() = 1\n"
+                 "@Test fun `capitalise then accrue on one hook differs between v1 and v2`() = 1\n")
+    listed = {"kind": "listed-differences", "goldens": "re-tagged as the newer irVersion", "differences": {"d": "capitalise then accrue on one hook differs between v1 and v2"}}
+    kind_cases = [
+        ("listed-differences with its tests is clean", listed, good_test, None),
+        ("an unknown kind is red", {**listed, "kind": "superset"}, good_test, "is not one of"),
+        ("identical that lists a difference is red", {**listed, "kind": "identical"}, good_test, "cannot list differences"),
+        ("listed-differences listing none is red", {**listed, "differences": {}}, good_test, "lists none"),
+        ("a listed difference with no @Test is red", listed, "@TestFactory fun `x re-tagged as the newer irVersion`() = 1\n", "demonstrated by nothing"),
+        ("a listed difference only in a comment is red", listed, good_test.split("\n")[0] + "\n// @Test fun `capitalise then accrue on one hook differs between v1 and v2`\n", "demonstrated by nothing"),
+        ("identical with no differences and its factory is clean", {**listed, "kind": "identical", "differences": {}}, good_test, None),
+    ]
+    for label, row, text, want in kind_cases:
+        got = row_findings((1, 2), row, text)
+        good = (not got) if want is None else any(want in g for g in got)
+        ok &= good
+        print(f"  [{'ok' if good else 'WRONG'}] {label}: {got}")
 
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)

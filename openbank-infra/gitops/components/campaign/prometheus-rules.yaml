@@ -34,6 +34,7 @@ spec:
             severity: critical
             service: campaign
           annotations:
+            absence: "covered-by:ServiceScrapeTargetAbsent"
             summary: "campaign-service is unreachable"
             description: >-
               campaign-service (campaign definitions and per-party Temporal journeys) has been

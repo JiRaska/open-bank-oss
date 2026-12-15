@@ -283,6 +283,71 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-delegation-service.d/ — do not edit between markers) -->
 
+- **2026-12-11: receipt v2 signer, ES256 + ML-DSA-87 (ADR-0403 D3 step 2).** The signer can emit
+  receipt v2 behind `openbank.delegation.receipt.format` (default `v1`, so nothing changes until an
+  operator flips it). The ML-DSA-87 half comes from a dedicated managed `ML_DSA_87` key, signed
+  `ML_DSA_SHAKE_256` with message type `RAW` over the whole v2 signing input (at most 4096 bytes,
+  refused above that before any key is called). V67 adds the nullable `ml_dsa_signature` column;
+  the V62 immutability trigger already freezes it once a row is `SIGNED`.
+  - *Spoofing (wrong or swapped key):* both halves are verified with the v2 verifier, against the
+    public keys the signers report, before the row is stored; a half that does not verify leaves
+    the row `PENDING` as `signature_mismatch`. The ML-DSA kid is derived from its own public key
+    with a distinct prefix, so it cannot equal the ES256 kid, and boot refuses an ML-DSA key id
+    equal to the ES256 key id or a key that is not an enabled `ML_DSA_87` sign/verify key.
+  - *Tampering by downgrade:* v2 must be signed under a FRESH ES256 key published with
+    `receiptVersion: 2`, so the step-1 key-based cutover applies. Pointing `kms-key-id` at the
+    fresh key and publishing `v2CutoverAt` is an operator step. With `v1-kms-key-id` set, boot
+    refuses v2 when the ES256 signing key resolves (by KMS ARN) to the v1 key; unset, boot logs a
+    warning. Key distinctness (ES256 vs ML-DSA) is likewise checked on resolved ARNs, so an alias
+    and an ARN naming one key cannot pass as two. An ML-DSA answer of the wrong length is refused
+    as `signature_malformed` before verification.
+  - *Elevation through IAM:* the workload role may sign with the ML-DSA key only under
+    `kms:SigningAlgorithm = ML_DSA_SHAKE_256` and `kms:MessageType = RAW`, so `EXTERNAL_MU` is
+    refused by policy as well as by code; it is not granted `kms:Verify` on that key, and boot
+    requires the key to list `ML_DSA_SHAKE_256`.
+  - *Repudiation / availability:* an unconfigured v2 under `signer=none` leaves receipts `PENDING`
+    as `signer_unconfigured`, alerted as before; approvals are never blocked. Rollback is flipping
+    back to `v1`; stored v2 receipts keep their ML-DSA half.
+
+- **2026-12-10: receipt v2 verify path, ES256 + ML-DSA-87 (ADR-0403 D2 to D4, step 1).** Every
+  verifier now accepts receipt format v2: the v1 body with `v: 2`, `alg: ES256`, a fresh `kid`,
+  `mlDsaAlg: ML-DSA-87` and `mlDsaKid`, plus an `mlDsaSignature` over the same domain-separated
+  JCS bytes as the ES256 `signature` (domain `openbank.mcp.proposal.receipt.v2`, at most 4096
+  bytes, RAW ML-DSA only). The signer still emits v1. The shared v1 JCS helper now also refuses lone
+  surrogates, nesting beyond 64 levels and output above its caller-supplied bound (65,536 chars by
+  default); this is intentional compatibility hardening for direct callers and unusually large or
+  malformed statements, while the committed v1 signing vector remains byte-identical.
+  - *Spoofing (quantum forgery of ES256):* a v2 receipt needs both halves. The offline verifier
+    checks ML-DSA-87 through an ML-DSA-capable `cryptography` backend; without one it reports
+    `PARTIALLY VERIFIED (classical only)` with exit 3, never VERIFIED. A v2 receipt missing any
+    ML-DSA field is REJECTED, not partial.
+  - *Tampering by downgrade (mitigated):* an attacker who can forge ES256 could strip
+    `mlDsaSignature`, relabel the body v1 and re-sign it. Cutover is by key: v2 is signed under a
+    fresh ES256 key marked `receiptVersion: 2`, and the key set's `v2CutoverAt` is published,
+    required when any v2 key exists. A v1 receipt verifies only under an unmarked ES256 key whose
+    `notAfter` is at or before `v2CutoverAt`, with `approvedAt` before it; a set with a v2 key and
+    no cutover rejects every v1 receipt (fail closed). Same rule in the Python verifier and the
+    Kotlin helper; tests run the downgrade, expect REJECTED, and fail when the guard is removed.
+    Reusing the same EC public key under distinct kids is refused, so renaming a v2 key to a legacy
+    kid cannot bypass that guard. Kotlin verification returns false on malformed JCS rather than
+    throwing through the Boolean decision boundary.
+  - *Expired or not-yet-valid keys:* both v1 and v2 require each selected key to carry a non-empty,
+    ordered `notBefore`/`notAfter` window containing the signed `approvedAt` (`notBefore` inclusive,
+    `notAfter` exclusive). A v2 receipt must lie in both the ES256 and ML-DSA windows; missing or
+    malformed time metadata fails closed.
+  - *Algorithm confusion:* `alg` and `mlDsaAlg` are pinned, `mlDsaKid` must differ from `kid`,
+    each key entry must match the role it is resolved for (an EC entry never serves the ML-DSA
+    check and vice versa), ML-DSA entries require `use: sig`, and signature and key lengths are
+    fixed. ES256 keys must match every P-256 domain parameter, not merely advertise an EC key or
+    a 256-bit field.
+  - *Unicode differential and resource exhaustion:* malformed UTF-16 lone surrogates are rejected
+    in JCS member names and values, before UTF-8 replacement characters can make two inputs share
+    signed bytes. Canonicalization has a nesting limit and a caller-supplied output bound checked
+    before each append; v2 bounds it to the remaining signing-input budget instead of allocating
+    first and checking afterward.
+  - *Supply chain:* the offline gate installs a hash-pinned `cryptography` into a private venv;
+    the verifier itself stays standard-library-only for ES256.
+
 - **2026-12-04: hash-linked proposal audit, review follow-up (#18009).** Each audit record's
   `occurredAt` is now the time of its own transition. Only an approval or rejection carries the
   decision time; an execution outcome no longer inherits the approval time. An ingest-lag alert

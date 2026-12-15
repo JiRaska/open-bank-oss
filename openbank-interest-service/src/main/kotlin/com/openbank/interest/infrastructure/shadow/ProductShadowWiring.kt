@@ -5,12 +5,17 @@
 package com.openbank.interest.infrastructure.shadow
 
 import com.openbank.interest.application.port.out.CatalogRevisionIrPort
+import com.openbank.interest.application.port.out.InterestIrDecisionPort
+import com.openbank.interest.application.port.out.PinnedRevisionRefPort
 import com.openbank.interest.application.port.out.ProductShadowQueuePort
 import com.openbank.interest.application.port.out.RevisionIrCopyPort
 import com.openbank.interest.application.port.out.ShadowLegacySourcePort
+import com.openbank.interest.application.usecase.InterestIrDecider
+import com.openbank.interest.application.usecase.InterestIrDecisionService
 import com.openbank.interest.application.usecase.InterestShadowComparator
 import com.openbank.interest.application.usecase.ProductShadowService
 import com.openbank.interest.application.usecase.ProductShadowSources
+import com.openbank.interest.application.usecase.VerifiedRevisionResolver
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.productrevision.HmacIrSigner
@@ -82,6 +87,8 @@ class ProductShadowWiring(
     /** PEM of the private CA behind OpenBao's TLS listener; absent = the JVM default trust store. */
     @ConfigProperty(name = "openbank.interest.product-shadow.verification.openbao.ca-file")
     private val caFile: Optional<String>,
+    @ConfigProperty(name = ProductIrDecisionMode.PROPERTY, defaultValue = ProductIrDecisionMode.SHADOW)
+    private val decisionMode: String,
 ) {
     /** Null when verification is disabled: the service then compares nothing and says so. */
     fun verifier(): IrSignatureVerifierPort? = when (IrVerificationMode.parse(mode)) {
@@ -114,12 +121,32 @@ class ProductShadowWiring(
         catalog: CatalogRevisionIrPort,
         meters: MeterRegistry,
     ): ProductShadowService = ProductShadowService(
-        sources = ProductShadowSources(queue, legacy, copies, catalog),
-        verifier = verifier(),
+        sources = ProductShadowSources(queue, legacy),
+        resolver = VerifiedRevisionResolver(copies, catalog, verifier(), meters),
         comparator = InterestShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
         recorder = ProductShadowRecorder(meters, CONSUMER),
-        meters = meters,
     )
+
+    /**
+     * Which path decides interest's amounts (ADR-0352 §9). `shadow`: the legacy arithmetic. `ir`: the verified
+     * product IR of the pinned revision, preloaded off the posting path by [ProductShadowScheduler].
+     */
+    @Produces
+    @Singleton
+    fun interestIrDecision(
+        pins: PinnedRevisionRefPort,
+        copies: RevisionIrCopyPort,
+        catalog: CatalogRevisionIrPort,
+        meters: MeterRegistry,
+    ): InterestIrDecisionPort = when (ProductIrDecisionMode.parse(decisionMode)) {
+        ProductIrDecisionMode.IR -> InterestIrDecisionService(
+            pins,
+            VerifiedRevisionResolver(copies, catalog, verifier(), meters),
+            InterestIrDecider(InterestShadowComparator(ProductInterpreter(FinanceProductArithmetic))),
+            meters,
+        )
+        else -> InterestIrDecisionPort.LEGACY
+    }
 
     companion object {
         const val CONSUMER = "interest"
@@ -128,14 +155,20 @@ class ProductShadowWiring(
 
 /**
  * Which path DECIDES an accrual or capitalisation (ADR-0352 §9: shadow, then switch). `shadow`
- * (default, and the only value accepted today): `InterestService` decides and posts, the product IR
- * is only compared. `ir` is reserved for the switch and refused at boot until it is built, which
- * ADR-0352 §9/§10 allows only after zero divergence across a full monthly cadence, at the scale-6
- * accrual and at the currency-scale capitalisation.
+ * (default): `InterestService`'s arithmetic decides and posts, the product IR is only compared. `ir`:
+ * the signature-verified IR of the account's pinned revision decides ([InterestIrDecisionService]).
+ * ADR-0352 §9/§10 permit setting `ir` in an environment only after zero divergence across a full
+ * monthly cadence there, at the scale-6 accrual and at the currency-scale capitalisation, and after
+ * the bit-exact golden test over production-shaped data; the default never changes before that.
  */
 object ProductIrDecisionMode {
     const val PROPERTY = "openbank.interest.product-ir.decision-mode"
     const val SHADOW = "shadow"
+    const val IR = "ir"
+    private val ALL = listOf(SHADOW, IR)
+
+    fun parse(value: String): String =
+        value.takeIf { it in ALL } ?: error("$PROPERTY must be one of $ALL, was '$value'")
 }
 
 /**
@@ -150,16 +183,25 @@ class ProductIrModeGuard(
     verification: String,
     @ConfigProperty(name = ProductIrDecisionMode.PROPERTY, defaultValue = ProductIrDecisionMode.SHADOW)
     decision: String,
+    @ConfigProperty(name = "openbank.interest.product-shadow.enabled")
+    shadowEnabled: Boolean,
 ) {
     init {
         val parsed = IrVerificationMode.parse(verification)
         check(IrVerificationMode.permitted(parsed, LaunchMode.current())) {
             "${IrVerificationMode.PROPERTY}=hmac is refused in launch mode ${LaunchMode.current()} (ADR-0352 §4)"
         }
-        check(decision == ProductIrDecisionMode.SHADOW) {
-            "${ProductIrDecisionMode.PROPERTY}=$decision is not available: interest decides accruals and " +
-                "capitalisations on the legacy path until the product-IR shadow shows zero divergence across " +
-                "a full cadence (ADR-0352 §9)"
+        // `ir` decides money from the signed revision only, and its revisions are preloaded by the shadow
+        // scheduler: either missing would refuse every pinned accrual, so it is a boot failure instead.
+        if (ProductIrDecisionMode.parse(decision) == ProductIrDecisionMode.IR) {
+            check(parsed != IrVerificationMode.DISABLED) {
+                "${ProductIrDecisionMode.PROPERTY}=ir needs ${IrVerificationMode.PROPERTY} " +
+                    "other than disabled (ADR-0352 §4)"
+            }
+            check(shadowEnabled) {
+                "${ProductIrDecisionMode.PROPERTY}=ir needs openbank.interest.product-shadow.enabled=true: " +
+                    "its scheduler preloads the verified revisions and keeps measuring divergence"
+            }
         }
     }
 }

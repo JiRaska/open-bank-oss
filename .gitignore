@@ -168,7 +168,7 @@ kubeconfig
 # --- TERRAFORM (CRITICAL — state contains plaintext secrets) ---
 .terraform/
 **/.terraform/
-.terraform.lock.hcl
+# .terraform.lock.hcl is COMMITTED on purpose: it pins provider hashes (supply-chain, CI runs -lockfile=readonly).
 *.tfstate
 *.tfstate.*
 # Plan files contain the full plaintext resource diff, including secret attribute values.

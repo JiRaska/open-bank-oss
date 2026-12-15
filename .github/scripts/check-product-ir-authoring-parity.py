@@ -56,7 +56,7 @@ TEST_FILE = f"openbank-products/src/test/kotlin/com/openbank/products/{TEST_CLAS
 PRODUCT_RE = re.compile(r'product\(\s*"([a-z][a-z0-9-]*)"')
 MODULE_BUILD = "openbank-products/build.gradle.kts"
 SURFACE_TEST = "openbank-agent-service/src/test/kotlin/com/openbank/agent/application/ProductIrAuthoringParityTest.kt"
-SURFACE_TOKENS = ("Obp.run(", '"product_compile"', '"product_lint"', '"product_simulate"', '"product_explain"',
+SURFACE_TOKENS = ("Obp.run(", '"product_compile"', '"product_lint"', '"product_simulate"', '"product_diff"', '"product_explain"',
                   "isEqualTo(cli.first != 0)", "ReferenceProducts.all")
 STUDIO_PENDING = "surface (c) Studio form: PENDING — no product-catalog draft-from-form path on main (ADR-0352 phase 6)"
 DISABLED_RE = re.compile(r"^\s*@(?:org\.junit\.jupiter\.api\.)?Disabled\b", re.M)
@@ -199,7 +199,7 @@ GOOD_TEST = (
 )
 GOOD_SURFACE = (
     "class ProductIrAuthoringParityTest {\n  fun x() = ReferenceProducts.all.map { Obp.run(listOf()); "
-    "mcp(\"product_compile\"); mcp(\"product_lint\"); mcp(\"product_simulate\"); mcp(\"product_explain\"); "
+    "mcp(\"product_compile\"); mcp(\"product_lint\"); mcp(\"product_simulate\"); mcp(\"product_diff\"); mcp(\"product_explain\"); "
     "assertThat(mcp.first).isEqualTo(cli.first != 0) }\n}\n"
 )
 
@@ -279,7 +279,7 @@ def self_test() -> int:
     case("a surface test that never drives the MCP handler is red", 1, '`"product_compile"`', {"a": _ir()}, ["a"],
          surface_text=GOOD_SURFACE.replace('"product_compile"', '"product_lint"'))
     case("surface tokens only in a comment are red", 1, "`Obp.run(`", {"a": _ir()}, ["a"],
-         surface_text="// Obp.run( \"product_compile\" \"product_lint\" \"product_simulate\" \"product_explain\" isEqualTo(cli.first != 0) ReferenceProducts.all\nclass ProductIrAuthoringParityTest {}")
+         surface_text="// Obp.run( \"product_compile\" \"product_lint\" \"product_simulate\" \"product_diff\" \"product_explain\" isEqualTo(cli.first != 0) ReferenceProducts.all\nclass ProductIrAuthoringParityTest {}")
     case("a surface test that never compares failure status is red", 1, "isEqualTo(cli.first != 0)", {"a": _ir()}, ["a"],
          surface_text=GOOD_SURFACE.replace("isEqualTo(cli.first != 0)", "isEqualTo(true)"))
     case("the Studio surface is reported pending on every run, never silently", 0, "Studio form: PENDING", {"a": _ir()}, ["a"])

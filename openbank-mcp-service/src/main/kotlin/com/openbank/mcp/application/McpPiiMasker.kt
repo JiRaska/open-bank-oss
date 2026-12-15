@@ -359,6 +359,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
                 "priority", "transferscope", "code", "scopes", "country", "hostcountry", "balancetype",
                 "productcode", "technicalaccountcode", "state", "channel", "customersegment", "decision",
                 "reasoncode", "check", "outcome",
+                // AccountStanding.restrictionReason (#18548): closed enum ACCOUNT_RESTRICTED |
+                // ACCOUNT_RESTRICTION_UNKNOWN; never carries the restriction's free-text cause.
+                "restrictionreason",
             ).forEach { put(it, CODE) }
             listOf("productid", "phase", "termsversion").forEach { put(it, SLUG) }
             put("tools", TOOL_NAME)
@@ -457,6 +460,8 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             "creditDebit", "category", "categorySource", "merchantCategory", "source", "precision", "priority",
             "transferScope", "technicalAccountCode", "code", "scopes", "country", "hostCountry", "productCode",
             "termsVersion", "phase", "grantee", "tools",
+            // closed enum code only (CODE shape); the restriction's cause/legal text is not exposed here.
+            "restrictionReason",
             // money, counts, flags
             "amount", "currency", "currencyCode", "pocketCurrency", "bookedAmount", "availableAmount",
             "reservedAmount", "pendingAmount", "effectiveAvailableAmount",

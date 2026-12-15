@@ -36,6 +36,7 @@ spec:
           labels:
             severity: critical
           annotations:
+            absence: "covered-by:BalanceReconciliationDriftAbsent"
             summary: "Sustained ledger⇄sub-ledger drift on {{ $labels.currency }} ({{ $labels.control }})"
             description: >-
               openbank_balance_reconciliation_drift for {{ $labels.currency }} has been non-zero
@@ -43,6 +44,21 @@ spec:
               clearing) — this is sustained drift, not a transient backfill-in-progress snapshot
               (issue #860). Investigate the control-account ⇄ sub-ledger tie-out; do not dismiss
               as a snapshot artifact.
+
+        # Deliberately also fires when a successful run compared no currency (empty book): the
+        # control then verified nothing. Silent from a pod restart until the next daily run.
+        - alert: BalanceReconciliationDriftAbsent
+          expr: |
+            absent(openbank_balance_reconciliation_drift{control="balance_deposit_control"})
+            and on() (max(openbank_workflow_success_recorded{workflow="balance-reconciliation"}) == 1)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The balance reconciliation succeeded but publishes no drift gauge"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#balancereconciliationdriftabsent"
+            description: >-
+              The balance-reconciliation job recorded a success, yet no openbank_balance_reconciliation_drift series for the deposit control exists. BalanceReconciliationSustainedDrift cannot fire: either the run compared no currency or the gauge was not published.
 
     # #17949: an open protected allowance derived from the nearest VERIFIED pack value remains
     # provisional until a person verifies the period in force; settlement raises, never lowers it.
@@ -79,6 +95,27 @@ spec:
               release through the maker/checker endpoints only when it answers REVOKED or NONE.
               BOOKED and OPEN must stay held. REVOKED/NONE leave a Ledger tombstone that prevents
               a later posting of the released transaction, including with enforcement disabled.
+        # #18598: balance's dedicated Keycloak client (openbank-balance) is the only identity the
+        # ledger admits for restriction inspect/permit/revoke. Without its secret balance boots,
+        # exports 0 and refuses every permit before it reaches the ledger: holds stay, silently.
+        # `min` because one unconfigured canary pod already refuses its share of requests; a
+        # missing series (no pod exports it) is treated as unconfigured.
+        - alert: BalanceLedgerRestrictionIdentityMissing
+          expr: >-
+            min(openbank_balance_ledger_restriction_identity_configured) == 0
+            or absent(openbank_balance_ledger_restriction_identity_configured)
+          for: 15m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "Balance has no ledger-restriction machine identity; protected-funds permits fail closed"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/balance-alerts.md#balanceledgerrestrictionidentitymissing
+            description: >-
+              Alert value {{ $value }}: 0 means a balance pod reports the ledger-restriction
+              identity unconfigured, 1 means no pod exports the gauge at all. Balance refuses every ledger restriction inspect/permit/revoke, so no
+              protected-funds permit is issued and legal holds stay. Seed the openbank-balance
+              client secret and restart balance.
 
     # ADR-0315 D7: a nostro reconciliation break (an unmatched correspondent statement line or
     # ledger line on the nostro GL) older than openbank.treasury.nostro.break-alert-age-days

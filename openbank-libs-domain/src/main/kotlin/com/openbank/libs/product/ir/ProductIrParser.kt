@@ -16,7 +16,8 @@ import com.openbank.libs.product.ir.ProductIrValidationException.Problem
 import java.math.BigDecimal
 
 /**
- * Parses and validates an IR v1 document (ADR-0352 §1–§2) into [ProductRevisionIr], computing its
+ * Parses and validates an IR v1 or v2 document (ADR-0352 §1–§2; v2 per #14210) into
+ * [ProductRevisionIr], computing its
  * [ProductRevisionIr.revisionHash] over the canonical form (§4).
  *
  * The validator is the control, not review: it rejects unknown keys, missing or duplicate `ruleId`s,
@@ -41,6 +42,9 @@ object ProductIrParser {
 
     private class Ctx {
         val problems = ArrayList<Problem>()
+
+        /** The document's `irVersion`, read first: the v2 keys are unknown keys in a v1 document. */
+        var irVersion: Int = IrVersion.V1
 
         fun problem(path: String, msg: String) {
             problems += Problem(path.ifEmpty { "/" }, msg)
@@ -179,6 +183,7 @@ object ProductIrParser {
             ) {
                 problem("/irVersion", "unsupported irVersion $irVersion; supported: ${IrVersion.SUPPORTED}")
             }
+            if (irVersion in IrVersion.SUPPORTED) this.irVersion = irVersion
             val productCode = str(root, "", "productCode") ?: ""
             val currency = str(root, "", "currency") ?: ""
             if (currency.isNotEmpty() &&
@@ -200,7 +205,7 @@ object ProductIrParser {
 
         fun interest(o: Map<String, Any?>): InterestTerms {
             val p = "/interest"
-            known(o, p, *INTEREST_KEYS)
+            known(o, p, *(if (irVersion >= IrVersion.V2) INTEREST_KEYS + INTEREST_KEYS_V2 else INTEREST_KEYS))
             val id = ruleId(o, p)
             val rateType = enum<RateType>(o, p, "rateType")
             val rate = decimal(o, p, "rate", IrLimits.RATE_SCALE, required = rateType == RateType.FIXED)
@@ -219,6 +224,11 @@ object ProductIrParser {
             val postingRounding = enum<RoundingPolicy>(o, p, "postingRounding") ?: RoundingPolicy.LEDGER_POSTING
             if (accrualRounding.fixedScale == null) problem("$p/accrualRounding", "must name a fixed-scale policy")
             val bonus = o["bonus"]?.let { bonus(obj(it, "$p/bonus"), "$p/bonus") }
+            // IR v2 (#14210). Absent means the v1 behaviour; a v1 document never reaches here with them
+            // because `known` above rejects the keys.
+            val capRounding = enum<CapitalisationRounding>(o, p, "capitalisationRounding", required = false)
+                ?: CapitalisationRounding.HALF_UP
+            val finalResidue = enum<FinalResidue>(o, p, "finalResidue", required = false) ?: FinalResidue.CARRY
             return InterestTerms(
                 id, rateType ?: RateType.FIXED, rate, tiers,
                 enum<IrDayCount>(
@@ -227,6 +237,7 @@ object ProductIrParser {
                     "dayCount",
                 ) ?: IrDayCount.ACT_365_FIXED,
                 accrualCadence, capCadence, accrualRounding, postingRounding, bonus,
+                capRounding, finalResidue,
             )
         }
 
@@ -273,7 +284,11 @@ object ProductIrParser {
         }
 
         fun fee(o: Map<String, Any?>, p: String): FeeTerms {
-            known(o, p, "ruleId", "feeCode", "amount", "cadence", "accountingClass", "waiver")
+            if (irVersion >= IrVersion.V2) {
+                known(o, p, "ruleId", "feeCode", "amount", "cadence", "accountingClass", "waiver", "floor")
+            } else {
+                known(o, p, "ruleId", "feeCode", "amount", "cadence", "accountingClass", "waiver")
+            }
             val id = ruleId(o, p)
             val code = str(o, p, "feeCode") ?: ""
             val amount = decimal(o, p, "amount", IrLimits.AMOUNT_SCALE) ?: BigDecimal.ZERO
@@ -281,7 +296,9 @@ object ProductIrParser {
             val cadence = enum<Cadence>(o, p, "cadence") ?: Cadence.MONTHLY
             val cls = enum<AccountingClass>(o, p, "accountingClass") ?: AccountingClass.FEE_INCOME
             val waiver = o["waiver"]?.let { predicate(it, "$p/waiver", 1) }
-            return FeeTerms(id, code, amount, cadence, cls, waiver)
+            val floor = decimal(o, p, "floor", IrLimits.AMOUNT_SCALE, required = false)
+            if (floor != null && floor.signum() < 0) problem("$p/floor", "must not be negative")
+            return FeeTerms(id, code, amount, cadence, cls, waiver, floor)
         }
 
         fun termDeposit(o: Map<String, Any?>): TermDepositTerms {
@@ -634,6 +651,7 @@ object ProductIrParser {
         "ruleId", "rateType", "rate", "tiers", "dayCount", "accrualCadence",
         "capitalisationCadence", "accrualRounding", "postingRounding", "bonus",
     )
+    private val INTEREST_KEYS_V2 = arrayOf("capitalisationRounding", "finalResidue")
     internal val REPRICEABLE: Set<String> = setOf("interest.rate", "interest.bonus.rate")
     private val DECIMAL = Regex("^-?[0-9]+(\\.[0-9]+)?$")
     private val TAG = Regex("^[A-Z][A-Z0-9_]{0,31}$")

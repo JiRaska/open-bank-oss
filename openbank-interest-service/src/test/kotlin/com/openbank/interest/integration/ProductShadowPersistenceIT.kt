@@ -21,9 +21,10 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.uni
+import io.vertx.core.Vertx
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -31,6 +32,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.Executor
 import javax.sql.DataSource
 
 /**
@@ -152,8 +154,17 @@ internal class ProductShadowPersistenceIT {
         }
     }
 
-    private fun <T> onEventLoop(block: suspend () -> T): T =
-        VertxContextSupport.subscribeAndAwait { uni(CoroutineScope(Dispatchers.Unconfined)) { block() } }
+    /**
+     * Runs [block] the way Quarkus runs a `suspend` @Scheduled method: every resumption back on the Vert.x
+     * context. `Dispatchers.Unconfined` resumed on whichever thread finished the last suspension, so after the
+     * resolver's `withContext(Dispatchers.IO)` signature check the next reactive Panache call ran on an IO
+     * thread with no Vert.x context and failed (CompositeException -> IR_EVALUATION_FAILED).
+     */
+    private fun <T> onEventLoop(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
+        val context = Vertx.currentContext()
+        val onContext = Executor { command -> context.runOnContext { command.run() } }.asCoroutineDispatcher()
+        uni(CoroutineScope(onContext)) { block() }
+    }
 
     private fun <T> onEventLoopUni(work: () -> Uni<T>): T = VertxContextSupport.subscribeAndAwait(work)
 

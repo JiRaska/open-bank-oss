@@ -443,7 +443,9 @@ resource "aws_config_configuration_recorder_status" "audit" {
 # but nothing read them for threats (credential exfiltration, crypto-mining,
 # anomalous API callers, known-bad IPs). Enabled features:
 #   - EKS audit-log monitoring: reads the cluster audit feed (independent of the
-#     CloudWatch export above),
+#     CloudWatch export above), switchable (var.eks_audit_logs_monitoring_enabled,
+#     default ON): billed per audit event, ~$18/day on the sandbox fleet once the
+#     free trial ended,
 #   - runtime monitoring for EKS with the managed agent, OFF by default
 #     (var.runtime_monitoring_enabled): it is billed per monitored vCPU (~$7/day on
 #     the sandbox fleet) and overlaps Falco's runtime rules. One flag switches both
@@ -459,7 +461,7 @@ resource "aws_guardduty_detector" "this" {
 resource "aws_guardduty_detector_feature" "eks_audit" {
   detector_id = aws_guardduty_detector.this.id
   name        = "EKS_AUDIT_LOGS"
-  status      = "ENABLED"
+  status      = var.eks_audit_logs_monitoring_enabled ? "ENABLED" : "DISABLED"
 }
 
 resource "aws_guardduty_detector_feature" "runtime" {

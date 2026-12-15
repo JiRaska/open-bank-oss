@@ -9,7 +9,7 @@ import com.openbank.balance.application.port.out.LedgerPermitPort
 import com.openbank.balance.application.port.out.LedgerPermitRevocation
 import com.openbank.balance.application.port.out.PermitRequest
 import com.openbank.libs.web.SyntheticTaintClientFilter
-import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
+import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
@@ -32,7 +32,10 @@ import java.util.UUID
 /** Ledger restriction fence: read an account's restriction revision, request one posting permit. */
 @RegisterRestClient(configKey = "ledger-service")
 @RegisterProvider(SyntheticTaintClientFilter::class)
-@RegisterProvider(OidcClientRequestReactiveFilter::class)
+// ADR-0397 D2: the restriction fence admits balance's OWN principal only. This client's bearer is
+// minted by the NAMED oidc-client `ledger-restriction` (Keycloak client `openbank-balance`, ROLE_API
+// only) - never the shared `openbank-services` default client, which ledger_rest_ext.rego denies.
+@OidcClientFilter("ledger-restriction")
 @Path("/api/v1/ledger/restrictions")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
@@ -85,10 +88,13 @@ data class PermitClientRequest(
 data class PermitClientResponse(val issued: Boolean? = null)
 
 @ApplicationScoped
-class LedgerRestrictionPermitAdapter(@RestClient private val client: LedgerRestrictionPermitClient) :
-    LedgerPermitPort {
+class LedgerRestrictionPermitAdapter(
+    @RestClient private val client: LedgerRestrictionPermitClient,
+    private val identity: LedgerRestrictionIdentity,
+) : LedgerPermitPort {
     /** 200 either way; an explicit enrolled=false is the only "not fenced" answer (a 404 is an error). */
     override suspend fun accountRevision(accountId: UUID): Long? {
+        identity.requireConfigured()
         val response = client.account(accountId).awaitSuspending()
         return when (response.enrolled) {
             false -> null
@@ -97,8 +103,9 @@ class LedgerRestrictionPermitAdapter(@RestClient private val client: LedgerRestr
         }
     }
 
-    override suspend fun revoke(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitRevocation =
-        LedgerPermitRevocation.valueOf(
+    override suspend fun revoke(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitRevocation {
+        identity.requireConfigured()
+        return LedgerPermitRevocation.valueOf(
             checkNotNull(
                 client.revoke(
                     transactionId,
@@ -110,8 +117,14 @@ class LedgerRestrictionPermitAdapter(@RestClient private val client: LedgerRestr
                 "ledger revocation outcome missing"
             },
         )
+    }
 
-    override suspend fun issue(request: PermitRequest): Boolean = try {
+    override suspend fun issue(request: PermitRequest): Boolean {
+        identity.requireConfigured()
+        return issueChecked(request)
+    }
+
+    private suspend fun issueChecked(request: PermitRequest): Boolean = try {
         client.issue(
             request.transactionId.toString(),
             PermitClientRequest(

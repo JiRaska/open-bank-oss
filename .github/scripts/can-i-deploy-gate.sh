@@ -83,12 +83,37 @@ source_not_evaluated=0
 # Asked fresh immediately before a contract-free reconcile verdict, because the resolver's
 # "no committed pact names it" is a git fact about the source SHA and the broker is the live
 # side. Every failure is `unknown`, which refuses.
+# Content-free description of a body that would not parse: size, top-level JSON type and (for an
+# object) its key NAMES only, or the leading character class when it is not JSON at all. Never
+# echoes a value, so it is safe in a public log while still telling HTML / empty / array / wrong
+# envelope apart. Every failure of the probe itself degrades to the word "undescribed".
+broker_body_shape() {
+  local body="$1" kind keys lead
+  if kind="$(jq -r 'type' <<< "$body" 2>/dev/null)" && [ -n "$kind" ]; then
+    keys="$(jq -r 'if type=="object" then (keys|map(select(test("^[A-Za-z_]{1,24}$")))|.[:8]|join(",")) else "" end' <<< "$body" 2>/dev/null || true)"
+    printf 'bytes=%d json=%s keys=[%s]' "${#body}" "$kind" "$keys"
+    return
+  fi
+  lead="$(printf '%s' "$body" | tr -d '[:space:]' | cut -c1)"
+  case "$lead" in
+    '') lead=empty ;;
+    '<') lead=angle ;;
+    '[' | '{' | '"') lead=json-open ;;
+    [0-9]) lead=digit ;;
+    [A-Za-z]) lead=letter ;;
+    *) lead=other ;;
+  esac
+  printf 'bytes=%d json=no lead=%s' "${#body}" "$lead"
+}
+
 broker_integrations_naming() {
   local response frame status result rc auth
   auth="${PACT_BROKER_USERNAME:-}:${PACT_BROKER_PASSWORD:-}"
   # Keep the broker body and curl stderr private. Curl appends the status
   # after the body, even when -f rejects an HTTP error.
-  if response="$(curl -sf --max-time 20 -u "$auth" --write-out $'\nbroker-http-status:%{http_code}' \
+  # Ask for HAL explicitly: curl's default `Accept: */*` lets content negotiation pick any
+  # representation, and a non-JSON one reads as a parse failure (#1420).
+  if response="$(curl -sf --max-time 20 -u "$auth" -H 'Accept: application/hal+json' --write-out $'\nbroker-http-status:%{http_code}' \
       "${PACT_BROKER_URL:-}/integrations" 2>/dev/null)"; then
     rc=0
   else
@@ -124,7 +149,7 @@ broker_integrations_naming() {
   # Preserve earlier tokens even when a later JSON document fails parsing.
   if [ -n "$result" ]; then printf '%s\n' "$result"; fi
   if [ "$rc" -ne 0 ]; then
-    echo "::notice::Broker integrations unavailable: JSON parse or evaluation failure" >&2
+    echo "::notice::Broker integrations unavailable: JSON parse or evaluation failure ($(broker_body_shape "${response%$'\n'*}"))" >&2
     echo unknown
   elif [ "$result" != none ] && [ "$result" != some ]; then
     echo "::notice::Broker integrations unavailable: unexpected JSON schema" >&2

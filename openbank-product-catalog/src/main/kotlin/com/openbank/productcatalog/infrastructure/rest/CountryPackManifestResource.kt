@@ -107,7 +107,7 @@ data class CountryPackManifestRequest(
     val offeringId: UUID,
     val channel: String,
     val customerSegment: String,
-    val packs: List<PackReference>,
+    val packs: List<PackReference?>,
     val content: Map<String, Any?>,
     val envelope: CountryPackEnvelopeRequest,
 ) {
@@ -121,7 +121,7 @@ data class CountryPackManifestRequest(
             channel,
             customerSegment,
         ),
-        packs,
+        packs.mapIndexed { index, pack -> requireNotNull(pack) { "packs[$index] must not be null" } },
         content,
         envelope.domain(),
     )
@@ -132,22 +132,33 @@ data class CountryPackEnvelopeRequest(
     val version: Int,
     val effectiveFrom: Instant,
     val effectiveUntil: Instant?,
-    val sources: List<CountryPackSourceRequest>,
-    val owners: List<CountryPackOwnerRequest>,
-    val requiredControls: List<String>,
+    val sources: List<CountryPackSourceRequest?>,
+    val owners: List<CountryPackOwnerRequest?>,
+    val requiredControls: List<String?>,
     val compatibility: CountryPackCompatibilityRequest,
-    val evidence: List<CountryPackEvidenceRequest>,
+    val evidence: List<CountryPackEvidenceRequest?>,
 ) {
     fun domain() = CountryPackEnvelope(
         schemaVersion,
         version,
         effectiveFrom,
         effectiveUntil,
-        sources.map { CountryPackSource(it.reference, it.reviewedOn, it.applicableFrom, it.applicableUntil) },
-        owners.map { CountryPackOwner(it.ownerId, it.role) },
-        requiredControls,
+        sources.mapIndexed { index, source ->
+            val present = requireNotNull(source) { "envelope.sources[$index] must not be null" }
+            CountryPackSource(present.reference, present.reviewedOn, present.applicableFrom, present.applicableUntil)
+        },
+        owners.mapIndexed { index, owner ->
+            val present = requireNotNull(owner) { "envelope.owners[$index] must not be null" }
+            CountryPackOwner(present.ownerId, present.role)
+        },
+        requiredControls.mapIndexed { index, control ->
+            requireNotNull(control) { "envelope.requiredControls[$index] must not be null" }
+        },
         CountryPackCompatibility(compatibility.minSchemaVersion, compatibility.maxSchemaVersion),
-        evidence.map { CountryPackEvidence(it.requirement, it.evidenceRef) },
+        evidence.mapIndexed { index, item ->
+            val present = requireNotNull(item) { "envelope.evidence[$index] must not be null" }
+            CountryPackEvidence(present.requirement, present.evidenceRef)
+        },
     )
 }
 

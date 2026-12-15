@@ -67,6 +67,31 @@ Služba nemá doménový event outbox, ale `agent_audit_outbox` před odeslání
 
 Při vytvoření návrhu i při jeho schválení či zamítnutí se stav návrhu a odpovídající auditní událost zapisují v jedné databázové transakci. Pokud operace selže, oba zápisy se vrátí zpět. Také merge recorder zapisuje svůj záznam a odolný auditní outbox společně v jedné transakci. Doručení do Kafky probíhá až po těchto databázových transakcích a je typu at-least-once, takže konzumenti musí deduplikovat. Tato změna neopravuje historické chybějící auditní události. Aktivace Kafky zůstává výslovně řízená až do runtime atestace.
 
+## Routing red-team nálezů (ADR-0404)
+
+Schválený red-team nález se předá git-native routeru, který fail-closed otevře buď veřejný issue
+(mitigated), nebo privátní Security Advisory (exploitable / unclassified). Producentská strana je
+v této službě:
+
+- **Emit.** `application/SecurityFindingEmitter` zaznamená nález jako běžný agentní návrh
+  (`kind=security-finding`) a citlivý detail — title, reprodukční test, exposure, severity —
+  drží v metadatech návrhu (privátní HITL inbox), nikdy na žádném veřejném povrchu.
+- **Route.** `rest/RedteamFindingResource` (`POST /api/v1/redteam-findings/{proposalId}/route`,
+  `ROLE_OPERATOR`) volá `application/RouteApprovedFindingService`, fail-closed v pořadí guardů:
+  `NOT_FOUND` → `NOT_A_FINDING` (špatný `kind`) → `NOT_APPROVED` (stav ≠ `APPROVED`) → route.
+  Exposure se znovu parsuje fail-closed, takže neznámá hodnota routuje privátně.
+- **Dispatch.** `client/GithubRepositoryDispatchAdapter` (port `RedteamFindingRouterPort`) pošle
+  GitHub `repository_dispatch` (`event_type=redteam-finding`), jehož `client_payload` nese **pouze**
+  neprůhledné `proposal_id` a dva routing enumy (`exposure`, `severity`). Title i reprodukční test
+  jsou z `RoutedFinding` odstraněny konstrukčně, takže žádný útočníkův volný text nemůže dorazit
+  k routeru — na veřejném repu je vstup workflow vidět na stránce běhu a jeho logy jsou veřejné.
+  `proposal_id` musí odpovídat `^[A-Za-z0-9_-]{1,64}$`; cokoli jiného je odmítnuto před odesláním
+  (fail-closed, nic se nepošle) a router stejný vzor znovu ověří jako svůj první krok.
+
+Routing je **vypnutý, dokud není nakonfigurován**: bez `openbank.redteam.github-token` /
+`openbank.redteam.repo` adaptér nic nepošle a route vrátí `NOT_CONFIGURED` (`503`); nikdy neotevře
+veřejný kanál implicitně.
+
 ## Odolnost
 
 - `quarkus-smallrye-fault-tolerance` na odchozích voláních.

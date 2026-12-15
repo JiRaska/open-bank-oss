@@ -87,14 +87,13 @@ object WireDefaults {
     fun apply(objectMapper: ObjectMapper) = applyFeatures(objectMapper, serialization)
 }
 
-@Suppress("DEPRECATION") // ObjectMapper.configure(MapperFeature) is the only post-build hook in Jackson 2.
-private fun applyFeatures(
-    objectMapper: ObjectMapper,
-    serializationFeatures: Map<SerializationFeature, Boolean>,
-) {
+private fun applyFeatures(objectMapper: ObjectMapper, serializationFeatures: Map<SerializationFeature, Boolean>) {
     WireDefaults.deserialization.forEach { (feature, on) -> objectMapper.configure(feature, on) }
     serializationFeatures.forEach { (feature, on) -> objectMapper.configure(feature, on) }
-    WireDefaults.mapper.forEach { (feature, on) -> objectMapper.configure(feature, on) }
+    WireDefaults.mapper.forEach { (feature, on) ->
+        objectMapper.setConfig(objectMapper.serializationConfig.with(feature, on))
+        objectMapper.setConfig(objectMapper.deserializationConfig.with(feature, on))
+    }
     WireDefaults.node.forEach { (feature, on) -> objectMapper.configure(feature, on) }
     WireDefaults.generator.forEach { (feature, on) -> objectMapper.factory.configure(feature.mappedFeature(), on) }
 }

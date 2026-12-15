@@ -101,6 +101,15 @@ charters:
     source: openbank-control-liveness-sentinel LlmDiagnosisAdapter.SYSTEM_PROMPT (loads system.v2)
     placeholders: []
 
+  - id: redteam-router
+    status: pending
+    reason: >-
+      ADR-0404 registers the charter and its `propose.security.finding` tool; the fail-closed routing
+      contract, the enforced gate and the router workflow ship with it, but no in-repo loop sends a
+      system prompt on its behalf yet. The prompt is authored in the change that wires the
+      agent-service security-finding emitter (the deploy-gated build tail).
+    blocked_by: ADR-0404
+
   - id: product-author
     status: pending
     reason: >-

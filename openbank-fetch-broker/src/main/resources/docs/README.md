@@ -49,6 +49,10 @@ removed.
 
 The deployment manifests are delivered separately.
 
+## Contract-test evidence
+
+The regulatory-watcher's consumer contract is replayed against real Quarkus HTTP. Provider verification separately covers authenticated and anonymous requests and requires the committed pact file; it does not treat an empty interaction set as success.
+
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.26.2](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.26.1...balance-service-v1.26.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **balance:** call ledger restriction permits as a dedicated machine identity ([#18598](https://github.com/JiRaska/open-bank-oss/issues/18598)) ([800169d](https://github.com/JiRaska/open-bank-oss/commit/800169d7416a48b1c7bfe0a7a947c6c1f6b74673))
+
 ## [1.26.1](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.26.0...balance-service-v1.26.1) (2026-12-10)
 
 

@@ -34,6 +34,7 @@ class LedgerJournalAdapterTest {
                 status = "POSTED",
                 entryDate = "2026-11-30",
                 valueDate = "2026-11-30",
+                synthetic = false,
                 lines = listOf(JournalLineView(pocket, "CREDIT", BigDecimal("1.00"), "CZK")),
             ),
         )

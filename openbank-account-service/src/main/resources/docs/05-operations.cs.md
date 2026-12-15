@@ -110,6 +110,48 @@ odmítnutí se nic neuloží). Výsledky počítá `openbank_account_product_rev
 - `openbank_account_product_revision_unpinned` je dluh backfillu (účty z doby před V33); nesmí růst.
   Růst znamená, že nějaká cesta otevření pin vynechala. Viz 04-data, plán backfillu.
 
+### Product-IR onOpen shadow (ADR-0352 §9)
+
+Rozhoduje původní cesta otevření; shadow pouze porovnává. `ProductShadowScheduler` (každých 5 min,
+`openbank.account.product-shadow.*`) zařadí potvrzené účty s pinem do `account_product_shadow_input`
+(V43) a každý znovu rozhodne hookem `onOpen` revize, na kterou byl účet připnut, až po ověření
+publikačního podpisu (`openbank.account.product-shadow.verification.mode`: výchozí `disabled`,
+`openbao`, `hmac` jen dev/test). Nikdy neběží uvnitř otevření, takže ho nemůže zablokovat, zdržet ani
+shodit. Odmítnuté otevření nezapíše řádek, porovnávají se tedy jen povolená otevření.
+`openbank.account.product-ir.decision-mode` je výchozí `shadow`; neznámá hodnota zastaví start.
+
+`decision-mode: ir` (hotové, nikde zapnuté): ověřený hook `onOpen` rozhodne otevření dříve, než se cokoli
+zapíše (i před passport intentem), k okamžiku pinu, a odmítne, kde rozhodnout nedokáže; původní cesta nikdy
+nerozhoduje místo něj. Start selže pro `ir` s `verification.mode=disabled` nebo s ověřovatelem, který nejde
+sestavit (chybějící secret, nečitelný CA soubor). Odmítnutí vrací 503 `PRODUCT_IR_UNAVAILABLE` + `Retry-After` (důvody
+`REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE`, `RESOLUTION_FAILED`) nebo 422 `PRODUCT_IR_UNDECIDABLE`;
+důvod je v logu a v `refused_total{reason}`, odmítající pravidlo vrací
+422 `PRODUCT_IR_REJECTED`. Série (registrované na 0 v každém režimu):
+`openbank_product_ir_opening_decision_total{outcome=ALLOWED|NO_ONOPEN_RULES|REJECTED|REFUSED}` a
+`openbank_product_ir_opening_refused_total{reason}`. Před nastavením `ir` v prostředí: nulová divergence
+shadow tam a funkční ověření `openbao`. Rollback: `ACCOUNT_PRODUCT_IR_DECISION_MODE=shadow`.
+
+Série (`consumer="account"`): `openbank_product_shadow_inputs_total`,
+`openbank_product_shadow_compared_total{product,rule_id}`, `openbank_product_shadow_diverged_total{product,rule_id}`,
+`openbank_product_shadow_not_comparable_total{reason}`; workflow liveness `account-product-shadow`.
+
+- `diverged_total` nad nulou: IR by odmítlo otevření, které původní cesta povolila. Přečtěte řádek fronty
+  (`outcome = 'DIVERGED'`, `rule_id`) a revizi; nepřepínat.
+- `not_comparable{reason="verification_disabled"}`: ověření je vypnuté, nic se neporovnává. Nikdy to
+  není shoda.
+- `not_comparable{reason="rule_unmapped"}`: pravidlo `onOpen` závisí na atributech zákazníka, které stav
+  při otevření nenese; počítá se, neporovnává.
+- Workflow stale: scheduler přestal uspívat; hledejte v logu podu `product shadow`.
+- `openbank_product_shadow_completed_total{outcome}` počítá každý dokončený řádek fronty jednou (vstupy se
+  s ním sesouhlasí); `openbank_product_shadow_persist_failed_total` počítá řádky, které nešlo zapsat (lease je
+  vrátí s dalším pokusem). Dokončené řádky se mažou po `retention-days` (90).
+- `openbank_product_shadow_verifier_config_failed_total` nad nulou: ověření je špatně nastavené (neznámý režim,
+  `hmac` v produkci, chybějící secret, nečitelný CA soubor). Služba přesto startuje a otevírání účtů to
+  neovlivní, shadow ale nic neporovnává, dokud se konfigurace neopraví.
+- Předpoklady pro `verification.mode=openbao` (tato služba je nezajišťuje): role v OpenBao pro account
+  s `verify` jen na publikační klíč, `verification.openbao.ca-file` s CA OpenBao a egress NetworkPolicy
+  do OpenBao.
+
 ## Tech-stack version matrix
 
 Auto-generated z `libs.versions.toml` při buildu, dostupné v `/api/v1/info` payloadu:
@@ -182,3 +224,10 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+### Sandboxová fixture bez vítacího bonusu
+
+Nastavte `OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID` na UUID vyhrazené syntetické party a před
+jejím založením nebo aktivací ověřte nasazení Account. Operátorské Party API přijímá zadané UUID.
+Výjimka zachová aktivaci účtů CURRENT a SAVINGS a pro toto UUID vynechá kredit i jeho notifikaci.
+Pokud výjimku nepotřebujete, nechte proměnnou nenastavenou.

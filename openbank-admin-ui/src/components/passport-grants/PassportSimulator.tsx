@@ -8,7 +8,7 @@ import { ShortId, StatusBadge } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { CatalogV2Error } from '@/lib/product-catalog-v2'
 import {
-  PASSPORT_MODES, isCountryCode, isPackSetDigest, isUuid, simulatePassportAdmission,
+  PASSPORT_MODES, isCountryCode, isPackSetDigest, isUuid, simulatePassportAdmission, trimValues,
   type PassportAdmissionSimulation, type PassportAdmissionSimulationRequest, type PassportGrantMode,
 } from '@/lib/passport-grants'
 import type { PassportAccountAdmissionRequest, PassportCommitmentRequest } from '@/lib/generated/product-catalog-v2'
@@ -39,22 +39,24 @@ export function PassportSimulator({ renderExplanation }: {
   const [busy, setBusy] = useState(false)
   const [simulatedMode, setSimulatedMode] = useState<PassportGrantMode>('FOS')
 
-  const valid = isUuid(form.bankId) && isUuid(form.establishmentId) && isUuid(form.revisionId)
-    && isCountryCode(form.hostCountry) && form.channel.trim() !== '' && form.customerSegment.trim() !== ''
-    && (form.offeringId === '' || isUuid(form.offeringId))
-    && (form.packSetDigest === '' || isPackSetDigest(form.packSetDigest))
-    && (form.evaluationTime === '' || Number.isFinite(Date.parse(form.evaluationTime)))
+  // Validate and send the same trimmed values, so what was checked is what the backend receives.
+  const trimmed = trimValues(form)
+  const valid = isUuid(trimmed.bankId) && isUuid(trimmed.establishmentId) && isUuid(trimmed.revisionId)
+    && isCountryCode(trimmed.hostCountry) && trimmed.channel !== '' && trimmed.customerSegment !== ''
+    && (trimmed.offeringId === '' || isUuid(trimmed.offeringId))
+    && (trimmed.packSetDigest === '' || isPackSetDigest(trimmed.packSetDigest))
+    && (trimmed.evaluationTime === '' || Number.isFinite(Date.parse(trimmed.evaluationTime)))
 
   const run = async () => {
     setBusy(true)
     try {
       const request: PassportAdmissionSimulationRequest = {
-        bankId: form.bankId, establishmentId: form.establishmentId, hostCountry: form.hostCountry, mode: form.mode,
-        revisionId: form.revisionId, channel: form.channel.trim(), customerSegment: form.customerSegment.trim(),
-        operation: form.operation,
-        ...(form.offeringId ? { offeringId: form.offeringId } : {}),
-        ...(form.packSetDigest ? { packSetDigest: form.packSetDigest } : {}),
-        ...(form.evaluationTime ? { evaluationTime: new Date(form.evaluationTime).toISOString() } : {}),
+        bankId: trimmed.bankId, establishmentId: trimmed.establishmentId, hostCountry: trimmed.hostCountry, mode: trimmed.mode,
+        revisionId: trimmed.revisionId, channel: trimmed.channel, customerSegment: trimmed.customerSegment,
+        operation: trimmed.operation,
+        ...(trimmed.offeringId ? { offeringId: trimmed.offeringId } : {}),
+        ...(trimmed.packSetDigest ? { packSetDigest: trimmed.packSetDigest } : {}),
+        ...(trimmed.evaluationTime ? { evaluationTime: new Date(trimmed.evaluationTime).toISOString() } : {}),
       }
       setResult(await simulatePassportAdmission(request))
       setSimulatedMode(request.mode)

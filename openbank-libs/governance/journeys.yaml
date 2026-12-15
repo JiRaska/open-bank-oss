@@ -199,9 +199,12 @@ journeys:
       must go red rather than time out silently, and it must fail on the missing balance
       change rather than only on a transport error.
     blocked_by: >-
-      ADR-0252 phase 1 (#4348) — needs bank-owned synthetic parties with the SYNTHETIC taint
-      propagated to the ledger and the regulatory aggregates. Running this before the taint
-      exists would post synthetic movements into FINREP/COREP and the AML baseline.
+      ADR-0252 phase 1 (#4348) — the taint plumbing has landed (the payment workflow carries
+      x-openbank-synthetic end to end, the ledger stores a synthetic dimension with REAL_ONLY
+      default trial balances, and the finrep and fraud outbox paths are taint-aware), but the
+      journey still needs a provisioned trusted synthetic payment principal and one verified
+      end-to-end run proving exclusion from FINREP/COREP and the AML baseline before it can
+      move money on a schedule.
 
   - id: push-delivery
     title: "Push notification reaches a device"
@@ -617,8 +620,9 @@ journeys:
       fixture and passkey counter. It stays planned until the owner provisions that fixture
       (vault `mcp-synthetic/proposal-runner`) with a bank-controlled test device, supplies the
       site overrides, publishes and digest-pins the harness image, and unsuspends after a
-      reviewed run; until a trace connects the exact signed proposal to one admission; and
-      until SYNTHETIC propagation to the ledger and exclusion from regulatory aggregates are
+      reviewed run; until the landed hash-linked audit chain of payment-proposal decisions
+      (#18009) is traced end to end from the exact signed proposal to one admission (#16605);
+      and until SYNTHETIC propagation to the ledger and exclusion from regulatory aggregates are
       verified (ADR-0252 phase 1, #4348), which the harness reports PENDING, never as a pass.
 
 # ---------------------------------------------------------------------------------------
@@ -642,14 +646,16 @@ journeys:
 #   set is still unbuilt (#4348). This closes the gap that matters most first.
 money_path_accountability:
 
-  # All twenty-three share one blocker today, so it is stated once rather than pasted
-  # twenty-three times — a per-service copy of the same sentence is not more information, and
+  # All twenty-eight share one blocker today, so it is stated once rather than pasted
+  # twenty-eight times — a per-service copy of the same sentence is not more information, and
   # it drifts. Where a service's situation genuinely differs, it gets its own `note`.
   default_blocker: >-
-    ADR-0252 phase 1 (#4348) — no journey can drive a money-path service in production until
-    bank-owned synthetic parties exist and the SYNTHETIC taint reaches the ledger and the
-    regulatory aggregates. Until then, exercising these paths would post synthetic movements
-    into FINREP/COREP/AnaCredit and the AML baseline.
+    ADR-0252 phase 1 (#4348) — the canary parties and the SYNTHETIC taint plumbing exist
+    (a ledger dimension with REAL_ONLY default populations, taint-aware finrep and fraud
+    outbox paths), but no money-moving journey runs in production until the taint is verified
+    end to end on that journey's own path and its exclusion from FINREP/COREP/AnaCredit and
+    the AML baseline is proven. Until that per-journey verification exists, exercising these
+    paths would post synthetic movements into the regulatory aggregates and the AML baseline.
 
   services:
     - service: openbank-ledger-service
@@ -711,9 +717,9 @@ money_path_accountability:
         ADR-0283 phase 1 (#8809). The card money path: authorise (hold) → clear → posted CARD-rail
         journal through transaction-service. The journey for it is the one named above for
         card-issuance, and it is blocked by the default blocker: a clearing posts a real debit, so
-        it cannot run until the SYNTHETIC taint reaches the ledger. Its in-repo sandbox acquirer is
+        it cannot run until the taint is verified end to end for the card-clearing path. Its in-repo sandbox acquirer is
         off in every deployed environment. When the journey lands it should assert the posted
-        transaction by its ledger key (card-clearing:<authorizationId>:<key> once #11990 lands), not the HTTP status
+        transaction by its ledger key (`card-clearing:<authorizationId>:h:<hash>`, #11990), not the HTTP status
         — a SKIPPED_DISABLED posting also answers 200.
     - service: openbank-pension-service
       note: >-

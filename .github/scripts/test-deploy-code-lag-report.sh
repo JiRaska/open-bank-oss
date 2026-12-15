@@ -82,6 +82,13 @@ jq -e '.entries[] | select(.service=="openbank-pending-svc")
        | (.pinned_commit == "placeholder") and (.oldest_src_age_hours >= 6)' <<< "$REPORT_JSON" >/dev/null \
   || { echo "FAIL: pending-svc entry must be reported as placeholder"; echo "$REPORT_JSON"; exit 1; }
 
+# The sandbox overlay updates the lagging pin even though main keeps the stale template.
+mkdir effective-components
+sed "s/openbank-lag-svc:sandbox-${C0}/openbank-lag-svc:sandbox-${TIP}-run123/" \
+  openbank-infra/gitops/components/deploy.yaml > effective-components/deploy.yaml
+EFFECTIVE_JSON="$(NOW_EPOCH="$NOW_EPOCH" bash "$REPORT" 6 effective-components)"
+jq -e '[.entries[].service] == ["openbank-pending-svc"]' <<< "$EFFECTIVE_JSON" >/dev/null
+
 # Inside the grace window nothing is reported even though the probe still sees the lag.
 GRACE_JSON="$(NOW_EPOCH="$NOW_EPOCH" bash "$REPORT" 24)"
 [ "$(jq '.entries | length' <<< "$GRACE_JSON")" = 0 ] \

@@ -4,6 +4,7 @@
 
 package com.openbank.pension.application.port.out
 
+import com.openbank.pension.domain.contribution.ContributionSource
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -82,9 +83,32 @@ interface FundAdministrationPort {
     /** Buys units for [amount] in the contract's elected strategy; returns the order reference. */
     suspend fun subscribe(contractId: UUID, amount: BigDecimal, currency: String, idempotencyKey: String): String
 
+    /**
+     * Buys units for an immutable, already-credited contribution. Production adapters persist
+     * [origin] and the selected contract/fund-strategy decision before contacting the register.
+     * Other callers (transfers, reversals and annuities) keep using [subscribe].
+     */
+    suspend fun subscribeContribution(
+        contractId: UUID,
+        amount: BigDecimal,
+        currency: String,
+        idempotencyKey: String,
+        origin: ContributionOrderOrigin,
+    ): String
+
     /** Sells units worth [amount] at the latest NAV, pro rata across the holdings. */
     suspend fun redeem(contractId: UUID, amount: BigDecimal, currency: String, idempotencyKey: String): Redemption
 
     /** Compensates [redemption] (a failed transfer-out) by re-buying its amount, idempotently. */
     suspend fun reverseRedemption(contractId: UUID, redemption: Redemption, currency: String)
 }
+
+/** Source identity already committed in the contribution ledger before fund placement starts. */
+data class ContributionOrderOrigin(
+    val contributionId: UUID,
+    val paymentId: String,
+    val source: ContributionSource,
+    val employerPartyId: UUID?,
+    val valueDate: LocalDate,
+    val receivedAt: Instant,
+)

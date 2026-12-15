@@ -14,12 +14,16 @@ import com.openbank.interest.domain.model.InterestRateConfig
 import com.openbank.interest.domain.tax.TaxProfile
 import com.openbank.interest.domain.tax.TaxResidency
 import com.openbank.interest.domain.tax.TaxpayerType
+import com.openbank.interest.infrastructure.outbox.InterestRecordOnlyOutbox
 import com.openbank.interest.infrastructure.persistence.entity.InterestAccrualEntity
 import com.openbank.interest.infrastructure.persistence.entity.InterestCapitalizationEntity
+import com.openbank.interest.infrastructure.persistence.entity.InterestOutboxEntity
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
@@ -48,11 +52,16 @@ import java.util.UUID
  * See [LedgerBoundary]'s KDoc for exactly what is real here and what is not.
  */
 @QuarkusTest
+@TestProfile(CapitalizationLedgerBoundaryIT.RecordOnlyProfile::class)
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_interest_it")],
 )
 class CapitalizationLedgerBoundaryIT {
+    class RecordOnlyProfile : QuarkusTestProfile {
+        override fun getConfigOverrides(): Map<String, String> =
+            mapOf("openbank.interest.record-only-enabled" to "true")
+    }
 
     @Inject
     lateinit var service: CapitalizeInterestUseCase
@@ -77,6 +86,31 @@ class CapitalizationLedgerBoundaryIT {
     @BeforeEach
     fun clearLedger() {
         ledger.reset()
+    }
+
+    @Test
+    fun `native capitalization persists ledger classification on both outbox events`() {
+        for (synthetic in listOf(true, false)) {
+            val accountId = UUID.randomUUID()
+            persistAccrual(accountId, "100.000000", periodTo)
+            ledger.syntheticForNextBooking = synthetic
+
+            val cap = capitalize(accountId)
+
+            assertThat(cap.ledgerEntryId).isEqualTo(ledger.booked().last().receipt.journalId)
+            val events = VertxContextSupport.subscribeAndAwait {
+                sf.withSession { session ->
+                    session.createQuery(
+                        "FROM InterestOutboxEntity WHERE aggregateId = :capId",
+                        InterestOutboxEntity::class.java,
+                    ).setParameter("capId", cap.id).resultList
+                }
+            }!!
+            assertThat(events.map { it.eventType to it.synthetic }).containsExactlyInAnyOrder(
+                InterestRecordOnlyOutbox.EVENT_TYPE to synthetic,
+                "interest.withholding.recorded.v1" to synthetic,
+            )
+        }
     }
 
     // --- Finding 1: every posting 400'd, in every currency, under every treatment ---------------
@@ -297,7 +331,9 @@ class CapitalizationLedgerBoundaryIT {
             exemptCode = "TREATY-CZ-DE",
         )
 
-        VertxContextSupport.subscribeAndAwait { accrualRepo.claimForCapitalization(ids, periodTo, frozen) }
+        VertxContextSupport.subscribeAndAwait {
+            accrualRepo.claimForCapitalization(ids, periodTo, frozen, BigDecimal("12.35"))
+        }
 
         val claimed = VertxContextSupport.subscribeAndAwait {
             accrualRepo.findClaimedForCapitalization(accountId, PRODUCT)
@@ -305,6 +341,8 @@ class CapitalizationLedgerBoundaryIT {
         assertThat(claimed).hasSize(1)
         assertThat(claimed.single().claimedTaxProfile).isEqualTo(frozen)
         assertThat(claimed.single().claimedPeriodTo).isEqualTo(periodTo)
+        // V23: the decided gross is frozen with the claim and survives the round trip (replayed on retry).
+        assertThat(claimed.single().claimedGrossAmount).isEqualByComparingTo("12.35")
     }
 
     // --- Helpers ---------------------------------------------------------------------------------

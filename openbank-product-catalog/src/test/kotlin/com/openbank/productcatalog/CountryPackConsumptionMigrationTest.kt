@@ -29,14 +29,14 @@ class CountryPackConsumptionMigrationTest {
     lateinit var dataSource: DataSource
 
     @Test
-    fun `V23 to V24 preserves exact replay but fences first consumption`() {
+    fun `V23 to V27 preserves exact replay but fences first consumption`() {
         val schema = "v23_replay_${UUID.randomUUID().toString().replace("-", "")}"
         migrate(schema, "23")
         val fixture = HistoricalPermits()
         inSchema(schema) { db ->
             seedHistoricalPermits(db, fixture)
         }
-        migrate(schema, "24")
+        migrate(schema, "27")
         inSchema(schema) { db ->
             assertEquals(fixture.consumedAt.toInstant(), db.consume(fixture.consumed, fixture.revision)?.toInstant())
             val pendingReceipt = db.consume(fixture.pending, fixture.revision)
@@ -49,8 +49,8 @@ class CountryPackConsumptionMigrationTest {
 
     @Test
     fun `an expired approved pack does not admit first consumption`() {
-        val schema = "v24_expired_${UUID.randomUUID().toString().replace("-", "")}"
-        val fixture = seededAtV24(schema)
+        val schema = "v27_expired_${UUID.randomUUID().toString().replace("-", "")}"
+        val fixture = seededAtV27(schema)
         inSchema(schema) { db ->
             db.insertApprovedPack(
                 fixture,
@@ -66,8 +66,8 @@ class CountryPackConsumptionMigrationTest {
 
     @Test
     fun `a not yet effective approved pack does not admit first consumption`() {
-        val schema = "v24_future_${UUID.randomUUID().toString().replace("-", "")}"
-        val fixture = seededAtV24(schema)
+        val schema = "v27_future_${UUID.randomUUID().toString().replace("-", "")}"
+        val fixture = seededAtV27(schema)
         inSchema(schema) { db ->
             db.insertApprovedPack(fixture, "CURRENT_TIMESTAMP + interval '1 day'", "NULL")
             assertNull(db.consume(fixture.pending, fixture.revision), "a future pack must not admit")
@@ -76,8 +76,8 @@ class CountryPackConsumptionMigrationTest {
 
     @Test
     fun `an approved pack admits only inside its validity window`() {
-        val schema = "v24_window_${UUID.randomUUID().toString().replace("-", "")}"
-        val fixture = seededAtV24(schema)
+        val schema = "v27_window_${UUID.randomUUID().toString().replace("-", "")}"
+        val fixture = seededAtV27(schema)
         inSchema(schema) { db ->
             db.insertApprovedPack(
                 fixture,
@@ -98,12 +98,12 @@ class CountryPackConsumptionMigrationTest {
         }
     }
 
-    /** Permits predate V24 (its insert fence would refuse them), exactly as in production history. */
-    private fun seededAtV24(schema: String): HistoricalPermits {
+    /** Permits predate V27 (its insert fence would refuse them), exactly as in production history. */
+    private fun seededAtV27(schema: String): HistoricalPermits {
         migrate(schema, "23")
         val fixture = HistoricalPermits()
         inSchema(schema) { db -> seedHistoricalPermits(db, fixture) }
-        migrate(schema, "24")
+        migrate(schema, "27")
         return fixture
     }
 

@@ -6,8 +6,10 @@ package com.openbank.balance.contract
 
 import com.openbank.balance.application.port.out.LedgerPermitRevocation
 import com.openbank.balance.application.port.out.PermitRequest
+import com.openbank.balance.infrastructure.client.LedgerRestrictionIdentity
 import com.openbank.balance.infrastructure.client.LedgerRestrictionPermitAdapter
 import com.openbank.balance.infrastructure.client.LedgerRestrictionPermitClient
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.Test
 import java.lang.reflect.Method
 import java.math.BigDecimal
 import java.time.Instant
+import java.util.Optional
 import java.util.UUID
 
 /** Literal wire-contract assertions; this is not a consumer pact requiring provider replay. */
@@ -55,7 +58,10 @@ class LedgerRestrictionPermitClientContractTest {
 
         assertThatThrownBy {
             runBlocking {
-                LedgerRestrictionPermitAdapter(client).issue(
+                LedgerRestrictionPermitAdapter(
+                    client,
+                    LedgerRestrictionIdentity(Optional.of("present"), SimpleMeterRegistry()),
+                ).issue(
                     PermitRequest(
                         accountId = id,
                         currency = "CZK",

@@ -42,3 +42,14 @@ path "openbank/data/mcp-synthetic-sandbox/read-issuer-client-trust" {
 path "openbank/data/mcp-synthetic/runner" {
   capabilities = ["create", "update", "read"]
 }
+
+# Developer-memory workload credentials, projected into its namespace by ESO.
+# One explicit KV entry; no wildcard over sibling paths.
+path "openbank/data/developer-memory" {
+  capabilities = ["create", "update", "read", "patch"]
+}
+
+# LiteLLM provider keys: patch a single field, never rewrite the whole entry.
+path "openbank/data/litellm" {
+  capabilities = ["read", "patch"]
+}

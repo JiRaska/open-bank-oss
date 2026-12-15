@@ -113,12 +113,27 @@ spec:
             severity: critical
             team: pension
           annotations:
+            absence: "covered-by:PensionStateContributionDeadlineGaugeAbsent"
             summary: "Pension state-contribution deadline missed"
             description: >-
               The daily state-contribution check counts {{ $value }} item(s) past their {{ $labels.kind }}
               deadline (claim_filing: claims not filed in their quarter; claim_payment: filed claims
               the agency has not paid when expected; return_due: returns not reported by the 10th).
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionstatecontributiondeadlinebreached"
+
+        - alert: PensionStateContributionDeadlineGaugeAbsent
+          expr: |
+            absent(openbank_pension_state_contribution_deadline_breaches)
+            and on() (max(openbank_workflow_success_recorded{workflow="pension-state-contribution-deadlines"}) == 1)
+          for: 15m
+          labels:
+            severity: warning
+            team: pension
+          annotations:
+            summary: "The state-contribution check succeeded but publishes no breach gauge"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionstatecontributiondeadlinegaugeabsent"
+            description: >-
+              The daily state-contribution check recorded a success, yet openbank_pension_state_contribution_deadline_breaches does not exist, so PensionStateContributionDeadlineBreached cannot fire.
 
     - name: openbank.pension.integrations
       interval: 1m

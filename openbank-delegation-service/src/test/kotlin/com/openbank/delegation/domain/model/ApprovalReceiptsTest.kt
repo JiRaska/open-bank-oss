@@ -35,6 +35,23 @@ class ApprovalReceiptsTest {
     }
 
     @Test
+    fun `JCS rejects lone surrogates excessive nesting and output beyond its caller bound`() {
+        listOf("\uD800", "\uDC00").forEach { surrogate ->
+            assertThatThrownBy { Jcs.canonicalize(mapOf("mcpClientId" to surrogate)) }
+                .isInstanceOf(IllegalArgumentException::class.java)
+            assertThatThrownBy { Jcs.canonicalize(mapOf("auditRef" to mapOf("hash" to surrogate))) }
+                .isInstanceOf(IllegalArgumentException::class.java)
+            assertThatThrownBy { Jcs.canonicalize(mapOf(surrogate to "value")) }
+                .isInstanceOf(IllegalArgumentException::class.java)
+        }
+        var nested: Any = "value"
+        repeat(65) { nested = mapOf("nested" to nested) }
+        assertThatThrownBy { Jcs.canonicalize(nested) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { Jcs.canonicalize(mapOf("x" to "y".repeat(20)), maxChars = 10) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
     fun `the signed body names its type, version, key and algorithm and never the payee`() {
         val body = statement.body("kid-1")
         assertThat(body).containsEntry("type", "openbank.mcp.proposal.receipt").containsEntry("v", 1)

@@ -22,7 +22,8 @@ describe('Test Intelligence performance coverage scope', () => {
 
     expect(scenarios).toContain('id: money-path-smoke')
     expect(scenarios).toContain('execution_mode: planned-read-only-sandbox')
-    expect(scenarios).toContain('blocker: No isolated money-path target, dedicated runner, and verified least-privilege read identity')
+    expect(scenarios).toContain('an AUTHENTICATED cross-service read against a configured sandbox')
+    expect(scenarios).toContain('an isolated money-path sandbox target reachable from a GitHub-hosted runner')
     // The declared scope is a living list (money-path read lanes join it); pin the two v1
     // members rather than the exact literal so a scope addition does not rewrite this guard.
     const declared = workflow.match(/DECLARED = \[([\s\S]*?)\]/)

@@ -44,6 +44,15 @@ export interface AgentPersona {
 // operational truth continue to come exclusively from agents.yaml; these labels only
 // translate each charter into language a non-technical colleague can scan quickly.
 const PERSONAS: Record<string, PersonaDefinition> = {
+  // ADR-0404: the red-team finding router. Control-plane, propose-only; this persona exists so the
+  // charter does not render as "Nový kolega" and so csName stays unique in the registry.
+  'redteam-router': {
+    name: { cs: 'Ruda', en: 'Red' }, role: { cs: 'Třídič red-team nálezů', en: 'Red-team finding router' },
+    purpose: { cs: 'Přebírá potvrzené red-team nálezy a bezpečně je předává do gitového triage — veřejné issue jen pro zmírněný nález, jinak privátní advisory.', en: 'Takes confirmed red-team findings and hands them to git-native triage — a public issue only for a mitigated finding, a private advisory otherwise.' },
+    value: { cs: 'Zajišťuje, že zneužitelný nález nikdy neskončí ve veřejném issue (fail-closed).', en: 'Ensures an exploitable finding never lands in a public issue (fail-closed).' },
+    talents: [{ cs: 'Fail-closed třídění', en: 'Fail-closed triage' }, { cs: 'Návrh k lidskému schválení', en: 'Human-approval proposals' }, { cs: 'Git-native předání', en: 'Git-native hand-off' }],
+    accent: '#b91c1c', glow: '#fecaca', shell: '#fef2f2', variant: 'guard', icon: Radar,
+  },
   'compliance-officer': {
     name: { cs: 'Ada', en: 'Ada' }, role: { cs: 'Strážkyně pravidel', en: 'Rules guardian' },
     purpose: { cs: 'Hlídá AML, sankce, GDPR a PSD2 a připravuje podklady pro lidské rozhodnutí.', en: 'Watches AML, sanctions, GDPR and PSD2 and prepares evidence for a human decision.' },

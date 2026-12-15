@@ -13,7 +13,8 @@ WHY A GATE AND NOT ONLY THE PARSER
     itself so the two cannot drift: a limit raised in the schema is raised here in the same commit.
 
 WHAT IT CHECKS, per document (an IR file or the `revision` of a scenario):
-    * irVersion is a supported version (the schema's `const`);
+    * irVersion is a supported version (the `const` of its own `v<N>.schema.json`; each document is
+      held to the maxima of its version's schema);
     * tiers <= maxItems, fees <= maxItems, rules per hook <= maxItems, notify variables <= maxProperties;
     * predicate nesting depth <= MAX_PREDICATE_DEPTH (the one limit the schema cannot express — a
       recursive $ref has no depth bound — so it is read from the schema's description sentence);
@@ -167,6 +168,18 @@ def run(root: pathlib.Path, enforce: bool) -> int:
         print(f"::error::{SCHEMA} is missing — the limits have no source; refusing to report a pass")
         return 1
     limits = load_limits(schema_path)
+    # One immutable schema per irVersion (ADR-0352 §1): a document is held to the maxima of ITS version's
+    # schema. A version with no schema file falls back to v1's limits, whose irVersion check then reds it.
+    by_version = {limits["irVersion"]: limits}
+    for other in sorted(schema_path.parent.glob("v[0-9]*.schema.json")):
+        if other != schema_path:
+            lim = load_limits(other)
+            by_version[lim["irVersion"]] = lim
+
+    def limits_for(doc: dict) -> dict:
+        rev = doc.get("revision") if isinstance(doc.get("revision"), dict) else doc
+        return by_version.get(rev.get("irVersion"), limits)
+
     subs = subjects(root)
     print(f"SUBJECTS={len(subs)}")
     if not subs:
@@ -175,7 +188,8 @@ def run(root: pathlib.Path, enforce: bool) -> int:
     findings: list[str] = []
     for path, kind, doc in subs:
         rel = str(path.relative_to(root))
-        findings += check_scenario(doc, limits, rel) if kind == "scenario" else check_document(doc, limits, rel)
+        lim = limits_for(doc)
+        findings += check_scenario(doc, lim, rel) if kind == "scenario" else check_document(doc, lim, rel)
     for line in findings:
         print(f"::{'error' if enforce else 'warning'}::{line}")
     if findings:
@@ -209,12 +223,14 @@ def _valid_ir() -> dict:
 def self_test() -> int:
     ok = True
 
-    def case(label: str, docs: dict[str, dict], want_exit: int, text: str) -> None:
+    def case(label: str, docs: dict[str, dict], want_exit: int, text: str, extra_schemas: dict[str, str] | None = None) -> None:
         nonlocal ok
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / SCHEMA).parent.mkdir(parents=True)
             (root / SCHEMA).write_text(_schema_text(), encoding="utf-8")
+            for name, text_ in (extra_schemas or {}).items():
+                (root / SCHEMA).with_name(name).write_text(text_, encoding="utf-8")
             for name, doc in docs.items():
                 p = root / name
                 p.parent.mkdir(parents=True, exist_ok=True)
@@ -259,6 +275,14 @@ def self_test() -> int:
     v2 = _valid_ir()
     v2["irVersion"] = 2
     case("an unsupported irVersion is red", {"a/ir.json": v2}, 1, "irVersion 2 is not the supported 1")
+    v2_schema = _schema_text().replace('"const": 1 }', '"const": 2 }', 1)
+    case("a v2 document is held to the v2 schema and is green", {"a/ir.json": v2}, 0, "SUBJECTS=1", {"v2.schema.json": v2_schema})
+    v2_over = json.loads(json.dumps(v2))
+    v2_over["hooks"]["onClose"] = [{"ruleId": f"c.{i}", "action": {"type": "NOTIFY", "templateId": "t"}} for i in range(33)]
+    case("a v2 document over the v2 limits is red", {"a/ir.json": v2_over}, 1, "33 rules exceeds the limit 32", {"v2.schema.json": v2_schema})
+    v3 = json.loads(json.dumps(v2))
+    v3["irVersion"] = 3
+    case("a version with no schema is red even when another extra schema exists", {"a/ir.json": v3}, 1, "irVersion 3 is not the supported 1", {"v2.schema.json": v2_schema})
 
     scenario = {"name": "s", "revision": _valid_ir(), "state": {}, "steps": [{"at": "x", "hook": "onOpen", "expected": [{"type": "NOTIFY"}] * 65}]}
     case("65 expected instructions in a scenario step is red", {"g/s.json": scenario}, 1, "65 expected instructions exceeds maxInstructionsPerEvaluation 64")

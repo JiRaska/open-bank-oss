@@ -244,14 +244,23 @@
         "inso-28-174"
       ],
       "provision": "InsO s.28(1), s.174",
-      "expected": "Track filing deadline from the opening order and file with the administrator.",
+      "expected": "Track the filing deadline set by the court in the opening order (InsO s.28(1): 2 weeks to 3 months, stored as 14-92 days) and file with the administrator; the exact date comes from the order.",
       "obligations": [
         "de-insolvency-claim-filing"
       ],
       "controls": [
         "insolvency-creditor-claims"
       ],
-      "deadline": null,
+      "deadline": {
+        "rule": "court-set",
+        "min": 14,
+        "max": 92,
+        "unit": "days",
+        "anchor": "opening-order-published",
+        "calendar": null,
+        "zone": "Europe/Berlin",
+        "verification": "derived"
+      },
       "applies_when": "always",
       "verification": "verified"
     },

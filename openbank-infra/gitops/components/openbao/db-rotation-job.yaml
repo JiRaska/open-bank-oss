@@ -86,7 +86,10 @@ spec:
                     - ALL
               env:
                 - name: BAO_ADDR
-                  value: "http://openbao.vault.svc:8200"
+                  value: "https://openbao.vault.svc:8203"
+                # #18710: trust anchor for the TLS listener (openbank-ca root, from Secret openbao-tls).
+                - name: BAO_CACERT
+                  value: /openbao-ca/ca.crt
                 # BAO_TOKEN is intentionally left unset; configure.sh authenticates
                 # via the Kubernetes auth method using the pod's projected SA token.
                 # This avoids any long-lived token secret (ADR-0034 zero-standing-token).
@@ -147,7 +150,17 @@ spec:
                 - name: config
                   mountPath: /config
                   readOnly: true
+                - name: openbao-ca
+                  mountPath: /openbao-ca
+                  readOnly: true
           volumes:
+            # Only ca.crt is projected; the listener's private key never leaves the server pod.
+            - name: openbao-ca
+              secret:
+                secretName: openbao-tls
+                items:
+                  - key: ca.crt
+                    path: ca.crt
             - name: config
               configMap:
                 name: openbao-db-rotation-config

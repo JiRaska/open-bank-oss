@@ -142,6 +142,11 @@ authority. Registered policies are append-only per schema version.
 A schema with a policy publishes only when every declared role has approved the exact content digest.
 Each role must be approved by a different principal, and never by the maker. Approvals go through
 `/api/v2/offerings/{o}/revisions/{r}/approvals/{role}`. `/pension-approvals` is a deprecated alias.
+The digest binds the revision number, not the row's optimistic-lock version (#18049). Approvals
+given under the earlier lock-version form keep verifying: the lock version each was computed at is
+recorded, so a later draft write that leaves the approved content unchanged does not invalidate them,
+while a content change does, exactly as for current approvals. Such a draft keeps collecting under
+that one digest, and a published revision keeps the digest frozen at publication.
 
 Deployment config binds each authority to the scope and realm role a token must carry together:
 `openbank.catalog.approval.authorities.<AUTHORITY>`.

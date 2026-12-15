@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.21.0](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.20.0...billing-service-v0.21.0) (2026-12-13)
+
+
+### Features
+
+* **billing:** alert on product-IR fact-unsupported skips (ADR-0352) ([#18708](https://github.com/JiRaska/open-bank-oss/issues/18708)) ([ca0d6c8](https://github.com/JiRaska/open-bank-oss/commit/ca0d6c81a050fb8bac72f695b9b5c041d8fffeb9))
+* **billing:** count shadow evaluations that hit an unsupported IR fact ([#18715](https://github.com/JiRaska/open-bank-oss/issues/18715)) ([2862775](https://github.com/JiRaska/open-bank-oss/commit/2862775396ec69d670735941d4145726c6cdf943))
+
+## [0.20.0](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.19.0...billing-service-v0.20.0) (2026-12-12)
+
+
+### Features
+
+* **billing:** let the verified product IR decide fees under decision-mode ir ([#18613](https://github.com/JiRaska/open-bank-oss/issues/18613)) ([b6693e8](https://github.com/JiRaska/open-bank-oss/commit/b6693e83d31bd240aaa6d3874d8dcefbb44c6c42))
+
 ## [0.19.0](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.18.0...billing-service-v0.19.0) (2026-11-09)
 
 

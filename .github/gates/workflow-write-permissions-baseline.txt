@@ -88,6 +88,10 @@ platform-tofu.yml|job:apply|id-token
 platform-tofu.yml|job:infracost|pull-requests
 platform-tofu.yml|job:plan|id-token
 record-agent-merge.yml|job:raise-issue|issues
+# ADR-0404 red-team finding router: the route job files a labelled PUBLIC issue (mitigated class)
+# or a PRIVATE security advisory (exploitable/unclassified, fail-closed). Both writes are scoped to
+# this one job; it opens nothing public for a non-mitigated finding.
+redteam-finding-route.yml|job:route|issues
 release-please.yml|job:provenance|contents
 release-please.yml|job:provenance|id-token
 release-please.yml|job:release-evidence|attestations

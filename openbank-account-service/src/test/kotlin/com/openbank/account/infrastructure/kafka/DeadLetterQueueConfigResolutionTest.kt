@@ -59,6 +59,16 @@ class DeadLetterQueueConfigResolutionTest {
     }
 
     @Test
+    fun `restriction snapshots resolve earliest from the same image as their connector`() {
+        val cfg = serviceConfig()
+        val restriction = channel("restriction-snapshots-in")
+
+        assertThat(cfg.getValue("$restriction.connector")).isEqualTo("smallrye-kafka")
+        assertThat(cfg.getValue("$restriction.auto.offset.reset")).isEqualTo("earliest")
+        assertThat(cfg.propertyNames).doesNotContain("""$restriction."auto.offset.reset"""")
+    }
+
+    @Test
     fun `the topics are named explicitly, never left to SmallRye's channel-derived default`() {
         val cfg = serviceConfig()
         for ((name, _) in EXPECTED) {

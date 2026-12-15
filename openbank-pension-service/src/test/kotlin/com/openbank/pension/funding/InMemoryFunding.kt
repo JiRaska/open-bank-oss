@@ -254,6 +254,14 @@ class InMemoryFunding(
             return "order-$idempotencyKey"
         }
 
+        override suspend fun subscribeContribution(
+            contractId: UUID,
+            amount: BigDecimal,
+            currency: String,
+            idempotencyKey: String,
+            origin: com.openbank.pension.application.port.out.ContributionOrderOrigin,
+        ) = subscribe(contractId, amount, currency, idempotencyKey)
+
         override suspend fun valuation(contractId: UUID, currency: String) =
             Valuation(BigDecimal.ZERO, currency, LocalDate.now(clock))
 

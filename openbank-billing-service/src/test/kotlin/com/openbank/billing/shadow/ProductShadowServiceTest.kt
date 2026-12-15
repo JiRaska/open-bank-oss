@@ -13,6 +13,7 @@ import com.openbank.billing.application.port.out.RevisionIrCopyPort
 import com.openbank.billing.application.port.out.StoredRevisionIr
 import com.openbank.billing.application.usecase.FeeShadowComparator
 import com.openbank.billing.application.usecase.ProductShadowService
+import com.openbank.billing.application.usecase.VerifiedRevisionResolver
 import com.openbank.billing.domain.ProductShadowInput
 import com.openbank.billing.domain.ShadowLegacyFee
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
@@ -58,13 +59,18 @@ class ProductShadowServiceTest {
         override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
     }
 
-    private fun signed(revisionId: String) = StoredRevisionIr(
+    private fun signed(revisionId: String, json: String = ShadowFixtures.IR) = StoredRevisionIr(
         revisionId,
         true,
-        hash,
-        ShadowFixtures.IR,
-        signer.sign(ShadowFixtures.pin(revisionId)),
-        ShadowFixtures.identity(revisionId),
+        ProductIrParser.parse(json).revisionHash,
+        json,
+        signer.sign(ShadowFixtures.pin(revisionId, json)),
+        ShadowFixtures.identity(revisionId, json),
+    )
+
+    private val turnoverIr = ShadowFixtures.IR.replace(
+        "\"attribute\":\"BALANCE\"",
+        "\"attribute\":\"MONTHLY_TURNOVER\"",
     )
 
     private fun service(
@@ -74,16 +80,28 @@ class ProductShadowServiceTest {
         copies: Copies = Copies(),
     ) = ProductShadowService(
         queue,
-        copies,
-        object : CatalogRevisionIrPort {
-            override suspend fun fetch(revisionId: String) = fetch(revisionId)
-        },
-        verifier,
+        VerifiedRevisionResolver(
+            copies,
+            object : CatalogRevisionIrPort {
+                override suspend fun fetch(revisionId: String) = fetch(revisionId)
+            },
+            verifier,
+            registry,
+        ),
         FeeShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
         ProductShadowRecorder(registry, "billing"),
         registry,
         maxAttempts = 2,
     )
+
+    /** The unsupported-fact series' value, failing if the series is absent (absent is not 0). */
+    private fun unsupportedCount(): Double {
+        val counter = registry.find(ProductShadowRecorder.NOT_COMPARABLE)
+            .tags("reason", "ir_fact_unsupported")
+            .counter()
+        assertThat(counter).describedAs("ir_fact_unsupported series registered").isNotNull()
+        return counter!!.count()
+    }
 
     private fun count(name: String, vararg tags: String) = registry.find(name).tags(*tags).counter()?.count() ?: 0.0
 
@@ -99,6 +117,33 @@ class ProductShadowServiceTest {
         assertThat(count(ProductShadowRecorder.COMPARED, *tags)).isEqualTo(2.0)
         assertThat(count(ProductShadowRecorder.DIVERGED, *tags)).isEqualTo(1.0)
     }
+
+    @Test
+    fun `the unsupported-fact reason is registered at zero before any input is processed`() {
+        service(Queue(), { signed(it) })
+        assertThat(unsupportedCount()).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `a supported-fact revision never counts as ir_fact_unsupported`(): Unit = runBlocking {
+        val queue = Queue(ShadowFixtures.input("1500.00", listOf(ShadowFixtures.charged())))
+        service(queue, { signed(it) }).runOnce(10)
+        assertThat(unsupportedCount()).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `a revision reading a fact billing never supplies is ir_fact_unsupported, not input_unknown`(): Unit =
+        runBlocking {
+            val revisionId = UUID.randomUUID().toString()
+            val input = ShadowFixtures.input("1500.00", listOf(ShadowFixtures.charged()), revisionId)
+                .copy(expectedRevision = ShadowFixtures.identity(revisionId, turnoverIr))
+            val queue = Queue(input)
+            service(queue, { signed(it, turnoverIr) }).runOnce(10)
+            assertThat(queue.completed.values).containsExactly("IR_FACT_UNSUPPORTED")
+            assertThat(unsupportedCount()).isEqualTo(1.0)
+            assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "input_unknown")).isEqualTo(0.0)
+            assertThat(registry.find(ProductShadowRecorder.COMPARED).counters()).isEmpty()
+        }
 
     @Test
     fun `a required unknown balance is explicitly not comparable and never counted as agreement`(): Unit = runBlocking {
@@ -137,7 +182,7 @@ class ProductShadowServiceTest {
 
     @Test
     fun `a revision without IR, or with verification off, compares nothing and says why`(): Unit = runBlocking {
-        val noIr = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        val noIr = Queue(ShadowFixtures.unmigrated(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))))
         service(noIr, { StoredRevisionIr(it, false, null, null, null) }).runOnce(10)
         assertThat(noIr.completed.values).containsExactly("NO_IR")
         val off = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
@@ -238,7 +283,7 @@ class ProductShadowServiceTest {
 
     @Test
     fun `a not-comparable outcome never asks for the frozen facts to be erased`(): Unit = runBlocking {
-        val noIr = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        val noIr = Queue(ShadowFixtures.unmigrated(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))))
         service(noIr, { StoredRevisionIr(it, false, null, null, null) }).runOnce(10)
         val off = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
         service(off, { signed(it) }, verifier = null).runOnce(10)

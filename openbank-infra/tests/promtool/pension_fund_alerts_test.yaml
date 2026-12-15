@@ -27,6 +27,7 @@ tests:
               summary: "Pension fund CZ0008474053 has not published its NAV by the cutoff"
               description: "The latest published NAV of fund CZ0008474053 is for a valuation day that ended 1d 14h 30m 0s ago, past the 12:00 UTC cutoff. Orders queued for the fund stay PENDING until a NAV is published, and participants see a stale valuation."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionfundnavnotpublishedbycutoff"
+              absence: "covered-by:PensionFundNavAgeGaugeAbsent"
 
   - interval: 1m
     name: "before the 12:00 cutoff the same missing NAV does NOT fire PensionFundNavNotPublishedByCutoff"
@@ -78,6 +79,7 @@ tests:
               summary: "Pension fund CZ0008474053 has not published its NAV by the cutoff"
               description: "The latest published NAV of fund CZ0008474053 is for a valuation day that ended 3d 13h 30m 0s ago, past the 12:00 UTC cutoff. Orders queued for the fund stay PENDING until a NAV is published, and participants see a stale valuation."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionfundnavnotpublishedbycutoff"
+              absence: "covered-by:PensionFundNavAgeGaugeAbsent"
 
   - interval: 1m
     name: "Sunday 12:00 with Friday's NAV published (age 36h) does NOT fire: the Tue-Sat 24h arm is not Sunday's"
@@ -107,6 +109,7 @@ tests:
               summary: "Pension fund CZ0008474053 has not published its NAV by the cutoff"
               description: "The latest published NAV of fund CZ0008474053 is for a valuation day that ended 2d 2h 0m 0s ago, past the 12:00 UTC cutoff. Orders queued for the fund stay PENDING until a NAV is published, and participants see a stale valuation."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionfundnavnotpublishedbycutoff"
+              absence: "covered-by:PensionFundNavAgeGaugeAbsent"
 
   # ---- NAV correction -----------------------------------------------------------------------
   - interval: 1m

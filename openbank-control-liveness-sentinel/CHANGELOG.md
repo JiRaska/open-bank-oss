@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.3](https://github.com/JiRaska/open-bank-oss/compare/control-liveness-sentinel-v0.9.2...control-liveness-sentinel-v0.9.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **control-liveness-sentinel:** keep Temporal activity continuations on the safe Vert.x context ([#18764](https://github.com/JiRaska/open-bank-oss/issues/18764)) ([e8e74d1](https://github.com/JiRaska/open-bank-oss/commit/e8e74d1b39e5eb03ae82e23e2047c5e02171605b))
+
+## [0.9.2](https://github.com/JiRaska/open-bank-oss/compare/control-liveness-sentinel-v0.9.1...control-liveness-sentinel-v0.9.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **control-liveness-sentinel:** make Prometheus client async so queries stop failing on the event loop ([#18608](https://github.com/JiRaska/open-bank-oss/issues/18608)) ([2b95c67](https://github.com/JiRaska/open-bank-oss/commit/2b95c67a67e49c89bff7932d882177816a1e85bb))
+
 ## [0.9.1](https://github.com/JiRaska/open-bank-oss/compare/control-liveness-sentinel-v0.9.0...control-liveness-sentinel-v0.9.1) (2026-12-04)
 
 

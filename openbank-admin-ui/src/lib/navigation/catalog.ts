@@ -38,7 +38,6 @@ import {
   LayoutDashboard,
   Leaf,
   Library,
-  Lock,
   Map,
   Megaphone,
   MessageSquareWarning,
@@ -50,6 +49,8 @@ import {
   Receipt,
   Repeat,
   Scale,
+  MailCheck,
+  Unlock,
   ScanLine,
   ScrollText,
   Server,
@@ -210,6 +211,10 @@ export const complianceNav: NavItem[] = [
 export const legalNav: NavItem[] = [
   { nameCs: 'Doručené právní zprávy', nameEn: 'Legal inbox',    href: '/legal-process/inbox',      icon: Inbox, permission: 'legal:view' },
   { nameCs: 'Datové schránky',        nameEn: 'Data mailboxes', href: '/legal-process/connectors', icon: Activity, permission: 'legal:view' },
+  { nameCs: 'Právní případy',         nameEn: 'Legal cases',    href: '/legal-process/cases',      icon: Scale, permission: 'legal:cases' },
+  { nameCs: 'Odpovědi orgánům',       nameEn: 'Legal replies',  href: '/legal-process/replies',    icon: MailCheck, permission: 'legal:replies' },
+  { nameCs: 'Chráněné účty',          nameEn: 'Protected accounts', href: '/legal-process/protected-accounts', icon: ShieldCheck, permission: 'legal:protected-read' },
+  { nameCs: 'Uvolnění prostředků',    nameEn: 'Legal funds release', href: '/legal-process/funds-release', icon: Unlock, permission: 'legal:funds-view' },
 ]
 
 export const opsNav: NavItem[] = [

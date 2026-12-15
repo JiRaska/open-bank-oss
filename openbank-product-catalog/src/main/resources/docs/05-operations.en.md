@@ -149,6 +149,16 @@ _These are design-target SLOs for a production-shaped deployment — they are no
 
 Released component (has `version.txt`). Versioning/changelog are owned by release-please from Conventional Commits ([ADR 0029](../../../../docs/adr/0029-versioning-release-and-governance-as-code.md)). Do not hand-edit `version.txt` in a feature PR. API-contract changes bump `openapi.yaml:info.version` independently ([ADR 0048](../../../../docs/adr/0048-decouple-api-contract-version-from-service-release-version.md)).
 
+### Release with Flyway V24 (#18049)
+
+V24 records the lock version each pre-#18049 role approval was computed at. Roll it out with no old pod left
+serving draft writes: deploy with strategy `Recreate` or `maxSurge: 0`, or freeze draft edits until the rollout
+completes. An old pod's draft write would orphan the legacy approvals of that draft, as before the fix. A draft
+whose approvals end up under two different digests answers 409 ("split across digest bindings") to approve and
+publish, stating how many digests carry approvals (the roles stay in the approvals listing, for evidence readers). Rewriting it unchanged keeps the split, and so
+does restoring content that was approved on it before: change its content to a value never approved on this
+draft, then collect the approvals again.
+
 ## Shared configuration defaults
 
 This service's `application.yaml` does not declare the HTTP security response headers (`quarkus.http.header.*`) or the management interface (`quarkus.management.*`: enabled, port 8085, host 0.0.0.0, root path `/q`). These values come from the fleet defaults in `openbank-libs-runtime/src/main/resources/application.yaml`, which is on every service classpath at a lower precedence than the service's own file. The values are identical to what this service used to declare itself. To change one for this service only, set it in this service's `application.yaml`; the service file takes precedence.

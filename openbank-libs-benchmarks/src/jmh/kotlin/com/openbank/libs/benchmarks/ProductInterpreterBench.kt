@@ -8,6 +8,7 @@ import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.BalanceSample
 import com.openbank.libs.product.ir.EventKind
 import com.openbank.libs.product.ir.IrJson
+import com.openbank.libs.product.ir.IrVersion
 import com.openbank.libs.product.ir.Posting
 import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.ir.ProductClock
@@ -55,10 +56,25 @@ class ProductInterpreterBench {
         .filter { it.isNotEmpty() && !it.startsWith("#") }
         .flatMap { cases(text(it)) }
 
+    // Split by irVersion so each version's allocation has its own baseline: a v2-only addition to the
+    // golden set cannot hide a v1 regression in a combined figure, nor raise the v1 budget.
+    private val v1Cases: List<Case> = cases.filter { it.revision.irVersion == IrVersion.V1 }
+    private val v2Cases: List<Case> = cases.filter { it.revision.irVersion == IrVersion.V2 }
+
+    init {
+        check(v1Cases.isNotEmpty() && v2Cases.isNotEmpty()) { "golden set must hold v1 and v2 cases" }
+        check(v1Cases.size + v2Cases.size == cases.size) { "a golden case has an irVersion with no benchmark" }
+    }
+
     @Benchmark
-    fun evaluateGoldenSet(): Int {
+    fun evaluateGoldenV1(): Int = evaluate(v1Cases)
+
+    @Benchmark
+    fun evaluateGoldenV2(): Int = evaluate(v2Cases)
+
+    private fun evaluate(set: List<Case>): Int {
         var n = 0
-        for (c in cases) n += interpreter.evaluate(c.revision, c.state, c.event, c.clock).size
+        for (c in set) n += interpreter.evaluate(c.revision, c.state, c.event, c.clock).size
         return n
     }
 

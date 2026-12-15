@@ -61,6 +61,39 @@ Outbound service-to-service calls (ledger, transaction-service, account-service,
 
 Flyway runs `migrate-at-start` with `connect-retries: 10` (2s interval) so the pod waits for the DB on cold start.
 
+## Recording capitalized interest for statements (ADR-0392)
+
+`openbank.interest.record-only-enabled` defaults to `false`. When enabled, a capitalization with
+a posted journal and a positive net credit writes an internal `interest.record-only.command.v1`
+outbox row in the same database transaction as the capitalization and withholding records.
+The dispatcher uses the existing interest producer credentials to ask transaction-service to
+record the net credit against the posted journal. Transaction-service verifies the journal and
+uses its stable transaction ID to make repeated deliveries idempotent. Interest stores the
+synthetic classification returned in a successful Ledger receipt. The dispatcher restores that
+marker for the outgoing HTTP request.
+
+Deploy dispatcher support across all interest replicas and verify that transaction-service
+preserves the journal's synthetic classification before enabling command creation. Verify that
+the deployed Interest principal is trusted to forward the synthetic marker to Ledger and that
+the scheduled recovery can resume a synthetic claim with its original classification. The
+scheduler currently lacks a persisted source for that marker when reposting. Ledger rejects
+a replay whose classification differs from the original journal. Keep the flag off for this
+rollout until the synthetic recovery path is verified. Keep the
+flag off until all replicas that post capitalization journals write the authenticated interest
+origin. Reconcile all outstanding capitalization claims from before that cutover against Ledger
+by their original idempotency key and complete their recovery before enabling command creation.
+Confirm that no pre-cutover claims remain and retain an inventory of recovered, already-booked
+journals for statement reconciliation. A replay returns the original journal and cannot add
+missing origin. Where a recovered booking needs a statement entry, reconcile it through an
+approved exception with evidence of journal ownership and the existing booking.
+
+After activation, verify a qualifying capitalization in the sandbox by matching its ledger journal
+to the recorded transaction and checking that the statement reconciles. Transient dispatch
+failures back off and retry. Terminal conflicts go to `DEAD` and need operator investigation.
+
+Set the flag to `false` to stop creating commands. Existing commands remain eligible for
+dispatch. Check for pending and failed commands before rolling back dispatcher support.
+
 ## FinOps workload tier (ADR-0057)
 
 `interest-service` is **not** a money-path service (not in `rules.yaml: money_path_services`) and is therefore **not T0** by default. Its workload is a mix of:
@@ -174,7 +207,7 @@ Before retry logging, completion-uncertain exceptions retain only their controll
 
 ## Product-IR shadow comparator (ADR-0352 phase 3)
 
-`InterestService` still decides and posts every accrual and capitalisation; the shadow only measures. `openbank.interest.product-ir.decision-mode` is `shadow` (the default and the only accepted value). `ir`, the ADR-0352 §9 switch, is refused at boot until it is built. `ProductShadowScheduler` runs every `openbank.interest.product-shadow.every` (default 5 minutes, on by default) and emits the `interest-product-shadow` workflow-liveness gauge (ADR-0237). Each run first enqueues committed accruals and capitalisations from the last `lookback-days` (default 35) that have no queue row yet. It then re-decides each one with the product IR of the account's ADR-0341 pinned revision. The IR and its signature are read from product-catalog once per revision and kept as a local immutable copy; the posting path never calls the catalog for them.
+`openbank.interest.product-ir.decision-mode` selects which path decides. `shadow` (default): `InterestService`'s arithmetic decides and posts every accrual and capitalisation; the shadow only measures. `ir`, the ADR-0352 §9 switch: for an account pinned to a catalog revision (ADR-0341) whose accrual runs under that revision's config, the signature-verified IR decides the accrual amount and the capitalised gross (`InterestIrDecisionService`); operator overrides and unpinned accounts stay on the legacy arithmetic, and withholding tax stays legacy (IR v1 cannot express it). The verified revisions are preloaded by `ProductShadowScheduler` off the posting path, on their own tick (`interest-product-ir-preload`, every `openbank.interest.product-shadow.every`, first run at boot) so a preload failure never stops shadow intake; the accrual transaction never calls the catalog or OpenBao. The preload also preflights each revision with a probe accrual and capitalisation: a revision the IR cannot decide structurally (loyalty bonus, multi-band tier, missing accrue or capitalise rule, currency mismatch, evaluation error) is recorded as not eligible and counted once as `openbank_interest_product_ir_preload_refusals_total{reason}`, the reason naming the construct (e.g. `PRODUCT_IR_RULE_UNMAPPED:bonus`). A pinned decision the IR refuses is never decided by the legacy path and nothing is posted; every refusal counts `openbank_interest_product_ir_refusals_total{reason}` and alerts (`InterestProductIrRefused`). A **deterministic** refusal (not-eligible revision, unmapped construct, evaluation error) counts the account or pair as `irRefused` in the run outcome, kept apart from transient failures, and the run is **not complete**: the close evidence reports it as refused (`PRODUCT_IR_REFUSED`), the ledger holds the day, and workflow liveness records no success. A retry cannot clear it. The preload eligibility probe and `InterestProductIrRefused` fire before the first refused run; set `decision-mode` back to `shadow` (or fix the revision) and re-run the business date. A **transient** refusal (`PRODUCT_IR_NOT_PRELOADED`, `PRODUCT_IR_IDENTITY_MISMATCH`) fails the account like any other accrual failure; the day is held until a re-run succeeds. Identity: interest holds no productId-to-productCode mapping, so the guard is the pin's record: the pinned revision's rate config must belong to the product being decided, and one product code is never accepted for two interest products. A capitalisation is the IR's only when every accrual in the set was accrued under the pinned revision's config; any operator-override accrual in it keeps the whole set legacy. The decided gross is frozen with the claim (`claimed_gross_amount`, V23) and replayed on a retry, never re-decided; a claim from before V23 retries at the legacy rounding and never consults the IR. Decisions count `openbank_interest_product_ir_decisions_total{kind}`. `ir` with verification `disabled` or with the shadow scheduler off refuses to boot. `ProductShadowScheduler` runs every `openbank.interest.product-shadow.every` (default 5 minutes, on by default) and emits the `interest-product-shadow` workflow-liveness gauge (ADR-0237). Each run first enqueues committed accruals and capitalisations from the last `lookback-days` (default 35) that have no queue row yet. It then re-decides each one with the product IR of the account's ADR-0341 pinned revision. The IR and its signature are read from product-catalog once per revision and kept as a local immutable copy; the posting path never calls the catalog for them.
 
 What is compared, bit-exactly and with no tolerance: the scale-6 daily accrual against the IR's accrual `Post`, and the currency-scale GROSS capitalisation against the IR's capitalisation `Post`. Withholding tax (ADR-0033) is not compared, because IR v1 has no construct for it. These are never compared and are counted as `rule_unmapped`: an accrual made at an account-specific operator override rather than the pinned rate, a TIERED IR with more than one band (the legacy path applies one rate to the whole balance), and a loyalty bonus. An account with no pin (an operator-managed rate) is counted as `no_ir`, outcome `NO_PIN`.
 

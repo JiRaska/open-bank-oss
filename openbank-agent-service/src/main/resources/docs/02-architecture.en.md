@@ -67,6 +67,31 @@ The service has no domain-event outbox, but its `agent_audit_outbox` durably rec
 
 Each proposal creation or decision stores its state and the corresponding audit event in one database transaction. If the operation fails, both writes roll back. The merge recorder likewise commits its record and durable audit enqueue together. Kafka delivery happens after those database transactions and is at least once, so consumers must deduplicate. This change does not repair historical missing audit events. Kafka activation remains explicitly controlled until the runtime rollout is attested.
 
+## Red-team finding routing (ADR-0404)
+
+An approved red-team finding is handed to a git-native router that opens either a public issue
+(mitigated) or a private Security Advisory (exploitable / unclassified), fail-closed. The producer
+side lives in this service:
+
+- **Emit.** `application/SecurityFindingEmitter` records a finding as an ordinary agent proposal
+  (`kind=security-finding`), keeping the sensitive detail — title, reproducing test, exposure,
+  severity — in the proposal metadata (the private HITL inbox), never on any public surface.
+- **Route.** `rest/RedteamFindingResource` (`POST /api/v1/redteam-findings/{proposalId}/route`,
+  `ROLE_OPERATOR`) calls `application/RouteApprovedFindingService`, fail-closed by guard order:
+  `NOT_FOUND` → `NOT_A_FINDING` (wrong `kind`) → `NOT_APPROVED` (state ≠ `APPROVED`) → route.
+  Exposure is re-parsed fail-closed, so an unknown value routes privately.
+- **Dispatch.** `client/GithubRepositoryDispatchAdapter` (the `RedteamFindingRouterPort`) sends a
+  GitHub `repository_dispatch` (`event_type=redteam-finding`) whose `client_payload` carries **only**
+  an opaque `proposal_id` plus the two routing enums (`exposure`, `severity`). The finding title and
+  reproducing test are removed from `RoutedFinding` by construction, so no attacker free-text can
+  reach the router — on a public repo a workflow input shows on the run page and its logs are
+  world-readable. `proposal_id` must match `^[A-Za-z0-9_-]{1,64}$`; anything else is refused before
+  dispatch (fail-closed, nothing sent), and the router re-validates the identical pattern first.
+
+Routing is **off unless configured**: with `openbank.redteam.github-token` / `openbank.redteam.repo`
+absent the adapter sends nothing and the route returns `NOT_CONFIGURED` (`503`); it never opens a
+public channel implicitly.
+
 ## Resilience
 
 - `quarkus-smallrye-fault-tolerance` on the outbound calls.

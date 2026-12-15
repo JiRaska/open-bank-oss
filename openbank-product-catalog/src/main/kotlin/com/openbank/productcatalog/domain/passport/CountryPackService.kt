@@ -4,6 +4,7 @@
 
 package com.openbank.productcatalog.domain.passport
 
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.governed.Jcs
 import com.openbank.libs.market.CanonicalPackHash
 import com.openbank.libs.market.CountryPackManifest
@@ -33,7 +34,7 @@ class CountryPackService(private val repository: CountryPackRepository) {
 
     fun propose(manifest: CountryPackManifest, maker: String): ProposedCountryPack {
         require(maker.isNotBlank()) { "maker is required" }
-        return ProposedCountryPack(UUID.randomUUID(), manifest, maker).also { proposed[it.id] = it }
+        return ProposedCountryPack(Ids.newId(), manifest, maker).also { proposed[it.id] = it }
     }
 
     fun approve(id: UUID, checker: String): ApprovedCountryPack {

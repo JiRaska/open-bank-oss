@@ -46,6 +46,8 @@
 #         client-jwt` — it authenticates with its pinned key set and presents no secret. Any
 #         other client-jwt client still needs a placeholder secret. The dedicated, disabled
 #         MCP read delegation client in the customers realm uses client-x509 and no secret.
+#         A bearer-only resource client with every token-minting flow off presents no secret
+#         either: it only names an audience and a role container.
 #     R4  a `secret` or `credentials[].value` that is NOT a `__PLACEHOLDER__` token. This repo is
 #         PUBLIC; a literal secret in a realm template is a disclosure, not a style problem.
 #     R5  a login-capable user missing `firstName`/`lastName`/`email` — Keycloak 26 answers
@@ -145,8 +147,32 @@ MCP_SCOPED_M2M_CLIENTS = {"openbank-keycloak-mcp", "openbank-mcp-read-issuer", "
 LEGAL_ROLES = {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"}
 # Every AI/agent client is barred from the legal roles for the same reason, not only the staff MCP service.
 AI_AGENT_CLIENTS = ("openbank-mcp-service", "openbank-mcp", "openbank-agent", "openbank-copilot")
-SCOPE_EXCLUDED_ROLES = {cid: set(LEGAL_ROLES) for cid in AI_AGENT_CLIENTS}
+# The pension legal-review roles carry the same tipping-off exposure: an AI token that can act as
+# pension legal counsel or approver is out of scope for every agent client.
+PENSION_LEGAL_ROLES = {"ROLE_PENSION_LEGAL_COUNSEL", "PENSION_LEGAL_APPROVER"}
+SCOPE_EXCLUDED_ROLES = {cid: LEGAL_ROLES | PENSION_LEGAL_ROLES for cid in AI_AGENT_CLIENTS}
 SCOPE_EXCLUDED_ROLES["openbank-mcp-service"] |= {"ROLE_DEMO", "ROLE_VIEWER"}
+# Explicit allowlist for the ADR-0397 legal-process roles: the ONLY clients whose tokens may carry
+# them. R11's every-role rule exists so a human's role cannot silently vanish from the client they
+# log in through; for the legal roles that client is the staff admin UI, where the legal inbox and
+# case screens live. Every other client (M2M service-accounts, admin-cli, ops tooling such as
+# argocd, grafana, openbao) has no legal-staff use, and a legal role in its token is pure exposure.
+# Every other client in the staff realm must therefore NOT map them. Add a client here only with a
+# legal-staff journey that runs through it.
+LEGAL_ROLE_CLIENTS = {"openbank-admin-ui"}
+# Least privilege for a dedicated per-service M2M client (#16324): its scope mapping must equal
+# EXACTLY the realm roles its own service-account user holds. R11's every-role rule protects a
+# human's roles on a login client; a service account logs nobody in, so mapping roles it does not
+# hold only widens what the client's tokens could carry if the account were ever granted more.
+# A role added to the service account without the mapping (or the reverse) is flagged.
+SA_SCOPED_M2M_CLIENTS = {"openbank-balance", "openbank-legal-process"}
+# Least privilege for a login client whose backend reads a FIXED set of realm roles: its scope
+# mapping must equal exactly that set. developer-memory's console authorizes on ROLE_VIEWER,
+# ROLE_OPERATOR, ROLE_AUDITOR and ROLE_ADMIN only (plus its own memory:* client roles), so every
+# other realm role in its token is exposure with no reader. Change the set only with the backend.
+BACKEND_SCOPED_LOGIN_CLIENTS = {
+    "developer-memory-console": ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_VIEWER"],
+}
 
 
 class DuplicateKey(ValueError):
@@ -214,6 +240,10 @@ def check_realm(name, realm):
             elif ("secret" not in c and name == "openbank-customers" and cid == "openbank-mcp-read-delegation"
                   and c.get("clientAuthenticatorType") == "client-x509" and c.get("enabled") is False):
                 pass  # R3 carve-out: the dormant MCP workload must authenticate with a TLS certificate
+            elif ("secret" not in c and c.get("bearerOnly") is True and c.get("serviceAccountsEnabled") is not True
+                  and c.get("standardFlowEnabled") is not True and c.get("directAccessGrantsEnabled") is not True
+                  and c.get("implicitFlowEnabled") is not True):
+                pass  # R3 carve-out: a bearer-only resource client never obtains a token, so no secret is presented
             elif "secret" not in c:
                 findings.append(
                     f"[{name}] confidential client `{cid}` declares no `secret` (R3) — Keycloak "
@@ -324,6 +354,25 @@ def check_realm(name, realm):
             )
         if cid in MCP_SCOPED_M2M_CLIENTS:
             continue
+        if cid in BACKEND_SCOPED_LOGIN_CLIENTS:  # any realm: a renamed realm must not skip the check
+            if sorted(m.get("roles") or []) != BACKEND_SCOPED_LOGIN_CLIENTS[cid]:
+                findings.append(
+                    f"[{name}] scopeMappings for `{cid}` must equal the realm roles its backend reads "
+                    f"{BACKEND_SCOPED_LOGIN_CLIENTS[cid]}, got {sorted(m.get('roles') or [])} (R11, least privilege)."
+                )
+            continue
+        if cid in SA_SCOPED_M2M_CLIENTS:
+            sa_roles = [
+                sorted(u.get("realmRoles") or [])
+                for u in realm.get("users", []) or []
+                if u.get("serviceAccountClientId") == cid
+            ]
+            if len(sa_roles) != 1 or sorted(m.get("roles") or []) != sa_roles[0]:
+                findings.append(
+                    f"[{name}] scopeMappings for dedicated M2M client `{cid}` must equal its service "
+                    f"account's realm roles {sa_roles}, got {sorted(m.get('roles') or [])} (R11, least privilege)."
+                )
+            continue
         if cid in mcp_ids:
             # ADR-0385 D1: an MCP client is mapped to offline_access ONLY — no realm role reaches
             # its token. Stricter than the all-roles rule, not a hole in it.
@@ -333,7 +382,9 @@ def check_realm(name, realm):
                     f"(R11, ADR-0385 D1), got {sorted(m.get('roles') or [])}."
                 )
             continue
-        excluded = SCOPE_EXCLUDED_ROLES.get(cid, set()) if name == "openbank" else set()
+        excluded = set(SCOPE_EXCLUDED_ROLES.get(cid, set())) if name == "openbank" else set()
+        if name == "openbank" and cid not in LEGAL_ROLE_CLIENTS:
+            excluded |= LEGAL_ROLES
         leaked = sorted(excluded & set(m.get("roles") or []))
         if leaked:
             findings.append(
@@ -449,6 +500,26 @@ def self_test():
     del d["clients"][1]["secret"]
     f, _ = check_realm("t", d)
     cases.append(("R3 secret-less confidential client flagged", any("declares no" in x for x in f), f))
+
+    d = _clean()
+    del d["clients"][1]["secret"]
+    d["clients"][1].update(bearerOnly=True, serviceAccountsEnabled=False, standardFlowEnabled=False,
+                           directAccessGrantsEnabled=False)
+    f, _ = check_realm("t", d)
+    cases.append(("R3 secret-less bearer-only resource client NOT flagged", not any("declares no" in x for x in f), f))
+
+    d = _clean()
+    del d["clients"][1]["secret"]
+    d["clients"][1].update(bearerOnly=True, serviceAccountsEnabled=True)
+    f, _ = check_realm("t", d)
+    cases.append(("R3 bearer-only client that can still mint tokens is flagged", any("declares no" in x for x in f), f))
+
+    d = _clean()
+    del d["clients"][1]["secret"]
+    d["clients"][1].update(bearerOnly=True, serviceAccountsEnabled=False, standardFlowEnabled=False,
+                           directAccessGrantsEnabled=False, implicitFlowEnabled=True)
+    f, _ = check_realm("t", d)
+    cases.append(("R3 bearer-only client with implicit flow on is flagged", any("declares no" in x for x in f), f))
 
     d = _clean()
     del d["clients"][1]["secret"]
@@ -575,6 +646,23 @@ def self_test():
     f, _ = check_realm("t", d)
     cases.append(("R10 dangling sub-flow flagged", any("R10" in x and "sub-flow" in x for x in f), f))
 
+    # R11, backend-scoped login client: exact set passes, extra or missing role flagged.
+    for label, roles, bad in (("exact", ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_VIEWER"], False),
+                              ("extra", ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_VIEWER", "ROLE_API"], True),
+                              ("missing", ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_VIEWER"], True)):
+        d = _clean()
+        d["clients"].append({"clientId": "developer-memory-console", "publicClient": True})
+        d["scopeMappings"] = [{"client": "developer-memory-console", "roles": roles}]
+        f, _ = check_realm("openbank", d)
+        hit = any("developer-memory-console" in x and "(R11" in x for x in f)
+        cases.append((f"R11 backend-scoped login client {label} set {'flagged' if bad else 'passes'}", hit == bad, f))
+    d = _clean()
+    d["clients"].append({"clientId": "developer-memory-console", "publicClient": True})
+    d["scopeMappings"] = [{"client": "developer-memory-console", "roles": ["ROLE_ADMIN", "ROLE_API"]}]
+    f, _ = check_realm("openbank-renamed", d)
+    cases.append(("R11 backend-scoped login client still checked in a renamed realm",
+                  any("developer-memory-console" in x and "(R11" in x for x in f), f))
+
     # R11, both directions.
     sm = _clean()
     sm["roles"] = {"realm": [{"name": "A"}, {"name": "B"}]}
@@ -599,6 +687,19 @@ def self_test():
     d["scopeMappings"] = [{"client": "conf", "roles": ["offline_access"]}]
     f, _ = check_realm("t", d)
     cases.append(("R11 MCP client mapped to exactly offline_access passes", f == [], f))
+    sa = copy.deepcopy(sm)
+    sa["clients"][1]["clientId"] = "openbank-balance"
+    sa["users"] = [{"username": "service-account-openbank-balance", "serviceAccountClientId": "openbank-balance", "realmRoles": ["A"]}]
+    sa["scopeMappings"] = [{"client": "openbank-balance", "roles": ["A"]}]
+    f, _ = check_realm("t", sa)
+    cases.append(("R11 dedicated M2M client mapped to exactly its SA roles passes", not any("dedicated M2M" in x for x in f), f))
+    sa["scopeMappings"] = [{"client": "openbank-balance", "roles": ["A", "B"]}]
+    f, _ = check_realm("t", sa)
+    cases.append(("R11 dedicated M2M client mapping a role its SA lacks flagged", any("dedicated M2M" in x for x in f), f))
+    sa["scopeMappings"] = [{"client": "openbank-balance", "roles": ["A"]}]
+    sa["users"] = []
+    f, _ = check_realm("t", sa)
+    cases.append(("R11 dedicated M2M client without a service-account user flagged", any("dedicated M2M" in x for x in f), f))
     d["scopeMappings"] = [{"client": "conf", "roles": ["offline_access", "A"]}]
     f, _ = check_realm("t", d)
     cases.append(("R11 MCP client mapped to a realm role flagged", any("(R11" in x and "MCP client" in x for x in f), f))
@@ -630,6 +731,33 @@ def self_test():
         f, _ = check_realm("openbank", ai)
         cases.append((f"R11 {cid} mapped to a legal role flagged (ADR-0397)",
                       any(cid in x and "ROLE_LEGAL_OFFICER" in x and "least privilege" in x for x in f), f))
+        ai["scopeMappings"][0]["roles"] = ["A", "B"] + sorted(PENSION_LEGAL_ROLES)
+        f, _ = check_realm("openbank", ai)
+        for role in sorted(PENSION_LEGAL_ROLES):
+            cases.append((f"R11 {cid} mapped to {role} flagged (tipping-off)",
+                          any(cid in x and role in x and "least privilege" in x for x in f), f))
+    # Legal-role allowlist, both directions.
+    lg = copy.deepcopy(sm)
+    lg["realm"] = "openbank"
+    lg["roles"]["realm"] += [{"name": r} for r in sorted(LEGAL_ROLES)]
+    lg["clients"][1]["clientId"] = "openbank-admin-ui"
+    lg["scopeMappings"] = [{"client": "openbank-admin-ui", "roles": ["A", "B"] + sorted(LEGAL_ROLES)}]
+    f, _ = check_realm("openbank", lg)
+    cases.append(("R11 openbank-admin-ui mapping every legal role passes", f == [], f))
+    d = copy.deepcopy(lg)
+    d["scopeMappings"][0]["roles"] = ["A", "B"]
+    f, _ = check_realm("openbank", d)
+    cases.append(("R11 openbank-admin-ui missing a legal role flagged",
+                  any("openbank-admin-ui" in x and "omits" in x and "ROLE_LEGAL_INTAKE" in x for x in f), f))
+    d = copy.deepcopy(lg)
+    d["clients"][1]["clientId"] = "argocd"
+    d["scopeMappings"] = [{"client": "argocd", "roles": ["A", "B"]}]
+    f, _ = check_realm("openbank", d)
+    cases.append(("R11 non-allowlisted client without legal roles passes", f == [], f))
+    d["scopeMappings"][0]["roles"].append("ROLE_LEGAL_SUPERVISOR")
+    f, _ = check_realm("openbank", d)
+    cases.append(("R11 non-allowlisted client mapped to a legal role flagged",
+                  any("argocd" in x and "ROLE_LEGAL_SUPERVISOR" in x and "least privilege" in x for x in f), f))
     for cid in sorted(MCP_SCOPED_M2M_CLIENTS):
         staff = copy.deepcopy(sm)
         staff["realm"] = "openbank"

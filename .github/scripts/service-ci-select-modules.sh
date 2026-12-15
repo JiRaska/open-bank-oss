@@ -33,6 +33,15 @@ is_root_prose_path() {
   esac
 }
 
+# These exact files are covered by Platform Images and MCP journeys. They are
+# not Gradle inputs, but the normal expansion still adds any direct JVM readers.
+is_mcp_harness_build_path() {
+  case "$1" in
+    e2e/mcp-harness/Dockerfile|e2e/mcp-harness/package.json|e2e/mcp-harness/package-lock.json) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Preserve line boundaries without spawning grep once for every canonical module.
 # Unusual names keep the original ERE semantics rather than changing their interpretation.
 module_path_changed() {
@@ -78,8 +87,10 @@ select_modules() {
   # can select a build matrix. Unknown paths still take the conservative fallback.
   # shellcheck source=.github/scripts/service-ci-pact-modules.sh
   source .github/scripts/service-ci-pact-modules.sh
-  pact_build_modules_self_test
-  python3 .github/scripts/coverage-floor-only-diff.py --self-test
+  if [ "${1:-}" != fixture-preflight-passed ]; then
+    pact_build_modules_self_test
+    python3 .github/scripts/coverage-floor-only-diff.py --self-test
+  fi
 
   if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$requested_module" ]; then
     CHANGED="$requested_module"
@@ -109,7 +120,7 @@ select_modules() {
       # have the matching main-push build, even when application code is unchanged.
       if [[ "$f" == openbank-*/version.txt ]] && [[ " $ALL " == *" ${f%%/*} "* ]]; then
         RELEVANT="${RELEVANT}${RELEVANT:+$'\n'}${f}"
-      elif ! is_inert_service_path "$f"; then
+      elif ! is_inert_service_path "$f" && ! is_mcp_harness_build_path "$f"; then
         RELEVANT="${RELEVANT}${RELEVANT:+$'\n'}${f}"
       fi
     done <<< "$FILES"
@@ -380,7 +391,7 @@ select_modules() {
   if [ "$EVENT_NAME" = "pull_request" ]; then
     while IFS= read -r f; do
       [ -z "$f" ] && continue
-      is_inert_service_path "$f" && continue
+      { is_inert_service_path "$f" || is_mcp_harness_build_path "$f"; } && continue
       # pull_request only: the main push keeps its full-fleet run so every deployed SHA has
       # a green Services CI of its own.
       if gitops_image_pin_only_change "$f" "$DIFF_BASE"; then
@@ -457,10 +468,13 @@ self_test() {
     sg_do init -q -b main . &&
     sg_do config user.email t@example.invalid && sg_do config user.name t
   ) || return 1
-  mkdir -p "$repo/.github" "$repo/openbank-a-service/src" "$repo/openbank-b-service/src" "$repo/docs" \
+  mkdir -p "$repo/.github/scripts" "$repo/openbank-a-service/src" "$repo/openbank-b-service/src" "$repo/docs" \
            "$repo/openbank-c-service/src/test/kotlin"
-  cp -R "$root/.github/scripts" "$repo/.github/scripts"
-  find "$repo/.github/scripts" -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
+  # Keep the fixture repository small while running the real selector helpers.
+  (cd "$root/.github/scripts" && cp coverage-floor-only-diff.py derive-fleet-scanning-test-modules.py \
+    filter-lib-test-only-paths.py gitops-image-pin-only.py library_dependency_graph.py \
+    runtime_resource_inputs.py service-ci-library-dependents.py service-ci-pact-modules.sh \
+    "$repo/.github/scripts/") || return 1
   : > "$repo/openbank-a-service/build.gradle.kts"; : > "$repo/openbank-b-service/build.gradle.kts"
   : > "$repo/openbank-a-service/src/A.kt"; : > "$repo/openbank-b-service/src/B.kt"; : > "$repo/docs/x.md"
   : > "$repo/openbank-c-service/build.gradle.kts"
@@ -471,21 +485,34 @@ self_test() {
   sg_do add -A && sg_do commit -q -m base &&
   sg_do remote add origin "$repo" && sg_do fetch -q origin main &&
   sg_do checkout -q -b pr || return 1
+  # Every case uses the same helpers. Prove them once in the hermetic fixture;
+  # ordinary entry points still run their full preflight before emitting a matrix.
+  ( cd "$repo" && "${gitenv[@]}" bash -e -c '
+      source .github/scripts/service-ci-pact-modules.sh
+      pact_build_modules_self_test
+      python3 .github/scripts/coverage-floor-only-diff.py --self-test
+    ' ) || return 1
   local base_sha; base_sha=$(sg rev-parse HEAD)
   echo a >> "$repo/openbank-a-service/src/A.kt"
   sg_do commit -q -am a || return 1
   expect() { # name want got
     if [ "$2" != "$3" ]; then echo "SELF-TEST FAIL: $1: want '$2' got '$3'"; rc=1; else echo "ok: $1 -> '$3'"; fi
   }
+  fixture_select() { # event [requested-service]
+    (
+      cd "$repo" && rm -f "$out/changed.txt" &&
+        "${gitenv[@]}" EVENT_NAME="$1" REQUESTED_SERVICE="${2:-}" BASE_REF=main \
+          SELECT_OUT="$out" GITHUB_OUTPUT="$out/gho" \
+          bash -c 'source "$1"; select_modules fixture-preflight-passed' \
+          _ "$root/.github/scripts/service-ci-select-modules.sh" >"$out/log" 2>&1
+    )
+  }
   run() { # event [requested-service]; prints sorted module list
-    ( cd "$repo" && rm -f "$out/changed.txt" && "${gitenv[@]}" EVENT_NAME="$1" REQUESTED_SERVICE="${2:-}" BASE_REF=main SELECT_OUT="$out" GITHUB_OUTPUT="$out/gho" \
-        bash "$root/.github/scripts/service-ci-select-modules.sh" >"$out/log" 2>&1 ) || { echo "SELF-TEST FAIL: run $1 exited non-zero"; cat "$out/log"; rc=1; }
+    fixture_select "$@" || { echo "SELF-TEST FAIL: run $1 exited non-zero"; cat "$out/log"; rc=1; }
     tr ' ' '\n' < "$out/changed.txt" | grep -v '^$' | sort -u | tr '\n' ' ' || true
   }
   reject_dispatch() {
-    if ( cd "$repo" && rm -f "$out/changed.txt" && "${gitenv[@]}" EVENT_NAME=workflow_dispatch \
-        REQUESTED_SERVICE="$2" BASE_REF=main SELECT_OUT="$out" GITHUB_OUTPUT="$out/gho" \
-        bash "$root/.github/scripts/service-ci-select-modules.sh" >"$out/log" 2>&1 ); then
+    if fixture_select workflow_dispatch "$2"; then
       echo "SELF-TEST FAIL: $1 accepted an invalid bounded selection"
       rc=1
     elif [ -e "$out/changed.txt" ]; then
@@ -542,6 +569,23 @@ self_test() {
   sg_do add integrations/assistant-plugins/build.gradle.kts && sg_do commit -q -m unknown-plugin-input || return 1
   expect pr-unknown-assistant-plugin-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
   expect push-unknown-assistant-plugin-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-mcp-harness || return 1
+  mkdir -p "$repo/e2e/mcp-harness"
+  for f in Dockerfile package.json package-lock.json; do
+    echo x > "$repo/e2e/mcp-harness/$f"
+  done
+  sg_do add e2e/mcp-harness/{Dockerfile,package.json,package-lock.json} &&
+    sg_do commit -q -m mcp-harness || return 1
+  expect pr-mcp-harness-builds-no-gradle-module "" "$(run pull_request)"
+  expect push-mcp-harness-builds-no-gradle-module "" "$(run push)"
+  printf '%s\n' 'val harness = java.io.File("../e2e/mcp-harness/package-lock.json")' >> "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
+  expect pr-mcp-harness-selects-direct-reader "openbank-c-service " "$(run pull_request)"
+  expect push-mcp-harness-selects-direct-reader "openbank-c-service " "$(run push)"
+  sg_do restore openbank-c-service/src/test/kotlin/Scan.kt || return 1
+  echo x > "$repo/e2e/mcp-harness/example.unknown"
+  sg_do add e2e/mcp-harness/example.unknown && sg_do commit -q -m unknown-harness-input || return 1
+  expect pr-unknown-mcp-harness-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-unknown-mcp-harness-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
   # Negative control: .dockerignore is an image input and stays full-fleet.
   pr_from_base pr-dockerignore || return 1
   echo x >> "$repo/.dockerignore"; sg_do commit -q -am di || return 1
@@ -566,6 +610,11 @@ self_test() {
   return $rc
 }
 
+# The synthetic case subprocesses source this file to exercise the selector
+# directly after their shared preflight. CLI callers cannot select fixture mode.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then
+  return 0
+fi
 if [ "${1:-}" = "--self-test" ]; then
   self_test
   exit $?

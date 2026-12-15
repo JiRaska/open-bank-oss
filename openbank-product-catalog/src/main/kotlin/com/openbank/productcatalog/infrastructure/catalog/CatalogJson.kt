@@ -59,12 +59,22 @@ class CatalogJson(private val mapper: ObjectMapper) {
         .digest(canonicalBytes(node))
         .joinToString("") { "%02x".format(it) }
 
-    /** Approval binds the complete authored revision, including its schema and effective interval. */
-    fun approvalDigest(revision: ProductRevision): String = sha256(
+    /**
+     * Approval binds the complete authored revision, including its schema and effective interval, and its
+     * business revision [ProductRevision.number] (#18049).
+     *
+     * [legacy] selects the form computed before #18049, whose `revisionNumber` carried the optimistic-lock
+     * [ProductRevision.revision] instead. It is kept, never rehashed (ADR-0394 D7), because approvals were given
+     * under it: a published revision verifies against the digest frozen at publication, and a draft's legacy
+     * approvals verify by recomputing this form at the lock version recorded for them (Flyway V24,
+     * `ApprovalDigestBindings.forDraft`), not at the draft's current one. New approvals use the
+     * current form unless the draft already holds verifying legacy ones.
+     */
+    fun approvalDigest(revision: ProductRevision, legacy: Boolean = false): String = sha256(
         mapper.createObjectNode().apply {
             put("offeringId", revision.offeringId.toString())
             put("revisionId", revision.id.toString())
-            put("revisionNumber", revision.revision)
+            put("revisionNumber", if (legacy) revision.revision else revision.number)
             put("schemaId", revision.schemaRef.id)
             put("schemaVersion", revision.schemaRef.version)
             put("effectiveFrom", revision.effectiveFrom?.toString())

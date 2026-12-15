@@ -283,6 +283,47 @@ def check_broker_allowlist_is_live(pacts: dict[str, str], allow: set[str]) -> No
             )
 
 
+CONVENTION_PLUGIN = ROOT / "build-logic/src/main/kotlin/openbank.quarkus-service.gradle.kts"
+# The convention plugin's declaration: a named input over <root>/pacts on every Test task.
+PLUGIN_DECLARES = re.compile(
+    r'rootProject\.layout\.projectDirectory\.dir\(\s*"pacts"\s*\).*?withPropertyName\(\s*"committedPacts"\s*\)',
+    re.DOTALL,
+)
+# A module's own declaration, the shape the openbank-client-* binding tests use.
+MODULE_DECLARES = re.compile(r'inputs\s*\.(?:dir|files)\(\s*rootProject\.layout\.projectDirectory\.dir\(\s*"pacts"\s*\)')
+APPLIES_PLUGIN = re.compile(r'id\(\s*"openbank\.quarkus-service"\s*\)')
+
+
+def check_pacts_declared_as_test_input(
+    classes: list[VerificationClass], plugin_src: str, module_builds: dict[str, str]
+) -> None:
+    """A replaying module's Test task must declare `pacts/` as an INPUT, or the replay is cached.
+
+    `@PactFolder` reads the pacts inside the test JVM, where Gradle cannot see it. Without a
+    declared input, a PR that changes ONLY a pact gets `:<svc>:test` FROM-CACHE with main's results
+    and the new interactions are never replayed (#16650, measured on #18013) — every check above
+    stays green about a replay that did not happen. Covered either by the convention plugin's
+    `committedPacts` input or by the module's own `inputs.dir(... dir("pacts"))`.
+    """
+    plugin_ok = bool(PLUGIN_DECLARES.search(strip_comments(plugin_src)))
+    for module in sorted({c.path.split("/", 1)[0] for c in classes if c.source == "folder"}):
+        build = strip_comments(module_builds.get(module, ""))
+        if MODULE_DECLARES.search(build):
+            continue
+        if APPLIES_PLUGIN.search(build) and plugin_ok:
+            continue
+        why = (
+            "applies openbank.quarkus-service, but that plugin no longer declares the committedPacts input"
+            if APPLIES_PLUGIN.search(build)
+            else "does not apply openbank.quarkus-service and declares no pacts input itself"
+        )
+        fail(
+            f"{module} replays committed pacts via @PactFolder but its Test task does not declare "
+            f"pacts/ as an input ({why}). A pact-only PR would get :test FROM-CACHE and never "
+            "replay the change (#16650)."
+        )
+
+
 def selftest() -> int:
     """Feed every check an input it MUST flag. A gate whose failure path never ran is unfalsified.
 
@@ -354,6 +395,16 @@ def selftest() -> int:
         lambda: check_broker_allowlist_is_live(one_pact, {"ghost"}),
     )
 
+    # --- pacts declared as a test input (#16650) ---
+    plugin_good = 'val d = rootProject.layout.projectDirectory.dir("pacts")\ninputs.files(d).withPropertyName("committedPacts")'
+    plugin_commented = '// rootProject.layout.projectDirectory.dir("pacts") withPropertyName("committedPacts")'
+    prov = [VerificationClass("svc/src/test/kotlin/AProviderVerificationTest.kt", "p", "folder")]
+    applies = {"svc": 'plugins { id("openbank.quarkus-service") }'}
+    run("plugin lost its committedPacts input", lambda: check_pacts_declared_as_test_input(prov, "", applies))
+    run("plugin input only in a comment", lambda: check_pacts_declared_as_test_input(prov, plugin_commented, applies))
+    run("module without the plugin and no own input",
+        lambda: check_pacts_declared_as_test_input(prov, plugin_good, {"svc": 'plugins { kotlin("jvm") }'}))
+
     # The parser itself, both directions. Detect the artifact, never the prose (#2291): grepping
     # src/test for the word "contract" once scored three services as verified off comment lines.
     def assert_(name: str, ok: bool, good: str, bad: str) -> None:
@@ -397,6 +448,10 @@ def selftest() -> int:
             VerificationClass("a/BrokerProviderVerificationTest.kt", "p", "broker"),
         ])
         check_broker_publication(one_pact, [folder, broker_ok], set())
+        check_pacts_declared_as_test_input(prov, plugin_good, applies)
+        check_pacts_declared_as_test_input(
+            prov, "", {"svc": 'tasks.test { inputs.dir(rootProject.layout.projectDirectory.dir("pacts")) }'}
+        )
         accepted = not errors
     finally:
         errors = saved
@@ -424,6 +479,11 @@ def main() -> int:
     check_allowlist_is_live(pacts, KNOWN_UNCOVERED)
     check_broker_publication(pacts, classes, KNOWN_NO_BROKER_PUBLICATION)
     check_broker_allowlist_is_live(pacts, KNOWN_NO_BROKER_PUBLICATION)
+    check_pacts_declared_as_test_input(
+        classes,
+        CONVENTION_PLUGIN.read_text(encoding="utf-8") if CONVENTION_PLUGIN.is_file() else "",
+        {p.parent.name: p.read_text(encoding="utf-8") for p in ROOT.glob("*/build.gradle.kts")},
+    )
 
     replaying = {c.provider for c in classes if c.runs_on_pr}
     covered = sum(1 for p in pacts.values() if p in replaying)

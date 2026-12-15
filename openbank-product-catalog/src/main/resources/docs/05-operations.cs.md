@@ -146,6 +146,16 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 
 Vydávaný komponent (má `version.txt`). Verzování/changelog vlastní release-please z Conventional Commits ([ADR 0029](../../../../docs/adr/0029-versioning-release-and-governance-as-code.md)). Neupravuj `version.txt` ručně ve feature PR. Změny API kontraktu zvedají `openapi.yaml:info.version` nezávisle ([ADR 0048](../../../../docs/adr/0048-decouple-api-contract-version-from-service-release-version.md)).
 
+### Vydání s Flyway V24 (#18049)
+
+V24 zaznamenává verzi zámku, při které vzniklo každé schválení role z doby před #18049. Nasazujte jej tak, aby
+žádný starý pod už neobsluhoval zápisy draftů: strategie `Recreate` nebo `maxSurge: 0`, případně zmrazte úpravy
+draftů do dokončení nasazení. Zápis draftu starým podem by schválení daného draftu osiřel jako před opravou.
+Draft, jehož schválení skončí pod dvěma různými digesty, odpoví na schválení i publikaci 409 („split across
+digest bindings") a uvede počet digestů se schválením (role zůstávají ve výpisu schválení pro čtenáře evidence). Zápis beze změny rozdělení ponechá, stejně
+jako návrat k obsahu, který už byl na tomto draftu schválen: změňte obsah na hodnotu, která na tomto draftu nikdy
+schválena nebyla, a schválení sesbírejte znovu.
+
 ## Sdílené výchozí konfigurace
 
 Soubor `application.yaml` této služby nedeklaruje bezpečnostní hlavičky HTTP odpovědí (`quarkus.http.header.*`) ani management rozhraní (`quarkus.management.*`: zapnuto, port 8085, host 0.0.0.0, kořenová cesta `/q`). Hodnoty pocházejí z výchozí konfigurace flotily v `openbank-libs-runtime/src/main/resources/application.yaml`, která je na classpath každé služby s nižší prioritou než vlastní soubor služby. Hodnoty jsou shodné s tím, co služba dříve deklarovala sama. Pro změnu jen v této službě nastavte hodnotu v jejím `application.yaml`; soubor služby má přednost.

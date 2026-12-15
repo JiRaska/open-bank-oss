@@ -20,6 +20,7 @@ spec:
             severity: critical
             service: lending
           annotations:
+            absence: "covered-by:ServiceScrapeTargetAbsent"
             summary: "lending-service is unreachable"
             description: "lending-service has been unreachable for >2m — credit disbursements and repayment processing are blocked."
         - alert: LendingOutboxBacklogStuck

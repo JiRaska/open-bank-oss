@@ -82,13 +82,81 @@ state even for a past `evaluationTime`.
 
 | # | Threat | Mitigation | Evidence |
 |---|---|---|---|
-| T14 | A grant names an arbitrary digest or a digest approved for another market scope | `approve_passport_grant` and the permit-insert fence require an approved manifest whose bank, establishment, host, mode, offering, channel, segment and digest all match exactly. | `CountryPackServiceTest`, V24 `approved_country_pack_scope` |
-| T15 | A maker approves their own manifest or an approved snapshot is edited | Manifest approval requires a distinct actor; the V24 trigger rejects every update or deletion after approval. | `CountryPackServiceTest`, V24 `preserve_approved_country_pack` |
+| T14 | A grant names an arbitrary digest or a digest approved for another market scope | `approve_passport_grant` and the permit-insert fence require an approved manifest whose bank, establishment, host, mode, offering, channel, segment and digest all match exactly. | `CountryPackServiceTest`, V27 `approved_country_pack_scope` |
+| T15 | A maker approves their own manifest or an approved snapshot is edited | Manifest approval requires a distinct actor; the V27 trigger rejects every update or deletion after approval. | `CountryPackServiceTest`, V27 `preserve_approved_country_pack` |
 | T16 | Serialization differences, Unicode normalization or a second hash family change the approved identity | The pack-set digest is the ADR-0394 D7 `GovernedArtifact` `envelopeHash` under `governed-rfc8785-v1`; every pack reference lives in the payload (covered by `contentHash`) and names the referenced artefact's `envelopeHash`. A pack id may appear once per manifest. An independent Python/hashlib golden pins the result; Unicode is not normalized. | `CountryPackManifestTest` |
-| T18 | An expired or not-yet-effective approved pack still admits | `effective_from`/`effective_until` are columns copied from the envelope at insert, immutable under the V24 trigger, and `approved_country_pack_scope` requires the instant inside `[effective_from, effective_until)` for grant proposal, grant approval, permit insert, first consumption and the admission simulator. | `CountryPackConsumptionMigrationTest` |
-| T17 | A corrupt or historically unreadable snapshot activates a grant | Approval reads fail closed on non-canonical or altered snapshots; SQL activation requires a persisted approved exact-scope row. | `CountryPackServiceTest`, V24 permit fence |
+| T18 | An expired or not-yet-effective approved pack still admits | `effective_from`/`effective_until` are columns copied from the envelope at insert, immutable under the V27 trigger, and `approved_country_pack_scope` requires the instant inside `[effective_from, effective_until)` for grant proposal, grant approval, permit insert, first consumption and the admission simulator. | `CountryPackConsumptionMigrationTest` |
+| T17 | A corrupt or historically unreadable snapshot activates a grant | Approval reads fail closed on non-canonical or altered snapshots; SQL activation requires a persisted approved exact-scope row. | `CountryPackServiceTest`, V27 permit fence |
 
 Residual: this task provides no ACTIVE seed, runtime activation or external approval attestation.
+
+## ML-DSA-87 half of product IR revision signatures (ADR-0403 D5)
+
+`publish-ir` can add an ML-DSA-87 signature next to the classical IR revision signature
+(ADR-0352), over the same revision identity envelope. It sits behind
+`openbank.catalog.ir-signing.format`, default `classical`, so deployed behaviour is unchanged
+until an operator flips it. The ML-DSA key is an OpenBao Transit `mldsa-87` key (OpenBao 2.7.0+),
+non-exportable, with the same custody as the classical key.
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| PQ1 | A wrong-type or swapped Transit key signs, and a half that verifies under nothing is persisted | The signer checks every half locally before returning it: exactly 4627 bytes, and it must verify under the ML-DSA-87 public key from configuration. At boot, `format=dual` signs a domain-separated probe and verifies it the same way, which proves the key type with a sign-only policy. | `IrMlDsaSigningTest` |
+| PQ2 | A verifier trusts whatever ML-DSA key a signature names | Library control, no consumer wired yet (#18533): `DualIrSignatureVerifier` looks keys up only in its configured trusted set and refuses any key that is not ML-DSA-87. A half under an unknown key, or under a known name holding a different key, is BROKEN. | `IrMlDsaSigningTest` |
+| PQ3 | The ML-DSA half is stripped from a dual revision so that only the classical half is checked | Library control, no consumer wired yet (#18533). Key marker: `format=dual` requires a FRESH classical key listed in `dual-required-key-ids` and not in `legacy-key-ids`. A verifier reports a classical-only signature under that key as BROKEN. Data-derived: once a product has a dual revision, any later classical-only revision of that product is BROKEN, whatever the configuration. The stored row is immutable (V16 trigger), so the half cannot be removed in the database. | `IrMlDsaSigningTest`, `IrPublishDualContractTest` |
+| PQ4 | Turning the format on breaks older revisions | Revisions signed before the cutover, under the legacy key and with no earlier dual revision, still verify as classical. | `IrMlDsaSigningTest` |
+| PQ5 | A misconfigured dual deployment publishes classical-only revisions | Boot is refused for `format=dual` when signing is disabled, when the classical key is not the marker or is a legacy key, or when the configured public key is missing or not ML-DSA-87. When the dual format is on, a failure of either half refuses the publication. | `IrSigningFormatTest` |
+
+Residual: the catalog EMITS dual signatures; no consumer ENFORCES them yet. Billing, interest
+and simulation still verify only the classical half, their shadow copies do not store the ML-DSA
+half, and no trusted ML-DSA key is configured for them. Until that is wired (#18533), the half
+protects the catalog's stored evidence and any verifier that reads it, not the consumers' shadow
+comparison. When a consumer is wired, the key marker (`dual-required-key-ids`, from configuration)
+is its mandatory control: the `ObservedIrMlDsaCutover` ratchet is in memory, empty on every boot,
+so a restart forgets the cutover. A consumer with a store should derive the cutover from that store
+(the lowest revision number per product carrying an ML-DSA half). A revision with no signature at
+all is `BROKEN_UNSIGNED`.
+
+## Publish simulation gate on product IR revisions (ADR-0352 §11.4, phase 5)
+
+`publish-ir` simulates every IR revision before signing it. The catalog generates a deterministic
+synthetic portfolio (seed derived from the offering and both revision hashes, size and one-year range
+fixed server-side) and replays it under the effective published revision and under the candidate.
+The verdict, plus the checker's acknowledgement when the gate requires one, is stored in
+`catalog_publish_simulation_evidence` in the publishing transaction (V26).
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| G1 | A reprice that moves existing contracts is published without anyone confirming the moves | For a revision with an `onParameterChange` hook, any changed holding requires `simulationAcknowledgement`. Without it, publish-ir answers 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED` and nothing is signed or stored. A revision for new contracts only needs one when outcomes differ or materiality is crossed. The acknowledging actor is the authenticated checker, never a request field. | `RevisionPublishGateContractTest`, `PublishSimulationGateTest` |
+| G2 | The caller weakens the gate by choosing a small or favourable portfolio | The request carries no portfolio. Seed, size and range are derived server-side; the same inputs always give the same portfolio and verdict. | `PublishSimulationGateTest` |
+| G3 | A revision whose simulation does not conserve money (an interpreter defect) is published | A verdict with `valid=false` is refused with 422 `PRODUCT_SIMULATION_INVALID`, even with an acknowledgement. The V26 table also has `CHECK (valid)`. | `RevisionPublishGateContractTest`, `PublishSimulationGateTest` |
+| G4 | Evidence computed against one baseline is used after another revision became effective | Under the offering's row lock, the publishing transaction reads again the published revision effective at the draft's start (`effectiveFrom`, or now), the one the publication supersedes, and refuses with 409 `PRODUCT_SIMULATION_STALE` if it is not the verdict's baseline. Evidence binds to the exact candidate hash and baseline revision and hash. | `RevisionPublishGateContractTest` |
+| G5 | The evidence is edited or detached from its publication afterwards | One row per revision (`UNIQUE revision_id`), written in the same transaction as the publication; `CHECK` requires the acknowledgement whenever the verdict required one. A V26 trigger refuses every UPDATE and DELETE of a recorded row, whatever the client. The repository port itself refuses to publish an IR-bearing revision without evidence of that same revision, so a future caller cannot skip the gate. | `RevisionPublishGateContractTest` |
+| G6 | Publish or preview requests exhaust the replica's memory (each runs a year-long replay) | The gate's portfolio is fixed server-side (250 holdings, one year; measured ~1-3 MB live, ~1 GB short-lived allocation per run), and every replay takes a permit from the replica's single replay pool (`ReplayPermits`, shared with backtest and explain). With no permit free the request answers 429 with `Retry-After`; it is never queued. | `PublishSimulationGateTest`, `RevisionPublishGateContractTest` |
+
+Residual: the synthetic portfolio is a model, not the bank's real book, so "identical" means
+identical over that model. The gate's replay runs on the publish request (about 91,000 holding-days)
+and is not counted against the backtest permits.
+
+## Statutory product terms from jurisdiction packs (ADR-0405)
+
+A pack schema may declare `legalBinding` in `pack.json`; the banking `statutory-protection` v1 schema
+does. Every draft write and every publish then checks the offering's market countries and prices
+against the jurisdiction packs bundled into the image from `openbank-libs/governance/legal-process`.
+`GET /api/v2/offerings/{id}/legal-terms` is a `catalog.read` view of those terms for product studio.
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| L1 | A product owner publishes a fee on a product the law makes fee-free | The pack's requirement (`protected-account-fees`) drives a price rule; a non-zero FEE (or an unclassified AMOUNT) outside the exempt cadence is refused with 422 at create, at update and again at publish, so a row that bypassed the write path still cannot become pinnable. | `ProtectedAccountCatalogPackResourceTest`, `LegalBindingTest` |
+| L2 | The product is offered in a market whose law has no such product (SK, DE per ADR-0395) | Every market country must have a pack carrying `protected-account-link`; no pack, or a pack without it, refuses the write and the publish. An empty market is refused too. | `ProtectedAccountCatalogPackResourceTest` (`SK`), `LegalBindingTest` |
+| L3 | Studio shows terms from a different pack than the one enforced | One source: the same bundled JSON feeds the rule and the read view, with the pack revision and its manifest SHA-256 in the response. The copy is produced by `processResources`, never committed. | `ProtectedAccountCatalogPackResourceTest` (`packRevision`, `packSha256`) |
+| L5 | A credit facility (overdraft) is attached to a protected account | Pack list `protected-account-credit-facilities: forbidden` drives an attribute rule; `features.overdraft: true` is refused with 422 at create, update and publish; the schema's closed `features` object offers no other credit facility. | `ProtectedAccountCatalogPackResourceTest` (overdraft cases), `LegalBindingTest` |
+| L6 | A product is published against law that is still under review | `refusePublishInPackStates: [design]`: publish is refused while any market country's pack is in `design`; drafts stay editable. | `ProtectedAccountCatalogPackResourceTest` (`design-state`), `LegalBindingTest` |
+| L4 | A malformed binding silently binds nothing | `ClasspathLegalTerms` is `@Startup` and parses in its constructor; an unknown role or cadence, or a rule with no requirement, fails boot. | boot of every `@QuarkusTest` |
+
+Residual: the legal-terms read discloses only pack content that is already public in this
+repository. A pack-only change redeploys the catalog (`auto-deploy.yml` push paths list the pack
+JSON). The usage-fee rule (`same-as-source-account`) is per debtor and is NOT enforced by the
+catalog; it binds the opening (ADR-0405, slice 2 and billing).
 
 ## Residual risk / follow-ups
 - **No subject-evidence writer exists yet.** `admit_passport_account` requires an unexpired row

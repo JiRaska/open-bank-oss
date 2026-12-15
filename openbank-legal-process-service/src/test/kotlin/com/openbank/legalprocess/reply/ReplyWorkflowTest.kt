@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Suppress("LargeClass") // one real-DB fixture for the whole reply lifecycle, SEND_FAILED included (#18747)
 class ReplyWorkflowTest {
     private val db = MigratedPostgres()
     private val pki = TestPki.shared
@@ -413,6 +414,155 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `a parked reply with no ISDS copy becomes SEND_FAILED, is counted, and can be redrafted`() {
+        val reply = approved(box(11))
+        val isds = FakeIsds()
+        isds.failBeforeAccept = true
+        repeat(3) {
+            makeDue(reply.replyId)
+            worker(isds, box(11)).drain(1)
+        }
+        assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
+        assertEquals(ReplyStatus.APPROVED, store.detail(reply.replyId, approver).status)
+        assertEquals(1, worker(isds, box(11)).settleParked(5))
+        val failed = store.detail(reply.replyId, approver)
+        assertEquals(ReplyStatus.SEND_FAILED, failed.status)
+        assertNull(failed.isdsMessageId)
+        assertTrue(failed.sendFailedAt != null)
+        assertTrue("SEND_FAILED" in audit(reply.replyId))
+        assertEquals(0, isds.created.size)
+        // Settled once: a second pass finds nothing left to settle.
+        assertEquals(0, worker(isds, box(11)).settleParked(5))
+        val measured = ReplyMetrics(null)
+        ReplySla(db.dataSource).measure(measured)
+        assertTrue(measured.value(ReplyMetrics.SEND_FAILED_CURRENT)!! >= 1.0)
+        // A replacement reply can be drafted on the same receipt.
+        val redraft = store.create(failed.receiptId, officer, input(), null)
+        assertEquals(ReplyStatus.DRAFT, redraft.status)
+    }
+
+    @Test
+    fun `negative - a parked reply ISDS did accept is recovered as SENT and never becomes SEND_FAILED`() {
+        val reply = approved(box(12))
+        val isds = FakeIsds()
+        isds.failAfterAccept = true
+        worker(isds, box(12)).drain(1)
+        isds.truncatedScan = true
+        repeat(2) {
+            makeDue(reply.replyId)
+            worker(isds, box(12)).drain(1)
+        }
+        assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
+        // A scan that cannot answer leaves it APPROVED; nothing is declared failed on a guess.
+        worker(isds, box(12)).settleParked(5)
+        assertEquals(ReplyStatus.APPROVED, store.detail(reply.replyId, approver).status)
+        isds.truncatedScan = false
+        worker(isds, box(12)).settleParked(5)
+        val settled = store.detail(reply.replyId, approver)
+        assertEquals(ReplyStatus.SENT, settled.status)
+        assertEquals(isds.created.single(), settled.isdsMessageId)
+        assertTrue("SEND_FAILED" !in audit(reply.replyId))
+    }
+
+    @Test
+    fun `a SEND_FAILED reply whose receipt was since reclassified restricted cannot be requeued`() {
+        val reply = approved(box(14))
+        val outbox = PostgresReplyOutbox(db.dataSource, "isds:${box(14)}")
+        outbox.recordFailure(outbox.claim(Duration.ofMinutes(5), Duration.ofMinutes(10))!!, "AUTH", Duration.ZERO, 1)
+        assertEquals(1, worker(FakeIsds(), box(14)).settleParked(5))
+        store.classify(
+            reply.receiptId,
+            triage,
+            true,
+            RESTRICTED_BASES + LegalBasis.COURT_EXECUTOR,
+            "now a police matter",
+        )
+        val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), true, restrictedClearance = true)
+        val version = store.detail(reply.replyId, supervisor).version
+        refused(ReplyRefusal.RECLASSIFIED) { store.requeue(reply.replyId, supervisor, version, "retry") }
+        assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
+        assertEquals(0L, count("SELECT count(*) FROM legal_reply_requeue WHERE reply_id = ?", reply.replyId))
+    }
+
+    @Test
+    fun `one parked reply that throws does not stop the others, nor archive and delivery tracking`() {
+        val mailbox = box(15)
+        val isds = FakeIsds()
+        val sent = approved(mailbox)
+        worker(isds, mailbox).drain(1)
+        assertEquals(ReplyStatus.SENT, store.detail(sent.replyId, approver).status)
+        val first = approved(mailbox)
+        val second = approved(mailbox)
+        isds.failBeforeAccept = true
+        listOf(first, second).forEach { reply ->
+            repeat(3) {
+                makeDue(reply.replyId)
+                worker(isds, mailbox).drain(1)
+            }
+        }
+        isds.failBeforeAccept = false
+        assertEquals(
+            2L,
+            count(
+                "SELECT count(*) FROM legal_reply_outbox WHERE state = 'FAILED' AND reply_id IN (?, ?)",
+                first.replyId,
+                second.replyId,
+            ),
+        )
+        isds.scanBombs = 1
+        val dmId = currentId(sent.replyId)
+        isds.delivery = pki.sign(TestPki.deliveryXml(dmId, 4, "2026-12-02T10:00:00+01:00", null))
+        worker(isds, mailbox).followUp(20)
+        // The first parked reply hit the bomb and stays APPROVED; the second still settles.
+        assertEquals(ReplyStatus.APPROVED, store.detail(first.replyId, approver).status)
+        assertEquals(ReplyStatus.SEND_FAILED, store.detail(second.replyId, approver).status)
+        // ...and the rest of the pass still ran: the sent reply got its signed copy and a delivery event.
+        assertEquals(
+            "replies/${sent.replyId}/sent.zfo",
+            text("SELECT signed_message_key FROM legal_reply WHERE reply_id = ?", sent.replyId),
+        )
+        assertTrue(count("SELECT count(*) FROM legal_reply_delivery_event WHERE reply_id = ?", sent.replyId) >= 1)
+    }
+
+    @Test
+    fun `a SEND_FAILED reply whose basis triage no longer allows cannot be requeued`() {
+        val reply = approved(box(16))
+        val outbox = PostgresReplyOutbox(db.dataSource, "isds:${box(16)}")
+        outbox.recordFailure(outbox.claim(Duration.ofMinutes(5), Duration.ofMinutes(10))!!, "AUTH", Duration.ZERO, 1)
+        assertEquals(1, worker(FakeIsds(), box(16)).settleParked(5))
+        // Still unrestricted, but the executor basis the reply cites is no longer allowed.
+        store.classify(reply.receiptId, triage, false, setOf(LegalBasis.TAX_ADMINISTRATION), "tax office only")
+        val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), true, restrictedClearance = false)
+        val version = store.detail(reply.replyId, supervisor).version
+        refused(ReplyRefusal.RECLASSIFIED) { store.requeue(reply.replyId, supervisor, version, "retry") }
+        assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
+    }
+
+    @Test
+    fun `the database refuses SEND_FAILED unless the outbox is FAILED, and a requeue unless it is PENDING`() {
+        val reply = approved(box(13))
+        sqlRefused(
+            "UPDATE legal_reply SET status = 'SEND_FAILED', send_failed_at = now() WHERE reply_id = ?",
+            reply.replyId,
+        )
+        val outbox = PostgresReplyOutbox(db.dataSource, "isds:${box(13)}")
+        outbox.recordFailure(outbox.claim(Duration.ofMinutes(5), Duration.ofMinutes(10))!!, "AUTH", Duration.ZERO, 1)
+        assertTrue(outbox.markSendFailed(reply.replyId))
+        assertTrue(!outbox.markSendFailed(reply.replyId), "settled twice")
+        sqlRefused("UPDATE legal_reply SET status = 'APPROVED' WHERE reply_id = ?", reply.replyId)
+        sqlRefused("UPDATE legal_reply SET status = 'SENT' WHERE reply_id = ?", reply.replyId)
+        sqlRefused(
+            "UPDATE legal_reply SET send_failed_at = send_failed_at - interval '1 day' WHERE reply_id = ?",
+            reply.replyId,
+        )
+        val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), true, restrictedClearance = false)
+        val failed = store.detail(reply.replyId, supervisor)
+        val requeued = store.requeue(reply.replyId, supervisor, failed.version, "ISDS outage resolved")
+        assertEquals(failed.sendFailedAt, requeued.sendFailedAt)
+        sqlRefused("UPDATE legal_reply SET send_failed_at = NULL WHERE reply_id = ?", reply.replyId)
+    }
+
+    @Test
     fun `sent and received evidence are archived and the delivery receipt is appended`() {
         val reply = approved(box(5))
         val isds = FakeIsds()
@@ -487,6 +637,23 @@ class ReplyWorkflowTest {
         store.withdraw(overdue.replyId, officer, 0)
     }
 
+    @Test
+    fun `deadline at-risk gauge counts open replies due within two days, not later ones`() {
+        val metrics = ReplyMetrics(null)
+        assertNull(metrics.value(ReplyMetrics.AT_RISK), "a gauge existed before any measurement")
+        ReplySla(db.dataSource).measure(metrics)
+        val before = metrics.value(ReplyMetrics.AT_RISK)!!
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Prague"))
+        val soon = draft(dueDate = today.plusDays(1))
+        val later = draft(dueDate = today.plusDays(10))
+        ReplySla(db.dataSource).measure(metrics)
+        assertEquals(before + 1, metrics.value(ReplyMetrics.AT_RISK), "only the reply due tomorrow is at risk")
+        store.withdraw(soon.replyId, officer, 0)
+        ReplySla(db.dataSource).measure(metrics)
+        assertEquals(before, metrics.value(ReplyMetrics.AT_RISK), "a withdrawn reply is no longer at risk")
+        store.withdraw(later.replyId, officer, 0)
+    }
+
     // ----------------------------------------------------------------------------------------
 
     private inner class FakeIsds : IsdsOutbound {
@@ -516,7 +683,14 @@ class ReplyWorkflowTest {
         var truncatedScan = false
         var sentCopy: (String) -> ByteArray = { pki.sign(TestPki.envelope(it)) }
 
+        /** Scans that throw a non-ISDS RuntimeException before answering (a bug, a race). */
+        var scanBombs = 0
+
         override fun sentMessageBySenderIdent(from: Instant, to: Instant, senderIdent: String): String? {
+            if (scanBombs > 0) {
+                scanBombs--
+                error("unexpected settlement failure")
+            }
             if (truncatedScan) throw IsdsCallException(IsdsFailureKind.PROTOCOL, "scan truncated")
             return idents[senderIdent]
         }
@@ -612,6 +786,9 @@ class ReplyWorkflowTest {
         return receiptId
     }
 
+    private fun currentId(replyId: UUID): String =
+        text("SELECT isds_message_id FROM legal_reply WHERE reply_id = ?", replyId)
+
     private fun makeDue(replyId: UUID) = db.dataSource.connection.use { c ->
         c.prepareStatement(
             "UPDATE legal_reply_outbox SET next_attempt_at = now() - interval '1 second' WHERE reply_id = ?",
@@ -659,7 +836,7 @@ class ReplyWorkflowTest {
         val OPEN_BASES = LegalBasis.entries.filterNot { it.restricted }.toSet()
 
         fun box(n: Int) = "test-bank-$n"
-        val MAILBOXES = (0..9).map { "isds:${box(it)}" }
+        val MAILBOXES = (0..19).map { "isds:${box(it)}" }
     }
 }
 

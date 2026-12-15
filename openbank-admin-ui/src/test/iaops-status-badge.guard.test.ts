@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const source = readFileSync(path.resolve(__dirname, '../app/iaops/page.tsx'), 'utf8')
+const source = readFileSync(path.resolve(__dirname, '../app/iaops/IAOpsDashboard.tsx'), 'utf8')
 
 describe('IA Ops status presentation', () => {
   it('uses the shared semantic status badge for localized governance states', () => {

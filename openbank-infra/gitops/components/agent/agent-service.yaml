@@ -43,7 +43,7 @@ spec:
       annotations:
         # Roll the pod when the OPA policy bundle changes (subPath mounts don't hot-reload).
         # Must match agent-opa-bundle's openbank.tech/policy-checksum (CI verifies, no drift).
-        openbank.tech/policy-checksum: "beb77a770dd4cfc7"
+        openbank.tech/policy-checksum: "a67dcb4157212850"
     spec:
       # ADR-0177 Phase 1: workload identity pilot. The projected SA token
       # (volume below) is what Keycloak's 'kubernetes' IdP exchanges; the
@@ -59,7 +59,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: agent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-5c04cc2a@sha256:83e982fca8eb4bc602b35b00094bf0789ce232541ecedda75c71811a0df6f7a1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-fe2efa7c@sha256:e410caf3386db239f53af3721071a78763b3c3bc90239d7214f2eb7cee1da7df
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -318,6 +318,9 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: diagnostics-reference
+              mountPath: /etc/openbank/diagnostics
+              readOnly: true
             # ADR-0177 Phase 1: kubelet-rotated ServiceAccount token for the
             # workload-identity exchange at Keycloak (audience 'keycloak' matches
             # the realm template's kubernetes IdP clientId). Not consumed by the
@@ -413,6 +416,9 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: diagnostics-reference
+          configMap:
+            name: agent-diagnostics-reference
         # ADR-0177 Phase 1: projected SA token (workload identity). ~1h TTL,
         # rotated by the kubelet, audience scoped to Keycloak.
         - name: k8s-sa-token
@@ -440,6 +446,18 @@ spec:
         - name: msg-override
           configMap:
             name: agent-service-msg-override
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-diagnostics-reference
+  namespace: platform
+data:
+  customer-reconciliation.yaml: |
+    service: customer-edge
+    namespace: customer-edge
+    port: 8128
+    statusPath: /internal/reconciliation/status
 ---
 apiVersion: v1
 kind: Service

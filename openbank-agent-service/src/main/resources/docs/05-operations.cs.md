@@ -23,6 +23,9 @@
 | `AGENT_MODEL_API_KEY` | *(fallback na `GROQ_API_KEY`)* | klíč pro `openai-compat` backend. V nasazení jde o **virtuální** klíč LiteLLM, nikoli klíč providera (OpenBao/ESO — nikdy v gitu) |
 | `GROQ_API_KEY` | *(prázdné)* | legacy/local-dev fallback předchozího, při přímé komunikaci s Groq |
 | `AGENT_POLICY_ENFORCEMENT` | `advisory` | `advisory` (jen audit) nebo `block` (vynutit DENY) — ADR-0031 D9 |
+| `OPENBANK_REDTEAM_GITHUB_TOKEN` | *(prázdné)* | token pro ADR-0404 router red-team nálezů; **chybí ⇒ routing vypnutý** (route vrátí `NOT_CONFIGURED`/`503`, nic se neodešle) |
+| `OPENBANK_REDTEAM_REPO` | *(prázdné)* | `owner/repo`, kam se nález odešle; chybějící má stejný vypnutý/fail-closed efekt jako token |
+| `OPENBANK_REDTEAM_GITHUB_API_BASE` | `https://api.github.com` | GitHub API base pro volání `repository_dispatch` |
 | `BUILD_TIME`, `GIT_COMMIT` | `unknown` | provenience pro `/api/v1/info` |
 
 Commitovaná konfigurace dodává pouze **offline `mock-echo`** provider, takže build a testy nepotřebují síť ani API klíč. Reálné backendy se přidávají jako položky `model-gateway.models` bez změny kódu.
@@ -81,6 +84,12 @@ Nastavte `AGENT_POLICY_ENFORCEMENT=block` v env deploye, jakmile je v cíli př�
 
 ### Ingest zaznamenaného lidského merge (ADR-0031 fáze 3)
 GitHub Actions workflow `record-agent-merge` postuje každý mergovaný PR agenta na `POST /api/v1/agent-merge-records` se servisním credential `ROLE_MERGE_RECORDER`. Ingest je idempotentní podle `prNumber`: znovu doručený webhook nic nevloží (`ON CONFLICT DO NOTHING`) a vrátí `200` s původním záznamem a `inserted=false`, **bez druhého auditního eventu**. Chybí-li merge v důkazech: nejdřív zkontrolujte log běhu workflow (zamítnutý nebo neautentizovaný POST tam selhává hlasitě), pak roli ingest credential a dosažitelnost Postgres služby.
+
+## Směrování nálezů red teamu: zámky a čtyři oči
+
+`POST /api/v1/redteam-findings/{id}/route` nález před odesláním zamkne v `agent_proposal.metadata` (`routing_claimed_at`), po úspěchu nastaví `routed_at` a při selhání zámek odstraní. Pokud pod zemře mezi zamčením a výsledkem, zámek zůstane; po **10 minutách** se považuje za zastaralý a další volání jej převezme, takže není třeba ruční oprava. Opakované nebo souběžné volání v tomto okně vrátí `409` a nic neodešle. Odeslání, které oprávněně trvá déle než 10 minut, by se po převzetí mohlo zopakovat. Chcete-li zopakovat nález s drženým zámkem, počkejte 10 minut; metadata ručně neupravujte.
+
+Čtyři oči: autentizovaný subjekt, který nález vloží, se ukládá jako `metadata.emitted_by` a `ProposalService.decide()` tentýž subjekt jako schvalovatele odmítne (`409`, stejná chyba oddělení povinností jako u `proposed_by`). Operátor, který nález vložil, potřebuje ke schválení jiného operátora.
 
 ## Verze & release
 

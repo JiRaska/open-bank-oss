@@ -7,6 +7,7 @@ package com.openbank.libs.product.toolkit
 import com.openbank.libs.audit.CanonicalJson
 import com.openbank.libs.product.ir.IrFixtures
 import com.openbank.libs.product.ir.IrJson
+import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductIrValidationException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -84,6 +85,61 @@ class ProductToolkitTest {
         assertThatThrownBy { ProductToolkit.simulate(rev, portfolio, broken) }
             .isNotInstanceOf(ProductInputException::class.java)
             .hasMessage("interpreter defect")
+    }
+
+    private fun postingPortfolio(vararg steps: String) = """
+        {"zone":"UTC","accounts":[{"id":"a1",
+          "state":{"currency":"EUR","balance":"500.00","openedOn":"2026-01-01"},
+          "steps":[${steps.joinToString(",")}]}]}
+    """.trimIndent()
+
+    private fun postingStep(hook: String, amount: String = "50.00", at: String = "2026-01-05T10:00:00Z") =
+        """{"at":"$at","hook":"$hook","posting":{"kind":"DEPOSIT","direction":"CREDIT","amount":"$amount"}}"""
+
+    private val revisions = listOf(rev, ProductIrParser.parse(IrFixtures.resource("savings-v2.json")))
+
+    @Test
+    fun `simulate refuses a postPosting step whose posting was never accepted on prePosting, for v1 and v2`() {
+        for (r in revisions) {
+            val lone = postingPortfolio(postingStep("postPosting"))
+            assertThatThrownBy { ProductToolkit.simulate(r, lone, IrFixtures.StubArithmetic) }
+                .isInstanceOf(ProductInputException::class.java)
+                .hasMessageContaining("must directly follow the accepted prePosting step of the same posting")
+            val different = postingPortfolio(postingStep("prePosting"), postingStep("postPosting", amount = "60.00"))
+            assertThatThrownBy { ProductToolkit.simulate(r, different, IrFixtures.StubArithmetic) }
+                .isInstanceOf(ProductInputException::class.java)
+            // The prePosting fell outside the window: the postPosting would see a pre-posting balance.
+            val pair = postingPortfolio(
+                postingStep("prePosting", at = "2026-01-05T10:00:00Z"),
+                postingStep("postPosting", at = "2026-01-05T10:00:01Z"),
+            )
+            assertThatThrownBy {
+                ProductToolkit.simulate(
+                    r,
+                    pair,
+                    IrFixtures.StubArithmetic,
+                    from = Instant.parse("2026-01-05T10:00:01Z"),
+                )
+            }.isInstanceOf(ProductInputException::class.java)
+        }
+    }
+
+    @Test
+    fun `simulate evaluates prePosting then postPosting of one posting, for v1 and v2`() {
+        for (r in revisions) {
+            val pair = postingPortfolio(
+                postingStep("prePosting", at = "2026-01-05T10:00:00Z"),
+                postingStep("postPosting", at = "2026-01-05T10:00:01Z"),
+            )
+            val out = ProductToolkit.simulate(r, pair, IrFixtures.StubArithmetic)
+
+            @Suppress("UNCHECKED_CAST")
+            val steps = ((out["accounts"] as List<Map<String, Any?>>).single()["steps"] as List<*>)
+            assertThat(steps).hasSize(2)
+            // A postPosting step without a posting stays accepted as before.
+            val bare = postingPortfolio("""{"at":"2026-01-05T10:00:00Z","hook":"postPosting"}""")
+            assertThat(ProductToolkit.simulate(r, bare, IrFixtures.StubArithmetic)["ok"]).isEqualTo(true)
+        }
     }
 
     @Test

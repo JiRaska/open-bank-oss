@@ -19,6 +19,12 @@ data class StoredEvidence(val key: String, val sha256: String, val size: Int, va
 class EvidenceConflict(key: String) : IllegalStateException("Evidence object $key already holds different content")
 
 /**
+ * The expected digest does not match the stored bytes. An integrity failure by default; a caller
+ * validating a client-supplied digest (legal case intake) maps it to a client error itself.
+ */
+class EvidenceDigestMismatch(key: String) : IllegalStateException("Evidence object $key failed its hash check")
+
+/**
  * Write-once evidence storage. `put` is idempotent for identical bytes (a retry after a crash
  * returns the existing object) and refuses different bytes under an existing key. Adapters
  * must make the object immutable until [StoredEvidence.retainUntil] at the storage layer itself:
@@ -40,7 +46,7 @@ interface EvidenceObjectStore {
         fun requireKey(key: String) = require(KEY.matches(key) && ".." !in key) { "Invalid evidence key" }
 
         fun verified(key: String, bytes: ByteArray, expectedSha256: String): ByteArray {
-            check(sha256Hex(bytes) == expectedSha256) { "Evidence object $key failed its hash check" }
+            if (sha256Hex(bytes) != expectedSha256) throw EvidenceDigestMismatch(key)
             return bytes
         }
     }

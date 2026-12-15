@@ -4,12 +4,15 @@
 
 package com.openbank.balance.integration
 
+import com.openbank.balance.infrastructure.client.LedgerRestrictionIdentity
 import com.openbank.balance.it.PostgresRedpandaTestResource
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
+import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -25,6 +28,22 @@ import org.junit.jupiter.api.Test
 @QuarkusTest
 @QuarkusTestResource(PostgresRedpandaTestResource::class)
 class BalanceBootSmokeIT {
+
+    @Inject
+    lateinit var restrictionIdentity: LedgerRestrictionIdentity
+
+    @Inject
+    lateinit var registry: MeterRegistry
+
+    // #16324: the test JVM has no OIDC_M2M_CLIENT_SECRET, exactly like a pod synced before the KV
+    // entry is seeded. Balance must still boot (the two tests above/below), and the restriction
+    // identity must report itself absent so the permit path fails closed and the gauge alerts.
+    @Test
+    fun `balance boots without its ledger-restriction credential and reports it absent`() {
+        assertThat(restrictionIdentity.configured).isFalse()
+        assertThat(registry.get("openbank.balance.ledger.restriction.identity.configured").gauge().value())
+            .isEqualTo(0.0)
+    }
 
     @Test
     fun `the app boots and the readiness probe reports UP`() {

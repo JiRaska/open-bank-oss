@@ -109,11 +109,11 @@ class RestrictionResource(
         ).build()
     }
 
-    // Balance-funded permit contract (ADR-0397 D2): Balance will decide HOW MUCH may leave an
-    // attached pocket (protected amount, creditor share) and ask here for a single-use permit bound
+    // Balance-funded permit contract (ADR-0397 D2): Balance decides HOW MUCH may leave an
+    // attached pocket (protected amount, creditor share) and asks here for a single-use permit bound
     // to that exact posting; the ledger only checks revision, pocket and amount. Own actions, never
-    // ledger.create. No production caller or OPA grant is included: the future grant must name a
-    // dedicated Balance machine identity, never the shared service client.
+    // ledger.create. ledger_rest_ext.rego admits them for Balance's dedicated machine identity only
+    // (service-account-openbank-balance), never the shared service client.
 
     @GET
     @Path("/accounts/{accountId}")

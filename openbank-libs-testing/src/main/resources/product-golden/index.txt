@@ -5,3 +5,5 @@ savings-bonus-predicate-event-window.json
 fee-with-waiver.json
 term-deposit-maturity-and-early-withdrawal.json
 preposting-reject-insufficient-funds.json
+v2-fee-floor-dormant-account.json
+v2-capitalisation-down-and-final-residue.json

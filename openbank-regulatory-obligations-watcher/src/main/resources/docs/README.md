@@ -7,7 +7,8 @@ issues where a source changed, a deadline is still unverified, or a source could
 ## One run
 
 1. Load the register packaged into the image at build time (`regulatory-obligations.yaml`), and
-   group the obligations by the source URLs they cite.
+   group the obligations by the source URLs they cite. Source entries must be text values
+   beginning with `https://` to enter this list.
 2. For each URL, call the fetch broker's `web.fetch` (MCP `tools/call`, bearer token of the
    watcher's own Keycloak client: `sub = agent:regulatory-obligations-watcher`,
    `aud ∋ openbank-fetch-broker`). The broker is the only path to the web.
@@ -42,6 +43,10 @@ or forge the dedup marker.
   so the next run retries it.
 - Dedup: a stable fingerprint per finding, checked against this service's own finding history and
   against GitHub issues (open or closed) labelled `governance` carrying the hidden marker.
+
+## Contract-test evidence
+
+`BrokerWebFetchPactConsumerTest` records the fetch-broker request and response envelope in the committed `pacts/` contract. Regeneration must preserve the committed interaction set; fetch-broker replays it against real Quarkus HTTP.
 
 ## Evidence and metrics
 

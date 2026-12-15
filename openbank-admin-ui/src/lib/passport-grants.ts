@@ -9,6 +9,7 @@
  * revoke only: approval waits for step-up authentication (#17931 / ADR-0399), so no approve call
  * exists in this module on purpose.
  */
+import { hasPermission } from '@/lib/auth/roles'
 import { classifyBffFailure, svcUrl } from '@/lib/services/bff'
 import { CatalogV2Error, catalogV2Operation, type CatalogV2Transport } from '@/lib/product-catalog-v2'
 import { catalogOperationPath } from '@/lib/generated/product-catalog-v2'
@@ -113,16 +114,31 @@ export function simulatePassportAdmission(
   return catalogV2Operation('simulatePassportAdmission', { body: request }, transport)
 }
 
+export const PASSPORT_READINESS_PAGE_LIMIT = 200
+export const PASSPORT_READINESS_MAX_PAGES = 20
+export const PASSPORT_READINESS_MAX_GRANTS = PASSPORT_READINESS_PAGE_LIMIT * PASSPORT_READINESS_MAX_PAGES
+
+/** Trim every string member, so a form validates and sends the same values. */
+export function trimValues<T extends Record<string, unknown>>(values: T): T {
+  return Object.fromEntries(Object.entries(values).map(([key, value]) =>
+    [key, typeof value === 'string' ? value.trim() : value])) as T
+}
+
+/** Which passport-grant actions a role set may take: propose needs author, revoke needs publisher. */
+export function passportGrantCapabilities(roles: string[]): { canPropose: boolean; canRevoke: boolean } {
+  return { canPropose: hasPermission(roles, 'catalog:author'), canRevoke: hasPermission(roles, 'catalog:publish') }
+}
+
 /** Read every page of the list endpoint, bounded so a runaway cursor cannot loop forever. */
 export async function listAllPassportGrants(
   filters: PassportGrantFilters = {},
-  maxPages = 20,
+  maxPages = PASSPORT_READINESS_MAX_PAGES,
   transport?: CatalogV2Transport,
 ): Promise<{ items: PassportGrant[]; truncated: boolean }> {
   const items: PassportGrant[] = []
   let after: string | null | undefined
   for (let page = 0; page < maxPages; page += 1) {
-    const result = await listPassportGrants(filters, after, 200, transport)
+    const result = await listPassportGrants(filters, after, PASSPORT_READINESS_PAGE_LIMIT, transport)
     items.push(...result.items)
     if (!result.nextCursor) return { items, truncated: false }
     after = result.nextCursor

@@ -170,6 +170,40 @@ neprojde pod připnutím jiné, ani když dvě revize nesou shodné IR. Čtení 
 odmítne (409) a `publish-ir` odmítne revizi bez něj, takže revize s IR nikdy není publikována bez
 podpisu. Autor a schvalovatel se musí lišit jako u každé publikace.
 
+Zpětný test přecenění (ADR-0352 §11.4):
+`POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/backtest` přehraje volajícím dodané
+zaznamenané portfolio (gramatika fixture `obp simulate`; každý krok je přesně
+`{at, hook: "prePosting", posting: {kind, direction, amount}}` uvnitř rozsahu `from`..`to`, částka
+je kladná a druh je pohyb klienta `DEPOSIT`, `WITHDRAWAL`, `CARD_PAYMENT`, `TRANSFER_OUT` nebo
+`TRANSFER_IN`; `INTEREST`, `FEE` a `PENALTY` účtuje sama přehrávaná revize, takže jsou odmítnuty;
+jakýkoli jiný člen kroku, posting nebo těla požadavku je odmítnut) pod výchozí revizí (standardně
+publikovanou revizí s nejvyšším číslem, jejíž interval účinnosti zahrnuje současnost, nebo
+`baselineRevisionId`) a pod touto revizí a vrátí kanonický dokument
+`openbank.product-behaviour-diff.v1`, bajtově shodný s `obp diff --behavioural`. Je to akce
+`catalog.author`, ne `catalog.read`, protože diff odhaluje chování nepublikovaného draftu; volat smí jen
+ověřený člověk z řad zaměstnanců a strojovou identitu odmítne s 403 sama služba. Nic neukládá, nepodepisuje ani
+nepublikuje. Rozpočet: portfolio do 262 144 znaků, 1 až 1 000 účtů, rozsah do 3 660 dní, účty × dny
+do 200 000, do 1 000 kroků na účet; překročení je 400. Revize bez IR je 409, revize jiné nabídky nebo
+nabídka bez publikované revize 404. Současně běží nejvýše dva zpětné testy na repliku (limit je v procesu, ne v celém clusteru), třetí na téže replice dostane 429 s `Retry-After`. Uložená revize, jejíž IR
+už nejde načíst, je 409. Diff s `valid` = `false` je chyba interpretu a musí se zobrazit
+jako chyba.
+
+`POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/explain` vysvětlí, proč revize vydala pro jeden účet dané instrukce. Tělo je `{"portfolio": {...}, "accountId", "from", "to"}` se stejnou gramatikou a limity jako backtest. Služba přehraje jeden účet stejným čistým interpretem a vrátí kanonický dokument `openbank.product-explain.v1`: pro každý den s výstupem každou instrukci s jejím `ruleId` a `irPath` (JSON pointer pravidla v kanonickém IR) a `rules`, mapu všech použitých pravidel. Studio dokument jen zobrazuje, IR samo nevyhodnocuje. Oprávnění, kódy chyb a limit dvou souběžných běhů jsou stejné jako u backtestu; `accountId`, které v portfoliu není, je `400`.
+
+**Simulační brána na `publish-ir` (ADR-0352 §11.4).** Před podpisem publish-ir přehraje syntetické portfolio pod platnou publikovanou revizí (baseline) a pod kandidátem. Portfolio generuje katalog sám a volající ho nemůže zvolit ani zmenšit: má 250 účtů na jeden rok od dneška (UTC) a seed je odvozený z offeringu a obou hashů, takže stejné vstupy dají vždy stejný verdikt. Druhy verdiktu:
+
+- `FIRST_PUBLISH` (bez IR baseline): simulace musí být jen platná.
+- `NEW_CONTRACTS`: potvrzení je nutné, když se výsledky liší nebo některý účet překročí materialitu.
+- `REPRICE` (kandidát má hook `onParameterChange`): potvrzení je nutné, kdykoli se změní jakýkoli účet.
+
+Potvrzení se posílá jako `simulationAcknowledgement: {"reason"}` a potvrzující osobou je přihlášený checker. Odmítnutí:
+
+- 422 `PRODUCT_SIMULATION_INVALID`: nezachovaly se peníze. Odmítá se i s potvrzením.
+- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: brána potvrzení vyžadovala a požadavek ho neobsahoval.
+- 409 `PRODUCT_SIMULATION_STALE`: platná publikovaná revize se změnila mezi simulací a publikační transakcí.
+
+Odmítnutí nic neuloží ani nepodepíše. Verdikt a potvrzení se ukládají s publikací (V26). `POST .../publish-simulation` verdikt ukáže bez uložení a `GET .../simulation-evidence` vrátí uložený záznam.
+
 Podepisovatel se volí přes `openbank.catalog.ir-signing.mode`: `disabled` (výchozí; `publish-ir`
 vrací 409 a nic se nepodepisuje), `openbao` (OpenBao Transit `sign` na vyhrazeném klíči; jediná
 nasazovaná podoba) nebo `hmac` (adaptér se sdíleným tajemstvím přijímaný jen v režimech dev a
@@ -188,7 +222,45 @@ které pro toto spojení důvěřuje (nasazení ukazuje na privátní CA z `inte
 platí výchozí trust store JVM. Transit klíč, politiku a roli zakládá runbook 0027, sekce
 "Product IR signing".
 
+**Polovina ML-DSA-87 (ADR-0403 D5, kontrakt 2.22.0).** `openbank.catalog.ir-signing.format` volí
+`classical` (výchozí, beze změny chování) nebo `dual`. V režimu `dual` podepíše `publish-ir` tutéž
+obálku identity revize ještě Transit klíčem OpenBao typu `mldsa-87`
+(`openbank.catalog.ir-signing.ml-dsa.key-id`, OpenBao 2.7.0+). `irSignature` v odpovědi pak nese
+`mlDsaKeyId` a `mlDsaSignature`: base64 surového čistého podpisu ML-DSA-87 o délce přesně 4627
+bajtů. Katalog polovinu před uložením ověří veřejným klíčem z
+`openbank.catalog.ir-signing.ml-dsa.public-key` (base64, surový klíč z Transit nebo SubjectPublicKeyInfo, jen z konfigurace).
+Selže-li kterákoli polovina, publikace je odmítnuta.
+Start služby `dual` odmítne v těchto případech:
+- podepisování je `disabled`;
+- `key-id` není uveden v `dual-required-key-ids` (značka klíče pro nový klasický klíč);
+- `key-id` je uveden v `legacy-key-ids`;
+- v režimu `openbao` chybí veřejný klíč nebo není ML-DSA-87.
+
+V režimu `openbao` start navíc podepíše doménově oddělenou sondu a ověří ji, čímž prokáže typ
+Transit klíče. Knihovní ověřovatel (`DualIrSignatureVerifier`) považuje za rozbitý klasický podpis
+bez poloviny ML-DSA pod klíčem se značkou. Za rozbitou považuje i každou pouze klasickou revizi,
+která následuje po první duální revizi produktu. Katalog duální podpis vydává; žádný konzument jej
+zatím nevynucuje, protože billing, interest a simulace ověřují jen klasickou polovinu (#18533).
+
 Těla požadavků katalogu se dekódují přísně: tělo s opakovaným klíčem JSON objektu je odmítnuto s `400`, poslední hodnota se tiše neprosadí. Limity 1 MiB a hloubky vnoření u těla IR lintu zůstávají beze změny.
+
+### Řízené manifesty country-packů (ADR-0394 D7)
+
+`POST /api/v2/country-pack-manifests` navrhne neměnný kanonický manifest pro přesnou kombinaci banky,
+zřízení, hostitelské země, režimu, nabídky, kanálu a segmentu klienta. Odpověď vrátí ID manifestu a
+`envelopeHash` podle RFC 8785; tento digest grant pasportu připíná jako `packSetDigest`.
+`POST /api/v2/country-pack-manifests/{manifestId}/approve` vyžaduje očekávaný digest a nezávislého
+schvalovatele. `GET /api/v2/country-pack-manifests/{manifestId}` vrátí kanonický snapshot a stav
+schválení. Návrh vyžaduje oprávnění autora katalogu, schválení oprávnění publikace a oba zápisy silně
+ověřenou identitu zaměstnance Admin UI.
+
+Samotné schválení balíček neaktivuje. Návrh a schválení grantu, vydání permitu, první spotřebování
+permitu i simulace přijetí vyžadují schválený snapshot přesného rozsahu grantu v příslušném okamžiku.
+`effectiveFrom` obálky je inkluzivní a `effectiveUntil` exkluzivní. Schválený důkaz i jeho platnost jsou
+neměnné. Prvek pole s hodnotou null je chyba validace požadavku (`400`). Žádný ACTIVE country-pack ani
+právní důkaz VERIFIED se nezakládá.
+
+Aditivní API country-packů a kontrolní/kódy odmítnutí pasportu publikuje kontrakt OpenAPI 2.27.0.
 
 ### Návrh pasportového grantu (ADR-0394)
 
@@ -197,3 +269,20 @@ distribuci `DIRECT`. Návrh, jehož `hostCountry` se rovná domovské zemi, je o
 před zápisem; stejné pravidlo vynucuje CHECK z V23 v databázi. `CZ` je nově přípustný hostitel,
 takže nasazení pro jinou domovskou zemi do něj může pasportovat. Služba nemá čtecí route pro
 granty; granty se čtou přes event feed `passport-grant.changed` na `GET /api/v2/events`.
+
+### Zákonné podmínky produktu (ADR-0405)
+
+Schéma balíčku může v `pack.json` deklarovat `legalBinding`. Bankovní schéma
+`org.openbank.banking.statutory-protection` v1 (chráněný účet, o.s.ř. §304c) to dělá: každá země trhu
+musí mít jurisdikční balíček s požadavkem `protected-account-link` a dokud balíček obsahuje
+`protected-account-fees`, nenulová cenová složka `FEE` (nebo neklasifikovaná `AMOUNT`) mimo
+frekvenci `USAGE` je odmítnuta s `422` při založení, úpravě i publikaci revize. Dokud seznam
+balíčku `protected-account-credit-facilities` obsahuje `forbidden`, je stejně odmítnuto
+`features.overdraft` nastavené na true; debetní karta je povolena. Publikace je odmítnuta, dokud
+je balíček kterékoli země trhu ve stavu `design`. Jurisdikční
+balíčky se při sestavení přibalí z `openbank-libs/governance/legal-process`.
+
+`GET /api/v2/offerings/{id}/legal-terms` (`catalog.read`) vrací podmínky jen pro čtení pro
+produktové studio: `bound`, vazbu a pro každou zemi trhu revizi, stav a SHA-256 balíčku, vybrané
+požadavky a parametry balíčku. Nevázaná nabídka vrací `bound: false`. Referenční seeder zakládá
+`CZ_PROTECTED_ACCOUNT` (CZK, bez poplatků) pouze jako návrh.

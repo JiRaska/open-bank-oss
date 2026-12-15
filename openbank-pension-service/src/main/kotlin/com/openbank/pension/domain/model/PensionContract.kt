@@ -179,6 +179,14 @@ data class PensionContract(
         .filter { !it.effectiveFrom.isAfter(asOf) }
         .maxWithOrNull(compareBy<StrategyElection>({ it.effectiveFrom }, { it.electedAt }))
 
+    /**
+     * The election that allocates a contribution with [valueDate]. A payment can predate the
+     * contract (an unmatched payment assigned later keeps its value date); it is then allocated by
+     * the first election rather than left uninvested.
+     */
+    fun strategyForContribution(valueDate: LocalDate): StrategyElection = strategyOn(valueDate)
+        ?: strategyHistory.minWith(compareBy<StrategyElection>({ it.effectiveFrom }, { it.electedAt }))
+
     fun submit(now: Instant): PensionContract = moveTo(ContractStatus.PENDING_ACTIVATION, now)
 
     fun activate(startDate: LocalDate, now: Instant): PensionContract {

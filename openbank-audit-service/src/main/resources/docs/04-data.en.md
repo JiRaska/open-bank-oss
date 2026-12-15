@@ -19,6 +19,7 @@
 | `V4__hibernate_sequences.sql` | Creates `audit_entries_seq` and `audit_outbox_seq` (`INCREMENT BY 50`) required by PanacheEntity id allocation. Rollback: `DROP SEQUENCE audit_entries_seq, audit_outbox_seq;`. |
 | `V16__drop_audit_outbox.sql` | Drops `audit_outbox` and `audit_outbox_seq` — the transactional-outbox apparatus built on top of it had zero writers anywhere in the service (#5126). Rollback recreates the table/indexes/sequence as of V8 (see the migration's own comment). |
 | `V17__widen_audit_identity_columns.sql` | Widens `event_type`, `aggregate_id`, `actor_id`, `source_service`, `correlation_id` and `session_id` on `audit_entries` from `VARCHAR(100)` to `VARCHAR(512)`, so a long producer value is stored verbatim instead of failing the INSERT and dead-lettering. Metadata-only: no table rewrite, and every stored `record_hash` is untouched. Rollback: forward-only once a row exceeds 100 characters. |
+| `V18__audit_anchor_ml_dsa.sql` | ADR-0403 D5: adds nullable `ml_dsa_signature` and `ml_dsa_key_id` to `audit_anchor` (the ML-DSA-87 half of a dual-signed anchor), paired by the CHECK `audit_anchor_ml_dsa_pair`. Existing anchors are untouched and keep verifying unchanged. Rollback: drop both columns, safe only while no dual anchor has been captured. |
 
 ## Tables
 

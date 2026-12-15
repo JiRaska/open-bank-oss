@@ -192,8 +192,8 @@ class ProductIrParserTest {
 
     @Test
     fun `rejects an unsupported irVersion, a bad currency, a missing section and a bad fee reference`() {
-        assertThat(problemsOf(savingsWith("\"irVersion\": 1", "\"irVersion\": 2"))).anyMatch {
-            it.startsWith("/irVersion: unsupported irVersion 2")
+        assertThat(problemsOf(savingsWith("\"irVersion\": 1", "\"irVersion\": 3"))).anyMatch {
+            it.startsWith("/irVersion: unsupported irVersion 3")
         }
         assertThat(problemsOf(savingsWith("\"currency\": \"EUR\",", "\"currency\": \"EUX\","))).anyMatch {
             it ==

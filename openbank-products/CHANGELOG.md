@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.8.0](https://github.com/JiRaska/open-bank-oss/compare/products-v0.7.0...products-v0.8.0) (2026-12-13)
+
+
+### Features
+
+* **products:** author IR v2 products through the DSL and obp ([#18740](https://github.com/JiRaska/open-bank-oss/issues/18740)) ([084dbbd](https://github.com/JiRaska/open-bank-oss/commit/084dbbde7d7322a94c4e9b1ed750ecfa7cf1e400))
+
+
+### Bug Fixes
+
+* **release:** generate SBOMs for products and markets ([#18720](https://github.com/JiRaska/open-bank-oss/issues/18720)) ([9a2b72d](https://github.com/JiRaska/open-bank-oss/commit/9a2b72d2222d5e4e39561029d2de8b5d440430c4))
+
+## [0.7.0](https://github.com/JiRaska/open-bank-oss/compare/products-v0.6.0...products-v0.7.0) (2026-12-12)
+
+
+### Features
+
+* **agent:** add product_diff MCP tool over the canonical behavioural diff ([#18635](https://github.com/JiRaska/open-bank-oss/issues/18635)) ([643140e](https://github.com/JiRaska/open-bank-oss/commit/643140e76fc6292be3b437fa8df49ee7f0cb36c0))
+
+## [0.6.0](https://github.com/JiRaska/open-bank-oss/compare/products-v0.5.0...products-v0.6.0) (2026-12-12)
+
+
+### Features
+
+* **products:** obp sign --publish signs through the catalog publish path ([#18621](https://github.com/JiRaska/open-bank-oss/issues/18621)) ([ec08694](https://github.com/JiRaska/open-bank-oss/commit/ec0869457d049c3a9bb5aa7bbdeb0139d9f20f43))
+
 ## [0.5.0](https://github.com/JiRaska/open-bank-oss/compare/products-v0.4.0...products-v0.5.0) (2026-11-14)
 
 

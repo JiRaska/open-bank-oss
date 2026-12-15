@@ -4,7 +4,7 @@ Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 
 -->
 # Threat model — account-service
 
-- **Date:** 2026-10-29
+- **Date:** 2026-12-10
 - **Status:** Lightweight STRIDE/DFD (ADR-0030 D2). Money-path bounded context.
 - **Service ADR:** see `docs/adr/` (account lifecycle); platform controls per ADR-0029/0030/0034.
 
@@ -28,11 +28,24 @@ that is balance-service).
 [Kafka party events] --in--> [account-service PartyEventConsumer] --activate--> [account-service]
                                                                 |
                                                                 +--M2M client_credentials (ROLE_OPERATOR)--> [transaction-service POST /api/v1/transactions]   (welcome bonus, sandbox-only)
+[legal-process-service (four-eyes confirmed, outbox relay)] --publish--> [Kafka openbank.restriction.snapshots]
+                                                                |
+                                                                v
+                                      [account-service AccountRestrictionConsumer]
+                                                                |
+                                      +-------------------------+-------------------------+
+                                      |                                                   |
+                                      v                                                   v
+             [(Postgres: account_restriction_projection,      [(Postgres: account_restriction_source_failure)]
+                         account_restriction_watermark)]                    |
+                                      |                                     +--conflict/retry-exhausted NACK-->
+                                      v                                     [Kafka openbank.dlq.account.restriction-snapshots-in]
+                         [fail-closed AccountStanding read model]
 ```
 
-- **External entities:** operators/admins (human, OIDC via Keycloak), downstream consumers of account events, party-service (event source).
-- **Trust boundaries:** UI↔service (mTLS + OIDC + OPA authz, ADR-0034); service↔Postgres; service↔Kafka (outbox + party-events-in); **analytics-sink↔account-service (INBOUND M2M read, new — the ADR-0143 fleet sweep `GET /api/v1/accounts/active`)**; **service↔transaction-service (outbound M2M, new — welcome-bonus grant)**; **account-service↔sanctions-service** (new, OIDC M2M, ADR-0032 §C); **account-service↔product-catalog** (OIDC M2M read, ADR-0158 — fail-**open**, a deliberately different posture from the sanctions gate: an unreachable product catalogue is reference-data unavailability, not a compliance risk, and must never block account opening).
-- **Assets:** account identity, IBAN, freeze/closure state, ownership linkage, **the oidc-client M2M secret** (grants ROLE_OPERATOR on the money path).
+- **External entities:** operators/admins (human, OIDC via Keycloak), downstream consumers of account events, party-service (event source), legal-operations snapshot publishers and separately authorized DLQ/forensic operators.
+- **Trust boundaries:** UI↔service (mTLS + OIDC + OPA authz, ADR-0034); service↔Postgres; service↔Kafka (outbox + party-events-in); **legal-operations↔Kafka `openbank.restriction.snapshots`↔account-service** (external compacted read-model input; Kafka mTLS and topic ACLs authenticate transport/publisher but do not make payload content trustworthy); **account-service↔Kafka `openbank.dlq.account.restriction-snapshots-in`↔authorized forensic tooling** (sensitive failed records leave the normal consumer path; DLQ Read/Write ACLs and the two-person recovery procedure govern re-entry); **analytics-sink↔account-service (INBOUND M2M read, new — the ADR-0143 fleet sweep `GET /api/v1/accounts/active`)**; **service↔transaction-service (outbound M2M, new — welcome-bonus grant)**; **account-service↔sanctions-service** (new, OIDC M2M, ADR-0032 §C); **account-service↔product-catalog** (OIDC M2M read, ADR-0158 — fail-**open**, a deliberately different posture from the sanctions gate: an unreachable product catalogue is reference-data unavailability, not a compliance risk, and must never block account opening).
+- **Assets:** account identity, IBAN, freeze/closure state, ownership linkage, **the oidc-client M2M secret** (grants ROLE_OPERATOR on the money path); **restriction scope, disposition, legal kind, representation reference and tipping-off classification**; **projection revision/content hash and proof-of-absence watermark integrity**; **exact source-failure barriers and DLQ payloads**, whose unauthorized deletion or replay could convert an unproven restriction state into an unrestricted money-path answer.
 
 ## 3. Authn/Authz
 
@@ -69,6 +82,11 @@ holder facts remain separate data sources for the GSFT completeness checks.
 | **I**nfo disclosure | Domain metrics leak PII / enable per-customer inference via high-cardinality labels | `DomainMetrics` low-cardinality contract (ADR-0077): `openbank.accounts.created` tagged only by `product_type` (closed `AccountType` enum) + `currency`; `openbank.accounts.closed` adds a `reason` **normalized to a closed set** (`customer_request`/`regulatory`/`fraud`/`inactivity`/`unspecified`/`other`) — the operator-supplied free-text reason never becomes a label; outbox-backlog gauge tagged only by `service`. Never an account id, IBAN, party id, or balance. Counters increment only after the commit + publish. `/q/metrics` is cluster-internal |
 | **I**nfo disclosure | Authorization-id enumeration via the revoke route: `DELETE /api/v1/accounts/{accountId}/authorizations/{authorizationId}` distinguishing "this id exists on another account" from "this id does not exist" | `AuthorizationNotFoundExceptionMapper` and `AuthorizationNotOnAccountExceptionMapper` both answer 404 with a byte-identical `AUTHORIZATION_NOT_FOUND` body, so an operator scoped to one account gets no existence oracle over ids on accounts they do not hold. The distinction is kept in a WARN log, not on the wire. Same posture as the `X-Customer-Party-Id` row above. |
 | **S**poofing / **E**oP | Forged or replayed `PARTY_CREATED`, or a party-ACTIVE event (`KYC_STATUS_CHANGED` / `PARTY_UPDATED`), for a COMPANY / SOLE_TRADER causes an unreviewed automatic business account | Only party-service publishes `openbank.party.events` (Kafka mTLS + KafkaUser ACLs); opening is **flag-gated default-OFF** (`openbank.account.onboarding.open-business-accounts`, sandbox only) so production keeps operator opening; the account opens `PENDING_ACTIVATION` (no debit/credit) and activates only when party-service's KYC+AML two-key gate flips the party ACTIVE; idempotent per party (`onboarding-business-account-<partyId>` + existing-CURRENT check) so a replay opens nothing; TRUST and unknown types are never opened; no savings account and no welcome bonus for business accounts |
+| **S**poofing / **T**ampering | A publisher or broker-side attacker injects a forged, malformed or undeclared restriction snapshot to alter debit standing or permanently deny proof of absence | Only the legal-operations publisher has source-topic Write and account-service has Read via Kafka mTLS/KafkaUser ACLs. Transport identity is not payload validation: strict schema version 1 rejects unknown fields, missing/invalid required values and unsupported enums. Exact broker `(topic, partition, offset)` is durably barriered before malformed settlement or conflict DLQ; the read model stays UNKNOWN rather than inferring UNRESTRICTED. Source repair and replay require legal-operations authorization and forensic comparison with the authoritative restriction. |
+| **T**ampering / **R**epudiation | Conflicting content reuses a restriction identity/revision, stale data overwrites a release, or an operator silently edits the projection/watermark | Per-restriction advisory locking plus `RevisionGuard` atomically distinguishes APPLY, DUPLICATE, STALE and CONFLICT; duplicate/stale records cannot move restriction content backward, and conflicting content creates a durable source-failure barrier before DLQ. Snapshot and watermark updates share one transaction. Direct projection/watermark edits are prohibited by the recovery runbook; source-owner correction, revision/content-hash comparison and two-person closure provide the audit trail. |
+| **I**nfo disclosure | Restriction scopes, legal process metadata, tipping-off class or DLQ payloads leak through standing reads, logs or broad forensic access | Standing exposes only the minimum restriction outcome and additive reason required by the API, never internal restriction identifiers; payload parse failures log exception class, not payload or legal reason. PostgreSQL, source/DLQ Kafka ACLs and authorized forensic tooling restrict stored snapshots and failed records. Tipping-off-classified material stays out of ordinary tickets, chat and logs; recovery records identities, evidence references and approvals without copying sensitive payloads. |
+| **D**oS | Failure-store outage prevents durable barrier writes, or one permanent malformed/conflicting offset leaves all restriction standing UNKNOWN indefinitely | Before the barrier exists the consumer neither ACKs nor NACKs and retries with capped exponential backoff while preserving cancellation. After a durable failure, any barrier row intentionally blocks global proof of absence even when every partition is caught up. Alert as a fail-closed availability incident; use the authorized DLQ inspection → source repair → controlled replay → all-partition verification → exact-row closure procedure. No automatic expiry, global clear or manual offset commit is permitted. |
+| **E**oP / **T**ampering | An operator deletes failure rows or replays DLQ data without proving reconciliation, manufacturing an unrestricted answer | No runtime unbarrier endpoint exists. Kafka Admin/DLQ and database access are separately authorized; money-path recovery requires two independent approvers and immutable audit evidence. The only permitted closure is a transactional SQL `DELETE ... RETURNING` for the exact reconciled `(topic, partition, offset)`, after source repair, normal-path replay and stable all-partition coverage. `TRUNCATE`, blanket deletion and premature global unbarriering are explicitly prohibited. |
 | **D**oS | Mass open/close churn | Gateway rate limits; outbox decouples event load |
 | **E**oP | Viewer escalates to freeze/close | Distinct roles; OPA enforce; deny-by-default |
 | **S**poofing / **E**oP (M2M) | Compromise of the `oidc-client` secret → mint a ROLE_OPERATOR token → inject arbitrary transactions via transaction-service `POST /api/v1/transactions` | Secret held only in a K8s Secret (ExternalSecret from Vault), never in image/git; rotatable; least-privilege client (`openbank-services`); welcome-bonus call is **flag-gated default-OFF** and **sandbox-only**. Residual: transaction-service does not currently distinguish caller identity beyond the role — accepted residual risk in sandbox (see §5) |
@@ -101,6 +119,19 @@ not change any existing request's outcome until explicitly flipped.
 ## 5. Residual risks / assumptions
 
 - Relies on Keycloak realm integrity and OPA policy correctness.
+- **Restriction recovery depends on controls outside this service:** legal-operations retains an
+  authoritative, auditable source from which a complete corrected revision can be issued; source and
+  DLQ topics, KafkaUser ACLs and retention preserve forensic evidence; authorized operators can
+  enumerate every source partition and compare committed/end offsets. A successful projection retry
+  does not close a durable failure row. Recovery remains fail-closed until the source is repaired,
+  normal-path replay and all-partition coverage are proven, and two independently authorized people
+  approve deletion of exactly the reconciled barrier. There is deliberately no automatic/global
+  unbarrier operation.
+- **Restriction rollback is not recovery:** stop snapshot consumers and standing projection readers
+  before reverting the image, and preserve projection, watermark, failure and DLQ records for
+  reconciliation. V41/V42 are additive; dropping them is a separate authorized action, never an
+  emergency rollback shortcut. Restoring an old image neither removes a permanent UNKNOWN barrier
+  nor proves absence; unrestricted reads must not be re-enabled until reconciliation completes.
 - Freeze now has the four-eyes *mechanism* wired (§4a) but not enforced (`authz.four-eyes.enforce=false`);
   close remains single-actor — a candidate for a follow-up rollout under issue #413.
 - **`closeAccount`'s balance guard (2026-08-16 entry below) is best-effort, not a guarantee:**
@@ -114,6 +145,19 @@ not change any existing request's outcome until explicitly flipped.
 
 ## 6. Change log
 
+- **2026-12-10** — **External legal-restriction read model and permanent source-failure barrier
+  (#18548, ADR-0397 D2).** `restriction-snapshots-in` consumes the external compacted
+  `openbank.restriction.snapshots` topic into V41 projection/watermark tables; malformed,
+  conflicting and retry-exhausted records add V42 exact-offset barriers and, where applicable, enter
+  `openbank.dlq.account.restriction-snapshots-in`. The new trust boundaries, sensitive
+  projection/failure/DLQ assets and spoofing, tampering, disclosure, repudiation, availability and
+  privilege-escalation risks are modeled above. Strict schema/unknown-field checks, revision and
+  content-conflict handling, durable-before-settlement barriers, stable all-partition coverage and
+  permanent UNKNOWN prevent an unproven absence from becoming UNRESTRICTED. Recovery requires
+  authorized forensics, source-owner repair, controlled normal-path replay, all-partition proof and
+  two-person closure of only the processed barrier. Rollback stops consumers/readers and preserves
+  evidence; it is not a barrier-clearing operation. The concrete manual SQL and audit procedure is
+  in `openbank-account-service/src/main/resources/docs/07-resilience-bounds.en.md`.
 - **2026-10-29** — **Party identity is separate from the per-attempt screening key (#11694).**
   Account opening now sends `partyId` as `subjectId` while retaining
   `account-open:<partyId>:<idempotencyKey>` only as the attempt's replay key. This lets a new
@@ -1349,13 +1393,13 @@ sets `courtsNotifyBy = discovery + 7 calendar days`.
 **Out of scope — court notifications.** This service does not SEND the statutory notices (that a
 protected account was established, and the 7-day duplicate notice of §304c(1)); it records the
 obligation (`ProtectedAccountEstablished`, `ProtectedAccountDuplicateDetected` with
-`courtsNotifyBy`) for the legal-process outbound consumer, tracked in #18099. Until that lands a
-human must act on the events.
+`courtsNotifyBy`). legal-process-service consumes both events and drives the four-eyes ISDS notice
+to each court (#18099, its threat model §2b).
 
 **Residual / follow-ups.** Moving funds that arrive for the debtor into the protected account by
 end of that working day (§304c(3)/(4)) using the notice's payer and enforced accounts; the §304d
 crediting rule; fee exemption in billing; the enforcement-side exclusion in libs-restriction
-(#18037); sending the court notifications (#18099); the §304c(4) 14-day re-designation (#18098); the §304e court decision path; deployment of legal-process with the account M2M audience/authorization and operator attestation workflow; a named statutory calendar (#18068); admin-ui.
+(#18037); the §304c(4) 14-day re-designation (#18098); the §304e court decision path; deployment of legal-process with the account M2M audience/authorization and operator attestation workflow; a named statutory calendar (#18068); admin-ui.
 
 
 ## 2026-12-08 — ADR-0355 transaction worker environment preparation
@@ -1363,3 +1407,61 @@ crediting rule; fee exemption in billing; the enforcement-side exclusion in libs
 Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For account-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied account references.
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
+
+## 2026-12-12 — in-tree producer for `openbank.restriction.snapshots` (ADR-0397 D2, #16324)
+
+The topic's publisher is now legal-process-service (KafkaUser `legal-process-service`, Write +
+Describe only), relaying four-eyes confirmed LEGAL restriction revisions and RELEASE tombstones
+from its transactional outbox, keyed by `restrictionId`, schema v1 exactly as
+`AccountRestrictionSnapshotRequest` declares (no reason code). The consumer-first allowlist entry
+in `rules.yaml` is removed. Nothing changes in account-service: the payload remains untrusted
+input to the same fail-closed consumer, barrier and DLQ.
+
+## 2026-12-11 — ADR-0352 product-IR onOpen shadow
+
+Account openings are re-decided, after the fact, by the `onOpen` hook of the product IR of the revision
+the account was pinned to (ADR-0341 pin). Shadow only: `AccountService.openAccount` keeps deciding. (The
+`decision-mode: ir` path, built later and off by default, is the 2026-12-12 section below.)
+
+| Threat | Control |
+|---|---|
+| The shadow blocks, delays or fails an opening (availability) | Nothing runs in the opening transaction. A `suspend` scheduler enqueues committed, pinned `accounts` rows into `account_product_shadow_input` (V43) afterwards; each item's failure is that item's outcome, never the batch's or the opening's. |
+| A tampered or substituted IR is trusted (integrity) | The IR is used only after `PinnedRevisionLoader` recomputes its canonical hash and verifies the publish-path signature; the copy must match the ACCOUNT's pin (revision id, number, IR version, IR hash, content hash). A catalog answer for another revision is never stored. Local copies are insert-only, enforced by a trigger. |
+| Verification switched off reads as agreement (repudiation of evidence) | `verification.mode=disabled` (default) compares nothing and is counted as `not_comparable{reason="verification_disabled"}`; an empty hook is `NOTHING_COMPARED`; rules gated on attributes the opening state lacks are `rule_unmapped`. None is agreement. |
+| Dev signing secret accepted in production (spoofing) | `hmac` verification is refused outside dev/test launch modes: the verifier is not built, the shadow compares nothing, and `openbank_product_shadow_verifier_config_failed_total` rises. A verification misconfiguration deliberately does not fail the boot, so it cannot take openings down. |
+| A poison or transient queue row wedges the shadow or inflates evidence | Only an IR evaluation defect is recorded as a verdict; database or network failures are retried and exhausted after 12 attempts. A stale claim counts as an attempt. Metrics are emitted only after the queue row was written, and every finished row is counted once by outcome. |
+| Blocking verifier on the event loop (availability) | Only the pure `loader.load` call runs, on `Dispatchers.IO`. |
+| Shadow stops silently | Workflow liveness `account-product-shadow` (ADR-0237), registered at boot when enabled. |
+
+No new inbound API, Kafka topic, event schema or credential. One new outbound read on the existing
+product-catalog client and M2M identity (`GET /api/v2/revisions/{id}`), from the scheduler only.
+Residual: only allowed openings are observable (a refusal writes nothing), and IR v1 admits `REJECT` on
+`prePosting` only, so a verified revision cannot yet express an onOpen refusal; the comparator handles it
+so a later IR version cannot diverge unobserved. OpenBao `verify` role for account is not provisioned by
+this change.
+
+## 2026-12-12 — ADR-0352 product-IR onOpen `decision-mode: ir` (built, not enabled)
+
+`openbank.account.product-ir.decision-mode` now accepts `ir` (default stays `shadow`; no environment sets
+`ir` in this change). In `ir`, `AccountService.openAccount` asks `IrOpeningDecider` for the verified
+`onOpen` verdict of the revision just pinned, BEFORE anything is written: before the passport intent is
+prepared, before the passport opening is staged, and before the account row. The decision uses the pin
+instant (`pinnedAt`), the instant the revision was resolved at. A passport opening commits its `openedAt`
+later (on admission), but its revision and the decision are both fixed at submission. A pinless opening
+in `ir` is refused as 422 `PRODUCT_IR_UNDECIDABLE` (reason `NO_IR` in the log and `refused_total{reason}`), never decided on legacy. The shadow keeps running alongside.
+
+| Threat | Control |
+|---|---|
+| An unsigned or substituted IR decides an opening (tampering, spoofing) | Same trust path as the shadow: `PinnedRevisionLoader` verifies the publish-path signature, and the copy must equal the account's pin. Any failure refuses the opening (`PRODUCT_IR_VERIFICATION_FAILED`, `PRODUCT_IR_PIN_MISMATCH`); an unverified copy is never stored. The `ir` verifier is built strictly: a misconfiguration fails instead of degrading to "compare nothing". |
+| `ir` enabled without verification, or with a broken verifier (spoofing, availability) | `ProductIrModeGuard` (`@Startup`) refuses the boot for `ir` with `verification.mode=disabled`, an unknown mode, or `hmac` outside dev/test, mirroring billing. In `ir` it also builds the verifier at boot, so a missing secret, an unreadable CA file or a bad OpenBao setting fails the boot instead of every account use case on first request. |
+| The IR cannot decide and the legacy path silently decides instead (integrity) | No fallback. No IR on the pin, an unsupported fact (an attribute or posting predicate, another currency), an evaluation fault, an unavailable catalog or verifier each refuse with their own `IrOpeningRefusal` (logged, counted by reason): 503 `PRODUCT_IR_UNAVAILABLE` + `Retry-After` when transient, otherwise 422 `PRODUCT_IR_UNDECIDABLE`, rendered by libs-runtime's `DomainExceptionMapper` (no service-local mapper). Nothing is written. |
+| A skipped decision reads as success (repudiation of evidence) | Verdicts are distinct enum values: `ALLOWED`, `NO_ONOPEN_RULES`, `REJECTED`, `REFUSED`. `openbank_product_ir_opening_decision_total{outcome}` and `openbank_product_ir_opening_refused_total{reason}` are registered at 0 on boot in every mode. |
+| An IR reject is overridden (integrity) | A rejecting rule raises `ProductIrOpeningRejectedException`, 422 `PRODUCT_IR_REJECTED`; the body names no rule or customer detail. |
+
+No new inbound API, topic, schema or credential; in `ir` the existing product-catalog revision read moves
+onto the opening path (bounded by the same client and circuit breaker). Residual: in `ir` a catalog or
+OpenBao outage blocks openings (fail-closed, 503); IR v1 admits `REJECT` on `prePosting` only, so a
+verified revision cannot yet reject an opening; a recovered passport opening is not re-decided (it was
+decided when first submitted); a passport opening committed on a later day than its pin is decided on
+the pin date, which is the date its revision was chosen. ADR-0352 §9 permits `ir` in an environment only after the shadow shows zero
+divergence there; the flip is a separate gitops change.

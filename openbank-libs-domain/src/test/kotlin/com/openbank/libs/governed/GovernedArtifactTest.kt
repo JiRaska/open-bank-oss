@@ -394,4 +394,98 @@ class GovernedArtifactTest {
             assertThat(verified).isEqualTo(GovernedVerification.Verified(a.envelopeHash()))
         }
     }
+
+    // --- set-level: pack version overlap (ADR-0394 D7 point 2) ---
+
+    private fun version(v: Int, start: String, until: EffectiveUntil?): GovernedArtifact<RatePack> =
+        GovernedArtifact.seal("market-manifest", "cz-retail", v, Instant.parse(start), payload)
+            .copy(effectiveUntil = until)
+
+    @Test
+    fun `two versions of one pack with overlapping intervals are refused`() {
+        val v1 =
+            version(
+                1,
+                "2027-01-01T00:00:00Z",
+                EffectiveUntil.AtInstant(Instant.parse("2027-07-01T00:00:00Z"), EndSemantics.EXCLUSIVE),
+            )
+        val v2 = version(2, "2027-06-01T00:00:00Z", null)
+        val r = GovernedArtifactVerifier.verifySet(listOf(v2, v1))
+        assertThat(r?.reason).isEqualTo(GovernedRefusal.PACK_VERSION_OVERLAP)
+        assertThat(r?.reason?.code).isEqualTo("governed.pack_version_overlap")
+    }
+
+    @Test
+    fun `an open-ended older version overlaps every later version of the same pack`() {
+        val v1 = version(1, "2027-01-01T00:00:00Z", null)
+        val v2 = version(2, "2030-01-01T00:00:00Z", null)
+        assertThat(GovernedArtifactVerifier.verifySet(listOf(v1, v2))?.reason)
+            .isEqualTo(GovernedRefusal.PACK_VERSION_OVERLAP)
+    }
+
+    @Test
+    fun `an INCLUSIVE end at the next start overlaps by one instant`() {
+        val at = Instant.parse("2027-07-01T00:00:00Z")
+        val v1 = version(1, "2027-01-01T00:00:00Z", EffectiveUntil.AtInstant(at, EndSemantics.INCLUSIVE))
+        val v2 = version(2, "2027-07-01T00:00:00Z", null)
+        assertThat(GovernedArtifactVerifier.verifySet(listOf(v1, v2))?.reason)
+            .isEqualTo(GovernedRefusal.PACK_VERSION_OVERLAP)
+    }
+
+    @Test
+    fun `consecutive versions with an exclusive end equal to the next start are valid`() {
+        val at = Instant.parse("2027-07-01T00:00:00Z")
+        val v1 = version(1, "2027-01-01T00:00:00Z", EffectiveUntil.AtInstant(at, EndSemantics.EXCLUSIVE))
+        val v2 = version(2, "2027-07-01T00:00:00Z", null)
+        assertThat(GovernedArtifactVerifier.verifySet(listOf(v2, v1))).isNull()
+    }
+
+    @Test
+    fun `overlapping intervals of DIFFERENT packs are not an overlap`() {
+        val a = version(1, "2027-01-01T00:00:00Z", null)
+        val b = a.copy(id = "sk-retail")
+        val c = a.copy(artifactType = "kyb-country-pack")
+        assertThat(GovernedArtifactVerifier.verifySet(listOf(a, b, c))).isNull()
+    }
+
+    // --- new publication: references only in payload (ADR-0394 D7 point 4) ---
+
+    @Test
+    fun `a new publication with non-empty envelope dependencies is refused`() {
+        val a = signed(goldenArtifact())
+        val r = GovernedArtifactVerifier.verifyNewPublication(
+            a,
+            registry,
+            verifier,
+            Instant.parse("2027-06-01T00:00:00Z"),
+        )
+        assertThat(refusal(r)).isEqualTo(GovernedRefusal.REF_OUTSIDE_PAYLOAD)
+        assertThat(refusal(r).code).isEqualTo("governed.ref_outside_payload")
+    }
+
+    @Test
+    fun `a new publication with empty dependencies verifies`() {
+        val a = signed(goldenArtifact().copy(dependencies = emptyList()))
+        val r = GovernedArtifactVerifier.verifyNewPublication(
+            a,
+            registry,
+            verifier,
+            Instant.parse("2027-06-01T00:00:00Z"),
+        )
+        assertThat(r).isEqualTo(GovernedVerification.Verified(a.envelopeHash()))
+    }
+
+    @Test
+    fun `an existing signed v1 envelope with dependencies keeps its original hash and still verifies`() {
+        val a = signed(goldenArtifact())
+        assertThat(a.dependencies).isNotEmpty()
+        val r = GovernedArtifactVerifier.verify(
+            a,
+            registry,
+            verifier,
+            Instant.parse("2027-06-01T00:00:00Z"),
+            golden["envelopeHash"],
+        )
+        assertThat(r).isEqualTo(GovernedVerification.Verified(golden.getValue("envelopeHash")))
+    }
 }

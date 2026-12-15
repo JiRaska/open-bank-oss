@@ -20,7 +20,8 @@
 #   2. every deployed digest — gitops pins, live pods, and every ReplicaSet
 #      revision Argo Rollouts keeps for a rollback. Ranked by push time among a
 #      repository's `sandbox-*` builds, the oldest such image was the 111th
-#      newest; hence 150, not "keep 10". A count rule cannot age out a dormant
+#      newest; hence 150, not "keep 10" (lowered to 50 once the live- rule
+#      below took over that protection, see ecr_sandbox_build_rule). A count rule cannot age out a dormant
 #      service's only image (a time rule would: one deployed image dates from
 #      2026-06), which is why the tagged rule is a count and not an age.
 #   3. digest pins whose tag has moved. keycloak, litellm, the ARC runner image
@@ -79,14 +80,20 @@ locals {
     action = { type = "expire" }
   }
 
+  # 150 -> 50 (FinOps, 2026-12-11). 150 was sized on 2026-10-29 so the count alone kept every
+  # deployed digest (oldest one ranked 111th). Since #14269 that is the live- rule's job, not this
+  # one's: measured 2026-12-11 on balance, ledger and transaction, the deployed images ranked past
+  # 50 (52, 54, 138, 151) all carry a live- tag, and ecr-live-tags.yml runs several times a day.
+  # What 50 gives up: redeploying a never-deployed build older than the newest 50. Storage was
+  # ~1 TB (~$3.4/day) at 150.
   ecr_sandbox_build_rule = {
     rulePriority = 10
-    description  = "Keep the newest 150 sandbox-* builds; sha256-* signature/attestation tags are never selected"
+    description  = "Keep the newest 50 sandbox-* builds; sha256-* signature/attestation tags are never selected"
     selection = {
       tagStatus     = "tagged"
       tagPrefixList = ["sandbox-"]
       countType     = "imageCountMoreThan"
-      countNumber   = 150
+      countNumber   = 50
     }
     action = { type = "expire" }
   }

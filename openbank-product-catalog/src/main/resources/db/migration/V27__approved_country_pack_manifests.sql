@@ -1,15 +1,18 @@
--- Canonical country-pack approval snapshots. Rollback before use: revert grant writers and
--- admission callers, restore the original V17 approve_passport_grant, drop both new triggers,
--- consume_passport_account_permit, approve_country_pack_manifest, approved_country_pack_scope,
+-- Canonical country-pack approval snapshots.
+-- Rollback: before any use, revert grant writers and admission callers, restore the original V17
+-- approve_passport_grant, drop both new triggers, consume_passport_account_permit,
+-- approve_country_pack_manifest, approved_country_pack_scope,
 -- require_approved_country_pack_for_permit and preserve_approved_country_pack, then drop the table.
--- Forward-only after use: retain approved evidence and restore code only through a new migration.
+-- After use the migration is irreversible without losing approved evidence; retain the table and
+-- restore code only through a new migration, or recover the database from a pre-V27 backup.
 
 CREATE TABLE country_pack_manifests (
     id UUID PRIMARY KEY,
     bank_id UUID NOT NULL,
     establishment_id UUID NOT NULL,
     host_country CHAR(2) NOT NULL,
-    mode TEXT NOT NULL CHECK (mode IN ('FOS', 'BRANCH')),
+    -- Passport mode is deployment configuration under ADR-0394, not a schema-level market list.
+    mode TEXT NOT NULL,
     offering_id UUID NOT NULL REFERENCES catalog_offerings(id),
     channel TEXT NOT NULL,
     customer_segment TEXT NOT NULL,
@@ -89,7 +92,7 @@ $$;
 CREATE TRIGGER trg_require_approved_country_pack_for_permit BEFORE INSERT ON passport_account_permits
 FOR EACH ROW EXECUTE FUNCTION require_approved_country_pack_for_permit();
 
--- V17 permits remain replayable exactly as before. A first consumption after V24 additionally
+-- V17 permits remain replayable exactly as before. A first consumption after V27 additionally
 -- needs the approved pack while holding the same grant lock as revocation; no receipt is written
 -- when that evidence is missing or does not match the grant scope.
 CREATE OR REPLACE FUNCTION consume_passport_account_permit(

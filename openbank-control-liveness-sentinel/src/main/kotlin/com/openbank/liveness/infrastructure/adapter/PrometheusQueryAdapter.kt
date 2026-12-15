@@ -22,14 +22,18 @@ import org.eclipse.microprofile.rest.client.RestClientBuilder
 import org.jboss.logging.Logger
 import java.net.URI
 import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
 
+// Return types MUST be `CompletionStage`, not `CompletableFuture`. The reactive REST client only
+// treats `CompletionStage`/`Uni` as asynchronous; any other type -- including the concrete
+// `CompletableFuture` -- is a BLOCKING call, which on the Vert.x event loop (where the activity's
+// `runOnVertxContext` runs it) throws `BlockingNotAllowedException` with a null message. That was
+// the live "query failed ... : null" on every sentinel query (#18155).
 @Path("/api/v1")
 interface PrometheusRestClient {
     @GET
     @Path("/query")
-    fun queryInstant(
-        @QueryParam("query") query: String,
-    ): java.util.concurrent.CompletableFuture<PrometheusInstantResult>
+    fun queryInstant(@QueryParam("query") query: String): java.util.concurrent.CompletionStage<PrometheusInstantResult>
 
     @GET
     @Path("/query_range")
@@ -38,7 +42,7 @@ interface PrometheusRestClient {
         @QueryParam("start") start: String,
         @QueryParam("end") end: String,
         @QueryParam("step") step: String,
-    ): java.util.concurrent.CompletableFuture<PrometheusRangeResult>
+    ): java.util.concurrent.CompletionStage<PrometheusRangeResult>
 }
 
 data class PrometheusInstantResult(val status: String, val data: PrometheusInstantData)
@@ -110,6 +114,9 @@ class PrometheusQueryAdapter(private val config: LivenessSentinelConfig, private
         val result = client.queryInstant(promql).await()
         result.data.result.firstOrNull()
             ?.value?.getOrNull(1)?.toString()?.toDoubleOrNull()
+    } catch (cancelled: CancellationException) {
+        // Never a query failure: a cancelled activity (e.g. a refused resume) must stop here.
+        throw cancelled
     } catch (ex: Exception) {
         recordFailure("instant", promql, ex)
         null
@@ -133,6 +140,9 @@ class PrometheusQueryAdapter(private val config: LivenessSentinelConfig, private
                 label to value
             }.toMap(),
         )
+    } catch (cancelled: CancellationException) {
+        // Never a query failure: a cancelled activity (e.g. a refused resume) must stop here.
+        throw cancelled
     } catch (ex: Exception) {
         recordFailure("vector", promql, ex)
         VectorQueryResult.Failed(promql, ex)
@@ -155,6 +165,9 @@ class PrometheusQueryAdapter(private val config: LivenessSentinelConfig, private
                 if (ts != null && value != null) ts to value else null
             }
         }
+    } catch (cancelled: CancellationException) {
+        // Never a query failure: a cancelled activity (e.g. a refused resume) must stop here.
+        throw cancelled
     } catch (ex: Exception) {
         recordFailure("range", promql, ex)
         emptyList()

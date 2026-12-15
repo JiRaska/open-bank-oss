@@ -42,6 +42,7 @@ github:
       - AGENT_MUTATING_WORKERS_ENABLED
       - AGENT_REVIEW_API_ENABLED
       - AGENT_SERVICE_URL
+      - APP_REPO
       - CI_ARTIFACT_MIRROR_ALIAS
       - CI_ARTIFACT_MIRROR_ROLE_ARN
       - DECEPTION_DRILL_ROLE_ARN
@@ -264,6 +265,7 @@ openbao:
     - keycloak/account-service
     - keycloak/agent-service
     - keycloak/analytics-sink
+    - keycloak/balance-service
     - keycloak/billing-service
     - keycloak/campaign-service
     - keycloak/card-issuance-service
@@ -278,6 +280,7 @@ openbao:
     - keycloak/interest-service
     - keycloak/kyb-service
     - keycloak/ledger-pension-co
+    - keycloak/legal-process-service
     - keycloak/lending-service
     - keycloak/mcp-authority-tls
     - keycloak/mcp-read-client-truststore
@@ -329,6 +332,11 @@ openbao:
       issue: 16667
       review_by: 2027-01-31
     - kind: openbao
+      names: [legal-process-isds]
+      reason: "ISDS data-box credentials, mailbox and WORM bucket are seeded by legal operations before enablement; the ExternalSecret is parked outside the synced directory and every pod ref is optional, with poll and reply send off"
+      issue: 16324
+      review_by: 2027-03-31
+    - kind: openbao
       names: [mcp-synthetic/runner, mcp-synthetic/proposal-runner]
       reason: "The suspended runner needs the independently enrolled synthetic account, passkey and SCA fixture before enablement."
       issue: 16617
@@ -374,7 +382,7 @@ generated:
   - secret: observability/ci-metrics-ingest
     generator: Password ci-metrics-ingest-token (refreshPolicy CreatedOnce)
     holders:
-      - "GitHub secret CI_METRICS_TOKEN in JiRaska/openbank-app (copied by the owner, #16205)"
+      - "GitHub secret CI_METRICS_TOKEN in the private customer-app repository (copied by the owner, #16205)"
   - secret: platform/mcp-service-account-ref
     generator: Password mcp-service-account-ref-key (refreshPolicy CreatedOnce)
     holders:

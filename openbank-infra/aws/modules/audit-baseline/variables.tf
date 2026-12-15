@@ -76,3 +76,9 @@ variable "runtime_monitoring_enabled" {
   type        = bool
   default     = false
 }
+
+variable "eks_audit_logs_monitoring_enabled" {
+  description = "Whether GuardDuty EKS Audit Log Monitoring is enabled. Billed per Kubernetes audit event, so its cost follows API-server chattiness (operators, controllers), not workload. Off loses GuardDuty's Kubernetes-API threat findings (RBAC escalation, anonymous access, exec, known-bad IPs); the cluster's own audit trail in CloudWatch is a separate switch (eks module `cluster_log_types`). Default on."
+  type        = bool
+  default     = true
+}

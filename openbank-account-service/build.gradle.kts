@@ -11,6 +11,7 @@ plugins {
 
 dependencies {
     implementation(project(":openbank-libs-market"))
+    implementation(project(":openbank-libs-restriction"))
     implementation(libs.quarkus.rest.client.reactive)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.hibernate.reactive.panache)
@@ -32,6 +33,8 @@ dependencies {
     implementation(libs.quarkus.scheduler)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
+    // Product-IR onOpen shadow (ADR-0352 §9): the interpreter's arithmetic lives in libs-finance.
+    implementation(project(":openbank-libs-finance"))
     // ADR-0319: transaction-service client GENERATED from its openapi.yaml.
     implementation(project(":openbank-client-transaction"))
 
@@ -40,6 +43,7 @@ dependencies {
     testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.quarkus.test.security.oidc)
+    testImplementation("io.quarkus:quarkus-junit5-mockito")
     testImplementation(libs.mockk)
     // Provider-side message Pact verification for the AccountCreated event (ADR-0063 P1).
     testImplementation(libs.pact.provider)
@@ -96,7 +100,14 @@ tasks.withType<Test> {
     // a global bump would be an unmeasured ratchet applied to 50 modules to fix one. If a second
     // module starts OOMing, that is the signal to raise it in build-logic and to count the Quarkus
     // boots per module rather than keep paying for them.
-    maxHeapSize = "2g"
+    //
+    // 2g -> 3g with the onOpen shadow (ADR-0352 §9, #18618). At 2g the full :test died with
+    // `Java heap space` in CI and locally. A -Xlog:gc run of the full suite at 3g (17 distinct test
+    // profiles, G1, no full GC) showed the live set after concurrent marking climbing monotonically
+    // from ~1.9G in the first minutes to ~2.7G near the end: memory retained across Quarkus boots,
+    // not a transient spike. 3g leaves ~300M headroom; the next profile added here should count boots
+    // (or fork per profile) rather than raise this again.
+    maxHeapSize = "3g"
 
     // Pact rootDir + Pact Broker property forwarding centralised into
     // build-logic/src/main/kotlin/openbank.quarkus-service.gradle.kts's `tasks.withType<Test>().configureEach { }`

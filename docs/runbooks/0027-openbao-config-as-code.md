@@ -115,8 +115,10 @@ it (`product-ir-signing.tf`):
 | Object | Kind | Grant |
 |---|---|---|
 | `transit/keys/product-ir-publish` | Transit key, `ed25519` | not exportable, no plaintext backup, deletion disallowed |
-| `product-ir-sign` | policy | `update` on `transit/sign/product-ir-publish` only |
-| `product-ir-verify` | policy | `update` on `transit/verify/product-ir-publish` only |
+| `transit/keys/product-ir-publish-v2` | Transit key, `ed25519` (ADR-0403 D5: the fresh classical key of the dual format, the dual-required key marker) | as above |
+| `transit/keys/product-ir-publish-ml-dsa` | Transit key, `mldsa-87` (OpenBao 2.7.0+; ADR-0403 D5 ML-DSA-87 half) | as above; verified locally against a configured public key, so no verify grant |
+| `product-ir-sign` | policy | `update` on `transit/sign/` for the three keys above only |
+| `product-ir-verify` | policy | `update` on `transit/verify/product-ir-publish` and `transit/verify/product-ir-publish-v2` only |
 | `product-catalog-ir-signing` | kubernetes-auth role | SA `accounts/product-catalog` → `product-ir-sign`, 10 min |
 | `billing-ir-verify` | kubernetes-auth role | SA `billing/billing-service` → `product-ir-verify`, 10 min |
 | `interest-ir-verify` | kubernetes-auth role | SA `interest/interest-service` → `product-ir-verify`, 10 min |
@@ -127,8 +129,9 @@ No workload can create, rotate, export or delete the key. A consumer cannot sign
 TLS-only listener on **8203** (`gitops/apps/openbao.yaml`). Its certificate is
 `gitops/components/openbao/openbao-tls.yaml`, issued by the fleet's private ClusterIssuer
 `openbank-ca`. Each service trusts only that CA for this leg
-(`*_OPENBAO_CA_FILE` → a mounted `ca.crt`). Listener 8200 stays plaintext and unchanged for ESO
-and the rotation jobs. The StatefulSet is `OnDelete`: the new listener exists only after the
+(`*_OPENBAO_CA_FILE` → a mounted `ca.crt`). Since #18710 every in-cluster client — ESO's two
+ClusterSecretStores, the rotation and PKI CronJobs, document-service, card-issuance and admin-ui —
+uses 8203 as well; the plaintext 8200 listener is retired in the follow-up change once they are deployed. The StatefulSet is `OnDelete`: the new listener exists only after the
 controlled pod restart (see *Upgrading the server*). Confirm the certificate is issued first:
 `kubectl -n vault get certificate openbao-tls` must be `Ready=True`. Otherwise the restarted pod
 waits in `ContainerCreating` for the Secret.
@@ -149,6 +152,8 @@ bao write -field=signature transit/sign/product-ir-publish input="$(printf probe
 bao write -field=valid transit/verify/product-ir-publish input="$(printf probe | base64)" signature=<above>  # true
 bao token capabilities "$(bao token create -policy=product-ir-verify -ttl=2m -field=token)" transit/sign/product-ir-publish  # deny
 bao token capabilities transit/sign/product-ir-publish   # as openbao-config-admin: deny
+bao write -field=signature transit/sign/product-ir-publish-ml-dsa input="$(printf probe | base64)"  # vault:v1:<base64 of 4627 bytes>
+bao read -field=keys transit/keys/product-ir-publish-ml-dsa   # public_key (raw, base64) for openbank.catalog.ir-signing.ml-dsa.public-key
 curl --cacert <openbank-ca ca.crt> --resolve openbao.vault.svc:8203:127.0.0.1 https://openbao.vault.svc:8203/v1/sys/health  # via port-forward 8203
 ```
 

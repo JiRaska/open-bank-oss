@@ -48,6 +48,7 @@ import com.openbank.account.domain.model.PocketResolution
 import com.openbank.account.domain.model.PocketRouter
 import com.openbank.account.domain.model.PocketStatus
 import com.openbank.account.domain.model.ProductRevisionPin
+import com.openbank.account.domain.model.ShadowLegacyOpening
 import com.openbank.libs.api.pagination.CursorEncoder
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.api.pagination.PageInfo
@@ -62,6 +63,7 @@ import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import com.openbank.libs.observability.DomainMetrics
 import io.vertx.pgclient.PgException
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import jakarta.persistence.PersistenceException
 import org.jboss.logging.Logger
 import java.math.BigDecimal
@@ -89,6 +91,15 @@ class AccountService(
     private val passport: PassportCommitment,
     private val parties: PartyDirectoryPort,
 ) : AccountUseCase {
+
+    /**
+     * Which path decides an opening (ADR-0352 §9). Field injection: the constructor is at detekt's
+     * threshold. Hand-constructed instances must set it ([ProductIrOpeningDecision.LegacyDecides] for
+     * `decision-mode: shadow`, the default); `ir` makes the verified product IR's `onOpen` hook decide,
+     * fail-closed.
+     */
+    @Inject
+    internal lateinit var irOpening: ProductIrOpeningDecision
 
     private suspend fun screenForOpening(command: OpenAccountCommand): SanctionsScreenResult {
         // ADR-0032 §C: Sanctions gate — fails closed.
@@ -127,6 +138,11 @@ class AccountService(
         val pending = passport.find(openingKey(command.idempotencyKey))
         pending?.requireSameOpening(command)
         val pin = pending?.pin ?: freshOpeningPin(command)
+        // ADR-0352 §9: in `decision-mode: ir` the IR decides here, before the passport intent or the
+        // account is written. It decides on the PIN instant, the instant the revision was resolved at;
+        // a passport opening commits later (atPassportCommit), but the revision and its decision are
+        // fixed at submission, exactly as the pin itself is.
+        decideWithIr(pending?.accountId, command.currency.code, pin)
         val passportOperation = pending ?: preparePassportOpening(command, pin)
 
         // #9044: a TERM_DEPOSIT must never open without a record of the terms version it was
@@ -356,6 +372,22 @@ class AccountService(
         sourceService = "account-service",
     )
 
+    /**
+     * `decision-mode: ir` only: the IR's `onOpen` verdict, before anything is staged or written. In shadow
+     * ([ProductIrOpeningDecision.LegacyDecides]) it returns before touching anything, so shadow is unchanged.
+     */
+    internal suspend fun decideWithIr(accountId: UUID?, currency: String, pin: ProductRevisionPin?) {
+        val decision = irOpening
+        if (decision === ProductIrOpeningDecision.LegacyDecides) return
+        // A pinless opening in `ir` has nothing the IR could decide on: refused, never decided on legacy.
+        val outcome = if (pin == null) {
+            IrOpeningOutcome.Refused(IrOpeningRefusal.NO_IR)
+        } else {
+            decision.decide(ShadowLegacyOpening(accountId ?: Ids.newId(), currency, pin.pinnedAt, pin))
+        }
+        outcome?.refusal()?.let { throw it }
+    }
+
     private suspend fun freshOpeningPin(command: OpenAccountCommand): ProductRevisionPin =
         productRevisionPinning.pinFor(
             command.productId,
@@ -491,14 +523,15 @@ class AccountService(
     }
 
     override suspend fun listAccounts(query: ListAccountsQuery): CursorPage<Account> {
+        val limit = query.limit.coerceIn(1, MAX_SEARCH_LIMIT)
         val afterId = query.afterCursor?.let { UUID.fromString(CursorEncoder.decode(it)) }
-        val accounts = accountRepository.findByPartyId(query.partyId, query.limit + 1, afterId)
-        val hasNext = accounts.size > query.limit
+        val accounts = accountRepository.findByPartyId(query.partyId, limit + 1, afterId)
+        val hasNext = accounts.size > limit
         val page = if (hasNext) accounts.dropLast(1) else accounts
         val nextCursor = if (hasNext) CursorEncoder.encode(page.last().id.toString()) else null
         return CursorPage(
             data = page,
-            pagination = PageInfo(limit = query.limit, hasNextPage = hasNext, nextCursor = nextCursor),
+            pagination = PageInfo(limit = limit, hasNextPage = hasNext, nextCursor = nextCursor),
         )
     }
 

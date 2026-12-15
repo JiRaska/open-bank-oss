@@ -254,13 +254,32 @@ allowed_reasons contains "service-close-participation" if {
 
 # ── ledger.restriction.apply: shared account-restriction projection (ADR-0397) ──
 # PUT /api/v1/ledger/restrictions/{restrictionId} enrolls an account into the posting fence.
-# Its own action, never ledger.create, and DELIBERATELY NO allow reason yet: the only intended
-# caller is the restriction owner's machine identity (service-account-openbank-legal-process,
-# the single machine exception the ADR records: an owner projecting a decision already
-# four-eyes approved upstream). That Keycloak client does not exist in any realm template yet,
-# and a rule naming it could never match a real token (rego-service-account-profile-scope), so
-# the grant lands together with that client. Until then every principal is denied here. Any
-# machine identity other than that one requires an amendment of the ADR.
+# Its own action, never ledger.create. ADR-0397 D5's single machine exception: the restriction
+# owner, legal-process-service, projects a restriction revision already confirmed under four eyes
+# in its own domain (maker != checker, no machine confirmer). Identity-pinned to the dedicated
+# Keycloak client `openbank-legal-process` (ROLE_API only): no staff role, not the shared
+# openbank-services client, no other service account. The ledger's RevisionGuard refuses anything
+# older than what it holds. Admitting any further machine identity requires amending the ADR.
+allowed_reasons contains "service-legal-process-restriction-apply" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-legal-process")
+	input.action == "ledger.restriction.apply"
+}
+
+# ── ledger.restriction.inspect / .permit / .revoke: Balance-funded permits (ADR-0397 D2) ──
+# GET  /api/v1/ledger/restrictions/accounts/{accountId}            -> ledger.restriction.inspect
+# POST /api/v1/ledger/restrictions/permits                         -> ledger.restriction.permit
+# POST /api/v1/ledger/restrictions/permits/{transactionId}/revocation -> ledger.restriction.revoke
+# Balance decides HOW MUCH may leave an attached pocket and asks the ledger for a single-use permit
+# bound to that exact posting (LedgerRestrictionPermitClient, named oidc-client
+# `ledger-restriction`, Keycloak client `openbank-balance`, ROLE_API only). Identity-pinned: no
+# staff role, not the shared openbank-services client, no other service account. Never
+# ledger.restriction.apply (the restriction owner's projection, above) and never ledger.create.
+allowed_reasons contains "service-balance-restriction-permit" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-balance")
+	input.action in {"ledger.restriction.inspect", "ledger.restriction.permit", "ledger.restriction.revoke"}
+}
 
 allowed_reasons contains "service-clearing-ledger-post" if {
 	input.principal.type == "HUMAN"

@@ -12,6 +12,7 @@ import com.openbank.legalprocess.worm.PostgresEvidenceStore
 import com.openbank.legalprocess.worm.S3ObjectLockEvidenceStore
 import io.quarkus.runtime.Startup
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Produces
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
@@ -110,6 +111,10 @@ internal class ReplySettings(
             S3ObjectLockEvidenceStore(builder.build(), name, prefix).also { it.verifyBucket() }
         }
     }
+
+    @Produces
+    @ApplicationScoped
+    fun evidenceObjectStore(): EvidenceObjectStore = evidence
 
     val retentionPolicy: String get() = "legal-reply-${retentionYears}y"
 }

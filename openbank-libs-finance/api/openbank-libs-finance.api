@@ -225,6 +225,7 @@ public final class com/openbank/libs/finance/deposit/DepositInterest {
 public final class com/openbank/libs/finance/deposit/FinanceProductArithmetic : com/openbank/libs/product/ir/ProductArithmetic {
 	public static final field INSTANCE Lcom/openbank/libs/finance/deposit/FinanceProductArithmetic;
 	public fun capitalise (Ljava/math/BigDecimal;Lcom/openbank/libs/domain/money/CurrencyCode;Lcom/openbank/libs/domain/money/RoundingPolicy;)Ljava/math/BigDecimal;
+	public fun capitaliseTruncated (Ljava/math/BigDecimal;Lcom/openbank/libs/domain/money/CurrencyCode;)Ljava/math/BigDecimal;
 	public fun dailyAccrual (Ljava/math/BigDecimal;Ljava/math/BigDecimal;Lcom/openbank/libs/product/ir/IrDayCount;Ljava/time/LocalDate;Lcom/openbank/libs/domain/money/RoundingPolicy;)Ljava/math/BigDecimal;
 	public fun forfeitedInterest (Ljava/math/BigDecimal;Ljava/math/BigDecimal;Lcom/openbank/libs/domain/money/CurrencyCode;Lcom/openbank/libs/domain/money/RoundingPolicy;)Ljava/math/BigDecimal;
 	public fun penaltyByRate (Ljava/math/BigDecimal;Ljava/math/BigDecimal;Lcom/openbank/libs/domain/money/CurrencyCode;Lcom/openbank/libs/domain/money/RoundingPolicy;)Ljava/math/BigDecimal;

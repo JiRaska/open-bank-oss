@@ -65,3 +65,14 @@ if [ -f "$ROLLOUT" ]; then
   rm -f "${ROLLOUT}.bak"
   echo "patched $ROLLOUT transaction-service annotation → $CHECKSUM"
 fi
+
+# The Temporal worker Deployments mount the same bundle (transaction-temporal-workers.yaml), so
+# their pod-roll annotation must follow it too, anchored on the same marker. Without this the
+# workers kept the previous checksum after a policy change (service-application-readiness:
+# "pod and mounted OPA bundle checksums differ").
+WORKERS=$REPO/openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml
+if [ -f "$WORKERS" ]; then
+  sed -i.bak "s|openbank.tech/policy-checksum: \"[^\"]*\" # transaction-opa-bundle|openbank.tech/policy-checksum: \"$CHECKSUM\" # transaction-opa-bundle|" "$WORKERS"
+  rm -f "${WORKERS}.bak"
+  echo "patched $WORKERS transaction worker annotations → $CHECKSUM"
+fi

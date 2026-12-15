@@ -44,6 +44,9 @@ COUNTRIES = {
         "spouse-community-property-account", "tax-enforcement", "bank-secrecy-requesters",
         "criminal-procedure-requests", "aml-tipping-off-and-retention",
         "isds-delivery-fiction-and-deletion", "exchange-not-statutory-channel",
+        # ADR-0405: protected-account renomination, payout timing and credit-facility rule.
+        "protected-account-source-renomination", "non-protected-payout-after-opening",
+        "protected-account-credit-facilities",
     }),
     "SK": ("EUR", "Europe/Bratislava", {
         "one-account-exemption", "income-notice", "same-day-priority", "stay-variants",
@@ -60,7 +63,26 @@ OWNERS = {"legal-process", "party", "account", "balance", "transaction", "admiss
 # provision, and carries its own verification state. Packs listed here must use it.
 SCHEMA_2 = {"CZ"}
 VERIFICATION = {"verified", "derived", "unverified"}
+# Deadline rules counted on a business calendar; they, and only they, must name one.
+WORKING_DAY_RULES = {"working-days-after", "end-of-working-day"}
 PRODUCT_SCOPE = {"natural_person_single_owner": "planned", "joint_accounts": "not_offered"}
+
+# ADR-0396: insolvency packs. Every country is on the shared schema from the start.
+INSOLVENCY_COMMON = {"register-monitoring", "administrator-disposition", "set-off-restriction", "claim-filing-deadline"}
+INSOLVENCY_COUNTRIES = {
+    "CZ": ("CZK", "Europe/Prague", {
+        "identity-matching", "publication-time", "commencement-restriction", "preliminary-measures",
+        "moratorium", "enforcement-stay-commencement", "enforcement-bar-bankruptcy",
+        "performance-redirect", "debtor-orders-lapse", "debt-relief-disposition", "reorganisation",
+        "interest-stop", "administrator-disclosure", "retention", "effect-revisions",
+    }),
+    "SK": ("EUR", "Europe/Bratislava", {
+        "performance-redirect", "enforcement-stop", "preliminary-administrator", "restructuring", "debt-relief",
+    }),
+    "DE": ("EUR", "Europe/Berlin", {
+        "enforcement-ban-lookback", "account-contract-termination", "interest-stop", "consumer-discharge",
+    }),
+}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -87,6 +109,8 @@ class Domain:
 DOMAINS = {
     "legal-process": Domain("legal-process", DIRECTORY, frozenset(COMMON), COUNTRIES, PRODUCT_SCOPE,
                             legacy=frozenset(set(COUNTRIES) - SCHEMA_2)),
+    "insolvency": Domain("insolvency", pathlib.Path("openbank-libs/governance/insolvency"),
+                         frozenset(INSOLVENCY_COMMON), INSOLVENCY_COUNTRIES, PRODUCT_SCOPE),
 }
 LEGACY_ALLOWED = {"legal-process": frozenset({"SK", "DE"})}
 
@@ -443,7 +467,7 @@ def validate_v2(pack, country, today, root, ctx, unverified, domain):
             if not IDENTIFIER.fullmatch(str(deadline["anchor"])):
                 raise ContractError(f"{where}: deadline anchor must be an identifier")
             calendar = deadline["calendar"]
-            if (deadline["rule"] == "working-days-after") != (calendar is not None):
+            if (deadline["rule"] in WORKING_DAY_RULES) != (calendar is not None):
                 raise ContractError(f"{where}: working-day deadlines need a calendar id; calendar-day rules must not name one")
             if calendar is not None and not isinstance(calendar, str):
                 raise ContractError(f"{where}: calendar must be an id or null")

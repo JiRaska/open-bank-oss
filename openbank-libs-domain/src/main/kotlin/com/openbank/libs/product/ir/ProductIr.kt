@@ -11,8 +11,9 @@ import com.openbank.libs.product.WaiveOperator
 import java.math.BigDecimal
 
 /**
- * Product IR v1 (ADR-0352 §1–§2): the typed, total, closed representation of a deposit product's
- * behaviour. Every construct here has a one-to-one form in `product-ir/v1.schema.json`; a document
+ * Product IR v1 and v2 (ADR-0352 §1–§2): the typed, total, closed representation of a deposit product's
+ * behaviour. Every construct here has a one-to-one form in `product-ir/v1.schema.json` (v2 adds the
+ * constructs marked "IR v2 only", in `product-ir/v2.schema.json`); a document
  * the schema rejects has no model, and a model has no field the schema does not name.
  *
  * Nothing in this file computes anything. It is data; [ProductInterpreter] executes it.
@@ -21,10 +22,17 @@ object IrVersion {
     const val V1: Int = 1
 
     /**
+     * IR v2 (#14210): v1 plus three constructs — [InterestTerms.capitalisationRounding],
+     * [InterestTerms.finalResidue] and [FeeTerms.floor]. A v1 document cannot carry them (the parser
+     * rejects the keys as unknown), so every v1 revision keeps its canonical bytes and its hash.
+     */
+    const val V2: Int = 2
+
+    /**
      * Every `irVersion` [ProductIrParser] accepts; it refuses any other, so a revision never reaches the
      * interpreter under an unsupported version. Removal of a version is a breaking change (ADR-0352).
      */
-    val SUPPORTED: Set<Int> = setOf(V1)
+    val SUPPORTED: Set<Int> = setOf(V1, V2)
 }
 
 /**
@@ -134,6 +142,22 @@ enum class PostingAttribute { POSTING_AMOUNT, PROJECTED_BALANCE }
 
 data class Tier(val from: BigDecimal, val to: BigDecimal?, val rate: BigDecimal)
 
+/**
+ * How a capitalisation rounds the accrued interest to the currency's minor unit (IR v2, #14210).
+ * [HALF_UP] is the v1 behaviour — the amount is rounded under `postingRounding` — and may post up to
+ * half a minor unit that has not accrued yet. [DOWN] posts only whole accrued units, so the posted
+ * amount never exceeds the accrued one and the carried remainder is never negative.
+ */
+enum class CapitalisationRounding { HALF_UP, DOWN }
+
+/**
+ * What the FINAL capitalisation (maturity that does not roll over, or `CAPITALISE_INTEREST` on
+ * `onClose`) does with the sub-unit residue it could not post (IR v2, #14210). [CARRY] is the v1
+ * behaviour: the residue stays on `ACCRUED_INTEREST_PAYABLE`. [WRITE_OFF] posts it against
+ * `INTEREST_EXPENSE`, so accrued interest ends at exactly zero.
+ */
+enum class FinalResidue { CARRY, WRITE_OFF }
+
 data class BonusRate(val ruleId: String, val rate: BigDecimal, val predicate: Predicate)
 
 /**
@@ -151,6 +175,10 @@ data class InterestTerms(
     val accrualRounding: RoundingPolicy,
     val postingRounding: RoundingPolicy,
     val bonus: BonusRate?,
+    /** IR v2 only; a v1 revision always has the default, which is the v1 behaviour. */
+    val capitalisationRounding: CapitalisationRounding = CapitalisationRounding.HALF_UP,
+    /** IR v2 only; a v1 revision always has the default, which is the v1 behaviour. */
+    val finalResidue: FinalResidue = FinalResidue.CARRY,
 )
 
 /** Ledger accounting classes a [Instruction.Post] line may carry. Closed; the consumer maps them to GL accounts. */
@@ -170,6 +198,13 @@ data class FeeTerms(
     val cadence: Cadence,
     val accountingClass: AccountingClass,
     val waiver: Predicate?,
+    /**
+     * IR v2 only (#14207, folded into #14210): the balance a charge may not take the deposit below.
+     * The fee then posts `min(amount, max(balance - floor, 0))` and the uncollected part is reported
+     * as a `Notify` (template [ProductInterpreter.FEE_UNCOLLECTED_TEMPLATE]), never dropped silently.
+     * `null` is the v1 behaviour: the fee posts in full.
+     */
+    val floor: BigDecimal? = null,
 )
 
 data class EarlyWithdrawalPenalty(

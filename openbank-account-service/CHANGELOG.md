@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.43.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.0...account-service-v0.43.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **account:** exclude the sandbox transfer fixture from the welcome bonus ([#18888](https://github.com/JiRaska/open-bank-oss/issues/18888)) ([5ef6162](https://github.com/JiRaska/open-bank-oss/commit/5ef6162545ac14308736410e5333dd6e4d84b258))
+
+## [0.43.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.42.0...account-service-v0.43.0) (2026-12-13)
+
+
+### Features
+
+* **account:** product-IR onOpen decision-mode ir (off by default) ([#18742](https://github.com/JiRaska/open-bank-oss/issues/18742)) ([9cffdc2](https://github.com/JiRaska/open-bank-oss/commit/9cffdc29235097099bb864440a640ebac265546d))
+
+## [0.42.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.5...account-service-v0.42.0) (2026-12-13)
+
+
+### Features
+
+* **account:** shadow-compare openings with the product IR onOpen hook ([#18618](https://github.com/JiRaska/open-bank-oss/issues/18618)) ([c2f706b](https://github.com/JiRaska/open-bank-oss/commit/c2f706b9fe2b157f412c558c4dfc4ed92f84a5be))
+
+## [0.41.5](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.4...account-service-v0.41.5) (2026-12-12)
+
+
+### Bug Fixes
+
+* **account:** fail closed on restriction barrier outages ([#18548](https://github.com/JiRaska/open-bank-oss/issues/18548)) ([8169040](https://github.com/JiRaska/open-bank-oss/commit/816904065edb2b6188341bcd0bef36abbaa15750))
+
 ## [0.41.4](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.3...account-service-v0.41.4) (2026-12-10)
 
 

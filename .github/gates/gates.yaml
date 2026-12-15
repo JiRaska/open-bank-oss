@@ -1008,6 +1008,24 @@ gates:
       # 8 self-test cases, both directions, including prose-in-a-comment near-misses.
       python3 .github/scripts/check-untrusted-pg-extension.py --enforce
 
+  - id: openbao-tls-only
+    name: "OpenBao is reached over TLS only — no http:// in-cluster client, no TLS-disabled listener (#18710)"
+    group: gitops
+    budget_seconds: 30
+    mode: enforced
+    min_subjects: 1000   # 9791 in-scope tracked files measured 2026-12-12
+    rationale: "A plaintext OpenBao leg carries Kubernetes-auth JWTs, client tokens and every secret it returns. The ASVS V9.1 gate only reads Deployment env values, so a ClusterSecretStore server:, a CronJob shell default or a Kotlin @ConfigProperty default could reintroduce http:// with every other gate green; and nothing at all looked at the server listener's tls_disable."
+    review_after: "2027-06-12"
+    selftest: python3 .github/scripts/check-openbao-tls-only.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-openbao-tls-only.py"]
+    run: |
+      # Falsified: 16 client findings / exit 1 on origin/main before #18710 phase 1, 0 after.
+      # Scope: openbank-infra/ (k8s/, scripts/, *.tf), .github/, scripts/, every src/main, admin-ui src/.
+      # Also a scheme-less vault-namespace host on port 8200, and a NetworkPolicy admitting 8200 to vault/openbao pods.
+      # Declared debt (8200 listener; legacy k8s/base netpol) is checked both ways. 26 self-test cases.
+      python3 .github/scripts/check-openbao-tls-only.py --enforce
+
   - id: tofu-image-pull-through
     name: "a tofu-managed image ref is already the ECR pull-through path (else Kyverno makes it a perpetual plan diff)"
     group: gitops
@@ -2768,15 +2786,25 @@ gates:
   # own outcome rather than success (unknown kid, missing signature).
   - id: approval-receipt-offline-verifier
     selftest_exempt: "is-a-test-suite — the run: IS the verifier's own --self-test"
-    name: "offline approval-receipt verifier self-test (ADR-0401)"
+    name: "offline approval-receipt verifier self-test (ADR-0401, ADR-0403 v2)"
     group: security
     mode: enforced
-    min_subjects: 12   # 3 acceptances/equalities + 7 rejections + 2 distinct UNVERIFIABLE outcomes
-    budget_seconds: 30
+    min_subjects: 94   # v1/v2, required-field, Unicode, JCS resource and exact UTF-8 boundary cases
+    budget_seconds: 120   # includes the hash-pinned venv install of the ML-DSA backend
     rationale: "A signed receipt is only evidence if a party who does not trust the bank can check it, and the only check that party runs is this script; its rejection paths would otherwise be code that has never run, so a verifier whose only observed behaviour is VERIFIED would read as proof while proving nothing — and the person misled is the customer or the dispute handler."
     review_after: "2027-06-04"
+    # ADR-0403 D4: the self-test FAILS without an ML-DSA backend, so the gate provisions one —
+    # hash-pinned (OpenSSF Pinned-Dependencies), in a private venv so `-I` still isolates the run
+    # from user site-packages. The verifier itself stays stdlib-only for ES256 for everyone else.
     run: |
-      python3 -I .github/scripts/verify-approval-receipt.py --self-test
+      venv="${RUNNER_TEMP:-/tmp}/receipt-verifier-venv"
+      log="${RUNNER_TEMP:-/tmp}/receipt-verifier-install.log"
+      rm -rf "$venv"
+      python3 -m venv "$venv" >"$log" 2>&1 \
+        && "$venv/bin/python" -m pip install --quiet --require-hashes --only-binary=:all: \
+          -r .github/scripts/receipt-verifier-requirements.txt >>"$log" 2>&1 \
+        || { echo "::error::ML-DSA backend install failed — pip said:"; cat "$log"; exit 1; }
+      "$venv/bin/python" -I .github/scripts/verify-approval-receipt.py --self-test
 
   # can-i-deploy block classifier unit test (issue #2549). The reconcile probe above
   # decides WHICH stranded services to re-drive; this one decides whether a block that
@@ -3251,6 +3279,30 @@ gates:
     selftest_inputs: [".github/scripts/check-security-libs-rollout-lag.py", "openbank-libs/governance/rules.yaml"]
     run: |
       python3 .github/scripts/check-security-libs-rollout-lag.py --root .
+
+  # ADR-0404. Red-team finding routing is fail-closed and git-native. Findings are runtime
+  # artifacts (proposals, issues, advisories) and are NOT in the tree, so this gate checks the
+  # ROUTING CONTRACT and its wiring, not live findings: the rules.yaml classifier routes an
+  # exploitable finding to the private channel and only `mitigated` may reach the public one
+  # (this repo is PUBLIC, so an exploitable finding on a public issue is a leak); every routing
+  # fixture classifies without leaking; the producer charter exists and is propose-only; the
+  # router workflow exists; closure requires a reproducing test. Enforced, not advisory: a
+  # config edit that would route an exploitable finding public must fail the build, never leak
+  # at runtime. Prose is not a control.
+  - id: redteam-finding-routing
+    name: "red-team finding routing is fail-closed and git-native (ADR-0404)"
+    group: registry
+    mode: enforced
+    verified: "2026-12-11 — on this branch the gate passes (contract fail-closed: default+exploitable -> private_advisory, only mitigated -> public_issue; 2 fixtures classify clean; charter redteam-router denies gh.pr.merge and allows no money.*; router workflow present); --self-test passes the good contract and catches 5 negatives (exploitable->public, public default, close-without-test, exploitable fixture->public, charter without gh.pr.merge deny)"
+    rationale: "A red-team finding that is still exploitable must never reach a public GitHub issue in a public repo (ADR-0278 coordinated disclosure). The split cannot be left to prose; this pins the fail-closed classifier, the least-privilege producer charter, and the closure-needs-a-test rule to the tree at build time."
+    review_after: "2027-06-11"
+    budget_seconds: 30
+    selftest: python3 .github/scripts/check-redteam-finding-routing.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-redteam-finding-routing.py"]
+    min_subjects: 2
+    run: |
+      python3 .github/scripts/check-redteam-finding-routing.py --root .
 
   # issue #2412 (third residual). openbank-mcp-service masks PII on every tool result
   # UNCONDITIONALLY — deliberately, since a switch that can turn a declared control off is how
@@ -4662,6 +4714,36 @@ gates:
     run: |
       python3 .github/scripts/check-signing-algorithm-exceptions.py
 
+  - id: crypto-inventory-drift
+    name: "CNSA 2.0 crypto inventory (key exchange/TLS, encryption at rest, hashes) is derived from the tree (#18710, advisory)"
+    group: registry
+    mode: advisory
+    budget_seconds: 60   # measured 27s wall locally on a full checkout (src/main hash scan dominates); budget ~2x
+    verified: "2026-12-12 — 0 findings; 351 rows (300 key-exchange/at-rest, 51 integrity-hash) on the branch head"
+    min_subjects: 200   # inventory rows: 87 Certificates + 78 CNPG clusters + 32 JVM images + at-rest + hashes
+    rationale: "The /security/keys CNSA 2.0 view must be what the tree configures, not a hand-kept list. Advisory first because the source set (every gitops Certificate/CNPG Cluster, every aws tf file, every Dockerfile) is broad, and an enforced drift gate would redden unrelated in-flight PRs until they regenerate. Promote once a cycle shows no false reds."
+    review_after: "2027-03-31"
+    selftest: python3 .github/scripts/gen-crypto-inventory.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/gen-crypto-inventory.py"]
+    run: |
+      python3 .github/scripts/gen-crypto-inventory.py --check
+
+  - id: crypto-inventory-exceptions
+    name: "every key-exchange/at-rest CNSA 2.0 gap or unmeasured default is an owned, dated acknowledgement; none stale or expired (#18710, advisory)"
+    group: registry
+    mode: advisory
+    budget_seconds: 60   # same derive as the drift gate; measured 27s wall locally
+    verified: "2026-12-12 — 0 findings; 300 gated rows, 5 acknowledgements. Negative cases measured on the real tree: dropping the kafka-listener acknowledgement gives 1 UNACKNOWLEDGED finding, and adding a matchless acknowledgement gives 1 STALE finding"
+    min_subjects: 150   # gated rows (SUBJECTS= counts key-exchange + at-rest only)
+    rationale: "A TLS key exchange without ML-KEM or a non-AES-256 store is either an owned, dated decision or a regression; nothing else distinguishes the two. Stale and expired acknowledgements fail too, so the list can only shrink by being noticed. Integrity-hash rows are listed only, never gated. Advisory until the unknown-default rows are measured live (#18710)."
+    review_after: "2027-03-31"
+    selftest: python3 .github/scripts/gen-crypto-inventory.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/gen-crypto-inventory.py"]
+    run: |
+      python3 .github/scripts/gen-crypto-inventory.py --gate
+
   - id: agent-merge-recorder-selftest
     name: "agent-merge recorder maps agent PRs to merge evidence and fails closed (ADR-0031 phase 3, enforced)"
     group: registry
@@ -4905,7 +4987,8 @@ gates:
     mode: enforced
     rationale: >-
       A second local mapper fragments the kernel-owned error contract and can race shared mapping;
-      counting named and anonymous declarations against exact identities stops new debt immediately.
+      counting named and anonymous declarations and RESTEasy Reactive @ServerExceptionMapper
+      functions against exact identities stops new debt immediately.
     review_after: 2027-05-28
     budget_seconds: 30
     min_subjects: 1000   # 3468 service Kotlin src/main files measured 2026-11-28
@@ -4972,6 +5055,34 @@ gates:
     selftest_inputs: [".github/scripts/check-nonnull-jaxrs-params.py"]
     run: |
       python3 .github/scripts/check-nonnull-jaxrs-params.py --root .
+
+  - id: rest-client-async-return-type
+    name: "REST client methods never return CompletableFuture (issue #18155, enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: "The Quarkus reactive REST client treats only CompletionStage/Uni/Multi as async; a CompletableFuture method runs blocking and throws BlockingNotAllowedException on the event loop, which every Prometheus adapter swallowed into a 0.0 signal. Found in three services at once; ratchet with a stale-checked baseline."
+    review_after: "2027-06-11"
+    budget_seconds: 30
+    min_subjects: 2000   # 4093 non-test .kt files measured 2026-12-11; half
+    selftest: python3 .github/scripts/check-rest-client-async-return-type.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-rest-client-async-return-type.py"]
+    run: |
+      python3 .github/scripts/check-rest-client-async-return-type.py --root .
+
+  - id: unconfined-in-subscribe-and-await
+    name: "No Dispatchers.Unconfined inside subscribeAndAwait, baseline-ratcheted (issue #18759, enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: "Unconfined starts on the safe Vert.x context subscribeAndAwait provides but resumes after an await on the completing thread, so a later Hibernate Reactive call refuses with 'requires a safe (isolated) Vert.x sub-context' (control-liveness-sentinel Diagnose, 2026-12-13). runOnSafeVertxContext keeps every continuation on the captured context; 32 existing bridges are baselined (#18759). The baseline is shrink-only for existing keys; it may grow ONLY when detection scope widens, and each such key carries an inline comment naming its issue (the self-test fails a key with no issue reference)."
+    review_after: "2027-06-13"
+    budget_seconds: 30
+    min_subjects: 2000   # same walk as rest-client-async-return-type (4093 measured 2026-12-11); half
+    selftest: python3 .github/scripts/check-unconfined-in-subscribe-and-await.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-unconfined-in-subscribe-and-await.py"]
+    run: |
+      python3 .github/scripts/check-unconfined-in-subscribe-and-await.py --root .
 
   - id: customer-party-header-reads
     name: "X-Customer-Party-Id read only via CustomerContext ratchet (issue #17843, enforced)"
@@ -5379,6 +5490,30 @@ gates:
     selftest_expect: pass
     run: |
       python3 .github/scripts/check-close-participants.py
+
+  # ADR-0392 / #17826: a module that posts ledger journals declares whether they touch a customer
+  # pocket; a `true` module must call the record-only client, a `false` one is cross-checked for
+  # sub-ledger legs. Posters are derived from code, declarations live in rules.yaml
+  # pocket_posting_modules. Cannot see a wrong `false` that avoids every token it scans — the
+  # runtime alert (#17819) closes that, and gates graduation (target_enforce_date 2027-02-15).
+  - id: pocket-posting-record-only
+    name: "ledger-posting modules declare customer_pocket and record pocket postings (ADR-0392, advisory)"
+    group: kotlin
+    mode: advisory
+    budget_seconds: 30  # one rglob over 7 posting modules' src/main/**.kt; measured ~1s locally
+    verified: "2026-12-10 — 7 posting modules derived (billing clearing interest lending settlement transaction treasury); 0 findings with 3 baselined gaps (#17822 #17823 #17837); --self-test covers 17 cases, including enforce-mode rejection of owner outside transaction-service and injection without a client method call"
+    rationale: >-
+      A pocket journal with no transaction is missing from the customer's statement and breaks
+      period-close reconciliation (#17802). Which modules post is derivable; whether they touch a
+      pocket is a declaration, and an undeclared or contradicted one must not be silent.
+    review_after: "2027-02-15"
+    min_subjects: 5   # 7 posting modules on 2026-12-01
+    selftest_inputs: [".github/scripts/check-pocket-posting-record-only.py"]
+    selftest: |
+      python3 .github/scripts/check-pocket-posting-record-only.py --self-test
+    selftest_expect: pass
+    run: |
+      python3 .github/scripts/check-pocket-posting-record-only.py
 
   - id: accounting-clock-gate
     name: "accounting-clock gate — one business-date authority (ADR-0207 D1, enforced)"
@@ -7690,6 +7825,26 @@ gates:
     run: |
       python3 .github/scripts/check-realm-import-secret-sources.py
 
+  # This repository is public and the customer-app repository is private. Its owner/name had
+  # spread to 33 places across 19 tracked files before #18687 moved the functional uses behind
+  # the `APP_REPO` repository variable. The forbidden literal is read from that variable (ci.yml
+  # sets APP_REPO on the gate shards), so the gate never carries the name it forbids, and it
+  # prints file and count only. Without the variable it skips with a ::warning. Falsified on the
+  # real tree: against origin/main before #18687 it reports 19 files; on the branch, 0.
+  - id: private-repo-literal
+    name: "No tracked file names the private customer-app repository (enforced)"
+    group: security
+    mode: enforced
+    budget_seconds: 15
+    rationale: "A private repository's owner/name reached 19 tracked files of this public repository, and nothing knew to look because no file may contain the name it would look for."
+    review_after: "2027-03-12"
+    min_subjects: 10000   # tracked files scanned; ~17.3k on 2026-12-12 (UNRESOLVED when the variable is absent)
+    selftest: python3 .github/scripts/check-private-repo-literal.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-private-repo-literal.py"]
+    run: |
+      python3 .github/scripts/check-private-repo-literal.py
+
   # A bank-owned canary customer (ADR-0331) is safe in exactly one shape: a confidential
   # customers-realm client with no browser/password/implicit flow, a party_id mapper, and a
   # service-account user holding only ROLE_CUSTOMER plus one SYNTHETIC party_id. And the
@@ -7940,11 +8095,11 @@ gates:
     run: |
       python3 .github/scripts/check-delegation-exposure-sealed.py
   - id: legal-process-contracts
-    name: "legal-process design contracts preserve CZ/SK/DE requirements without claiming activation (ADR-0395)"
+    name: "legal-process and insolvency design contracts preserve CZ/SK/DE requirements without claiming activation (ADR-0395, ADR-0396)"
     group: registry
     mode: enforced
     budget_seconds: 30
-    min_subjects: 78
+    min_subjects: 114
     rationale: "Country pack presence must not masquerade as working legal enforcement. Checks strict source/requirement contracts and rejects readiness claims while execution and legal-approval verification are unimplemented. It does not prove operational compliance."
     review_after: "2027-02-15"
     selftest: python3 .github/scripts/check-legal-process-contracts.py --self-test
@@ -7956,6 +8111,10 @@ gates:
       - "openbank-libs/governance/legal-process/SK.json"
       - "openbank-libs/governance/legal-process/DE.json"
       - "openbank-libs/governance/legal-process/manifest.json"
+      - "openbank-libs/governance/insolvency/CZ.json"
+      - "openbank-libs/governance/insolvency/SK.json"
+      - "openbank-libs/governance/insolvency/DE.json"
+      - "openbank-libs/governance/insolvency/manifest.json"
       - "openbank-libs/governance/schemas/jurisdiction-pack-v1.schema.json"
       - "openbank-libs/governance/regulatory-obligations.yaml"
       - "openbank-libs/governance/compliance-controls.yaml"
@@ -9030,9 +9189,9 @@ gates:
   #   product-ir-version-lifecycle  at most two irVersions supported, each with its schema, and a
   #                                 removal only under a breaking-change marker.
   - id: product-ir-formal-properties
-    name: "product interpreter formal-property assertions are present, enabled and unnarrowed (ADR-0352, advisory)"
+    name: "product interpreter formal-property assertions are present, enabled and unnarrowed (ADR-0352, enforced)"
     group: kotlin
-    mode: advisory
+    mode: enforced
     rationale: "A property test that is deleted, @Disabled or narrowed to a hand-picked list reads like a passing one; the JVM half runs in the module CI lane, this half keeps its scope and assertions present."
     review_after: "2027-04-30"
     verified: "2026-10-29 — PRESENCE only, per named test: each of 6 assertion groups (5 properties + the HALF_UP pin) must sit inside its own test or helper body, so a helper definition or a known-negative cannot stand in for a deleted test; deleting any one of 8 property tests, flipping checkRates, dropping the base-rule filter, the per-rule filter in interpreterAccrual, the checkRates ordering block (a 'marginal rate' literal does not satisfy it), the finance scan or a golden, @Disabled, narrowing the scope and a build exclude each turn it red (--self-test, 23 cases). The JVM half was falsified separately: an unbalanced Post, a removed limit guard, System.nanoTime() in the interpreter and in DepositInterest, a falling tier, HALF_EVEN accrual and an always-true monotonicity check each turn ProductFormalPropertiesTest red"
@@ -9046,9 +9205,9 @@ gates:
       python3 .github/scripts/check-product-ir-formal-properties.py --root .
 
   - id: product-ir-version-lifecycle
-    name: "at most two irVersions supported; removing one is a declared breaking change (ADR-0352, advisory)"
+    name: "at most two irVersions supported; removing one is a declared breaking change (ADR-0352, enforced)"
     group: kotlin
-    mode: advisory
+    mode: enforced
     rationale: "A published revision is pinned to its irVersion; dropping that version from IrVersion.SUPPORTED makes every such revision fail to load, so the removal must be visible as breaking and the set must stay small enough to test both members."
     review_after: "2027-04-30"
     verified: "2026-10-29 — SUPPORTED=[1] on the real tree; three versions, a version without its schema, an empty set, an unresolvable member and a removal without `!:`/BREAKING CHANGE a pull_request with no base, an unreadable base ref and a base commit whose tree git cannot read each turn it red (--self-test, 16 cases); setOf(V1, 2, 3) in a copy of the real ProductIr.kt is red"

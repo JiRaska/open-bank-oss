@@ -30,6 +30,16 @@ The scheduler registers the workflow-liveness heartbeat `liveness-sentinel-check
 
 A Prometheus query that fails is a `Failed` result, not an empty answer: "no signals" and "could not look" are different facts. Collection of a mechanism is retried 3 times; when it still fails, the mechanism is listed in the report's `inconclusiveMechanisms` and the run outcome is `INCONCLUSIVE`. The failure is logged with its exception class and stack. Two counters are registered at 0 at startup: `openbank_sentinel_query_failures_total{query}` (tag = bare series name or `other`, for diagnosis) and `openbank_sentinel_run_outcome_total{outcome=clean|findings|inconclusive}`. `LivenessSentinelBlind` pages on an inconclusive run within 2 days; see `docs/runbooks/liveness-sentinel-blind.md`.
 
+The Prometheus REST client methods return `CompletionStage`. The reactive client treats only `CompletionStage` and `Uni` as asynchronous. Any other return type, `CompletableFuture` included, makes it a blocking call, and on the Vert.x event loop where the collect activity runs, that throws `BlockingNotAllowedException` (null message) for every query. `PrometheusQueryRealClientIT` drives the real client against a fake Prometheus to guard this.
+
 ## Shared build dependencies
 
 This service's `build.gradle.kts` does not list the dependencies every Quarkus service shares: the Quarkus BOM, quarkus-kotlin, RESTEasy Reactive with Jackson, SmallRye Health and OpenAPI, OIDC, the Micrometer Prometheus registry and config-yaml, plus the quarkus-junit5, AssertJ and REST Assured test libraries. The `openbank.quarkus-service` convention plugin in `build-logic` declares them. The resolved classpath is unchanged. `build.gradle.kts` lists only what this service adds.
+
+## Activities run on the safe Vert.x context
+
+Temporal invokes the Collect, Detect and Diagnose activities on plain worker threads. Each one bridges onto Vert.x through `runOnSafeVertxContext` (`openbank-libs-runtime`). That helper keeps every coroutine continuation on the safe duplicated context that Hibernate Reactive requires, including the continuation after an awaited HTTP call.
+
+The earlier bridge, `subscribeAndAwait` plus `Dispatchers.Unconfined`, only started on that context. After `Diagnose` awaited the LLM gateway it resumed on the HTTP client's thread, and saving the finding failed with "requires a safe (isolated) Vert.x sub-context". `DiagnoseSafeVertxContextIT` reproduces that against a real database.
+
+The Prometheus and GitHub adapters rethrow `CancellationException` ahead of their catch-alls. A cancelled activity stops instead of degrading to a failure value and carrying on to its next side effect.

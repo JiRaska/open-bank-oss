@@ -67,3 +67,14 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "cluster_log_types" {
+  description = "EKS control-plane log types exported to CloudWatch. `audit` is ~99.8% of the ingest and is the only who-did-what record of the Kubernetes API we hold; it also feeds the ADR-0361 honeytoken tripwire (sandbox-substrate deception.tf). Drop it only knowingly."
+  type        = list(string)
+  default     = ["api", "audit", "authenticator"]
+
+  validation {
+    condition     = alltrue([for t in var.cluster_log_types : contains(["api", "audit", "authenticator", "controllerManager", "scheduler"], t)])
+    error_message = "cluster_log_types entries must be api, audit, authenticator, controllerManager or scheduler."
+  }
+}

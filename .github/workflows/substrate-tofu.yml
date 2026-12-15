@@ -113,7 +113,7 @@ jobs:
 
       - name: tofu init
         working-directory: ${{ env.ENV_DIR }}
-        run: tofu init -input=false
+        run: tofu init -input=false -lockfile=readonly
 
       - name: tofu plan (read-only, no lock)
         working-directory: ${{ env.ENV_DIR }}
@@ -257,7 +257,7 @@ jobs:
 
       - name: tofu init
         working-directory: ${{ env.ENV_DIR }}
-        run: tofu init -input=false
+        run: tofu init -input=false -lockfile=readonly
 
       # Re-plan to a file and apply THAT file in the same job: the executed change
       # is exactly this plan, computed against current locked state. If state moved

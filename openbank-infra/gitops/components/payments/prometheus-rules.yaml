@@ -23,6 +23,7 @@ spec:
             severity: critical
             service: transaction
           annotations:
+            absence: "covered-by:ServiceScrapeTargetAbsent"
             summary: "transaction-service is unreachable"
             description: "transaction-service (payment saga orchestrator) has been unreachable for >2m — all payment rails are blocked."
         - alert: TransactionOutboxBacklogStuck
@@ -72,6 +73,7 @@ spec:
             severity: critical
             service: clearing
           annotations:
+            absence: "covered-by:ServiceScrapeTargetAbsent"
             summary: "clearing-service is unreachable"
             description: "clearing-service has been unreachable for >2m — end-of-day settlement batch is at risk."
         - alert: ClearingOutboxBacklogStuck
@@ -114,6 +116,7 @@ spec:
             severity: critical
             service: swift
           annotations:
+            absence: "covered-by:ServiceScrapeTargetAbsent"
             summary: "swift-service is unreachable"
             description: "swift-service has been unreachable for >2m — cross-border SWIFT MT/MX payments cannot be processed."
         - alert: SwiftOutboxBacklogStuck

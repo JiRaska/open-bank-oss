@@ -232,6 +232,7 @@ updates:
     directories:
       - "/openbank-infra/aws/bootstrap"
       - "/openbank-infra/aws/envs/sandbox"
+      - "/openbank-infra/aws/envs/sandbox-openbao"
       - "/openbank-infra/aws/envs/sandbox-platform"
       - "/openbank-infra/aws/envs/sandbox-substrate"
       - "/openbank-infra/aws/envs/web-prod"

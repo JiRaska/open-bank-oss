@@ -49,15 +49,32 @@ object ProductIrCanonical {
         "irVersion" to rev.irVersion,
         "productCode" to rev.productCode,
         "currency" to rev.currency,
-        "interest" to rev.interest?.let { interest(it) },
-        "fees" to rev.fees.map { fee(it) },
+        "interest" to rev.interest?.let { interest(it, rev.irVersion) },
+        "fees" to rev.fees.map { fee(it, rev.irVersion) },
         "termDeposit" to rev.termDeposit?.let { term(it) },
         "hooks" to ProductIrParser.HOOK_KEYS.mapNotNull { (key, hook) ->
             rev.hooks[hook]?.takeIf { it.isNotEmpty() }?.let { key to it.map { r -> hookRule(r) } }
         }.toMap(),
     )
 
-    private fun interest(i: InterestTerms): Map<String, Any?> = mapOf(
+    /**
+     * A v2 revision writes its v2 interest fields EXPLICITLY, defaults included, so an absent key and
+     * its default are one revision with one hash. A v1 revision writes none of them — that is what keeps
+     * every v1 hash byte-identical — and therefore may not carry a non-default value it could not express.
+     */
+    private fun interest(i: InterestTerms, irVersion: Int): Map<String, Any?> {
+        val v2 = irVersion >= IrVersion.V2
+        require(
+            v2 ||
+                (i.capitalisationRounding == CapitalisationRounding.HALF_UP && i.finalResidue == FinalResidue.CARRY),
+        ) { "irVersion $irVersion cannot express capitalisationRounding/finalResidue; they need irVersion 2" }
+        return interestV1(i) + mapOf(
+            "capitalisationRounding" to i.capitalisationRounding.takeIf { v2 },
+            "finalResidue" to i.finalResidue.takeIf { v2 },
+        )
+    }
+
+    private fun interestV1(i: InterestTerms): Map<String, Any?> = mapOf(
         "ruleId" to i.ruleId,
         "rateType" to i.rateType,
         "rate" to i.rate?.let { rate(it) },
@@ -80,7 +97,14 @@ object ProductIrCanonical {
             },
     )
 
-    private fun fee(f: FeeTerms): Map<String, Any?> = mapOf(
+    private fun fee(f: FeeTerms, irVersion: Int): Map<String, Any?> {
+        require(irVersion >= IrVersion.V2 || f.floor == null) {
+            "irVersion $irVersion cannot express a fee floor (${f.ruleId}); it needs irVersion 2"
+        }
+        return feeV1(f) + mapOf("floor" to f.floor?.let { amount(it) })
+    }
+
+    private fun feeV1(f: FeeTerms): Map<String, Any?> = mapOf(
         "ruleId" to f.ruleId,
         "feeCode" to f.feeCode,
         "amount" to amount(f.amount),
