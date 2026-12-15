@@ -6,6 +6,7 @@
 
 import { Fingerprint, ShieldCheck, GitMerge, KeyRound, Layers, AlertTriangle, Lock, ArrowRight } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { DocsPageHeader } from '@/components/docs/DocsPageHeader'
 import { PrintDocumentButton } from '@/components/docs/PrintDocumentButton'
 
@@ -28,85 +29,67 @@ function Status({ kind, t }: { kind: 'live' | 'partial' | 'planned'; t: (cs: str
 export default function IdentityDedupPage() {
   const { t } = useLanguage()
 
-  const principles: { icon: React.ReactNode; color: string; title: [string, string]; body: [string, string] }[] = [
+  const principles: { icon: React.ReactNode; color: string; title: Bilingual; body: Bilingual }[] = [
     {
       icon: <KeyRound size={18} />, color: 'var(--accent)',
-      title: ['Jediná autorita identity (golden record)', 'Single identity authority (golden record)'],
-      body: [
-        'pid-service je jediný zdroj pravdy o tom, kdo je kdo. Jeden živý člověk = jedna party. Ostatní služby (party, účty, platby) drží jen referenci partyId, nikdy vlastní rozhodnutí o identitě.',
-        'pid-service is the single source of truth for who is who. One living person = one party. Every other service (party, accounts, payments) holds only a partyId reference, never its own identity verdict.',
-      ],
+      title: bi('Jediná autorita identity (golden record)', 'Single identity authority (golden record)'),
+      body: bi('pid-service je jediný zdroj pravdy o tom, kdo je kdo. Jeden živý člověk = jedna party. Ostatní služby (party, účty, platby) drží jen referenci partyId, nikdy vlastní rozhodnutí o identitě.', 'pid-service is the single source of truth for who is who. One living person = one party. Every other service (party, accounts, payments) holds only a partyId reference, never its own identity verdict.'),
     },
     {
       icon: <Lock size={18} />, color: 'var(--success)',
-      title: ['Rodné číslo nikdy neopustí pid', 'The national ID never leaves pid'],
-      body: [
-        'Plaintext rodného čísla se v pid zpracuje v rámci jednoho requestu a zahodí — nikdy se neukládá ani neloguje. Do DB jde jen klíčovaný blind index HMAC-SHA256(pepper, RČ). Pepper žije v OpenBao, ne v databázi.',
-        'The plaintext national ID (RČ) is processed within a single request and discarded — never stored, never logged. Only the keyed blind index HMAC-SHA256(pepper, RČ) is persisted. The pepper lives in OpenBao, never in the database.',
-      ],
+      title: bi('Rodné číslo nikdy neopustí pid', 'The national ID never leaves pid'),
+      body: bi('Plaintext rodného čísla se v pid zpracuje v rámci jednoho requestu a zahodí — nikdy se neukládá ani neloguje. Do DB jde jen klíčovaný blind index HMAC-SHA256(pepper, RČ). Pepper žije v OpenBao, ne v databázi.', 'The plaintext national ID (RČ) is processed within a single request and discarded — never stored, never logged. Only the keyed blind index HMAC-SHA256(pepper, RČ) is persisted. The pepper lives in OpenBao, never in the database.'),
     },
     {
       icon: <GitMerge size={18} />, color: 'var(--info)',
-      title: ['Auto-merge jen deterministicky', 'Auto-merge only on deterministic keys'],
-      body: [
-        'Sloučení dvou identit proběhne automaticky jen při shodě tvrdého klíče (blind index RČ, EUDI PID id). Pravděpodobnostní shoda NIKDY nesloučí sama — je jen dalším zdrojem kandidátů do fronty ke schválení.',
-        'Two identities are merged automatically only on a hard-key match (RČ blind index, EUDI PID id). A probabilistic match NEVER auto-merges — it is only an additional candidate source feeding the review queue.',
-      ],
+      title: bi('Auto-merge jen deterministicky', 'Auto-merge only on deterministic keys'),
+      body: bi('Sloučení dvou identit proběhne automaticky jen při shodě tvrdého klíče (blind index RČ, EUDI PID id). Pravděpodobnostní shoda NIKDY nesloučí sama — je jen dalším zdrojem kandidátů do fronty ke schválení.', 'Two identities are merged automatically only on a hard-key match (RČ blind index, EUDI PID id). A probabilistic match NEVER auto-merges — it is only an additional candidate source feeding the review queue.'),
     },
     {
       icon: <ShieldCheck size={18} />, color: 'var(--info-text)',
-      title: ['Neutrální odpověď klientovi', 'Neutral response to the client'],
-      body: [
-        'Klient se nikdy nedozví „tato osoba už u nás je". Onboarding buď tiše pokračuje (reuse / create), nebo vrátí neutrální „čeká na ověření". Existence cizí identity se nedá vytěžit přes onboarding.',
-        'The client never learns "this person already banks here". Onboarding either silently proceeds (reuse / create) or returns a neutral "pending verification". The existence of another identity cannot be probed through onboarding.',
-      ],
+      title: bi('Neutrální odpověď klientovi', 'Neutral response to the client'),
+      body: bi('Klient se nikdy nedozví „tato osoba už u nás je". Onboarding buď tiše pokračuje (reuse / create), nebo vrátí neutrální „čeká na ověření". Existence cizí identity se nedá vytěžit přes onboarding.', 'The client never learns "this person already banks here". Onboarding either silently proceeds (reuse / create) or returns a neutral "pending verification". The existence of another identity cannot be probed through onboarding.'),
     },
     {
       icon: <AlertTriangle size={18} />, color: 'var(--danger)',
-      title: ['Ambiguita → čtyři oči, ne hádání', 'Ambiguity → four-eyes, not guessing'],
-      body: [
-        'Kolize blind indexu s rozdílnými atributy nebo pravděpodobnostní shoda v šedé zóně se nikdy neuhodne — routuje se na manuální verifikaci (čtyři oči). Raději nechat člověka rozhodnout než špatně sloučit.',
-        'A blind-index collision with divergent attributes, or a gray-zone probabilistic match, is never guessed — it routes to manual verification (four-eyes). Better a human decides than a wrong merge.',
-      ],
+      title: bi('Ambiguita → čtyři oči, ne hádání', 'Ambiguity → four-eyes, not guessing'),
+      body: bi('Kolize blind indexu s rozdílnými atributy nebo pravděpodobnostní shoda v šedé zóně se nikdy neuhodne — routuje se na manuální verifikaci (čtyři oči). Raději nechat člověka rozhodnout než špatně sloučit.', 'A blind-index collision with divergent attributes, or a gray-zone probabilistic match, is never guessed — it routes to manual verification (four-eyes). Better a human decides than a wrong merge.'),
     },
     {
       icon: <Fingerprint size={18} />, color: 'var(--accent)',
-      title: ['EUDI-native, ne doc-scan první', 'EUDI-native, not doc-scan first'],
-      body: [
-        'Cílový model (ADR-0094): pid = EUDI Person Identification Data hub. eIDAS 2.0 peněženka (OpenID4VP/VCI) dává deterministický PID identifikátor a selektivní disclosure — onboarding na úrovni High bez skenu dokladu.',
-        'The target model (ADR-0094): pid = EUDI Person Identification Data hub. An eIDAS 2.0 wallet (OpenID4VP/VCI) yields a deterministic PID identifier and selective disclosure — LoA-High onboarding without a document scan.',
-      ],
+      title: bi('EUDI-native, ne doc-scan první', 'EUDI-native, not doc-scan first'),
+      body: bi('Cílový model (ADR-0094): pid = EUDI Person Identification Data hub. eIDAS 2.0 peněženka (OpenID4VP/VCI) dává deterministický PID identifikátor a selektivní disclosure — onboarding na úrovni High bez skenu dokladu.', 'The target model (ADR-0094): pid = EUDI Person Identification Data hub. An eIDAS 2.0 wallet (OpenID4VP/VCI) yields a deterministic PID identifier and selective disclosure — LoA-High onboarding without a document scan.'),
     },
   ]
 
   // Three-tier resolution ladder.
-  const tiers: { tier: string; color: string; signal: [string, string]; technique: [string, string]; merge: [string, string]; status: 'live' | 'partial' | 'planned' }[] = [
+  const tiers: { tier: string; color: string; signal: Bilingual; technique: Bilingual; merge: Bilingual; status: 'live' | 'partial' | 'planned' }[] = [
     {
       tier: '1', color: 'var(--success)',
-      signal: ['Rodné číslo (RČ)', 'National ID (RČ)'],
-      technique: ['Blind index — HMAC-SHA256(pepper, kanonické RČ). Rovnost indexů = stejná osoba.', 'Blind index — HMAC-SHA256(pepper, canonical RČ). Index equality = same person.'],
-      merge: ['Deterministicky reuse', 'Deterministic reuse'],
+      signal: bi('Rodné číslo (RČ)', 'National ID (RČ)'),
+      technique: bi('Blind index — HMAC-SHA256(pepper, kanonické RČ). Rovnost indexů = stejná osoba.', 'Blind index — HMAC-SHA256(pepper, canonical RČ). Index equality = same person.'),
+      merge: bi('Deterministicky reuse', 'Deterministic reuse'),
       status: 'live',
     },
     {
       tier: '2', color: 'var(--info)',
-      signal: ['Jméno + datum narození', 'Name + date of birth'],
-      technique: ['Match-key — normalizované (diakritika, case, pořadí) jméno+datum. Přesná shoda klíče.', 'Match-key — normalized (diacritics, case, order) name+birthdate. Exact key match.'],
-      merge: ['Reuse, jinak kandidát', 'Reuse, else candidate'],
+      signal: bi('Jméno + datum narození', 'Name + date of birth'),
+      technique: bi('Match-key — normalizované (diakritika, case, pořadí) jméno+datum. Přesná shoda klíče.', 'Match-key — normalized (diacritics, case, order) name+birthdate. Exact key match.'),
+      merge: bi('Reuse, jinak kandidát', 'Reuse, else candidate'),
       status: 'live',
     },
     {
       tier: "2'", color: 'var(--warning)',
-      signal: ['Fuzzy atributy', 'Fuzzy attributes'],
-      technique: ['Probabilistický record linkage (Splink / Fellegi-Sunter). Skóre m/u, šedá zóna vs práh.', 'Probabilistic record linkage (Splink / Fellegi-Sunter). m/u scores, gray-zone vs threshold.'],
-      merge: ['Jen kandidát → čtyři oči', 'Candidate only → four-eyes'],
+      signal: bi('Fuzzy atributy', 'Fuzzy attributes'),
+      technique: bi('Probabilistický record linkage (Splink / Fellegi-Sunter). Skóre m/u, šedá zóna vs práh.', 'Probabilistic record linkage (Splink / Fellegi-Sunter). m/u scores, gray-zone vs threshold.'),
+      merge: bi('Jen kandidát → čtyři oči', 'Candidate only → four-eyes'),
       status: 'planned',
     },
     {
       tier: '0', color: 'var(--accent)',
-      signal: ['EUDI PID id / BankID', 'EUDI PID id / BankID'],
-      technique: ['Kryptograficky podepsaný identifikátor z peněženky (eIDAS High). Nejtvrdší klíč.', 'Cryptographically signed wallet identifier (eIDAS High). The hardest key.'],
-      merge: ['Deterministicky reuse', 'Deterministic reuse'],
+      signal: bi('EUDI PID id / BankID', 'EUDI PID id / BankID'),
+      technique: bi('Kryptograficky podepsaný identifikátor z peněženky (eIDAS High). Nejtvrdší klíč.', 'Cryptographically signed wallet identifier (eIDAS High). The hardest key.'),
+      merge: bi('Deterministicky reuse', 'Deterministic reuse'),
       status: 'planned',
     },
   ]
@@ -153,9 +136,9 @@ export default function IdentityDedupPage() {
           <div key={i} className="card" style={{ padding: '18px', borderTop: `3px solid ${p.color}` }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: p.color, marginBottom: '8px' }}>
               {p.icon}
-              <span style={{ fontSize: '14px', fontWeight: 700, color: ink }}>{t(...p.title)}</span>
+              <span style={{ fontSize: '14px', fontWeight: 700, color: ink }}>{t(p.title.cs, p.title.en)}</span>
             </div>
-            <div style={{ fontSize: '12.5px', color: sub, lineHeight: 1.55 }}>{t(...p.body)}</div>
+            <div style={{ fontSize: '12.5px', color: sub, lineHeight: 1.55 }}>{t(p.body.cs, p.body.en)}</div>
           </div>
         ))}
       </div>
@@ -203,9 +186,9 @@ export default function IdentityDedupPage() {
                 <td>
                   <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', borderRadius: '8px', background: fade(tr.color, 8), color: tr.color, fontWeight: 800, fontSize: '13px' }}>{tr.tier}</span>
                 </td>
-                <td style={{ fontWeight: 600, color: ink }}>{t(...tr.signal)}</td>
-                <td style={{ color: sub, fontSize: '12.5px', lineHeight: 1.5 }}>{t(...tr.technique)}</td>
-                <td style={{ color: sub, fontSize: '12.5px' }}>{t(...tr.merge)}</td>
+                <td style={{ fontWeight: 600, color: ink }}>{t(tr.signal.cs, tr.signal.en)}</td>
+                <td style={{ color: sub, fontSize: '12.5px', lineHeight: 1.5 }}>{t(tr.technique.cs, tr.technique.en)}</td>
+                <td style={{ color: sub, fontSize: '12.5px' }}>{t(tr.merge.cs, tr.merge.en)}</td>
                 <td><Status kind={tr.status} t={t} /></td>
               </tr>
             ))}
@@ -220,35 +203,35 @@ export default function IdentityDedupPage() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '14px', marginBottom: '28px' }}>
         <WorkedCase
           t={t} accent="var(--success)"
-          title={['1 · Stejná osoba, jiný zápis jména', '1 · Same person, different name spelling']}
+          title={bi('1 · Stejná osoba, jiný zápis jména', '1 · Same person, different name spelling')}
           steps={[
-            ['Eva Nováková, 90-01-01, RČ 9001011234 — onboarding A vytvoří party P1; pid zapíše blind index.', 'Eva Nováková, 90-01-01, RČ 9001011234 — onboarding A creates party P1; pid writes the blind index.'],
-            ['Později „Eva Novakova" (bez diakritiky), stejné RČ — onboarding B zavolá pid /resolve.', 'Later "Eva Novakova" (no diacritics), same RČ — onboarding B calls pid /resolve.'],
-            ['Tier-1 blind index sedí na P1 → MATCH_EXISTING.', 'Tier-1 blind index matches P1 → MATCH_EXISTING.'],
+            bi('Eva Nováková, 90-01-01, RČ 9001011234 — onboarding A vytvoří party P1; pid zapíše blind index.', 'Eva Nováková, 90-01-01, RČ 9001011234 — onboarding A creates party P1; pid writes the blind index.'),
+            bi('Později „Eva Novakova" (bez diakritiky), stejné RČ — onboarding B zavolá pid /resolve.', 'Later "Eva Novakova" (no diacritics), same RČ — onboarding B calls pid /resolve.'),
+            bi('Tier-1 blind index sedí na P1 → MATCH_EXISTING.', 'Tier-1 blind index matches P1 → MATCH_EXISTING.'),
           ]}
-          verdict={['MATCH_EXISTING → reuse P1 + přilinkuj nový Keycloak sub (KEYCLOAK_ID).', 'MATCH_EXISTING → reuse P1 + re-link the new Keycloak sub (KEYCLOAK_ID).']}
+          verdict={bi('MATCH_EXISTING → reuse P1 + přilinkuj nový Keycloak sub (KEYCLOAK_ID).', 'MATCH_EXISTING → reuse P1 + re-link the new Keycloak sub (KEYCLOAK_ID).')}
           verdictColor="var(--success)"
         />
         <WorkedCase
           t={t} accent="var(--info)"
-          title={['2 · Dva jmenovci, různé RČ', '2 · Two namesakes, different national IDs']}
+          title={bi('2 · Dva jmenovci, různé RČ', '2 · Two namesakes, different national IDs')}
           steps={[
-            ['Jan Svoboda, 88-05-05, RČ 8805051111 — party P2.', 'Jan Svoboda, 88-05-05, RČ 8805051111 — party P2.'],
-            ['Jiný Jan Svoboda, 88-05-05, RČ 8805059999 — /resolve.', 'A different Jan Svoboda, 88-05-05, RČ 8805059999 — /resolve.'],
-            ['Tier-1: indexy se liší. Tier-2 match-key (jméno+datum) by kolidoval, ale tvrdý klíč RČ je rozhodující → různé osoby.', 'Tier-1: indexes differ. Tier-2 match-key (name+birthdate) would collide, but the hard RČ key is decisive → different people.'],
+            bi('Jan Svoboda, 88-05-05, RČ 8805051111 — party P2.', 'Jan Svoboda, 88-05-05, RČ 8805051111 — party P2.'),
+            bi('Jiný Jan Svoboda, 88-05-05, RČ 8805059999 — /resolve.', 'A different Jan Svoboda, 88-05-05, RČ 8805059999 — /resolve.'),
+            bi('Tier-1: indexy se liší. Tier-2 match-key (jméno+datum) by kolidoval, ale tvrdý klíč RČ je rozhodující → různé osoby.', 'Tier-1: indexes differ. Tier-2 match-key (name+birthdate) would collide, but the hard RČ key is decisive → different people.'),
           ]}
-          verdict={['NO_MATCH → vytvoř party P3 + zaregistruj identitu do pidu (dual-write).', 'NO_MATCH → create party P3 + register the identity into pid (dual-write).']}
+          verdict={bi('NO_MATCH → vytvoř party P3 + zaregistruj identitu do pidu (dual-write).', 'NO_MATCH → create party P3 + register the identity into pid (dual-write).')}
           verdictColor="var(--info)"
         />
         <WorkedCase
           t={t} accent="var(--danger)"
-          title={['3 · Kolize indexu, rozdílné atributy', '3 · Index collision, divergent attributes']}
+          title={bi('3 · Kolize indexu, rozdílné atributy', '3 · Index collision, divergent attributes')}
           steps={[
-            ['Žádost se stejným blind indexem jako P1, ale jiné datum narození / pohlaví.', 'A request with the same blind index as P1, but a different birthdate / gender.'],
-            ['pid to NEuhodne — buď překlep RČ, nebo recyklace/podvod.', 'pid does NOT guess — either an RČ typo, or recycling/fraud.'],
-            ['Routuje se na manuální verifikaci (RN_COLLISION); klient dostane neutrální „čeká na ověření".', 'Routes to manual verification (RN_COLLISION); the client gets a neutral "pending verification".'],
+            bi('Žádost se stejným blind indexem jako P1, ale jiné datum narození / pohlaví.', 'A request with the same blind index as P1, but a different birthdate / gender.'),
+            bi('pid to NEuhodne — buď překlep RČ, nebo recyklace/podvod.', 'pid does NOT guess — either an RČ typo, or recycling/fraud.'),
+            bi('Routuje se na manuální verifikaci (RN_COLLISION); klient dostane neutrální „čeká na ověření".', 'Routes to manual verification (RN_COLLISION); the client gets a neutral "pending verification".'),
           ]}
-          verdict={['NEEDS_MANUAL_VERIFICATION → fronta čtyř očí, žádný auto-merge.', 'NEEDS_MANUAL_VERIFICATION → four-eyes queue, no auto-merge.']}
+          verdict={bi('NEEDS_MANUAL_VERIFICATION → fronta čtyř očí, žádný auto-merge.', 'NEEDS_MANUAL_VERIFICATION → four-eyes queue, no auto-merge.')}
           verdictColor="var(--danger)"
         />
       </div>
@@ -440,22 +423,22 @@ function PipeBox({ x, y, w, fill, stroke, top, mono, foot, footColor }: {
 function WorkedCase({ t, accent, title, steps, verdict, verdictColor }: {
   t: (cs: string, en: string) => string
   accent: string
-  title: [string, string]
-  steps: [string, string][]
-  verdict: [string, string]
+  title: Bilingual
+  steps: Bilingual[]
+  verdict: Bilingual
   verdictColor: string
 }) {
   return (
     <div className="card" style={{ padding: '18px', borderTop: `3px solid ${accent}`, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>{t(...title)}</div>
+      <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '12px' }}>{t(title.cs, title.en)}</div>
       <ol style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.55, flex: 1 }}>
         {steps.map((s, i) => (
-          <li key={i} style={{ marginBottom: '6px' }}>{t(...s)}</li>
+          <li key={i} style={{ marginBottom: '6px' }}>{t(s.cs, s.en)}</li>
         ))}
       </ol>
       <div style={{ marginTop: '12px', padding: '9px 11px', borderRadius: '8px', background: fade(verdictColor, 7), border: `1px solid ${fade(verdictColor, 19)}`, display: 'flex', alignItems: 'flex-start', gap: '7px' }}>
         <ArrowRight size={14} style={{ color: verdictColor, flexShrink: 0, marginTop: '2px' }} />
-        <span style={{ fontSize: '12px', fontWeight: 600, color: verdictColor, lineHeight: 1.45 }}>{t(...verdict)}</span>
+        <span style={{ fontSize: '12px', fontWeight: 600, color: verdictColor, lineHeight: 1.45 }}>{t(verdict.cs, verdict.en)}</span>
       </div>
     </div>
   )

@@ -20,9 +20,10 @@ export type ScreenPainDatum = {
 
 /** Heavy chart renderer kept outside the feedback board's critical route bundle. */
 export function ScreenPainChart({ data, cs }: { data: ScreenPainDatum[]; cs: boolean }) {
-  const bug = cs ? 'Chyba' : 'Bug'
-  const idea = cs ? 'Nápad' : 'Idea'
-  const confusing = cs ? 'Nesrozumitelné' : 'Confusing'
+  const t = (csText: string, enText: string): string => (cs ? csText : enText)
+  const bug = t('Chyba', 'Bug')
+  const idea = t('Nápad', 'Idea')
+  const confusing = t('Nesrozumitelné', 'Confusing')
   const summary = data
     .map(row => `${row.screen}: ${bug} ${row.bug}, ${idea} ${row.idea}, ${confusing} ${row.confusing}`)
     .join('; ')
@@ -30,9 +31,10 @@ export function ScreenPainChart({ data, cs }: { data: ScreenPainDatum[]; cs: boo
   return (
     <div
       role="img"
-      aria-label={cs
-        ? `Počet chyb, nápadů a nejasností podle obrazovky. ${summary}`
-        : `Bug, idea and confusion reports by screen. ${summary}`}
+      aria-label={t(
+        `Počet chyb, nápadů a nejasností podle obrazovky. ${summary}`,
+        `Bug, idea and confusion reports by screen. ${summary}`,
+      )}
     >
       <ResponsiveContainer width="100%" height={320}>
         <BarChart data={data} layout="vertical" margin={{ left: 120 }}>
