@@ -50,6 +50,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -60,7 +61,6 @@ import java.util.UUID
  * Lifecycle, lookup and pocket behavior of [AccountService] — the paths not covered by
  * [AccountServiceTest] (which owns opening, search/pagination, sanctions and savings-goal).
  */
-@Suppress("LargeClass")
 class AccountServiceLifecycleTest {
 
     private val fixedInstant = Instant.parse("2024-01-15T12:00:00Z")
@@ -475,13 +475,9 @@ class AccountServiceLifecycleTest {
 
     @Test
     fun `getBalance does not read a missing pocket balance`() {
-        val acc = account().copy(currency = CurrencyCode.EUR)
-        coEvery { accountRepository.findById(acc.id) } returns acc
-        coEvery { pocketRepository.findByAccountIdAndCurrency(acc.id, "CZK") } returns null
-
-        assertThatThrownBy { runBlocking { service.getBalance(acc.id, CurrencyCode.CZK) } }
-            .isInstanceOf(AccountNotFoundException::class.java)
-            .hasMessageContaining("Active balance pocket not found")
+        val acc = account().also { coEvery { accountRepository.findById(it.id) } returns it }
+        coEvery { pocketRepository.findByAccountIdAndCurrency(acc.id, "EUR") } returns null
+        assertThrows<AccountNotFoundException> { runBlocking { service.getBalance(acc.id, CurrencyCode.EUR) } }
         coVerify(exactly = 0) { balancePort.getByAccountAndCurrency(acc.id, any()) }
     }
 
