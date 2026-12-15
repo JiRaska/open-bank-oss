@@ -8,21 +8,23 @@ import org.flywaydb.core.api.callback.Callback
 import org.flywaydb.core.api.callback.Context
 import org.flywaydb.core.api.callback.Event
 
-/** Bounds V22 lock acquisition without rewriting an already committed Flyway migration. */
+/** Bounds lock acquisition for migrations that take exclusive locks on live Transaction tables. */
 class TransactionMigrationLockTimeoutCallback : Callback {
     // Flyway probes support with a null context while discovering callbacks.
     override fun supports(event: Event, context: Context?): Boolean = event == Event.BEFORE_EACH_MIGRATE
 
     override fun canHandleInTransaction(event: Event, context: Context?): Boolean = true
 
-    override fun getCallbackName(): String = "transaction-v22-lock-timeout"
+    override fun getCallbackName(): String = "transaction-migration-lock-timeout"
 
     override fun handle(event: Event, context: Context) {
-        if (event != Event.BEFORE_EACH_MIGRATE || context.migrationInfo?.version?.version != V22) return
+        if (event != Event.BEFORE_EACH_MIGRATE) return
+        val version = context.migrationInfo?.version?.version ?: return
+        if (version !in LOCK_BOUNDED_VERSIONS) return
         context.connection.createStatement().use { it.execute("SET LOCAL lock_timeout = '5s'") }
     }
 
     private companion object {
-        const val V22 = "22"
+        val LOCK_BOUNDED_VERSIONS = setOf("22", "29")
     }
 }

@@ -238,6 +238,44 @@ class TransactionGlobalIdempotencyIT {
     }
 
     @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    fun `V29 Flyway callback bounds outbox lock wait and leaves migration retryable`() = inEmptySchema { schema ->
+        flyway(schema, "28").migrate()
+        dataSource.connection.use { holder ->
+            holder.autoCommit = false
+            holder.createStatement().use { it.execute("lock table $schema.transaction_outbox in access share mode") }
+            try {
+                val started = System.nanoTime()
+                assertThatThrownBy { flyway(schema, "29").migrate() }
+                    .isInstanceOf(FlywayException::class.java)
+                    .satisfies({ ex -> assertThat(sqlState(ex)).isEqualTo("55P03") })
+                val waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+                assertThat(waited).isGreaterThanOrEqualTo(4_000).isLessThan(20_000)
+                dataSource.connection.use { c ->
+                    assertThat(outboxV2ColumnCount(c, schema)).isZero()
+                }
+            } finally {
+                holder.rollback()
+            }
+        }
+
+        flyway(schema, "29").migrate()
+        dataSource.connection.use { c ->
+            assertThat(outboxV2ColumnCount(c, schema)).isEqualTo(2)
+            assertThat(
+                scalar(c, "select count(*) from $schema.flyway_schema_history where version = '29' and success"),
+            ).isEqualTo(1)
+        }
+    }
+
+    private fun outboxV2ColumnCount(c: Connection, schema: String): Long = scalar(
+        c,
+        "select count(*) from information_schema.columns " +
+            "where table_schema='$schema' and table_name='transaction_outbox' " +
+            "and column_name in ('claim_token', 'next_attempt_at')",
+    )
+
+    @Test
     fun `future partition inherits protection and identity cannot move`() = inIsolatedSchema { c ->
         c.autoCommit = false
         c.createStatement().use { s ->

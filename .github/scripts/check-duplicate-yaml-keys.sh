@@ -32,6 +32,13 @@
 #
 # Usage: check-duplicate-yaml-keys.sh [root-dir] [--enforce]
 set -euo pipefail
+
+# A missing parser must never turn "no output" into "no duplicate keys".
+if ! command -v yamllint >/dev/null 2>&1; then
+  echo "::error::check-duplicate-yaml-keys: yamllint is required but was not found on PATH" >&2
+  exit 127
+fi
+
 # --- self-test ------------------------------------------------------------------------
 # SmallRye Config / SnakeYAML keep only the LAST of a repeated mapping key and discard the
 # rest — silently. The dropped block falls back to defaults, and a boot smoke-test cannot see
@@ -75,6 +82,14 @@ if [ "${1:-}" = "--self-test" ]; then
   b="$td/clean"; put "$b/openbank-x/src/main/resources/application.yaml" "$CLEAN"
   expect "a file with no duplicate passes" "$b" 0 --enforce "no duplicate keys"
 
+  # A runner without the parser is UNREADABLE, never clean (#16882).
+  out=$(PATH="$td/no-yamllint" /bin/bash "$0" "$b" --enforce 2>&1)
+  rc=$?
+  if [ "$rc" -ne 127 ] || ! grep -qF "yamllint is required" <<< "$out"; then
+    echo "::error::self-test: missing yamllint must fail closed with rc=127, got rc=$rc: $out" >&2
+    fails=$((fails+1))
+  fi
+
   # The SECOND corpus: governance yaml. It is easy to lose one of two corpora silently.
   c="$td/gov"; put "$c/openbank-libs/governance/rules.yaml" "$DUP"
   expect "a duplicate in governance yaml is caught" "$c" 1 --enforce "SILENTLY DISCARDED"
@@ -93,7 +108,7 @@ if [ "${1:-}" = "--self-test" ]; then
   expect "an empty scope FAILS rather than reporting clean" "$e" 1 --enforce "scope moved"
 
   if [ "$fails" -gt 0 ]; then echo "self-test FAILED ($fails case(s))" >&2; exit 1; fi
-  echo "self-test ok: duplicate-YAML-key guard is falsifiable (6 cases)"
+  echo "self-test ok: duplicate-YAML-key guard is falsifiable (7 cases)"
   exit 0
 fi
 

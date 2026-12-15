@@ -572,9 +572,16 @@ class AccountService(
         )
     }
 
-    override suspend fun getBalance(accountId: UUID): BalanceView {
+    override suspend fun getBalance(accountId: UUID, currency: CurrencyCode?): BalanceView {
         val account = requireAccount(accountId)
-        return balancePort.getByAccountAndCurrency(accountId, account.currency.code)
+        val requestedCurrency = currency ?: account.currency
+        if (requestedCurrency != account.currency) {
+            val pocket = pocketRepository.findByAccountIdAndCurrency(accountId, requestedCurrency.code)
+            if (pocket?.isOperable() != true) {
+                throw AccountNotFoundException("Active balance pocket not found for account: $accountId")
+            }
+        }
+        return balancePort.getByAccountAndCurrency(accountId, requestedCurrency.code)
             ?: throw AccountNotFoundException("Balance not found for account: $accountId")
     }
 

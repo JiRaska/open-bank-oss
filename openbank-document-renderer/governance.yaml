@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# Per-service governance manifest (ADR-0071). Declarative, curatorial facts only —
+# derived fields (Flyway/apiVersion) and runtime drift live elsewhere. Schema:
+# openbank-libs/governance/governance.schema.json
+dataDomain: documents
+primaryDatastore: none
+ownsNoDatabase: true
+dataLineageRole: consumer
+dataClassification: restricted
+retentionPolicy: transient (request-scoped HTML and PDF bytes; no datastore)
+evidenceExported: false
+lineage:
+  upstream:
+    - serviceName: document-service
+      relationType: api
+      description: receives template HTML from document-service and returns rendered PDF bytes (ADR-0162 D3)
