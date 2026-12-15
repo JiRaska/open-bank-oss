@@ -393,64 +393,67 @@ class InterestService(
      *
      * ### Crash recovery
      *
-     * A crash at any point after the claim leaves the set `CAPITALIZING`. A **plain retry of
-     * `capitalize(accountId, productId, toDate)` recovers it**: this method looks for a claimed set
-     * first, finds that exact one, re-derives the identical gross/net/tax and therefore the identical
-     * idempotency key, and the ledger collapses the replay onto the journal it already booked (or
-     * books it now, if the crash preceded the post). Nothing needs an operator, and there is no way
-     * to wedge: a claimed set is always completable. An accrual backfilled after the claim is
-     * `ACCRUING`, outside it, and falls into the next period — which is the right answer, because it
-     * is not part of the credit the ledger booked.
+     * A crash at any point after the claim leaves the set `CAPITALIZING`. An explicit retry of
+     * `capitalize(accountId, productId, toDate, synthetic)` must use the same classification as the
+     * frozen claim; a mismatch is refused before posting. Background recovery has no request
+     * context and instead replays the classification stored on the claim. Both paths re-derive the
+     * identical gross/net/tax and idempotency key, so the ledger collapses the replay onto the journal
+     * it already booked (or books it now, if the crash preceded the post). An accrual backfilled
+     * after the claim is `ACCRUING`, outside it, and falls into the next period — it is not part of
+     * the credit the ledger booked.
      *
-     * The one case that is refused rather than guessed is a claim held for a *different* period end:
-     * completing it under this `toDate` would mint a second key and post a second journal. See
-     * [inFlightClaimFailure].
+     * A claim held for a *different* period end is refused because completing it under this
+     * `toDate` would mint a second key and post a second journal ([inFlightClaimFailure]). A legacy
+     * or internally inconsistent classification is also refused; an explicit retry whose request
+     * classification differs from the frozen claim is rejected before posting.
      */
-    override fun capitalize(accountId: UUID, productId: String, toDate: LocalDate): Uni<InterestCapitalization> =
-        accrualRepo.findClaimedForCapitalization(accountId, productId).flatMap { claimed ->
-            when {
-                claimed.isEmpty() -> claimAndCapitalize(accountId, productId, toDate)
-                claimed.all { it.claimedPeriodTo == toDate } ->
-                    capitalizeSet(accountId, productId, toDate, claimed, alreadyClaimed = true)
-                else -> Uni.createFrom().failure(inFlightClaimFailure(accountId, productId, toDate, claimed))
+    override fun capitalize(
+        accountId: UUID,
+        productId: String,
+        toDate: LocalDate,
+        synthetic: Boolean,
+    ): Uni<InterestCapitalization> = capitalizeWithClaimContext(accountId, productId, toDate, synthetic)
+
+    /** A null expected classification is reserved for recovery and can never create a fresh claim. */
+    private fun capitalizeWithClaimContext(
+        accountId: UUID,
+        productId: String,
+        toDate: LocalDate,
+        expectedSynthetic: Boolean?,
+    ): Uni<InterestCapitalization> = accrualRepo.findClaimedForCapitalization(accountId, productId).flatMap { claimed ->
+        when {
+            claimed.isEmpty() ->
+                if (expectedSynthetic == null) {
+                    Uni.createFrom().failure(IllegalStateException("No outstanding capitalization claim to recover"))
+                } else {
+                    claimAndCapitalize(accountId, productId, toDate, expectedSynthetic)
+                }
+            claimed.all { it.claimedPeriodTo == toDate } -> {
+                val claimedSynthetic = claimed.claimSynthetic()
+                if (expectedSynthetic != null && claimedSynthetic != expectedSynthetic) {
+                    Uni.createFrom().failure(CapitalizationClaimClassificationConflictException())
+                } else {
+                    capitalizeSet(accountId, productId, toDate, claimed, true, claimedSynthetic)
+                }
             }
+            else -> Uni.createFrom().failure(inFlightClaimFailure(accountId, productId, toDate, claimed))
         }
+    }
 
     /** No claim outstanding: take a fresh `ACCRUING` set and claim it for [toDate]. */
     private fun claimAndCapitalize(
         accountId: UUID,
         productId: String,
         toDate: LocalDate,
+        synthetic: Boolean,
     ): Uni<InterestCapitalization> =
         accrualRepo.findPendingCapitalization(accountId, productId, toDate).flatMap { accruals ->
             if (accruals.isEmpty()) {
                 Uni.createFrom().failure(IllegalStateException("No pending accruals to capitalize"))
             } else {
-                capitalizeSet(accountId, productId, toDate, accruals, alreadyClaimed = false)
+                capitalizeSet(accountId, productId, toDate, accruals, false, synthetic)
             }
         }
-
-    /**
-     * A `CAPITALIZING` set claimed for another period end. Capitalizing it to [toDate] would derive a
-     * different idempotency key from the one the interrupted attempt used, so the ledger would not
-     * recognise the replay and would post a SECOND journal — for accruals the first journal may
-     * already have credited. There is no safe guess, so refuse and name the retry that fixes it.
-     */
-    private fun inFlightClaimFailure(
-        accountId: UUID,
-        productId: String,
-        toDate: LocalDate,
-        claimed: List<InterestAccrual>,
-    ): IllegalStateException {
-        val periods = claimed.mapNotNull { it.claimedPeriodTo }.distinct().sorted()
-        return IllegalStateException(
-            "Refusing to capitalize account=$accountId product=$productId to periodTo=$toDate: " +
-                "${claimed.size} accrual(s) are already CAPITALIZING, claimed for $periods. Complete that " +
-                "capitalization first by retrying capitalize(account, product, ${periods.firstOrNull()}) — " +
-                "it is idempotent and will collapse onto the journal the interrupted attempt booked. " +
-                "Capitalizing the same accruals to a different period end would post a SECOND journal.",
-        )
-    }
 
     /**
      * A pending set spanning several currencies has no single correct capitalization: the accrued
@@ -481,33 +484,6 @@ class InterestService(
         )
 
     /**
-     * A negative gross is refused outright, and nothing is claimed, posted or committed.
-     *
-     * It is reachable: `interest_rate_configs.annual_rate` has no CHECK and `createConfig` does not
-     * validate, so a negative rate accrues negative interest. The old code *skipped the ledger* for
-     * a non-positive gross, which committed a capitalization row saying the customer had been
-     * charged while the GL recorded nothing at all — the exact interest-service-vs-GL divergence
-     * this class now exists to prevent. Its KDoc cited V6's `WHERE total_accrued <> 0` as authority,
-     * but V6 excludes only ZERO: it treats a negative capitalization as money-bearing and constrains
-     * it. A negative credit would be `Dr 2100 / Cr 401x` — a debit of the customer's pocket — which
-     * nothing in this service builds and which is a product decision, not a rounding detail.
-     */
-    private fun negativeGrossFailure(
-        accountId: UUID,
-        productId: String,
-        toDate: LocalDate,
-        gross: BigDecimal,
-        currency: String,
-    ) = IllegalStateException(
-        "Refusing to capitalize a NEGATIVE gross for account=$accountId product=$productId " +
-            "periodTo=$toDate: gross=$gross $currency. Charging a customer via the interest " +
-            "capitalization path is not modelled (it would reverse the ADR-0033 §D split to " +
-            "Dr deposit-control / Cr interest-expense); nothing is credited, nothing is withheld " +
-            "and the accruals stay ACCRUING. Check interest_rate_configs.annual_rate for this " +
-            "product — a negative rate is accepted by createConfig today.",
-    )
-
-    /**
      * Capitalizes one claimed-or-claimable single-currency set (ADR-0033 §B/§D).
      *
      * Rounding happens exactly ONCE, here, and to the **currency's** scale — not scale 4. This is
@@ -530,6 +506,7 @@ class InterestService(
         toDate: LocalDate,
         accruals: List<InterestAccrual>,
         alreadyClaimed: Boolean,
+        synthetic: Boolean,
     ): Uni<InterestCapitalization> {
         // Normalized so a "czk"/"CZK" mix is one currency, not two.
         val currencies = accruals.map { it.currency.uppercase() }.distinct()
@@ -579,9 +556,9 @@ class InterestService(
                     exemptCode = tax.exemptCode,
                     createdAt = now,
                 )
-                claim(accruals, toDate, alreadyClaimed, profile, gross)
+                claim(accruals, toDate, alreadyClaimed, profile, gross, synthetic)
                     // Ledger SECOND, own rows THIRD (ADR-0033 §D) — see [postCreditLeg].
-                    .flatMap { postCreditLeg(cap, ccy) }
+                    .flatMap { postCreditLeg(cap, ccy, synthetic) }
                     .flatMap { receipt ->
                         val postedCap = cap.copy(ledgerEntryId = receipt?.journalId)
                         // ONE transaction for the whole credit: capitalization + withholding + outbox
@@ -590,7 +567,7 @@ class InterestService(
                         // capitalization while leaving the accruals claimable — a retry then re-credited
                         // the customer AND re-booked the tax.
                         val event = withholdingRecordedEvent(postedCap, withholding)
-                            .copy(synthetic = receipt?.synthetic == true)
+                            .copy(synthetic = if (gross.signum() == 0) synthetic else receipt?.synthetic == true)
                         capitalizationRepo.saveWithOutbox(
                             postedCap,
                             withholding,
@@ -635,10 +612,11 @@ class InterestService(
         alreadyClaimed: Boolean,
         profile: TaxProfile,
         gross: BigDecimal,
+        synthetic: Boolean,
     ): Uni<Unit> = if (alreadyClaimed) {
         Uni.createFrom().item(Unit)
     } else {
-        accrualRepo.claimForCapitalization(accruals.map { it.id }, toDate, profile, gross)
+        accrualRepo.claimForCapitalization(accruals.map { it.id }, toDate, profile, gross, synthetic)
     }
 
     /**
@@ -668,7 +646,11 @@ class InterestService(
      * different matter entirely and never reaches here — [capitalizeSet] refuses it before the claim
      * (see [negativeGrossFailure]).
      */
-    private fun postCreditLeg(cap: InterestCapitalization, ccy: CurrencyCode): Uni<CapitalizationReceipt?> {
+    private fun postCreditLeg(
+        cap: InterestCapitalization,
+        ccy: CurrencyCode,
+        synthetic: Boolean,
+    ): Uni<CapitalizationReceipt?> {
         val gross = Money(cap.grossAmount, ccy)
         if (gross.isZero()) return Uni.createFrom().nullItem()
         return ledgerPostingPort.postWithReceipt(
@@ -679,6 +661,7 @@ class InterestService(
                 gross = gross,
                 tax = Money(cap.taxAmount, ccy),
                 net = Money(cap.netAmount, ccy),
+                synthetic = synthetic,
             ),
         )
     }
@@ -753,13 +736,12 @@ class InterestService(
      * therefore replay the original period, which is the one thing an operator was previously
      * required to know.
      *
-     * **Idempotent by construction, not by convention.** Passing the claimed period sends
-     * [capitalize] down its `claimed.all { it.claimedPeriodTo == toDate }` branch, so the set is
-     * `alreadyClaimed`, [claimProfile] replays the tax profile frozen at claim time rather than
-     * re-resolving it, and the derived gross/net/tax — and hence the amount-blind idempotency key —
-     * are bit-identical to the interrupted attempt's. The ledger collapses the replay onto the
-     * journal it already booked, or books it now if the crash preceded the post. There is no input
-     * under which this posts a second journal for the same `(account, product, period)`.
+     * **Idempotent by construction, not by convention.** The recovery path selects a claim's frozen
+     * classification and [claimProfile] replays its frozen tax profile rather than re-resolving it.
+     * An explicit retry is accepted only when its requested classification matches the claim. In
+     * either path, the derived gross/net/tax — and hence the amount-blind idempotency key — are
+     * bit-identical to the interrupted attempt's. The ledger collapses the replay onto the journal
+     * it already booked, or books it now if the crash preceded the post.
      *
      * Recovery failures are logged at ERROR, not WARN: a claim that cannot be completed is money
      * frozen mid-credit, which is the state this whole method exists to make visible. The counts are
@@ -785,7 +767,7 @@ class InterestService(
                 capitalizationMetrics?.outstandingClaims(claims.size)
                 Multi.createFrom().iterable(claims)
                     .onItem().transformToUniAndConcatenate { (accountId, productId, claimedPeriodTo) ->
-                        capitalize(accountId, productId, claimedPeriodTo)
+                        capitalizeWithClaimContext(accountId, productId, claimedPeriodTo, expectedSynthetic = null)
                             .map { RecoveryCount(1, 0, null) }
                             .onItem().invoke { _ ->
                                 log.warnf(
@@ -805,10 +787,11 @@ class InterestService(
                                     claimedPeriodTo,
                                     e.message,
                                 )
-                                if (e.isLedgerRejection()) {
-                                    capitalizationMetrics?.claimRecoveryRejected()
-                                } else {
-                                    capitalizationMetrics?.claimRecoveryFailed()
+                                when {
+                                    e is CapitalizationClaimProvenanceException ->
+                                        capitalizationMetrics?.claimRecoveryProvenanceBlocked()
+                                    e.isLedgerRejection() -> capitalizationMetrics?.claimRecoveryRejected()
+                                    else -> capitalizationMetrics?.claimRecoveryFailed()
                                 }
                             }
                             .onFailure().recoverWithItem { e -> RecoveryCount.failed(accountId, productId, e) }
@@ -843,6 +826,8 @@ class InterestService(
                 } else {
                     Multi.createFrom().iterable(pairs)
                         .onItem().transformToUniAndConcatenate { (accountId, productId) ->
+                            // Batch capitalization starts ordinary. A concurrent synthetic claim is
+                            // refused by the expected-classification check instead of being relabeled.
                             capitalize(accountId, productId, toDate)
                                 .map { PairResult(capitalized = true) }
                                 .onFailure().recoverWithItem { e ->
@@ -1032,3 +1017,63 @@ class InterestService(
 
 private fun Throwable.isLedgerRejection(): Boolean =
     generateSequence(this) { it.cause.takeIf { c -> c !== it } }.any { it is LedgerPostingRejectedException }
+
+/**
+ * A `CAPITALIZING` set claimed for another period end. Capitalizing it to [toDate] would derive a
+ * different idempotency key from the one the interrupted attempt used, so the ledger would not
+ * recognise the replay and would post a SECOND journal — for accruals the first journal may
+ * already have credited. There is no safe guess, so refuse and name the retry that fixes it.
+ */
+private fun inFlightClaimFailure(
+    accountId: UUID,
+    productId: String,
+    toDate: LocalDate,
+    claimed: List<InterestAccrual>,
+): IllegalStateException {
+    val periods = claimed.mapNotNull { it.claimedPeriodTo }.distinct().sorted()
+    return IllegalStateException(
+        "Refusing to capitalize account=$accountId product=$productId to periodTo=$toDate: " +
+            "${claimed.size} accrual(s) are already CAPITALIZING, claimed for $periods. Complete that " +
+            "capitalization first by retrying capitalize(account, product, ${periods.firstOrNull()}) — " +
+            "it is idempotent and will collapse onto the journal the interrupted attempt booked. " +
+            "Capitalizing the same accruals to a different period end would post a SECOND journal.",
+    )
+}
+
+internal class CapitalizationClaimProvenanceException :
+    IllegalStateException("Capitalization claim has no consistent frozen classification; reconcile it before replay")
+
+internal class CapitalizationClaimClassificationConflictException :
+    IllegalStateException(
+        "Capitalization retry classification conflicts with its frozen claim; reconcile before replay",
+    )
+
+private fun List<InterestAccrual>.claimSynthetic(): Boolean =
+    map { it.claimedSynthetic }.distinct().singleOrNull() ?: throw CapitalizationClaimProvenanceException()
+
+/**
+ * A negative gross is refused outright, and nothing is claimed, posted or committed.
+ *
+ * It is reachable: `interest_rate_configs.annual_rate` has no CHECK and `createConfig` does not
+ * validate, so a negative rate accrues negative interest. The old code *skipped the ledger* for
+ * a non-positive gross, which committed a capitalization row saying the customer had been
+ * charged while the GL recorded nothing at all — the exact interest-service-vs-GL divergence
+ * this class now exists to prevent. Its KDoc cited V6's `WHERE total_accrued <> 0` as authority,
+ * but V6 excludes only ZERO: it treats a negative capitalization as money-bearing and constrains
+ * it. A negative credit would be `Dr 2100 / Cr 401x` — a debit of the customer's pocket — which
+ * nothing in this service builds and which is a product decision, not a rounding detail.
+ */
+private fun negativeGrossFailure(
+    accountId: UUID,
+    productId: String,
+    toDate: LocalDate,
+    gross: BigDecimal,
+    currency: String,
+) = IllegalStateException(
+    "Refusing to capitalize a NEGATIVE gross for account=$accountId product=$productId " +
+        "periodTo=$toDate: gross=$gross $currency. Charging a customer via the interest " +
+        "capitalization path is not modelled (it would reverse the ADR-0033 §D split to " +
+        "Dr deposit-control / Cr interest-expense); nothing is credited, nothing is withheld " +
+        "and the accruals stay ACCRUING. Check interest_rate_configs.annual_rate for this " +
+        "product — a negative rate is accepted by createConfig today.",
+)

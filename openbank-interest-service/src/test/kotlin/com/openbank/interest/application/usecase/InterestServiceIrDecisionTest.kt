@@ -136,7 +136,7 @@ class InterestServiceIrDecisionTest {
     private fun stubCapitalizationWorld() {
         every { accrualRepo.findOutstandingCapitalizationClaims() } returns Uni.createFrom().item(emptyList())
         every { accrualRepo.findClaimedForCapitalization(any(), any()) } returns Uni.createFrom().item(emptyList())
-        every { accrualRepo.claimForCapitalization(any(), any(), any(), capture(claimedGross)) } returns
+        every { accrualRepo.claimForCapitalization(any(), any(), any(), capture(claimedGross), any()) } returns
             Uni.createFrom().item(Unit)
         every { taxProfilePort.resolve(any()) } returns Uni.createFrom().item(TaxProfile.FAIL_SAFE_DEFAULT)
         every { ledgerPostingPort.postWithReceipt(capture(posting)) } returns Uni.createFrom().nullItem()
@@ -224,7 +224,7 @@ class InterestServiceIrDecisionTest {
         assertThatThrownBy { service.capitalize(accountId, "SAVINGS", date).await().indefinitely() }
             .hasMessageContaining("NEGATIVE gross")
 
-        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any()) }
+        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { ledgerPostingPort.postWithReceipt(any()) }
         verify(exactly = 0) { capitalizationRepo.saveWithOutbox(any(), any(), any(), any(), any()) }
     }
@@ -233,7 +233,12 @@ class InterestServiceIrDecisionTest {
     fun `a claimed retry replays the frozen gross and never asks the IR again`() {
         stubCapitalizationWorld()
         val claimed = accrual("100.000000")
-            .copy(status = AccrualStatus.CAPITALIZING, claimedPeriodTo = date, claimedGrossAmount = BigDecimal("98.76"))
+            .copy(
+                status = AccrualStatus.CAPITALIZING,
+                claimedPeriodTo = date,
+                claimedSynthetic = false,
+                claimedGrossAmount = BigDecimal("98.76"),
+            )
         every { accrualRepo.findClaimedForCapitalization(accountId, "SAVINGS") } returns
             Uni.createFrom().item(listOf(claimed))
         // A mode change or refusal between the crash and the retry must not matter.
@@ -244,14 +249,19 @@ class InterestServiceIrDecisionTest {
         assertThat(cap.grossAmount).isEqualByComparingTo("98.76")
         assertThat(posting.captured.gross.amount).isEqualByComparingTo("98.76")
         assertThat(ir.grossCalls).isZero()
-        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any()) }
+        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun `a claim from before V23 (no frozen gross) retries at the legacy rounding and never asks the IR`() {
         stubCapitalizationWorld()
         val claimed = accrual("100.004999")
-            .copy(status = AccrualStatus.CAPITALIZING, claimedPeriodTo = date, claimedGrossAmount = null)
+            .copy(
+                status = AccrualStatus.CAPITALIZING,
+                claimedPeriodTo = date,
+                claimedSynthetic = false,
+                claimedGrossAmount = null,
+            )
         every { accrualRepo.findClaimedForCapitalization(accountId, "SAVINGS") } returns
             Uni.createFrom().item(listOf(claimed))
         ir.gross = { BigDecimal("77.77") }
@@ -277,7 +287,7 @@ class InterestServiceIrDecisionTest {
         assertThat(outcome.irRefused).isEqualTo(1)
         assertThat(outcome.failed).isZero()
         assertThat(outcome.complete).isFalse()
-        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any()) }
+        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { ledgerPostingPort.postWithReceipt(any()) }
     }
 }

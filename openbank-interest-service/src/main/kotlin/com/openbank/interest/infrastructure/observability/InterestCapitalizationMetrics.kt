@@ -78,6 +78,11 @@ class InterestCapitalizationMetrics @Inject constructor(private val registryInst
         reg()?.counter(REJECTED_COUNTER)?.increment()
     }
 
+    /** One recovery refused before Ledger received any request because claim provenance is unresolved. */
+    fun claimRecoveryProvenanceBlocked() {
+        reg()?.counter(PROVENANCE_BLOCKED_COUNTER)?.increment()
+    }
+
     /** One accrual refused because a catalog-pinned revision could not be resolved (ADR-0341); alertable. */
     fun catalogRevisionUnresolved() {
         reg()?.counter(REVISION_UNRESOLVED_COUNTER)?.increment()
@@ -91,6 +96,7 @@ class InterestCapitalizationMetrics @Inject constructor(private val registryInst
     internal companion object {
         const val UNPINNED_COUNTER = "openbank.interest.accrual.catalog.rate.unpinned"
         const val REVISION_UNRESOLVED_COUNTER = "openbank.interest.accrual.catalog.revision.unresolved"
+        const val PROVENANCE_BLOCKED_COUNTER = "openbank.interest.capitalization.claims.provenance.blocked"
         const val RECOVERED_COUNTER = "openbank.interest.capitalization.claims.recovered"
         const val FAILED_COUNTER = "openbank.interest.capitalization.claims.recovery.failed"
         const val REJECTED_COUNTER = "openbank.interest.capitalization.claims.recovery.rejected"

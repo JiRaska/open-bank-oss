@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Interest Service API
-  version: 1.9.0
+  version: 1.10.0
   description: >-
     Interest accrual, capitalization, and rate configuration. Capitalization withholds Czech
     final tax on credit interest (§36/§38d ZDP, ADR-0033): CZK interest credited to a resident
@@ -76,7 +76,7 @@ paths:
         Idempotent (ADR-0291, ADR-0033): the accrual set is claimed (ACCRUING → CAPITALIZING)
         before the ledger is told anything, and the ledger idempotency key is derived from
         (account, product, periodTo), so a plain retry collapses onto the journal the interrupted
-        attempt booked — exactly-once on money.
+        attempt booked. An explicit retry must match the request classification frozen on the claim.
       operationId: capitalizeInterest
       parameters:
         - name: accountId
@@ -97,6 +97,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Capitalization'
+        '422':
+          description: >-
+            The retry classification conflicts with the outstanding claim, or the claim has no
+            consistent frozen classification. No journal is posted for the rejected retry.
 
   /api/v1/interest/accruals:
     get:

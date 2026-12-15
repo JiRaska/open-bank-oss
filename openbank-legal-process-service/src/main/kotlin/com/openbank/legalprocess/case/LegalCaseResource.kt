@@ -11,6 +11,7 @@ import com.openbank.legalprocess.reply.LEGAL_RESTRICTED
 import com.openbank.legalprocess.review.LEGAL_COUNSEL
 import com.openbank.legalprocess.review.LEGAL_OFFICER
 import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
+import com.openbank.legalprocess.review.inboxMailboxNamespaces
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
@@ -27,7 +28,9 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Instant
+import java.util.Optional
 import java.util.UUID
 
 @JsonIgnoreProperties(ignoreUnknown = false)
@@ -46,6 +49,7 @@ constructor(
     @JsonProperty("authorityReference") val authorityReference: String?,
     @JsonProperty("evidenceReference") val evidenceReference: String?,
     @JsonProperty("evidenceDigest") val evidenceDigest: String?,
+    @JsonProperty("evidenceReceiptId") val evidenceReceiptId: UUID?,
     @JsonProperty("packRevision") val packRevision: String?,
     @JsonProperty("reviewData") val reviewData: Map<String, String>?,
 ) {
@@ -98,6 +102,7 @@ internal class LegalCaseResource(
     private val store: PostgresLegalCaseStore,
     private val identity: SecurityIdentity,
     private val metrics: LegalCaseMetrics,
+    @ConfigProperty(name = "legal.inbox.mailboxes") private val mailboxKeys: Optional<List<String>>,
 ) {
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
@@ -178,7 +183,11 @@ internal class LegalCaseResource(
         }
         val subject = identity.principal.name
         if (subject.isBlank() || subject.length > MAX_SUBJECT) throw ForbiddenException()
-        return LegalCaseActor(subject, identity.hasRole(LEGAL_RESTRICTED))
+        return LegalCaseActor(
+            subject,
+            identity.hasRole(LEGAL_RESTRICTED),
+            inboxMailboxNamespaces(mailboxKeys.orElse(emptyList())),
+        )
     }
 
     private fun handle(operation: LegalCaseOperation, block: () -> Response.ResponseBuilder): Response {
@@ -186,6 +195,8 @@ internal class LegalCaseResource(
             block().also { metrics.operation(operation) }
         } catch (_: LegalCaseMissing) {
             Response.status(Response.Status.NOT_FOUND)
+        } catch (_: RestrictedReceiptRequiresRestrictedCase) {
+            Response.status(Response.Status.FORBIDDEN)
         } catch (_: LegalCaseConflict) {
             metrics.conflict(operation)
             Response.status(Response.Status.CONFLICT)
@@ -201,18 +212,27 @@ internal class LegalCaseResource(
     }
 }
 
-private fun LegalInstrumentSnapshotRequest.toSnapshot(): LegalInstrumentSnapshot = LegalInstrumentSnapshot(
-    kind = LegalInstrumentKind.parse(kind),
-    jurisdiction = requireNotNull(jurisdiction),
-    subjectPartyId = requireNotNull(subjectPartyId),
-    issuedAt = requireNotNull(issuedAt),
-    servedAt = servedAt,
-    publishedAt = publishedAt,
-    triggerAt = requireNotNull(triggerAt),
-    knownAt = requireNotNull(knownAt),
-    authorityReference = requireNotNull(authorityReference),
-    evidenceReference = requireNotNull(evidenceReference),
-    evidenceDigest = requireNotNull(evidenceDigest),
-    packRevision = requireNotNull(packRevision),
-    reviewData = requireNotNull(reviewData),
-).validated()
+private fun LegalInstrumentSnapshotRequest.toSnapshot(): LegalInstrumentSnapshot {
+    val receiptId = evidenceReceiptId
+    require(receiptId == null || (evidenceReference == null && evidenceDigest == null)) {
+        "Supply one evidence source"
+    }
+    val reference = receiptId?.let(::caseReceiptEvidenceReference) ?: requireNotNull(evidenceReference)
+    // An intake selection receives its digest from the stored evidence, inside the case transaction.
+    val digest = if (receiptId == null) requireNotNull(evidenceDigest).also { require(it.isNotBlank()) } else ""
+    return LegalInstrumentSnapshot(
+        kind = LegalInstrumentKind.parse(kind),
+        jurisdiction = requireNotNull(jurisdiction),
+        subjectPartyId = requireNotNull(subjectPartyId),
+        issuedAt = requireNotNull(issuedAt),
+        servedAt = servedAt,
+        publishedAt = publishedAt,
+        triggerAt = requireNotNull(triggerAt),
+        knownAt = requireNotNull(knownAt),
+        authorityReference = requireNotNull(authorityReference),
+        evidenceReference = reference,
+        evidenceDigest = digest,
+        packRevision = requireNotNull(packRevision),
+        reviewData = requireNotNull(reviewData),
+    )
+}

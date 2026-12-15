@@ -5,6 +5,7 @@
 package com.openbank.interest.infrastructure.client
 
 import com.openbank.interest.application.port.out.LedgerPostingRejectedException
+import com.openbank.libs.synthetic.SyntheticTaint
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.WebApplicationException
@@ -46,8 +47,14 @@ class LedgerCallGuard(@RestClient private val ledgerClient: LedgerRestClient) {
         delay = 10000,
         skipOn = [LedgerPostingRejectedException::class],
     )
-    fun postJournal(request: PostJournalRequest): Uni<JournalResponse> =
-        ledgerClient.postJournal(request).onFailure().transform { classify(it, request) }
+    fun postJournal(request: PostJournalRequest, synthetic: Boolean = false): Uni<JournalResponse> {
+        val response = if (synthetic) {
+            ledgerClient.postSyntheticJournal(request, SyntheticTaint.headerValue())
+        } else {
+            ledgerClient.postJournal(request)
+        }
+        return response.onFailure().transform { classify(it, request) }
+    }
 
     internal companion object {
         private const val REQUEST_TIMEOUT = 408

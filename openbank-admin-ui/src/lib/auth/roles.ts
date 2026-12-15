@@ -285,6 +285,7 @@ export const PERMISSIONS = {
   // Replies (ReplyHttp REPLY_READ / REPLY_DRAFT) and receipt triage (RECEIPT_CLASSIFY).
   "legal:replies":          [ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
   "legal:reply-draft":      [ROLES.LEGAL_OFFICER, ROLES.LEGAL_SUPERVISOR],
+  "legal:reply-requeue":    [ROLES.LEGAL_SUPERVISOR],
   "legal:classify":         [ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL],
   // Protected-account requests (account-service ProtectedAccountResource). Front-line staff
   // (operator, supervisor) serve the debtor who asked for the account: they read requests, file them

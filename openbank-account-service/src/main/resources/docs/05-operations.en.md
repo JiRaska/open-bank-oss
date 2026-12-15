@@ -250,3 +250,5 @@ Set `OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID` to the dedicated fixture party UU
 the Account rollout before creating or activating that party. The operator Party API supports a
 caller-supplied UUID. The exclusion leaves CURRENT and SAVINGS activation intact and suppresses
 both the credit and its notification for that UUID. Leave it unset where no exclusion is needed.
+
+Account balance reads accept an optional ISO 4217 currency. An explicit currency selects the matching active pocket, while omission retains the primary-currency behavior. A missing pocket or balance returns 404. Deploy this additive read before Domestic begins requesting the held payment currency.

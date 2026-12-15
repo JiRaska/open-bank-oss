@@ -117,6 +117,23 @@
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "The advisory's affected range is io.netty:netty-codec-dns >=4.2.0.Final and <=4.2.15.Final (4.2.x line only). The fleet resolves netty on the 4.1.x line (4.1.136.Final, pinned in openbank.dependency-vulnerability-pins.gradle.kts), which the advisory does not list as affected; the 4.2.x sighting in the dependency graph is the Gradle dependency-graph tooling classpath, not any service's runtime classpath.",
       "timestamp": "2026-07-29T13:07:57Z"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-118259"
+      },
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "product-catalog does not declare quarkus-opentelemetry (openbank-product-catalog/build.gradle.kts, unlike the eleven sibling services in issue #14564) and a grep of openbank-product-catalog/src finds no reference to opentelemetry, TraceContext, tracestate or GlobalOpenTelemetry; its own module deps (openbank-libs-market, openbank-libs-finance, openbank-libs) declare no OpenTelemetry dependency either. The vulnerable function io.opentelemetry.api.trace.propagation.internal.W3CTraceContextEncoding.decodeTraceState is called only from W3CTraceContextPropagator.extract(), and that propagator is installed on the incoming-request extract path by the Quarkus OpenTelemetry extension; without that extension nothing in this service registers or invokes it (GlobalOpenTelemetry's default propagator is a no-op), so no tracestate header of any origin is ever parsed by this component. openbank-libs-runtime references opentelemetry-api compileOnly and explicitly must not bring an observability SDK, so the jar can sit in the release SBOM (which is why the scanner flags the CVE against this component) while the vulnerable code is never executed here. Verdict is component-specific and not inherited from the fleet-wide `affected` statements recorded for the Quarkus-OTel services.",
+      "timestamp": "2026-12-15T12:00:00Z",
+      "products": [
+        {
+          "@id": "pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0?type=jar"
+        },
+        {
+          "@id": "pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0"
+        }
+      ]
     }
   ]
 }
