@@ -73,7 +73,7 @@ class ActiveAccountsPactConsumerTest {
                     a.stringType("currencyCode", "CZK")
                 }
                 o.`object`("pagination") { p ->
-                    p.booleanType("hasNextPage", false)
+                    p.booleanType("hasMore", false)
                 }
             }.build(),
         )
@@ -179,7 +179,7 @@ class ActiveAccountsPactConsumerTest {
 
     @Test
     @PactTestFor(pactMethod = "accountBalancePact")
-    fun `the balance binds into AccountBalanceClientResponse with the three fields the run reads`(
+    fun `the balance binds into AccountBalanceResponse with the three fields the run reads`(
         mockServer: MockServer,
     ) {
         assertThat(clientDerivedBalancePath())
@@ -226,7 +226,7 @@ class ActiveAccountsPactConsumerTest {
 
     @Test
     @PactTestFor(pactMethod = "accountDetailPact")
-    fun `the account detail binds into AccountDetailClientResponse with the partyId the tax resolution chains on`(
+    fun `the account detail binds into AccountResponse with the partyId the tax resolution chains on`(
         mockServer: MockServer,
     ) {
         assertThat(clientDerivedDetailPath())
