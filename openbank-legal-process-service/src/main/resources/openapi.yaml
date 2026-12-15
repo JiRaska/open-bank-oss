@@ -927,8 +927,31 @@ components:
         expectedRevision: {type: integer, minimum: 0}
         instrument: {$ref: '#/components/schemas/LegalInstrumentSnapshotRequest'}
     LegalInstrumentSnapshot:
-      allOf:
-        - $ref: '#/components/schemas/LegalInstrumentSnapshotRequest'
+      type: object
+      additionalProperties: false
+      required: [kind, jurisdiction, subjectPartyId, issuedAt, triggerAt, knownAt, authorityReference, evidenceReference, evidenceDigest, packRevision, reviewData]
+      properties:
+        kind: {$ref: '#/components/schemas/LegalInstrumentKind'}
+        jurisdiction: {type: string, pattern: '^[A-Z]{2}$'}
+        subjectPartyId: {type: string, format: uuid}
+        issuedAt: {type: string, format: date-time}
+        servedAt: {type: [string, "null"], format: date-time}
+        publishedAt: {type: [string, "null"], format: date-time}
+        triggerAt: {type: string, format: date-time}
+        knownAt: {type: string, format: date-time}
+        authorityReference: {type: string, minLength: 1, maxLength: 200}
+        evidenceReference: {type: string, minLength: 1, maxLength: 512}
+        evidenceDigest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        evidenceReceiptId:
+          type: string
+          format: uuid
+          description: A visible ISDS inbox receipt. The service derives its immutable message reference and SHA-256 from the stored originals.
+        packRevision: {type: string, minLength: 1, maxLength: 128}
+        reviewData:
+          description: Unverified extraction retained for human review, never a legal decision.
+          type: object
+          minProperties: 1
+          additionalProperties: {type: string, minLength: 1}
     LegalVerificationReview:
       type: object
       additionalProperties: false

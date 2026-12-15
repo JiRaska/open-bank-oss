@@ -12,7 +12,8 @@ import org.junit.jupiter.api.Test
 
 class LegalCaseOpenApiTest {
     private val contract = requireNotNull(javaClass.getResource("/openapi.yaml")).readText()
-    private val snapshotSchema = ObjectMapper(YAMLFactory()).readTree(contract)
+    private val document = ObjectMapper(YAMLFactory()).readTree(contract)
+    private val snapshotSchema = document
         .path("components").path("schemas").path("LegalInstrumentSnapshotRequest")
 
     @Test
@@ -74,6 +75,14 @@ class LegalCaseOpenApiTest {
         assertTrue(contract.contains("enum: [ENFORCEMENT, INFO_REQUEST, INSOLVENCY]"))
         assertTrue(contract.contains("const: REVIEW_REQUIRED"))
         assertFalse(contract.contains("appliedAt"))
+    }
+
+    @Test
+    fun `stored snapshots always contain resolved evidence`() {
+        val storedSnapshot = document
+            .path("components").path("schemas").path("LegalInstrumentSnapshot")
+        val required = storedSnapshot.path("required").map { it.asText() }
+        assertTrue(required.containsAll(listOf("evidenceReference", "evidenceDigest")))
     }
 
     @Test
