@@ -12,6 +12,7 @@ import { PrintDocumentButton } from '@/components/docs/PrintDocumentButton'
 import { CatalogDriftBanner } from '@/components/governance/CatalogDriftBanner'
 import { ContentSourceNote } from '@/components/docs/ContentSourceNote'
 import type { ContentSourceMetadata } from '@/lib/evidence/contentSource'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import {
   bcpCatalogCoverageIsComplete,
   buildBcpRoster,
@@ -21,8 +22,6 @@ import {
   type BcpTier,
 } from '@/lib/bcp/continuityModel'
 
-type Bilingual = [cs: string, en: string]
-
 const INCIDENTS: {
   severity: string
   label: Bilingual
@@ -31,10 +30,10 @@ const INCIDENTS: {
   response: Bilingual
   reporting: Bilingual
 }[] = [
-  { severity: 'P1', label: ['Kritický', 'Critical'], color: 'var(--danger)', criteria: ['Výpadek money-path, obejití autentizace/autorizace, potvrzený únik dat nebo aktivní zneužití.', 'Money-path outage, authentication/authorization bypass, confirmed data exposure, or active exploitation.'], response: ['Do 30 min', 'Within 30 min'], reporting: ['Prohlásit do 15 min od detekce', 'Declare within 15 min of detection'] },
-  { severity: 'P2', label: ['Vysoký', 'High'], color: 'var(--warning)', criteria: ['Závažná zranitelnost bez potvrzeného zneužití, výpadek non-money-path service nebo degradace money-path.', 'High-severity vulnerability without confirmed exploitation, non-money-path outage, or degraded money-path service.'], response: ['Do 4 h', 'Within 4 h'], reporting: ['Prohlásit do 30 min od detekce', 'Declare within 30 min of detection'] },
-  { severity: 'P3', label: ['Střední', 'Medium'], color: 'var(--accent)', criteria: ['Střední nález nebo degradace bez dopadu na zákazníky.', 'Medium finding or non-customer-facing degradation.'], response: ['Do 24 h', 'Within 24 h'], reporting: ['Prohlásit tentýž pracovní den', 'Declare the same business day'] },
-  { severity: 'P4', label: ['Nízký', 'Low'], color: 'var(--text-secondary)', criteria: ['Informativní nález, nízké riziko a bez dopadu na uživatele.', 'Informational, low-severity finding with no user impact.'], response: ['Async — běžný issue', 'Async — regular issue'], reporting: ['Není deklarovaný incident', 'Not a declared incident'] },
+  { severity: 'P1', label: bi('Kritický', 'Critical'), color: 'var(--danger)', criteria: bi('Výpadek money-path, obejití autentizace/autorizace, potvrzený únik dat nebo aktivní zneužití.', 'Money-path outage, authentication/authorization bypass, confirmed data exposure, or active exploitation.'), response: bi('Do 30 min', 'Within 30 min'), reporting: bi('Prohlásit do 15 min od detekce', 'Declare within 15 min of detection') },
+  { severity: 'P2', label: bi('Vysoký', 'High'), color: 'var(--warning)', criteria: bi('Závažná zranitelnost bez potvrzeného zneužití, výpadek non-money-path service nebo degradace money-path.', 'High-severity vulnerability without confirmed exploitation, non-money-path outage, or degraded money-path service.'), response: bi('Do 4 h', 'Within 4 h'), reporting: bi('Prohlásit do 30 min od detekce', 'Declare within 30 min of detection') },
+  { severity: 'P3', label: bi('Střední', 'Medium'), color: 'var(--accent)', criteria: bi('Střední nález nebo degradace bez dopadu na zákazníky.', 'Medium finding or non-customer-facing degradation.'), response: bi('Do 24 h', 'Within 24 h'), reporting: bi('Prohlásit tentýž pracovní den', 'Declare the same business day') },
+  { severity: 'P4', label: bi('Nízký', 'Low'), color: 'var(--text-secondary)', criteria: bi('Informativní nález, nízké riziko a bez dopadu na uživatele.', 'Informational, low-severity finding with no user impact.'), response: bi('Async — běžný issue', 'Async — regular issue'), reporting: bi('Není deklarovaný incident', 'Not a declared incident') },
 ]
 
 type HealthStatus = 'healthy' | 'unhealthy' | 'starting' | 'unknown'
@@ -569,10 +568,10 @@ export default function BcpPage() {
           {INCIDENTS.map(inc => (
             <div key={inc.severity} className="card" style={{ padding: '14px 18px', borderLeft: `4px solid ${inc.color}` }}>
               <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr 120px 200px', gap: '16px', alignItems: 'center' }}>
-                <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>{inc.severity} — {t(...inc.label)}</span>
-                <span style={{ fontSize: '13px', color: 'var(--text-primary)' }}>{t(...inc.criteria)}</span>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>{t(...inc.response)}</span>
-                <span style={{ fontSize: '12px', color: 'var(--text-primary)' }}>{t(...inc.reporting)}</span>
+                <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>{inc.severity} — {t(inc.label.cs, inc.label.en)}</span>
+                <span style={{ fontSize: '13px', color: 'var(--text-primary)' }}>{t(inc.criteria.cs, inc.criteria.en)}</span>
+                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>{t(inc.response.cs, inc.response.en)}</span>
+                <span style={{ fontSize: '12px', color: 'var(--text-primary)' }}>{t(inc.reporting.cs, inc.reporting.en)}</span>
               </div>
             </div>
           ))}
@@ -596,14 +595,14 @@ export default function BcpPage() {
             </thead>
             <tbody>
               {([
-                { type: ['BCP tabletop', 'BCP tabletop'], freq: ['Čtvrtletně', 'Quarterly'], scope: ['Sandbox: kontrola runbooků a ověření záloh', 'Sandbox: review runbooks and verify backups'], owner: ['BCP Owner', 'BCP Owner'] },
-                { type: ['Živý failover DR', 'Live DR failover'], freq: ['Ročně (po M6)', 'Annually (M6+)'], scope: ['Produkční failover a měření RTO/RPO', 'Production failover and measured RTO/RPO'], owner: ['BCP Owner', 'BCP Owner'] },
+                { type: bi('BCP tabletop', 'BCP tabletop'), freq: bi('Čtvrtletně', 'Quarterly'), scope: bi('Sandbox: kontrola runbooků a ověření záloh', 'Sandbox: review runbooks and verify backups'), owner: bi('BCP Owner', 'BCP Owner') },
+                { type: bi('Živý failover DR', 'Live DR failover'), freq: bi('Ročně (po M6)', 'Annually (M6+)'), scope: bi('Produkční failover a měření RTO/RPO', 'Production failover and measured RTO/RPO'), owner: bi('BCP Owner', 'BCP Owner') },
               ] as { type: Bilingual; freq: Bilingual; scope: Bilingual; owner: Bilingual }[]).map((row, i) => (
                 <tr key={i} style={{ borderBottom: '1px solid var(--border)' }}>
-                  <td style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--text-primary)' }}>{t(...row.type)}</td>
-                  <td style={{ padding: '10px 14px', color: 'var(--text-primary)' }}>{t(...row.freq)}</td>
-                  <td style={{ padding: '10px 14px', color: 'var(--text-primary)' }}>{t(...row.scope)}</td>
-                  <td style={{ padding: '10px 14px', color: 'var(--text-primary)' }}>{t(...row.owner)}</td>
+                  <td style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--text-primary)' }}>{t(row.type.cs, row.type.en)}</td>
+                  <td style={{ padding: '10px 14px', color: 'var(--text-primary)' }}>{t(row.freq.cs, row.freq.en)}</td>
+                  <td style={{ padding: '10px 14px', color: 'var(--text-primary)' }}>{t(row.scope.cs, row.scope.en)}</td>
+                  <td style={{ padding: '10px 14px', color: 'var(--text-primary)' }}>{t(row.owner.cs, row.owner.en)}</td>
                 </tr>
               ))}
             </tbody>
