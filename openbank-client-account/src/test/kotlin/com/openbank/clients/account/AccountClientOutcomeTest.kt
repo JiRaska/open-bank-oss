@@ -201,8 +201,10 @@ class AccountClientOutcomeTest {
 
     @Test
     fun `a readable ACTIVE page is the listing answer`() {
-        body = """{"data":[{"id":"${UUID.randomUUID()}","productId":"p-1","accountType":"CURRENT",""" +
-            """"currencyCode":"CZK"}],"pagination":{"hasMore":true,"nextCursor":"c-2"}}"""
+        body =
+            """{"data":[{"id":"${UUID.randomUUID()}","productId":"p-1",""" +
+                """"accountType":"CURRENT","currencyCode":"CZK"}],""" +
+                """"pagination":{"hasMore":true,"nextCursor":"c-2"}}"""
 
         val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
 
@@ -214,8 +216,9 @@ class AccountClientOutcomeTest {
     fun `a listing 404 is AccountHttpException, not an empty page`() {
         status = 404
 
-        assertThatThrownBy { AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely() }
-            .isInstanceOfSatisfying(AccountHttpException::class.java) { assertThat(it.status).isEqualTo(404) }
+        assertThatThrownBy {
+            AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
+        }.isInstanceOfSatisfying(AccountHttpException::class.java) { assertThat(it.status).isEqualTo(404) }
     }
 
     // --- the party-scoped list (document-service's framework-agreement clause, ADR-0319 #13169):
@@ -223,8 +226,9 @@ class AccountClientOutcomeTest {
 
     @Test
     fun `a readable party-scoped page is the listing answer`() {
-        body = """{"data":[{"id":"${UUID.randomUUID()}","accountNumber":"CZ6508000000192000145399",""" +
-            """"accountType":"CURRENT","productId":"${UUID.randomUUID()}","status":"ACTIVE"}]}"""
+        body =
+            """{"data":[{"id":"${UUID.randomUUID()}","accountNumber":"CZ6508000000192000145399",""" +
+                """"accountType":"CURRENT","productId":"${UUID.randomUUID()}","status":"ACTIVE"}]}"""
 
         val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
 
@@ -236,8 +240,9 @@ class AccountClientOutcomeTest {
     fun `an unreadable party-scoped page is AccountBodyException`() {
         body = """{"data":"not-an-array"}"""
 
-        assertThatThrownBy { AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely() }
-            .isInstanceOf(AccountBodyException::class.java)
+        assertThatThrownBy {
+            AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
+        }.isInstanceOf(AccountBodyException::class.java)
     }
 
     @Test
@@ -257,8 +262,7 @@ class AccountClientOutcomeTest {
 
         assertThatThrownBy {
             AccountClient.classifyBody(get(), AccountBalanceResponse::class.java).await().indefinitely()
-        }
-            .isInstanceOf(AccountBodyException::class.java)
+        }.isInstanceOf(AccountBodyException::class.java)
     }
 
     @Test
@@ -268,8 +272,7 @@ class AccountClientOutcomeTest {
 
         assertThatThrownBy {
             AccountClient.classifyBody(get(), AccountBalanceResponse::class.java).await().indefinitely()
-        }
-            .isInstanceOfSatisfying(AccountHttpException::class.java) { assertThat(it.status).isEqualTo(403) }
+        }.isInstanceOfSatisfying(AccountHttpException::class.java) { assertThat(it.status).isEqualTo(403) }
     }
 
     private fun rawJson(body: String): Response = mockk(relaxed = true) {
