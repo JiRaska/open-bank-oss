@@ -146,14 +146,28 @@ class IncidentClassifierTest {
     }
 
     @Test
-    fun `malicious access without critical services is not major`() {
+    fun `malicious access satisfies Article 6 c without other critical services`() {
         val classification = IncidentClassifier.classify(
             completeAssessment().copy(
+                criticalServicesAffected = false,
                 dataImpact = completeData().copy(successfulMaliciousUnauthorizedAccessMayCauseDataLoss = true),
             ),
         )
 
-        assertThat(classification.majorIncident).isFalse()
+        assertThat(classification.majorIncident).isTrue()
+    }
+
+    @Test
+    fun `malicious access proves major incident when other critical services are unknown`() {
+        val classification = IncidentClassifier.classify(
+            completeAssessment().copy(
+                criticalServicesAffected = null,
+                dataImpact = completeData().copy(successfulMaliciousUnauthorizedAccessMayCauseDataLoss = true),
+            ),
+        )
+
+        assertThat(classification.status).isEqualTo(IncidentClassificationStatus.UNKNOWN)
+        assertThat(classification.majorIncident).isTrue()
     }
 
     @Test

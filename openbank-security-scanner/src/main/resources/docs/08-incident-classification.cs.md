@@ -14,9 +14,11 @@ závažností. Trojhodnotová logika přesto zachová major výsledek, který u�
 Záporné hodnoty a nemožné poměry počtu postižených a celkových klientů či protistran odmítne
 `IllegalArgumentException`.
 
-`criticalServicesAffected` je předpoklad podle čl. 6. Nejde o počet služeb T0 ani o sedmý práh
-materiálnosti. Odhady vyžadované čl. 1, 3 a 7 musí volající předat jako explicitní číselné hodnoty;
-klasifikátor je sám nevymýšlí.
+`criticalServicesAffected` předává vstup podle čl. 6 písm. a) a b). Úspěšný zákeřný neoprávněný
+přístup samostatně naplňuje čl. 6 písm. c), proto nevyžaduje další kladnou hodnotu
+`criticalServicesAffected`. Ani jeden vstup není počet služeb T0 ani sedmý práh materiálnosti.
+Odhady vyžadované čl. 1, 3 a 7 musí volající předat jako explicitní číselné hodnoty; klasifikátor
+je sám nevymýšlí.
 
 ## Kritéria materiálnosti čl. 9
 

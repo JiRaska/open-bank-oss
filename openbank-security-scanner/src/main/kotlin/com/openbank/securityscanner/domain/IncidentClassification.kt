@@ -180,7 +180,7 @@ data class IncidentImpactAssessment(
     val geographicalImpact: GeographicalImpact = GeographicalImpact(),
     val dataImpact: DataImpactAssessment = DataImpactAssessment(),
     val economicImpact: EconomicImpact = EconomicImpact(),
-    /** Article 6 criticality is a prerequisite under Article 8, not a seventh counted threshold. */
+    /** Article 6(a)/(b) input; Article 6(c) is independently derived from malicious access. */
     val criticalServicesAffected: Boolean? = null,
 )
 
@@ -315,7 +315,8 @@ private object IncidentMateriality {
             else -> ThresholdAssessment.UNKNOWN
         }
         return with(ThresholdLogic) {
-            and(stateOf(criticalServicesAffected), anyOf(maliciousDataAccess, twoOrdinary)).toBoolean()
+            val article6Criticality = anyOf(stateOf(criticalServicesAffected), maliciousDataAccess)
+            and(article6Criticality, anyOf(maliciousDataAccess, twoOrdinary)).toBoolean()
         }
     }
 

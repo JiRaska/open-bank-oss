@@ -15,9 +15,11 @@ and operational severity. Three-valued logic still preserves a major result that
 from known inputs. Negative values and impossible affected/total client or counterpart counts are
 rejected with `IllegalArgumentException`.
 
-`criticalServicesAffected` is the Article 6 prerequisite. It is not a count of T0 services and is
-not a seventh materiality threshold. Estimates required by Articles 1, 3 and 7 must be supplied as
-explicit numeric values by the caller; the classifier does not invent them.
+`criticalServicesAffected` supplies the Article 6(a)/(b) input. Successful malicious unauthorised
+access independently satisfies Article 6(c), so it does not require a separate affirmative value in
+`criticalServicesAffected`. Neither input is a count of T0 services or a seventh materiality threshold.
+Estimates required by Articles 1, 3 and 7 must be supplied as explicit numeric values by the caller;
+the classifier does not invent them.
 
 ## Article 9 materiality criteria
 
