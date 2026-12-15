@@ -156,12 +156,12 @@ class CatalogReferenceOfferingSeeder(
         val attributes = mapper.createObjectNode().apply {
             put("currency", "CZK")
             put("capability", "legal.protected-account")
-            set<ObjectNode>(
+            set(
                 "features",
                 mapper.createObjectNode().put("debitCard", false).put("overdraft", false).put("onlineBanking", true),
             )
             put("accountingClass", "CUSTOMER_DEPOSIT_DEMAND")
-            set<ObjectNode>(
+            set(
                 "regulatoryClass",
                 mapper.createObjectNode()
                     .put("finrepInstrument", "DEPOSITS_OVERNIGHT")

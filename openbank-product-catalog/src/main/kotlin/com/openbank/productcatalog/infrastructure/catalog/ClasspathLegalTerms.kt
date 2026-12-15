@@ -4,8 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.productcatalog.application.port.out.LegalTermsPort
 import com.openbank.productcatalog.domain.catalog.JurisdictionPack
 import com.openbank.productcatalog.domain.catalog.JurisdictionRequirement
@@ -18,6 +16,9 @@ import com.openbank.productcatalog.domain.catalog.SchemaRef
 import io.quarkus.runtime.Startup
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.Optional
 
 /**
@@ -59,18 +60,22 @@ class ClasspathLegalTerms(
         require(required.isNotBlank()) { "$resource: legalBinding.requiredRequirement is required" }
         return LegalBinding(
             requiredRequirement = required,
-            priceRules = node.path("priceRules").map { rule ->
+            priceRules = node.path("priceRules").values().map { rule ->
                 LegalPriceRule(
                     requirement = rule.path("requirement").asText().also {
                         require(it.isNotBlank()) { "$resource: legalBinding price rule needs a requirement" }
                     },
-                    forbidNonZeroRoles = rule.path("forbidNonZeroRoles").map { PriceRole.valueOf(it.asText()) }.toSet()
+                    forbidNonZeroRoles = rule.path("forbidNonZeroRoles").values().map {
+                        PriceRole.valueOf(it.asText())
+                    }.toSet()
                         .also { require(it.isNotEmpty()) { "$resource: legalBinding price rule forbids no role" } },
-                    exemptCadences = rule.path("exemptCadences").map { PriceCadence.valueOf(it.asText()) }.toSet(),
+                    exemptCadences = rule.path("exemptCadences").values().map {
+                        PriceCadence.valueOf(it.asText())
+                    }.toSet(),
                 )
             },
-            terms = node.path("terms").map(JsonNode::asText),
-            attributeRules = node.path("attributeRules").map { rule ->
+            terms = node.path("terms").values().map(JsonNode::asText),
+            attributeRules = node.path("attributeRules").values().map { rule ->
                 LegalAttributeRule(
                     list = rule.path("list").asText().also {
                         require(it.isNotBlank()) { "$resource: attribute rule needs a list" }
@@ -78,21 +83,21 @@ class ClasspathLegalTerms(
                     entry = rule.path("entry").asText().also {
                         require(it.isNotBlank()) { "$resource: attribute rule needs an entry" }
                     },
-                    forbidTrue = rule.path("forbidTrue").map(JsonNode::asText).also {
+                    forbidTrue = rule.path("forbidTrue").values().map(JsonNode::asText).also {
                         require(it.isNotEmpty() && it.all { p -> p.startsWith("/") }) {
                             "$resource: attribute rule needs JSON pointers in forbidTrue"
                         }
                     },
                 )
             },
-            refusePublishInPackStates = node.path("refusePublishInPackStates").map(JsonNode::asText).toSet(),
+            refusePublishInPackStates = node.path("refusePublishInPackStates").values().map(JsonNode::asText).toSet(),
         )
     }
 
     private fun loadPacks(mapper: ObjectMapper): Map<String, JurisdictionPack> {
         val manifest = javaClass.getResourceAsStream("$PACK_DIR/manifest.json")?.use(mapper::readTree)
             ?: return emptyMap()
-        return manifest.path("packs").fields().asSequence().associate { (file, hash) ->
+        return manifest.path("packs").properties().asSequence().associate { (file, hash) ->
             val document = requireNotNull(javaClass.getResourceAsStream("$PACK_DIR/$file")) {
                 "jurisdiction pack manifest names $file but the image does not carry it"
             }.use(mapper::readTree)
@@ -102,18 +107,18 @@ class ClasspathLegalTerms(
                 revision = document.path("revision").asInt(),
                 state = document.path("state").asText(),
                 sha256 = hash.asText(),
-                currency = document.path("currency").textValue(),
-                requirements = document.path("requirements").map { row ->
+                currency = document.path("currency").asText(),
+                requirements = document.path("requirements").values().map { row ->
                     JurisdictionRequirement(
                         id = row.path("id").asText(),
-                        provision = row.path("provision").textValue(),
+                        provision = row.path("provision").asText(),
                         expected = row.path("expected").asText(),
                         deadline = row.get("deadline")?.takeIf { it.isObject }?.let { mapper.convertValue(it, MAP) },
                     )
                 },
-                parameters = document.path("parameters").map { mapper.convertValue(it, MAP) },
+                parameters = document.path("parameters").values().map { mapper.convertValue(it, MAP) },
                 lists = document.path("lists").associate { list ->
-                    list.path("id").asText() to list.path("entries").map(JsonNode::asText)
+                    list.path("id").asText() to list.path("entries").values().map(JsonNode::asText)
                 },
             )
         }
@@ -121,6 +126,6 @@ class ClasspathLegalTerms(
 
     private companion object {
         const val PACK_DIR = "/legal-packs"
-        val MAP = object : com.fasterxml.jackson.core.type.TypeReference<Map<String, Any?>>() {}
+        val MAP = object : TypeReference<Map<String, Any?>>() {}
     }
 }
