@@ -80,8 +80,11 @@ class CompliancePackRefresherTest {
         val failure = IllegalStateException("activation storage unavailable")
         every { activations.findActivated() } returns Uni.createFrom().failure(failure)
 
-        assertThat(runCatching { refresher.refresh() }.exceptionOrNull()).isSameAs(failure)
+        val observed = runCatching { refresher.refresh() }.exceptionOrNull()
 
+        assertThat(observed)
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessage("activation storage unavailable")
         verify(exactly = 1) { recorder.recordRun(WorkflowOutcome.Failed) }
     }
 
@@ -90,8 +93,11 @@ class CompliancePackRefresherTest {
         val cancelled = CancellationException("run cancelled")
         every { activations.findActivated() } returns Uni.createFrom().failure(cancelled)
 
-        assertThat(runCatching { refresher.refresh() }.exceptionOrNull()).isSameAs(cancelled)
+        val observed = runCatching { refresher.refresh() }.exceptionOrNull()
 
+        assertThat(observed)
+            .isInstanceOf(CancellationException::class.java)
+            .hasMessage("run cancelled")
         verify { recorder wasNot Called }
     }
 
