@@ -308,7 +308,8 @@ class ProtectedAccountRedesignationIT {
             .isGreaterThanOrEqualTo(200.0)
         db.sql("DROP TRIGGER pa_rd_poison ON protected_account_requests")
 
-        val page = request().queryParam("status", "ESTABLISHED").queryParam("overdue", "true").queryParam("size", 200)
+        val page = request().queryParam("status", "ESTABLISHED").queryParam("overdue", "true")
+            .queryParam("size", 200).queryParam("page", 1)
             .get(PATH).then().log().ifValidationFails().statusCode(200).extract().jsonPath()
         val ids = page.getList<String>("items.id")
         assertThat(ids).contains(id.toString())
