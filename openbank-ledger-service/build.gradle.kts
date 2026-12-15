@@ -75,6 +75,7 @@ kover {
                 "controlledFinrepOrderPactTest",
                 "hostedHistoricalFinrepPactTest",
                 "hostedHistoricalFinrepPublish",
+                "transactionSyntheticProviderPactTest",
             )
         }
     }
@@ -316,5 +317,35 @@ for ((taskName, testClass) in listOf(
             }
             check(suite.getAttribute("tests").toInt() == expectedCount)
         }
+    }
+}
+
+// The selected snapshot is local and digest-bound; this task cannot publish a Broker result.
+tasks.register<Test>("transactionSyntheticProviderPactTest") {
+    group = "verification"
+    testClassesDirs = historicalPactSources.get().output.classesDirs
+    classpath = historicalPactSources.get().runtimeClasspath
+    val verifierClass = "com.openbank.ledger.contract.LedgerTransactionSyntheticProviderVerificationTest"
+    filter.includeTestsMatching(verifierClass)
+    include("**/LedgerTransactionSyntheticProviderVerificationTest.class")
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+    systemProperty("transaction.synthetic.pact.enabled", "true")
+    systemProperty("pact.verifier.publishResults", "false")
+    doFirst {
+        check(System.getProperty("pact.verifier.publishResults", "false") == "false")
+        systemProperties.keys.removeAll { it.toString().startsWith("pact.filter.") }
+        for (input in listOf("transaction.synthetic.pact.file", "transaction.synthetic.pact.sha256")) {
+            systemProperty(input, requireNotNull(System.getProperty(input)))
+        }
+    }
+    doLast {
+        val report = reports.junitXml.outputLocation.get().asFile.resolve("TEST-$verifierClass.xml")
+        val parser = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        }.newDocumentBuilder()
+        val suite = parser.parse(report).documentElement
+        check(suite.getAttribute("name") == verifierClass && suite.getAttribute("tests") == "2")
+        for (attribute in listOf("failures", "errors", "skipped")) check(suite.getAttribute(attribute) == "0")
     }
 }
