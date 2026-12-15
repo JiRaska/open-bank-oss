@@ -106,6 +106,7 @@ class LedgerPostingRedriveSweep(
                 "unconfirmed" to redrive.unknown,
                 "stale" to redrive.stale,
                 "record" to redrive.recordFailed,
+                "disabled" to redrive.skippedDisabled,
                 "redrive" to if (redriven) 0 else 1,
                 "backlog" to if (refreshed) 0 else 1,
             ),

@@ -11,7 +11,9 @@ import com.openbank.cardprocessing.application.usecase.RedriveResult
 import com.openbank.cardprocessing.infrastructure.scheduler.LedgerPostingRedriveSweep
 import com.openbank.cardprocessing.support.capturePostingLogs
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.Called
@@ -20,6 +22,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.quarkus.runtime.StartupEvent
 import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -166,9 +169,44 @@ class LedgerPostingRedriveSweepTest {
         verifyOutcome(0, "stale" to 1, "record" to 1)
     }
 
+    @Test
+    fun `disabled ledger postings are failed units and do not record liveness success`(): Unit = runBlocking {
+        coEvery { redriver.redriveBatch() } returns RedriveBatch(RedriveResult(skippedDisabled = 1))
+        coEvery { redriver.backlog() } returns PostingBacklog(1, 0)
+        val realMetrics = DomainMetrics().apply { registryInstance = registry }
+        val realSweep = LedgerPostingRedriveSweep(redriver, realMetrics, registry).also {
+            it.registerLiveness(StartupEvent())
+        }
+
+        realSweep.sweep()
+
+        val outcome = meterRegistry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, WORKFLOW)
+            .counters().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG))
+            .isEqualTo(WorkflowOutcome.Failed.metricValue)
+        assertThat(outcome.count()).isEqualTo(1.0)
+        assertThat(
+            meterRegistry.find(WorkflowLivenessMetrics.UNITS)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, WORKFLOW)
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, WorkflowOutcome.Failed.metricValue)
+                .tag(WorkflowLivenessMetrics.REASON_TAG, "disabled")
+                .counter()?.count(),
+        ).isEqualTo(1.0)
+        assertThat(
+            meterRegistry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, WORKFLOW)
+                .gauge()?.value(),
+        ).isEqualTo(0.0)
+    }
+
     private fun verifyOutcome(succeeded: Int, vararg failures: Pair<String, Int>) {
-        val expected = listOf("posting", "unconfirmed", "stale", "record", "redrive", "backlog")
+        val expected = listOf("posting", "unconfirmed", "stale", "record", "disabled", "redrive", "backlog")
             .associateWith { 0 } + failures
         verify(exactly = 1) { liveness.recordRun(succeeded = succeeded, failedByReason = expected) }
+    }
+
+    private companion object {
+        const val WORKFLOW = "card-processing-ledger-posting-redrive"
     }
 }
