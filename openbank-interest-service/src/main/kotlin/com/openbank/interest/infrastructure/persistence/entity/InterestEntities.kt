@@ -230,6 +230,9 @@ class InterestAccrualEntity : PanacheEntityBase() {
     @Column(name = "claimed_gross_amount", precision = 20, scale = 6)
     var claimedGrossAmount: BigDecimal? = null
 
+    @Column(name = "claimed_synthetic")
+    var claimedSynthetic: Boolean? = null
+
     @Column(name = "capitalized_at")
     var capitalizedAt: OffsetDateTime? = null
 

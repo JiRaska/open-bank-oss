@@ -4,13 +4,19 @@
 
 package com.openbank.interest.infrastructure.client
 
+import com.openbank.libs.synthetic.SyntheticTaint
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
+import jakarta.annotation.Priority
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
+import jakarta.ws.rs.Priorities
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.client.ClientRequestContext
+import jakarta.ws.rs.client.ClientRequestFilter
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
@@ -30,6 +36,7 @@ import java.util.UUID
  */
 @RegisterRestClient(configKey = "ledger-service")
 @RegisterProvider(SyntheticTaintClientFilter::class)
+@RegisterProvider(OrdinaryCapitalizationTaintFilter::class)
 @OidcClientFilter("ledger")
 @Path("/api/v1/journals")
 @Produces(MediaType.APPLICATION_JSON)
@@ -38,6 +45,23 @@ interface LedgerRestClient {
 
     @POST
     fun postJournal(request: PostJournalRequest): Uni<JournalResponse>
+
+    @POST
+    @Path("/synthetic")
+    fun postSyntheticJournal(
+        request: PostJournalRequest,
+        @HeaderParam(SyntheticTaint.KAFKA_HEADER) classification: String,
+    ): Uni<JournalResponse>
+}
+
+/** The frozen claim selects the route. An ambient marker cannot reclassify an ordinary replay. */
+@Priority(Priorities.USER + 1)
+class OrdinaryCapitalizationTaintFilter : ClientRequestFilter {
+    override fun filter(requestContext: ClientRequestContext) {
+        if (requestContext.uri.path.endsWith("/journals")) {
+            requestContext.headers.remove(SyntheticTaint.KAFKA_HEADER)
+        }
+    }
 }
 
 data class PostJournalRequest(

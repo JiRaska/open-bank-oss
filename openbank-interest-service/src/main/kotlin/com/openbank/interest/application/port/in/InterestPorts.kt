@@ -64,7 +64,13 @@ data class CapitalizationRunOutcome(
 }
 
 interface CapitalizeInterestUseCase {
-    fun capitalize(accountId: UUID, productId: String, toDate: LocalDate): Uni<InterestCapitalization>
+    fun capitalize(
+        accountId: UUID,
+        productId: String,
+        toDate: LocalDate,
+        synthetic: Boolean = false,
+    ): Uni<InterestCapitalization>
+
     fun capitalizeAll(toDate: LocalDate): Uni<Int>
 
     /**

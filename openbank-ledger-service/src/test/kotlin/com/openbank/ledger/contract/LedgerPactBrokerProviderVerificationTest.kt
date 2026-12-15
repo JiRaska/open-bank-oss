@@ -14,6 +14,7 @@ import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactBroker
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import jakarta.inject.Inject
@@ -49,6 +50,7 @@ import javax.sql.DataSource
  * zero-infra-dependency verification) is unaffected by this addition.
  */
 @QuarkusTest
+@TestProfile(InterestSyntheticPactProfile::class)
 @QuarkusTestResource(
     value = com.openbank.ledger.it.PostgresRedpandaTestResource::class,
     restrictToAnnotatedClass = true,
@@ -104,7 +106,7 @@ class LedgerPactBrokerProviderVerificationTest {
         if (context != null && context.interaction.providerStates.any { it.name == NEGATIVE_AUTH_STATE }) {
             testIdentityAssociation.setTestIdentity(null)
         }
-        context?.verifyInteraction()
+        verifyWithInterestSyntheticIdentity(context, testIdentityAssociation)
     }
 
     @State(NEGATIVE_AUTH_STATE)
@@ -136,6 +138,9 @@ class LedgerPactBrokerProviderVerificationTest {
      * Testcontainer DB (billing-service's postJournal contract posts against real, enabled leaf
      * GL accounts a0000000-...-002 and a0000000-...-004003).
      */
+    @State(INTEREST_SYNTHETIC_PACT_STATE)
+    fun stateWithTrustedInterestSyntheticIdentity() = Unit
+
     @State("the standard chart of accounts is seeded")
     fun stateWithSeededChartOfAccounts() {
         // No-op — see docstring.

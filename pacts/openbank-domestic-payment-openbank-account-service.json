@@ -7,16 +7,21 @@
       "description": "GET available debtor funds before releasing a held domestic payment",
       "providerStates": [
         {
-          "name": "a CZK balance exists for the pact account"
+          "name": "an EUR primary account has a CZK balance pocket"
         }
       ],
       "request": {
         "method": "GET",
-        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/balance"
+        "path": "/api/v1/accounts/94444444-5555-4666-8777-888888888888/balance",
+        "query": {
+          "currency": [
+            "CZK"
+          ]
+        }
       },
       "response": {
         "body": {
-          "accountId": "11111111-2222-4333-8444-555555555555",
+          "accountId": "94444444-5555-4666-8777-888888888888",
           "availableBalance": 0,
           "currencyCode": "CZK"
         },
