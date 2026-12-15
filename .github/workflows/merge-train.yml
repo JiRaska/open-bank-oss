@@ -52,7 +52,7 @@ on:
     # (`train/<run>-<attempt>`, whose CI settle judges) and main (main-red freshness; the owner
     # approval dispatch also runs on main). `branches:` matches the TRIGGERING run's head branch and
     # is applied before anything is queued, so an ordinary PR's CI finishing costs no run and no
-    # runner slot. A member PR turning green is picked up by the cron heartbeat, or at once when armed.
+    # runner slot. A member PR turning green is picked up by the cron heartbeat.
     branches: [main, "train/**"]
   workflow_dispatch:
     inputs:
