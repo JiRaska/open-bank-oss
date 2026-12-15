@@ -203,8 +203,8 @@ class AccountClientOutcomeTest {
     fun `a readable ACTIVE page is the listing answer`() {
         body =
             """{"data":[{"id":"${UUID.randomUUID()}","productId":"p-1",""" +
-                """"accountType":"CURRENT","currencyCode":"CZK"}],""" +
-                """"pagination":{"hasMore":true,"nextCursor":"c-2"}}"""
+            """"accountType":"CURRENT","currencyCode":"CZK"}],""" +
+            """"pagination":{"hasMore":true,"nextCursor":"c-2"}}"""
 
         val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
 
@@ -228,7 +228,7 @@ class AccountClientOutcomeTest {
     fun `a readable party-scoped page is the listing answer`() {
         body =
             """{"data":[{"id":"${UUID.randomUUID()}","accountNumber":"CZ6508000000192000145399",""" +
-                """"accountType":"CURRENT","productId":"${UUID.randomUUID()}","status":"ACTIVE"}]}"""
+            """"accountType":"CURRENT","productId":"${UUID.randomUUID()}","status":"ACTIVE"}]}"""
 
         val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
 
