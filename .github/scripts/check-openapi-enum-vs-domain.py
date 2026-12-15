@@ -298,16 +298,19 @@ BASELINE: dict[str, str] = {
     "openbank-statement-service:RECONCILIATION,UNKNOWN,UPSTREAM":
         "#5962 — CloseFailure.reason: NOT drift. A deliberate subset of CloseFailureReason; "
         "NOT_VIABLE is skipped rather than recorded, on both paths, so no CloseFailure can carry it.",
-    # NOT drift — the frozen v1 ICT-incident response vocabulary. OPERATIONAL_OUTAGE is served
-    # only by the parallel v2 operations; LegacyIctIncident maps it to OTHER, and the complete
-    # v2 request/response enums pair exactly and need no exception (#15752).
-    "openbank-security-scanner:AUTHENTICITY,AVAILABILITY,CONFIDENTIALITY,DATA_BREACH,DDOS,INSIDER_THREAT,INTEGRITY,OTHER,RANSOMWARE,SUPPLY_CHAIN,UNAUTHORIZED_ACCESS":
-        "#15752 — v1 IctIncident response: deliberate compatibility subset; OPERATIONAL_OUTAGE is v2-only.",
     # NOT drift — the frozen v1 response/request vocabulary. CZ_TERRORISTS is deliberately served
     # only by the parallel v3 operations; the complete eight-value enum pairs exactly and needs no
     # exception. The v1 resource independently enforces the same seven-value allow-list (#10760).
     "openbank-sanctions-service:CNB_DOMESTIC,EU_CONSOLIDATED,FATF_HIGH_RISK,HM_TREASURY,OFAC_SDN,PEP_GLOBAL,UN_CONSOLIDATED":
         "#10760 — v1 SanctionsListType: deliberate compatibility subset; CZ_TERRORISTS is v3-only.",
+    # NOT drift — the frozen v1 response vocabulary (#15752). The v2 contract (2.0.0) publishes
+    # the complete IncidentCategory (incl. OPERATIONAL_OUTAGE) and pairs exactly; the v1
+    # LegacyIctIncident response keeps the pre-#15752 eleven-value enum because the v1 resource
+    # maps the new category to OTHER for backward compatibility, so v1 clients never receive a
+    # value they do not know. Same shape as the sanctions v1 SanctionsListType entry above.
+    "openbank-security-scanner:AUTHENTICITY,AVAILABILITY,CONFIDENTIALITY,DATA_BREACH,DDOS,INSIDER_THREAT,INTEGRITY,OTHER,RANSOMWARE,SUPPLY_CHAIN,UNAUTHORIZED_ACCESS":
+        "#15752 — v1 LegacyIctIncident.category: deliberate compatibility subset; "
+        "OPERATIONAL_OUTAGE is v2-only, v1 maps it to OTHER.",
 }
 
 SPEC_ENUM_INLINE = re.compile(r"enum:\s*\[([^\]]*)\]")
