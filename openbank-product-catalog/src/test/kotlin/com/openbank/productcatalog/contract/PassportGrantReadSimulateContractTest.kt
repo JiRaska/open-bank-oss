@@ -405,7 +405,7 @@ class PassportGrantReadSimulateContractTest {
                 grant,
                 pack,
                 UUID.randomUUID(),
-                approved = fixture.countryPack == "APPROVED",
+                approved = fixture.countryPack != "PENDING",
                 snapshot = if (fixture.countryPack == "TAMPERED") "{}" else pack.snapshot,
             )
         }

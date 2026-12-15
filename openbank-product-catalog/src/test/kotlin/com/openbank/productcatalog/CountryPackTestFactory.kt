@@ -6,19 +6,13 @@ package com.openbank.productcatalog
 
 import com.openbank.libs.governed.JcsParser
 import com.openbank.libs.market.CanonicalPackHash
-import com.openbank.libs.market.CountryPackCompatibility
-import com.openbank.libs.market.CountryPackEnvelope
-import com.openbank.libs.market.CountryPackEvidence
+import com.openbank.libs.market.CountryPackConformanceFixtures
 import com.openbank.libs.market.CountryPackManifest
-import com.openbank.libs.market.CountryPackOwner
-import com.openbank.libs.market.CountryPackSource
 import com.openbank.libs.market.MarketCountry
 import com.openbank.libs.market.MarketKey
-import com.openbank.libs.market.PackReference
 import com.openbank.libs.market.PassportMode
 import java.sql.Connection
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -54,8 +48,8 @@ fun canonicalCountryPack(
     effectiveFrom: Instant = Instant.parse("2026-01-01T00:00:00Z"),
     effectiveUntil: Instant? = null,
 ): CanonicalCountryPackFixture = CanonicalCountryPackFixture(
-    CountryPackManifest(
-        market = MarketKey(
+    CountryPackConformanceFixtures.manifest(
+        MarketKey(
             scope.bank,
             scope.establishment,
             MarketCountry(scope.country),
@@ -64,27 +58,11 @@ fun canonicalCountryPack(
             scope.channel,
             scope.segment,
         ),
-        packs = listOf(PackReference("sk-core", "1.0.0", "a".repeat(64))),
-        content = mapOf("jurisdiction" to scope.country, "notification" to "NBS-2026-1"),
-        envelope = CountryPackEnvelope(
-            schemaVersion = "1.0.0",
-            effectiveFrom = effectiveFrom,
-            effectiveUntil = effectiveUntil,
-            version = 1,
-            sources = listOf(
-                CountryPackSource(
-                    reference = "internal://country-packs/sk/nbs-2026-1",
-                    reviewedOn = LocalDate.parse("2026-01-01"),
-                    applicableFrom = LocalDate.parse("2026-01-01"),
-                    applicableUntil = null,
-                ),
-            ),
-            owners = listOf(CountryPackOwner("compliance-sk", "ACCOUNTABLE")),
-            requiredControls = listOf("identity-verification"),
-            compatibility = CountryPackCompatibility("1.0.0", "1.x"),
-            evidence = listOf(CountryPackEvidence("passport-notification", "internal://evidence/sk/nbs-2026-1")),
-        ),
-    ),
+    ).let { fixture ->
+        fixture.copy(
+            envelope = fixture.envelope.copy(effectiveFrom = effectiveFrom, effectiveUntil = effectiveUntil),
+        )
+    },
 )
 
 fun insertApprovedCountryPack(
@@ -101,14 +79,17 @@ fun insertApprovedCountryPack(
         """
         INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
             channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at,
-            effective_from, effective_until)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN CURRENT_TIMESTAMP END, ?, ?)
+            approved_snapshot_hash, effective_from, effective_until)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN CURRENT_TIMESTAMP END,
+            CASE WHEN ? THEN encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex') END, ?, ?)
         """.trimIndent(),
     ).use { statement ->
         listOf(
             id, market.bankId, market.establishmentId, market.hostCountry.code, market.mode.name, market.offeringId,
             market.channel, market.customerSegment, fixture.digest, snapshot, maker, if (approved) checker else null,
-            approved, fixture.manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC),
+            approved, approved,
+            // Hash the original approval bytes, not `snapshot`: TAMPERED deliberately stores altered bytes.
+            fixture.snapshot, fixture.manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC),
             fixture.manifest.envelope.effectiveUntil?.atOffset(ZoneOffset.UTC),
         ).forEachIndexed { index, value -> statement.setObject(index + 1, value) }
         check(statement.executeUpdate() == 1)

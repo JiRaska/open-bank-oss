@@ -8,6 +8,7 @@ plugins {
     id("openbank.static-analysis")
     id("openbank.dependency-vulnerability-pins")
     `java-library`
+    `java-test-fixtures`
 }
 
 group = "com.openbank"

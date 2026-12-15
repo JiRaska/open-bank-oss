@@ -388,7 +388,8 @@ class CatalogPactProviderFixtures(
         connection.prepareStatement(
             "INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id, " +
                 "channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at, effective_from, " +
-                "effective_until) VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, ?, ?, ?, ?, ?, NULL) " +
+                "effective_until, approved_snapshot_hash) VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', " +
+                "?, ?, ?, ?, ?, ?, NULL, encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex')) " +
                 "ON CONFLICT (id) DO NOTHING",
         ).use { statement ->
             statement.setObject(1, PASSPORT_GRANT_ID)
@@ -401,6 +402,7 @@ class CatalogPactProviderFixtures(
             statement.setObject(8, UUID.fromString("0191c0de-0000-7000-8000-00000000c008"))
             statement.setObject(9, LOAN_FIXTURE_TIME)
             statement.setObject(10, PASSPORT_PACK.manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC))
+            statement.setString(11, PASSPORT_PACK.snapshot)
             statement.executeUpdate()
         }
     }

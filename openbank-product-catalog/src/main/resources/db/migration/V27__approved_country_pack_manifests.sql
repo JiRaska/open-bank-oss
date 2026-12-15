@@ -6,6 +6,8 @@
 -- After use the migration is irreversible without losing approved evidence; retain the table and
 -- restore code only through a new migration, or recover the database from a pre-V27 backup.
 
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
 CREATE TABLE country_pack_manifests (
     id UUID PRIMARY KEY,
     bank_id UUID NOT NULL,
@@ -24,8 +26,12 @@ CREATE TABLE country_pack_manifests (
     proposed_by UUID NOT NULL,
     approved_by UUID,
     approved_at TIMESTAMPTZ,
-    CHECK ((approved_by IS NULL AND approved_at IS NULL)
-        OR (approved_by IS NOT NULL AND approved_by <> proposed_by AND approved_at IS NOT NULL)),
+    -- Approval pins the exact UTF-8 bytes that the Kotlin checker reconstructed as canonical JCS.
+    -- Admission recomputes this digest so a non-empty but altered/corrupt snapshot still fails closed.
+    approved_snapshot_hash TEXT,
+    CHECK ((approved_by IS NULL AND approved_at IS NULL AND approved_snapshot_hash IS NULL)
+        OR (approved_by IS NOT NULL AND approved_by <> proposed_by AND approved_at IS NOT NULL
+            AND approved_snapshot_hash ~ '^[a-f0-9]{64}$')),
     CHECK (effective_until IS NULL OR effective_until > effective_from)
 );
 
@@ -58,6 +64,7 @@ CREATE FUNCTION approved_country_pack_scope(
             AND (bank_id, establishment_id, host_country::TEXT, mode, offering_id, channel, customer_segment)
                 = (p_bank, p_establishment, p_country, p_mode, p_offering, p_channel, p_segment)
             AND snapshot IS NOT NULL AND snapshot <> ''
+            AND approved_snapshot_hash = encode(public.digest(convert_to(snapshot, 'UTF8'), 'sha256'), 'hex')
             AND p_at IS NOT NULL AND effective_from <= p_at
             AND (effective_until IS NULL OR effective_until > p_at)
     );
@@ -68,7 +75,8 @@ CREATE FUNCTION approve_country_pack_manifest(
     p_country TEXT, p_mode TEXT, p_offering UUID, p_channel TEXT, p_segment TEXT
 ) RETURNS BOOLEAN LANGUAGE plpgsql AS $$
 BEGIN
-    UPDATE country_pack_manifests SET approved_by = p_actor, approved_at = clock_timestamp()
+    UPDATE country_pack_manifests SET approved_by = p_actor, approved_at = clock_timestamp(),
+        approved_snapshot_hash = encode(public.digest(convert_to(snapshot, 'UTF8'), 'sha256'), 'hex')
         WHERE id = p_id AND proposed_by <> p_actor AND approved_by IS NULL
             AND digest = p_expected_digest
             AND (bank_id, establishment_id, host_country::TEXT, mode, offering_id, channel, customer_segment)

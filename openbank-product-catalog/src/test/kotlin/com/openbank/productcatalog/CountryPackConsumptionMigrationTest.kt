@@ -112,16 +112,19 @@ class CountryPackConsumptionMigrationTest {
         """
         INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
             channel, customer_segment, digest, snapshot, effective_from, effective_until, proposed_by,
-            approved_by, approved_at)
-        VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, '{}', $from, $until, ?, ?, CURRENT_TIMESTAMP)
+            approved_by, approved_at, approved_snapshot_hash)
+        VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, ?, $from, $until, ?, ?, CURRENT_TIMESTAMP,
+            encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex'))
         """.trimIndent(),
         UUID.randomUUID(),
         fixture.bank,
         fixture.establishment,
         fixture.offering,
-        HASH,
+        fixture.pack.digest,
+        fixture.pack.snapshot,
         fixture.maker,
         fixture.checker,
+        fixture.pack.snapshot,
     )
 
     private fun Connection.scopeAt(fixture: HistoricalPermits, at: String): Any? = scalar(
@@ -129,7 +132,7 @@ class CountryPackConsumptionMigrationTest {
         fixture.bank,
         fixture.establishment,
         fixture.offering,
-        HASH,
+        fixture.pack.digest,
     )
 
     /** Pooled connections are shared with every other test: always hand them back on the default path. */
@@ -195,7 +198,7 @@ class CountryPackConsumptionMigrationTest {
             fixture.bank,
             fixture.establishment,
             fixture.offering,
-            HASH,
+            fixture.pack.digest,
             fixture.maker,
             fixture.checker,
         )
@@ -257,6 +260,9 @@ class CountryPackConsumptionMigrationTest {
         val establishment: UUID = UUID.randomUUID(),
         val maker: UUID = UUID.randomUUID(),
         val checker: UUID = UUID.randomUUID(),
+        val pack: CanonicalCountryPackFixture = canonicalCountryPack(
+            CountryPackFixtureScope(bank, establishment, offering = offering),
+        ),
         val consumed: HistoricalPermit = HistoricalPermit(),
         val pending: HistoricalPermit = HistoricalPermit(),
         val consumedAt: OffsetDateTime = OffsetDateTime.now().minusMinutes(1).truncatedTo(ChronoUnit.MICROS),
