@@ -90,6 +90,11 @@ class InterestAccrualScheduler @Inject constructor(
                     log.infof("interest accrual deferred %d deal(s) with an open posting intent (#13883)", r.deferred)
                 }
                 val closeEvidenceFailed = tryRecordEvidence(asOf, r)
+                val healingFailed = if (r.failures.isEmpty() && r.unassessed == 0 && closeEvidenceFailed == 0) {
+                    tryHealEarlierDays(asOf)
+                } else {
+                    0
+                }
                 liveness?.recordRun(
                     succeeded = r.deals,
                     failedByReason = mapOf(
@@ -97,9 +102,9 @@ class InterestAccrualScheduler @Inject constructor(
                         "budget_exhausted" to r.unassessed,
                         "day_completion" to dayCompletionFailed,
                         "close_evidence" to closeEvidenceFailed,
+                        "healing" to healingFailed,
                     ),
                 )
-                if (r.failures.isEmpty() && r.unassessed == 0 && closeEvidenceFailed == 0) healEarlierDays(asOf)
             }
             .onFailure {
                 if (it is CancellationException || it is Error) throw it
@@ -185,6 +190,17 @@ class InterestAccrualScheduler @Inject constructor(
             refused = r.failures.size + r.unassessed + r.deferred,
             reason = reasons.joinToString("; ").ifBlank { null },
         ).awaitSuspending()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun tryHealEarlierDays(asOf: LocalDate): Int = try {
+        healEarlierDays(asOf)
+        0
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        log.error("could not heal earlier-day close evidence", e)
+        1
     }
 
     /**
