@@ -125,7 +125,7 @@ class ProtectedAccountRedesignationIT {
         claims = [
             Claim(key = "azp", value = UI),
             Claim(key = "preferred_username", value = "legal-rd-race"),
-            Claim(key = "sub", value = "legal-rd-race"),
+            Claim(key = "sub", value = "00000000-0000-0000-0000-000000000099"),
         ],
     )
     fun `confirmation revalidates the designated account under its row lock`() {
