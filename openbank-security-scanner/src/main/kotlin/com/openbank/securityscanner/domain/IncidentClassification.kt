@@ -43,32 +43,62 @@ data class CriterionThreshold(
     val description: String,
 )
 
+/**
+ * Threshold minimums as named constants — this is reference data, so every number is
+ * labelled. Literal 1 ("any impact at all") and 2 stay inline: they are the fleet-ignored
+ * defaults, not tuned values.
+ */
+private const val CLIENTS_SIGNIFICANT_MINIMUM = 100L
+private const val CLIENTS_EXTENSIVE_MINIMUM = 10_000L
+private const val CLIENTS_SEVERE_MINIMUM = 100_000L
+
+private const val DURATION_LIMITED_MINIMUM = 5L
+private const val DURATION_SIGNIFICANT_MINIMUM = 30L
+private const val DURATION_EXTENSIVE_MINIMUM = 240L
+private const val DURATION_SEVERE_MINIMUM = 1_440L
+
+private const val SPREAD_SIGNIFICANT_MINIMUM = 10L
+private const val SPREAD_EXTENSIVE_MINIMUM = 25L
+private const val SPREAD_SEVERE_MINIMUM = 50L
+
+private const val DATA_LOSS_SIGNIFICANT_MINIMUM = 100L
+private const val DATA_LOSS_EXTENSIVE_MINIMUM = 10_000L
+private const val DATA_LOSS_SEVERE_MINIMUM = 1_000_000L
+
+private const val CRITICAL_SERVICES_EXTENSIVE_MINIMUM = 4L
+private const val CRITICAL_SERVICES_SEVERE_MINIMUM = 8L
+
+private const val ECONOMIC_LIMITED_MINIMUM = 10_000L
+private const val ECONOMIC_SIGNIFICANT_MINIMUM = 100_000L
+private const val ECONOMIC_EXTENSIVE_MINIMUM = 1_000_000L
+private const val ECONOMIC_SEVERE_MINIMUM = 10_000_000L
+
 object IncidentClassificationCriteria {
     val thresholds: List<CriterionThreshold> = listOf(
         CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.LIMITED, 1, "any client affected"),
-        CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.SIGNIFICANT, 100, ""),
-        CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.EXTENSIVE, 10_000, ""),
-        CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.SEVERE, 100_000, ""),
-        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.LIMITED, 5, "minutes of service impairment"),
-        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.SIGNIFICANT, 30, ""),
-        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.EXTENSIVE, 240, ""),
-        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.SEVERE, 1_440, ""),
+        CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.SIGNIFICANT, CLIENTS_SIGNIFICANT_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.EXTENSIVE, CLIENTS_EXTENSIVE_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.SEVERE, CLIENTS_SEVERE_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.LIMITED, DURATION_LIMITED_MINIMUM, "minutes of service impairment"),
+        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.SIGNIFICANT, DURATION_SIGNIFICANT_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.EXTENSIVE, DURATION_EXTENSIVE_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.SEVERE, DURATION_SEVERE_MINIMUM, ""),
         CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.LIMITED, 1, "percent of the operating footprint"),
-        CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.SIGNIFICANT, 10, ""),
-        CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.EXTENSIVE, 25, ""),
-        CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.SEVERE, 50, ""),
+        CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.SIGNIFICANT, SPREAD_SIGNIFICANT_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.EXTENSIVE, SPREAD_EXTENSIVE_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.SEVERE, SPREAD_SEVERE_MINIMUM, ""),
         CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.LIMITED, 1, "any lost or corrupted record"),
-        CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.SIGNIFICANT, 100, ""),
-        CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.EXTENSIVE, 10_000, ""),
-        CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.SEVERE, 1_000_000, ""),
+        CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.SIGNIFICANT, DATA_LOSS_SIGNIFICANT_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.EXTENSIVE, DATA_LOSS_EXTENSIVE_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.SEVERE, DATA_LOSS_SEVERE_MINIMUM, ""),
         CriterionThreshold(IncidentCriterion.CRITICAL_SERVICES_AFFECTED, CriterionLevel.LIMITED, 1, "one T0 / money-path service impaired"),
         CriterionThreshold(IncidentCriterion.CRITICAL_SERVICES_AFFECTED, CriterionLevel.SIGNIFICANT, 2, ""),
-        CriterionThreshold(IncidentCriterion.CRITICAL_SERVICES_AFFECTED, CriterionLevel.EXTENSIVE, 4, ""),
-        CriterionThreshold(IncidentCriterion.CRITICAL_SERVICES_AFFECTED, CriterionLevel.SEVERE, 8, ""),
-        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.LIMITED, 10_000, "direct cost in EUR"),
-        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.SIGNIFICANT, 100_000, ""),
-        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.EXTENSIVE, 1_000_000, ""),
-        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.SEVERE, 10_000_000, ""),
+        CriterionThreshold(IncidentCriterion.CRITICAL_SERVICES_AFFECTED, CriterionLevel.EXTENSIVE, CRITICAL_SERVICES_EXTENSIVE_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.CRITICAL_SERVICES_AFFECTED, CriterionLevel.SEVERE, CRITICAL_SERVICES_SEVERE_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.LIMITED, ECONOMIC_LIMITED_MINIMUM, "direct cost in EUR"),
+        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.SIGNIFICANT, ECONOMIC_SIGNIFICANT_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.EXTENSIVE, ECONOMIC_EXTENSIVE_MINIMUM, ""),
+        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.SEVERE, ECONOMIC_SEVERE_MINIMUM, ""),
     )
 }
 

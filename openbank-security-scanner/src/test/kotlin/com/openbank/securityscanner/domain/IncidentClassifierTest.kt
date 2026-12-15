@@ -11,6 +11,20 @@ import org.junit.jupiter.api.Test
  * Issue #15752 (first slice): the DORA classification criteria as reference data and the
  * deterministic classifier over them.
  */
+
+// Sample magnitudes as named constants — detekt MagicNumber applies to src/test as well.
+private const val JUST_BELOW_EXTENSIVE_CLIENTS = 9_999L
+private const val EXTENSIVE_CLIENTS = 10_000L
+private const val SEVERE_CLIENTS = 500_000L
+private const val SEVERE_DOWNTIME_MINUTES = 2_000L
+private const val SEVERE_CRITICAL_SERVICES = 8L
+private const val SOME_CRITICAL_SERVICES = 3L
+private const val SEVERE_CLIENT_SPREAD = 150_000L
+private const val DETERMINISM_SAMPLE_CLIENTS = 5_000L
+private const val DETERMINISM_SAMPLE_DOWNTIME = 300L
+private const val DETERMINISM_SAMPLE_SPREAD = 30L
+private const val DETERMINISM_SAMPLE_EUR = 250_000L
+
 class IncidentClassifierTest {
 
     @Test
@@ -23,11 +37,11 @@ class IncidentClassifierTest {
     fun `levelOf returns the highest level whose threshold the value reaches`() {
         assertThat(IncidentClassifier.levelOf(IncidentCriterion.CLIENTS_AFFECTED, 1))
             .isEqualTo(CriterionLevel.LIMITED)
-        assertThat(IncidentClassifier.levelOf(IncidentCriterion.CLIENTS_AFFECTED, 9_999))
+        assertThat(IncidentClassifier.levelOf(IncidentCriterion.CLIENTS_AFFECTED, JUST_BELOW_EXTENSIVE_CLIENTS))
             .isEqualTo(CriterionLevel.SIGNIFICANT)
-        assertThat(IncidentClassifier.levelOf(IncidentCriterion.CLIENTS_AFFECTED, 10_000))
+        assertThat(IncidentClassifier.levelOf(IncidentCriterion.CLIENTS_AFFECTED, EXTENSIVE_CLIENTS))
             .isEqualTo(CriterionLevel.EXTENSIVE)
-        assertThat(IncidentClassifier.levelOf(IncidentCriterion.CLIENTS_AFFECTED, 500_000))
+        assertThat(IncidentClassifier.levelOf(IncidentCriterion.CLIENTS_AFFECTED, SEVERE_CLIENTS))
             .isEqualTo(CriterionLevel.SEVERE)
     }
 
@@ -45,9 +59,9 @@ class IncidentClassifierTest {
     fun `a severe critical-service outage classifies as P1 availability major incident`() {
         val classification = IncidentClassifier.classify(
             IncidentImpactAssessment(
-                downtimeMinutes = 2_000,
-                criticalServicesAffected = 8,
-                clientsAffected = 150_000,
+                downtimeMinutes = SEVERE_DOWNTIME_MINUTES,
+                criticalServicesAffected = SEVERE_CRITICAL_SERVICES,
+                clientsAffected = SEVERE_CLIENT_SPREAD,
             ),
         )
 
@@ -63,7 +77,7 @@ class IncidentClassifierTest {
         val classification = IncidentClassifier.classify(
             IncidentImpactAssessment(
                 dataLossRecords = 1,
-                criticalServicesAffected = 3,
+                criticalServicesAffected = SOME_CRITICAL_SERVICES,
             ),
         )
 
@@ -75,7 +89,7 @@ class IncidentClassifierTest {
     @Test
     fun `widespread impact without data loss or critical-service outage is an operational outage`() {
         val classification = IncidentClassifier.classify(
-            IncidentImpactAssessment(clientsAffected = 10_000),
+            IncidentImpactAssessment(clientsAffected = EXTENSIVE_CLIENTS),
         )
 
         assertThat(classification.category).isEqualTo(IncidentCategory.OPERATIONAL_OUTAGE)
@@ -106,12 +120,12 @@ class IncidentClassifierTest {
     @Test
     fun `classify is deterministic for the same assessment`() {
         val assessment = IncidentImpactAssessment(
-            clientsAffected = 5_000,
-            downtimeMinutes = 300,
-            geographicSpreadPercent = 30,
+            clientsAffected = DETERMINISM_SAMPLE_CLIENTS,
+            downtimeMinutes = DETERMINISM_SAMPLE_DOWNTIME,
+            geographicSpreadPercent = DETERMINISM_SAMPLE_SPREAD,
             dataLossRecords = 0,
             criticalServicesAffected = 1,
-            economicImpactEur = 250_000,
+            economicImpactEur = DETERMINISM_SAMPLE_EUR,
         )
 
         assertThat(IncidentClassifier.classify(assessment))
