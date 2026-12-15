@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Security Scanner Service API
-  version: 1.2.0
+  version: 1.3.0
   description: Internal security vulnerability scanner — trigger scans, retrieve reports per service.
   license:
     name: Apache-2.0
@@ -200,6 +200,7 @@ components:
             - DDOS
             - INSIDER_THREAT
             - SUPPLY_CHAIN
+            - OPERATIONAL_OUTAGE
             - OTHER
         severity: {type: string, enum: [P1_CRITICAL, P2_HIGH, P3_MEDIUM, P4_LOW]}
         affectedServices:
@@ -257,6 +258,7 @@ components:
             - DDOS
             - INSIDER_THREAT
             - SUPPLY_CHAIN
+            - OPERATIONAL_OUTAGE
             - OTHER
         severity: {type: string, enum: [P1_CRITICAL, P2_HIGH, P3_MEDIUM, P4_LOW]}
         status: {type: string, enum: [OPEN, INVESTIGATING, CONTAINED, RESOLVED, CLOSED]}
