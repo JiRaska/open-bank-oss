@@ -473,6 +473,18 @@ class AccountServiceLifecycleTest {
     }
 
     @Test
+    fun `getBalance does not read a missing pocket balance`() {
+        val acc = account().copy(currency = CurrencyCode.EUR)
+        coEvery { accountRepository.findById(acc.id) } returns acc
+        coEvery { pocketRepository.findByAccountIdAndCurrency(acc.id, "CZK") } returns null
+
+        assertThatThrownBy { runBlocking { service.getBalance(acc.id, CurrencyCode.CZK) } }
+            .isInstanceOf(AccountNotFoundException::class.java)
+            .hasMessageContaining("Active balance pocket not found")
+        coVerify(exactly = 0) { balancePort.getByAccountAndCurrency(acc.id, any()) }
+    }
+
+    @Test
     fun `getBalance does not read a closed pocket balance`() {
         val acc = account().copy(currency = CurrencyCode.EUR)
         coEvery { accountRepository.findById(acc.id) } returns acc
