@@ -201,8 +201,8 @@ class ProtectedAccountRedesignationService(
         return escalated
     }
 
-    suspend fun overdueIds(limit: Int = SWEEP_BATCH): List<UUID> =
-        requests.findOverdueRedesignationIds(accountingClock.today(), limit)
+    suspend fun overdueIds(limit: Int = SWEEP_BATCH, excluded: Set<UUID> = emptySet()): List<UUID> =
+        requests.findOverdueRedesignationIds(accountingClock.today(), limit, excluded)
 
     suspend fun list(
         status: ProtectedAccountRequestStatus?,
