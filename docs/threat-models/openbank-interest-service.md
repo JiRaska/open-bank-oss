@@ -70,6 +70,19 @@ money-path service, not adjacent.
 - **The product-IR shadow is evidence, not authority (ADR-0352 phase 3).** Withholding tax, VARIABLE (index + spread) rates, multi-band tiers (the legacy path applies one rate to the whole balance) and operator overrides are not expressed in IR v1 or not compared; the switch to IR is out of scope until zero divergence across a full monthly cadence at the scale-6 accrual and the currency-scale capitalisation, and until withholding has an IR construct or stays outside the IR by decision.
 - **Settlement ack consumer** (`WithholdingRemittanceSettlementConsumer`) trusts the Kafka topic's mTLS/ACL boundary as its authentication; no additional payload-level signature.
 
+### Synthetic capitalization recovery (ADR-0392)
+
+Interest persists the verified synthetic classification on a capitalization claim at creation.
+The recovery scheduler uses that persisted classification when it has no originating request
+context. A retry with a conflicting classification fails before posting. Legacy claims with
+unknown classification require reconciliation before automatic recovery.
+
+A synthetic claim uses the named Ledger synthetic write route and requires an explicit synthetic
+acknowledgement. Roll out claim persistence and recovery to all Interest replicas before allowing
+the scoped synthetic Ledger writer. Quiesce and reconcile unresolved claims before changing
+either trust or recovery configuration. The record-only function remains gated by its existing
+feature setting.
+
 ## 6. Change log
 
 - **2026-10-24** — **ADR-0352 phase 3, product-IR shadow (shadow only).** New read-only path: a

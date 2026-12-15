@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.account.CzechAccountNumber
 import com.openbank.libs.domain.account.Iban
 import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.domain.portfolio.Isin
 import com.openbank.libs.identity.RodneCislo
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -39,6 +40,7 @@ class IdentifierSpecConformanceTest {
         "iban" to Iban.Companion::isValid,
         "cz-account" to ::czechAccount,
         "currency" to { raw -> runCatching { CurrencyCode.of(raw) }.isSuccess },
+        "isin" to Isin::isValid,
     )
 
     private val vectorDir = File("../openbank-libs-domain/src/test/resources/identifier-spec-vectors")
