@@ -1748,7 +1748,8 @@ def main_red_contexts(gh, git, required: list[str], base: str, cache: dict | Non
         cache = {}
     out: dict[str, str] = {}
     # Extra gates count too: a scan red on main itself makes PRs wait and never makes anyone a culprit.
-    for ctx in sorted({c for c in required if c != STATUS_CONTEXT} | set(train_extra_gates(git, base) or {})):
+    for ctx in sorted(({c for c in required if c != STATUS_CONTEXT}
+                       | set(train_extra_gates(git, base) or {})) - TREE_INDEPENDENT_CONTEXTS):
         res = main_ci_result(gh, git, ctx, base, cache)
         if res is None:
             # Absent/never-started within the whole walk: no completed verdict exists, so fail closed
@@ -4793,7 +4794,8 @@ def build_main_health(gh, git, required, base):
     """Filter ancestor reads only for a single unresolved context in build planning."""
     if not hasattr(gh, "history_check") or _DECIDING[0] or not _MEMO_SCOPE[0]:
         return main_red_contexts(gh, git, required, base)
-    contexts = sorted({c for c in required if c != STATUS_CONTEXT} | set(train_extra_gates(git, base) or {}))
+    contexts = sorted(({c for c in required if c != STATUS_CONTEXT}
+                       | set(train_extra_gates(git, base) or {})) - TREE_INDEPENDENT_CONTEXTS)
     if not contexts:
         return {}
     history = git("rev-list", "--first-parent", f"--max-count={STALE_RED_WALK}", base, check=False).stdout.split()
@@ -6450,6 +6452,20 @@ def selftest_absent_main_red(check) -> None:
         got = build_main_health(HistoryGh({base: green_main}), git, required, base)
     check("absent main red: build_main_health agrees — never-started unresolved context is red at base",
           got == {CJ: base}, str(got))
+    # Required PR-only contexts have no main-push verdict by design. Their absence must never
+    # put the train into red-main mode; a tree change cannot make issue-hygiene appear on main.
+    IH = "issue-hygiene"
+    pr_required = [AG, IH]
+    def pr_git(*args, **kwargs):
+        out = "\n".join(walk) if args and args[0] == "rev-list" else RULES
+        return subprocess.CompletedProcess(list(args), 0, stdout=out, stderr="")
+    pr_gh = HistoryGh({base: {AG: "success", TV: "success"}})
+    check("absent main red: PR-only required issue-hygiene is not main-red in settle",
+          main_red_contexts(pr_gh, pr_git, pr_required, base) == {})
+    with planning_reads():
+        got = build_main_health(pr_gh, pr_git, pr_required, base)
+    check("absent main red: PR-only required issue-hygiene is not main-red in build planning",
+          got == {}, str(got))
 
 
 def selftest_skip_fix_self_test(check) -> None:
@@ -9693,6 +9709,15 @@ SYN_GENERATOR_SRC = (
 SYN_RULES = ("merge_train:\n  extra_gates:\n    - {workflow: .github/workflows/security.yml, check: Trivy}\n"
              "money_path_services:\n  - paysvc\n")
 SYN_REQUIRED = ["gates (data)", "Validate manifests", "derived", "issue-hygiene", STATUS_CONTEXT]
+SYN_BODY = ("## Security checklist\n"
+            "- [x] No secrets, tokens, passwords, or PII in code, config, tests, logs.\n"
+            "- [x] No new `@SuppressWarnings`, `as Any`, `@Suppress(\"...\")` without\n"
+            "      justification (state it in this PR).\n"
+            "- [x] No new third-party dependency, OR: dependency review attached\n"
+            "      (license, CVE, source).\n"
+            "- [x] Auth / crypto / payment code changed? → tag `security-review-required`.\n"
+            "- [x] PII path changed? → tag `gdpr-review-required`.\n"
+            "- [x] Cardholder data path changed? → tag `pci-review-required`.\n")
 # The GENERATORS fragments make docs/, services/, count.txt and bad.txt protected, so PRs touching
 # them ride trains (as real inventory sources do) instead of the fast lane; svc/ stays fast-lane.
 SYN_INVENTORY = ('GENERATORS=(\n  "syn|python3 x|services/ docs/ count.txt bad.txt"\n)\n'
@@ -9759,7 +9784,7 @@ class FakeGitHub:
         return sh(["git", "-c", "core.hooksPath=/dev/null", *a], cwd=self.origin, check=check, env=base_env())
 
     def add_pr(self, n: int, branch: str, created: str):
-        self.prs[n] = {"number": n, "state": "open", "draft": False, "auto_merge": {"x": 1}, "title": branch, "body": "",
+        self.prs[n] = {"number": n, "state": "open", "draft": False, "auto_merge": {"x": 1}, "title": branch, "body": SYN_BODY,
                        "created_at": created, "user": {"login": "someone"},
                        "head": {"ref": branch, "sha": self.g("rev-parse", branch).stdout.strip(), "repo": {"full_name": "o/r"}},
                        "base": {"ref": self.branch, "repo": {"full_name": self.repo}}}
@@ -9804,7 +9829,8 @@ class FakeGitHub:
                 r = subprocess.run([sys.executable, "ci.py"], cwd=wt, text=True, capture_output=True)
                 failing = [c for c in r.stdout.strip().split(",") if c]
                 self.g("worktree", "remove", "--force", wt)
-                self._ci[sha] = {**{c: ("failure" if c in failing else "success") for c in SYN_REQUIRED[:3]}, "issue-hygiene": "success"}
+                self._ci[sha] = {**{c: ("failure" if c in failing else "success") for c in SYN_REQUIRED[:3]},
+                                 "issue-hygiene": "success", "Trivy": "success"}
             # carrier_override models a carrier's CI and main_override main's tip, which is read too
             # (main_red_contexts, #13517): one shared override made every red-carrier fixture "red on main".
             override = self.main_override if sha == self.main_sha() else self.carrier_override
