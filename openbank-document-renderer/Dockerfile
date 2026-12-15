@@ -6,10 +6,9 @@
 # WeasyPrint actually dlopen's at request time (Pango/HarfBuzz text shaping)
 # plus the already-built virtualenv — no compiler, no dev headers.
 #
-# This is a standalone, non-JVM, non-release-please-tracked helper image
-# (like the OPA sidecar): it is not an `openbank-*-service` with a
-# version.txt, so it is built/deployed independently of the fleet's Gradle
-# release axis.
+# This is a standalone, non-JVM helper image (like the OPA sidecar), not an
+# `openbank-*-service` and outside the fleet's Gradle build. Its version.txt
+# and release-please registration give it an independent release axis.
 
 # Digest-pinned per Scorecard Pinned-Dependencies (multi-arch manifest-list digest — the
 # platform-specific image is resolved from this at pull time). Refresh alongside a Python
