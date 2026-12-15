@@ -6,6 +6,7 @@ package com.openbank.treasury.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessMetrics
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.treasury.application.port.`in`.AccrualRun
 import com.openbank.treasury.application.port.`in`.TreasuryDealUseCase
 import com.openbank.treasury.application.port.out.AccountingDayClosedException
@@ -66,6 +67,77 @@ class InterestAccrualSchedulerTest {
         assertThat(evidence.runs.getValue(DAY to TreasuryCloseJobs.ACCRUAL).refused).isEqualTo(2)
     }
 
+    @Test
+    fun `day completion evidence failure is failed work and does not refresh liveness`() {
+        assertEvidenceFailure(
+            AccrualRun(0, emptyList()),
+            WorkflowOutcome.Failed,
+            closeEvidenceDown = false,
+            "day_completion",
+        )
+    }
+
+    @Test
+    fun `both evidence failures with assessed deals are degraded and do not refresh liveness`() {
+        assertEvidenceFailure(
+            AccrualRun(1, emptyList(), deals = 1),
+            WorkflowOutcome.Degraded,
+            closeEvidenceDown = true,
+            "day_completion",
+            "close_evidence",
+        )
+    }
+
+    private fun assertEvidenceFailure(
+        run: AccrualRun,
+        expected: WorkflowOutcome,
+        closeEvidenceDown: Boolean,
+        vararg reasons: String,
+    ) {
+        val registry = SimpleMeterRegistry()
+        val metrics = DomainMetrics().apply {
+            registryInstance = mockk<Instance<MeterRegistry>>().also { instance ->
+                every { instance.isResolvable } returns true
+                every { instance.get() } returns registry
+            }
+        }
+        val recorder = Recorder().apply { fail = true }
+        evidence.recordDown = closeEvidenceDown
+        val job = InterestAccrualScheduler(deals, metrics, CLOCK, true, evidence, budget, 3, recorder)
+        job.registerLiveness(mockk())
+        coEvery { deals.accrueInterest(any(), any()) } returns run
+        Thread.sleep(1_100)
+        val ageBefore = lastSuccessAge(registry)
+
+        runBlocking { job.run() }
+
+        val outcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+            .counters().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(expected.metricValue)
+        assertThat(outcome.count()).isEqualTo(1.0)
+        reasons.forEach { reason ->
+            assertThat(
+                registry.find(WorkflowLivenessMetrics.UNITS)
+                    .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                    .tag(WorkflowLivenessMetrics.OUTCOME_TAG, WorkflowOutcome.Failed.metricValue)
+                    .tag(WorkflowLivenessMetrics.REASON_TAG, reason)
+                    .counter()?.count(),
+            ).isEqualTo(1.0)
+        }
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .gauge()?.value(),
+        ).isEqualTo(0.0)
+        assertThat(lastSuccessAge(registry)).isGreaterThanOrEqualTo(ageBefore)
+    }
+
+    private fun lastSuccessAge(registry: MeterRegistry): Double = registry
+        .find(WorkflowLivenessMetrics.LAST_SUCCESS_AGE_SECONDS)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+        .gauge()!!.value()
+
     private fun accruesThrough(at: String, expected: String): Unit = runBlocking {
         coEvery { deals.accrueInterest(any(), any()) } returns AccrualRun(0, emptyList())
         val clock = Clock.fixed(Instant.parse(at), ZoneOffset.UTC)
@@ -87,8 +159,10 @@ class InterestAccrualSchedulerTest {
 
     private class Recorder : DayCompletionRepository {
         val records = mutableListOf<DayStepRecord>()
+        var fail = false
 
         override suspend fun record(r: DayStepRecord) {
+            if (fail) error("day completion store down")
             records += r
         }
 
