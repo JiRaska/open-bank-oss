@@ -13,9 +13,10 @@ enum class IncidentCategory {
     AVAILABILITY, INTEGRITY, CONFIDENTIALITY, AUTHENTICITY,
     UNAUTHORIZED_ACCESS, DATA_BREACH, RANSOMWARE, DDOS,
     INSIDER_THREAT, SUPPLY_CHAIN,
+
     /** Issue #15752: operational outages had no category; the classifier assigns this one. */
     OPERATIONAL_OUTAGE,
-    OTHER
+    OTHER,
 }
 
 data class IctIncident(

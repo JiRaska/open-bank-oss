@@ -21,9 +21,11 @@ package com.openbank.securityscanner.domain
 enum class IncidentCriterion {
     CLIENTS_AFFECTED,
     DURATION_MINUTES,
+
     /** Share of the operating footprint (in percent) affected by the incident. */
     GEOGRAPHIC_SPREAD_PERCENT,
     DATA_LOSS_RECORDS,
+
     /** Count of T0 / money-path services whose operation is impaired. */
     CRITICAL_SERVICES_AFFECTED,
     ECONOMIC_IMPACT_EUR,
@@ -45,7 +47,7 @@ data class CriterionThreshold(
 
 /**
  * Threshold minimums as named constants — this is reference data, so every number is
- * labelled. Literal 1 ("any impact at all") and 2 stay inline: they are the fleet-ignored
+ * labelled. Literals 1 ("any impact at all") and 2 stay inline: they are the fleet-ignored
  * defaults, not tuned values.
  */
 private const val CLIENTS_SIGNIFICANT_MINIMUM = 100L
@@ -73,33 +75,75 @@ private const val ECONOMIC_SIGNIFICANT_MINIMUM = 100_000L
 private const val ECONOMIC_EXTENSIVE_MINIMUM = 1_000_000L
 private const val ECONOMIC_SEVERE_MINIMUM = 10_000_000L
 
+/**
+ * Builds the four graduated threshold rows for one criterion. Kept as a function so the
+ * table below stays readable and every row has the same shape.
+ */
+private fun scale(
+    criterion: IncidentCriterion,
+    limited: Long,
+    significant: Long,
+    extensive: Long,
+    severe: Long,
+    limitedDescription: String,
+): List<CriterionThreshold> = listOf(
+    CriterionThreshold(criterion, CriterionLevel.LIMITED, limited, limitedDescription),
+    CriterionThreshold(criterion, CriterionLevel.SIGNIFICANT, significant, ""),
+    CriterionThreshold(criterion, CriterionLevel.EXTENSIVE, extensive, ""),
+    CriterionThreshold(criterion, CriterionLevel.SEVERE, severe, ""),
+)
+
 object IncidentClassificationCriteria {
     val thresholds: List<CriterionThreshold> = listOf(
-        CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.LIMITED, 1, "any client affected"),
-        CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.SIGNIFICANT, CLIENTS_SIGNIFICANT_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.EXTENSIVE, CLIENTS_EXTENSIVE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.CLIENTS_AFFECTED, CriterionLevel.SEVERE, CLIENTS_SEVERE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.LIMITED, DURATION_LIMITED_MINIMUM, "minutes of service impairment"),
-        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.SIGNIFICANT, DURATION_SIGNIFICANT_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.EXTENSIVE, DURATION_EXTENSIVE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.DURATION_MINUTES, CriterionLevel.SEVERE, DURATION_SEVERE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.LIMITED, 1, "percent of the operating footprint"),
-        CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.SIGNIFICANT, SPREAD_SIGNIFICANT_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.EXTENSIVE, SPREAD_EXTENSIVE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT, CriterionLevel.SEVERE, SPREAD_SEVERE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.LIMITED, 1, "any lost or corrupted record"),
-        CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.SIGNIFICANT, DATA_LOSS_SIGNIFICANT_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.EXTENSIVE, DATA_LOSS_EXTENSIVE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.DATA_LOSS_RECORDS, CriterionLevel.SEVERE, DATA_LOSS_SEVERE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.CRITICAL_SERVICES_AFFECTED, CriterionLevel.LIMITED, 1, "one T0 / money-path service impaired"),
-        CriterionThreshold(IncidentCriterion.CRITICAL_SERVICES_AFFECTED, CriterionLevel.SIGNIFICANT, 2, ""),
-        CriterionThreshold(IncidentCriterion.CRITICAL_SERVICES_AFFECTED, CriterionLevel.EXTENSIVE, CRITICAL_SERVICES_EXTENSIVE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.CRITICAL_SERVICES_AFFECTED, CriterionLevel.SEVERE, CRITICAL_SERVICES_SEVERE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.LIMITED, ECONOMIC_LIMITED_MINIMUM, "direct cost in EUR"),
-        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.SIGNIFICANT, ECONOMIC_SIGNIFICANT_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.EXTENSIVE, ECONOMIC_EXTENSIVE_MINIMUM, ""),
-        CriterionThreshold(IncidentCriterion.ECONOMIC_IMPACT_EUR, CriterionLevel.SEVERE, ECONOMIC_SEVERE_MINIMUM, ""),
-    )
+        scale(
+            IncidentCriterion.CLIENTS_AFFECTED,
+            1,
+            CLIENTS_SIGNIFICANT_MINIMUM,
+            CLIENTS_EXTENSIVE_MINIMUM,
+            CLIENTS_SEVERE_MINIMUM,
+            "any client affected",
+        ),
+        scale(
+            IncidentCriterion.DURATION_MINUTES,
+            DURATION_LIMITED_MINIMUM,
+            DURATION_SIGNIFICANT_MINIMUM,
+            DURATION_EXTENSIVE_MINIMUM,
+            DURATION_SEVERE_MINIMUM,
+            "minutes of service impairment",
+        ),
+        scale(
+            IncidentCriterion.GEOGRAPHIC_SPREAD_PERCENT,
+            1,
+            SPREAD_SIGNIFICANT_MINIMUM,
+            SPREAD_EXTENSIVE_MINIMUM,
+            SPREAD_SEVERE_MINIMUM,
+            "percent of the operating footprint",
+        ),
+        scale(
+            IncidentCriterion.DATA_LOSS_RECORDS,
+            1,
+            DATA_LOSS_SIGNIFICANT_MINIMUM,
+            DATA_LOSS_EXTENSIVE_MINIMUM,
+            DATA_LOSS_SEVERE_MINIMUM,
+            "any lost or corrupted record",
+        ),
+        scale(
+            IncidentCriterion.CRITICAL_SERVICES_AFFECTED,
+            1,
+            2,
+            CRITICAL_SERVICES_EXTENSIVE_MINIMUM,
+            CRITICAL_SERVICES_SEVERE_MINIMUM,
+            "one T0 / money-path service impaired",
+        ),
+        scale(
+            IncidentCriterion.ECONOMIC_IMPACT_EUR,
+            ECONOMIC_LIMITED_MINIMUM,
+            ECONOMIC_SIGNIFICANT_MINIMUM,
+            ECONOMIC_EXTENSIVE_MINIMUM,
+            ECONOMIC_SEVERE_MINIMUM,
+            "direct cost in EUR",
+        ),
+    ).flatten()
 }
 
 /** Measured impact of an incident along the six criteria. Absent dimensions default to zero. */
@@ -165,11 +209,11 @@ data class IncidentClassification(
 object IncidentClassifier {
 
     /** Highest [level] whose [minimum] the value reaches; NONE below the first threshold. */
-    fun levelOf(criterion: IncidentCriterion, value: Long): CriterionLevel =
-        IncidentClassificationCriteria.thresholds
-            .filter { it.criterion == criterion && value >= it.minimum }
-            .maxByOrNull { it.level.ordinal }
-            ?.level ?: CriterionLevel.NONE
+    fun levelOf(criterion: IncidentCriterion, value: Long): CriterionLevel = IncidentClassificationCriteria
+        .thresholds
+        .filter { it.criterion == criterion && value >= it.minimum }
+        .maxByOrNull { it.level.ordinal }
+        ?.level ?: CriterionLevel.NONE
 
     /**
      * Deterministic mapping from an impact assessment to (category, severity, major flag).
@@ -189,7 +233,8 @@ object IncidentClassifier {
         return IncidentClassification(
             category = category,
             severity = severity,
-            majorIncident = severity == IncidentSeverity.P1_CRITICAL || severity == IncidentSeverity.P2_HIGH,
+            majorIncident = severity == IncidentSeverity.P1_CRITICAL ||
+                severity == IncidentSeverity.P2_HIGH,
             levels = levels,
         )
     }
