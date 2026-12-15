@@ -47,6 +47,7 @@ class ClientDocumentRetentionSweep(
         var erased = 0
         var failed = 0
         for (id in ids) {
+            // observed-by: the failure counter, log and stale workflow-liveness gauge; the next sweep retries.
             runCatching { service.eraseExpired(id) }
                 .onSuccess { if (it) erased++ }
                 .onFailure {

@@ -837,7 +837,8 @@ paths:
               properties:
                 reason:
                   type: string
-                  enum: [DATA_SUBJECT_REQUEST, LEGAL_ORDER]
+                  enum: [RETENTION_EXPIRED, DATA_SUBJECT_REQUEST, LEGAL_ORDER]
+                  description: RETENTION_EXPIRED is scheduler-only and is rejected by this endpoint.
       responses:
         '200':
           description: The tombstone
