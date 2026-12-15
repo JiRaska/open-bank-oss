@@ -143,7 +143,7 @@ object IncidentClassificationCriteria {
             ECONOMIC_SEVERE_MINIMUM,
             "direct cost in EUR",
         ),
-    )
+    ).flatten()
 }
 
 /** Measured impact of an incident along the six criteria. Absent dimensions default to zero. */
@@ -209,12 +209,11 @@ data class IncidentClassification(
 object IncidentClassifier {
 
     /** Highest [level] whose [minimum] the value reaches; NONE below the first threshold. */
-    fun levelOf(criterion: IncidentCriterion, value: Long): CriterionLevel {
-        return IncidentClassificationCriteria.thresholds
-            .filter { it.criterion == criterion && value >= it.minimum }
-            .maxByOrNull { it.level.ordinal }
-            ?.level ?: CriterionLevel.NONE
-    }
+    fun levelOf(criterion: IncidentCriterion, value: Long): CriterionLevel = IncidentClassificationCriteria
+        .thresholds
+        .filter { it.criterion == criterion && value >= it.minimum }
+        .maxByOrNull { it.level.ordinal }
+        ?.level ?: CriterionLevel.NONE
 
     /**
      * Deterministic mapping from an impact assessment to (category, severity, major flag).
