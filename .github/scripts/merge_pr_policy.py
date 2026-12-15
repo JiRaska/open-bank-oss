@@ -193,6 +193,9 @@ REVIEWED_POLICY_BLOBS = frozenset({
     # #18939: merged/closed strict urgent grants keep spending the daily cap; only proven fast-lane N/A
     # grants are excluded, with an exact source-chain fixture for this review.
     '18baa915ee9d22b9b9a5e49ccdaa1dc07b3b5f8e',
+    # #18939: fast-lane cap relief requires the App's fast-lane success at or before the grant;
+    # later strict-to-fast reclassification and missing historical evidence keep spending the cap.
+    '2640ccdacfab460a6dc2c2a16ced824b033cdca5',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}
