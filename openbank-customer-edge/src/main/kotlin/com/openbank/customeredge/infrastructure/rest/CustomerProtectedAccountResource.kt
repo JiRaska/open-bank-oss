@@ -147,12 +147,8 @@ class CustomerProtectedAccountResource(
             "AWAITING_COURT_NOTICE",
             "READY",
             "PENDING_APPROVAL",
-            "PROPOSED",
             "OPENING",
-            "DESIGNATED",
-            "REDESIGNATION_PENDING",
         )
-        private val ENDING_STATES = setOf("WITHDRAWAL_REQUESTED", "WITHDRAWAL_PENDING", "ENDING")
         private val NONE_STATES = setOf("WITHDRAWN", "NONE")
         private val ENUM_SHAPE = Regex("[A-Z][A-Z0-9_]{0,63}")
 
@@ -165,7 +161,6 @@ class CustomerProtectedAccountResource(
             null -> if (isProtected) CustomerProtectionStatus.ACTIVE else CustomerProtectionStatus.NONE
             in ACTIVE_STATES -> CustomerProtectionStatus.ACTIVE
             in PENDING_STATES -> CustomerProtectionStatus.PENDING
-            in ENDING_STATES -> CustomerProtectionStatus.ENDING
             in NONE_STATES -> CustomerProtectionStatus.NONE
             else -> {
                 val shown = if (ENUM_SHAPE.matches(raw)) raw else "<not-an-enum>"

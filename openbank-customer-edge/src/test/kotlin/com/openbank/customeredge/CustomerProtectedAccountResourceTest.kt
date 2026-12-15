@@ -139,12 +139,7 @@ class CustomerProtectedAccountResourceTest {
         "AWAITING_COURT_NOTICE, PENDING",
         "READY, PENDING",
         "PENDING_APPROVAL, PENDING",
-        "PROPOSED, PENDING",
         "OPENING, PENDING",
-        "DESIGNATED, PENDING",
-        "REDESIGNATION_PENDING, PENDING",
-        "WITHDRAWAL_REQUESTED, ENDING",
-        "WITHDRAWAL_PENDING, ENDING",
         "WITHDRAWN, NONE",
     )
     fun `each account-service status maps to its customer status`(raw: String, expected: String) {
