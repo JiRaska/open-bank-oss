@@ -81,6 +81,28 @@ survives the loss of any one instance); with three instances, losing one still l
 acknowledge. Do not combine with the deprecated `minSyncReplicas`/`maxSyncReplicas`: they are
 mutually exclusive with this block.
 
+Before proposing the active GitOps change, collect the Kubernetes topology with an explicit
+read-only context:
+
+```bash
+python3 openbank-infra/scripts/ledger-quorum-readiness.py --context "$APPROVED_READ_ONLY_CONTEXT"
+```
+
+The collector checks three Ready pods on distinct nodes, including the reported primary, for
+both Ledger clusters. An exit code of 2 means the topology or requested replication check is
+incomplete. An exit code of 1 means the evidence is unavailable. A successful result is only the
+topology check. Verify placement across distinct zones, the primary's streaming replication and
+replay lag, record a measured baseline for acknowledged journal writes and their latency, and
+obtain the change approval before enabling synchronous commits. A ready-pod count alone cannot
+show whether either standby can acknowledge a write.
+
+Add `--include-replication` when the read-only operator context can run
+`kubectl cnpg status` for both clusters. This adds counts of streaming standbys and
+synchronous states, and the maximum observed write, flush and replay lag in seconds. Pod and
+node names, WAL locations and raw status payloads stay out of the report. Missing lag is
+reported as unavailable, since an idle standby may not have a recent acknowledgement.
+One snapshot cannot establish sustained lag, write latency or recovery behavior.
+
 Verify (read-only):
 
 ```bash
@@ -114,9 +136,12 @@ this repository today**. Choose one path and record which:
   which no `KafkaTopic` manifest manages. This is a hand-run operation: write the reassignment plan
   to the change ticket first.
 
-Under either path, change the 67 declared topic replicas to 3 in the manifests only once their
-actual replica sets are 3 (so Git never claims a state the cluster does not have), and keep
-`min.insync.replicas` at 1 during this step.
+Before planning a reassignment, inventory the live topic partitions and the current GitOps
+`KafkaTopic` resources for the target cluster. Compare the inventories so the plan covers declared
+topics and broker-managed internal topics. Record the observed scope with the change evidence.
+
+After verifying three live replicas for every partition, set `spec.replicas: 3` on all of that
+cluster's declared `KafkaTopic` resources. Keep `min.insync.replicas` at 1 during this step.
 
 Verify (read-only):
 
