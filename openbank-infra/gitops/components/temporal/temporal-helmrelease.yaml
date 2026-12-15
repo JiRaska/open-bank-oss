@@ -41,6 +41,13 @@ spec:
             limits:
               cpu: "2"
               memory: 2Gi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
           config:
             persistence:
               defaultStore: default
@@ -89,6 +96,11 @@ spec:
           # numHistoryShards (chart default 512) is immutable and unaffected.
           frontend:
             replicaCount: 2
+            containerSecurityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
             podDisruptionBudget:
               maxUnavailable: 1
             deploymentStrategy:
@@ -120,6 +132,11 @@ spec:
                 memory: 512Mi
           history:
             replicaCount: 2
+            containerSecurityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
             podDisruptionBudget:
               maxUnavailable: 1
             deploymentStrategy:
@@ -151,6 +168,11 @@ spec:
                 memory: 1Gi
           matching:
             replicaCount: 2
+            containerSecurityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
             podDisruptionBudget:
               maxUnavailable: 1
             deploymentStrategy:
@@ -184,6 +206,11 @@ spec:
           # path -- so it stays at one replica.
           worker:
             replicaCount: 1
+            containerSecurityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
             resources:
               requests:
                 cpu: 200m
@@ -194,6 +221,17 @@ spec:
 
         admintools:
           enabled: true
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containerSecurityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           resources:
             requests:
               cpu: 50m
@@ -204,6 +242,17 @@ spec:
 
         schema:
           useHelmHooks: true
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containerSecurityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
 
         dynamicConfig:
           "system.defaultNamespace": "openbank-default"
@@ -261,6 +310,25 @@ spec:
         matchLabels:
           cnpg.io/cluster: temporal-db
   imageName: ghcr.io/cloudnative-pg/postgresql:18.6
+  # Explicit restricted-PSS contract for the operator-generated instance Pods.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 26
+    runAsGroup: 26
+    fsGroup: 26
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 26
+    runAsGroup: 26
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
   storage:
     storageClass: gp3
     size: 10Gi
