@@ -139,7 +139,6 @@ const SERVICE_DESC: Record<string, Bilingual> = {
   'dispute': bi('Reklamace karet a chargebacky (Proces vymáhání při podvodu)', EDITORIAL['dispute'].desc),
   'sepa-instant': bi('Zpracování okamžitých EUR plateb v reálném čase (Clearing SCT Inst)', EDITORIAL['sepa-instant'].desc),
 }
-}
 
 // Tri-state health, so the catalog can tell apart a service that simply isn't
 // deployed in this environment (most of the 33-service fleet in the sandbox)
