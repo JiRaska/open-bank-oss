@@ -204,6 +204,7 @@ URGENT_PREEMPT_CONTEXT = "merge-train/urgent-preempted"   # App marker: this hea
 URGENT_DAILY_CAP_DEFAULT = 5       # MERGE_TRAIN_URGENT_DAILY_CAP: distinct PRs owner-labelled urgent per UTC day
 URGENT_CLOCK_CONTEXT = "merge-train/urgent-since"     # App marker: first tick this head outranked the other lanes
 URGENT_DROPPED_CONTEXT = "merge-train/urgent-dropped"  # App marker: this head's urgent priority was dropped
+URGENT_NA_CONTEXT = "merge-train/urgent-na"   # App marker: `merge-priority:urgent` does not apply to this (non-strict) head
 # Lane caps come from repo variables (`vars.X || 'default'`) so the owner can tune them without a PR.
 # A variable is operator input, not reviewed code: anything but a plain int in [0, LANE_CAP_MAX] falls
 # back to the reviewed default and says so, rather than crashing the tick or opening an unbounded lane.
@@ -881,6 +882,7 @@ class Member:
     ref: str = ""
     files: list[str] = field(default_factory=list)
     author: str = ""
+    labels: list = field(default_factory=list)
 
 
 def parse_extra_gates(text: str) -> dict[str, str] | None:
@@ -1819,6 +1821,11 @@ def urgent_prs(gh, repo: str, strict: list, cap: int, now: float | None = None) 
     owner = repo.split("/", 1)[0]
     day = time.strftime("%Y-%m-%d", time.gmtime(time.time() if now is None else now))
     grants = gh.urgent_grants_today(day, owner)
+    if grants is not None:
+        # #16931: only strict-lane grants spend the cap. A labelled fast-lane PR is reported N/A
+        # (urgent_na) and its grant must not push a strict PR past the daily cap.
+        keep = set(labelled)
+        grants = {n: at for n, at in grants.items() if n in keep}
     out: set[int] = set()
     for n in labelled:
         why = urgent_refusal(n, gh.issue_events(n), owner, grants, cap, day)
@@ -1827,6 +1834,25 @@ def urgent_prs(gh, repo: str, strict: list, cap: int, now: float | None = None) 
         else:
             out.add(n)
     return out
+
+
+def urgent_na(gh, strict: list, cands: list, apps: dict, shadow: bool) -> None:
+    """#16931: `merge-priority:urgent` on a PR outside the strict lane (a fast-lane candidate) grants
+    nothing there — the urgent lane only pre-empts the strict reservation — and must no longer spend the
+    daily cap in silence (urgent_prs counts only strict-lane grants). Report each such head N/A once:
+    a fixed-text App status, re-derived from this tick's own view like every other marker."""
+    strict_nums = {v["number"] for _st, v in strict}
+    for m in cands:
+        if m.number in strict_nums or URGENT_LABEL not in (getattr(m, "labels", None) or []):
+            continue
+        if URGENT_NA_CONTEXT in (apps.get(m.number) or {}):
+            continue
+        log(f"#{m.number:>6} urgent    not applicable: fast-lane PR — the label only pre-empts the strict "
+            "lane; it grants nothing here and does not spend the daily cap")
+        if not shadow:
+            gh.post_status(m.head_sha, "success",
+                           "urgent: not applicable to this lane — no priority, no cap spend",
+                           context=URGENT_NA_CONTEXT)
 
 
 # Owner hotfix lane (ADR-0343 amendment 2026-11-21, #17006). An owner-blessed PR merges through GitHub's
@@ -4704,7 +4730,8 @@ def live_candidates(gh, git, repo: str, required: list[str], base: str, untraina
                 red.append((view, failing))
         if ok:
             out.append(Member(n, view["title"], view["body"], fetched, view["head_ref"], view["created_at"],
-                              ref=fetched, files=files, author=view.get("author") or ""))
+                              ref=fetched, files=files, author=view.get("author") or "",
+                              labels=list(view.get("labels") or [])))
             apps[n] = app
         if len(out) >= limit and red is None:
             break
@@ -5438,6 +5465,7 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
         return summary
     relevant = served_relevant_fixes(gh, git, base, strict, main_red, main_cache)
     urgent = urgent_expire(gh, strict, urgent_prs(gh, repo, strict, urgent_cap), time.time(), shadow)
+    urgent_na(gh, strict, cands, apps, shadow)
     preempted: list[int] = []
     holder, timed_out = strict_reservation(git, base, strict, shadow,
                                            fixes=strict_fixes(gh, git, base, strict, main_red, main_cache),
@@ -5819,6 +5847,7 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             base, regen_text, strict, red, cands, apps, main_red, main_cache = settle_view(gh, git, repo, required, stuck)
         relevant = served_relevant_fixes(gh, git, base, strict, main_red, main_cache)
         urgent = urgent_expire(gh, strict, urgent_prs(gh, repo, strict, urgent_cap), time.time(), shadow)
+        urgent_na(gh, strict, cands, apps, shadow)
         preempted = []
         holder, timed_out = strict_reservation(git, base, strict, shadow,
                                                fixes=strict_fixes(gh, git, base, strict, main_red, main_cache),
@@ -7331,6 +7360,80 @@ def urgent_strict_self_test(check) -> None:
     gh = _Gh()
     check("urgent: shadow posts no marker", post_urgent_marks(gh, [("pending", view(1, "cur-x"))], [1], True) == []
           and gh.statuses == [])
+
+
+def urgent_na_self_test(check) -> None:
+    """#16931: `merge-priority:urgent` on a fast-lane PR was inert yet still spent the daily urgent cap.
+    Now: the labelled fast-lane head is reported N/A once per head (fixed-text App status, nothing in
+    shadow), its grant does not count toward the cap, and a green fix still precedes a non-fix strict
+    holder on a red main (that precedence is unchanged by this lane)."""
+    now = 2_000_000_000.0
+    day = time.strftime("%Y-%m-%d", time.gmtime(now))
+
+    class _R:
+        def __init__(self, rc=0, out=""):
+            self.returncode, self.stdout = rc, out
+
+    def git(*a, **_k):   # heads named cur-* contain main
+        if a[:2] == ("merge-base", "--is-ancestor"):
+            return _R(0 if a[3].startswith("cur-") else 1)
+        return _R(0, "")
+
+    class _Gh:
+        def __init__(self):
+            self.statuses = []
+            self.apps: dict = {}
+        def app_statuses(self, sha):
+            return self.apps.get(sha, {})
+        def post_status(self, sha, state, desc, context=STATUS_CONTEXT, **_k):
+            self.statuses.append((sha, context))
+            self.apps.setdefault(sha, {})[context] = (state, desc)
+
+    strict = [("green", {"number": 1, "head_sha": "cur-1", "labels": [URGENT_LABEL]})]
+    cands = [Member(1, "", "", "cur-1", "", "", labels=[URGENT_LABEL]),
+             Member(2, "", "", "cur-2", "", "", labels=[URGENT_LABEL])]
+    gh = _Gh()
+    urgent_na(gh, strict, cands, {}, False)
+    check("urgent_na: a labelled fast-lane PR gets one N/A status; the strict urgent PR is untouched",
+          gh.statuses == [("cur-2", URGENT_NA_CONTEXT)], str(gh.statuses))
+    urgent_na(gh, strict, cands, gh.apps, False)
+    check("urgent_na: the N/A marker is not re-posted on the same head", gh.statuses.count(("cur-2", URGENT_NA_CONTEXT)) == 1,
+          str(gh.statuses))
+    gh = _Gh()
+    urgent_na(gh, strict, cands, {}, True)
+    check("urgent_na: shadow posts nothing", gh.statuses == [], str(gh.statuses))
+    gh = _Gh()
+    urgent_na(gh, strict, [Member(3, "", "", "cur-3", "", "", labels=[])], {}, False)
+    check("urgent_na: an unlabelled fast-lane PR gets no status", gh.statuses == [], str(gh.statuses))
+
+    # Cap relief: only strict-lane grants are counted, so a fast-lane grant cannot push a strict PR
+    # past the daily cap. End to end through urgent_prs (API stubbed), grants rank 1..3, cap 2.
+    o = "JiRaska"
+    def ev(n, at):
+        return {"event": "labeled", "actor": {"login": o}, "label": {"name": URGENT_LABEL},
+                "created_at": at, "issue": {"number": n}}
+    class _Gh2(_Gh):
+        def urgent_grants_today(self, d, owner, label=URGENT_LABEL):
+            return {1: f"{day}T08:00:00Z", 2: f"{day}T09:00:00Z", 3: f"{day}T10:00:00Z"}
+        def issue_events(self, n):
+            return [ev(n, f"{day}T0{n + 7}:00:00Z")]
+    ghr = _Gh2()
+    strict3 = [("green", {"number": 1, "head_sha": "cur-1", "labels": [URGENT_LABEL], "app": {}}),
+               ("green", {"number": 3, "head_sha": "cur-3", "labels": [URGENT_LABEL], "app": {}})]
+    got = urgent_prs(ghr, "JiRaska/r", strict3, 2, now=now)
+    check("urgent_na: a fast-lane grant does not spend the daily cap (both strict grants admitted)",
+          got == {1, 3}, str(got))
+
+    # Unchanged precedence on a red main: a green fix still takes the reservation over a non-fix holder,
+    # with the fast-lane urgent PR reported N/A the same tick.
+    red = {"Validate manifests": "failure"}
+    holder = {"number": 7, "head_sha": "cur-holder", "labels": [], "app": {}}
+    fixer = {"number": 8, "head_sha": "cur-fix", "labels": [URGENT_LABEL], "app": {}, "fix": ["Validate manifests"]}
+    h, _t = strict_reservation(git, "b", [("pending", holder), ("green", fixer)], now=now,
+                               fixes=strict_fixes(None, git, "b", [("pending", holder), ("green", fixer)], red),
+                               urgent=set(), main_red=True)
+    check("urgent_na + main red: a green fix still precedes a non-fix strict holder (unchanged)",
+          h == 8, f"holder={h}")
 
 
 def train_turn_main_red_self_test(check) -> None:
@@ -11425,6 +11528,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
         train_turn_main_red_self_test(check)
         fix_preempts_strict_self_test(check)
         urgent_strict_self_test(check)
+        urgent_na_self_test(check)
         deferral_chain_self_test(check)
         hotfix_lane_self_test(check)
         strict_aging_self_test(check)
