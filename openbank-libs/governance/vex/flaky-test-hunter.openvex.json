@@ -124,6 +124,22 @@
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "The advisory's affected range is io.netty:netty-codec-dns >=4.2.0.Final and <=4.2.15.Final (4.2.x line only). The fleet resolves netty on the 4.1.x line (4.1.136.Final, pinned in openbank.dependency-vulnerability-pins.gradle.kts), which the advisory does not list as affected; the 4.2.x sighting in the dependency graph is the Gradle dependency-graph tooling classpath, not any service's runtime classpath.",
       "timestamp": "2026-07-29T13:07:57Z"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-118259"
+      },
+      "status": "affected",
+      "action_statement": "Resolved io.opentelemetry:opentelemetry-api is 1.62.0, managed by the Quarkus platform BOM io.quarkus.platform:quarkus-bom:3.40.1.2 (openbank-libs/gradle/libs.versions.toml). CVE-2026-118259 (alias GHSA-ccrj-gw8r-854m, CWE-1333) is the quadratic-backtracking CPU DoS in W3CTraceContextPropagator.extract() when parsing tracestate headers containing long runs of spaces or tabs without a following comma; it is fixed in 1.67.0. The resolved 1.62.0 sits on the same 1.x release line the advisory's bound classifies (affected <= 1.66.0), so the vulnerable W3CTraceContextEncoding.decodeTraceState code IS present in the resolved artifact - the cross-line range caveats of the VEX README (#4716) do not apply to this single-line bound. Remediation is NOT a resolutionStrategy.force to 1.67.0: aligning the whole io.opentelemetry family on 1.67.0 was measured on openbank-sanctions-service's @QuarkusTest suite and breaks Quarkus boot two ways (NoSuchMethodError: ExporterBuilderUtil.validateEndpoint in quarkus-opentelemetry's OTelExporterRecorder; NoClassDefFoundError: io/opentelemetry/api/internal/InstrumentationUtil from instrumentation-api 2.28.1), as recorded in build-logic/src/main/kotlin/openbank.dependency-vulnerability-pins.gradle.kts. The fix requires a Quarkus platform that ships opentelemetry >= 1.67.0; as of this writing the newest platform (3.40.1.1 / 3.40.1.2) manages 1.62.0, so none exists. Compensating control (same reachability analysis as for CVE-2026-45292 in this file): W3C trace-context extraction runs only on the in-mesh trace-context path between services (Istio STRICT mTLS, mutually authenticated); the customer-facing edge does not accept or forward attacker-supplied tracestate headers, so the quadratic-parse path is not reachable from untrusted input. Residual risk: low-severity CPU DoS (CVSS 3.1 A:L, EPSS 0.49%) on the authenticated in-mesh path only, no data exposure.",
+      "timestamp": "2026-12-15T12:00:00Z",
+      "products": [
+        {
+          "@id": "pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0?type=jar"
+        },
+        {
+          "@id": "pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0"
+        }
+      ]
     }
   ]
 }
