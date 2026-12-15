@@ -148,6 +148,96 @@ data class ProtectedAccountEscalatedEvent(
     override val eventType = "ProtectedAccountEscalated"
 }
 
+/** §304c(4): the bank called on the debtor to designate a new enforced account by [dueBy]. */
+data class ProtectedAccountRedesignationRequestedEvent(
+    override val aggregateId: UUID,
+    override val version: Long,
+    val partyId: UUID,
+    val accountId: UUID,
+    val currentEnforcedAccountId: UUID?,
+    val requestedBy: String,
+    val requestedOn: LocalDate,
+    val letterReference: String,
+    val dueBy: LocalDate,
+    /** Provenance of [dueBy]: pack requirement + revision, or configuration, and its verification. */
+    val deadlineBasis: String,
+    override val occurredAt: Instant,
+    val sourceService: String = SOURCE_SERVICE,
+) : DomainEvent(occurredAt) {
+    override val aggregateType = AGGREGATE_TYPE
+    override val eventType = "ProtectedAccountRedesignationRequested"
+}
+
+/** The debtor's signed designation was recorded and awaits a second identity. Not yet effective. */
+data class ProtectedAccountDesignationRecordedEvent(
+    override val aggregateId: UUID,
+    override val version: Long,
+    val partyId: UUID,
+    val designatedAccountId: UUID,
+    val recordedBy: String,
+    val documentReference: String,
+    override val occurredAt: Instant,
+    val sourceService: String = SOURCE_SERVICE,
+) : DomainEvent(occurredAt) {
+    override val aggregateType = AGGREGATE_TYPE
+    override val eventType = "ProtectedAccountDesignationRecorded"
+}
+
+data class ProtectedAccountDesignationRejectedEvent(
+    override val aggregateId: UUID,
+    override val version: Long,
+    val partyId: UUID,
+    val rejectedAccountId: UUID,
+    val rejectedBy: String,
+    val reason: String,
+    override val occurredAt: Instant,
+    val sourceService: String = SOURCE_SERVICE,
+) : DomainEvent(occurredAt) {
+    override val aggregateType = AGGREGATE_TYPE
+    override val eventType = "ProtectedAccountDesignationRejected"
+}
+
+/**
+ * The enforced (source) account of an established protected account switched (§304c(4)). This is
+ * the event a funds-routing consumer switches on: read [enforcedAccountId], never the designation
+ * event. Both ids were validated as the debtor's own accounts at this bank.
+ */
+data class ProtectedAccountEnforcedAccountRedesignatedEvent(
+    override val aggregateId: UUID,
+    override val version: Long,
+    val partyId: UUID,
+    val accountId: UUID,
+    val previousEnforcedAccountId: UUID?,
+    val enforcedAccountId: UUID,
+    /** Four-eyes audit: the caller, the designation recorder and a different confirmer. */
+    val requestedBy: String,
+    val designatedBy: String,
+    val confirmedBy: String,
+    val documentReference: String,
+    val dueBy: LocalDate,
+    val completedOn: LocalDate,
+    val completedLate: Boolean,
+    override val occurredAt: Instant,
+    val sourceService: String = SOURCE_SERVICE,
+) : DomainEvent(occurredAt) {
+    override val aggregateType = AGGREGATE_TYPE
+    override val eventType = "ProtectedAccountEnforcedAccountRedesignated"
+}
+
+data class ProtectedAccountRedesignationEscalatedEvent(
+    override val aggregateId: UUID,
+    override val version: Long,
+    val partyId: UUID,
+    val dueBy: LocalDate,
+    /** REQUESTED (no designation yet) or DESIGNATED (awaiting the confirmer). */
+    val redesignationStatus: String,
+    override val occurredAt: Instant,
+    val sourceService: String = SOURCE_SERVICE,
+) : DomainEvent(occurredAt) {
+    override val aggregateType = AGGREGATE_TYPE
+    override val eventType = "ProtectedAccountRedesignationEscalated"
+}
+
 private const val SOURCE_SERVICE = "account-service"
 private const val AGGREGATE_TYPE = "ProtectedAccountRequest"
 const val ENFORCEMENT_SCOPE_EXCLUDED = "EXCLUDED_FROM_GENERAL_ENFORCEMENT"
