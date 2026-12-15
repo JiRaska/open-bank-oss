@@ -82,7 +82,7 @@ class IncidentClassifierTest {
         )
 
         assertThat(classification.category).isEqualTo(IncidentCategory.DATA_BREACH)
-        assertThat(classification.severity).isEqualTo(IncidentSeverity.P4_LOW)
+        assertThat(classification.severity).isEqualTo(IncidentSeverity.P3_MEDIUM)
         assertThat(classification.majorIncident).isFalse()
     }
 
