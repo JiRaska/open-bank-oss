@@ -14,6 +14,7 @@ This documentation is published directly by the service at the management endpoi
 | [04 — Data](./04-data.md) | Data, analytics, DBA | Migrations, and why nothing operational is persisted |
 | [05 — Operations](./05-operations.md) | DevOps, SRE, release engineers | Build, deploy, runbooks, SLO |
 | [06 — Compliance](./06-compliance.md) | Compliance, audit, GRC | DORA Art. 17 incident reporting, EBA ICT, OWASP mapping |
+| [08 — Incident classification](./08-incident-classification.md) | Compliance, audit, GRC | DORA Art. 17(4) criteria as reference data, deterministic category rules, severity mapping |
 
 ## TL;DR
 
