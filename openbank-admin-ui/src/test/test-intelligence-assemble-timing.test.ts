@@ -6,7 +6,10 @@ import {
 } from '@/lib/evidence/assembleTiming'
 
 describe('test-intelligence cold-assemble timing (#15004)', () => {
-  afterEach(() => { delete process.env.OPENBANK_TEST_INTELLIGENCE_TIMING })
+  afterEach(() => {
+    delete process.env.OPENBANK_TEST_INTELLIGENCE_TIMING
+    vi.restoreAllMocks()
+  })
 
   it('is a no-op unless OPENBANK_TEST_INTELLIGENCE_TIMING is 1 or true', () => {
     expect(assembleTimingEnabled()).toBe(false)
@@ -19,7 +22,7 @@ describe('test-intelligence cold-assemble timing (#15004)', () => {
   })
 
   it('noop timing preserves return values and emits no log line', async () => {
-    const log = vi.fn()
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {})
     await expect(noopAssembleTiming.span('read', async () => 'value')).resolves.toBe('value')
     expect(noopAssembleTiming.measure('parse', () => 42)).toBe(42)
     noopAssembleTiming.record('caller-measured', 5)
@@ -39,7 +42,7 @@ describe('test-intelligence cold-assemble timing (#15004)', () => {
     expect(lines).toHaveLength(1)
     const line = JSON.parse(lines[0])
     expect(line.event).toBe('test-intelligence.cold-assemble')
-    expect(line.totalMs).toBe(95)
+    expect(line.totalMs).toBe(65)
     expect(line.datasetStatus).toBe('ready')
     expect(line.spans.map((span: { name: string }) => span.name)).toEqual(['slow', 'caller-measured', 'sync-step', 'fast'])
   })

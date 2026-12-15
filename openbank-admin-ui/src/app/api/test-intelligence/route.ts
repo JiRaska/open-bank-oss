@@ -277,7 +277,7 @@ async function attachLiveJourneys(report: TestIntelligenceReport, timing: Assemb
         },
       },
     }
-  }))
+  })))
   // A scheduled k6 synthetic is both an availability journey and a measured runtime
   // performance observation. Keep the Kubernetes verdict authoritative for the journey,
   // but surface only actually published k6 metrics in the dedicated Performance view too.
@@ -518,7 +518,8 @@ async function assembleReport(file: string, publishedReader: ReturnType<typeof c
   // Per-read timing for the cold assemble (#15004). No-op unless the flag is set, so the
   // steady-state path is unchanged; the emitted line is what tells the warm-up work WHERE
   // the cold seconds are spent, which the issue requires before optimizing.
-  const timing = assembleTimingEnabled() ? createAssembleTiming() : noopAssembleTiming
+  const timingEnabled = assembleTimingEnabled()
+  const timing = timingEnabled ? createAssembleTiming() : noopAssembleTiming
   const commitReads = { attempted: 0, hit: 0, miss: 0, error: 0, disabled: 0, totalMs: 0, maxMs: 0, slowestComponent: null as string | null }
   const published = await timing.span('published-snapshot.read', () => publishedReader.read())
   const dataset = datasetMeta(published)
@@ -549,7 +550,7 @@ async function assembleReport(file: string, publishedReader: ReturnType<typeof c
     // Cold process, populated store: one store read per component, bounded by the reader's
     // internal concurrency — the fan-out most likely to dominate a cold assemble, so each
     // read is timed and the counts/totals are aggregated into the emitted line.
-    const timedCommitRead = async (component: string, commit: string) => {
+    const timedCommitRead = timingEnabled ? async (component: string, commit: string) => {
       commitReads.attempted += 1
       const start = Date.now()
       const result = await commitEvidence.read(component, commit)
@@ -562,7 +563,7 @@ async function assembleReport(file: string, publishedReader: ReturnType<typeof c
       else commitReads.disabled += 1
       timing.record(`commit-evidence.read ${component}`, ms, result.status)
       return result
-    }
+    } : (component: string, commit: string) => commitEvidence.read(component, commit)
     const joined = await timing.span('overlay-running-evidence', () => overlayRunningEvidence(compatible, running, timedCommitRead))
     const current = timing.measure('runtime-freshness.enforce', () => enforceRuntimeFreshness(joined))
     const [withJourneys, withClientExperience] = await Promise.all([
@@ -571,6 +572,10 @@ async function assembleReport(file: string, publishedReader: ReturnType<typeof c
     ])
     const report = { ...withJourneys, clientExperiences: withClientExperience.clientExperiences }
     return { report: timing.measure('ai-eval-assurance.attach', () => attachAiEvalAssurance(report)), runningKnown: running !== null, dataset }
+  } catch {
+    return { report: emptyReport(published.status === 'stale'
+      ? `Published Test Intelligence snapshot stale and no usable snapshot was available: ${published.error ?? 'unknown reason'}`
+      : 'test-intelligence.json is not bundled'), runningKnown: false, dataset }
   } finally {
     timing.finish({ datasetStatus: dataset.status, commitEvidence: commitReads })
   }
