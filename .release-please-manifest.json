@@ -1,6 +1,6 @@
 {
-  "openbank-account-service": "0.43.0",
-  "openbank-admin-ui": "4.45.1",
+  "openbank-account-service": "0.43.1",
+  "openbank-admin-ui": "4.46.0",
   "openbank-agent-service": "1.36.0",
   "openbank-aml-service": "0.22.0",
   "openbank-anacredit-service": "0.11.1",
@@ -42,7 +42,7 @@
   "openbank-pension-service": "3.1.5",
   "openbank-pension-fund-service": "2.1.1",
   "openbank-pid-service": "0.11.2",
-  "openbank-product-catalog": "1.20.0",
+  "openbank-product-catalog": "1.21.0",
   "openbank-psd2-service": "0.11.13",
   "openbank-incentive-service": "0.9.1",
   "openbank-referral-service": "0.7.0",
@@ -73,5 +73,6 @@
   "openbank-card-processing-service": "0.8.0",
   "openbank-products": "0.8.0",
   "openbank-markets": "0.3.1",
-  "openbank-regulatory-obligations-watcher": "0.2.0"
+  "openbank-regulatory-obligations-watcher": "0.2.0",
+  "openbank-document-renderer": "0.1.0"
 }

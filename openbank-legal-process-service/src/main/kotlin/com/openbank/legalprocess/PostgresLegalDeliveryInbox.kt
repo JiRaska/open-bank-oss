@@ -34,15 +34,12 @@ class PostgresLegalDeliveryInbox(private val dataSource: DataSource) :
         val message = evidence.message
         val delivery = evidence.delivery
         require(message.size in 1..MAX_SIGNED_EVIDENCE_BYTES && delivery.size in 1..MAX_SIGNED_EVIDENCE_BYTES)
-        val digest = MessageDigest.getInstance("SHA-256")
-        digest.update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(message.size).array())
-        digest.update(message)
         val observed = ObservedLegalDelivery(
             sourceNamespace = "isds:$mailboxNamespace",
             deliveryId = messageId,
             route = IntakeRoute.CZ,
             evidenceId = Ids.newId(),
-            contentSha256 = HexFormat.of().formatHex(digest.digest(delivery)),
+            contentSha256 = isdsIntakeDigest(message, delivery),
         )
         return transact { connection ->
             val outcome = record(connection, observed, isIsds = true)
@@ -158,4 +155,12 @@ class PostgresLegalDeliveryInbox(private val dataSource: DataSource) :
             VALUES (?, ?, ?)
         """
     }
+}
+
+/** Digest of both immutable ISDS intake artifacts, with explicit message framing. */
+internal fun isdsIntakeDigest(message: ByteArray, delivery: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    digest.update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(message.size).array())
+    digest.update(message)
+    return HexFormat.of().formatHex(digest.digest(delivery))
 }

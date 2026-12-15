@@ -19,10 +19,11 @@ import com.openbank.libs.persistence.outbox.OutboxMessage
  *
  * `aggregateId` is the account id: that is the dimension every consumer filters and joins on.
  */
-fun BalanceEvent.toOutboxMessage(mapper: ObjectMapper): OutboxMessage = OutboxMessage(
+fun BalanceEvent.toOutboxMessage(mapper: ObjectMapper, synthetic: Boolean = false): OutboxMessage = OutboxMessage(
     eventId = eventId,
     aggregateId = accountId,
     eventType = eventType.name,
     payload = mapper.writeValueAsString(this),
     createdAt = occurredAt.toInstant(),
+    synthetic = synthetic,
 )

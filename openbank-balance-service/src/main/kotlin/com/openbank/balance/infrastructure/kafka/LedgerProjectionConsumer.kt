@@ -9,6 +9,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.`in`.AccountBookedChange
 import com.openbank.balance.application.port.`in`.LedgerProjectionUseCase
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.messaging.SyntheticTaintKafkaRail
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.reactive.messaging.Incoming
@@ -47,6 +49,11 @@ class LedgerProjectionConsumer(
         ],
     )
     @Incoming("ledger-events-in")
+    suspend fun consumeRecord(payload: String, metadata: IncomingKafkaRecordMetadata<String, String>?) {
+        val headers = metadata?.headers?.associate { it.key() to it.value()?.toString(Charsets.UTF_8) }.orEmpty()
+        SyntheticTaintKafkaRail.withTaintFrom(headers) { consume(payload) }
+    }
+
     suspend fun consume(payload: String) {
         if (!projectionEnabled) return
 

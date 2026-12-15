@@ -24,12 +24,13 @@ private data class CaseState(
     val caseId: UUID,
     val reference: String,
     val restricted: Boolean,
+    val effectivelyRestricted: Boolean,
     val revision: Int,
     val assignee: String?,
     val createdAt: Instant,
 )
 
-private data class InstrumentState(val revision: Int)
+private data class InstrumentState(val revision: Int, val restricted: Boolean)
 
 private val MAPPER = jacksonObjectMapper()
 private val MAP_TYPE = object : TypeReference<Map<String, String>>() {}
@@ -43,11 +44,15 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
         require(command.reference.isNotBlank() && command.reference.length <= MAX_REFERENCE) {
             "Invalid case reference"
         }
-        val snapshot = command.instrument.validated()
-        validateEvidence(snapshot)
+        val requested = command.instrument
+        val receiptId = caseEvidenceReceiptId(requested.evidenceReference)
+        if (receiptId == null) validateEvidence(requested.validated())
         val caseId = Ids.newId()
         val instrumentId = Ids.newId()
         return transaction { db ->
+            val snapshot = receiptId?.let {
+                db.resolveCaseReceiptEvidence(it, actor, command.restricted, requested)
+            } ?: requested
             db.update(INSERT_CASE, caseId, command.reference, command.restricted)
             db.update(
                 INSERT_CASE_REVISION,
@@ -69,7 +74,8 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
         require(offset >= 0) { "Negative offset" }
         return transaction { db ->
             val rows = db.query(
-                "$CASE_SELECT WHERE (? OR NOT restricted) ORDER BY created_at DESC, case_id DESC LIMIT 51 OFFSET ?",
+                "$CASE_SELECT WHERE (? OR NOT $EFFECTIVE_CASE_RESTRICTED) " +
+                    "ORDER BY created_at DESC, case_id DESC LIMIT 51 OFFSET ?",
                 actor.restrictedClearance,
                 offset,
             ) { buildList { while (next()) add(caseState()) } }
@@ -124,10 +130,13 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
     ): LegalInstrumentRevisionView {
         validateActor(actor)
         require(expectedRevision >= 0) { "Invalid expected revision" }
-        val valid = snapshot.validated()
-        validateEvidence(valid)
+        val receiptId = caseEvidenceReceiptId(snapshot.evidenceReference)
+        if (receiptId == null) validateEvidence(snapshot.validated())
         return transaction { db ->
             val state = findInstrument(db, caseId, instrumentId, actor)
+            val valid = receiptId?.let {
+                db.resolveCaseReceiptEvidence(it, actor, state.restricted, snapshot)
+            } ?: snapshot
             val replay = state.revision == expectedRevision + 1 &&
                 latestInstrumentDigest(db, caseId, instrumentId, state.revision) == valid.digest()
             if (state.revision != expectedRevision && !replay) throw LegalCaseConflict()
@@ -178,7 +187,7 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
     private fun findCase(db: Connection, caseId: UUID, actor: LegalCaseActor, lock: Boolean = false): CaseState {
         val suffix = if (lock) " FOR UPDATE" else ""
         return db.query(
-            "$CASE_SELECT WHERE case_id = ? AND (? OR NOT restricted)$suffix",
+            "$CASE_SELECT WHERE case_id = ? AND (? OR NOT $EFFECTIVE_CASE_RESTRICTED)$suffix",
             caseId,
             actor.restrictedClearance,
         ) {
@@ -194,7 +203,7 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
         actor: LegalCaseActor,
     ): InstrumentState = db.query(LOCK_INSTRUMENT, caseId, instrumentId, actor.restrictedClearance) {
         if (!next()) throw LegalCaseMissing()
-        InstrumentState(getInt("current_revision"))
+        InstrumentState(getInt("current_revision"), getBoolean("effectively_restricted"))
     }
 
     private fun view(db: Connection, state: CaseState): LegalCaseView {
@@ -339,7 +348,8 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
         const val MAX_ACTOR = 255
         const val UNIQUE_VIOLATION = "23505"
         const val CASE_SELECT = """
-            SELECT case_id, reference, restricted, current_revision, assignee, created_at FROM legal_case
+            SELECT c.case_id, c.reference, c.restricted, c.current_revision, c.assignee, c.created_at,
+                   $EFFECTIVE_CASE_RESTRICTED AS effectively_restricted FROM legal_case c
         """
         const val INSTRUMENT_SELECT = """
             SELECT r.case_id, r.instrument_id, r.revision, r.kind, r.jurisdiction, r.subject_party_id,
@@ -373,8 +383,9 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
         const val UPDATE_INSTRUMENT_REVISION =
             "UPDATE legal_instrument SET current_revision = ? WHERE case_id = ? AND instrument_id = ?"
         const val LOCK_INSTRUMENT = """
-            SELECT i.current_revision FROM legal_instrument i JOIN legal_case c USING (case_id)
-            WHERE i.case_id = ? AND i.instrument_id = ? AND (? OR NOT c.restricted)
+            SELECT i.current_revision, $EFFECTIVE_CASE_RESTRICTED AS effectively_restricted
+            FROM legal_instrument i JOIN legal_case c USING (case_id)
+            WHERE i.case_id = ? AND i.instrument_id = ? AND (? OR NOT $EFFECTIVE_CASE_RESTRICTED)
             FOR UPDATE OF i, c
         """
         const val INSERT_AUDIT = """
@@ -395,7 +406,7 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
 private fun legalCaseView(state: CaseState, instruments: List<LegalInstrumentRevisionView>) = LegalCaseView(
     caseId = state.caseId,
     reference = state.reference,
-    restricted = state.restricted,
+    restricted = state.effectivelyRestricted,
     revision = state.revision,
     assignee = state.assignee,
     createdAt = state.createdAt,
@@ -406,6 +417,7 @@ private fun ResultSet.caseState() = CaseState(
     caseId = getObject("case_id", UUID::class.java),
     reference = getString("reference"),
     restricted = getBoolean("restricted"),
+    effectivelyRestricted = getBoolean("effectively_restricted"),
     revision = getInt("current_revision"),
     assignee = getString("assignee"),
     createdAt = instant("created_at"),

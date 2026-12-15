@@ -11,7 +11,7 @@ quarkus:
   # a native binary.
   native:
     resources:
-      includes: "catalog-packs/**"
+      includes: "catalog-packs/**,legal-packs/**"
   http:
     port: 8104
     limits:

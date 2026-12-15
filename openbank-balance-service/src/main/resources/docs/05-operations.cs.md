@@ -106,3 +106,14 @@ Soubor `build.gradle.kts` této služby neuvádí závislosti, které sdílí ka
 ## MCP tenant zákazníků bez client-id
 
 Pojmenovaný OIDC tenant `mcp-customer` (JWT zákazníků pro `/api/v1/mcp-balances/*`, aktivní jen při `BALANCE_MCP_ENABLED`) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny se ověřují lokálně proti JWKS a připnutému issueru a `token.audience: openbank-balance-service` token stále váže na tuto službu. Kontrola: CI gate `oidc-inbound-introspection-secret`.
+
+### Syntetické platební rezervace
+
+V sandboxovém pilotu přijímá Balance syntetické rezervace CZK pouze od ověřené služby Transaction
+pro určený zdrojový účet každé větve. Nastavte `OPENBANK_BALANCE_SYNTHETIC_HOLDS_SOURCE_ACCOUNT_ID` a povolte
+`OPENBANK_BALANCE_SYNTHETIC_HOLDS_ENABLED` až po schválení fixture. Pro zpáteční větev nastavte
+`OPENBANK_BALANCE_SYNTHETIC_HOLDS_RETURN_ACCOUNT_ID` na odlišný účet stejné fixture. Pro samotnou
+odchozí větev ho nechte nenastavený. Účty musí odpovídat fixture Edge a Ledger. Před nastavením
+vazby vypořádejte na obou účtech stávající platby a aktivní rezervace. Při návratu nejprve zakažte nové
+rezervace a ponechte vazbu účtu do vypořádání stávajících rezervací. Poté vazbu odstraňte nebo
+vraťte obraz služby. Sloupec s původem rezervace ponechte pro opakování a audit.

@@ -6,15 +6,14 @@
 # WeasyPrint actually dlopen's at request time (Pango/HarfBuzz text shaping)
 # plus the already-built virtualenv — no compiler, no dev headers.
 #
-# This is a standalone, non-JVM, non-release-please-tracked helper image
-# (like the OPA sidecar): it is not an `openbank-*-service` with a
-# version.txt, so it is built/deployed independently of the fleet's Gradle
-# release axis.
+# This is a standalone, non-JVM helper image (like the OPA sidecar), not an
+# `openbank-*-service` and outside the fleet's Gradle build. Its version.txt
+# and release-please registration give it an independent release axis.
 
 # Digest-pinned per Scorecard Pinned-Dependencies (multi-arch manifest-list digest — the
 # platform-specific image is resolved from this at pull time). Refresh alongside a Python
 # patch bump: `crane digest python:3.14-slim` or the registry API.
-FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS builder
 
 # Build-time-only packages. libpango/libharfbuzz runtime .so's are also
 # installed here so `pip install` can link/validate against them if a
@@ -39,7 +38,7 @@ ENV PATH="/opt/venv/bin:${PATH}"
 # upgrades pip to a verified version and installs every (transitive) runtime dependency.
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
-FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS runtime-base
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS runtime-base
 
 # Runtime-only shared libraries WeasyPrint needs (text shaping via Pango +
 # HarfBuzz, image decoding via libjpeg/openjp2). This mirrors the official

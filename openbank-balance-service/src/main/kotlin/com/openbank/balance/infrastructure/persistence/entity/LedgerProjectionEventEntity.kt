@@ -29,6 +29,10 @@ class LedgerProjectionEventEntity {
     @Column(name = "branch_book_id", updatable = false)
     var branchBookId: UUID? = null
 
+    // Older dedup rows did not record origin. New facts pin it for every replay.
+    @Column(name = "synthetic", updatable = false)
+    var synthetic: Boolean? = null
+
     @Id
     @Column(name = "journal_entry_id", nullable = false)
     lateinit var journalEntryId: UUID
