@@ -26,6 +26,14 @@ authorization follow the existing paths. An absent value preserves the existing 
 so a missing or stale binding must stop fixture provisioning. To remove the fixture, consume its
 onboarding events before removing the binding.
 
+### Currency-specific balance reads (ADR-0374)
+
+The existing Account read permission and customer ownership check run before a requested
+currency can select an active pocket on the same account. The query accepts an ISO currency,
+not a pocket or owner identifier. Missing pockets fail closed and the response identifies the
+same account and selected currency. A caller that omits the query retains the primary balance
+behavior.
+
 ## 2. Data flow (DFD)
 
 ```

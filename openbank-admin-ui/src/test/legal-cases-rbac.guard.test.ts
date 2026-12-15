@@ -73,6 +73,7 @@ describe('legal cases access (#16324)', () => {
     const holders = (p: keyof typeof PERMISSIONS) => LEGAL.filter(r => hasPermission([r], p))
     expect(holders('legal:case-write')).toEqual([ROLES.LEGAL_OFFICER, ROLES.LEGAL_SUPERVISOR])
     expect(holders('legal:reply-draft')).toEqual([ROLES.LEGAL_OFFICER, ROLES.LEGAL_SUPERVISOR])
+    expect(holders('legal:reply-requeue')).toEqual([ROLES.LEGAL_SUPERVISOR])
     expect(holders('legal:classify')).toEqual([ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL])
     expect(holders('legal:protected-record')).toEqual([ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER])
     expect(holders('legal:court-notice')).toEqual([ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL])
