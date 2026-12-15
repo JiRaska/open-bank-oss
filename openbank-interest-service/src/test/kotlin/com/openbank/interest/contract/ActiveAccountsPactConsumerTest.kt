@@ -234,7 +234,10 @@ class ActiveAccountsPactConsumerTest {
     }
 
     private fun assertAccountHttpStatus(status: Int, call: () -> Any?) {
-        assertThatThrownBy(call)
+        assertThatThrownBy {
+            call()
+            Unit
+        }
             .isInstanceOfSatisfying(AccountHttpException::class.java) { failure ->
                 assertThat(failure.status).isEqualTo(status)
             }
