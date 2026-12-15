@@ -57,6 +57,19 @@ def main():
     declared = entry["declared_intent_p95_ms"]
     measured_history = entry.get("measured_p95_ms") or {}
 
+    invalid_references = []
+    for name in declared:
+        reference = measured_history.get(name)
+        if reference is not None and (
+            isinstance(reference, bool)
+            or not isinstance(reference, (int, float))
+            or not math.isfinite(reference)
+            or reference < 0
+        ):
+            invalid_references.append(name)
+    if invalid_references:
+        return fail(f"invalid measured p(95) reference for declared metric(s): {', '.join(invalid_references)}")
+
     rows = []
     invalid = []
     for name, threshold in declared.items():
@@ -73,7 +86,7 @@ def main():
             reference = threshold
             reference_kind = "declared-intent"
         delta = p95 - reference
-        percent = (delta / reference * 100.0) if reference else 0.0
+        percent = (delta / reference * 100.0) if reference else (0.0 if p95 == 0 else float("inf"))
         if reference_kind == "measured-history":
             status = "ok" if percent <= args.regression_percent else "regression"
         else:
