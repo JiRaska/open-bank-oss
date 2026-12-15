@@ -4,7 +4,7 @@ Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 
 -->
 # Threat model — account-service
 
-- **Date:** 2026-12-10
+- **Date:** 2026-12-15
 - **Status:** Lightweight STRIDE/DFD (ADR-0030 D2). Money-path bounded context.
 - **Service ADR:** see `docs/adr/` (account lifecycle); platform controls per ADR-0029/0030/0034.
 
@@ -79,6 +79,7 @@ holder facts remain separate data sources for the GSFT completeness checks.
 | **R**epudiation | Operator denies freezing an account | AuditEvent per lifecycle transition (immutable, ADR audit) |
 | **I**nfo disclosure | IBAN / account enumeration via `/iban/{iban}` | AuthZ on lookup; rate limiting at gateway; no PII in IBAN response beyond need |
 | **I**nfo disclosure / **IDOR** | Customer reads another party's account/balance via a guessed id (reads are gated by role, not ownership; the edge calls with a ROLE_OPERATOR M2M token) | Primary control is at the customer-edge (resolves ownership before proxying, finding A1). **Defense-in-depth here:** when a call carries `X-Customer-Party-Id` the read must belong to that party, else 404 (no existence oracle) — catches an edge bug/new route that forwards the header but skips its own check. Operator/service reads (no header) unaffected. |
+| **I**nfo disclosure | An existing account reader uses the optional `currency` on `GET /api/v1/accounts/{accountId}/balance` to read a secondary pocket rather than only the primary balance | The same RBAC, OPA `account.read` and customer-ownership checks run before pocket selection, so the parameter grants no cross-account access. Only an operable pocket on the already-authorized account can be selected; a missing or closed pocket answers 404 before the balance read. The endpoint remains read-only and performs no currency conversion. |
 | **I**nfo disclosure | Domain metrics leak PII / enable per-customer inference via high-cardinality labels | `DomainMetrics` low-cardinality contract (ADR-0077): `openbank.accounts.created` tagged only by `product_type` (closed `AccountType` enum) + `currency`; `openbank.accounts.closed` adds a `reason` **normalized to a closed set** (`customer_request`/`regulatory`/`fraud`/`inactivity`/`unspecified`/`other`) — the operator-supplied free-text reason never becomes a label; outbox-backlog gauge tagged only by `service`. Never an account id, IBAN, party id, or balance. Counters increment only after the commit + publish. `/q/metrics` is cluster-internal |
 | **I**nfo disclosure | Authorization-id enumeration via the revoke route: `DELETE /api/v1/accounts/{accountId}/authorizations/{authorizationId}` distinguishing "this id exists on another account" from "this id does not exist" | `AuthorizationNotFoundExceptionMapper` and `AuthorizationNotOnAccountExceptionMapper` both answer 404 with a byte-identical `AUTHORIZATION_NOT_FOUND` body, so an operator scoped to one account gets no existence oracle over ids on accounts they do not hold. The distinction is kept in a WARN log, not on the wire. Same posture as the `X-Customer-Party-Id` row above. |
 | **S**poofing / **E**oP | Forged or replayed `PARTY_CREATED`, or a party-ACTIVE event (`KYC_STATUS_CHANGED` / `PARTY_UPDATED`), for a COMPANY / SOLE_TRADER causes an unreviewed automatic business account | Only party-service publishes `openbank.party.events` (Kafka mTLS + KafkaUser ACLs); opening is **flag-gated default-OFF** (`openbank.account.onboarding.open-business-accounts`, sandbox only) so production keeps operator opening; the account opens `PENDING_ACTIVATION` (no debit/credit) and activates only when party-service's KYC+AML two-key gate flips the party ACTIVE; idempotent per party (`onboarding-business-account-<partyId>` + existing-CURRENT check) so a replay opens nothing; TRUST and unknown types are never opened; no savings account and no welcome bonus for business accounts |
@@ -145,6 +146,17 @@ not change any existing request's outcome until explicitly flipped.
 
 ## 6. Change log
 
+- **2026-12-15** — **Optional currency-pocket balance reads (#15999).** The existing
+  `GET /api/v1/accounts/{accountId}/balance` inbound REST surface now accepts an optional ISO 4217
+  `currency` query parameter. Omitting it preserves the primary-currency read; supplying a secondary
+  currency selects only an operable pocket on the same account and then uses the existing
+  balance-service read. A missing or closed pocket and a missing balance answer 404, and an invalid
+  currency answers 400. **Information disclosure is the changed risk:** an already-authorized caller
+  can read an active secondary balance as well as the primary one, but RBAC, OPA `account.read` and
+  customer-ownership refusal are unchanged and run before selection, so no other account becomes
+  readable. There is no new route, caller, role, network edge, currency conversion or money mutation.
+  A non-primary read adds one bounded pocket lookup before the existing downstream call. Rollback:
+  revert the optional parameter and pocket selection; callers that omit `currency` are unaffected.
 - **2026-12-10** — **External legal-restriction read model and permanent source-failure barrier
   (#18548, ADR-0397 D2).** `restriction-snapshots-in` consumes the external compacted
   `openbank.restriction.snapshots` topic into V41 projection/watermark tables; malformed,

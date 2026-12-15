@@ -113,6 +113,14 @@ freeze placed through `POST .../freeze` is never lifted by a party event, and fr
 that is frozen because of its party makes the freeze the operator's. `reason` is `ACCOUNT_FROZEN`
 in both cases. No customer notification is sent for a party-standing freeze.
 
+### Currency-pocket balance
+
+`GET /api/v1/accounts/{accountId}/balance` returns the account's primary-currency balance by
+default. The optional `currency` query parameter selects an active secondary pocket instead, for
+example `?currency=CZK`. A missing or closed selected pocket and a missing balance answer `404`;
+an invalid currency answers `400`. The read performs no currency conversion or balance mutation
+and keeps the existing `account.read` authorization and customer-ownership checks.
+
 ### Authorizations
 
 ```http
