@@ -5,6 +5,7 @@
 package com.openbank.account.integration
 
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -64,6 +65,9 @@ class ProtectedAccountRedesignationIT {
 
     @Inject
     lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var registry: MeterRegistry
 
     private val db get() = ProtectedAccountDb(dataSource)
     private val today = LocalDate.now(ZoneId.of("Europe/Prague"))
@@ -263,39 +267,45 @@ class ProtectedAccountRedesignationIT {
             Claim(key = "sub", value = "legal-rd-sweep"),
         ],
     )
-    fun `the real sweep escalates an overdue call exactly once, past a poisoned row, and the list shows it`() {
+    fun `the real sweep gets past 200 permanently failing rows, escalates a newer call and records failures`() {
         val party = UUID.randomUUID()
         val (id, _) = seedEstablished(party)
         // A call made 20 days ago: due 6 days ago under the 14-calendar-day default.
         json().body(mapOf("letterReference" to "LTR-OLD", "requestedOn" to today.minusDays(20).toString()))
             .post("$PATH/$id/redesignation").then().statusCode(200)
-        // A poisoned overdue row: its escalation write fails in the database (test-only trigger),
-        // so that item fails on every sweep without stopping the escalation of the good row.
-        val (poisoned, _) = seedEstablished(UUID.randomUUID())
-        db.sql(
-            "UPDATE protected_account_requests SET redesignation_status = 'REQUESTED', " +
-                "redesignation_requested_by = 'o', redesignation_requested_on = ?, redesignation_letter_ref = 'L', " +
-                "redesignation_due_by = ?, redesignation_deadline_basis = 'test', redesignation_requested_at = now() " +
-                "WHERE id = ?",
-            today.minusDays(20),
-            today.minusDays(6),
-            poisoned,
-        )
+        // The 200 oldest rows fail every update. The good row is newer than the whole first page.
+        val poisoned = (1..200).map {
+            val (id, _) = seedEstablished(UUID.randomUUID())
+            db.sql(
+                "UPDATE protected_account_requests SET redesignation_status = 'REQUESTED', " +
+                    "redesignation_requested_by = 'o', redesignation_requested_on = ?, redesignation_letter_ref = 'POISON', " +
+                    "redesignation_due_by = ?, redesignation_deadline_basis = 'test', redesignation_requested_at = now() " +
+                    "WHERE id = ?",
+                today.minusDays(20),
+                today.minusDays(7),
+                id,
+            )
+            id
+        }
         db.sql(
             "CREATE OR REPLACE FUNCTION pa_rd_poison() RETURNS trigger AS ${'$'}${'$'} BEGIN " +
                 "RAISE EXCEPTION 'poisoned row'; END ${'$'}${'$'} LANGUAGE plpgsql",
         )
         db.sql(
             "CREATE TRIGGER pa_rd_poison BEFORE UPDATE ON protected_account_requests FOR EACH ROW " +
-                "WHEN (OLD.id = '$poisoned'::uuid) EXECUTE FUNCTION pa_rd_poison()",
+                "WHEN (OLD.redesignation_letter_ref = 'POISON') EXECUTE FUNCTION pa_rd_poison()",
         )
 
         assertThat(awaitTrue { db.outboxTypes(id).contains("ProtectedAccountRedesignationEscalated") }).isTrue()
         Thread.sleep(SETTLE_MILLIS) // several more sweeps
         assertThat(db.outboxTypes(id).count { it == "ProtectedAccountRedesignationEscalated" }).isEqualTo(1)
-        assertThat(db.query("SELECT redesignation_escalated_at FROM protected_account_requests WHERE id = ?", poisoned))
-            .isNull()
-        assertThat(db.outboxTypes(poisoned)).doesNotContain("ProtectedAccountRedesignationEscalated")
+        poisoned.forEach { poisonedId ->
+            assertThat(db.query("SELECT redesignation_escalated_at FROM protected_account_requests WHERE id = ?", poisonedId))
+                .isNull()
+            assertThat(db.outboxTypes(poisonedId)).doesNotContain("ProtectedAccountRedesignationEscalated")
+        }
+        assertThat(registry.counter("openbank.protected_account.escalation.failures", "kind", "re-designation").count())
+            .isGreaterThanOrEqualTo(200.0)
         db.sql("DROP TRIGGER pa_rd_poison ON protected_account_requests")
 
         val page = request().queryParam("status", "ESTABLISHED").queryParam("overdue", "true").queryParam("size", 200)
@@ -310,7 +320,8 @@ class ProtectedAccountRedesignationIT {
             .queryParam("overdue", "true")
             .queryParam("size", 200)
             .get(PATH).then().log().ifValidationFails().statusCode(200).extract().jsonPath().getList<String>("items.id")
-        assertThat(otherStatus).doesNotContain(id.toString(), poisoned.toString())
+        assertThat(otherStatus).doesNotContain(id.toString())
+        assertThat(otherStatus).doesNotContainAnyElementsOf(poisoned.map(UUID::toString))
 
         val notOverdue = request().queryParam("overdue", "false").queryParam("size", 200)
             .get(PATH).then().log().ifValidationFails().statusCode(200).extract().jsonPath().getList<String>("items.id")

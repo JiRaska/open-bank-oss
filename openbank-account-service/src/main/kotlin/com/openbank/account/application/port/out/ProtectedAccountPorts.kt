@@ -54,10 +54,10 @@ interface ProtectedAccountRequestRepository {
      * past `dueBy`, the rest past `operationalDueBy`. Only those — the sweep never loads the
      * whole open book.
      */
-    suspend fun findOverdueIds(today: LocalDate, limit: Int): List<UUID>
+    suspend fun findOverdueIds(today: LocalDate, limit: Int, excluded: Set<UUID>): List<UUID>
 
     /** Ids of unescalated, open §304c(4) re-designations already past their deadline on [today]. */
-    suspend fun findOverdueRedesignationIds(today: LocalDate, limit: Int): List<UUID>
+    suspend fun findOverdueRedesignationIds(today: LocalDate, limit: Int, excluded: Set<UUID>): List<UUID>
 
     /**
      * One page of requests, newest first, for the back-office work list. [status] and [overdue]

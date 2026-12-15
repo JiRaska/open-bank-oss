@@ -131,23 +131,32 @@ class ProtectedAccountRequestRepositoryImpl(
         find("noticeSourceMessageId", sourceMessageId).firstResult<ProtectedAccountRequestEntity>()
     }.awaitSuspending()?.id
 
-    override suspend fun findOverdueIds(today: LocalDate, limit: Int): List<UUID> = Panache.withSession {
+    override suspend fun findOverdueIds(today: LocalDate, limit: Int, excluded: Set<UUID>): List<UUID> =
+        Panache.withSession {
+        val exclusion = if (excluded.isEmpty()) "" else " and id not in :excluded"
+        val params = mutableMapOf<String, Any>(
+            "finished" to listOf(ProtectedAccountRequestStatus.ESTABLISHED, ProtectedAccountRequestStatus.WITHDRAWN),
+            "awaiting" to ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE,
+            "today" to today,
+        )
+        if (excluded.isNotEmpty()) params["excluded"] = excluded
         find(
-            "escalatedAt is null and status not in ?1 and " +
-                "((status = ?2 and dueBy < ?3) or (status <> ?2 and operationalDueBy < ?3)) " +
-                "order by operationalDueBy asc",
-            listOf(ProtectedAccountRequestStatus.ESTABLISHED, ProtectedAccountRequestStatus.WITHDRAWN),
-            ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE,
-            today,
+            "escalatedAt is null and status not in :finished and " +
+                "((status = :awaiting and dueBy < :today) or (status <> :awaiting and operationalDueBy < :today))" +
+                exclusion + " order by operationalDueBy asc",
+            params,
         ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
     }.awaitSuspending().map { it.id }
 
-    override suspend fun findOverdueRedesignationIds(today: LocalDate, limit: Int): List<UUID> = Panache.withSession {
+    override suspend fun findOverdueRedesignationIds(today: LocalDate, limit: Int, excluded: Set<UUID>): List<UUID> =
+        Panache.withSession {
+        val exclusion = if (excluded.isEmpty()) "" else " and id not in :excluded"
+        val params = mutableMapOf<String, Any>("open" to OPEN_REDESIGNATION, "today" to today)
+        if (excluded.isNotEmpty()) params["excluded"] = excluded
         find(
-            "redesignationEscalatedAt is null and redesignationStatus in ?1 and redesignationDueBy < ?2 " +
-                "order by redesignationDueBy asc",
-            OPEN_REDESIGNATION,
-            today,
+            "redesignationEscalatedAt is null and redesignationStatus in :open and redesignationDueBy < :today" +
+                exclusion + " order by redesignationDueBy asc",
+            params,
         ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
     }.awaitSuspending().map { it.id }
 
