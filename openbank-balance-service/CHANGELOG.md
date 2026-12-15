@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.0](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.26.2...balance-service-v1.27.0) (2026-12-15)
+
+
+### Features
+
+* **balance:** scope synthetic transfer holds to the sandbox fixture ([#18887](https://github.com/JiRaska/open-bank-oss/issues/18887)) ([8eb7f69](https://github.com/JiRaska/open-bank-oss/commit/8eb7f69ca5bacee2be47a1b67f3b7e8789f60974))
+
 ## [1.26.2](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.26.1...balance-service-v1.26.2) (2026-12-12)
 
 

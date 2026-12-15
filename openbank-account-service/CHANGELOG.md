@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.2](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.1...account-service-v0.43.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **account:** select a currency pocket for balance reads ([#18917](https://github.com/JiRaska/open-bank-oss/issues/18917)) ([56bcd9b](https://github.com/JiRaska/open-bank-oss/commit/56bcd9b735c078d48cf585cd3ef502aadc9b652b))
+
 ## [0.43.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.0...account-service-v0.43.1) (2026-12-14)
 
 
