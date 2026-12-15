@@ -22,6 +22,8 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    # merge-train.py of #18939 after merging main, reviewed with #18939.
+    '216097cba8a0f2142d68bc03d6d335732d09f281',
     # merge-train.py of #18937 (every non-plain xargs operand names its literal containing directory), reviewed with #18937.
     '18e6b2552fb0b63e1143f4f3f717ff96542cc27e',
     # merge-train.py of #18937 (all xargs glob forms name their containing judge directory), reviewed with #18937.

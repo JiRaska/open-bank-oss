@@ -228,6 +228,9 @@ class PolicyEvidenceTests(unittest.TestCase):
             proof.app_authorization(copy.deepcopy(github.pull), old.REPO, github)
 
 
+    def test_reviewed_216097cb_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('216097cba8a0f2142d68bc03d6d335732d09f281')
+
     def test_reviewed_18e6b255_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('18e6b2552fb0b63e1143f4f3f717ff96542cc27e')
 
