@@ -28,12 +28,16 @@ QUALIFIER = rf"(?:{IDENTIFIER}\s*\.\s*)?"
 TABLE = rf"(?:ONLY\s+)?{QUALIFIER}{IDENTIFIER}(?:\s*\*)?"
 REWRITE = re.compile(
     rf"\b(?:UPDATE\s+|DELETE\s+FROM\s+)(?:ONLY\s+)?{QUALIFIER}(?:{JOURNAL}|{PARTITION})"
-    rf"|\bTRUNCATE\s+(?:TABLE\s+)?(?:{TABLE}\s*,\s*)*(?:ONLY\s+)?{QUALIFIER}{JOURNAL}",
+    rf"|\bTRUNCATE\s+(?:TABLE\s+)?(?:{TABLE}\s*,\s*)*(?:ONLY\s+)?{QUALIFIER}{JOURNAL}"
+    rf"|\bMERGE\s+INTO\s+{QUALIFIER}(?:{JOURNAL}|{PARTITION})\b[^;]*"
+    rf"\bWHEN\s+MATCHED\b[^;]*\bTHEN\s+(?:UPDATE|DELETE)\b"
+    rf"|\bINSERT\s+INTO\s+{QUALIFIER}(?:{JOURNAL}|{PARTITION})\b[^;]*"
+    rf"\bON\s+CONFLICT\b[^;]*\bDO\s+UPDATE\b",
     re.IGNORECASE,
 )
 UNSAFE_PARTITION_CHANGE = re.compile(
     rf"\bTRUNCATE\s+(?:TABLE\s+)?(?:{TABLE}\s*,\s*)*(?:ONLY\s+)?{QUALIFIER}{PARTITION}"
-    rf"|\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:{TABLE}\s*,\s*)*{QUALIFIER}{PARTITION}"
+    rf"|\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:{TABLE}\s*,\s*)*{QUALIFIER}(?:{JOURNAL}|{PARTITION})"
     rf"|\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?{QUALIFIER}{PARENT}\s+DETACH\s+PARTITION\b",
     re.IGNORECASE,
 )
@@ -95,6 +99,59 @@ def self_test() -> None:
         ("SELECT ledger_declare_repair('approved repair'); UPDATE journal_lines SET journal_id = 1;", False),
         ("UPDATE journal_lines SET journal_id = 1; SELECT ledger_declare_repair('too late');", True),
         ("UPDATE journal_lines_archive SET journal_id = 1;", False),
+        (
+            "MERGE INTO journal_entries AS target USING source ON target.id = source.id "
+            "WHEN MATCHED THEN UPDATE SET status = source.status;",
+            True,
+        ),
+        (
+            'MERGE INTO public."journal_lines" AS target USING source ON target.id = source.id '
+            "WHEN MATCHED AND target.status = 'POSTED' THEN DELETE;",
+            True,
+        ),
+        (
+            "MERGE INTO public /* qualifier */ . /* target */ journal_entries AS target "
+            "USING source ON target.id = source.id WHEN MATCHED THEN UPDATE SET status = source.status;",
+            True,
+        ),
+        (
+            "SELECT ledger_declare_repair('approved repair'); "
+            "MERGE INTO journal_entries AS target USING source ON target.id = source.id "
+            "WHEN MATCHED THEN UPDATE SET status = source.status;",
+            False,
+        ),
+        (
+            "MERGE INTO journal_entries AS target USING source ON target.id = source.id "
+            "WHEN NOT MATCHED THEN INSERT (id) VALUES (source.id);",
+            False,
+        ),
+        (
+            "INSERT INTO journal_entries (id) VALUES (1) "
+            "ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status;",
+            True,
+        ),
+        (
+            'INSERT INTO "book data"."journal_lines" (id) VALUES (1) '
+            "ON CONFLICT (id) DO UPDATE SET journal_id = EXCLUDED.journal_id;",
+            True,
+        ),
+        (
+            "INSERT INTO public /* qualifier */ . journal_entries (id) VALUES (1) "
+            "ON /* conflict */ CONFLICT (id) DO /* rewrite */ UPDATE SET status = EXCLUDED.status;",
+            True,
+        ),
+        (
+            "SELECT ledger_declare_repair('approved repair'); "
+            "INSERT INTO journal_lines (id) VALUES (1) "
+            "ON CONFLICT (id) DO UPDATE SET journal_id = EXCLUDED.journal_id;",
+            False,
+        ),
+        ("INSERT INTO journal_entries (id) VALUES (1) ON CONFLICT (id) DO NOTHING;", False),
+        ("MERGE INTO journal_entries_archive USING source ON target.id = source.id WHEN MATCHED THEN DELETE;", False),
+        ("INSERT INTO journal_lines_archive (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET id = 2;", False),
+        ("SELECT 'MERGE INTO journal_entries USING source ON true WHEN MATCHED THEN UPDATE SET id = 1';", False),
+        ("SELECT 'INSERT INTO journal_lines (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET id = 2';", False),
+        ("-- MERGE INTO journal_entries USING source ON true WHEN MATCHED THEN DELETE;\nSELECT 1;", False),
     )
     partition_cases = (
         ('TRUNCATE TABLE staging, ONLY public."journal_entries_2026";', True),
@@ -108,6 +165,13 @@ def self_test() -> None:
         ("-- Rollback: DROP TABLE journal_entries_2028;\nCREATE INDEX ON journal_entries_2028 (id);", False),
         ("SELECT 'DROP TABLE journal_entries_2028';", False),
         ("DROP TABLE journal_entries_archive;", False),
+        ("DROP TABLE journal_entries;", True),
+        ("DROP TABLE IF EXISTS public.journal_lines CASCADE;", True),
+        ("DROP /* statement */ TABLE public . \"journal_entries\";", True),
+        ('DROP TABLE "book data" . "journal_lines";', True),
+        ("SELECT 'DROP TABLE journal_entries';", False),
+        ("SELECT 'DROP TABLE journal_lines';", False),
+        ("-- DROP TABLE journal_entries;\nSELECT 1;", False),
     )
     for sql, expected in partition_cases:
         assert unsafe_partition_change(sql) == expected, sql
@@ -140,7 +204,7 @@ def main() -> int:
         checked += 1
         sql = path.read_text(encoding="utf-8")
         if unsafe_partition_change(sql):
-            violations.append((path, "direct journal partition TRUNCATE, DROP or DETACH bypasses the storage audit"))
+            violations.append((path, "direct journal table/partition TRUNCATE, DROP or DETACH bypasses the storage audit"))
         elif undeclared_rewrite(sql):
             violations.append((path, "declare the repair with ledger_declare_repair before rewriting a journal"))
     for path, reason in violations:
