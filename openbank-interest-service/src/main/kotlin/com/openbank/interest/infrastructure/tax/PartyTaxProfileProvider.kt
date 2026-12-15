@@ -82,8 +82,7 @@ class PartyTaxProfileProvider @Inject constructor(
             TaxProfile.FAIL_SAFE_DEFAULT
         }
 
-    private fun resolveProfile(accountId: UUID): Uni<TaxProfile> =
-        accounts.getAccount(accountId).flatMap { lookup ->
+    private fun resolveProfile(accountId: UUID): Uni<TaxProfile> = accounts.getAccount(accountId).flatMap { lookup ->
             when (lookup) {
                 // A missing account cannot carry a tax profile; the recovery below resolves the
                 // failure to the fail-safe default, exactly as any account-service failure did

@@ -121,7 +121,7 @@
             }
           ],
           "pagination": {
-            "hasNextPage": false
+            "hasMore": false
           }
         },
         "generators": {
@@ -182,7 +182,7 @@
                 }
               ]
             },
-            "$.pagination.hasNextPage": {
+            "$.pagination.hasMore": {
               "combine": "AND",
               "matchers": [
                 {

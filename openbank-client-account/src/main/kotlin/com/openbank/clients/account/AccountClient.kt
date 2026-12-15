@@ -63,7 +63,7 @@ class AccountClient private constructor(
     constructor(api: AccountsApi) : this(
         api::getAccount,
         api::getAccountByIban,
-        { partyId -> api.listAccounts(partyId, 20, null) },
+        { partyId -> api.listAccounts(partyId, DEFAULT_PARTY_LIST_LIMIT, null) },
         api::listActiveAccounts,
         { accountId -> api.getAccountBalance(accountId, null) },
     )
@@ -101,6 +101,9 @@ class AccountClient private constructor(
         )
 
     internal companion object {
+        // The generated operation declares the spec-defaulted `limit` as non-null, so the wire
+        // default (20) is passed explicitly; naming it keeps the magic number out of the ctor.
+        private const val DEFAULT_PARTY_LIST_LIMIT = 20
         private const val HTTP_OK = 200
         private const val HTTP_MULTIPLE_CHOICES = 300
         private const val HTTP_NOT_FOUND = 404
@@ -124,7 +127,7 @@ class AccountClient private constructor(
         fun <T> classifyBody(call: Uni<Response>, type: Class<T>): Uni<T> = call
             .onItem().transform { response -> fromBody(response, type) }
             .onFailure(WebApplicationException::class.java).recoverWithUni { failure ->
-                fromBodyError(failure as WebApplicationException, type)
+                fromBodyError(failure as WebApplicationException)
             }
 
         private fun fromResponse(response: Response): AccountLookup = try {
@@ -163,7 +166,7 @@ class AccountClient private constructor(
             }
         }
 
-        private fun <T> fromBodyError(failure: WebApplicationException, type: Class<T>): Uni<T> {
+        private fun <T> fromBodyError(failure: WebApplicationException): Uni<T> {
             val response: Response? = failure.response
             return try {
                 when (val status = response?.status) {
