@@ -35,11 +35,16 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.ClaimType
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.quarkus.vertx.VertxContextSupport
+import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
+import io.vertx.core.Vertx
+import io.vertx.core.internal.ContextInternal
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hamcrest.Matchers.equalTo
@@ -59,6 +64,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -105,6 +111,8 @@ class KybOngoingMonitoringIT {
 
     @Inject lateinit var meters: MeterRegistry
 
+    @Inject lateinit var vertx: Vertx
+
     @ConfigProperty(name = "quarkus.datasource.jdbc.url")
     lateinit var jdbcUrl: String
 
@@ -142,6 +150,21 @@ class KybOngoingMonitoringIT {
 
     private fun <T> onEventLoop(block: suspend () -> T): T =
         VertxContextSupport.subscribeAndAwait { uni(CoroutineScope(Dispatchers.Unconfined)) { block() } }
+
+    private fun <T> onIsolatedEventLoop(block: suspend () -> T): T {
+        val result = CompletableFuture<T>()
+        val duplicated = (vertx.orCreateContext as ContextInternal).duplicate()
+        VertxContextSafetyToggle.setContextSafe(duplicated, true)
+        val dispatcher = Executor { command -> duplicated.runOnContext { command.run() } }.asCoroutineDispatcher()
+        CoroutineScope(dispatcher).launch {
+            try {
+                result.complete(block())
+            } catch (t: Throwable) {
+                result.completeExceptionally(t)
+            }
+        }
+        return result.get(WAIT_SECONDS, TimeUnit.SECONDS)
+    }
 
     private fun run(): MonitoringRunOutcome = onEventLoop { registration.run() }
 
@@ -1178,7 +1201,8 @@ class KybOngoingMonitoringIT {
         // Slow enough that the second relay arrives while the first is inside its call.
         registry.slowBy = SLOW_CALL_MS
 
-        val relays = (1..2).map { CompletableFuture.supplyAsync { run() } }
+        // Each relay needs its own safe duplicated context; sharing the test context breaks Panache after suspension.
+        val relays = (1..2).map { CompletableFuture.supplyAsync { onIsolatedEventLoop { registration.run() } } }
         relays.forEach { it.get(WAIT_SECONDS, TimeUnit.SECONDS) }
 
         assertThat(registeredFor(caseId)).describedAs("one PUT per subject, not one per relay").hasSize(2)
