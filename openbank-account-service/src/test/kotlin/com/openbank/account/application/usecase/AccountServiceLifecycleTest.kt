@@ -60,6 +60,7 @@ import java.util.UUID
  * Lifecycle, lookup and pocket behavior of [AccountService] — the paths not covered by
  * [AccountServiceTest] (which owns opening, search/pagination, sanctions and savings-goal).
  */
+@Suppress("LargeClass")
 class AccountServiceLifecycleTest {
 
     private val fixedInstant = Instant.parse("2024-01-15T12:00:00Z")
