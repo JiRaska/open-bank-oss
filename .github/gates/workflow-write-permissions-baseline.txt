@@ -90,6 +90,7 @@ platform-images.yml|job:build|id-token
 platform-tofu.yml|job:apply|id-token
 platform-tofu.yml|job:infracost|pull-requests
 platform-tofu.yml|job:plan|id-token
+# Scheduled drift detection (#9725): one durable fleet-health tracking issue, isolated from the read-only plan.
 platform-tofu.yml|job:record-drift|issues
 record-agent-merge.yml|job:raise-issue|issues
 # ADR-0404 red-team finding router: the route job files a labelled PUBLIC issue (mitigated class)
