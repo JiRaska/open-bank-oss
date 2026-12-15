@@ -34,7 +34,10 @@ See the [service runbook](svc-transaction.md), ADR-0327 and [issue #11652](https
    ORDER BY c.relname;
    ```
 
-4. Deploy the v2 artifact while dispatch is paused. Flyway adds nullable `next_attempt_at` and `claim_token` to `transaction_outbox` and adds the v2 indexes with plain `CREATE INDEX IF NOT EXISTS`; indexes pre-created above are left in place. Check the app is ready and every replica uses the v2 artifact.
+4. Deploy the v2 artifact while dispatch is paused. Flyway adds nullable `next_attempt_at` and `claim_token` to `transaction_outbox` and adds the v2 indexes with plain `CREATE INDEX IF NOT EXISTS`; indexes pre-created above are left in place.
+   The Flyway callback gives each V29 lock acquisition five seconds. A lock timeout rolls back
+   the migration. Keep dispatch paused and resolve the blocker before retrying. Check the app is
+   ready and every API replica uses the v2 artifact.
 5. Re-enable dispatch through GitOps. Confirm the backlog drains, delivery continues by aggregate, and the retry and DEAD signals remain healthy.
 
 For rollback, pause dispatch and wait for active claims before restoring the compatible v1 artifact. Retain the added columns, indexes and queued rows. The compatible v1 worker resumes its original retry behavior. Kafka delivery remains at least once, so keep event ID deduplication active throughout.

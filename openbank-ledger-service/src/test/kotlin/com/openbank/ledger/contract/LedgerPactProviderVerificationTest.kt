@@ -14,6 +14,8 @@ import au.com.dius.pact.provider.junitsupport.loader.PactFilter
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
+import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -46,6 +48,7 @@ import javax.sql.DataSource
  * production path (balance-service calls ledger with the `service` OIDC role, ADR-0018).
  */
 @QuarkusTest
+@TestProfile(InterestSyntheticPactProfile::class)
 @QuarkusTestResource(com.openbank.ledger.it.PostgresRedpandaTestResource::class)
 @TestSecurity(user = "pact-verifier", roles = ["ROLE_API", "ROLE_OPERATOR"])
 @Provider("openbank-ledger-service")
@@ -59,6 +62,9 @@ import javax.sql.DataSource
 @PactFilter("^(?!" + NEGATIVE_AUTH_STATE + "\$).*\$")
 @IgnoreNoPactsToVerify(ignoreIoErrors = "true")
 class LedgerPactProviderVerificationTest {
+
+    @Inject
+    lateinit var testIdentityAssociation: TestIdentityAssociation
 
     @Inject
     lateinit var dataSource: DataSource
@@ -78,7 +84,7 @@ class LedgerPactProviderVerificationTest {
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
-        context?.verifyInteraction()
+        verifyWithInterestSyntheticIdentity(context, testIdentityAssociation)
     }
 
     /**
@@ -121,6 +127,9 @@ class LedgerPactProviderVerificationTest {
     fun stateWithNoJournalEntries() {
         // No setup needed — a fresh Testcontainer DB has no journals by default.
     }
+
+    @State(INTEREST_SYNTHETIC_PACT_STATE)
+    fun stateWithTrustedInterestSyntheticIdentity() = Unit
 
     @State("the standard chart of accounts is seeded")
     fun stateWithSeededChartOfAccounts() {

@@ -231,3 +231,5 @@ Nastavte `OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID` na UUID vyhrazené syntetick
 jejím založením nebo aktivací ověřte nasazení Account. Operátorské Party API přijímá zadané UUID.
 Výjimka zachová aktivaci účtů CURRENT a SAVINGS a pro toto UUID vynechá kredit i jeho notifikaci.
 Pokud výjimku nepotřebujete, nechte proměnnou nenastavenou.
+
+Čtení zůstatku účtu přijímá volitelnou měnu ISO 4217. Zadaná měna vybírá odpovídající aktivní kapsu, při vynechání se nadále používá primární měna účtu. Chybějící kapsa či zůstatek vrací 404. Tuto kompatibilní změnu nasaďte před požadavky Domestic na měnu držené platby.

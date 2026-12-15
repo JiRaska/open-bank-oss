@@ -123,3 +123,28 @@ Format:
     chaos drill with a measured RTO).
   - `dr-restore-verify.yml` still cannot execute this in CI — no cluster-capable runner and the
     CNPG recovery manifests are not in-repo (#4757), so this drill remains a manual exercise.
+
+---
+
+## 2026-12-13 — Disposable Ledger durability exercise (ADR-0373)
+
+- **Type**: live-failover in a disposable local environment.
+- **Scope**: Ledger HTTP, synchronous PostgreSQL and replicated Kafka.
+- **Participants**: automated drill runner.
+- **Scenario**: Ledger accepted authenticated writes through local Keycloak and the checked-in
+  OPA policy. PostgreSQL had a primary, two standbys and an ANY 1 synchronous quorum. The
+  runner stopped the primary during a write batch, promoted the standby with the highest
+  received WAL and restored a synchronous peer before reopening writes. Kafka used three
+  replica positions, minimum ISR two and an idempotent producer with all-ISR acknowledgements.
+  The runner stopped the partition leader. The separate controller remained available.
+- **Result**: PASS for the disposable scenario. PostgreSQL retained 7 of 7 journal IDs
+  acknowledged before the cut and one request was interrupted. Kafka retained all 16 previously
+  sent event IDs across 24 distinct after-cut event IDs. Three additional deliveries reused
+  existing event IDs. Independent SQL reconciled 24 posted journals, 24 idempotency records
+  and 48 CZK cent lines.
+- **RTO achieved**: database promotion took 2.73 s and the Kafka client observed a new leader
+  after 8.979 s. End-to-end service recovery time was unmeasured.
+- **RPO achieved**: zero observed losses in the explicitly reconciled acknowledgement sets.
+  Time-based RPO and production recovery objectives remain unverified.
+- **Actions**: repeat on the deployed CNPG and Kafka topology under the approved workload.
+  Verify recovery across node and controller loss and quantify service-level recovery time.
