@@ -85,10 +85,12 @@ Vrátí schopnosti skeneru, verzi a pokryté compliance standardy.
 
 ## Endpointy ICT incidentů
 
+Pro nové integrace používejte `/api/v2/ict-incidents`. Verze 1 zůstává dostupná kvůli kompatibilitě, ale kategorii odpovědi `OPERATIONAL_OUTAGE` převádí na původní hodnotu `OTHER`; verze 2 poskytuje úplný výčet kategorií.
+
 ### Nahlásit nový ICT incident
 
 ```http
-POST /api/v1/ict-incidents
+POST /api/v2/ict-incidents
 Content-Type: application/json
 
 {
@@ -105,7 +107,7 @@ Content-Type: application/json
 ### Seznam incidentů
 
 ```http
-GET /api/v1/ict-incidents?status=OPEN&severity=P1_CRITICAL&limit=50&offset=0
+GET /api/v2/ict-incidents?status=OPEN&severity=P1_CRITICAL&limit=50&offset=0
 ```
 
 Query parametry: `status` (OPEN / INVESTIGATING / CONTAINED / RESOLVED / CLOSED), `severity` (P1_CRITICAL / P2_HIGH / P3_MEDIUM / P4_LOW), `limit`, `offset`.
@@ -113,13 +115,13 @@ Query parametry: `status` (OPEN / INVESTIGATING / CONTAINED / RESOLVED / CLOSED)
 ### Získat konkrétní incident
 
 ```http
-GET /api/v1/ict-incidents/{id}
+GET /api/v2/ict-incidents/{id}
 ```
 
 ### Aktualizovat stav incidentu
 
 ```http
-PATCH /api/v1/ict-incidents/{id}/status
+PATCH /api/v2/ict-incidents/{id}/status
 Content-Type: application/json
 
 {
@@ -136,7 +138,7 @@ Content-Type: application/json
 ### Označit jako nahlášený regulátorovi
 
 ```http
-POST /api/v1/ict-incidents/{id}/regulatory-report
+POST /api/v2/ict-incidents/{id}/regulatory-report
 Content-Type: application/json
 
 {
@@ -144,13 +146,13 @@ Content-Type: application/json
 }
 ```
 
-Povinné pro P1_CRITICAL incidenty (nahlásit ČNB do 4 hodin) a P2_HIGH (do 24 hodin).
+Povinné, když posouzení podle čl. 8 klasifikuje incident jako major. Samotná provozní závažnost P1/P2 povinnost hlášení podle DORA neurčuje; viz [Klasifikace ICT incidentů](08-incident-classification.cs.md).
 
 ## Doménové modely
 
 ### Hodnoty IncidentCategory
 
-`AVAILABILITY | INTEGRITY | CONFIDENTIALITY | AUTHENTICITY | UNAUTHORIZED_ACCESS | DATA_BREACH | RANSOMWARE | DDOS | INSIDER_THREAT | SUPPLY_CHAIN | OTHER`
+`AVAILABILITY | INTEGRITY | CONFIDENTIALITY | AUTHENTICITY | UNAUTHORIZED_ACCESS | DATA_BREACH | RANSOMWARE | DDOS | INSIDER_THREAT | SUPPLY_CHAIN | OPERATIONAL_OUTAGE | OTHER`
 
 ### Životní cyklus IncidentStatus
 

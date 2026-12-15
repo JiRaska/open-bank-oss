@@ -1,67 +1,67 @@
 # Klasifikace ICT incidentů (DORA)
 
-První řez #15752: `IctIncident` dříve nesl pouze operátorem zadanou závažnost P1–P4 a výhradně
-bezpečnostní kategorie. Tato stránka dokumentuje deterministickou klasifikaci DORA, která k němu
-nyní v doméně sedí (`com.openbank.securityscanner.domain.IncidentClassification`): šest kritérií
-materiálnosti jako referenční data, uspořádanou tabulku pravidel pro kategorii a mapování
-závažnosti. ADR, tři fáze hlášení s deadlinovými alerty (4 h / 72 h / 1 měsíc) a alert bridge jsou
-další řezy stejného issue.
+Čistý doménový klasifikátor implementuje kritéria materiálnosti a pravidlo major incidentu podle
+[nařízení Komise v přenesené působnosti (EU) 2024/1772](https://eur-lex.europa.eu/eli/reg_del/2024/1772/oj/eng),
+čl. 1–9. Nařízení (EU) 2025/301 upravuje obsah a lhůty hlášení; není zdrojem těchto klasifikačních
+prahů. Fáze hlášení a alert bridge zůstávají dalšími řezy #15752.
 
-## Klasifikační kritéria
+## Vstupy a fail-closed posouzení
 
-Nařízení (EU) 2022/2554 čl. 17(4) s RTS (EU) 2025/301 klasifikuje ICT incidenty podle šesti
-kritérií materiálnosti. Každé je naměřená hodnota na vstupu klasifikátoru
-`IncidentImpactAssessment`; chybějící dimenze defaultují na nulu.
+`IncidentImpactAssessment` sdružuje regulatorní vstupy. Každé měření je nullable: `null` znamená
+**UNKNOWN**, nikoli nulu. Kompletní nulové posouzení může vrátit `P4_LOW / OTHER / major=false`;
+neúplné posouzení vrací `IncidentClassificationStatus.UNKNOWN` s null kategorií a provozní
+závažností. Trojhodnotová logika přesto zachová major výsledek, který už je prokázán známými vstupy.
+Záporné hodnoty a nemožné poměry počtu postižených a celkových klientů či protistran odmítne
+`IllegalArgumentException`.
 
-| Kritérium | Měřeno jako |
+`criticalServicesAffected` je předpoklad podle čl. 6. Nejde o počet služeb T0 ani o sedmý práh
+materiálnosti. Odhady vyžadované čl. 1, 3 a 7 musí volající předat jako explicitní číselné hodnoty;
+klasifikátor je sám nevymýšlí.
+
+## Kritéria materiálnosti čl. 9
+
+| Kritérium | Materiální, když |
 |---|---|
-| `CLIENTS_AFFECTED` | počet zasažených klientů |
-| `DURATION_MINUTES` | minuty narušení služby |
-| `GEOGRAPHIC_SPREAD_PERCENT` | podíl zasaženého provozního footprintu (v procentech) |
-| `DATA_LOSS_RECORDS` | ztracené nebo poškozené záznamy |
-| `CRITICAL_SERVICES_AFFECTED` | počet narušených služeb T0 / money-path |
-| `ECONOMIC_IMPACT_EUR` | přímá náklad v EUR |
+| Klienti, finanční protistrany a transakce | Postižení klienti jsou **> 10 %** klientů používajících službu nebo **> 100 000**; postižené finanční protistrany **> 30 %**; počet či hodnota postižených transakcí **> 10 %** příslušného denního průměru; nebo je postižena relevantní protistrana/klient podle čl. 1 odst. 3. |
+| Reputační dopad | Alespoň jedna podmínka čl. 2: medializace, opakované stížnosti, nemožnost/pravděpodobná nemožnost splnit regulatorní požadavky nebo materiální ztráta/pravděpodobná ztráta klientů či protistran. |
+| Doba trvání a výpadek služby | Incident trvá **> 24 h**, nebo výpadek ICT služby podporující kritickou/důležitou funkci trvá **> 2 h**. Přesně 24 h nebo 2 h práh nesplňuje. |
+| Geografický rozsah | Incident má dopad **alespoň ve 2 členských státech**. |
+| Ztráty dat | Dopad na dostupnost, autenticitu, integritu či důvěrnost podle čl. 5 má/bude mít nepříznivý vliv na obchodní cíle nebo regulatorní povinnosti; nebo dojde k úspěšnému zákeřnému neoprávněnému přístupu, který může vést ke ztrátám dat (čl. 9 odst. 5 písm. b). |
+| Ekonomický dopad | Náklady a ztráty podle čl. 7 bez započtení finančních náhrad jsou **> 100 000 EUR**. Přesně 100 000 EUR práh nesplňuje. |
 
-## Úrovně a prahy
+Striktní a inkluzivní číselné hranice jsou také referenční data v
+`IncidentClassificationCriteria.numericThresholds` a testy je ověřují na limit−1, limit a limit+1.
 
-Každé kritérium mapuje svou hodnotu na stupňovanou úroveň přes tabulku prahů
-`IncidentClassificationCriteria` — kritérium dosáhne úrovně, když je jeho hodnota na minimu této
-úrovně nebo nad ním:
+## Major incident podle čl. 8
 
-| Úroveň | Význam |
-|---|---|
-| `NONE` | pod prvním prahem |
-| `LIMITED` | nejmenší reportovatelný dopad |
-| `SIGNIFICANT` | materiální, stále interní |
-| `EXTENSIVE` | pásmo major incidentu |
-| `SEVERE` | nejhorší třída |
+Incident je major pouze tehdy, když jsou postiženy kritické služby podle čl. 6 **a** zároveň:
 
-**Hodnoty prahů jsou indikativní placeholdery** zvolené pro referenční implementaci; reálná
-čísla bude vlastnit následující ADR. Mění se tabulka, nikdy klasifikátor — klasifikátor je čistá
-funkce nad daty.
+1. je splněn zvláštní práh zákeřného přístupu podle čl. 9 odst. 5 písm. b); nebo
+2. jsou splněny alespoň dva další prahy materiálnosti čl. 9. Samotný čl. 9 odst. 5 písm. b) se do
+   těchto dvou nepočítá; nepříznivý dopad na data podle čl. 9 odst. 5 písm. a) se počítá.
 
-## Pravidla pro kategorii
+Tento regulatorní boolean je nezávislý na provozní závažnosti. Například výpadek kritické služby
+121 minut spolu se ztrátou 100 001 EUR je major i při provozním P2, zatímco více než 100 000
+postižených klientů bez kritické služby může zvýšit provozní závažnost, aniž by šlo o major.
+Agregace opakovaných incidentů podle čl. 8 odst. 2 není v tomto řezu jednotlivého incidentu implementována.
 
-Kategorie vychází z `IncidentCategoryRules`, vyhodnocovaných v pořadí; **první shoda vyhrává**, což
-zajišťuje determinističnost přiřazení:
+## Provozní závažnost a kategorie dat
 
-| Pořadí | Podmínka | Kategorie |
-|---|---|---|
-| 1 | `dataLossRecords > 0` | `DATA_BREACH` (budoucí větev personal-data breach s vlastními 72 hodinami) |
-| 2 | `criticalServicesAffected > 0` | `AVAILABILITY` |
-| 3 | nejvyšší úroveň kritéria ≥ `EXTENSIVE` | `OPERATIONAL_OUTAGE` (nová — provozní výpadky dříve kategorii neměly) |
-| 4 | fallback | `OTHER` |
+Provozní P1–P4 je interní triage politika založená pouze na počtu splněných šesti prahů
+materiálnosti: 0 → P4, 1 → P3, 2–3 → P2, 4–6 → P1. Nemá regulatorní význam a nikdy nevstupuje do
+`majorIncident`.
 
-## Mapování závažnosti
+Dopady na dostupnost, autenticitu, integritu a důvěrnost zůstávají oddělené. Pouze dopad na
+důvěrnost vybere `DATA_BREACH`; dostupnost vybere `AVAILABILITY`, integrita `INTEGRITY` a autenticita
+`AUTHENTICITY`. `personalDataBreach` je samostatné explicitní posouzení podle GDPR/ePrivacy. Ani
+počet záznamů, ani `DATA_BREACH` automaticky nespouští větev hlášení osobního úniku.
 
-Závažnost určuje nejvyšší úroveň dosažená napříč všemi šesti kritérii:
+## REST a event kontrakt
 
-| Nejvyšší úroveň | Závažnost | Major incident |
-|---|---|---|
-| `SEVERE` | `P1_CRITICAL` | ano |
-| `EXTENSIVE` | `P2_HIGH` | ano |
-| `SIGNIFICANT` | `P3_MEDIUM` | ne |
-| `LIMITED` / `NONE` | `P4_LOW` | ne |
-
-`majorIncident` (P1/P2) odpovídá zacházení admin-ui s P1/P2 jako s „major" a je příznakem, od
-kterého se odvodí deadliny fází hlášení v pozdějším řezu.
+`OPERATIONAL_OUTAGE` je v request a response enumech `IncidentCategory` v2 povrchu v `openapi.yaml`
+(verze API kontraktu 2.0.0) i v outbox payloadu. Paralelní v1 povrch zůstává zachovaný; protože jeho
+response enum je uzavřený, mapuje novou hodnotu na `OTHER`. Událost zůstává ve schema verzi 1,
+protože jde o aditivní hodnotu enumu beze změny tvaru. Audit konzument ukládá obecný event payload
+a context konzument čte vybraná JSON pole bez deserializace `category` do uzavřeného enumu, takže
+ani jeden stávající konzument novou hodnotu neodmítne. Kontraktní testy pokrývají v1/v2 OpenAPI
+enumy, reálné HTTP routování a kompatibilní v1 odpověď i serializovanou kategorii v outboxu.
