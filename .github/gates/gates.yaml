@@ -1383,7 +1383,95 @@ gates:
       (no python3 in the admin-ui build image); they had already drifted to 20 of 44 services
       scored differently, so their equivalence is enforced rather than hand-audited.
     review_after: 2027-02-19
-    selftest_inputs: [".github/scripts/check-readiness-collectors-agree.py"]
+    # The self-test copies these trees into a throwaway fixture repo and runs both collectors
+    # against the copy (since #13479 that is every governed module, not just the services): a
+    # change under them can move a scorer, so the self-test must run on that PR, not first on
+    # main (#16599's blind spot; #16680 triage). A newly added governed module is covered only
+    # once it is listed here — the tracer cannot glob, and run-gates validates every path.
+    selftest_inputs:
+      - ".github/scripts/check-readiness-collectors-agree.py"
+      - "docs/runbooks/"
+      - "docs/threat-models/"
+      - "openbank-account-service/"
+      - "openbank-admin-ui/"
+      - "openbank-agent-service/"
+      - "openbank-aml-service/"
+      - "openbank-anacredit-service/"
+      - "openbank-analytics-sink/"
+      - "openbank-ap2-service/"
+      - "openbank-audit-service/"
+      - "openbank-authz-policy-auditor/"
+      - "openbank-balance-service/"
+      - "openbank-billing-service/"
+      - "openbank-campaign-service/"
+      - "openbank-card-issuance-service/"
+      - "openbank-card-processing-service/"
+      - "openbank-case-coordinator-agent/"
+      - "openbank-clearing-service/"
+      - "openbank-clearing-simulator/"
+      - "openbank-communication-service/"
+      - "openbank-consent-service/"
+      - "openbank-context-service/"
+      - "openbank-control-liveness-sentinel/"
+      - "openbank-copilot-service/"
+      - "openbank-customer-edge/"
+      - "openbank-delegation-service/"
+      - "openbank-devops-agent/"
+      - "openbank-dispute-service/"
+      - "openbank-docs-truth-agent/"
+      - "openbank-document-renderer/"
+      - "openbank-document-service/"
+      - "openbank-domestic-payment/"
+      - "openbank-engagement-service/"
+      - "openbank-fetch-broker/"
+      - "openbank-finops-agent/"
+      - "openbank-finrep-service/"
+      - "openbank-flaky-test-hunter/"
+      - "openbank-fraud-service/"
+      - "openbank-fx-service/"
+      - "openbank-governance-auditor/"
+      - "openbank-incentive-service/"
+      - "openbank-infra/gitops/"
+      - "openbank-infra/scripts/"
+      - "openbank-interest-service/"
+      - "openbank-kyb-service/"
+      - "openbank-kyc-service/"
+      - "openbank-ledger-service/"
+      - "openbank-legal-process-service/"
+      - "openbank-lending-service/"
+      - "openbank-libs/governance/"
+      - "openbank-loyalty-service/"
+      - "openbank-markets/"
+      - "openbank-mcp-service/"
+      - "openbank-notification-service/"
+      - "openbank-onboarding-service/"
+      - "openbank-party-service/"
+      - "openbank-pension-fund-service/"
+      - "openbank-pension-service/"
+      - "openbank-pid-service/"
+      - "openbank-product-catalog/"
+      - "openbank-products/"
+      - "openbank-psd2-service/"
+      - "openbank-referral-service/"
+      - "openbank-regulatory-obligations-watcher/"
+      - "openbank-release-steward/"
+      - "openbank-risk-engine/"
+      - "openbank-sanctions-service/"
+      - "openbank-sca-service/"
+      - "openbank-sdd-service/"
+      - "openbank-security-scanner/"
+      - "openbank-sepa-instant/"
+      - "openbank-sepa-payment/"
+      - "openbank-settlement-service/"
+      - "openbank-standing-order-service/"
+      - "openbank-statement-service/"
+      - "openbank-swift-service/"
+      - "openbank-tax-reporting-service/"
+      - "openbank-tpp-registry-service/"
+      - "openbank-transaction-service/"
+      - "openbank-treasury-service/"
+      - "openbank-vop-service/"
+      - "openbank-wealth-service/"
     selftest: |
       python3 .github/scripts/check-readiness-collectors-agree.py --self-test
     min_subjects: 40   # 44 services scored today (2026-08-19)
@@ -1842,6 +1930,7 @@ gates:
       - ".github/scripts/check-edge-decoy-rule-parity.py"
       - "openbank-infra/gitops/components/observability/httproute-edge-decoys.yaml"
       - "openbank-infra/gitops/components/observability/loki-rules-edge-deception.yaml"
+      - "openbank-infra/gitops/components/"  # selftest scans (and copytrees) the whole components tree, not just the two files above
     selftest: |
       python3 .github/scripts/check-edge-decoy-rule-parity.py --selftest
     run: |
@@ -1878,6 +1967,8 @@ gates:
       - ".github/workflows/deception-drill.yml"
       - "openbank-infra/scripts/deception-drill.sh"
       - "openbank-infra/scripts/deception-drill-selftest.sh"
+      - "openbank-infra/gitops/"  # scan() byte-opens every *.yaml here (candidates for SA / bindings / env)
+      - "openbank-infra/aws/envs/sandbox-substrate/"  # scan() reads every *.tf; the selftest copytrees the whole env dir
     selftest: |
       python3 .github/scripts/check-honeytoken-wiring.py --selftest
       bash openbank-infra/scripts/deception-drill-selftest.sh
