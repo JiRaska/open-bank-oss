@@ -52,7 +52,6 @@ class CountryPackConsumptionMigrationTest {
     fun `an expired approved pack does not admit first consumption`() {
         val schema = "v27_expired_${UUID.randomUUID().toString().replace("-", "")}"
         val fixture = seededAtV27(schema)
-        migrate(schema, "28")
         inSchema(schema) { db ->
             db.insertApprovedPack(
                 fixture,
@@ -70,7 +69,6 @@ class CountryPackConsumptionMigrationTest {
     fun `a not yet effective approved pack does not admit first consumption`() {
         val schema = "v27_future_${UUID.randomUUID().toString().replace("-", "")}"
         val fixture = seededAtV27(schema)
-        migrate(schema, "28")
         inSchema(schema) { db ->
             db.insertApprovedPack(fixture, "CURRENT_TIMESTAMP + interval '1 day'", "NULL")
             assertNull(db.consume(fixture.pending, fixture.revision), "a future pack must not admit")
@@ -81,7 +79,6 @@ class CountryPackConsumptionMigrationTest {
     fun `an approved pack admits only inside its validity window`() {
         val schema = "v27_window_${UUID.randomUUID().toString().replace("-", "")}"
         val fixture = seededAtV27(schema)
-        migrate(schema, "28")
         inSchema(schema) { db ->
             db.insertApprovedPack(
                 fixture,
@@ -103,15 +100,16 @@ class CountryPackConsumptionMigrationTest {
     }
 
     @Test
-    fun `V28 refuses a V27 approved manifest without verified signature evidence`() {
-        val schema = "v28_unsigned_${UUID.randomUUID().toString().replace("-", "")}"
+    fun `V27 refuses an approved manifest without verified signature evidence`() {
+        val schema = "v27_unsigned_${UUID.randomUUID().toString().replace("-", "")}"
         val fixture = seededAtV27(schema)
-        inSchema(schema) { db -> db.insertLegacyApprovedPack(fixture) }
-        migrate(schema, "28")
-        inSchema(schema) { db ->
-            assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP"))
-            assertNull(db.consume(fixture.pending, fixture.revision))
-        }
+        val refusal = inSchema(schema) { db -> runCatching { db.insertLegacyApprovedPack(fixture) } }
+        assertEquals(true, refusal.isFailure, "an unsigned approved manifest must be rejected")
+        assertEquals(
+            true,
+            refusal.exceptionOrNull()?.message?.contains("country_pack_manifest_signature_required") == true,
+            "the signature evidence CHECK must reject the row, not a missing migration column",
+        )
     }
 
     /** Permits predate V27 (its insert fence would refuse them), exactly as in production history. */
@@ -151,9 +149,9 @@ class CountryPackConsumptionMigrationTest {
         """
         INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
             channel, customer_segment, digest, snapshot, effective_from, effective_until, proposed_by,
-            approved_by, approved_at, approved_snapshot_hash)
+            approved_by, approved_at, approved_snapshot_hash, pack_references_verified)
         VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, ?, CURRENT_TIMESTAMP - interval '1 day', NULL,
-            ?, ?, CURRENT_TIMESTAMP, encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex'))
+            ?, ?, CURRENT_TIMESTAMP, encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex'), TRUE)
         """.trimIndent(),
         UUID.randomUUID(), fixture.bank, fixture.establishment, fixture.offering, fixture.pack.digest,
         fixture.pack.snapshot, fixture.maker, fixture.checker, fixture.pack.snapshot,
