@@ -5,6 +5,7 @@
 package com.openbank.securityscanner.application
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.domain.error.ResourceNotFoundException
 import com.openbank.security.application.port.out.IctIncidentRepository
 import com.openbank.securityscanner.domain.IctIncident
 import com.openbank.securityscanner.domain.IncidentCategory
@@ -28,7 +29,8 @@ data class ReportIncidentCommand(
     val assignedTo: String?,
 )
 
-class IctIncidentNotFoundException(id: UUID) : RuntimeException("ICT incident not found: $id")
+class IctIncidentNotFoundException(id: UUID) :
+    ResourceNotFoundException("ICT incident not found: $id", code = "ICT_INCIDENT_NOT_FOUND")
 
 /**
  * The DORA ICT incident register.

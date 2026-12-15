@@ -298,6 +298,11 @@ BASELINE: dict[str, str] = {
     "openbank-statement-service:RECONCILIATION,UNKNOWN,UPSTREAM":
         "#5962 — CloseFailure.reason: NOT drift. A deliberate subset of CloseFailureReason; "
         "NOT_VIABLE is skipped rather than recorded, on both paths, so no CloseFailure can carry it.",
+    # NOT drift — the frozen v1 ICT-incident response vocabulary. OPERATIONAL_OUTAGE is served
+    # only by the parallel v2 operations; LegacyIctIncident maps it to OTHER, and the complete
+    # v2 request/response enums pair exactly and need no exception (#15752).
+    "openbank-security-scanner:AUTHENTICITY,AVAILABILITY,CONFIDENTIALITY,DATA_BREACH,DDOS,INSIDER_THREAT,INTEGRITY,OTHER,RANSOMWARE,SUPPLY_CHAIN,UNAUTHORIZED_ACCESS":
+        "#15752 — v1 IctIncident response: deliberate compatibility subset; OPERATIONAL_OUTAGE is v2-only.",
     # NOT drift — the frozen v1 response/request vocabulary. CZ_TERRORISTS is deliberately served
     # only by the parallel v3 operations; the complete eight-value enum pairs exactly and needs no
     # exception. The v1 resource independently enforces the same seven-value allow-list (#10760).
