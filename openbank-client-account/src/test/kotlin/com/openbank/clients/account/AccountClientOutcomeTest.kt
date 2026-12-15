@@ -201,7 +201,8 @@ class AccountClientOutcomeTest {
 
     @Test
     fun `a readable ACTIVE page is the listing answer`() {
-        body = """{"data":[{"id":"${UUID.randomUUID()}","productId":"p-1","accountType":"CURRENT","currencyCode":"CZK"}],"pagination":{"hasMore":true,"nextCursor":"c-2"}}"""
+        body = """{"data":[{"id":"${UUID.randomUUID()}","productId":"p-1","accountType":"CURRENT",""" +
+            """"currencyCode":"CZK"}],"pagination":{"hasMore":true,"nextCursor":"c-2"}}"""
 
         val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
 
@@ -222,7 +223,8 @@ class AccountClientOutcomeTest {
 
     @Test
     fun `a readable party-scoped page is the listing answer`() {
-        body = """{"data":[{"id":"${UUID.randomUUID()}","accountNumber":"CZ6508000000192000145399","accountType":"CURRENT","productId":"${UUID.randomUUID()}","status":"ACTIVE"}]}"""
+        body = """{"data":[{"id":"${UUID.randomUUID()}","accountNumber":"CZ6508000000192000145399",""" +
+            """"accountType":"CURRENT","productId":"${UUID.randomUUID()}","status":"ACTIVE"}]}"""
 
         val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
 
@@ -253,7 +255,9 @@ class AccountClientOutcomeTest {
     fun `an unreadable balance body is AccountBodyException`() {
         body = """{"accountId":"not-a-uuid"}"""
 
-        assertThatThrownBy { AccountClient.classifyBody(get(), AccountBalanceResponse::class.java).await().indefinitely() }
+        assertThatThrownBy {
+            AccountClient.classifyBody(get(), AccountBalanceResponse::class.java).await().indefinitely()
+        }
             .isInstanceOf(AccountBodyException::class.java)
     }
 
@@ -262,7 +266,9 @@ class AccountClientOutcomeTest {
         status = 403
         body = "{}"
 
-        assertThatThrownBy { AccountClient.classifyBody(get(), AccountBalanceResponse::class.java).await().indefinitely() }
+        assertThatThrownBy {
+            AccountClient.classifyBody(get(), AccountBalanceResponse::class.java).await().indefinitely()
+        }
             .isInstanceOfSatisfying(AccountHttpException::class.java) { assertThat(it.status).isEqualTo(403) }
     }
 

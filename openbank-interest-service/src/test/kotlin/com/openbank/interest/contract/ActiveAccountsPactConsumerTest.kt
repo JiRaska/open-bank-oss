@@ -179,9 +179,7 @@ class ActiveAccountsPactConsumerTest {
 
     @Test
     @PactTestFor(pactMethod = "accountBalancePact")
-    fun `the balance binds into AccountBalanceResponse with the three fields the run reads`(
-        mockServer: MockServer,
-    ) {
+    fun `the balance binds into AccountBalanceResponse with the three fields the run reads`(mockServer: MockServer) {
         assertThat(clientDerivedBalancePath())
             .describedAs("AccountServiceClient's @Path no longer produces the path this pact pins")
             .isEqualTo(EXPECTED_BALANCE_PATH)

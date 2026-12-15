@@ -78,27 +78,24 @@ class AccountClient private constructor(
     fun getAccountByIban(iban: String): Uni<AccountLookup> = classify(byIban(iban))
 
     /** `GET /api/v1/accounts?partyId=…` — one page of the party-scoped account list. */
-    fun listAccounts(partyId: UUID): Uni<AccountPage> =
-        classifyBody(
-            byParty?.invoke(partyId) ?: error("listAccounts is not available on a read-only AccountClient"),
-            AccountPage::class.java,
-        )
+    fun listAccounts(partyId: UUID): Uni<AccountPage> = classifyBody(
+        byParty?.invoke(partyId) ?: error("listAccounts is not available on a read-only AccountClient"),
+        AccountPage::class.java,
+    )
 
     /** `GET /api/v1/accounts/active` — one page of the fleet-wide ACTIVE listing (ADR-0143). */
-    fun listActiveAccounts(limit: Int, cursor: String?): Uni<AccountPage> =
-        classifyBody(
-            activePage?.invoke(limit, cursor)
-                ?: error("listActiveAccounts is not available on a read-only AccountClient"),
-            AccountPage::class.java,
-        )
+    fun listActiveAccounts(limit: Int, cursor: String?): Uni<AccountPage> = classifyBody(
+        activePage?.invoke(limit, cursor)
+            ?: error("listActiveAccounts is not available on a read-only AccountClient"),
+        AccountPage::class.java,
+    )
 
     /** `GET /api/v1/accounts/{accountId}/balance` — the booked/available/reserved balance read. */
-    fun getAccountBalance(accountId: UUID): Uni<AccountBalanceResponse> =
-        classifyBody(
-            balance?.invoke(accountId)
-                ?: error("getAccountBalance is not available on a read-only AccountClient"),
-            AccountBalanceResponse::class.java,
-        )
+    fun getAccountBalance(accountId: UUID): Uni<AccountBalanceResponse> = classifyBody(
+        balance?.invoke(accountId)
+            ?: error("getAccountBalance is not available on a read-only AccountClient"),
+        AccountBalanceResponse::class.java,
+    )
 
     internal companion object {
         private const val HTTP_OK = 200
