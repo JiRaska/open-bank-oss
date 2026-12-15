@@ -2,9 +2,9 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
 # Temporal workflow engine namespace (ADR-0002 domain=namespace).
-# PSS restricted — Temporal server runs as non-root (helm chart default) and its
-# pods satisfy restricted (seccompRuntimeDefault, no privilege escalation), matching
-# the sibling app-plane namespaces (e.g. components/accounts/namespace.yaml).
+# PSS restricted — Temporal Helm values and the CNPG Cluster explicitly set the
+# pod and container controls required by restricted admission, matching the
+# sibling app-plane namespaces (e.g. components/accounts/namespace.yaml).
 apiVersion: v1
 kind: Namespace
 metadata:
