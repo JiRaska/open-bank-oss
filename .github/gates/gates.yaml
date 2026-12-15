@@ -5521,6 +5521,22 @@ gates:
     run: |
       python3 .github/scripts/check-close-participants.py
 
+  - id: ledger-journal-rewrite-declared
+    name: "ledger journal rewrites declare a repair (ADR-0372, enforced)"
+    group: kotlin
+    mode: enforced
+    budget_seconds: 10
+    min_subjects: 5
+    rationale: >-
+      Ledger migrations that rewrite journal rows must declare the repair before
+      the rewrite so the storage guard can audit it in the same transaction.
+    review_after: '2027-04-10'
+    selftest: python3 .github/scripts/check-ledger-journal-rewrite.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-ledger-journal-rewrite.py"]
+    run: |
+      python3 .github/scripts/check-ledger-journal-rewrite.py
+
   # ADR-0392 / #17826: a module that posts ledger journals declares whether they touch a customer
   # pocket; a `true` module must call the record-only client, a `false` one is cross-checked for
   # sub-ledger legs. Posters are derived from code, declarations live in rules.yaml

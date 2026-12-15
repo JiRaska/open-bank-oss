@@ -18,6 +18,7 @@ import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
@@ -47,6 +48,7 @@ interface AccountServiceRestClient {
     fun getBalance(
         @HeaderParam("Authorization") authorization: String,
         @PathParam("accountId") accountId: UUID,
+        @QueryParam("currency") currency: String,
     ): io.smallrye.mutiny.Uni<AccountBalanceDto>
 }
 
@@ -152,7 +154,7 @@ class AccountServiceClient(
     @Suppress("TooGenericExceptionCaught")
     override suspend fun availableBalance(accountId: UUID, currency: String): BigDecimal? = try {
         val token = oidcClient.get().tokens.awaitSuspending().accessToken
-        val dto = httpClient.getBalance("Bearer $token", accountId).awaitSuspending()
+        val dto = httpClient.getBalance("Bearer $token", accountId, currency).awaitSuspending()
         dto.availableBalance
             ?.takeIf { dto.accountId == accountId && dto.currencyCode == currency }
     } catch (ex: CancellationException) {
