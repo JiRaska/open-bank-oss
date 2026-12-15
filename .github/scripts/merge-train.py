@@ -7279,10 +7279,15 @@ def urgent_strict_self_test(check) -> None:
         got = ghr.urgent_grants_today(day, o)
         check("urgent: today's grants come from repository events, never the search index (lag bypass)",
               got == g and not any("/search/" in c for c in calls), f"got={got} calls={calls}")
+        pages["/issues/1/events"] = (200, [repo_events[0]])
+        pages["/issues/2/events"] = (200, [repo_events[1]])
         pages["/issues/3/events"] = (200, [repo_events[2]])
-        strict3 = [("green", view(3, "old-3", urgent=True))]
-        check("urgent: with the search index empty, the third grant is still refused end to end",
-              urgent_prs(ghr, "JiRaska/r", strict3, 2, now=now) == set())
+        # #16931: only strict-lane grants count, so #1/#2 ride the strict list here; #3 is then the
+        # third STRICT grant and still hits the cap.
+        strict3 = [("green", view(1, "old-1", urgent=True)), ("green", view(2, "old-2", urgent=True)),
+                   ("green", view(3, "old-3", urgent=True))]
+        check("urgent: with the search index empty, the third strict-lane grant is still refused end to end",
+              urgent_prs(ghr, "JiRaska/r", strict3, 2, now=now) == {1, 2})
         pages.clear()
         pages["/issues/events?"] = (500, {})
         check("urgent: unreadable repository events fail closed", ghr.urgent_grants_today(day, o) is None)
@@ -7377,6 +7382,8 @@ def urgent_na_self_test(check) -> None:
     def git(*a, **_k):   # heads named cur-* contain main
         if a[:2] == ("merge-base", "--is-ancestor"):
             return _R(0 if a[3].startswith("cur-") else 1)
+        if a[:2] == ("show", "-s"):   # commit time for the reservation stall rule
+            return _R(0, str(int(now) - 60))
         return _R(0, "")
 
     class _Gh:
@@ -7396,9 +7403,9 @@ def urgent_na_self_test(check) -> None:
     urgent_na(gh, strict, cands, {}, False)
     check("urgent_na: a labelled fast-lane PR gets one N/A status; the strict urgent PR is untouched",
           gh.statuses == [("cur-2", URGENT_NA_CONTEXT)], str(gh.statuses))
-    urgent_na(gh, strict, cands, gh.apps, False)
-    check("urgent_na: the N/A marker is not re-posted on the same head", gh.statuses.count(("cur-2", URGENT_NA_CONTEXT)) == 1,
-          str(gh.statuses))
+    urgent_na(gh, strict, cands, {2: {URGENT_NA_CONTEXT: ("success", "")}}, False)
+    check("urgent_na: the N/A marker is not re-posted on the same head",
+          gh.statuses.count(("cur-2", URGENT_NA_CONTEXT)) == 1, str(gh.statuses))
     gh = _Gh()
     urgent_na(gh, strict, cands, {}, True)
     check("urgent_na: shadow posts nothing", gh.statuses == [], str(gh.statuses))
