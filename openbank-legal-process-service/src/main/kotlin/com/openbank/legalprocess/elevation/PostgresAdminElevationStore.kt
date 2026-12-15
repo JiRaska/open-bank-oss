@@ -141,12 +141,19 @@ internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
             true
         }
 
-    /** Recomputes every hash; returns the seq of the first broken row, or null when intact. */
-    fun verifyChain(): Long? = dataSource.connection.use { db ->
+    /**
+     * Recomputes every hash under the writer lock and compares the result with the committed head.
+     * Returns the seq of a broken row or a head mismatch, or null when intact.
+     */
+    fun verifyChain(): Long? = transaction { db ->
+        lockChain(db)
+        val head = chainHead(db)
         db.createStatement().use { st ->
             st.executeQuery("SELECT * FROM legal_admin_elevation_log ORDER BY seq").use { rs ->
                 var prev = GENESIS
+                var lastSeq: Long? = null
                 while (rs.next()) {
+                    val seq = rs.getLong("seq")
                     val expected = hash(
                         prev,
                         listOf(
@@ -161,11 +168,14 @@ internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
                     if (rs.getString("prev_hash") != prev ||
                         rs.getString("record_hash") != expected
                     ) {
-                        return@use rs.getLong("seq")
+                        return@use seq
                     }
                     prev = expected
+                    lastSeq = seq
                 }
-                null
+                val actualSeq = lastSeq ?: 0L
+                if (actualSeq != head.first) return@use actualSeq
+                if (prev != head.second) lastSeq else null
             }
         }
     }
@@ -212,13 +222,9 @@ internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
         method: String? = null,
         path: String? = null,
     ) {
-        // Serialise appenders so two transactions never chain off the same predecessor.
-        db.createStatement().use { it.execute("SELECT pg_advisory_xact_lock(hashtext('legal_admin_elevation_log'))") }
-        val prev = db.createStatement().use { st ->
-            st.executeQuery("SELECT record_hash FROM legal_admin_elevation_log ORDER BY seq DESC LIMIT 1").use { rs ->
-                if (rs.next()) rs.getString(1) else GENESIS
-            }
-        }
+        // Serialise appenders and verifiers so neither can observe a partially advanced chain.
+        lockChain(db)
+        val prev = chainHead(db).second
         // Microsecond precision so the hashed instant equals what Postgres stores and returns.
         val recordedAt = Instant.now(clock).truncatedTo(java.time.temporal.ChronoUnit.MICROS)
         val expires = e.expiresAt?.truncatedTo(java.time.temporal.ChronoUnit.MICROS)
@@ -233,11 +239,12 @@ internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
                 e.reason, e.ticketRef, expires?.toString().orEmpty(), recordedAt.toString(),
             ),
         )
-        db.prepareStatement(
+        val seq = db.prepareStatement(
             """
             INSERT INTO legal_admin_elevation_log
               (elevation_id, event, actor_subject, http_method, path, roles, access, reason, ticket_ref, expires_at, recorded_at, prev_hash, record_hash)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING seq
             """.trimIndent(),
         ).use {
             it.setObject(1, e.id)
@@ -253,7 +260,32 @@ internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
             it.setTimestamp(11, Timestamp.from(recordedAt))
             it.setString(12, prev)
             it.setString(13, recordHash)
-            it.executeUpdate()
+            it.executeQuery().use { rs ->
+                check(rs.next()) { "admin elevation audit insert returned no sequence" }
+                rs.getLong(1)
+            }
+        }
+        db.prepareStatement(
+            "UPDATE legal_admin_elevation_chain_head SET last_seq = ?, last_hash = ? WHERE singleton = TRUE",
+        ).use {
+            it.setLong(1, seq)
+            it.setString(2, recordHash)
+            check(it.executeUpdate() == 1) { "admin elevation audit chain head is missing" }
+        }
+    }
+
+    private fun lockChain(db: Connection) {
+        db.createStatement().use {
+            it.execute("SELECT pg_advisory_xact_lock(hashtext('legal_admin_elevation_log'))")
+        }
+    }
+
+    private fun chainHead(db: Connection): Pair<Long, String> = db.createStatement().use { st ->
+        st.executeQuery(
+            "SELECT last_seq, last_hash FROM legal_admin_elevation_chain_head WHERE singleton = TRUE",
+        ).use { rs ->
+            check(rs.next()) { "admin elevation audit chain head is missing" }
+            rs.getLong(1) to rs.getString(2)
         }
     }
 

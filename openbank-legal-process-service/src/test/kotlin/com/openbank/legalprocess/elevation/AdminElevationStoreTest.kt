@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test
 import java.sql.SQLException
 import java.time.Duration
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class AdminElevationStoreTest {
     private val request =
@@ -127,6 +129,46 @@ class AdminElevationStoreTest {
         assertNull(store.verifyChain())
     }
 
+    @Test
+    fun `deleting the newest audit row breaks the chain`() {
+        MigratedPostgres().use { isolatedDb ->
+            val store = PostgresAdminElevationStore(isolatedDb.dataSource)
+            store.request("tail-delete", request, requireApproval = false, ttl = Duration.ofMinutes(5))
+
+            setAuditTriggerEnabled(false, isolatedDb)
+            try {
+                deleteNewestAuditRow(isolatedDb)
+                assertNotNull(store.verifyChain())
+            } finally {
+                setAuditTriggerEnabled(true, isolatedDb)
+            }
+        }
+    }
+
+    @Test
+    fun `an empty audit chain is intact`() {
+        MigratedPostgres().use { emptyDb ->
+            assertNull(PostgresAdminElevationStore(emptyDb.dataSource).verifyChain())
+        }
+    }
+
+    @Test
+    fun `verification is serialized with concurrent appends`() {
+        val store = PostgresAdminElevationStore(db.dataSource)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val results = (0 until 4).map { i ->
+                pool.submit<Long?> {
+                    store.request("concurrent-$i-${UUID.randomUUID()}", request, false, Duration.ofMinutes(5))
+                    store.verifyChain()
+                }
+            }
+            results.forEach { assertNull(it.get(30, TimeUnit.SECONDS)) }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
     private fun eventCount(id: UUID, event: String): Long = db.dataSource.connection.use { connection ->
         connection.prepareStatement(
             "SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = ? AND event = ?",
@@ -180,9 +222,19 @@ class AdminElevationStoreTest {
         }
     }
 
-    private fun setAuditTriggerEnabled(enabled: Boolean) {
+    private fun deleteNewestAuditRow(database: MigratedPostgres) {
+        database.dataSource.connection.use { connection ->
+            connection.createStatement().use {
+                it.execute(
+                    "DELETE FROM legal_admin_elevation_log WHERE seq = (SELECT max(seq) FROM legal_admin_elevation_log)",
+                )
+            }
+        }
+    }
+
+    private fun setAuditTriggerEnabled(enabled: Boolean, database: MigratedPostgres = db) {
         val operation = if (enabled) "ENABLE" else "DISABLE"
-        db.dataSource.connection.use { connection ->
+        database.dataSource.connection.use { connection ->
             connection.createStatement().use {
                 it.execute(
                     "ALTER TABLE legal_admin_elevation_log $operation " +

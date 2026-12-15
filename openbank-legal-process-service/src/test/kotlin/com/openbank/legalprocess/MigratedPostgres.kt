@@ -53,6 +53,7 @@ class MigratedPostgres : AutoCloseable {
             "V10__legal_restriction_effects.sql",
             "V11__legal_reply_send_failed.sql",
             "V12__admin_legal_elevation.sql",
+            "V13__admin_elevation_chain_head.sql",
         )
     }
 }
