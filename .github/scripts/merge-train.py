@@ -1358,14 +1358,15 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
         return p, as_dir or not re.search(r"\.[A-Za-z0-9]+$", p.rsplit("/", 1)[-1])
 
 
-    def xargs_glob_dir(tok: str) -> str | None:
-        """The containing directory of any globbed xargs operand, including `*`, `?`, character
-        classes and brace expansion. The operand must be read before the ordinary tokeniser splits
-        brackets or brace commas; a bare glob without a slash names no repository directory."""
-        glob = re.search(r"[*?[{]", tok)
-        if glob is None:
+    def xargs_expanded_dir(tok: str) -> str | None:
+        """The literal containing directory of any non-plain xargs operand. Anything outside the plain
+        path alphabet may be a glob, extglob or shell expansion; do not enumerate shell syntaxes. Read
+        the complete operand before ordinary tokenisation and use only the literal prefix before its
+        first non-plain character. A bare expansion without a literal slash names no repository directory."""
+        expanded = re.search(r"[^A-Za-z0-9_./@-]", tok)
+        if expanded is None:
             return None
-        head = tok[:glob.start()]
+        head = tok[:expanded.start()]
         slash = head.rfind("/")
         if slash < 0 or head.startswith(("$", "-", "/", "#")):
             return None
@@ -1401,16 +1402,17 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
         toks = re.split(r"[\s\"'|;&()<>=,:\[\]`]+", rest)
         xargs = "xargs" in toks
         if xargs:
-            # Preserve complete glob operands until their containing directory is recorded. The ordinary
-            # tokeniser splits `[...]` and `{a,b}`; letting the fragments through afterwards recreated
-            # pseudo-directories such as `tools/gate/run/` (#18937 re-review).
-            raw_operand = r"[^\s\"'|;&()<>=`]+"
-            for operand in re.findall(raw_operand, rest):
-                gd = xargs_glob_dir(operand)
+            # Preserve every complete operand until its literal containing directory is recorded. Any
+            # non-plain operand is masked before ordinary tokenisation, so shell syntax fragments cannot
+            # turn into pseudo-directories. Plain paths continue through the ordinary rules below.
+            raw_operands = re.findall(r"[^\s\"']+", rest)
+            non_plain = re.compile(r"[^A-Za-z0-9_./@-]")
+            for operand in raw_operands:
+                gd = xargs_expanded_dir(operand)
                 if gd:
                     named_dirs.setdefault(gid, set()).add(gd)
                     roots.setdefault(gid, set()).add(gd)
-            rest = re.sub(r"[^\s\"'|;&()<>=`]*[*?[{][^\s\"'|;&()<>=`]*", " ", rest)
+            rest = " ".join("" if non_plain.search(operand) else operand for operand in raw_operands)
             toks = re.split(r"[\s\"'|;&()<>=,:\[\]`]+", rest)
         discover = "discover" in toks
         find_exec = "find" in toks and ("-exec" in toks or "-execdir" in toks)
@@ -6791,6 +6793,22 @@ def gate_level_fix_self_test(check) -> None:
                                   is_dir=lambda d: d in dirs94)
         check(f"named paths (#18937 re-review): globbed operand `{operand}` makes its containing directory judge",
               ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    expanded = (
+        "tools/gate/run@(1|2).sh", "tools/gate/run+(1|2).sh", "tools/gate/run*(1|2).sh",
+        "tools/gate/run?(1|2).sh", "tools/gate/!(other).sh", "tools/gate/$RUN.sh",
+        "tools/gate/${RUN}.sh", "tools/gate/$(choose).sh",
+    )
+    for operand in expanded:
+        fs, ds = gate_named_paths(
+            f"gates:\n  - id: q\n    run: printf '%s\\n' {operand} | xargs bash -O extglob -n\n", {"q"},
+            is_dir=lambda d: d in dirs94)
+        check(f"named paths (#18937 extglob review): expanded operand `{operand}` makes its containing directory judge",
+              ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths(
+        "gates:\n  - id: q\n    run: printf '%s\\n' tools/gate/run1.sh | xargs bash -O extglob -n\n", {"q"},
+        is_dir=lambda d: d in dirs94)
+    check("named paths (#18937 extglob review): a plain xargs script path keeps its ordinary file handling",
+          ds == set() and fs == {"tools/gate/run1.sh"}, f"{fs} {ds}")
     fs, ds = gate_named_paths("gates:\n  - id: q\n    run: ls *.sh | xargs bash\n", {"q"},
                               is_dir=lambda d: d in dirs94)
     check("named paths (#18937 review): a bare glob still names no judge directory",
