@@ -228,6 +228,9 @@ class PolicyEvidenceTests(unittest.TestCase):
             proof.app_authorization(copy.deepcopy(github.pull), old.REPO, github)
 
 
+    def test_reviewed_d9f36b06_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('d9f36b0669e31d1ffe41dec97db36304e69c2955')
+
     def test_reviewed_224db40b_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('224db40b23651f5b3c9404b28e9fabdc6c40b85b')
 
@@ -377,6 +380,15 @@ class PolicyEvidenceTests(unittest.TestCase):
 
     def test_reviewed_cacd90ba_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('cacd90ba1f9b6c58cacc851a9cfb4f964451a572')
+
+    def test_reviewed_18baa915_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('18baa915ee9d22b9b9a5e49ccdaa1dc07b3b5f8e')
+
+    def test_reviewed_2640ccda_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('2640ccdacfab460a6dc2c2a16ced824b033cdca5')
+
+    def test_reviewed_af7a0d18_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('af7a0d188b8cbaba820486a6cf0a6324baad2511')
 
     def test_reviewed_be4cda2c_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('be4cda2ca559c40791558e0ce452169ddef29087')
