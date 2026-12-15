@@ -192,12 +192,19 @@ class AccountingDayScheduler(
             log.debugf("Accounting-day reconcile: another pod holds this tick's lock — skipping")
             return
         }
-        liveness?.recordRun(succeeded = run.changed, failedByReason = mapOf("reconcile_step" to run.failed))
+        liveness?.recordRun(
+            succeeded = run.changed,
+            failedByReason = mapOf(
+                "reconcile_step" to run.failed,
+                "participant_hold" to run.participantHolds,
+            ),
+        )
     }
 
     private class ReconcileRun {
         var changed = 0
         var failed = 0
+        var participantHolds = 0
     }
 
     /**
@@ -269,21 +276,25 @@ class AccountingDayScheduler(
                 val okRun = run?.takeIf {
                     it.status == TieOutRunStatus.OK && it.startedAt?.isBefore(cutoffAt) == false
                 }
-                if (okRun != null && participantsAllowTieOut(day.businessDate)) {
-                    accountingDayUseCase.transition(
-                        TransitionAccountingDayCommand(
-                            businessDate = day.businessDate,
-                            to = AccountingDayStatus.TIED_OUT,
-                            transitionedBy = SYSTEM_ACTOR,
-                        ),
-                    )
-                    log.infof(
-                        "Accounting day %s tied out (tie-out run %s at %s)",
-                        day.businessDate,
-                        okRun.status,
-                        okRun.runAt,
-                    )
-                    reconcileRun.changed++
+                if (okRun != null) {
+                    if (participantsAllowTieOut(day.businessDate)) {
+                        accountingDayUseCase.transition(
+                            TransitionAccountingDayCommand(
+                                businessDate = day.businessDate,
+                                to = AccountingDayStatus.TIED_OUT,
+                                transitionedBy = SYSTEM_ACTOR,
+                            ),
+                        )
+                        log.infof(
+                            "Accounting day %s tied out (tie-out run %s at %s)",
+                            day.businessDate,
+                            okRun.status,
+                            okRun.runAt,
+                        )
+                        reconcileRun.changed++
+                    } else {
+                        reconcileRun.participantHolds++
+                    }
                 }
             }
         }
@@ -400,6 +411,7 @@ class AccountingDayScheduler(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (held: CloseParticipantsPendingException) {
+            run.participantHolds++
             meterRegistry.counter(PARTICIPANTS_DECISIONS, "outcome", "held", "mode", "enforce").increment()
             log.warnf(
                 "Accounting day %s: a participant report landed during the tie-out - %s; day stays in CUTOFF",

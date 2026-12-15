@@ -23,6 +23,7 @@ import com.openbank.ledger.infrastructure.persistence.repository.JournalReadWate
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessMetrics
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.testing.lock.NoOpClusterLock
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -96,6 +97,38 @@ class AccountingDaySchedulerTest {
         val instance = mockk<Instance<MeterRegistry>>()
         every { instance.isResolvable } returns false
         return DomainMetrics().apply { registryInstance = instance }
+    }
+
+    private fun registerRealLiveness(): SimpleMeterRegistry {
+        val registry = SimpleMeterRegistry()
+        val instance = mockk<Instance<MeterRegistry>>()
+        every { instance.isResolvable } returns true
+        every { instance.get() } returns registry
+        scheduler.domainMetrics = DomainMetrics().apply { registryInstance = instance }
+        scheduler.meterRegistry = registry
+        scheduler.onStart(StartupEvent())
+        return registry
+    }
+
+    private fun assertFailedWithoutLivenessSuccess(registry: SimpleMeterRegistry) {
+        val outcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, AccountingDayScheduler.WORKFLOW_NAME)
+            .counters().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG))
+            .isEqualTo(WorkflowOutcome.Failed.metricValue)
+        assertThat(outcome.count()).isEqualTo(1.0)
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.UNITS)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, AccountingDayScheduler.WORKFLOW_NAME)
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, WorkflowOutcome.Failed.metricValue)
+                .tag(WorkflowLivenessMetrics.REASON_TAG, "participant_hold")
+                .counter()?.count(),
+        ).isEqualTo(1.0)
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, AccountingDayScheduler.WORKFLOW_NAME)
+                .gauge()?.value(),
+        ).isEqualTo(0.0)
     }
 
     private fun day(date: LocalDate, status: AccountingDayStatus, cutoffAt: Instant? = null) = AccountingDayRecord(
@@ -419,6 +452,39 @@ class AccountingDaySchedulerTest {
                 )
             }
         }
+
+    @Test
+    fun `participant hold records failed work without refreshing liveness`(): Unit = runBlocking {
+        participantsMode = CloseParticipantsConfig.MODE_ENFORCE
+        val registry = registerRealLiveness()
+        yesterdayEligibleForTieOut()
+
+        scheduler.reconcile()
+
+        assertFailedWithoutLivenessSuccess(registry)
+    }
+
+    @Test
+    fun `participant race records failed work without refreshing liveness`(): Unit = runBlocking {
+        participantsMode = CloseParticipantsConfig.MODE_ENFORCE
+        val registry = registerRealLiveness()
+        val yesterday = yesterdayEligibleForTieOut()
+        coEvery { participation.completeness(yesterday) } returns CloseCompleteness(
+            yesterday,
+            setOf("interest"),
+            mapOf(
+                "interest" to CloseParticipationRecord(
+                    yesterday, "interest", ParticipationOutcome.RAN, 0, 1, null,
+                    "service-account-openbank-interest", Instant.parse("2026-08-07T01:30:00Z"), false,
+                ),
+            ),
+        )
+        coEvery { useCase.transition(any()) } throws CloseParticipantsPendingException(setOf("interest"))
+
+        scheduler.reconcile()
+
+        assertFailedWithoutLivenessSuccess(registry)
+    }
 
     @Test
     fun `a REFUSED report landing between the check and the transition holds the day and is counted`(): Unit =

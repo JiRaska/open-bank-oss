@@ -223,5 +223,7 @@ fixing for an exposure leaves the last successful run timestamp unchanged.
 ## Accounting day scheduler outcomes
 
 The scheduler counts opened days and completed state transitions after the
-lock transaction commits. A day waiting on a participant adds no new work.
-A failed step leaves the last successful run timestamp unchanged.
+lock transaction commits. A day waiting on a participant, including a participant
+report racing the transition, is failed work with reason `participant_hold` and
+leaves the last successful run timestamp unchanged. Other failed steps leave the
+last successful run timestamp unchanged too.
