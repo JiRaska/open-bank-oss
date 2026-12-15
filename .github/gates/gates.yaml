@@ -2593,6 +2593,36 @@ gates:
     run: |
       python3 .github/scripts/check-git-fixture-hermetic.py --root .
 
+  - id: transaction-compatibility-handoff-unit-tests
+    selftest_exempt: "is-a-test-suite — signed source and no-write Pact handoff fixtures"
+    name: "Transaction compatibility handoff fixtures"
+    group: supplychain
+    mode: enforced
+    budget_seconds: 120
+    rationale: "Exercise the signed source, immutable Pact selection and no-write handoff controls with local fixtures before they can qualify worker images."
+    review_after: "2027-03-01"
+    min_subjects: 40
+    run: |
+      command -v gpg >/dev/null
+      python3 -c 'import yaml'
+      python3 - <<'PYTHON'
+      import runpy
+      import types
+      import unittest
+
+      suite = unittest.TestSuite()
+      for path in (
+          '.github/scripts/tests/test-validate-transaction-compat-source.py',
+          '.github/scripts/tests/test-transaction-compat-hosted-handoff.py',
+          '.github/scripts/tests/test-transaction-compat-provider-pact.py',
+      ):
+          module = types.SimpleNamespace(**runpy.run_path(path))
+          suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(module))
+      result = unittest.TextTestRunner(verbosity=2).run(suite)
+      print(f'SUBJECTS={result.testsRun - len(result.skipped)}')
+      raise SystemExit(0 if result.wasSuccessful() else 1)
+      PYTHON
+
   - id: governance-script-unit-tests
     selftest_exempt: "is-a-test-suite — pytest over the governance scripts"
     name: "governance-script unit tests"
