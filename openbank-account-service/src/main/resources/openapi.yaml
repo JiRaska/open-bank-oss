@@ -574,6 +574,8 @@ paths:
           description: Caller lacks a permitted role, or is not interactive staff
         '404':
           description: Unknown party
+        '503':
+          description: Protection status is temporarily unavailable; the caller must treat it as unknown
   /api/v1/protected-account-requests/{id}/client-documents:
     post:
       tags: [ProtectedAccounts]

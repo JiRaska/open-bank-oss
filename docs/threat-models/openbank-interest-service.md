@@ -448,3 +448,22 @@ unchanged (`shadow`); `ir` per environment is a separate gitops change gated on 
 V23, nullable, additive) and replayed on retry, so a mode change or refusal between a crashed attempt and
 its retry can neither change the amount the ledger idempotently replays nor stall the recovery. Rollback:
 set `decision-mode` back to `shadow`; V23 can stay (rollback note in the migration).
+
+## ADR-0392 — Record-only interest transactions
+
+The capitalization commit queues the customer credit together with the ledger receipt. A separate
+dispatcher calls transaction-service using the same named OIDC identity as the ledger post.
+Transaction-service checks the authenticated producer, original journal, account, side, currency
+and net amount before recording a completed transaction. Replays use the journal's deterministic
+transaction ID. The endpoint records an existing credit and has no ledger write path.
+
+Timeouts and transient refusals leave the command retryable with bounded backoff. Conflicting
+facts reach the outbox DEAD state without retry. A dispatcher outage can delay statement
+reconciliation after the ledger has already booked the credit. The outbox failure alert and the
+unbacked-postings sweep surface this gap.
+
+Enable `OPENBANK_INTEREST_RECORD_ONLY_ENABLED` only after every
+interest dispatcher runs a version that handles this internal command and transaction-service
+serves the record-only API with the authenticated synthetic classification preserved from the
+ledger read to the transaction and its event. Stop enqueueing and drain outstanding commands
+before rolling back to a version that routes all outbox rows to Kafka.

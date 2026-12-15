@@ -21,9 +21,9 @@ CHECK = importlib.util.module_from_spec(SPEC)
 # (Python 3.14 raises AttributeError otherwise).
 sys.modules[SPEC.name] = CHECK
 SPEC.loader.exec_module(CHECK)
-TODAY = dt.date(2026, 12, 2)
+TODAY = dt.date(2026, 12, 13)
 # legal-process (78) + insolvency (CZ 19, SK 9, DE 8 = 36).
-LEGAL_PROCESS = 78
+LEGAL_PROCESS = 81
 ALL = LEGAL_PROCESS + 36
 
 
@@ -347,7 +347,7 @@ class LegalProcessContractsTest(unittest.TestCase):
 
     def test_second_domain_is_validated_with_its_own_manifest(self):
         _, domains = self.second_domain()
-        self.assertEqual(ALL + 34, CHECK.inspect(self.root, TODAY, domains=domains))
+        self.assertEqual(ALL + 37, CHECK.inspect(self.root, TODAY, domains=domains))
 
     def test_second_domain_requires_statutory_sources(self):
         domain, domains = self.second_domain()

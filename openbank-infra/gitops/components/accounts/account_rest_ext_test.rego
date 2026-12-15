@@ -5,6 +5,7 @@
 #   opa test openbank-libs/governance/policies/rest.rego \
 #            openbank-infra/gitops/components/accounts/account_rest_ext.rego \
 #            openbank-infra/gitops/components/accounts/account_rest_ext_test.rego
+# opa-test-data: real
 
 package openbank.rest_test
 
@@ -446,4 +447,19 @@ test_customer_edge_sa_reaches_nothing_else_protected if {
 	# the classic edge principal carrying ROLE_OPERATOR is still a machine
 	not rest.allow with input as {"principal": edge, "action": "account.protected.status", "resource": "r"}
 		with data.rules as rules_mock
+}
+
+# The protected-account read discloses who holds a court-designated account outside enforcement.
+# Base operator-read-any admits ROLE_OPERATOR/ROLE_ADMIN to every `*.read` unless the action is in
+# rules.yaml authz.operator_read_any_excluded_actions. This suite's opa-test-data directive mounts
+# the REAL generated governance data at data.rules, so dropping the exclusion reddens this test.
+
+test_protected_read_denied_to_operator_and_admin if {
+	not rest.allow with input as {"principal": operator, "action": "account.protected.read", "resource": "r"}
+	not rest.allow with input as {"principal": admin, "action": "account.protected.read", "resource": "r"}
+}
+
+test_protected_read_allowed_to_legal_roles if {
+	rest.allow with input as {"principal": legal_intake, "action": "account.protected.read", "resource": "r"}
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.read", "resource": "r"}
 }

@@ -154,6 +154,8 @@ configurations.named("ktlint") {
 }
 
 ktlint {
+    // Keep the existing ruleset and baselines when the Gradle plugin default changes.
+    version.set("1.5.0")
     // The baseline freezes pre-existing violations per module; regenerate with
     // ./gradlew ktlintGenerateBaseline.
     baseline.set(file("ktlint-baseline.xml"))

@@ -63,7 +63,7 @@ class S3ObjectStore(
     private val client: S3Client by lazy {
         val builder = S3Client.builder()
             .region(Region.of(region))
-            .credentialsProvider(DefaultCredentialsProvider.create())
+            .credentialsProvider(DefaultCredentialsProvider.builder().build())
         endpointOverride.ifPresent { builder.endpointOverride(URI.create(it)) }
         builder.build()
     }
@@ -71,7 +71,7 @@ class S3ObjectStore(
     private val presigner: S3Presigner by lazy {
         val builder = S3Presigner.builder()
             .region(Region.of(region))
-            .credentialsProvider(DefaultCredentialsProvider.create())
+            .credentialsProvider(DefaultCredentialsProvider.builder().build())
         endpointOverride.ifPresent { builder.endpointOverride(URI.create(it)) }
         builder.build()
     }

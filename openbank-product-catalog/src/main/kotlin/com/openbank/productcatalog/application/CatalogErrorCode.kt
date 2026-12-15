@@ -11,6 +11,12 @@ import com.openbank.libs.domain.error.ErrorCode
 enum class CatalogErrorCode(override val category: ErrorCategory, override val title: String) : ErrorCode {
     PRODUCT_NOT_FOUND(ErrorCategory.NOT_FOUND, "The product does not exist"),
     PRODUCT_CODE_ALREADY_EXISTS(ErrorCategory.CONFLICT, "The product code already exists"),
+    PRODUCT_SIMULATION_INVALID(ErrorCategory.RULE_VIOLATION, "The revision's publish simulation is not valid"),
+    PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED(
+        ErrorCategory.RULE_VIOLATION,
+        "The publish simulation changed outcomes and requires an acknowledgement",
+    ),
+    PRODUCT_SIMULATION_STALE(ErrorCategory.CONFLICT, "The publish simulation's baseline is no longer current"),
     ;
 
     override val code: String get() = name

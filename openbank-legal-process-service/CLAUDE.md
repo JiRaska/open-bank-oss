@@ -1,8 +1,8 @@
 # openbank-legal-process-service — agent notes
 
 Intake of legal-process documents from the bank's Czech data box (ISDS), an operator review
-queue, and four-eyes replies to the requesting authority over ISDS CreateMessage. Port **8191**. Blocking JDBC (Agroal) + Flyway; no reactive Panache. **Publishes no legal
-effect** — it records, verifies and routes for human review only.
+queue, and four-eyes replies to the requesting authority over ISDS CreateMessage. Port **8191**. Blocking JDBC (Agroal) + Flyway; no reactive Panache. It never freezes and never
+posts; the only effect it projects is a **four-eyes confirmed restriction** (ADR-0397 D2/D5).
 
 ## Invariants (do not weaken)
 
@@ -19,11 +19,26 @@ effect** — it records, verifies and routes for human review only.
 - **Every read is audited** in the same transaction as the read.
 - Logs: mailbox key, run id, failure kind only.
 
+## Restriction-effect invariants (do not weaken)
+
+- **Nothing leaves before a second human confirms the digest.** Maker ≠ checker and no
+  `service-account-*` confirmer in the domain AND as table CHECKs; terms frozen by trigger.
+- **The outbox row is written in the confirming transaction**, relayed without a JDBC connection
+  across the call. Do not "fix" a stuck projection by editing outbox rows: both receivers are
+  idempotent per `(restrictionId, revision)`; propose and confirm a new revision instead.
+- **The wire snapshot is built from `Restriction`, never from the case** — no reason code, case,
+  authority or party data. Ledger calls use ONLY the named oidc-client `ledger-restriction`
+  (`openbank-legal-process`); absent credential ⇒ the ledger lane is not attempted.
+
 ## Reply invariants (do not weaken)
 
 - **Never send blind after an unknown outcome.** If any `STARTED` attempt exists for a reply, the
   worker searches ISDS sent messages for `dmSenderIdent = OB-<replyId>` before sending again.
   Do not "fix" a stuck reply by inserting outbox rows or clearing attempts.
+- **`SEND_FAILED` only after a final reconciliation (#18747).** `ReplySendWorker.settleParked`
+  moves APPROVED -> SEND_FAILED only when the outbox row is FAILED and ISDS holds no copy; the
+  trigger also refuses it unless the outbox row is FAILED, and refuses SEND_FAILED -> APPROVED
+  unless the row is PENDING again (the supervisor requeue resets it in the same transaction).
 - **The approver approves a digest.** `content_sha256` covers recipient, basis, fields, envelope
   text and every attachment digest; draft content is immutable (trigger `legal_reply_guard`).
 - **Maker ≠ checker and no machine approver** in `ReplyRules.approver` AND as table CHECKs.

@@ -117,6 +117,16 @@ class RecordOnlyTransactionServiceTest {
     }
 
     @Test
+    fun `preserves the ledger synthetic classification in the record and its event`(): Unit = runBlocking {
+        ledger.journal = journal().copy(synthetic = true)
+
+        val result = service.record(command())
+
+        assertThat(result.transaction.synthetic).isTrue()
+        assertThat(repo.outbox.single().synthetic).isTrue()
+    }
+
+    @Test
     fun `an identical replay returns the existing row without reading the ledger`(): Unit = runBlocking {
         ledger.journal = journal()
         service.record(command())

@@ -12,6 +12,7 @@ import com.openbank.account.application.port.out.ProtectedAccountStatusReader
 import com.openbank.account.application.port.out.ProtectionCandidate
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.libs.domain.error.ResourceNotFoundException
+import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
 import java.time.Instant
@@ -76,7 +77,7 @@ class ProtectedAccountStatusService(
             "fileName must be at most $MAX_FILE_NAME characters"
         }
         val document = ClientSuppliedDocument(
-            id = UUID.randomUUID(),
+            id = Ids.newId(),
             requestId = requestId,
             kind = input.kind,
             reference = input.reference,
