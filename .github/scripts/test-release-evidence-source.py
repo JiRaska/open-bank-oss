@@ -203,6 +203,21 @@ if os.environ.get('MOVE_REMOTE'):
                 self.assertIn("wrapper differs", result.stderr)
                 self.assertFalse((self.checkout / "fixture-v1.1.0.evidence.json").exists())
 
+    def test_backfill_accepts_matching_validated_historical_wrapper(self):
+        wrapper = self.remote / "gradle/wrapper/gradle-wrapper.properties"
+        wrapper.write_text("distributionUrl=historical-fixture\n")
+        self.git(self.remote, "-c", "commit.gpgsign=false", "commit", "-qam", "historical wrapper")
+        historical_commit = self.git(self.remote, "rev-parse", "HEAD")
+        self.git(self.remote, "tag", "-f", "fixture-v1.1.0")
+        self.assertIn("wrapper differs", self.prepare().stderr)
+        result = subprocess.run(
+            ["python3", str(SCRIPTS / "prepare-release-evidence.py"),
+             "--validated-wrapper", str(self.remote), "module", "fixture", "1.1.0", "fixture-v1.1.0"],
+            cwd=self.checkout, env=self.env, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), historical_commit)
+
     def test_symlink_wrapper_input_rejected_before_gradle(self):
         wrapper = self.remote / "gradle/wrapper/gradle-wrapper.jar"
         wrapper.unlink()

@@ -243,3 +243,12 @@ new root trace in ten is exported; a request that arrives with a sampled `tracep
 stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
 which count every request regardless of sampling. Tests always record every span:
 `openbank-libs-testing` pins `always_on` for the `test` profile.
+
+### Sandbox fixture without a welcome bonus
+
+Set `OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID` to the dedicated fixture party UUID and verify
+the Account rollout before creating or activating that party. The operator Party API supports a
+caller-supplied UUID. The exclusion leaves CURRENT and SAVINGS activation intact and suppresses
+both the credit and its notification for that UUID. Leave it unset where no exclusion is needed.
+
+Account balance reads accept an optional ISO 4217 currency. An explicit currency selects the matching active pocket, while omission retains the primary-currency behavior. A missing pocket or balance returns 404. Deploy this additive read before Domestic begins requesting the held payment currency.

@@ -511,6 +511,12 @@
       "exclude-paths": [
         "openbank-regulatory-obligations-watcher/src/test"
       ]
+    },
+    "openbank-document-renderer": {
+      "component": "document-renderer",
+      "exclude-paths": [
+        "openbank-document-renderer/src/test"
+      ]
     }
   }
 }

@@ -14,9 +14,10 @@ type Context = { params: Promise<{ segments?: string[] }> }
 function resolve(method: string, s: string[]): LegalRoute | null {
   const [area, transactionId, op] = s
   if (method !== 'POST' || s.length !== 3 || area !== 'disbursements' || !transactionId || !LEGAL_ID.test(transactionId)) return null
-  const path = `/api/v1/balances/legal/disbursements/${transactionId}/${op}`
-  if (op === 'void-requests') return { path, permission: 'legal:funds-request', idempotency: transactionId }
-  if (op === 'void-approvals') return { path, permission: 'legal:approve', idempotency: transactionId }
+  const canonicalId = transactionId.toLowerCase()
+  const path = `/api/v1/balances/legal/disbursements/${canonicalId}/${op}`
+  if (op === 'void-requests') return { path, permission: 'legal:funds-request', idempotency: canonicalId }
+  if (op === 'void-approvals') return { path, permission: 'legal:approve', idempotency: canonicalId }
   return null
 }
 

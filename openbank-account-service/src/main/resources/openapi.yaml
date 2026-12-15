@@ -27,6 +27,7 @@ info:
   # /api/v1/protected-account-requests (ADR-0397 legal-operations roles, human staff only).
   # 1.31 -> 1.32 (#18548): additive — AccountStanding publishes optional restrictionReason
   # for ACCOUNT_RESTRICTED and fail-closed ACCOUNT_RESTRICTION_UNKNOWN projection outcomes.
+  # 1.32.0 -> 1.33.0: optional currency selects an active pocket for a balance read.
   # 1.32 -> 1.33 (#18098): additive — o.s.ř. §304c(4) re-designation of the enforced account
   # (call / designation / confirm / reject under /{id}/redesignation), the optional
   # `redesignation` object on ProtectedAccountRequest, and the paged staff work list
@@ -826,6 +827,10 @@ paths:
       operationId: getAccountBalance
       parameters:
         - $ref: '#/components/parameters/accountId'
+        - name: currency
+          in: query
+          description: ISO 4217 currency of the active pocket. Omit for the account's primary currency.
+          schema: {type: string, pattern: '^[A-Za-z]{3}$'}
       responses:
         '200':
           description: Balance detail
@@ -833,8 +838,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountBalanceResponse'
+        '400':
+          description: Invalid currency
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Account, active pocket, or balance not found
 
   /api/v1/accounts/{accountId}/close:
     post:

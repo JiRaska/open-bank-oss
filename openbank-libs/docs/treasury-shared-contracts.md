@@ -32,6 +32,14 @@ custodian's quantity, independently of the instrument's accounting class.
 maps the ISO fields `Unit`, `FaceAmt` and `AmtsdVal` to those respective values;
 they must not be treated as interchangeable measurements.
 
+## ISIN validation
+
+[`Isin`](../../openbank-libs-domain/src/main/kotlin/com/openbank/libs/domain/portfolio/Isin.kt)
+validates the ISO 6166 wire format, the ISO 3166-1 alpha-2 or ISIN-specific international
+prefix, and the Luhn check digit. Treasury's local `Isin` facade delegates to this shared
+validator, so portfolio snapshots and security reference records apply the same country-prefix
+and checksum rules as other library consumers.
+
 ## Producer attribution
 
 [`TopicProducers`](../../openbank-libs-domain/src/main/kotlin/com/openbank/libs/analytics/TopicProducers.kt)

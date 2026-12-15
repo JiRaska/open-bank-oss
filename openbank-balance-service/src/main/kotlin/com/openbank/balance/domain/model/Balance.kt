@@ -171,6 +171,7 @@ data class BalanceHold(
     val expiresAt: OffsetDateTime?,
     val createdAt: OffsetDateTime,
     val releasedAt: OffsetDateTime?,
+    val synthetic: Boolean = false,
 )
 
 /**

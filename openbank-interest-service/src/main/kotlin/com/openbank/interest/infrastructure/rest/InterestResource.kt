@@ -20,8 +20,10 @@ import com.openbank.interest.domain.model.RateConfigNotFoundException
 import com.openbank.interest.infrastructure.rest.dto.toResponse
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.calendar.AccountingClock
+import com.openbank.libs.web.SyntheticTaintContext
 import io.smallrye.mutiny.Uni
 import jakarta.annotation.security.RolesAllowed
+import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DELETE
 import jakarta.ws.rs.DefaultValue
@@ -51,6 +53,9 @@ class InterestResource(
     private val rateConfigUseCase: ManageRateConfigUseCase,
     private val clock: Clock,
 ) {
+    @Inject
+    lateinit var syntheticTaint: SyntheticTaintContext
+
     @GET
     @Path("/accruals")
     @Operation(summary = "List all interest accruals")
@@ -114,14 +119,8 @@ class InterestResource(
         // only become reachable by declaring the parameter nullable — with the old signature it
         // compiled to nothing.
         requireNotNull(productId) { "query parameter 'productId' is required" }
-        return capitalizeUseCase
-            .capitalize(
-                accountId,
-                productId,
-                toDate?.let {
-                    LocalDate.parse(it)
-                } ?: AccountingClock.bank(clock).today(),
-            )
+        val selectedDate = toDate?.let { LocalDate.parse(it) } ?: AccountingClock.bank(clock).today()
+        return capitalizeUseCase.capitalize(accountId, productId, selectedDate, syntheticTaint.tainted)
             .map { Response.ok(it).build() }
     }
 

@@ -44,6 +44,9 @@ COUNTRIES = {
         "spouse-community-property-account", "tax-enforcement", "bank-secrecy-requesters",
         "criminal-procedure-requests", "aml-tipping-off-and-retention",
         "isds-delivery-fiction-and-deletion", "exchange-not-statutory-channel",
+        # ADR-0405: protected-account renomination, payout timing and credit-facility rule.
+        "protected-account-source-renomination", "non-protected-payout-after-opening",
+        "protected-account-credit-facilities",
     }),
     "SK": ("EUR", "Europe/Bratislava", {
         "one-account-exemption", "income-notice", "same-day-priority", "stay-variants",
@@ -60,6 +63,8 @@ OWNERS = {"legal-process", "party", "account", "balance", "transaction", "admiss
 # provision, and carries its own verification state. Packs listed here must use it.
 SCHEMA_2 = {"CZ"}
 VERIFICATION = {"verified", "derived", "unverified"}
+# Deadline rules counted on a business calendar; they, and only they, must name one.
+WORKING_DAY_RULES = {"working-days-after", "end-of-working-day"}
 PRODUCT_SCOPE = {"natural_person_single_owner": "planned", "joint_accounts": "not_offered"}
 
 # ADR-0396: insolvency packs. Every country is on the shared schema from the start.
@@ -462,7 +467,7 @@ def validate_v2(pack, country, today, root, ctx, unverified, domain):
             if not IDENTIFIER.fullmatch(str(deadline["anchor"])):
                 raise ContractError(f"{where}: deadline anchor must be an identifier")
             calendar = deadline["calendar"]
-            if (deadline["rule"] == "working-days-after") != (calendar is not None):
+            if (deadline["rule"] in WORKING_DAY_RULES) != (calendar is not None):
                 raise ContractError(f"{where}: working-day deadlines need a calendar id; calendar-day rules must not name one")
             if calendar is not None and not isinstance(calendar, str):
                 raise ContractError(f"{where}: calendar must be an id or null")

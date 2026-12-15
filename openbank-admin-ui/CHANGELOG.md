@@ -1,5 +1,20 @@
 # Changelog
 
+## [4.46.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.0...admin-ui-v4.46.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **admin-ui:** extract UiMessageEditor strings to i18n ([#18940](https://github.com/JiRaska/open-bank-oss/issues/18940)) ([9231c17](https://github.com/JiRaska/open-bank-oss/commit/9231c17b91db902605018095014fbe1d843faf39))
+* **legal-process:** restore the service and streamline the admin workspace ([#18870](https://github.com/JiRaska/open-bank-oss/issues/18870)) ([ac84e31](https://github.com/JiRaska/open-bank-oss/commit/ac84e314fb4dfa42501cdce9f1f85b51770f8444))
+
+## [4.46.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.45.1...admin-ui-v4.46.0) (2026-12-14)
+
+
+### Features
+
+* **product-catalog:** protected account as a pack-bound catalog product (ADR-0405 slice 1) ([#18792](https://github.com/JiRaska/open-bank-oss/issues/18792)) ([4056ca9](https://github.com/JiRaska/open-bank-oss/commit/4056ca9c12b8770eec6af69a7e9ce73161a7fe15))
+
 ## [4.45.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.45.0...admin-ui-v4.45.1) (2026-12-14)
 
 
