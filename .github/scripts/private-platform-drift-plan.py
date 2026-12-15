@@ -1,9 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Run a scheduled read-only plan and expose only its fixed drift outcome."""
+"""Run a scheduled read-only plan and publish an allowlisted resource diff."""
+import base64
+import json
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
+
+ACTIONS = {"create", "update", "delete", "replace", "read"}
+MAX_RESOURCES = 200
 
 
 def write_output(name, value):
@@ -13,18 +19,67 @@ def write_output(name, value):
             stream.write(f"{name}={value}\n")
 
 
+def sanitize_plan(raw):
+    """Keep only typed resource addresses/actions and aggregate change counts."""
+    resources = []
+    summary = None
+    for line in raw.splitlines():
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, UnicodeError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "planned_change":
+            resource = event.get("resource")
+            action = event.get("action")
+            if not isinstance(resource, dict) or action not in ACTIONS:
+                raise ValueError("invalid planned change")
+            # `resource` omits for_each/count keys; `addr` can contain their
+            # literal values. Never publish those keys as part of the address.
+            address = resource.get("resource") or resource.get("resource_addr")
+            if not address and isinstance(resource.get("addr"), str):
+                address = re.sub(r"\[[^\]]*\]", "[]", resource["addr"])
+            if (not isinstance(address, str) or not address or len(address) > 256
+                    or any(ord(char) < 32 for char in address)):
+                raise ValueError("invalid resource address")
+            resources.append(f"{address}: {action}")
+        elif event.get("type") == "change_summary":
+            changes = event.get("changes")
+            if not isinstance(changes, dict) or changes.get("operation") != "plan":
+                continue
+            counts = []
+            for name in ("add", "change", "remove"):
+                value = changes.get(name)
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    raise ValueError("invalid change summary")
+                counts.append(value)
+            summary = counts
+    if summary is None:
+        raise ValueError("missing change summary")
+    lines = []
+    omitted = max(0, len(resources) - MAX_RESOURCES)
+    lines.extend(resources[:MAX_RESOURCES])
+    if omitted:
+        lines.append(f"... {omitted} additional resource changes omitted.")
+    lines.append(
+        f"Plan: {summary[0]} to add, {summary[1]} to change, {summary[2]} to destroy."
+    )
+    return "\n".join(lines) + "\n"
+
+
 def main():
     child_env = dict(os.environ)
     for name in ("GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH"):
         child_env.pop(name, None)
     try:
-        fd, _ = tempfile.mkstemp(
+        fd, raw_path = tempfile.mkstemp(
             prefix="private-platform-drift-", suffix=".log",
             dir=os.environ.get("RUNNER_TEMP"),
         )
         with os.fdopen(fd, "wb") as log:
             result = subprocess.run(
-                ["tofu", "plan", "-input=false", "-lock=false", "-no-color",
+                ["tofu", "plan", "-input=false", "-lock=false", "-json",
                  "-detailed-exitcode"],
                 stdout=log, stderr=subprocess.STDOUT, env=child_env, check=False,
             )
@@ -33,29 +88,48 @@ def main():
         print("::error::Private platform drift plan could not execute or capture output.")
         return 71
 
+    result_out = Path(os.environ["RUNNER_TEMP"]) / "platform-tofu-drift-result.txt"
+    if code not in (0, 2):
+        write_output("exitcode", code)
+        write_output("drift", "false")
+        message = f"Platform drift: command failed (exit {code}). Detailed output is private."
+        result_out.write_text(message + "\n", encoding="utf-8")
+        print(message)
+        return code
+
+    try:
+        raw = Path(raw_path).read_text(encoding="utf-8")
+        diff = sanitize_plan(raw)
+        if code == 2 and not any(line.endswith(tuple(f": {action}" for action in ACTIONS))
+                                 for line in diff.splitlines()):
+            raise ValueError("non-empty plan has no resource actions")
+    except (OSError, UnicodeError, ValueError):
+        write_output("exitcode", code)
+        write_output("drift", "false")
+        message = "Platform drift: plan sanitization failed; raw output remains private."
+        result_out.write_text(message + "\n", encoding="utf-8")
+        print(f"::error::{message}")
+        return 73
+
     write_output("exitcode", code)
     write_output("drift", str(code == 2).lower())
-    if code == 0:
-        outcome = "no changes"
-    elif code == 2:
-        outcome = "changes pending"
-    else:
-        outcome = f"command failed (exit {code})"
-    message = f"Platform drift: {outcome}. Detailed output is private."
-    print(message)
-    result_out = Path(os.environ["RUNNER_TEMP"]) / "platform-tofu-drift-result.txt"
-    result_out.write_text(message + "\n", encoding="utf-8")
+    outcome = "changes pending" if code == 2 else "no changes"
+    message = f"Platform drift: {outcome}.\n{diff}"
+    write_output("diff_b64", base64.b64encode(message.encode("utf-8")).decode("ascii"))
+    result_out.write_text(message, encoding="utf-8")
+    public = f"Platform drift: {outcome}. Sanitized resource diff saved."
+    print(public)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         try:
             with Path(summary).open("a", encoding="utf-8") as stream:
-                stream.write(message + "\n")
+                stream.write(public + "\n")
         except OSError:
             print("::error::Could not write the fixed platform drift summary.")
             return 72
     # A non-empty scheduled plan is the signal this lane exists to record. Actual
     # command failures stay red; neither path can apply or alter infrastructure.
-    return code if code not in (0, 2) else 0
+    return 0
 
 
 if __name__ == "__main__":

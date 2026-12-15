@@ -31,7 +31,8 @@ class WorkflowOutputTest(unittest.TestCase):
         lines = steps[0][run.end():].splitlines()
         return "\n".join(line[10:] for line in lines if line.startswith("          "))
 
-    def invoke(self, job, step_name, code, scope="platform", invalid_plan=False):
+    def invoke(self, job, step_name, code, scope="platform", invalid_plan=False,
+               event_name="pull_request"):
         run = self.step_run(job, step_name)
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -47,7 +48,7 @@ class WorkflowOutputTest(unittest.TestCase):
             env = dict(os.environ, PATH=f"{base}:{os.environ['PATH']}", FAKE_STDOUT=output,
                        CANARY=CANARY, FAKE_EXIT=str(code), RUNNER_TEMP=tmp,
                        GITHUB_WORKSPACE=str(ROOT), GITHUB_STEP_SUMMARY=str(summary),
-                       ENV_DIR="synthetic", PLAN_SCOPE=scope)
+                       ENV_DIR="synthetic", PLAN_SCOPE=scope, EVENT_NAME=event_name)
             if scope == "admin-ui-evidence" and step_name == "tofu apply (saved plan)":
                 (base / "tfplan").write_text("synthetic")
                 import hashlib
@@ -68,10 +69,15 @@ class WorkflowOutputTest(unittest.TestCase):
                     self.assertEqual(self.invoke(job, "tofu init", code), code)
 
     def test_preview_preserves_detailed_exit_semantics(self):
-        for code in (0, 1, 2, 127):
-            with self.subTest(code=code):
-                expected = 0 if code in (0, 2) else code
-                self.assertEqual(self.invoke("plan", "tofu plan (read-only, no lock)", code), expected)
+        for event_name in ("pull_request", "push"):
+            for code in (0, 1, 2, 127):
+                with self.subTest(event_name=event_name, code=code):
+                    # A non-empty plan is a failed PR/push gate, never success.
+                    self.assertEqual(
+                        self.invoke("plan", "tofu plan (read-only, no lock)", code,
+                                    event_name=event_name),
+                        code,
+                    )
 
     def test_saved_plan_output_is_private(self):
         for code in (0, 1):

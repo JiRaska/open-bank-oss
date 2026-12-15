@@ -2,8 +2,9 @@
 #
 # This lane is deliberately separate from platform-tofu.yml: adding detection must
 # not change the established PR/push preview or its exit-code semantics. A non-empty
-# scheduled plan is recorded as a sanitized artifact and durable fleet-health issue;
-# command failures remain red. Raw provider output and plan diffs stay private.
+# scheduled plan publishes an allowlisted resource/action diff as an artifact and
+# durable fleet-health issue; command failures remain red. Attribute values, raw
+# provider output and diagnostics stay private.
 # Infrastructure remediation remains the existing human-dispatched workflow.
 name: Platform OpenTofu drift
 
@@ -31,6 +32,7 @@ jobs:
       id-token: write
     outputs:
       drift: ${{ steps.drift.outputs.drift }}
+      diff_b64: ${{ steps.drift.outputs.diff_b64 }}
     name: tofu drift plan (read-only)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -143,6 +145,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          SANITIZED_DIFF_B64: ${{ needs.plan.outputs.diff_b64 }}
         run: |
           set -euo pipefail
           body="$RUNNER_TEMP/drift-body.md"
@@ -150,7 +153,11 @@ jobs:
             echo "Scheduled read-only \`tofu plan\` on \`main\` found a non-empty diff: a merged declaration is not real infrastructure until a human dispatches the apply (#9725)."
             echo
             echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "- Result artifact: \`platform-tofu-drift-result-$GITHUB_RUN_ID\` (fixed sanitized outcome; no plan diff or raw provider output)"
+            echo "- Result artifact: \`platform-tofu-drift-result-$GITHUB_RUN_ID\` (allowlisted resource actions and change counts; no attribute values or provider diagnostics)"
+            echo
+            echo '```text'
+            printf '%s' "$SANITIZED_DIFF_B64" | base64 --decode
+            echo '```'
           } > "$body"
           n=$(gh issue list --state open --label fleet-health --search 'in:title "Platform tofu drift"' --json number --jq '.[0].number // empty')
           if [ -n "$n" ]; then
