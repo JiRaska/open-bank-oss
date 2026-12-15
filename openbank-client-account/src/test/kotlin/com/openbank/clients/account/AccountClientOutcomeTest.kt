@@ -203,8 +203,8 @@ class AccountClientOutcomeTest {
     fun `a readable ACTIVE page is the listing answer`() {
         body =
             """{"data":[{"id":"${UUID.randomUUID()}","productId":"p-1",""" +
-            """"accountType":"CURRENT","currencyCode":"CZK"}],""" +
-            """"pagination":{"hasMore":true,"nextCursor":"c-2"}}"""
+                """"accountType":"CURRENT","currencyCode":"CZK"}],""" +
+                """"pagination":{"hasNextPage":true,"nextCursor":"c-2"}}"""
 
         val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
 

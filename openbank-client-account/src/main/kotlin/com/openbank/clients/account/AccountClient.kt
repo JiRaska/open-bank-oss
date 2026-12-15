@@ -4,6 +4,7 @@
 
 package com.openbank.clients.account
 
+import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
@@ -12,6 +13,7 @@ import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountBalanceResponse
 import com.openbank.clients.account.model.AccountPage
 import com.openbank.clients.account.model.AccountResponse
+import com.openbank.clients.account.model.CursorPagination
 import com.openbank.clients.account.read.AccountReadApi
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.WebApplicationException
@@ -79,23 +81,23 @@ class AccountClient private constructor(
 
     /** `GET /api/v1/accounts?partyId=…` — one page of the party-scoped account list. */
     fun listAccounts(partyId: UUID): Uni<AccountPage> = classifyBody(
-        byParty?.invoke(partyId) ?: error("listAccounts is not available on a read-only AccountClient"),
-        AccountPage::class.java,
-    )
+            byParty?.invoke(partyId) ?: error("listAccounts is not available on a read-only AccountClient"),
+            AccountPage::class.java,
+        )
 
     /** `GET /api/v1/accounts/active` — one page of the fleet-wide ACTIVE listing (ADR-0143). */
     fun listActiveAccounts(limit: Int, cursor: String?): Uni<AccountPage> = classifyBody(
-        activePage?.invoke(limit, cursor)
-            ?: error("listActiveAccounts is not available on a read-only AccountClient"),
-        AccountPage::class.java,
-    )
+            activePage?.invoke(limit, cursor)
+                ?: error("listActiveAccounts is not available on a read-only AccountClient"),
+            AccountPage::class.java,
+        )
 
     /** `GET /api/v1/accounts/{accountId}/balance` — the booked/available/reserved balance read. */
     fun getAccountBalance(accountId: UUID): Uni<AccountBalanceResponse> = classifyBody(
-        balance?.invoke(accountId)
-            ?: error("getAccountBalance is not available on a read-only AccountClient"),
-        AccountBalanceResponse::class.java,
-    )
+            balance?.invoke(accountId)
+                ?: error("getAccountBalance is not available on a read-only AccountClient"),
+            AccountBalanceResponse::class.java,
+        )
 
     internal companion object {
         // The generated operation declares the spec-defaulted `limit` as non-null, so the wire
@@ -189,6 +191,16 @@ class AccountClient private constructor(
             .registerModule(JavaTimeModule())
             .enable(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            // Provider spec drift: account-service serialises pagination as `hasNextPage`
+            // (plus `limit`) while the published CursorPagination declares `hasMore` — without
+            // the alias the generated property binds null and a multi-page run would silently
+            // stop after the first page. Tracked upstream as a provider follow-up.
+            .addMixIn(CursorPagination::class.java, CursorPaginationWireMixin::class.java)
+
+        private class CursorPaginationWireMixin {
+            @get:JsonAlias("hasNextPage")
+            val hasMore: Boolean? = null
+        }
 
         private fun readAccount(response: Response, status: Int): AccountResponse =
             readEntity(response, status, AccountResponse::class.java)

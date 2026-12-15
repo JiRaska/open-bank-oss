@@ -85,6 +85,20 @@ feature setting.
 
 ## 6. Change log
 
+- **2026-12-15** — **Account leg rides the generated account-service client (ADR-0319, #13169).**
+  The outbound edges to account-service — `AccountServiceClient` (account detail for tax-profile
+  resolution) and `AccountDirectoryAdapter` (ACTIVE listing, balances, and the party-scoped page
+  used by the accrual run) — now call through the generated `openbank-client-account` facade
+  instead of hand-written DTO-bound clients. **No new trust boundary:** same account-service base
+  URL, same named oidc-client `m2m` (Keycloak `openbank-interest`), same mTLS bucket, same
+  read-only scopes; no new endpoint, credential, caller or data category crosses the edge. The
+  wire payloads are the provider's published contract (pagination key `hasMore` instead of the
+  hand-written `hasNextPage`); classification of raw Responses (404-as-answer for the single
+  account read, body-truncation as `AccountBodyException`) moved into the shared facade. Failure
+  semantics are unchanged: a balance failure still degrades to `null` (counted), a listing
+  failure still propagates, and an unknown account still resolves the tax profile to the
+  fail-safe default (ADR-0033 §C). Rollback: revert; no schema, ACL or config change.
+
 - **2026-10-24** — **ADR-0352 phase 3, product-IR shadow (shadow only).** New read-only path: a
   scheduler enqueues committed accruals and capitalisations after their transaction and re-decides
   them with the signed IR of the account's pinned revision; new outbound read `GET /api/v2/revisions/{id}`

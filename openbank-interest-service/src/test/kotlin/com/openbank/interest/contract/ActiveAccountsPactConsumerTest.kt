@@ -70,7 +70,7 @@ class ActiveAccountsPactConsumerTest {
                     a.stringType("currencyCode", "CZK")
                 }
                 o.`object`("pagination") { p ->
-                    p.booleanType("hasMore", false)
+                    p.booleanType("hasNextPage", false)
                 }
             }.build(),
         )
