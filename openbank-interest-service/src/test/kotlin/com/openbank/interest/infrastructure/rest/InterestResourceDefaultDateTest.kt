@@ -9,6 +9,7 @@ import com.openbank.interest.application.port.`in`.CapitalizeInterestUseCase
 import com.openbank.interest.application.port.`in`.GetAccrualsUseCase
 import com.openbank.interest.application.port.`in`.ManageRateConfigUseCase
 import com.openbank.interest.domain.model.InterestCapitalization
+import com.openbank.libs.web.SyntheticTaintContext
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -37,7 +38,7 @@ class InterestResourceDefaultDateTest {
         mockk<GetAccrualsUseCase>(),
         mockk<ManageRateConfigUseCase>(),
         clock,
-    )
+    ).apply { syntheticTaint = SyntheticTaintContext() }
 
     @Test
     fun `manual accrue-all without a date defaults to the Prague accounting day`() {
@@ -51,11 +52,24 @@ class InterestResourceDefaultDateTest {
     @Test
     fun `manual capitalize without a toDate defaults to the Prague accounting day`() {
         val account = UUID.fromString("11111111-1111-1111-1111-111111111111")
-        every { capitalize.capitalize(any(), any(), any()) } returns
+        every { capitalize.capitalize(any(), any(), any(), false) } returns
             Uni.createFrom().item(mockk<InterestCapitalization>(relaxed = true))
 
         resource.capitalize(account, "SAVINGS", null).await().indefinitely()
 
-        verify(exactly = 1) { capitalize.capitalize(account, "SAVINGS", LocalDate.of(2026, 10, 3)) }
+        verify(exactly = 1) { capitalize.capitalize(account, "SAVINGS", LocalDate.of(2026, 10, 3), false) }
+    }
+
+    @Test
+    fun `capitalization forwards the authenticated request scoped classification`() {
+        val account = UUID.fromString("11111111-1111-1111-1111-111111111111")
+        resource.syntheticTaint.tainted = true
+        every { capitalize.capitalize(any(), any(), any(), true) } returns
+            Uni.createFrom().item(mockk<InterestCapitalization>(relaxed = true))
+
+        resource.capitalize(account, "SAVINGS", null).await().indefinitely()
+
+        verify(exactly = 1) { capitalize.capitalize(account, "SAVINGS", LocalDate.of(2026, 10, 3), true) }
+        verify(exactly = 0) { capitalize.capitalize(any(), any(), any(), false) }
     }
 }

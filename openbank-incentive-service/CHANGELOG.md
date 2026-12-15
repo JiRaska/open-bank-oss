@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.2](https://github.com/JiRaska/open-bank-oss/compare/incentive-service-v0.9.1...incentive-service-v0.9.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **build:** cap test heap at 2g for five modules ([#18936](https://github.com/JiRaska/open-bank-oss/issues/18936)) ([34ee5d3](https://github.com/JiRaska/open-bank-oss/commit/34ee5d3a522e7634f01dc620f4e58a97c0901d05))
+
 ## [0.9.1](https://github.com/JiRaska/open-bank-oss/compare/incentive-service-v0.9.0...incentive-service-v0.9.1) (2026-12-03)
 
 
