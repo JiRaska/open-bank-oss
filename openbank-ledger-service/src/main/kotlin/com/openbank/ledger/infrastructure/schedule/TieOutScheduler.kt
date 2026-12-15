@@ -210,22 +210,17 @@ class TieOutScheduler(
         val checked = outcomes.count { it.checked }
         val breaks = outcomes.sumOf { it.breaks }
         val errors = outcomes.count { it.failed }
-        if (breaks == 0 && errors == 0) {
+        if (breaks == 0 && errors == 0 && checked > 0) {
             log.infof("Sub-ledger tie-out OK for %s", asOf)
         }
         val after = journalWatermark?.populationThrough(asOf)
         val persisted = recordRun(asOf, checked, breaks, errors, startedAt, before?.takeIf { it == after })
-        return when {
-            !persisted || errors > 0 -> DayOutcome.Incomplete
-            checked > 0 -> DayOutcome.EvidenceRecorded
-            else -> DayOutcome.NoAccountsChecked
-        }
+        return if (persisted && errors == 0 && checked > 0) DayOutcome.EvidenceRecorded else DayOutcome.Incomplete
     }
 
     private sealed interface DayOutcome {
         data object EvidenceRecorded : DayOutcome
         data object Incomplete : DayOutcome
-        data object NoAccountsChecked : DayOutcome
     }
 
     /**
@@ -286,7 +281,7 @@ class TieOutScheduler(
         // BREAK outranks ERROR: a confirmed integrity incident beats an incomplete check.
         val status = when {
             breaks > 0 -> TieOutRunStatus.BREAK
-            errors > 0 -> TieOutRunStatus.ERROR
+            errors > 0 || checked == 0 -> TieOutRunStatus.ERROR
             else -> TieOutRunStatus.OK
         }
         return try {

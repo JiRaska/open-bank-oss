@@ -216,6 +216,25 @@ class TieOutSchedulerTest {
     }
 
     @Test
+    fun `no checked accounts persists ERROR and records failed liveness`() {
+        coEvery { glAccounts.findByCode(any()) } returns null
+        coEvery { runs.findLatest() } returns null
+        val saved = slot<TieOutRunRecord>()
+        coEvery { runs.save(capture(saved)) } answers { saved.captured }
+
+        runBlocking { scheduler.runTieOut() }
+
+        assertThat(saved.captured.status).isEqualTo(TieOutRunStatus.ERROR)
+        assertThat(saved.captured.accountsChecked).isZero()
+        assertThat(runOutcome()).isEqualTo("failed")
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, TieOutScheduler.WORKFLOW_NAME)
+                .gauge()?.value(),
+        ).isEqualTo(0.0)
+    }
+
+    @Test
     fun `BREAK outranks ERROR when both occur`() {
         val broken = control("2100")
         val failing = control("2101")
