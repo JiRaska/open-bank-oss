@@ -139,6 +139,73 @@ const SERVICE_DESC: Record<string, Bilingual> = {
   'dispute': bi('Reklamace karet a chargebacky (Proces vymáhání při podvodu)', EDITORIAL['dispute'].desc),
   'sepa-instant': bi('Zpracování okamžitých EUR plateb v reálném čase (Clearing SCT Inst)', EDITORIAL['sepa-instant'].desc),
 }
+
+const SPEC_BASE_URL = 'https://raw.githubusercontent.com/JiRaska/open-bank-oss/main'
+
+const METHOD_COLORS: Record<string, { bg: string, text: string, border: string }> = {
+  get: { bg: '#eff6ff', text: '#2563eb', border: '#bfdbfe' },
+  post: { bg: '#f0fdf4', text: '#16a34a', border: '#bbf7d0' },
+  put: { bg: '#fffbeb', text: '#d97706', border: '#fef08a' },
+  patch: { bg: '#fffbeb', text: '#d97706', border: '#fef08a' },
+  delete: { bg: '#fef2f2', text: '#dc2626', border: '#fecaca' },
+  default: { bg: '#f3f4f6', text: '#4b5563', border: '#e5e7eb' },
+}
+
+
+type JSONValue = string | number | boolean | null | JSONObject | JSONValue[];
+interface JSONObject { [key: string]: JSONValue }
+
+interface OpenAPISchema {
+  type?: string
+  format?: string
+  $ref?: string
+  items?: OpenAPISchema
+  properties?: Record<string, OpenAPISchema>
+  required?: string[]
+  maxLength?: number
+  minLength?: number
+  nullable?: boolean
+}
+
+interface OpenAPIParameter {
+  name: string
+  in: string
+  required?: boolean
+  schema?: OpenAPISchema
+}
+
+interface OpenAPIResponse {
+  description: string
+  content?: Record<string, { schema?: OpenAPISchema }>
+}
+
+interface OpenAPIRequestBody {
+  content?: Record<string, { schema?: OpenAPISchema }>
+  required?: boolean
+}
+
+interface OpenAPIOperation {
+  summary?: string
+  description?: string
+  parameters?: OpenAPIParameter[]
+  requestBody?: OpenAPIRequestBody
+  responses?: Record<string, OpenAPIResponse>
+}
+
+interface OpenAPIPathItem {
+  get?: OpenAPIOperation
+  post?: OpenAPIOperation
+  put?: OpenAPIOperation
+  patch?: OpenAPIOperation
+  delete?: OpenAPIOperation
+}
+
+interface OpenAPIDoc {
+  openapi: string
+  paths: Record<string, OpenAPIPathItem>
+  components?: {
+    schemas?: Record<string, OpenAPISchema>
+  }
 }
 
 // Tri-state health, so the catalog can tell apart a service that simply isn't
