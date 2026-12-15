@@ -14,6 +14,7 @@ import com.openbank.billing.infrastructure.scheduler.BillingCycleScheduler
 import com.openbank.libs.close.CloseJobRun
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessMetrics
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
@@ -213,6 +214,55 @@ class BillingCycleSchedulerTest {
             cycleService.runCycleWithOutcome("2026-07", listOf("acc-1", "acc-2"), "CZK", "MONTHLY")
         }
     }
+
+    @Test
+    fun `close evidence failure with processed accounts is degraded and does not refresh liveness`() {
+        assertCloseEvidenceFailure(CycleOutcome(processed = 1, failed = 0), WorkflowOutcome.Degraded)
+    }
+
+    @Test
+    fun `close evidence failure without processed accounts is failed and does not refresh liveness`() {
+        assertCloseEvidenceFailure(CycleOutcome(processed = 0, failed = 0), WorkflowOutcome.Failed)
+    }
+
+    private fun assertCloseEvidenceFailure(outcome: CycleOutcome, expected: WorkflowOutcome) {
+        val cycleService = mockk<BillingCycleService>()
+        val discovery = mockk<BillableAccountDiscoveryPort>()
+        coEvery { cycleService.runCycleWithOutcome(any(), any(), any(), any()) } returns outcome
+        val scheduler = discoveryScheduler(cycleService, discovery, csv = Optional.of("acc-1"))
+        scheduler.closeJobRuns = mockk<CloseJobRunPort>().also { port ->
+            every { port.record(any()) } returns Uni.createFrom().failure(IllegalStateException("evidence store down"))
+        }
+        val registry = registerLiveness(scheduler)
+        Thread.sleep(1_100)
+        val ageBefore = lastSuccessAge(registry)
+
+        runBlocking { scheduler.runSweep() }
+
+        val recordedOutcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, BillingCycleScheduler.WORKFLOW_NAME)
+            .counters().single()
+        assertThat(recordedOutcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(expected.metricValue)
+        assertThat(recordedOutcome.count()).isEqualTo(1.0)
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.UNITS)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, BillingCycleScheduler.WORKFLOW_NAME)
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, WorkflowOutcome.Failed.metricValue)
+                .tag(WorkflowLivenessMetrics.REASON_TAG, "close_evidence")
+                .counter()?.count(),
+        ).isEqualTo(1.0)
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, BillingCycleScheduler.WORKFLOW_NAME)
+                .gauge()?.value(),
+        ).isEqualTo(0.0)
+        assertThat(lastSuccessAge(registry)).isGreaterThanOrEqualTo(ageBefore)
+    }
+
+    private fun lastSuccessAge(registry: MeterRegistry): Double = registry
+        .find(WorkflowLivenessMetrics.LAST_SUCCESS_AGE_SECONDS)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, BillingCycleScheduler.WORKFLOW_NAME)
+        .gauge()!!.value()
 
     private fun registerLiveness(scheduler: BillingCycleScheduler): MeterRegistry {
         val registry = SimpleMeterRegistry()

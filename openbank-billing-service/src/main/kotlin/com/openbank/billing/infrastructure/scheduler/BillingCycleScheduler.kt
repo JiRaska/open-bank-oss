@@ -270,10 +270,14 @@ class BillingCycleScheduler {
             discoveryEnabled -> runDiscoveredSweep(cycleId)
             else -> log.debug("[billing-cycle-scheduler] No accounts configured, discovery off — skipping sweep")
         }
-        recordCloseEvidence(businessDate, aborted)
+        val closeEvidenceRecorded = recordCloseEvidence(businessDate, aborted)
         liveness?.recordRun(
             succeeded = processedInSweep,
-            failedByReason = mapOf("assessment" to failedInSweep, "discovery" to if (aborted) 1 else 0),
+            failedByReason = mapOf(
+                "assessment" to failedInSweep,
+                "discovery" to if (aborted) 1 else 0,
+                "close_evidence" to if (closeEvidenceRecorded) 0 else 1,
+            ),
         )
     }
 
@@ -281,14 +285,14 @@ class BillingCycleScheduler {
      * An evidence write failure leaves the day unreported, which holds the ledger's close and pages.
      */
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun recordCloseEvidence(businessDate: LocalDate, aborted: Boolean) {
+    private suspend fun recordCloseEvidence(businessDate: LocalDate, aborted: Boolean): Boolean {
         val refused = (if (aborted) 1 else 0) + failedInSweep
         val reason = when {
             aborted -> BillingCloseJobs.REASON_SWEEP_ABORTED
             failedInSweep > 0 -> BillingCloseJobs.REASON_ACCOUNTS_FAILED
             else -> null
         }
-        try {
+        return try {
             closeJobRuns.record(
                 CloseJobRun(
                     businessDate = businessDate,
@@ -300,10 +304,12 @@ class BillingCycleScheduler {
                     completedAt = clock.instant(),
                 ),
             ).awaitSuspending()
+            true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
             log.warnf("[billing-cycle-scheduler] day-close evidence NOT recorded (%s)", e.javaClass.simpleName)
+            false
         }
     }
 
