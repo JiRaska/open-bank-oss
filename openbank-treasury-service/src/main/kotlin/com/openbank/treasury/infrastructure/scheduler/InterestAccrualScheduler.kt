@@ -81,35 +81,25 @@ class InterestAccrualScheduler @Inject constructor(
         if (!markPassStarted(asOf)) return
         runCatching { deals.accrueInterest(asOf, clock.instant().plus(passBudget)) }
             .onSuccess { r ->
-                runCatching {
-                    dayCompletion?.record(
-                        DayStepRecord.of(
-                            asOf,
-                            DayStep.ACCRUALS,
-                            r.journals,
-                            r.failures.size,
-                            clock.instant(),
-                            refused = r.failures.count { it is AccountingDayClosedException },
-                        ),
-                    )
-                }
-                    .onFailure {
-                        if (it is CancellationException) throw it
-                        log.error("could not record the ACCRUALS day-completion step", it)
-                    }
+                val dayCompletionFailed = recordDayCompletion(asOf, r)
                 r.failures.forEach { log.error("interest accrual could not accrue a deal", it) }
                 // Deferred deals were assessed by this pass and remain refusals in the separate day evidence.
-                liveness?.recordRun(
-                    succeeded = r.deals,
-                    failedByReason = mapOf("deal_failed" to r.failures.size, "budget_exhausted" to r.unassessed),
-                )
                 if (r.journals > 0) log.infof("interest accrual posted %d journal(s)", r.journals)
                 if (r.unassessed > 0) log.warnf("interest accrual pass budget spent: %d deal(s) left", r.unassessed)
                 if (r.deferred > 0) {
                     log.infof("interest accrual deferred %d deal(s) with an open posting intent (#13883)", r.deferred)
                 }
-                recordEvidence(asOf, r)
-                if (r.failures.isEmpty() && r.unassessed == 0) healEarlierDays(asOf)
+                val closeEvidenceFailed = tryRecordEvidence(asOf, r)
+                liveness?.recordRun(
+                    succeeded = r.deals,
+                    failedByReason = mapOf(
+                        "deal_failed" to r.failures.size,
+                        "budget_exhausted" to r.unassessed,
+                        "day_completion" to dayCompletionFailed,
+                        "close_evidence" to closeEvidenceFailed,
+                    ),
+                )
+                if (r.failures.isEmpty() && r.unassessed == 0 && closeEvidenceFailed == 0) healEarlierDays(asOf)
             }
             .onFailure {
                 if (it is CancellationException) throw it
@@ -139,6 +129,37 @@ class InterestAccrualScheduler @Inject constructor(
         false
     }
 
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun recordDayCompletion(asOf: LocalDate, r: AccrualRun): Int = try {
+        dayCompletion?.record(
+            DayStepRecord.of(
+                asOf,
+                DayStep.ACCRUALS,
+                r.journals,
+                r.failures.size,
+                clock.instant(),
+                refused = r.failures.count { it is AccountingDayClosedException },
+            ),
+        )
+        0
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        log.error("could not record the ACCRUALS day-completion step", e)
+        1
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun tryRecordEvidence(asOf: LocalDate, r: AccrualRun): Int = try {
+        recordEvidence(asOf, r)
+        0
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        log.error("could not record the ACCRUAL close evidence", e)
+        1
+    }
+
     /**
      * A deal the ledger refused into a closed day is a close outcome with its own category; any other
      * failed deal, or deals the budget left for the next pass, make the day REFUSED too. A later
@@ -153,7 +174,7 @@ class InterestAccrualScheduler @Inject constructor(
             if (r.unassessed > 0) "${r.unassessed} ${TreasuryCloseJobs.REASON_ACCRUAL_UNFINISHED}" else null,
             if (r.deferred > 0) "${r.deferred} ${TreasuryCloseJobs.REASON_ACCRUAL_DEFERRED}" else null,
         )
-        TreasuryCloseJobs.record(
+        TreasuryCloseJobs.recordRequired(
             closeJobRuns,
             clock,
             asOf,

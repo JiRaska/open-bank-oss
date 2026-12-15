@@ -90,6 +90,21 @@ object TreasuryCloseJobs {
         items: Int,
         refused: Int = 0,
         reason: String? = null,
+    ): Uni<Unit> = recordRequired(runs, clock, businessDate, job, items, refused, reason)
+        .onFailure().recoverWithItem { e ->
+            log.warnf("treasury day-close evidence for job %s NOT recorded (%s)", job, e.javaClass.simpleName)
+            Unit
+        }
+
+    /** Records required current-pass evidence and propagates a failed write to its caller. */
+    fun recordRequired(
+        runs: CloseJobRunPort,
+        clock: Clock,
+        businessDate: LocalDate,
+        job: String,
+        items: Int,
+        refused: Int = 0,
+        reason: String? = null,
     ): Uni<Unit> = runs.record(
         CloseJobRun(
             businessDate = businessDate,
@@ -100,8 +115,5 @@ object TreasuryCloseJobs {
             refusalReason = reason,
             completedAt = clock.instant(),
         ),
-    ).onFailure().recoverWithItem { e ->
-        log.warnf("treasury day-close evidence for job %s NOT recorded (%s)", job, e.javaClass.simpleName)
-        Unit
-    }
+    )
 }

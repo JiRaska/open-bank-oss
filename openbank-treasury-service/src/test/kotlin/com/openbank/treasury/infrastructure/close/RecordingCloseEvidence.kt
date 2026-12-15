@@ -52,7 +52,11 @@ class RecordingCloseEvidence : TreasuryCloseEvidencePort {
         }.values.maxOrNull(),
     )
 
+    /** When true, [record] fails and the in-flight marker remains. */
+    var recordDown = false
+
     override fun record(run: CloseJobRun): Uni<Unit> {
+        if (recordDown) return Uni.createFrom().failure(IllegalStateException("evidence store down"))
         val key = run.businessDate to run.job
         val prior = runs[key]
         runs[key] = if (prior == null) run else run.copy(itemsProcessed = prior.itemsProcessed + run.itemsProcessed)
