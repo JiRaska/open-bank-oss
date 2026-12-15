@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Unit tests for account_rest_ext.rego (2026-08-05, #3734).
+# opa-test-data: real
 #
 # Run EXPLICITLY by file:
 #   opa test openbank-libs/governance/policies/rest.rego \
