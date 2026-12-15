@@ -366,6 +366,9 @@ class PolicyEvidenceTests(unittest.TestCase):
     def test_reviewed_cacd90ba_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('cacd90ba1f9b6c58cacc851a9cfb4f964451a572')
 
+    def test_reviewed_18baa915_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('18baa915ee9d22b9b9a5e49ccdaa1dc07b3b5f8e')
+
     def test_current_policy_source_is_within_bounds(self):
         # #16187: the controller outgrew the size bound and nothing noticed until merge records
         # were already missing. The size bound stays a PR-time check on the working tree.

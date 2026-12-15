@@ -190,6 +190,9 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'fceebbed33078141050882f402e7418a974bf5e5',
     # Combined controller with candidate-scoped planner prefetch.
     'cacd90ba1f9b6c58cacc851a9cfb4f964451a572',
+    # #18939: merged/closed strict urgent grants keep spending the daily cap; only proven fast-lane N/A
+    # grants are excluded, with an exact source-chain fixture for this review.
+    '18baa915ee9d22b9b9a5e49ccdaa1dc07b3b5f8e',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}
