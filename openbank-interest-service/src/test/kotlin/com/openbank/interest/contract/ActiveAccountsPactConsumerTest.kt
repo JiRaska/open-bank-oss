@@ -14,10 +14,10 @@ import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
-import com.openbank.interest.infrastructure.client.AccountBalanceClientResponse
-import com.openbank.interest.infrastructure.client.AccountDetailClientResponse
-import com.openbank.interest.infrastructure.client.AccountServiceClient
-import com.openbank.interest.infrastructure.client.ActiveAccountsClientResponse
+import com.openbank.clients.account.api.AccountsApi
+import com.openbank.clients.account.model.AccountBalanceResponse
+import com.openbank.clients.account.model.AccountPage
+import com.openbank.clients.account.model.AccountResponse
 import io.restassured.RestAssured.given
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
@@ -29,21 +29,23 @@ import java.util.UUID
  * Consumer-driven contract for the **accrual run's account discovery**: interest-service pages
  * `GET /api/v1/accounts/active` to find every account it accrues on (ADR-0143; issue #8345).
  *
- * Why it matters: [ActiveAccountsClientResponse] defaults `data` to an empty list and every field
- * of `pagination` to "no next page", so a renamed `data` or `hasNextPage` does not fail loudly —
- * the run simply finds zero accounts, or stops after the first page, and accrues nothing. That is
- * the quiet failure this contract turns into a red build. Each account row binds `id`,
+ * Why it matters: the GENERATED [AccountPage] binds `data` as nullable, so a renamed `data` does
+ * not fail loudly — the run simply finds zero accounts, or stops after the first page, and accrues
+ * nothing. That is the quiet failure this contract turns into a red build (the adapter throws on a
+ * page whose rows miss a field, but only if a row arrives at all). Each account row binds `id`,
  * `productId`, `accountType` and `currencyCode` non-null.
  *
  * It also covers the client's other two reads, `GET /api/v1/accounts/{id}/balance` (the per-account
  * booked-balance read) and `GET /api/v1/accounts/{id}` (the account detail the ADR-0339 B
- * tax-profile resolution chains account→partyId on). [AccountBalanceClientResponse] defaults every field too, so a renamed
- * `currentBalance` arrives as null and the run accrues on nothing; the provider state seeds the
- * account and gives account-service's in-memory balance port a CZK balance for it. All reads live
- * in this one class because `pact.writer.overwrite=true` makes each test class rewrite the whole
- * interest-service -> account-service pact file.
+ * tax-profile resolution chains account→partyId on). [AccountBalanceResponse] binds every field
+ * nullable, so a renamed `currentBalance` arrives as null and the run accrues on nothing; the
+ * provider state seeds the account and gives account-service's in-memory balance port a CZK
+ * balance for it. All reads live in this one class because `pact.writer.overwrite=true` makes each
+ * test class rewrite the whole interest-service -> account-service pact file.
  *
- * The expected path is a LITERAL; only the outgoing request is reflected off the client's `@Path`
+ * The client interface is the ADR-0319 sub-interface of the generated [AccountsApi]: the paths are
+ * still reflected off the consumer's client (now the GENERATED annotations — that is the point of
+ * the migration: the request side is the generated one), while the expected path stays a LITERAL
  * (CLAUDE.md "Contract tests", #2290).
  */
 @ExtendWith(PactConsumerTestExt::class)
@@ -118,11 +120,12 @@ class ActiveAccountsPactConsumerTest {
             .statusCode(200)
             .extract().asString()
 
-        val page = mapper.readValue<ActiveAccountsClientResponse>(raw)
-        // Non-empty is the assertion that matters: the DTO's defaults would read a renamed `data`
-        // as an empty page, which is exactly the silent zero-accrual run this contract exists for.
+        val page = mapper.readValue<AccountPage>(raw)
+        // Non-empty is the assertion that matters: the generated DTO binds a renamed `data` as
+        // null, which the adapter reads as an empty page — the silent zero-accrual run this
+        // contract exists for.
         assertThat(page.data).isNotEmpty()
-        assertThat(page.data.first().accountType).isNotBlank()
+        assertThat(page.data!!.first().accountType).isNotBlank()
     }
 
     // --- booked-balance read (#8345). Same consumer->provider pair, so it lives in this class:
@@ -186,7 +189,7 @@ class ActiveAccountsPactConsumerTest {
         val raw = given().baseUri(mockServer.getUrl())
             .get(clientDerivedBalancePath()).then().statusCode(200).extract().asString()
 
-        val balance = mapper.readValue(raw, AccountBalanceClientResponse::class.java)
+        val balance = mapper.readValue(raw, AccountBalanceResponse::class.java)
         assertThat(balance.accountId).isEqualTo(UUID.fromString(PACT_ACCOUNT_ID))
         assertThat(balance.currentBalance).isNotNull()
         assertThat(balance.currencyCode).isEqualTo("CZK")
@@ -233,7 +236,7 @@ class ActiveAccountsPactConsumerTest {
         val raw = given().baseUri(mockServer.getUrl())
             .get(clientDerivedDetailPath()).then().statusCode(200).extract().asString()
 
-        val detail = mapper.readValue(raw, AccountDetailClientResponse::class.java)
+        val detail = mapper.readValue(raw, AccountResponse::class.java)
         assertThat(detail.id).isEqualTo(UUID.fromString(PACT_DETAIL_ACCOUNT_ID))
         assertThat(detail.partyId).isEqualTo(UUID.fromString(PACT_PARTY_ID))
     }
@@ -261,9 +264,9 @@ class ActiveAccountsPactConsumerTest {
         const val EXPECTED_ACTIVE_PATH = "/api/v1/accounts/active"
 
         fun clientDerivedActivePath(): String {
-            val base = AccountServiceClient::class.java.getAnnotation(Path::class.java).value
-            val method = AccountServiceClient::class.java.methods
-                .single { it.name == "listActive" }
+            val base = AccountsApi::class.java.getAnnotation(Path::class.java).value
+            val method = AccountsApi::class.java.methods
+                .single { it.name == "listActiveAccounts" }
                 .getAnnotation(Path::class.java).value
             return base + method
         }
@@ -275,8 +278,8 @@ class ActiveAccountsPactConsumerTest {
         const val EXPECTED_BALANCE_PATH = "/api/v1/accounts/$PACT_ACCOUNT_ID/balance"
 
         fun clientDerivedBalancePath(): String {
-            val base = AccountServiceClient::class.java.getAnnotation(Path::class.java).value
-            val method = AccountServiceClient::class.java.methods.single { it.name == "getBalance" }
+            val base = AccountsApi::class.java.getAnnotation(Path::class.java).value
+            val method = AccountsApi::class.java.methods.single { it.name == "getAccountBalance" }
                 .getAnnotation(Path::class.java).value
             return (base + method).replace("{accountId}", PACT_ACCOUNT_ID)
         }
@@ -290,8 +293,8 @@ class ActiveAccountsPactConsumerTest {
         const val EXPECTED_DETAIL_PATH = "/api/v1/accounts/$PACT_DETAIL_ACCOUNT_ID"
 
         fun clientDerivedDetailPath(): String {
-            val base = AccountServiceClient::class.java.getAnnotation(Path::class.java).value
-            val method = AccountServiceClient::class.java.methods.single { it.name == "getAccount" }
+            val base = AccountsApi::class.java.getAnnotation(Path::class.java).value
+            val method = AccountsApi::class.java.methods.single { it.name == "getAccount" }
                 .getAnnotation(Path::class.java).value
             return (base + method).replace("{accountId}", PACT_DETAIL_ACCOUNT_ID)
         }
