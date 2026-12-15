@@ -49,8 +49,9 @@ class WorkflowOutputTest(unittest.TestCase):
             output = CANARY if scope == "platform" or invalid_plan else "\n".join(map(json.dumps, events))
             if step_name == "tofu plan (read-only, no lock)":
                 events = [
-                    {"type": "planned_change", "action": "update", "@message": CANARY,
-                     "resource": {"resource": "aws_instance.preview"},
+                    {"type": "planned_change", "@message": CANARY,
+                     "change": {"action": "update",
+                                "resource": {"resource": "aws_instance.preview"}},
                      "values": {"secret": CANARY}},
                     {"type": "change_summary", "changes":
                      {"operation": "plan", "add": 0, "change": 1, "remove": 0}},

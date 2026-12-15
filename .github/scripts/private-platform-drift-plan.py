@@ -32,8 +32,11 @@ def sanitize_plan(raw):
         if not isinstance(event, dict):
             continue
         if event.get("type") == "planned_change":
-            resource = event.get("resource")
-            action = event.get("action")
+            change = event.get("change")
+            if not isinstance(change, dict):
+                raise ValueError("invalid planned change")
+            resource = change.get("resource")
+            action = change.get("action")
             if not isinstance(resource, dict) or action not in ACTIONS:
                 raise ValueError("invalid planned change")
             # `resource` omits for_each/count keys; `addr` can contain their

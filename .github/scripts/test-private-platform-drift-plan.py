@@ -28,14 +28,16 @@ class DriftPlanTest(unittest.TestCase):
             if events is None:
                 if code == 2:
                     events = [
-                        {"type": "planned_change", "action": "create",
+                        {"type": "planned_change",
+                         "change": {"action": "create", "@message": CANARY,
+                                    "resource": {"addr": f"aws_s3_bucket.logs[\"{CANARY}\"]",
+                                                 "resource": "aws_s3_bucket.logs",
+                                                 "resource_type": "aws_s3_bucket"}},
                          "@message": CANARY,
-                         "resource": {"addr": f"aws_s3_bucket.logs[\"{CANARY}\"]",
-                                      "resource": "aws_s3_bucket.logs",
-                                      "resource_type": "aws_s3_bucket"},
                          "values": {"secret": CANARY}},
-                        {"type": "planned_change", "action": "update",
-                         "resource": {"addr": "aws_instance.api"}},
+                        {"type": "planned_change",
+                         "change": {"action": "update",
+                                    "resource": {"addr": "aws_instance.api"}}},
                         {"type": "change_summary",
                          "changes": {"operation": "plan", "add": 1, "change": 1, "remove": 0}},
                     ]
