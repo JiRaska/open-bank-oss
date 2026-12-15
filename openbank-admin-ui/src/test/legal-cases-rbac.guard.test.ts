@@ -8,6 +8,7 @@ import { navigationAreas, visibleNavigation } from '@/lib/navigation/catalog'
 const LEGAL = [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR]
 const PATHS = ['/legal-process', '/legal-process/inbox', '/legal-process/connectors', '/api/legal-inbox', '/api/legal-inbox/isds-runs',
   '/api/legal-process/cases', '/api/legal-protected-accounts', '/api/legal-funds/disbursements']
+const FRONTLINE = [ROLES.OPERATOR, ROLES.SUPERVISOR]
 const SCREENS = ['/legal-process/cases', '/legal-process/replies', '/legal-process/protected-accounts', '/legal-process/funds-release']
 
 describe('legal cases access (#16324)', () => {
@@ -16,7 +17,11 @@ describe('legal cases access (#16324)', () => {
   })
   it('fails closed for every non-legal role, including compliance and operators', () => {
     for (const role of Object.values(ROLES).filter(r => !LEGAL.includes(r as never))) {
-      for (const path of PATHS) expect(pathAllowedByRoles(path, [role]), `${role} ${path}`).toBe(false)
+      for (const path of PATHS) {
+        // Front-line staff reach the protected-account BFF only (covered below), nothing else.
+        if (FRONTLINE.includes(role as never) && path === '/api/legal-protected-accounts') continue
+        expect(pathAllowedByRoles(path, [role]), `${role} ${path}`).toBe(false)
+      }
     }
     expect(pathAllowedByRoles('/legal-process/inbox', [])).toBe(false)
     // The retired single role from the first draft must not open anything.
@@ -62,7 +67,7 @@ describe('legal cases access (#16324)', () => {
     const expected: Record<string, string[]> = {
       '/legal-process/cases': [ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
       '/legal-process/replies': [ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
-      '/legal-process/protected-accounts': [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL],
+      '/legal-process/protected-accounts': [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.OPERATOR, ROLES.SUPERVISOR],
       '/legal-process/funds-release': [ROLES.LEGAL_APPROVER, ROLES.LEGAL_SUPERVISOR],
     }
     for (const path of SCREENS) {
@@ -83,6 +88,29 @@ describe('legal cases access (#16324)', () => {
   it('no maker permission shares a role with legal:approve', () => {
     for (const maker of ['legal:propose', 'legal:funds-request', 'legal:reply-draft', 'legal:protected-record'] as const) {
       for (const role of LEGAL) expect(hasPermission([role], maker) && hasPermission([role], 'legal:approve'), `${maker} ${role}`).toBe(false)
+    }
+  })
+})
+
+describe('protected accounts for front-line staff', () => {
+  it('lets operator and supervisor read, file and withdraw, but never record the notice or decide', () => {
+    for (const role of FRONTLINE) {
+      for (const p of ['legal:protected-read', 'legal:protected-record'] as const) {
+        expect(hasPermission([role], p), `${role} ${p}`).toBe(true)
+      }
+      for (const p of ['legal:court-notice', 'legal:propose', 'legal:approve', 'legal:view', 'legal:cases', 'legal:restricted'] as const) {
+        expect(hasPermission([role], p), `${role} ${p}`).toBe(false)
+      }
+      expect(pathAllowedByRoles('/legal-process/protected-accounts', [role]), role).toBe(true)
+      expect(pathAllowedByRoles('/api/legal-protected-accounts', [role]), role).toBe(true)
+      expect(pathAllowedByRoles('/legal-process/cases', [role]), role).toBe(false)
+      expect(pathAllowedByRoles('/api/legal-process/cases', [role]), role).toBe(false)
+    }
+  })
+  it('keeps admin and viewer out', () => {
+    for (const role of [ROLES.ADMIN, ROLES.VIEWER]) {
+      expect(hasPermission([role], 'legal:protected-read'), role).toBe(false)
+      expect(pathAllowedByRoles('/api/legal-protected-accounts', [role]), role).toBe(false)
     }
   })
 })

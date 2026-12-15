@@ -4,12 +4,16 @@
 
 package com.openbank.account.infrastructure.rest
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.account.application.port.out.overdueOn
 import com.openbank.account.application.usecase.CourtNoticeInput
+import com.openbank.account.application.usecase.ProtectedAccountRedesignationService
 import com.openbank.account.application.usecase.ProtectedAccountService
 import com.openbank.account.application.usecase.ProtectedAccountWithdrawalService
 import com.openbank.account.domain.model.protectedaccount.DebtorRequestForm
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
+import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
@@ -30,6 +34,7 @@ import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.NonCancellable
@@ -46,20 +51,26 @@ import java.util.UUID
  *
  * Opening a protected account is maker-checker across the ADR-0397 legal-operations roles: intake or counsel
  * records the court notice, a legal officer proposes the opening, a legal approver — a third
- * identity — approves or rejects it. Generic operator roles are not enough.
+ * identity — approves or rejects it. Front-line staff (operator, supervisor) serve the client who
+ * asked for the account: they read requests, file them and record the client's withdrawal. The
+ * court notice (evidence) and every decision stay with the legal roles.
  */
 @Path("/api/v1/protected-account-requests")
 @Produces(MediaType.APPLICATION_JSON)
+// TooManyFunctions: one endpoint per statutory step of ONE aggregate, sharing the private
+// idempotent `mutate`; a second class on the same root path would split that guard.
+@Suppress("TooManyFunctions")
 class ProtectedAccountResource(
     private val service: ProtectedAccountService,
     private val withdrawals: ProtectedAccountWithdrawalService,
+    private val redesignations: ProtectedAccountRedesignationService,
     private val identity: SecurityIdentity,
     private val idempotencyStore: IdempotencyStore,
     private val objectMapper: ObjectMapper,
 ) {
 
     @POST
-    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, Roles.OPERATOR, Roles.SUPERVISOR)
     @Authorize(action = "account.protected.request")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record a debtor's protected-account request")
@@ -83,14 +94,148 @@ class ProtectedAccountResource(
         }
     }
 
+    /**
+     * The back-office work list. Same roles and same human-only rule as the detail read; every
+     * item is a strict subset of what [get] returns for that request (no debtor name, no court
+     * notice contents, no identities), plus the computed `overdue` flag.
+     */
+    @GET
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_APPROVER, LEGAL_COUNSEL, Roles.COMPLIANCE, Roles.AUDITOR)
+    @Authorize(action = "account.protected.queue")
+    @Operation(summary = "List protected-account requests (paged, filter by status / overdue)")
+    suspend fun list(
+        @QueryParam("status") status: String?,
+        @QueryParam("overdue") overdue: String?,
+        @QueryParam("page") page: Int?,
+        @QueryParam("size") size: Int?,
+    ): ProtectedAccountRequestListResponse {
+        identity.humanActor()
+        val statusFilter = status?.let { raw ->
+            requireNotNull(ProtectedAccountRequestStatus.entries.firstOrNull { it.name == raw }) {
+                "status must be one of ${ProtectedAccountRequestStatus.entries.joinToString()}"
+            }
+        }
+        val overdueFilter = overdue?.let {
+            require(it == "true" || it == "false") { "overdue must be true or false" }
+            it.toBoolean()
+        }
+        val result = redesignations.list(statusFilter, overdueFilter, page ?: 0, size ?: DEFAULT_PAGE_SIZE)
+        return ProtectedAccountRequestListResponse(
+            items = result.items.map { it.toSummary(it.overdueOn(result.today)) },
+            page = result.page,
+            size = result.size,
+            hasMore = result.hasMore,
+        )
+    }
+
+    @POST
+    @Path("/{id}/redesignation")
+    @RolesAllowed(LEGAL_OFFICER)
+    @Authorize(action = "account.protected.redesignationRequest", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(summary = "§304c(4): record the bank's call on the debtor to designate a new enforced account")
+    suspend fun requestRedesignation(
+        @PathParam("id") id: UUID,
+        body: RedesignationRequestDto?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val req = requireNotNull(body) { "request body is required" }
+        val letter = requireNotNull(req.letterReference) { "letterReference is required" }
+        val requestedOn = parseDate(req.requestedOn, "requestedOn")
+        return mutate(idempotencyKey, "$ROOT/$id/redesignation", body) { actor ->
+            redesignations.requestRedesignation(id, actor, letter, requestedOn)
+        }
+    }
+
+    @POST
+    @Path("/{id}/redesignation/designation")
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
+    @Authorize(action = "account.protected.redesignate", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Maker: record the debtor's signed designation of a new enforced account")
+    suspend fun recordDesignation(
+        @PathParam("id") id: UUID,
+        body: DesignationDto?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val req = requireNotNull(body) { "request body is required" }
+        val accountId = requireNotNull(req.accountId) { "accountId is required" }
+        val document = requireNotNull(req.documentReference) { "documentReference is required" }
+        return mutate(idempotencyKey, "$ROOT/$id/redesignation/designation", body) { actor ->
+            redesignations.recordDesignation(id, actor, accountId, document)
+        }
+    }
+
+    @POST
+    @Path("/{id}/redesignation/confirm")
+    @RolesAllowed(LEGAL_APPROVER)
+    @Authorize(action = "account.protected.redesignationDecide", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Checker: confirm the designation; the enforced account switches")
+    suspend fun confirmDesignation(
+        @PathParam("id") id: UUID,
+        body: RedesignationDecisionDto?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val req = requireNotNull(body) { "request body is required" }
+        val expectedVersion = req.requireExpectedVersion()
+        return mutate(idempotencyKey, "$ROOT/$id/redesignation/confirm", body = req) { actor ->
+            redesignations.decideDesignation(
+                id,
+                actor,
+                confirm = true,
+                reason = null,
+                expectedVersion = expectedVersion,
+            )
+        }
+    }
+
+    @POST
+    @Path("/{id}/redesignation/reject")
+    @RolesAllowed(LEGAL_APPROVER)
+    @Authorize(action = "account.protected.redesignationDecide", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Checker: reject the designation with a reason; the call stays open")
+    suspend fun rejectDesignation(
+        @PathParam("id") id: UUID,
+        body: RedesignationDecisionDto?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val req = requireNotNull(body) { "request body is required" }
+        val expectedVersion = req.requireExpectedVersion()
+        val reason = requireNotNull(req.reason) { "reason is required" }
+        return mutate(idempotencyKey, "$ROOT/$id/redesignation/reject", body = req) { actor ->
+            redesignations.decideDesignation(
+                id,
+                actor,
+                confirm = false,
+                reason = reason,
+                expectedVersion = expectedVersion,
+            )
+        }
+    }
+
     @GET
     @Path("/{id}")
-    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_APPROVER, LEGAL_COUNSEL, Roles.COMPLIANCE, Roles.AUDITOR)
+    @RolesAllowed(
+        LEGAL_INTAKE,
+        LEGAL_OFFICER,
+        LEGAL_APPROVER,
+        LEGAL_COUNSEL,
+        Roles.COMPLIANCE,
+        Roles.AUDITOR,
+        Roles.OPERATOR,
+        Roles.SUPERVISOR,
+    )
     @Authorize(action = "account.protected.read", resource = "#id")
     @Operation(summary = "Read a protected-account request")
     suspend fun get(@PathParam("id") id: UUID): ProtectedAccountRequestResponse {
-        identity.humanActor()
-        return service.get(id).toResponse()
+        val actor = identity.humanActor()
+        val request = service.get(id)
+        // Front-line staff read without relationship scoping (as with account.read), so every
+        // successful read leaves an access line: who read which request. Ids only, no PII.
+        Log.infof("protected-account read: request=%s actor=%s", id, actor)
+        return request.toResponse()
     }
 
     @POST
@@ -150,7 +295,7 @@ class ProtectedAccountResource(
 
     @POST
     @Path("/{id}/withdrawal")
-    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, Roles.OPERATOR, Roles.SUPERVISOR)
     @Authorize(action = "account.protected.withdraw", resource = "#id")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record the debtor's signed withdrawal; a second identity must confirm it")
@@ -240,6 +385,7 @@ class ProtectedAccountResource(
 
     companion object {
         private const val ROOT = "/api/v1/protected-account-requests"
+        private const val DEFAULT_PAGE_SIZE = 50
 
         // ADR-0397 legal-operations roles (staff realms only).
         const val LEGAL_INTAKE = "ROLE_LEGAL_INTAKE"
@@ -251,7 +397,7 @@ class ProtectedAccountResource(
 
 /**
  * The court notice is the evidence that makes the bank's duty arise, so only intake or counsel
- * record it — never the officer who proposes. The domain also refuses recorder == maker/checker.
+ * record it — never the officer who proposes, and never front-line staff. The domain also refuses recorder == maker/checker.
  */
 private fun SecurityIdentity.requireNoticeRecorder() {
     if (!hasRole(ProtectedAccountResource.LEGAL_INTAKE) && !hasRole(ProtectedAccountResource.LEGAL_COUNSEL)) {
@@ -292,6 +438,63 @@ data class CourtNoticeDto(
     )
 }
 
+data class RedesignationRequestDto(val letterReference: String? = null, val requestedOn: String? = null)
+
+data class DesignationDto(val accountId: UUID? = null, val documentReference: String? = null)
+
+data class RedesignationDecisionDto(val expectedVersion: JsonNode? = null, val reason: String? = null) {
+    fun requireExpectedVersion(): Long {
+        val node = requireNotNull(expectedVersion) { "expectedVersion is required" }
+        require(node.isIntegralNumber && node.canConvertToLong() && node.longValue() >= 0) {
+            "expectedVersion must be a nonnegative 64-bit integer"
+        }
+        return node.longValue()
+    }
+}
+
+data class RedesignationResponse(
+    val reviewVersion: Long,
+    val status: String,
+    val requestedBy: String,
+    val requestedOn: LocalDate,
+    val letterReference: String,
+    val dueBy: LocalDate,
+    val deadlineBasis: String,
+    val designatedAccountId: UUID?,
+    val designatedBy: String?,
+    val designationDocumentReference: String?,
+    val lastRejectionBy: String?,
+    val lastRejectionReason: String?,
+    val confirmedBy: String?,
+    val previousEnforcedAccountId: UUID?,
+    val completedOn: LocalDate?,
+    val escalated: Boolean,
+)
+
+/** Work-list item: a strict subset of [ProtectedAccountRequestResponse] plus the computed flag. */
+data class ProtectedAccountRequestSummary(
+    val id: UUID,
+    val partyId: UUID,
+    val status: String,
+    val requestedOn: LocalDate,
+    val dueBy: LocalDate,
+    val operationalDueBy: LocalDate,
+    val accountId: UUID?,
+    val establishedOn: LocalDate?,
+    val escalationReason: String?,
+    val withdrawalPending: Boolean,
+    val redesignationStatus: String?,
+    val redesignationDueBy: LocalDate?,
+    val overdue: Boolean,
+)
+
+data class ProtectedAccountRequestListResponse(
+    val items: List<ProtectedAccountRequestSummary>,
+    val page: Int,
+    val size: Int,
+    val hasMore: Boolean,
+)
+
 data class ReasonDto(val reason: String? = null)
 
 data class WithdrawalDto(val reason: String? = null, val documentReference: String? = null)
@@ -330,6 +533,8 @@ data class ProtectedAccountRequestResponse(
     val duplicateDiscoveredAt: Instant?,
     val courtsNotifyBy: LocalDate?,
     val escalationReason: String?,
+    /** §304c(4): the current re-designation cycle, absent until the bank first calls on the debtor. */
+    val redesignation: RedesignationResponse? = null,
 )
 
 private fun parseDate(value: String?, field: String): LocalDate {
@@ -371,4 +576,41 @@ private fun ProtectedAccountRequest.toResponse() = ProtectedAccountRequestRespon
     duplicateDiscoveredAt = duplicateDiscoveredAt,
     courtsNotifyBy = courtsNotifyBy,
     escalationReason = escalation?.reason?.name,
+    redesignation = redesignation?.let { r ->
+        val designation = r.designation ?: r.completion?.designation
+        RedesignationResponse(
+            reviewVersion = version,
+            status = r.status.name,
+            requestedBy = r.requestedBy,
+            requestedOn = r.requestedOn,
+            letterReference = r.letterReference,
+            dueBy = r.dueBy,
+            deadlineBasis = r.deadlineBasis,
+            designatedAccountId = designation?.accountId,
+            designatedBy = designation?.by,
+            designationDocumentReference = designation?.documentReference,
+            lastRejectionBy = r.lastRejection?.by,
+            lastRejectionReason = r.lastRejection?.reason,
+            confirmedBy = r.completion?.confirmedBy,
+            previousEnforcedAccountId = r.completion?.previousEnforcedAccountId,
+            completedOn = r.completion?.completedOn,
+            escalated = r.escalatedAt != null,
+        )
+    },
+)
+
+private fun ProtectedAccountRequest.toSummary(overdue: Boolean) = ProtectedAccountRequestSummary(
+    id = id,
+    partyId = partyId,
+    status = status.name,
+    requestedOn = requestedOn,
+    dueBy = dueBy,
+    operationalDueBy = operationalDueBy,
+    accountId = accountId,
+    establishedOn = establishedOn,
+    escalationReason = escalation?.reason?.name,
+    withdrawalPending = pendingWithdrawal != null,
+    redesignationStatus = redesignation?.status?.name,
+    redesignationDueBy = redesignation?.dueBy,
+    overdue = overdue,
 )
