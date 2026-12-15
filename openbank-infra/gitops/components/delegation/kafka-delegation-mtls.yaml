@@ -70,6 +70,12 @@ spec:
           name: openbank.delegation.mcp-client-events
           patternType: literal
         operations: [Write, Describe]
+      # ADR-0402 D10: payment-contact additions on the dedicated producer topic.
+      - resource:
+          type: topic
+          name: openbank.delegation.payment-contact-events
+          patternType: literal
+        operations: [Write, Describe]
       # ADR-0323 / ADR-0401 D5: this producer's hash-linked audit envelopes (producer only).
       - resource:
           type: topic

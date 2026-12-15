@@ -121,7 +121,11 @@ internal data class CreateLegalCase(
     val instrument: LegalInstrumentSnapshot,
 )
 
-internal data class LegalCaseActor(val subject: String, val restrictedClearance: Boolean)
+internal data class LegalCaseActor(
+    val subject: String,
+    val restrictedClearance: Boolean,
+    val mailboxNamespaces: List<String> = emptyList(),
+)
 
 internal data class LegalVerificationReview(
     val status: VerificationStatus,
