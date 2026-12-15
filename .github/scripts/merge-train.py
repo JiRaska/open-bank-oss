@@ -1359,10 +1359,13 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
 
 
     def xargs_glob_dir(tok: str) -> str | None:
-        """The containing directory of a globbed xargs operand, `tools/gate/` for both
-        `tools/gate/*.sh` and `tools/gate/run*.sh` (#16894, #18937): the `*` made path_token drop the
-        whole token before the xargs rule could see it. A bare `*.sh` (no path) names nothing."""
-        head = tok[:tok.index("*")]
+        """The containing directory of any globbed xargs operand, including `*`, `?`, character
+        classes and brace expansion. The operand must be read before the ordinary tokeniser splits
+        brackets or brace commas; a bare glob without a slash names no repository directory."""
+        glob = re.search(r"[*?[{]", tok)
+        if glob is None:
+            return None
+        head = tok[:glob.start()]
         slash = head.rfind("/")
         if slash < 0 or head.startswith(("$", "-", "/", "#")):
             return None
@@ -1396,9 +1399,21 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
         if OPAQUE_SHELL_RE.search(rest):
             opaque.add(gid)
         toks = re.split(r"[\s\"'|;&()<>=,:\[\]`]+", rest)
+        xargs = "xargs" in toks
+        if xargs:
+            # Preserve complete glob operands until their containing directory is recorded. The ordinary
+            # tokeniser splits `[...]` and `{a,b}`; letting the fragments through afterwards recreated
+            # pseudo-directories such as `tools/gate/run/` (#18937 re-review).
+            raw_operand = r"[^\s\"'|;&()<>=`]+"
+            for operand in re.findall(raw_operand, rest):
+                gd = xargs_glob_dir(operand)
+                if gd:
+                    named_dirs.setdefault(gid, set()).add(gd)
+                    roots.setdefault(gid, set()).add(gd)
+            rest = re.sub(r"[^\s\"'|;&()<>=`]*[*?[{][^\s\"'|;&()<>=`]*", " ", rest)
+            toks = re.split(r"[\s\"'|;&()<>=,:\[\]`]+", rest)
         discover = "discover" in toks
         find_exec = "find" in toks and ("-exec" in toks or "-execdir" in toks)
-        xargs = "xargs" in toks
         first = next((j for j, t in enumerate(toks) if t), None)
         for i, tok in enumerate(toks):
             prev = toks[i - 1] if i > 0 else ""
@@ -1416,13 +1431,6 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
                 continue
             pt = path_token(tok)
             if pt is None:
-                # #16894: `ls tools/gate/*.sh | xargs bash` — path_token dropped the globbed operand; the
-                # directory it globs is what xargs feeds interpreters, so it is judge.
-                if xargs and "*" in tok:
-                    gd = xargs_glob_dir(tok)
-                    if gd:
-                        named_dirs.setdefault(gid, set()).add(gd)
-                        roots.setdefault(gid, set()).add(gd)
                 continue
             p, is_d = pt
             if is_d and not tok.endswith("/") and (prev in EXEC_PROGRAMS or i == first):
@@ -6778,6 +6786,11 @@ def gate_level_fix_self_test(check) -> None:
                               is_dir=lambda d: d in dirs94)
     check("named paths (#18937 review): a basename glob makes its containing directory judge",
           ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    for operand in ("tools/gate/run?.sh", "tools/gate/run[12].sh", "tools/gate/run{run1,run2}.sh"):
+        fs, ds = gate_named_paths(f"gates:\n  - id: q\n    run: ls {operand} | xargs bash\n", {"q"},
+                                  is_dir=lambda d: d in dirs94)
+        check(f"named paths (#18937 re-review): globbed operand `{operand}` makes its containing directory judge",
+              ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
     fs, ds = gate_named_paths("gates:\n  - id: q\n    run: ls *.sh | xargs bash\n", {"q"},
                               is_dir=lambda d: d in dirs94)
     check("named paths (#18937 review): a bare glob still names no judge directory",
