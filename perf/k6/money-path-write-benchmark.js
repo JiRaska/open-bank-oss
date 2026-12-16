@@ -38,6 +38,7 @@
 import http from "k6/http";
 import { check, sleep } from "k6";
 import { Trend, Counter } from "k6/metrics";
+import { buildFixtureManifest, handoffFixtureManifest, validateFixtureOrigin, validateFixturePoolSizes } from "./fixture-handoff.mjs";
 
 function loopbackOrigin(variable, fallback) {
   const match = /^(https?):\/\/(localhost|127\.0\.0\.1|\[::1\])(?::([1-9][0-9]{0,4}))?\/?$/
@@ -64,6 +65,7 @@ const CLIENT_SECRET = __ENV.CLIENT_SECRET || "CHANGE_ME_LOCAL_DEV_ONLY";
 // test-stack audit found (lost updates, double-open, no-@Version races; issue #465/#527).
 const INDEPENDENT_POOL_SIZE = Number(__ENV.INDEPENDENT_POOL_SIZE || 20);
 const CONTENTION_POOL_SIZE = Number(__ENV.CONTENTION_POOL_SIZE || 3);
+const CURRENCY = "CZK";
 const FUNDING_AMOUNT = "1000000.00";
 const TRANSFER_AMOUNT = "10.00";
 
@@ -107,7 +109,7 @@ function openAccount(token) {
       // (flagged separately, see perf/reports/ for the exact symptom). A non-CZK funding
       // CREDIT gets a 422 from ledger-service and the transaction ends FAILED. CZK is the
       // only currency the seeded GL chart of accounts actually supports end-to-end today.
-      currencyCode: "CZK",
+      currencyCode: CURRENCY,
       legalName: "K6 Benchmark Account",
     }),
     {
@@ -135,7 +137,7 @@ function postTransaction(token, type, sourceAccountId, targetAccountId, amount) 
       sourceAccountId,
       targetAccountId,
       amount,
-      currencyCode: "CZK",
+      currencyCode: CURRENCY,
       valueDate: new Date().toISOString().slice(0, 10),
       description: "k6 money-path write benchmark",
     }),
@@ -157,6 +159,13 @@ function postTransaction(token, type, sourceAccountId, targetAccountId, amount) 
 }
 
 export function setup() {
+  const handoffEnabled = Boolean(__ENV.FIXTURE_HANDOFF_URL);
+  // Fail before requesting a token or creating accounts if the receiver's contract cannot
+  // represent this pool. Without handoff, the existing benchmark sizing remains unchanged.
+  if (handoffEnabled) {
+    validateFixturePoolSizes(INDEPENDENT_POOL_SIZE, CONTENTION_POOL_SIZE);
+    validateFixtureOrigin(__ENV.FIXTURE_HANDOFF_URL);
+  }
   const token = getToken();
   function fund(id) {
     if (!postTransaction(token, "CREDIT", null, id, FUNDING_AMOUNT)) {
@@ -176,6 +185,14 @@ export function setup() {
     const id = openAccount(token);
     fund(id);
     contentionAccounts.push(id);
+  }
+
+  // Optional fixture bridge for a separately-run local harness. It receives only synthetic
+  // account IDs and funding metadata; the Keycloak token and client secret stay inside k6.
+  // Leaving FIXTURE_HANDOFF_URL unset preserves the original benchmark behavior.
+  if (handoffEnabled) {
+    const manifest = buildFixtureManifest(independentAccounts, contentionAccounts, CURRENCY, FUNDING_AMOUNT);
+    handoffFixtureManifest((url, body, params) => http.post(url, body, params), __ENV.FIXTURE_HANDOFF_URL, manifest);
   }
 
   return { token, independentAccounts, contentionAccounts };
