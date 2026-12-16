@@ -67,6 +67,31 @@ class ProtectedAccountFrontlineIT {
     }
 
     @Test
+    @TestSecurity(user = "frontline-operator", roles = [OPERATOR])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "frontline-operator"),
+            Claim(key = "sub", value = "frontline-operator"),
+        ],
+    )
+    fun `an ordinary filing permanently records its operator in the request and outbox`() {
+        val id = json().body(requestBody(UUID.randomUUID())).post(PATH).then().statusCode(201)
+            .extract().jsonPath().getString("id")
+        val requestId = UUID.fromString(id)
+
+        assertThat(
+            db.query(
+                "SELECT payload::jsonb->>'requestedBy' FROM account_outbox " +
+                    "WHERE aggregate_id = ? AND event_type = 'ProtectedAccountRequested'",
+                requestId,
+            ),
+        ).isEqualTo("frontline-operator")
+        assertThat(db.query("SELECT requested_by FROM protected_account_requests WHERE id = ?", requestId))
+            .isEqualTo("frontline-operator")
+    }
+
+    @Test
     @TestSecurity(user = "frontline-supervisor", roles = [SUPERVISOR])
     @OidcSecurity(
         claims = [
