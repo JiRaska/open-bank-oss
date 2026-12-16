@@ -242,19 +242,19 @@ function Annuity() {
           <h2 style={{ fontSize: 15, marginTop: 0 }}>{t('Registrovat partnera', 'Register a partner')}</h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
             {field('partnerId', 'ID partnera', 'Partner id', 'acme-life')}
-            {field('legalName', 'Název pojišťovny', 'Legal name')}
-            {field('legalEntityPartyId', 'ID právnické osoby (party)', 'Legal-entity party id')}
-            {field('licenceRef', 'Číslo licence', 'Licence reference')}
-            {field('licenceAuthority', 'Orgán dohledu', 'Licensing authority')}
-            {field('jurisdictions', 'Jurisdikce (čárkou)', 'Jurisdictions (comma-separated)')}
-            {field('currency', 'Měna', 'Currency')}
-            {field('minPremium', 'Min. pojistné', 'Min premium')}
-            {field('maxPremium', 'Max. pojistné', 'Max premium')}
-            {field('coolingOffDays', 'Lhůta na rozmyšlenou (dny)', 'Cooling-off (days)')}
-            {field('premiumIban', 'IBAN pro pojistné', 'Premium IBAN')}
-            {field('adapter', 'Adaptér', 'Adapter')}
+            {field('legalName', t('Název pojišťovny', 'Legal name'))}
+            {field('legalEntityPartyId', t('ID právnické osoby (party)', 'Legal-entity party id'))}
+            {field('licenceRef', t('Číslo licence', 'Licence reference'))}
+            {field('licenceAuthority', t('Orgán dohledu', 'Licensing authority'))}
+            {field('jurisdictions', t('Jurisdikce (čárkou)', 'Jurisdictions (comma-separated)'))}
+            {field('currency', t('Měna', 'Currency'))}
+            {field('minPremium', t('Min. pojistné', 'Min premium'))}
+            {field('maxPremium', t('Max. pojistné', 'Max premium'))}
+            {field('coolingOffDays', t('Lhůta na rozmyšlenou (dny)', 'Cooling-off (days)'))}
+            {field('premiumIban', t('IBAN pro pojistné', 'Premium IBAN'))}
+            {field('adapter', t('Adaptér', 'Adapter'))}
             {field('endpointUrl', 'Adresa partnera (HTTPS)', 'Partner endpoint (HTTPS)')}
-            {field('effectiveFrom', 'Účinnost od (RRRR-MM-DD)', 'Effective from (YYYY-MM-DD)')}
+            {field('effectiveFrom', t('Účinnost od (RRRR-MM-DD)', 'Effective from (YYYY-MM-DD)'))}
           </div>
           <fieldset style={{ border: 'none', padding: 0, marginTop: 8, display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12 }}>
             <legend style={{ fontSize: 12 }}>{t('Druhy renty', 'Annuity types')}</legend>
