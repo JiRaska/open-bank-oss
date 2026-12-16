@@ -30,6 +30,7 @@ import {
 } from '@/lib/product-catalog-v2'
 import { ProductIrEditor } from '@/components/product-studio/ProductIrEditor'
 import { BehaviouralDiffPanel } from '@/components/product-studio/BehaviouralDiffPanel'
+import { SignedPublishPanel } from '@/components/product-studio/SignedPublishPanel'
 import { LegalTermsPanel } from '@/components/product-studio/LegalTermsPanel'
 import styles from './page.module.css'
 
@@ -440,7 +441,8 @@ export default function ProductStudioPage() {
   }
 
   const publish = () => {
-    if (!selectedRevision || !publishReason.trim() || !approvalsComplete) return
+    if (!selectedRevision || selectedRevision.state !== 'DRAFT' || selectedRevision.content.behaviour != null ||
+      !publishReason.trim() || !approvalsComplete || !savedDraftMatchesEditor) return
     void run('revision:publish', () => catalogV2Operation('publishOfferingRevisionV2', {
       pathParameters: { offeringId: selectedRevision.offeringId, revisionId: selectedRevision.id },
       headers: { 'If-Match': `"${selectedRevision.revision}"` },
@@ -661,7 +663,16 @@ export default function ProductStudioPage() {
             <input id="studio-revision-approval-reason" className="input" maxLength={4096} value={approvalReason} onChange={event => setApprovalReason(event.target.value)} />
             {!approvalsComplete && <p role="status">{t('Publikace čeká na samostatné aktuální schválení všemi rolemi, které typ produktu vyžaduje.', 'Publication awaits separate current approval by every role the product type requires.')}</p>}
           </div>}
-          <Can permission="catalog:publish"><div className={styles.approvalPanel}><div className={styles.approvalHead}><ShieldCheck size={15} aria-hidden="true" /><span>{t('Nezávislé schválení', 'Independent approval')}</span></div><p>{t('Publikace je nevratné rozhodnutí. Služba ověří, že autor a schvalovatel jsou rozdílné identity — tento formulář to nemůže obejít.', 'Publication is an irreversible decision. The service verifies that maker and checker are different identities — this form cannot bypass it.')}</p><div className={styles.approvalMeta}><span>{t('Autor draftu', 'Draft maker')}: <b>{selectedRevision?.makerId ?? '—'}</b></span><span>{t('Stav ověření', 'Validation')}: <b>{validationState === 'valid' ? t('ověřeno', 'verified') : t('čeká na ověření', 'awaiting validation')}</b></span></div><div style={{ display: 'flex', gap: 7 }}><label className="sr-only" htmlFor="studio-publish-reason">{t('Důvod schválení', 'Approval reason')}</label><input id="studio-publish-reason" className="input" value={publishReason} onChange={e => setPublishReason(e.target.value)} placeholder={t('Důvod schválení', 'Approval reason')} /><button className="btn btn-primary" type="button" disabled={!selectedRevision || selectedRevision.state !== 'DRAFT' || !publishReason.trim() || busy || !approvalsComplete} aria-busy={flight.isRunning('revision:publish')} onClick={publish}><ShieldCheck size={13} aria-hidden="true" />{flight.isRunning('revision:publish') ? t('Publikuji…', 'Publishing…') : t('Publikovat', 'Publish')}</button></div></div></Can>
+          <Can permission="catalog:publish">
+            <SignedPublishPanel
+              revision={selectedRevision}
+              baseline={publishedRevision}
+              canPreview={!busy && savedDraftMatchesEditor}
+              approvalsComplete={approvalsComplete}
+              onPublished={async () => { if (offeringId) await loadRevisions(offeringId) }}
+            />
+          </Can>
+          {selectedRevision?.content.behaviour == null && <Can permission="catalog:publish"><div className={styles.approvalPanel}><div className={styles.approvalHead}><ShieldCheck size={15} aria-hidden="true" /><span>{t('Nezávislé schválení', 'Independent approval')}</span></div><p>{t('Publikace je nevratné rozhodnutí. Služba ověří, že autor a schvalovatel jsou rozdílné identity — tento formulář to nemůže obejít.', 'Publication is an irreversible decision. The service verifies that maker and checker are different identities — this form cannot bypass it.')}</p><div className={styles.approvalMeta}><span>{t('Autor draftu', 'Draft maker')}: <b>{selectedRevision?.makerId ?? '—'}</b></span><span>{t('Stav ověření', 'Validation')}: <b>{validationState === 'valid' ? t('ověřeno', 'verified') : t('čeká na ověření', 'awaiting validation')}</b></span></div><div style={{ display: 'flex', gap: 7 }}><label className="sr-only" htmlFor="studio-publish-reason">{t('Důvod schválení', 'Approval reason')}</label><input id="studio-publish-reason" className="input" value={publishReason} onChange={e => setPublishReason(e.target.value)} placeholder={t('Důvod schválení', 'Approval reason')} /><button className="btn btn-primary" type="button" disabled={!selectedRevision || selectedRevision.state !== 'DRAFT' || !publishReason.trim() || busy || !approvalsComplete || !savedDraftMatchesEditor} aria-busy={flight.isRunning('revision:publish')} onClick={publish}><ShieldCheck size={13} aria-hidden="true" />{flight.isRunning('revision:publish') ? t('Publikuji…', 'Publishing…') : t('Publikovat', 'Publish')}</button></div></div></Can>}
         </div>
       </section>
     </div>
