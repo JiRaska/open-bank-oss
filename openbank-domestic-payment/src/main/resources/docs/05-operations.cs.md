@@ -245,7 +245,7 @@ OPENBANK_APPROVAL_STORE=postgres QUARKUS_PROFILE=restart-proof ./gradlew :openba
 python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py
 ```
 
-Test používá dočasné PostgreSQL, Valkey, Redpandu a Temporal na loopbacku. Spouští dva fast-jar procesy s nasazovanou politikou OPA a syntetickými podepsanými tokeny. Po zastavení prvního procesu musí opakovaný požadavek vrátit stejné ID platby a čekající schválení musí zůstat dostupné jinému operátorovi. Důkaz pokrývá jeden záznam platby, jednu událost přijetí, jednu událost změny stavu a jeden workflow Temporal. Převzetí databáze vyžaduje prostředí s replikovaným PostgreSQL.
+Test používá dočasné PostgreSQL, Valkey, Redpandu a Temporal na loopbacku. Spouští dva fast-jar procesy s nasazovanou politikou OPA a syntetickými podepsanými tokeny. Po zastavení prvního procesu musí opakovaný požadavek vrátit stejné ID platby a čekající schválení musí zůstat dostupné jinému operátorovi. Důkaz pokrývá jeden záznam platby, jednu událost přijetí, jednu událost změny stavu a jeden workflow Temporal.
 
 ### Jak zopakovat lokální ověření restartu a zaúčtování v Ledgeru
 
@@ -257,3 +257,16 @@ python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --led
 ```
 
 Test odešle syntetickou platbu, dokud worker Domestic Payment neběží. Po zastavení procesu zapne druhý proces worker a přijme stejný požadavek s původním klíčem idempotence. Test ověří stejné ID platby, jedinou vypořádanou platbu, jedinou dokončenou transakci propojenou s platbou, jeden běh Temporal na službu a jediný zaúčtovaný zápis v Ledgeru. Po připsání 100 Kč plátci přes Ledger test ověří, že se po odepsání 40 Kč promítne přes Redpandu účetní zůstatek 60 Kč. Lokálně podepsané tokeny podléhají nasazovaným politikám OPA. Potvrzení clearingu, výsledek kontrol a metadata účtu poskytují lokální testovací služby.
+
+### Jak zopakovat lokální převzetí provozu replikou PostgreSQL
+
+S výše sestavenými artefakty spusťte schválení a zaúčtování do Ledgeru samostatně:
+
+```sh
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --failover
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --failover --ledger
+```
+
+Test vytvoří dočasnou fyzickou repliku z připnutého obrazu PostgreSQL. Po zastavení prvního procesu Domestic Payment počká, až replika zpracuje WAL potvrzený primárem, a ověří, že má čekající schválení i platbu. Ukončí primár, výslovně povýší repliku a přesměruje na ni lokální připojení k databázi. Scénář schválení ověří jediné využití zachovaného schválení se dvěma odlišnými identitami. Scénář Ledger ověří, že schvalovatel po převzetí stále vidí čekající žádost a opakování požadavku vede k jediné vypořádané platbě a jednomu odpovídajícímu zápisu.
+
+Naměřený čas zahrnuje úsek od ukončení primáru do připravenosti repliky k zápisu. Převzetí řízené databázovou službou, automatické přesměrování klientů, obnovení aplikace a možné ztráty při asynchronní replikaci je třeba změřit v cílovém prostředí.

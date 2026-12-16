@@ -2,14 +2,17 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 """Run the domestic-payment restart proof against disposable local infrastructure."""
 
+import argparse
 import base64
 import contextlib
 import datetime
 import json
 import os
+import select
 import shutil
 import signal
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -128,7 +131,35 @@ def unpack_policy(directory, bundle=BUNDLE):
             path.write_text(data[key])
 
 
-def run(directory, with_ledger=False):
+class PostgresRelay(socketserver.ThreadingTCPServer):
+    """Provide one loopback address while the drill explicitly switches writers."""
+
+    daemon_threads = True
+
+    def __init__(self, target_port):
+        super().__init__(("127.0.0.1", 0), PostgresRelayHandler)
+        self.target_port = target_port
+
+
+class PostgresRelayHandler(socketserver.BaseRequestHandler):
+    def handle(self):
+        try:
+            with socket.create_connection(("127.0.0.1", self.server.target_port), timeout=3) as upstream:
+                upstream.settimeout(None)
+                peers = {self.request: upstream, upstream: self.request}
+                while True:
+                    readable, _, _ = select.select(list(peers), [], [], 30)
+                    for source in readable:
+                        data = source.recv(65536)
+                        if not data:
+                            return
+                        peers[source].sendall(data)
+        except OSError:
+            # Killing the primary breaks existing pooled connections. The next connection targets the promoted writer.
+            return
+
+
+def run(directory, with_ledger=False, with_failover=False):
     docker, docker_env = local_docker()
     for image in IMAGES.values():
         subprocess.run(docker + ["image", "inspect", image], env=docker_env, stdout=subprocess.DEVNULL, check=True)
@@ -146,9 +177,10 @@ def run(directory, with_ledger=False):
             cleanup.callback(stop, child)
             return child
 
-        def container(kind, external, internal, *, options=(), arguments=(), env=docker_env):
-            name = f"openbank-domestic-restart-{suffix}-{kind}"
-            cli("run", "--pull=never", "--rm", "-d", "--name", name, "-p", f"127.0.0.1:{external}:{internal}",
+        def container(kind, external, internal, *, options=(), arguments=(), env=docker_env, standby=False):
+            name = f"openbank-domestic-restart-{suffix}-{kind}" + ("-standby" if standby else "")
+            auto_remove = () if standby else ("--rm",)
+            cli("run", "--pull=never", *auto_remove, "-d", "--name", name, "-p", f"127.0.0.1:{external}:{internal}",
                 *options, IMAGES[kind], *arguments, env=env)
             cleanup.callback(subprocess.run, docker + ["rm", "-f", name], env=docker_env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -156,8 +188,15 @@ def run(directory, with_ledger=False):
 
         pg_port, redis_port, kafka_port, temporal_port, opa_port = (port() for _ in range(5))
         password = uuid.uuid4().hex
+        pg_network = ()
+        if with_failover:
+            network = f"openbank-domestic-repl-{suffix}"
+            cli("network", "create", network)
+            cleanup.callback(subprocess.run, docker + ["network", "rm", network], env=docker_env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            pg_network = ("--network", network)
         pg = container("postgres", pg_port, 5432, env={**docker_env, "POSTGRES_PASSWORD": password}, options=[
-            "-e", f"POSTGRES_USER={DB}", "-e", "POSTGRES_PASSWORD", "-e", f"POSTGRES_DB={DB}",
+            *pg_network, "-e", f"POSTGRES_USER={DB}", "-e", "POSTGRES_PASSWORD", "-e", f"POSTGRES_DB={DB}",
         ])
         container("valkey", redis_port, 6379)
         kafka = container("kafka", kafka_port, 9092, arguments=[
@@ -169,13 +208,72 @@ def run(directory, with_ledger=False):
             "server", "start-dev", "--ip", "0.0.0.0", "--headless", "--namespace", NS,
         ])
 
+        writer = pg
+
+        def dbsql(node, query, database=DB, quiet=False):
+            return cli("exec", node, "psql", "-XAt", "-U", DB, "-d", database, "-v", "ON_ERROR_STOP=1",
+                       "-c", query, quiet=quiet)
+
         def sql(query, database=DB):
-            return cli("exec", pg, "psql", "-XAt", "-U", DB, "-d", database, "-v", "ON_ERROR_STOP=1", "-c", query)
+            return dbsql(writer, query, database)
 
         def temporal_cli(*args):
             return cli("exec", temporal, "temporal", *args, "--address", "127.0.0.1:7233", "--namespace", NS, quiet=True)
 
         await_ready("PostgreSQL", lambda: sql("select 1") == "1")
+        promote = None
+        if with_failover:
+            relay = PostgresRelay(pg_port)
+            cleanup.callback(relay.server_close)
+            relay_thread = threading.Thread(target=relay.serve_forever, daemon=True)
+            relay_thread.start()
+            cleanup.callback(relay.shutdown)
+            pg_port = relay.server_address[1]
+            standby_port = port()
+            cli("exec", pg, "sh", "-c", 'printf "\n%s\n" "$1" >> "$PGDATA/pg_hba.conf"', "_",
+                f"host replication {DB} all scram-sha-256")
+            assert sql("select pg_reload_conf()") == "t"
+            standby = container("postgres", standby_port, 5432, env={**docker_env, "PGPASSWORD": password},
+                                standby=True, options=[
+                *pg_network, "--entrypoint", "bash", "-e", "PGPASSWORD", "-e", f"PGUSER={DB}",
+                "-e", f"PRIMARY={pg}", "-e", "PGDATA=/var/lib/postgresql/data/replica",
+            ], arguments=[
+                "-ec", 'install -d -m 700 -o postgres -g postgres "$PGDATA"; '
+                'gosu postgres pg_basebackup -h "$PRIMARY" -U "$PGUSER" -D "$PGDATA" -R -X stream; '
+                'exec gosu postgres postgres',
+            ])
+
+            def replica_ready():
+                if cli("inspect", "-f", "{{.State.Running}}", standby) == "false":
+                    raise RuntimeError(f"Local PostgreSQL standby stopped: {cli('logs', standby)}")
+                return dbsql(standby, "select pg_is_in_recovery()", quiet=True) == "t"
+
+            await_ready("streaming replica", replica_ready)
+            await_ready("WAL sender streaming", lambda: sql(
+                "select count(*) from pg_stat_replication where state='streaming'",
+            ) == "1")
+
+            def promote(approval_id, payment_id):
+                nonlocal writer
+                approval = f"select status from domestic_operator_approvals where id='{approval_id}'"
+                payment = f"select status from domestic_payments where payment_id='{payment_id}'"
+                cutoff = sql("select pg_current_wal_flush_lsn()")
+                await_ready("standby replays committed WAL", lambda: dbsql(
+                    standby, f"select pg_last_wal_replay_lsn() >= '{cutoff}'::pg_lsn",
+                ) == "t")
+                assert dbsql(standby, approval) == "PENDING"
+                assert dbsql(standby, payment) == "RECEIVED"
+                started = time.monotonic()
+                cli("kill", "--signal", "KILL", pg)
+                assert not cli("ps", "-q", "--filter", f"name=^{pg}$")
+                assert dbsql(standby, "select pg_promote(true,30)", database="postgres") == "t"
+                writer = standby
+                relay.target_port = standby_port
+                assert sql("select pg_is_in_recovery()") == "f"
+                writable_seconds = round(time.monotonic() - started, 3)
+                assert sql(approval) == "PENDING"
+                return {"replicaPromoted": True, "preCrashApproval": "PENDING",
+                        "postPromotionApproval": "PENDING", "replicaTimeToWritableSeconds": writable_seconds}
         await_ready("Temporal", lambda: bool(temporal_cli("operator", "namespace", "describe")))
         bundle = directory / "opa-bundle"
         unpack_policy(bundle)
@@ -224,12 +322,12 @@ def run(directory, with_ledger=False):
             return child, f"http://127.0.0.1:{main_port}"
 
         if with_ledger:
-            return verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch, pg_port, temporal_cli)
+            return verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch, pg_port, temporal_cli, promote)
 
-        return verify(app, sql, temporal_cli, bearer(key, "synthetic-maker"), bearer(key, "synthetic-checker"))
+        return verify(app, sql, temporal_cli, bearer(key, "synthetic-maker"), bearer(key, "synthetic-checker"), promote)
 
 
-def verify(app, sql, temporal, maker, checker):
+def verify(app, sql, temporal, maker, checker, promote=None):
     payment = {
         "debtorAccountId": str(uuid.uuid4()), "debtorAccountNumber": "1234567899", "debtorBankCode": "0800",
         "debtorName": "Synthetic payer", "creditorAccountNumber": "9876543211", "creditorBankCode": "0100",
@@ -250,10 +348,12 @@ def verify(app, sql, temporal, maker, checker):
     postgres_start = sql("select pg_postmaster_start_time()")
     stop(first)
     assert first.poll() is not None
+    recovery = promote(aid, pid) if promote else {}
 
     second, base = app("second")
     assert second.pid != first.pid
-    assert sql("select pg_postmaster_start_time()") == postgres_start
+    if not promote:
+        assert sql("select pg_postmaster_start_time()") == postgres_start
     replayed, headers = http(base, "POST", PAYMENTS, token=maker, headers=submission, body=payment, status=201)
     assert uuid.UUID(replayed["id"]) == pid
     assert headers["X-Idempotency-Replayed"] == "true"
@@ -275,11 +375,11 @@ def verify(app, sql, temporal, maker, checker):
     assert len(json.loads(executions)) == 1
     return {
         "result": "PASS", "processes": [first.pid, second.pid], "paymentRows": 1,
-        "submissionEvents": 1, "statusTransitionEvents": 1, "temporalWorkflowCount": 1, "approvalStatus": "EXECUTED",
+        "submissionEvents": 1, "statusTransitionEvents": 1, "temporalWorkflowCount": 1, "approvalStatus": "EXECUTED", **recovery,
     }
 
 
-def verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch, pg_port, temporal_cli):
+def verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch, pg_port, temporal_cli, promote=None):
     payer = str(uuid.uuid4())
     sql("create role openbank nologin")  # Role granted privileges by Balance migration V16.
     end_to_end = f"RESTART-{uuid.uuid4().hex[:12]}"
@@ -419,9 +519,20 @@ def verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch
     domestic_status = f"select status from domestic_payments where payment_id='{pid}'"
     assert sql(domestic_status) == "RECEIVED"
     assert sql("select count(*) from transactions", "transaction_proof") == "0"
+    if promote:
+        approvals = f"{PAYMENTS}/approvals"
+        pending, _ = http(base, "PATCH", f"{PAYMENTS}/{pid}/status", token=maker,
+                          body={"targetStatus": "CANCELLED"}, status=202)
+        aid = uuid.UUID(pending["approvalId"])
     stop(first)
+    recovery = promote(aid, pid) if promote else {}
     second, base = app("second", **domestic_settings, OPENBANK_DOMESTIC_WORKER_ENABLED="true")
     assert second.pid != first.pid
+    if promote:
+        listed, _ = http(base, "GET", approvals, token=bearer(key, "synthetic-checker"))
+        assert str(aid) in json.dumps(listed)
+        http(base, "PATCH", f"{approvals}/{aid}", token=maker, body={"approve": True}, status=403)
+        recovery["checkerSeesPendingApproval"] = True
     replayed, headers = http(base, "POST", PAYMENTS, token=maker, headers=submission, body=payment, status=201)
     assert uuid.UUID(replayed["id"]) == pid
     assert headers["X-Idempotency-Replayed"] == "true"
@@ -450,17 +561,24 @@ def verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch
     return {"result": "PASS", "processes": [first.pid, second.pid], "paymentRows": 1,
             "transactionRows": 1, "domesticStatus": "SETTLED", "postedJournals": 1,
             "debitAmountCzk": 40, "bookedBalanceCzk": booked(), "domesticWorkflowCount": 1,
-            "transactionWorkflowCount": 1}
+            "transactionWorkflowCount": 1, **recovery}
 
 
 def main():
-    if sys.argv[1:] == ["--images"]:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--images", action="store_true", help="print the required image digests")
+    parser.add_argument("--ledger", action="store_true", help="verify the payment reaches the real synthetic Ledger")
+    parser.add_argument("--failover", action="store_true", help="kill the local primary and promote a physical standby")
+    args = parser.parse_args()
+    if args.images:
+        if args.ledger or args.failover:
+            parser.error("--images must be used alone")
         print("\n".join(IMAGES.values()))
         return
-    if sys.argv[1:] not in ([], ["--ledger"]) or not __debug__:
-        raise SystemExit("Run the proof without Python optimization and with either no arguments or --ledger")
+    if not __debug__:
+        parser.error("run the proof without Python optimization")
     jars = [RUNNER]
-    if sys.argv[1:] == ["--ledger"]:
+    if args.ledger:
         jars.extend(ROOT / f"openbank-{name}-service/build/quarkus-app/quarkus-run.jar"
                     for name in ("balance", "ledger", "transaction"))
     if missing := [str(jar.relative_to(ROOT)) for jar in jars if not jar.is_file()]:
@@ -472,7 +590,7 @@ def main():
     signal.signal(signal.SIGTERM, terminate)
     directory = Path(tempfile.mkdtemp(prefix="openbank-domestic-restart-proof-"))
     try:
-        result = run(directory, with_ledger=sys.argv[1:] == ["--ledger"])
+        result = run(directory, with_ledger=args.ledger, with_failover=args.failover)
     except BaseException:
         print(f"Restart proof logs retained for local diagnosis in {directory}", file=sys.stderr)
         raise

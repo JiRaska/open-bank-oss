@@ -253,7 +253,7 @@ OPENBANK_APPROVAL_STORE=postgres QUARKUS_PROFILE=restart-proof ./gradlew :openba
 python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py
 ```
 
-The test uses disposable loopback PostgreSQL, Valkey, Redpanda and Temporal. It runs two fast-jar processes with the deployed OPA policy and synthetic signed bearer tokens. After the first process stops, a submitted payment must replay with the same ID while a pending approval remains available to a distinct checker. The proof covers one payment aggregate, one submission event, one status-change event and one Temporal workflow. PostgreSQL failover requires an environment with replicated PostgreSQL.
+The test uses disposable loopback PostgreSQL, Valkey, Redpanda and Temporal. It runs two fast-jar processes with the deployed OPA policy and synthetic signed bearer tokens. After the first process stops, a submitted payment must replay with the same ID while a pending approval remains available to a distinct checker. The proof covers one payment aggregate, one submission event, one status-change event and one Temporal workflow.
 
 ### Reproduce the local restart and Ledger posting proof
 
@@ -265,3 +265,16 @@ python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --led
 ```
 
 This mode submits a synthetic payment before Domestic Payment starts its worker. After the process stops, a second process starts the worker and receives the same request and idempotency key. The test checks the replayed payment ID, a single settled payment, a single completed Transaction linked to that payment, one Temporal execution per service and a single posted Ledger journal. After funding the payer with 100 CZK through Ledger, it checks that the 40 CZK debit projects to a 60 CZK booked balance through Redpanda. The locally issued bearer tokens exercise the deployed OPA policies. The clearing acknowledgement, screening results and account metadata come from loopback fixtures.
+
+### Reproduce local PostgreSQL promotion
+
+Run the approval and Ledger scenarios separately using the artifacts above:
+
+```sh
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --failover
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --failover --ledger
+```
+
+These modes create a disposable physical replica from the pinned PostgreSQL image. After stopping the first Domestic Payment process, they wait for the replica to replay the primary's flushed WAL and confirm that it has the pending approval and payment. They kill the primary, explicitly promote the standby and reroute the loopback database endpoint. The approval run consumes the preserved approval once with separate maker and checker identities. The Ledger run checks that the checker can still see the pending approval and that replaying the payment yields exactly one settled payment and one matching journal.
+
+The reported time covers primary kill through database writability. Managed database promotion, automatic endpoint rerouting, application recovery time and the asynchronous data-loss window require separate measurements in the target environment.
