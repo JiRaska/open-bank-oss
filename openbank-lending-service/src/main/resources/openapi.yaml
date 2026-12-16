@@ -46,7 +46,8 @@ info:
   # 1.42.0 was taken on main by #15656 after this branch was cut.
   # 1.43.0 -> 1.44.0: additive — signatureRecordedAt, the bank-recorded signature receipt time, on
   # the application response (#9890). 1.42.0 was taken on main by #15656 after this branch was cut.
-  version: 1.46.0
+  # 1.46.0 -> 1.47.0: additive read-only officer dossier with stable evidence pointers.
+  version: 1.47.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -489,6 +490,22 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404': { description: Not found }
+  /api/v1/lending/applications/{id}/officer-dossier:
+    get:
+      tags: [Lending]
+      operationId: getOfficerDossier
+      summary: Read immutable, source-addressed evidence for an officer drafting assistant
+      description: No model output and no credit decision is created by this endpoint.
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Persisted facts, open evidence items and the engine's unchanged policy result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfficerDossier' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Application not found or malformed identifier }
   /api/v1/lending/applications/summary:
     get:
       tags: [Lending]
@@ -1936,6 +1953,38 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
   schemas:
+    OfficerDossier:
+      type: object
+      required: [schemaVersion, applicationId, facts, openItems, policy]
+      properties:
+        schemaVersion: { type: integer, const: 1 }
+        applicationId: { type: string, format: uuid }
+        facts: { type: array, items: { $ref: '#/components/schemas/SourceFact' } }
+        openItems: { type: array, items: { $ref: '#/components/schemas/DossierOpenItem' } }
+        policy: { $ref: '#/components/schemas/PolicyOutcome' }
+    SourceFact:
+      type: object
+      required: [pointer, label, value]
+      properties:
+        pointer: { type: string, description: Stable JSON-pointer-like evidence address }
+        label: { type: string }
+        value: { type: string }
+    DossierOpenItem:
+      type: object
+      required: [code, message, disposition]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        disposition: { type: string, enum: [UNKNOWN, REFER] }
+    PolicyOutcome:
+      type: object
+      required: [outcome, reasons, matchedRuleIds, policyVersions]
+      properties:
+        outcome: { type: string, description: Persisted engine result or UNKNOWN when absent }
+        reasons: { type: array, items: { type: string } }
+        matchedRuleIds: { type: array, items: { type: string } }
+        policyVersions: { type: object, additionalProperties: { type: integer } }
+        inputSnapshotHash: { type: [string, 'null'] }
     LoanEvidenceBundle:
       type: object
       required: [applicationId, attestation, tampered, truncated, eventCount, events, requestedBy]

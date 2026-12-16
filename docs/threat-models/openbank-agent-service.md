@@ -320,3 +320,40 @@ browser-provider hiding and the unchanged client-credentials fallback.
   no runtime behaviour change. New trust boundary (f): outbound, read-only, no customer or operator
   data crosses it. See T-I3 and the matching open item.
 - **2026-09-21** — **Own machine identity for the charter-gated read tools (#10486 batch 7).** `TransactionServiceClient`, `SepaInstantServiceClient` and `InterestServiceClient` now mint from a NAMED oidc-client `m2m`, Keycloak client `openbank-agent` (`ROLE_API` only), instead of the shared `openbank-services` client. Upstream grants follow the charters: transaction list/read and SCT Inst list/read are granted, because a charter holds `query.ledger.readonly` / `query.payments.readonly`. Interest gets **no** grant, because no charter holds `query.interest.readonly` (ui-assistant denies it explicitly). The interest tools were already unreachable at the agent gate, and are now unreachable upstream as well. `AgentMachineGrantCharterAlignmentTest` fails if a charter gains that capability without the matching upstream rule. **STRIDE-S:** a new credential at Vault KV `keycloak/agent-service`, projected by `agent-service-m2m-oidc`, env ref `optional: false`. Its compromise reaches four reads, against the shared secret's fleet-wide operator reach. **Repudiation improves:** upstream decisions name the agent runtime. The other read clients (account, balance, catalog, ledger, AML, sanctions, FX, clearing, dispute) stay on the shared client for now. Rollback: revert the commit.
+
+
+## Credit officer copilot (2026-12-15)
+
+**Assets and authority.** The copilot reads a lending officer dossier, produces an immutable drafting
+artefact with exact pointer/value citations and records separate officer quality feedback. It has no
+approve, decline, pricing, state-transition or disbursement operation. The deterministic lending engine
+and the authorised human remain the credit decision-makers.
+
+**Trust boundaries.** The Admin UI BFF accepts only an authenticated NextAuth session and forwards its
+Keycloak bearer to agent-service. Agent-service forwards that same caller bearer to the lending dossier
+endpoint; it does not replace the officer with a more privileged service identity. The dossier text is
+untrusted data inside explicit markers, model calls have no tools and output must pass strict JSON and
+exact citation validation before persistence. The versioned system prompt is loaded from the ADR-0148
+registry in `openbank-libs`, so its audited prompt hash resolves to reviewed source. This synchronous,
+zero-tool activity deliberately does not add Temporal (ADR-0031 D6); lending origination keeps its
+existing independent Temporal workflow.
+
+- **T-CO1 — IDOR across brief UUIDs.** A role alone is insufficient. Brief-by-id, latest-by-application
+  and feedback all re-read the exact application's dossier with the caller bearer before returning
+  evidence or appending feedback. Downstream denial propagates; a UUID is never treated as authorization.
+- **T-CO2 — feedback tampering or repudiation.** Generated JSONB is never updated. V10 stores each
+  ACCEPT/EDIT/REJECT event separately with the authenticated actor and timestamp; a database trigger
+  rejects UPDATE and DELETE. Existing sandbox feedback is backfilled without changing the brief.
+  This is an application audit history, not a replacement for the central hash-chained audit trail.
+- **T-CO3 — prompt injection and unsupported claims.** Dossier values cannot supply instructions or tool
+  calls. Only exact source pointer/value pairs are accepted as cited facts. The policy block is copied
+  from lending, not inferred by the model. Open items may be UNKNOWN or REFER, never a credit verdict.
+- **T-CO4 — sensitive-data processing.** The default capability admits only SELF_HOSTED models. Hosted
+  processing through the in-cluster LiteLLM endpoint requires the explicit sandbox opt-in and synthetic
+  data. Real customer PII requires an approved processing route, retention and contractual controls.
+- **T-CO5 — unsafe restoration.** The BFF validates the application UUID and restores only the newest
+  brief whose application passes the same lending check. A missing brief is an empty state, not an
+  invented draft; restoration failures do not block the existing human review.
+
+NetworkPolicy must allow agent egress to `lending-service.lending.svc:8126` and lending ingress from
+`platform`. Sandbox-only Argo image/network ignore exceptions are not part of the STD target state.

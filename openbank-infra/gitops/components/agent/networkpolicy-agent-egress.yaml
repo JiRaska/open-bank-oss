@@ -131,6 +131,14 @@ spec:
       ports:
         - protocol: TCP
           port: 8443
+    # Read-only officer dossier; the operator bearer is forwarded, never a service credential.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: lending
+      ports:
+        - protocol: TCP
+          port: 8126
     # sanctions: sanctions-service :8123
     - to:
         - namespaceSelector:
