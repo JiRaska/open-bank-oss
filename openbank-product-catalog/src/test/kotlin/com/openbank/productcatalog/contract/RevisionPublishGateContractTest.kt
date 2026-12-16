@@ -139,18 +139,7 @@ class RevisionPublishGateContractTest {
             statusCode(422)
             body("code", equalTo("PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED"))
         }
-        val original = catalog.beforePublishTransaction
-        catalog.beforePublishTransaction = { error("a stale review must never reach the signing path") }
-        try {
-            val wrongReview = "0".repeat(64)
-            publishIr(offeringId, draftId, bindReview(acknowledgement, wrongReview)) Then {
-                statusCode(409)
-                body("code", equalTo("PRODUCT_SIMULATION_STALE"))
-            }
-        } finally {
-            catalog.beforePublishTransaction = original
-        }
-        assertDraftWithoutEvidence(offeringId, draftId)
+        assertStaleReviewRefused(offeringId, draftId, acknowledgement)
         publishIr(offeringId, draftId, bindReview(acknowledgement, reviewSha256)) Then {
             statusCode(200)
             body("state", equalTo("PUBLISHED"))
@@ -457,6 +446,21 @@ class RevisionPublishGateContractTest {
                 rs.getLong(1)
             }
         }
+    }
+
+    private fun assertStaleReviewRefused(offeringId: UUID, draftId: UUID, acknowledgement: String) {
+        val original = catalog.beforePublishTransaction
+        catalog.beforePublishTransaction = { error("a stale review must never reach the signing path") }
+        try {
+            val wrongReview = "0".repeat(64)
+            publishIr(offeringId, draftId, bindReview(acknowledgement, wrongReview)) Then {
+                statusCode(409)
+                body("code", equalTo("PRODUCT_SIMULATION_STALE"))
+            }
+        } finally {
+            catalog.beforePublishTransaction = original
+        }
+        assertDraftWithoutEvidence(offeringId, draftId)
     }
 
     private fun previewReview(offeringId: UUID, revisionId: UUID): String = Given { this } When {

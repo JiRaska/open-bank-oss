@@ -209,13 +209,17 @@ class PublishSimulationGate(
         expectedReviewSha256: String? = null,
     ): SimulationAcknowledgement? {
         if (!verdict.valid) throw PublishSimulationInvalidException()
-        if (expectedReviewSha256 != null && expectedReviewSha256 != verdict.reviewSha256) {
-            throw PublishSimulationStaleException()
-        }
+        requireMatchingReview(verdict, expectedReviewSha256)
         if (verdict.acknowledgementRequired && (acknowledgement == null || expectedReviewSha256 == null)) {
             throw PublishSimulationAcknowledgementRequiredException(verdict.kind)
         }
         return acknowledgement
+    }
+
+    private fun requireMatchingReview(verdict: PublishSimulationVerdict, expectedReviewSha256: String?) {
+        if (expectedReviewSha256 != null && expectedReviewSha256 != verdict.reviewSha256) {
+            throw PublishSimulationStaleException()
+        }
     }
 
     companion object {
