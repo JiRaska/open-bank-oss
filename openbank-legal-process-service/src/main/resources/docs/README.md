@@ -214,8 +214,15 @@ making those fixtures public.
 The Quarkus OpenTelemetry extension traces service requests. The blocking Agroal datasource also
 sets `quarkus.datasource.jdbc.telemetry: true`, because JDBC spans are opt-in; this makes the SQL
 operations inside request transactions visible in the same trace. The restriction-confirmation
-trace contract covers the business update, both outbox writes, and the audit insert. The module
-allocates a 2 GiB test JVM heap for Quarkus startup, coverage instrumentation, and trace capture.
+trace contract covers the business update, both outbox writes, and the audit insert.
+
+## Test JVM heap budget
+
+The trace-contract IT boots a second Quarkus application in the forked test JVM. Fleet-wide
+measurements on 2026-11-18 showed that the Gradle default ~512 MiB heap can be exhausted by this
+second boot (ADR-0388), so `tasks.test { maxHeapSize = "2g" }` bounds this module's test JVM only;
+it does not change the service's runtime memory. To re-measure, run the full
+`:openbank-legal-process-service:test` suite, not only the trace-contract class.
 
 ## Operations
 

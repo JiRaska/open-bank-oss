@@ -37,6 +37,9 @@ dependencies {
     implementation(project(":openbank-libs-finance"))
     // ADR-0319: transaction-service client GENERATED from its openapi.yaml.
     implementation(project(":openbank-client-transaction"))
+    // ADR-0319: account-service client GENERATED from its openapi.yaml (the accrual run's
+    // discovery and balance reads, and the tax profile's account→partyId hop).
+    implementation(project(":openbank-client-account"))
     testImplementation(libs.mockk)
     testImplementation(libs.smallrye.reactive.messaging.inmemory)
     // #8352: AuditEventTime — the ONE shared copy of the rule `AuditConsumer.eventTime` applies to

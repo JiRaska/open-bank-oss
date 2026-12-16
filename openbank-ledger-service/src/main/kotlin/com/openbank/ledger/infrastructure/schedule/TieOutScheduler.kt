@@ -14,6 +14,7 @@ import com.openbank.ledger.domain.model.TieOutRunStatus
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.persistence.lock.ClusterLock
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
@@ -21,6 +22,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -114,9 +116,8 @@ class TieOutScheduler(
     // `suspend`, never `runBlocking` (#2187, the fleet sweep of #2148). Quarkus invokes a plain
     // @Scheduled method on a bare `executor-thread`, which carries no Vert.x context, so
     // `runBlocking { clusterLock.tryRunExclusively(…) }` ran [PostgresClusterLock]'s
-    // `Panache.withTransaction` — the FIRST reactive call, and it sits *outside* every try/catch
-    // below — off the event loop and threw `HR000068: This method should exclusively be invoked
-    // from a Vert.x EventLoop thread`. Every daily tick aborted there, so the sub-ledger tie-out
+    // `Panache.withTransaction` off the event loop and threw
+    // `HR000068: This method should exclusively be invoked from a Vert.x EventLoop thread`. Every daily tick aborted there, so the sub-ledger tie-out
     // control (ADR-0039 Phase B) never checked a single account and never recorded a run. A
     // suspending @Scheduled method is dispatched by Quarkus on a proper (duplicated) Vert.x
     // context instead.
@@ -130,29 +131,33 @@ class TieOutScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun runTieOut() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            // clock.withZone(zone), NOT LocalDate.now(zone): the latter is `Clock.system(zone)` —
-            // it silently ignores the injected `clock` and reads the JVM's real wall clock.
-            // Harmless in production (the CDI clock is `Clock.systemUTC()`, so both give the same
-            // instant and therefore the same Prague date), but it makes this method untestable
-            // with a fixed clock — exactly the class of clock-injection violation the
-            // fleet-wide closing audit flagged as systemic root cause 1, and that
-            // .github/scripts/check-clock-injection.sh now gates.
-            val through = LocalDate.now(clock.withZone(zone)).minusDays(1)
-            val dates = catchUpDates(through)
-            if (dates.isEmpty()) {
-                log.infof("Sub-ledger tie-out: already checked through %s — nothing to do", through)
-            }
-            dates.forEach { asOf -> runTieOutFor(asOf) }
+        @Suppress("TooGenericExceptionCaught")
+        val results = try {
+            clusterLock.tryRunExclusively(JOB_NAME, ::checkDueDates)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
         }
-        if (ran == null) {
+        if (results == null) {
             log.infof("Sub-ledger tie-out: another pod already holds this tick's lock — skipping")
-        } else {
-            // The control RAN — which is what liveness answers. A recorded BREAK is a successful
-            // run of the control (and pages via its own counter); only a tick that never executed
-            // is what this gauge exists to expose.
-            liveness?.recordSuccess()
+            return
         }
+        // Reports from the advisory-lock transaction count only after it commits.
+        liveness?.recordRun(
+            succeeded = results.count { it == DayOutcome.EvidenceRecorded },
+            failedByReason = mapOf("incomplete" to results.count { it == DayOutcome.Incomplete }),
+        )
+    }
+
+    private suspend fun checkDueDates(): List<DayOutcome> {
+        val through = LocalDate.now(clock.withZone(zone)).minusDays(1)
+        val dates = catchUpDates(through)
+        if (dates.isEmpty()) {
+            log.infof("Sub-ledger tie-out: already checked through %s — nothing to do", through)
+        }
+        return dates.map { checkDate(it) }
     }
 
     /**
@@ -191,6 +196,10 @@ class TieOutScheduler(
      * catch-up, which only moves forward). Idempotent: each call records one more run.
      */
     suspend fun runTieOutFor(asOf: LocalDate) {
+        checkDate(asOf)
+    }
+
+    private suspend fun checkDate(asOf: LocalDate): DayOutcome {
         log.infof("Sub-ledger tie-out check for %s", asOf)
         val startedAt = Instant.now(clock)
         val before = journalWatermark?.populationThrough(asOf)
@@ -201,11 +210,17 @@ class TieOutScheduler(
         val checked = outcomes.count { it.checked }
         val breaks = outcomes.sumOf { it.breaks }
         val errors = outcomes.count { it.failed }
-        if (breaks == 0 && errors == 0) {
+        if (breaks == 0 && errors == 0 && checked > 0) {
             log.infof("Sub-ledger tie-out OK for %s", asOf)
         }
         val after = journalWatermark?.populationThrough(asOf)
-        recordRun(asOf, checked, breaks, errors, startedAt, before?.takeIf { it == after })
+        val persisted = recordRun(asOf, checked, breaks, errors, startedAt, before?.takeIf { it == after })
+        return if (persisted && errors == 0 && checked > 0) DayOutcome.EvidenceRecorded else DayOutcome.Incomplete
+    }
+
+    private sealed interface DayOutcome {
+        data object EvidenceRecorded : DayOutcome
+        data object Incomplete : DayOutcome
     }
 
     /**
@@ -240,6 +255,8 @@ class TieOutScheduler(
             }
             AccountOutcome(checked = true, breaks = broken.size, failed = false)
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (ex: Exception) {
         log.errorf(ex, "Tie-out check failed for control account code=%s: %s", code, ex.message)
         AccountOutcome.FAILED
@@ -260,14 +277,14 @@ class TieOutScheduler(
         errors: Int,
         startedAt: Instant,
         population: com.openbank.ledger.infrastructure.persistence.repository.JournalPopulation?,
-    ) {
+    ): Boolean {
         // BREAK outranks ERROR: a confirmed integrity incident beats an incomplete check.
         val status = when {
             breaks > 0 -> TieOutRunStatus.BREAK
-            errors > 0 -> TieOutRunStatus.ERROR
+            errors > 0 || checked == 0 -> TieOutRunStatus.ERROR
             else -> TieOutRunStatus.OK
         }
-        try {
+        return try {
             runRepository.save(
                 TieOutRunRecord(
                     // Durable, time-ordered run id (ADR-0106): rows are written chronologically
@@ -284,10 +301,14 @@ class TieOutScheduler(
                     journalFingerprint = population?.fingerprint,
                 ),
             )
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
             // The run itself completed; an unpersisted record must not crash the scheduler.
             // The freshness watchdog will surface the missing row within its SLA.
             log.errorf(ex, "Tie-out run record persist failed (status=%s asOf=%s): %s", status, asOf, ex.message)
+            false
         }
     }
 

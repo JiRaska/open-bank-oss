@@ -210,6 +210,16 @@ github:
       issue: 1916
       review_by: 2027-01-31
     - kind: variable
+      names: [AUDIT_SERVICE_BASE_URL, AUDIT_ANCHOR_ATTESTATION_ISSUER, AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN, AUDIT_ANCHOR_ATTESTATION_AWS_REGION, AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS]
+      reason: "sandbox audit-service mTLS URL, HTTPS Keycloak issuer and dedicated read-only KMS GetPublicKey OIDC role for the weekly live attestation (PR #18968); the workflow fails closed red until the owner provisions them, never green"
+      issue: 12923
+      review_by: 2027-03-15
+    - kind: secret
+      names: [AUDIT_ANCHOR_ATTESTATION_CLIENT_ID, AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET, AUDIT_ANCHOR_ATTESTATION_MTLS_CERT, AUDIT_ANCHOR_ATTESTATION_MTLS_KEY, AUDIT_ANCHOR_ATTESTATION_MTLS_CA]
+      reason: "CI-only OPA-bound client_credentials pair and private-CA mTLS identity for the read-only attestation export; deliberately unprovisioned until the owner creates them — the workflow fails closed red until then"
+      issue: 12923
+      review_by: 2027-03-15
+    - kind: variable
       names:
         - ADMIN_UI_ENGINES_NIGHTLY_SCHEDULE_PAUSED
         - AGENT_ISSUE_WORKER_SCHEDULE_PAUSED
@@ -227,6 +237,7 @@ github:
         - INCIDENT_GATE_COVERAGE_SCHEDULE_PAUSED
         - ISSUE_KIND_SCHEDULE_PAUSED
         - MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED
+        - PLATFORM_TOFU_DRIFT_SCHEDULE_PAUSED
         - SCHEDULES_PAUSED
         - UPSTREAM_UNBLOCK_WATCH_SCHEDULE_PAUSED
       reason: "ADR-0389 instant pause switches for scheduled workflows; unset (or anything but 'true') means the schedule runs, so unset is the intended default"

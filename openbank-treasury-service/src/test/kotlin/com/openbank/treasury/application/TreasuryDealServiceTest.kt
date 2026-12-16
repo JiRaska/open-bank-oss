@@ -515,6 +515,17 @@ class TreasuryDealServiceTest {
         assertThat(ledger.posted.filter { it.event == PostingEvent.ACCRUED }.map { it.dealId }).containsExactly(b.id)
     }
 
+    @Test
+    fun `a fatal error while accruing a deal escapes instead of becoming a deal failure`(): Unit = runBlocking {
+        book()
+        service.runSimulatedMarket()
+        clock = Clock.offset(clock, java.time.Duration.ofDays(1))
+        val fatal = AssertionError("fatal accrual failure")
+        ledger.beforePost = { throw fatal }
+
+        assertThatThrownBy { runBlocking { service.accrueInterest(LocalDate.now(clock)) } }.isSameAs(fatal)
+    }
+
     // --- #13882 review: day-close evidence the service must keep -----------------------------------
 
     @Test

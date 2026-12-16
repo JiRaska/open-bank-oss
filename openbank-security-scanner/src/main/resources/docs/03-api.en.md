@@ -143,10 +143,12 @@ Returns scanner capabilities, version, and compliance standards covered.
 
 ## ICT incident endpoints
 
+Use `/api/v2/ict-incidents` for new integrations. Version 1 remains available for compatibility, but maps the response category `OPERATIONAL_OUTAGE` to its legacy value `OTHER`; version 2 exposes the complete category enum.
+
 ### Report a new ICT incident
 
 ```http
-POST /api/v1/ict-incidents
+POST /api/v2/ict-incidents
 Content-Type: application/json
 
 {
@@ -181,7 +183,7 @@ Content-Type: application/json
 ### List incidents
 
 ```http
-GET /api/v1/ict-incidents?status=OPEN&severity=P1_CRITICAL&limit=50&offset=0
+GET /api/v2/ict-incidents?status=OPEN&severity=P1_CRITICAL&limit=50&offset=0
 ```
 
 Query parameters: `status` (OPEN / INVESTIGATING / CONTAINED / RESOLVED / CLOSED), `severity` (P1_CRITICAL / P2_HIGH / P3_MEDIUM / P4_LOW), `limit`, `offset`.
@@ -189,13 +191,13 @@ Query parameters: `status` (OPEN / INVESTIGATING / CONTAINED / RESOLVED / CLOSED
 ### Get a specific incident
 
 ```http
-GET /api/v1/ict-incidents/{id}
+GET /api/v2/ict-incidents/{id}
 ```
 
 ### Update incident status
 
 ```http
-PATCH /api/v1/ict-incidents/{id}/status
+PATCH /api/v2/ict-incidents/{id}/status
 Content-Type: application/json
 
 {
@@ -212,7 +214,7 @@ Content-Type: application/json
 ### Mark as reported to regulator
 
 ```http
-POST /api/v1/ict-incidents/{id}/regulatory-report
+POST /api/v2/ict-incidents/{id}/regulatory-report
 Content-Type: application/json
 
 {
@@ -220,13 +222,13 @@ Content-Type: application/json
 }
 ```
 
-Required for P1_CRITICAL incidents (report to CNB within 4 hours) and P2_HIGH (within 24 hours).
+Required when the Article 8 assessment classifies the incident as major. Operational P1/P2 severity alone does not determine the DORA reporting obligation; see [ICT incident classification](08-incident-classification.en.md).
 
 ## Domain models
 
 ### IncidentCategory values
 
-`AVAILABILITY | INTEGRITY | CONFIDENTIALITY | AUTHENTICITY | UNAUTHORIZED_ACCESS | DATA_BREACH | RANSOMWARE | DDOS | INSIDER_THREAT | SUPPLY_CHAIN | OTHER`
+`AVAILABILITY | INTEGRITY | CONFIDENTIALITY | AUTHENTICITY | UNAUTHORIZED_ACCESS | DATA_BREACH | RANSOMWARE | DDOS | INSIDER_THREAT | SUPPLY_CHAIN | OPERATIONAL_OUTAGE | OTHER`
 
 ### IncidentStatus lifecycle
 

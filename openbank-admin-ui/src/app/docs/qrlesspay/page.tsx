@@ -229,7 +229,7 @@ export default function QrlessPayPage() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Tag>Apache-2.0</Tag>
             <Tag>{t('Swift · Kotlin · TypeScript · Dart · KMP', 'Swift · Kotlin · TypeScript · Dart · KMP')}</Tag>
-            <Tag>ČBA / EPC</Tag>
+            <Tag>{t('ČBA / EPC', 'CBA / EPC')}</Tag>
             <Tag>{t('Otevřený protokol', 'Open protocol')}</Tag>
             <a href="https://github.com/JiRaska/qrlesspay-sdk" target="_blank" rel="noopener noreferrer" style={linkBtn}>{t('SDK na GitHubu →', 'SDK on GitHub →')}</a>
             <a href="https://github.com/JiRaska/open-bank-oss/blob/main/docs/specs/qrlesspay-sdk.md" target="_blank" rel="noopener noreferrer" style={linkBtn}>{t('Architektura SDK (spec)', 'SDK architecture (spec)')}</a>

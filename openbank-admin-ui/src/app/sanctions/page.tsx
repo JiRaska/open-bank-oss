@@ -26,6 +26,7 @@ import { classifyBffFailure } from '@/lib/services/bff'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
 import { ServiceStatusBadge } from '@/components/feedback/ServiceStatusBadge'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { PageHeader, StatCard, StatusBadge, type Tone } from '@/components/ui'
 import { statusTone } from '@/components/ui/tone'
 import { readApprovalId } from '@/lib/approvals/triage'
@@ -68,8 +69,10 @@ interface PendingApprovalResponse {
 
 // One row of the checker's queue (GET /api/v1/sanctions/approvals, #3472).
 const DAYS = ['MON','TUE','WED','THU','FRI','SAT','SUN']
-const DAY_LABELS_CS: Record<string,string> = { MON:'Po', TUE:'Út', WED:'St', THU:'Čt', FRI:'Pá', SAT:'So', SUN:'Ne' }
-const DAY_LABELS_EN: Record<string,string> = { MON:'Mon', TUE:'Tue', WED:'Wed', THU:'Thu', FRI:'Fri', SAT:'Sat', SUN:'Sun' }
+const DAY_LABELS: Record<string, Bilingual> = {
+  MON: bi('Po', 'Mon'), TUE: bi('Út', 'Tue'), WED: bi('St', 'Wed'), THU: bi('Čt', 'Thu'),
+  FRI: bi('Pá', 'Fri'), SAT: bi('So', 'Sat'), SUN: bi('Ne', 'Sun'),
+}
 const listToggleControlId = (listId: string) => `sanctions-list-${listId}-toggle`
 
 function CronEditor({ list, onSave }: { list: SanctionsList; onSave: (id: string, patch: Partial<SanctionsList>) => void }) {
@@ -104,12 +107,12 @@ function CronEditor({ list, onSave }: { list: SanctionsList; onSave: (id: string
       <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', fontWeight: 600, minWidth: '40px' }}>{t('Dny', 'Days')}</span>
         {DAYS.map(d => (
-          <button key={d} type="button" aria-pressed={days.includes(d)} aria-label={t(`Den ${DAY_LABELS_CS[d]}`, `${DAY_LABELS_EN[d]} day`)} onClick={() => toggleDay(d)}
+          <button key={d} type="button" aria-pressed={days.includes(d)} aria-label={t(`Den ${DAY_LABELS[d].cs}`, `${DAY_LABELS[d].en} day`)} onClick={() => toggleDay(d)}
             style={{ padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', border: '1px solid',
               background: days.includes(d) ? 'var(--accent)' : 'var(--surface)',
               color: days.includes(d) ? 'var(--text-inverse)' : 'var(--text-secondary)',
               borderColor: days.includes(d) ? 'var(--accent)' : 'var(--border)' }}>
-            {t(DAY_LABELS_CS[d], DAY_LABELS_EN[d])}
+            {t(DAY_LABELS[d].cs, DAY_LABELS[d].en)}
           </button>
         ))}
       </div>
@@ -314,7 +317,7 @@ export default function SanctionsPage() {
         setSelectedListTypes(current => retainEnabledSelectedListTypes(current, nextLists))
       }
     } catch (error) {
-      setListsError(error instanceof Error ? error.message : 'Spojení se službou selhalo')
+      setListsError(error instanceof Error ? error.message : t('Spojení se službou selhalo', 'Connection to the service failed'))
     }
     finally { setListsLoading(false) }
   }, [t])
