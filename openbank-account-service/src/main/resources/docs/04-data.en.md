@@ -189,3 +189,9 @@ requires host different from home, `HOME` requires host equal to home, and a mis
 refuses the insert (SQLSTATE 23514). The V37 immutability trigger now also covers the arrangement
 and programme columns, and the JPA mapping marks both `updatable = false`. No tenant or entity
 column is added (ADR-0152). The rollback note is in the migration header.
+
+## Protected-account document upgrade
+
+V45 records the staff identity that filed the protected-account request. V46 creates the client-document table and V47 adds retention and controlled erasure. Apply them in that order. The earlier filing migration is part of the continuous Flyway history.
+
+Erasure removes document content and its generated hash. The tombstone retains the actor, time and reason, and the same transaction creates the corresponding audit outbox event. The migration headers describe rollback. Erased bytes cannot be reconstructed from a tombstone.
