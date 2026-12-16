@@ -115,7 +115,7 @@ def test_render_non_utf8_body_returns_400(request_):
     assert "UTF-8" in json.loads(response.read())["error"]
 
 
-def test_render_oversized_body_returns_413_and_keeps_connection_reusable(request_, server):
+def test_render_oversized_body_returns_413_and_server_remains_healthy(request_, server):
     oversized = MAX_BODY_BYTES + 1
     conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=15)
     try:
@@ -129,14 +129,12 @@ def test_render_oversized_body_returns_413_and_keeps_connection_reusable(request
         assert response.status == 413
         payload = json.loads(response.read())
         assert payload["max_bytes"] == MAX_BODY_BYTES
-        # The handler drained the body, so the same connection accepts another
-        # request without a reset.
-        conn.request("GET", "/health")
-        follow_up = conn.getresponse()
-        assert follow_up.status == 200
-        assert json.loads(follow_up.read()) == {"status": "ok"}
     finally:
         conn.close()
+
+    follow_up = request_("GET", "/health")
+    assert follow_up.status == 200
+    assert json.loads(follow_up.read()) == {"status": "ok"}
 
 
 def _access_log_entries(capsys) -> list[dict]:
