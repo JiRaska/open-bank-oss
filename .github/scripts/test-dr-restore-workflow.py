@@ -117,13 +117,31 @@ class DrRestoreWorkflowTest(unittest.TestCase):
             env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
                        DR_TEST_STATE=tmp, DR_TEST_CASE=case, GITHUB_RUN_ID='987654',
                        GITHUB_RUN_ATTEMPT='2', GITHUB_STEP_SUMMARY=str(root / 'summary'),
-                       FISCAL_YEAR='2026')
+                       FISCAL_YEAR='2026', RUNNER_TEMP=tmp, GITHUB_SHA='b' * 40)
             result = subprocess.run(['bash', '-c', step['run']], cwd=ROOT, env=env,
                                     capture_output=True, text=True, timeout=30)
             calls = [json.loads(s) for s in (root / 'calls').read_text().splitlines()]
             if (root / 'auth-directory').exists():
                 self.assertFalse(Path((root / 'auth-directory').read_text()).exists(),
                                  'temporary bearer credentials must be removed on success and failure')
+            receipt_path = root / 'dr-restore-receipt.json'
+            if result.returncode:
+                self.assertFalse(receipt_path.exists(), 'failed restore or teardown must not emit a receipt')
+            else:
+                receipt = json.loads(receipt_path.read_text())
+                self.assertEqual(receipt['run_id'], '987654')
+                self.assertEqual(receipt['run_attempt'], 2)
+                self.assertEqual(receipt['source_commit'], 'b' * 40)
+                self.assertEqual(receipt['fiscal_year'], 2026)
+                self.assertEqual(receipt['rto_target_seconds'], 1800)
+                self.assertGreaterEqual(receipt['restore_check_seconds'], 0)
+                self.assertIs(receipt['rto_target_met'], True)
+                self.assertIsNone(receipt['rpo_seconds'])
+                self.assertEqual(receipt['checks'], [
+                    'restored_database_ready', 'ledger_ready', 'trial_balance_verified', 'namespace_deleted',
+                ])
+                self.assertNotIn('totalDebit', receipt_path.read_text())
+                self.assertNotIn('Bearer', receipt_path.read_text())
             return result, calls, (root / 'forward-stopped').exists()
 
     def test_restore_check_reaches_the_workload_created_by_templates(self):
