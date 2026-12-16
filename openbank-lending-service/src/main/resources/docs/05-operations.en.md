@@ -155,8 +155,6 @@ The accrual drains truncated batches within `lending.servicing.accrual.drain-bud
 truncated, re-recording them RAN once nothing is left. A REFUSED day stays held until a later RAN
 report or an operator waiver on the ledger. A report that reaches the ledger after the day closed is
 stored `late` and never moves the day. Metric: `openbank_close_participation_reports_total{participant="lending"}`.
-Ordinary reporting failures are recovered without refreshing `lending-close-participation` liveness;
-coroutine cancellation and fatal `Error` propagate from `reportRecentDays()` instead and likewise record no success.
 
 ### Durable accrual receipts (#13708)
 
