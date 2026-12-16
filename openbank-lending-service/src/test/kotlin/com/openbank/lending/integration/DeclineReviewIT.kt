@@ -142,9 +142,13 @@ class DeclineReviewIT {
         }
     }
 
-    private fun customerRequest(party: String, applicationId: String) = Given {
+    private fun customerRequest(
+        party: String,
+        applicationId: String,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ) = Given {
         header("X-Customer-Party-Id", party)
-        header("Idempotency-Key", UUID.randomUUID().toString())
+        header("Idempotency-Key", idempotencyKey)
     } When {
         post("/api/v1/lending/intake/applications/$applicationId/decline-review")
     }
@@ -210,7 +214,8 @@ class DeclineReviewIT {
         ],
     )
     fun `3 - the customer asks - a repeat is the same review - a stranger and a human decline are refused`() {
-        confirmedReview = customerRequest(PARTY_A, confirmedApp) Then {
+        val requestKey = UUID.randomUUID().toString()
+        confirmedReview = customerRequest(PARTY_A, confirmedApp, requestKey) Then {
             statusCode(201)
             body("status", equalTo("REQUESTED"))
             body("applicationId", equalTo(confirmedApp))
@@ -222,7 +227,7 @@ class DeclineReviewIT {
         }
         assertThat(outboxCount("credit.decline_review.requested", confirmedApp)).isEqualTo(1)
 
-        customerRequest(PARTY_B, confirmedApp) Then { statusCode(404) }
+        customerRequest(PARTY_B, confirmedApp, requestKey) Then { statusCode(404) }
 
         // The engine-only guard: a decline a person made is never looped back.
         customerRequest(PARTY_C, humanDeclinedApp) Then {
