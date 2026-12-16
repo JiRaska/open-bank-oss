@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.audit.it
 
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.testing.containers.PostgresTestResource
+import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.NewTopic
@@ -22,6 +24,7 @@ class AdminElevationKafkaTestResource : QuarkusTestResourceLifecycleManager {
             )
             broker = kafka
             kafka.start()
+            TestInfrastructureEvidence.record("redpanda", REDPANDA_IMAGE, "started", RESOURCE_SCOPE_ID)
             Admin.create(mapOf("bootstrap.servers" to kafka.bootstrapServers)).use { admin ->
                 admin.createTopics(
                     listOf(NewTopic(SOURCE_TOPIC, 1, 1), NewTopic(DLQ_TOPIC, 1, 1)) +
@@ -46,11 +49,15 @@ class AdminElevationKafkaTestResource : QuarkusTestResourceLifecycleManager {
 
     override fun stop() {
         broker?.stop()
+        if (broker != null) {
+            TestInfrastructureEvidence.record("redpanda", REDPANDA_IMAGE, "stopped", RESOURCE_SCOPE_ID)
+        }
         broker = null
         postgres.stop()
     }
 
     companion object {
+        val RESOURCE_SCOPE_ID = Ids.randomId().toString()
         const val REDPANDA_IMAGE = "redpandadata/redpanda:v24.1.2"
         const val SOURCE_TOPIC = "openbank.legal.admin-elevation.audit-chain"
         const val GROUP_ID = "audit-service-admin-elevation-it"

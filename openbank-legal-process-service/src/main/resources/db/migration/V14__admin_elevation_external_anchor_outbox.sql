@@ -5,7 +5,8 @@
 -- monotonic watermark is authoritative for tail completeness; V13's local head is only a race
 -- guard and cannot establish integrity after privileged local tampering or a legacy migration.
 -- The outbox row commits atomically with the log row and local head. No network call occurs in
--- the elevation transaction. Rollback: stop the relay and reader, then drop this outbox table;
+-- the elevation transaction.
+-- Rollback: stop the relay and reader, then drop this outbox table;
 -- never delete audit-service's persisted watermark.
 
 CREATE TABLE legal_admin_elevation_anchor_outbox (

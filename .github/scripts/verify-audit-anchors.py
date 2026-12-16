@@ -185,8 +185,16 @@ def is_symmetric_key_id(key_id: str) -> bool:
     return lowered.startswith("local-") or "hmac" in lowered
 
 
-def verify_anchor_bundle(anchors, public_key_pem, findings, public_key_id=None):
-    """Recompute, signature-check and sequence-check every anchor."""
+def verify_anchor_bundle(
+    anchors, public_key_pem, findings, public_key_id=None, public_keys=None,
+    dual_required_key_ids=None,
+):
+    """Recompute, signature-check and globally sequence-check every anchor.
+
+    ``public_keys`` maps every immutable KMS key id to independently fetched PEM data. Keeping
+    all generations in this one pass is load-bearing: splitting by key resets ``previous`` and
+    makes a backwards re-anchor at rotation invisible.
+    """
     ordered = sorted(anchors, key=lambda a: parse_instant(a["signedAt"]))
     previous = None
     for anchor in ordered:
@@ -217,7 +225,23 @@ def verify_anchor_bundle(anchors, public_key_pem, findings, public_key_id=None):
 
         signature = anchor.get("signature")
         key_id = anchor.get("keyId") or ""
-        if not signature:
+        has_dual_material = any(
+            anchor.get(field) is not None for field in ("mlDsaSignature", "mlDsaKeyId")
+        )
+        generation_key_pem = (
+            public_keys.get(key_id) if public_keys is not None else public_key_pem
+        )
+        if key_id in (dual_required_key_ids or set()):
+            findings.cannot_verify(
+                f"DUAL-REQUIRED KEY GENERATION: {label} keyId={key_id} -- stripped ML-DSA "
+                f"fields cannot downgrade this generation; trusted ML-DSA verification is not implemented"
+            )
+        elif has_dual_material:
+            findings.cannot_verify(
+                f"DUAL ML-DSA ANCHOR: {label} -- this verifier has no trusted ML-DSA "
+                f"verification support yet, so the classical signature alone can never be VERIFIED"
+            )
+        elif not signature:
             findings.cannot_verify(
                 f"UNSIGNED ANCHOR: {label} -- captured with no signature, so it attests nothing "
                 f"a third party can check"
@@ -232,16 +256,16 @@ def verify_anchor_bundle(anchors, public_key_pem, findings, public_key_id=None):
                 f"secret, so it is not third-party verifiable by construction. Only the "
                 f"producer can check it, which is precisely what an anchor must not require."
             )
-        elif public_key_id and key_id != public_key_id:
+        elif public_keys is None and public_key_id and key_id != public_key_id:
             findings.cannot_verify(
                 f"KEY GENERATION MISMATCH: {label} was signed by keyId={key_id}, but the "
                 f"supplied public key is for {public_key_id} -- fetch that generation's key "
                 f"before drawing any conclusion about this anchor."
             )
-        elif not public_key_pem:
+        elif not generation_key_pem:
             findings.cannot_verify(f"NO PUBLIC KEY SUPPLIED for keyId={key_id}: {label}")
         else:
-            outcome = verify_signature(public_key_pem, recomputed, signature)
+            outcome = verify_signature(generation_key_pem, recomputed, signature)
             if outcome is False:
                 findings.reject(
                     f"INVALID SIGNATURE: {label} keyId={key_id} -- the signature does not "
@@ -261,6 +285,17 @@ def verify_anchor_bundle(anchors, public_key_pem, findings, public_key_id=None):
                     f"ANCHOR SEQUENCE WENT BACKWARDS: {label} attests {anchor['chainedCount']} "
                     f"entries after an earlier anchor attested {previous['chainedCount']} -- the "
                     f"log was truncated or re-anchored over a shortened range"
+                )
+            if anchor["chainedCount"] == previous["chainedCount"] and (
+                anchor.get("lastEntryId"), anchor.get("lastRecordHash")
+            ) != (
+                previous.get("lastEntryId"), previous.get("lastRecordHash")
+            ):
+                findings.reject(
+                    f"EQUAL-COUNT ANCHOR HEAD DIVERGED: {label} attests "
+                    f"({anchor.get('lastEntryId')}, {anchor.get('lastRecordHash')}) after an "
+                    f"earlier anchor attested ({previous.get('lastEntryId')}, "
+                    f"{previous.get('lastRecordHash')}) at the same chainedCount -- a forked history"
                 )
             if parse_instant(anchor["signedAt"]) == parse_instant(previous["signedAt"]) \
                     and anchor["anchorDigest"] != previous["anchorDigest"]:
@@ -336,7 +371,10 @@ def verify_entries_against_anchors(entries, ordered_anchors, findings):
             )
 
 
-def run(anchors, public_key_pem, entries, public_key_id=None):
+def run(
+    anchors, public_key_pem, entries, public_key_id=None, public_keys=None,
+    dual_required_key_ids=None,
+):
     findings = Findings()
     if not anchors:
         findings.cannot_verify(
@@ -344,7 +382,9 @@ def run(anchors, public_key_pem, entries, public_key_id=None):
             "nothing can be verified -- this is NOT the same result as a verified log."
         )
         return findings, EXIT_UNVERIFIABLE
-    ordered = verify_anchor_bundle(anchors, public_key_pem, findings, public_key_id)
+    ordered = verify_anchor_bundle(
+        anchors, public_key_pem, findings, public_key_id, public_keys, dual_required_key_ids
+    )
     if entries is not None:
         verify_entries_against_anchors(entries, ordered, findings)
     if findings.rejections:
@@ -572,10 +612,24 @@ def load_json(path, what):
         sys.exit(EXIT_INPUT_ERROR)
 
 
+class InputArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_INPUT_ERROR, f"{self.prog}: error: {message}\n")
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = InputArgumentParser(description=__doc__)
     parser.add_argument("--anchors", help="anchor export from GET /api/v1/audit/anchors")
     parser.add_argument("--public-key", help="PEM public key (KMS GetPublicKey)")
+    parser.add_argument(
+        "--public-key-manifest",
+        help="JSON object mapping every anchor keyId to its independently fetched KMS PEM path",
+    )
+    parser.add_argument(
+        "--dual-required-key-ids",
+        help="JSON array file of classical key ids that must carry ML-DSA (prevents field stripping)",
+    )
     parser.add_argument("--public-key-id",
                         help="key id the --public-key belongs to; anchors signed by any other "
                              "generation are reported UNVERIFIABLE rather than invalid")
@@ -606,14 +660,54 @@ def main():
             sys.exit(EXIT_INPUT_ERROR)
 
     public_key_pem = None
+    public_keys = None
+    if args.public_key and args.public_key_manifest:
+        print("--public-key and --public-key-manifest are mutually exclusive", file=sys.stderr)
+        sys.exit(EXIT_INPUT_ERROR)
     if args.public_key:
         try:
             public_key_pem = pathlib.Path(args.public_key).read_text(encoding="utf-8")
         except Exception as exc:
             print(f"cannot read public key from {args.public_key}: {exc}", file=sys.stderr)
             sys.exit(EXIT_INPUT_ERROR)
+    if args.public_key_manifest:
+        manifest_path = pathlib.Path(args.public_key_manifest)
+        manifest = load_json(args.public_key_manifest, "public-key manifest")
+        if not isinstance(manifest, dict) or not all(
+            isinstance(key, str) and key and isinstance(value, str) and value
+            for key, value in manifest.items()
+        ):
+            print("public-key manifest must map non-empty key ids to PEM paths", file=sys.stderr)
+            sys.exit(EXIT_INPUT_ERROR)
+        public_keys = {}
+        for key_id, pem_path in manifest.items():
+            path = pathlib.Path(pem_path)
+            if not path.is_absolute():
+                path = manifest_path.parent / path
+            try:
+                public_keys[key_id] = path.read_text(encoding="utf-8")
+            except Exception as exc:
+                print(f"cannot read public key for {key_id} from {path}: {exc}", file=sys.stderr)
+                sys.exit(EXIT_INPUT_ERROR)
 
-    findings, code = run(anchors, public_key_pem, entries, args.public_key_id)
+    dual_required_key_ids = set()
+    if args.dual_required_key_ids:
+        configured = load_json(args.dual_required_key_ids, "dual-required key ids")
+        if not isinstance(configured, list) or not all(
+            isinstance(key_id, str) and key_id for key_id in configured
+        ):
+            print("dual-required key ids must be a JSON array of non-empty strings", file=sys.stderr)
+            sys.exit(EXIT_INPUT_ERROR)
+        dual_required_key_ids = set(configured)
+
+    try:
+        findings, code = run(
+            anchors, public_key_pem, entries, args.public_key_id, public_keys,
+            dual_required_key_ids,
+        )
+    except Exception as exc:
+        print(f"malformed anchor or entry export: {exc}", file=sys.stderr)
+        sys.exit(EXIT_INPUT_ERROR)
     report(findings, code, anchors, entries)
     sys.exit(code)
 

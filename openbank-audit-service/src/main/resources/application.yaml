@@ -77,6 +77,13 @@ mp:
         connector: smallrye-kafka
         enabled: ${AUDIT_ADMIN_ELEVATION_KAFKA_ENABLED:false}
         topic: openbank.legal.admin-elevation.audit-chain
+        # Nested keys are visible to the connector; dotted YAML leaves are quoted and inert (#686).
+        # Keeping them with the connector also avoids declaring this channel to an older image.
+        group:
+          id: audit-service-admin-elevation
+        auto:
+          offset:
+            reset: earliest
         failure-strategy: delayed-retry-topic
         delayed-retry-topic:
           topics: openbank.retry.audit.admin-elevation-audit-in_retry_10000,openbank.retry.audit.admin-elevation-audit-in_retry_60000,openbank.retry.audit.admin-elevation-audit-in_retry_600000

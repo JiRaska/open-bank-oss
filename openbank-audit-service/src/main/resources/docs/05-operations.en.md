@@ -81,6 +81,12 @@ GitOps via ArgoCD (manifests in `gitops/`). On merge-conflict for image tags, ta
 
 The audit consumer subscribes to `openbank.fx.cnb-policy-rate.published` alongside the existing FX topics. Keep this topic in the configured `audit-events-in` subscription when changing the consumer list: a newly published or revised policy-rate fact then has the same retained audit path as other business events. If records are absent, inspect the audit consumer group's lag and the topic's retention before replay.
 
+## Independent anchor attestation
+
+The weekly/manual workflow exports at most 200 recent anchors through the mTLS listener using the dedicated `github-audit-anchor-attestation` client and `audit.anchors.export`, then verifies them with public keys obtained directly from AWS KMS. The full provisioning and evidence procedure is in [Independent audit-anchor verification](../../../../docs/runbooks/0014-independent-audit-anchor-verification.md#8-ci-attestation--the-verifier-against-a-live-export).
+
+**Live status: not verified.** AWS OIDC/IAM, Keycloak and certificate provisioning, deployed authorization/network checks, the initial exact-commit run and post-rotation/revocation evidence have not been completed. Offline tests, security approval and the presence of the workflow do not establish live verification, deployment or regulatory assurance.
+
 ## API identity on the mTLS listener
 
 The audit API uses bearer authentication on both HTTP and mTLS listeners in production. A trusted client certificate is required for the TLS handshake but cannot replace the caller's bearer token. Missing bearer credentials return HTTP 401; route roles and OPA still decide what an authenticated caller may read. The listener parity test reads the production listener configuration and verifies no-certificate, certificate-only and valid-bearer requests over real HTTP.
@@ -144,7 +150,7 @@ The production-enabled `admin-elevation-audit-in` channel (`AUDIT_ADMIN_ELEVATIO
 
 `PanacheAdminElevationWatermarkStore` records the external producer watermark in `audit_producer_watermark`, keyed by producer. While holding the row's `FOR UPDATE` lock, it accepts only the next sequence (`seq=current+1`) with the matching `previousHash`, or an exact redelivery with the same sequence, hash and event id. The audit entry and watermark advance atomically in one transaction. Do not edit the watermark manually.
 
-Operators with `ROLE_API` and OPA permission `audit.producer.watermark.inspect` can inspect the committed position through `GET /api/v1/audit/producer-watermarks/legal-process-service`; the response is `{seq,hash}`. Only that producer is exposed, and an absent watermark returns 404. Consumption acknowledges a record only after success. A NACK follows the delayed-retry schedule (10 s, 60 s and 600 s, up to 25 retries or 4 hours) and then the DLQ `openbank.dlq.audit.admin-elevation-audit-in`.
+Operators with `ROLE_API` and OPA permission `audit.producer.watermark.inspect` can inspect the committed position through `GET /api/v1/audit/producer-watermarks/legal-process-service`; the response is `{seq,hash}`. Only that producer is exposed, and an absent watermark returns 404. Consumption acknowledges a record only after success. `nackRouted` sends only transient infrastructure failures through the delayed-retry schedule (10 s, 60 s and 600 s, up to 25 retries or 4 hours) and then to the DLQ `openbank.dlq.audit.admin-elevation-audit-in`. Validation errors, poison payloads and other non-transient failures are NACKed with that DLQ as the topic override and go directly to it without those retries.
 
 This watermark is external database evidence of the legal-process producer's hash-chain position. It is not a KMS signature or an attestation of the complete audit chain.
 

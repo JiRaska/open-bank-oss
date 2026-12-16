@@ -527,6 +527,7 @@ spec:
             severity: critical
             team: legal
           annotations:
+            absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
             summary: "External admin-elevation evidence is broken or unavailable"
             description: "The production verifier reports {{ $labels.outcome }}. Preserve the local log and outbox; investigate audit-service and the external watermark before treating the chain as intact."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorverificationfailed"
@@ -538,16 +539,20 @@ spec:
             severity: critical
             team: legal
           annotations:
+            absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
             summary: "Admin-elevation evidence is stuck in the relay outbox"
             description: "The oldest undelivered external-anchor commitment is over 15 minutes old. Inspect last_error and broker connectivity; never rewrite the payload or event id."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchoroutboxstale"
 
         - alert: LegalAdminElevationAnchorRelayFailing
           expr: sum(increase(openbank_legal_admin_elevation_anchor_delivery_failures_total[15m])) > 0
+          for: 1m
           labels:
             severity: critical
             team: legal
           annotations:
+            absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
+            subject_period: 1s
             summary: "Admin-elevation anchor delivery attempts are failing"
             description: "The relay observed {{ $value }} failed publish or durable-mark attempts in 15 minutes. Pending rows are retried with their original event id and byte-identical payload."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorrelayfailing"
@@ -559,6 +564,28 @@ spec:
             severity: critical
             team: legal
           annotations:
+            absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
             summary: "Audit-service watermark lags the legal admin-elevation chain"
             description: "The durable external watermark is {{ $value }} entries behind the intact local chain. Check relay/outbox health and audit-consumer progress before relying on external evidence."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorwatermarklag"
+
+        # Absence companion. AdminElevationAnchorEvidenceMetrics is @Startup and registers every
+        # watched series, so a running legal-process pod must expose all of them. Gating on up keeps
+        # an undeployed service quiet; total scrape loss remains the fleet target alerts' concern.
+        - alert: LegalAdminElevationAnchorMetricsAbsent
+          expr: |
+            (
+              absent(openbank_legal_admin_elevation_anchor_verification_status)
+              or absent(openbank_legal_admin_elevation_anchor_outbox_oldest_age_seconds)
+              or absent(openbank_legal_admin_elevation_anchor_delivery_failures_total)
+              or absent(openbank_legal_admin_elevation_anchor_watermark_lag_entries)
+            )
+            and on() (count(up{namespace="legal-process"} == 1) > 0)
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "Admin-elevation evidence metrics are missing: their alerts are blind"
+            description: "legal-process is up but at least one admin-elevation verification, outbox, relay-failure or watermark-lag series is missing. Check AdminElevationAnchorEvidenceMetrics wiring before relying on the evidence alerts."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchormetricsabsent"

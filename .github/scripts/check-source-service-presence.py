@@ -102,11 +102,6 @@ KNOWN_GAPS: dict[str, str] = {
     "openbank-incentive-service": "#5256 - producer of openbank.incentive.events.",
     "openbank-notification-service": "#5256 - producer of openbank.notification.outcomes.v1.",
     "openbank-tpp-registry-service": "#5256 - producer of openbank.tpp.registry.event.",
-    "openbank-legal-process-service": (
-        "#16324 - producer of openbank.restriction.snapshots (ADR-0397 D2). Not audit-subscribed, and "
-        "account-service's strict schema-v1 consumer rejects any undeclared field (so a reason code "
-        "can never ride along); adding sourceService needs a schema v2 on both sides first."
-    ),
 }
 
 # Producers whose stamp is written and IN REVIEW, not absent. Each names ONE open PR and warns

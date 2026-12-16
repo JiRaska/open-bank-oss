@@ -228,3 +228,12 @@ The local chain is intact but audit-service's durable watermark is behind it. Ch
 relay failures and the `admin-elevation-audit-in` consumer. A lag is not proof of tampering, but the
 external evidence is incomplete until it reaches the exact local head. Do not advance the watermark
 by hand or bypass the strict consumer.
+
+
+## LegalAdminElevationAnchorMetricsAbsent
+
+A running legal-process pod no longer exposes at least one boot-registered admin-elevation evidence
+series. Check `AdminElevationAnchorEvidenceMetrics` registration and the service scrape. Until the
+series return, verification, outbox, relay-failure and watermark-lag alerts may be blind. An
+undeployed service is intentionally not gated by this companion; total scrape loss belongs to the
+fleet target alerts.
