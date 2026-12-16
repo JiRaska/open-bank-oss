@@ -226,3 +226,11 @@ se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-rel
 žádná taková konfigurace nevypadla.
 
 Kontrola krytí držené platby čte zůstatek kapsy v měně platby ze služby Account. Chybějící kapsa ani odpověď pro jiný účet či měnu platbu neuvolní. Před touto změnou klienta nasaďte čtení zůstatku podle měny ve službě Account.
+
+## Pilot trvalého schvalování v PostgreSQL
+
+Nasazení ve výchozím stavu ukládá schválení operátorů do Redis. Pilotní obraz může při sestavení zvolit PostgreSQL pomocí `openbank.approval.store=postgres`. Aditivní migrace V26 se provede i při použití Redis.
+
+Před přepnutím úložiště pozastavte řízené požadavky a nechte stávající schválení doběhnout nebo vypršet. Ověřte, že nezůstaly čekající ani schválené a dosud nevyužité požadavky. Všechny repliky musí během provozu používat stejné úložiště. Před návratem zopakujte vyprázdnění, zachovejte tabulku PostgreSQL a uchovejte spotřebovaná rozhodnutí, aby nemohla být použita znovu.
+
+Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek. Úklid maže nejvýše 500 záznamů za minutu, pokud jsou více než den po vypršení platnosti. Před širším nasazením ověřte restart a převzetí provozu s čekajícím schválením a jediný zápis v ledgeru po opakování stejné platby.

@@ -234,3 +234,11 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
 
 The funds check for a held payment reads the Account balance pocket for the currency of that payment. A missing pocket or a reply for a different account or currency does not release the payment. Deploy the currency-aware Account balance read before this client change.
+
+## PostgreSQL operator approval pilot
+
+The deployment default uses Redis for operator approvals. A pilot image can select PostgreSQL at build time with `openbank.approval.store=postgres`. The additive V26 migration also runs with the Redis backend.
+
+Before changing backends, quiesce governed requests and let existing approvals finish or expire. Verify that pending approvals and approved but unclaimed requests have drained. A rollout must use a single approval backend across all replicas. Apply the same drain before rolling back, retain the PostgreSQL table, and preserve consumed decisions to prevent replay.
+
+The PostgreSQL record retains the original authorization deadline and request binding. Cleanup deletes batches of up to 500 records per minute once they are more than one day past expiry. Before wider rollout, verify restart and failover with a pending approval and one ledger posting when the maker retries the same payment.
