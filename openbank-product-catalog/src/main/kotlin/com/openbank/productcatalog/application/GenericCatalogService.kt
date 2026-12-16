@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 // #10911 phase 2: extends the libs-domain base so libs-runtime's ResourceNotFoundExceptionMapper
@@ -272,7 +273,8 @@ class GenericCatalogService(
             keyId = classical.keyId,
             algorithm = classical.algorithm,
             signature = classical.signature,
-            signedAt = Instant.now(clock),
+            // Match PostgreSQL timestamp precision before returning or persisting the evidence.
+            signedAt = Instant.now(clock).truncatedTo(ChronoUnit.MICROS),
             mlDsaKeyId = mlDsa?.keyId,
             mlDsaSignature = mlDsa?.signature,
         )
