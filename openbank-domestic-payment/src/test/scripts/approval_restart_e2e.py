@@ -327,6 +327,22 @@ def run(directory, with_ledger=False, with_failover=False):
         return verify(app, sql, temporal_cli, bearer(key, "synthetic-maker"), bearer(key, "synthetic-checker"), promote)
 
 
+def verify_live_reconnect(process, base, approval_id, checker):
+    """Wait for a DB-backed read to succeed while the original JVM remains alive."""
+    started = time.monotonic()
+
+    def sees_pending():
+        listed, _ = http(base, "GET", f"{PAYMENTS}/approvals", token=checker)
+        return str(approval_id) in json.dumps(listed)
+
+    await_ready("existing Domestic Payment JVM reads pending approval after promotion", sees_pending, process)
+    assert process.poll() is None
+    return {
+        "originalDomesticJvmReconnected": True,
+        "approvalReadAfterWritableSeconds": round(time.monotonic() - started, 3),
+    }
+
+
 def verify(app, sql, temporal, maker, checker, promote=None):
     payment = {
         "debtorAccountId": str(uuid.uuid4()), "debtorAccountNumber": "1234567899", "debtorBankCode": "0800",
@@ -346,14 +362,18 @@ def verify(app, sql, temporal, maker, checker, promote=None):
     assert sql(f"select status from domestic_operator_approvals where id='{aid}'") == "PENDING"
     assert sql(f"select status from domestic_payments where payment_id='{pid}'") == "RECEIVED"
     postgres_start = sql("select pg_postmaster_start_time()")
-    stop(first)
-    assert first.poll() is not None
-    recovery = promote(aid, pid) if promote else {}
-
-    second, base = app("second")
-    assert second.pid != first.pid
-    if not promote:
+    if promote:
+        recovery = promote(aid, pid)
+        recovery.update(verify_live_reconnect(first, base, aid, checker))
+        processes = [first.pid]
+    else:
+        stop(first)
+        assert first.poll() is not None
+        second, base = app("second")
+        assert second.pid != first.pid
         assert sql("select pg_postmaster_start_time()") == postgres_start
+        recovery = {}
+        processes = [first.pid, second.pid]
     replayed, headers = http(base, "POST", PAYMENTS, token=maker, headers=submission, body=payment, status=201)
     assert uuid.UUID(replayed["id"]) == pid
     assert headers["X-Idempotency-Replayed"] == "true"
@@ -374,7 +394,7 @@ def verify(app, sql, temporal, maker, checker, promote=None):
     executions = temporal("workflow", "list", "--query", f"WorkflowId = 'domestic-payment-{pid}'", "--output", "json")
     assert len(json.loads(executions)) == 1
     return {
-        "result": "PASS", "processes": [first.pid, second.pid], "paymentRows": 1,
+        "result": "PASS", "processes": processes, "paymentRows": 1,
         "submissionEvents": 1, "statusTransitionEvents": 1, "temporalWorkflowCount": 1, "approvalStatus": "EXECUTED", **recovery,
     }
 
@@ -524,8 +544,12 @@ def verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch
         pending, _ = http(base, "PATCH", f"{PAYMENTS}/{pid}/status", token=maker,
                           body={"targetStatus": "CANCELLED"}, status=202)
         aid = uuid.UUID(pending["approvalId"])
+    recovery = {}
+    if promote:
+        recovery.update(promote(aid, pid))
+        recovery.update(verify_live_reconnect(first, base, aid, bearer(key, "synthetic-checker")))
+    # The second process enables the payment worker only after proving the first process reconnected.
     stop(first)
-    recovery = promote(aid, pid) if promote else {}
     second, base = app("second", **domestic_settings, OPENBANK_DOMESTIC_WORKER_ENABLED="true")
     assert second.pid != first.pid
     if promote:
