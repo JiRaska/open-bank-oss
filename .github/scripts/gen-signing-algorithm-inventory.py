@@ -70,6 +70,9 @@ from urllib.parse import quote
 
 import yaml
 
+# Keep PyYAML safe constructors on all runners, using libyaml when it is available.
+SafeLoader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT_REL = "openbank-admin-ui/signing-algorithm-inventory.json"
 GITOPS_REL = "openbank-infra/gitops"
@@ -240,7 +243,7 @@ def _containers(node):
 
 
 def _load_docs(text: str) -> list:
-    return list(yaml.safe_load_all(text))
+    return list(yaml.load_all(text, Loader=SafeLoader))
 
 
 def _configmaps(directory: pathlib.Path, cache: dict) -> dict:
