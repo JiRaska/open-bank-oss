@@ -23,7 +23,8 @@
 #      a caller drop real activity out of the regulatory aggregates by sending one header.
 #
 # WHAT IT DOES NOT DO
-#   It reads the TEMPLATE. The live realm is imported from Vault and provisioned by kcadm
+#   It reads the committed realm template and standalone transfer persona. The live realm is
+#   imported from Vault and provisioned by kcadm
 #   (ADR-0331 D5), so this gate cannot see the running Keycloak. ADR-0331's Delivery check is
 #   the live half.
 #
@@ -40,6 +41,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import gatelib  # noqa: E402  (path insert must precede the import)
 
 REALM = "openbank-infra/gitops/components/keycloak/customers-realm-template.json"
+TRANSFER_PERSONA = "openbank-infra/sandbox/synthetic-transfer/customer-persona.json"
 GITOPS = "openbank-infra/gitops"
 EDGE_MANIFEST_DIR = "openbank-infra/gitops/components/customer-edge"
 PREFIX = "openbank-synthetic-"
@@ -87,7 +89,7 @@ def _party_id_mapper(client: dict) -> bool:
     return False
 
 
-def check_realm(realm: dict) -> tuple[list[str], set[str]]:
+def check_realm(realm: dict, source: str = REALM) -> tuple[list[str], set[str]]:
     findings: list[str] = []
     principals: set[str] = set()
     users = {u.get("serviceAccountClientId"): u for u in realm.get("users") or [] if u.get("serviceAccountClientId")}
@@ -95,7 +97,7 @@ def check_realm(realm: dict) -> tuple[list[str], set[str]]:
         cid = c.get("clientId", "")
         if not cid.startswith(PREFIX):
             continue
-        where = f"{REALM}: client {cid}"
+        where = f"{source}: client {cid}"
         if c.get("publicClient") is not False:
             findings.append(f"{where}: must be confidential (publicClient: false)")
         if c.get("serviceAccountsEnabled") is not True:
@@ -157,6 +159,13 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
     if not realm_path.is_file():
         return [f"{REALM}: missing — cannot check the synthetic identity"], 0
     findings, canaries = check_realm(json.loads(gatelib.read_text(realm_path)))
+    persona_path = root / TRANSFER_PERSONA
+    if persona_path.is_file():
+        persona_findings, persona_canaries = check_realm(
+            json.loads(gatelib.read_text(persona_path)), TRANSFER_PERSONA,
+        )
+        findings.extend(persona_findings)
+        canaries.update(persona_canaries)
     decls = trusted_declarations(root)
     for rel, principals in decls:
         in_edge = rel.startswith(EDGE_MANIFEST_DIR + "/")
@@ -252,6 +261,26 @@ def self_test() -> int:
         other_env = ledger_env if name.startswith("downstream") else None
         with tempfile.TemporaryDirectory() as d:
             findings, _ = check(_tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, None, other_env, ledger_env))
+        got = 1 if findings else 0
+        ok = got == want
+        failed += 0 if ok else 1
+        print(f"  {'ok  ' if ok else 'FAIL'} {name}: {'finding' if got else 'clean'} (want {'finding' if want else 'clean'})")
+    transfer_client = {**GOOD_CLIENT, "clientId": "openbank-synthetic-transfer"}
+    transfer_user = {
+        **GOOD_USER,
+        "username": "service-account-openbank-synthetic-transfer",
+        "serviceAccountClientId": "openbank-synthetic-transfer",
+    }
+    for name, user, want in (
+        ("standalone transfer persona is a trusted edge principal", transfer_user, 0),
+        ("standalone transfer persona rejects an extra role", {**transfer_user, "realmRoles": ["ROLE_CUSTOMER", "ROLE_ADMIN"]}, 1),
+    ):
+        with tempfile.TemporaryDirectory() as d:
+            root = _tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, "service-account-openbank-synthetic-transfer", relay_ok)
+            persona = root / "openbank-infra/sandbox/synthetic-transfer/customer-persona.json"
+            persona.parent.mkdir(parents=True)
+            persona.write_text(json.dumps({"clients": [transfer_client], "users": [user]}))
+            findings, _ = check(root)
         got = 1 if findings else 0
         ok = got == want
         failed += 0 if ok else 1
