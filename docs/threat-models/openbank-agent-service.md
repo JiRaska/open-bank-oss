@@ -349,8 +349,11 @@ existing independent Temporal workflow.
   calls. Only exact source pointer/value pairs are accepted as cited facts. The policy block is copied
   from lending, not inferred by the model. Open items may be UNKNOWN or REFER, never a credit verdict.
 - **T-CO4 — sensitive-data processing.** The default capability admits only SELF_HOSTED models. Hosted
-  processing through the in-cluster LiteLLM endpoint requires the explicit sandbox opt-in and synthetic
-  data. Real customer PII requires an approved processing route, retention and contractual controls.
+  processing through the in-cluster LiteLLM endpoint requires the explicit sandbox opt-in and a verified
+  synthetic taint from the named service account. An untainted interactive request sees no hosted
+  capability and cannot generate through that route; it can still restore and review a service-generated
+  brief after lending reauthorization. Real customer PII requires an approved processing route, retention
+  and contractual controls.
 - **T-CO5 — unsafe restoration.** The BFF validates the application UUID and restores only the newest
   brief whose application passes the same lending check. A missing brief is an empty state, not an
   invented draft; restoration failures do not block the existing human review.

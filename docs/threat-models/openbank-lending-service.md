@@ -1201,8 +1201,8 @@ reused for that. Tracked as #16993.
 ## 16. Read-only officer dossier for the credit copilot (2026-12-15)
 
 `GET /api/v1/lending/applications/{id}/officer-dossier` exposes a persisted, read-only evidence view to
-the same officer/risk/compliance roles as the underlying application. The caller's operator bearer is
-forwarded by agent-service, so lending remains the authorization boundary for generation, brief reads,
+the same operator/officer/risk/compliance roles and `lending.read` object authorization as the underlying
+application. The caller's bearer is forwarded by agent-service, so lending remains the authorization boundary for generation, brief reads,
 latest restoration and feedback. The resource class path is `/api/v1/lending`; only the method path
 contains `/applications/{id}/officer-dossier`, preventing shadowing of the existing application routes.
 
