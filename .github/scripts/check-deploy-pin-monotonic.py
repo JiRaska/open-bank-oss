@@ -145,7 +145,7 @@ def pins_in_text(text: str) -> dict[str, str]:
 
 def added_lines(root: str, base: str, path: str) -> list[str]:
     """Every line the PR added to `path` — the gate judges each of these, not a per-name summary."""
-    diff = git(root, "diff", "-U0", f"{base}...HEAD", "--", path, check=False).stdout
+    diff = git(root, "diff", "--text", "-U0", f"{base}...HEAD", "--", path, check=False).stdout
     return [ln[1:] for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
 
 
@@ -617,6 +617,12 @@ def self_test() -> int:
         except UnicodeDecodeError:
             binary_rc = -1
         check("non-UTF8 generated manifest does not hide a forward pin", binary_rc == 0)
+        for payload, label in ((b"\xff\xf0\xfebinary\n", "non-UTF8"), (b"\xff\x00binary\n", "BINARY/NUL")):
+            pr(c1[:8])
+            with manifest.open("ab") as generated:
+                generated.write(b"\n# generated binary payload\n" + payload)
+            g("add", "-A"); g("commit", "-q", "--amend", "--no-edit")
+            check(f"{label} generated manifest does not hide a downgrade", gate() == 1)
         # THE #14579 SHAPE: forward against the merge-base, backward against live main. Main moved to c4
         # after the PR was cut; the PR still pins c3. Against `base` that is forward; against main, a downgrade.
         g("checkout", "-q", "main"); write_pins(c4[:8]); g("add", "-A"); g("commit", "-q", "-m", "pins at c4 (newer deploy landed)")
