@@ -75,6 +75,10 @@ quarkus:
       url: ${BALANCE_SERVICE_URL:http://localhost:8103}
       connect-timeout: 2000
       read-timeout: 5000
+    transaction-service:
+      url: ${TRANSACTION_SERVICE_URL:http://localhost:8102}
+      connect-timeout: 2000
+      read-timeout: 5000
     ledger-service:
       url: ${LEDGER_SERVICE_URL:http://localhost:8101}
       connect-timeout: 2000
