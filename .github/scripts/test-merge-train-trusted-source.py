@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the merge train's trusted source check with real Git objects."""
+import os
 import subprocess
 import tempfile
 import unittest
@@ -19,6 +20,7 @@ class TrustedSourceTreeTest(unittest.TestCase):
             ["git", "-c", "user.name=Test fixture", "-c", "user.email=fixture@example.invalid",
              "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
             cwd=cwd, text=True,
+            env={key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
         ).strip()
 
     def commit(self, cwd, message, *files):
