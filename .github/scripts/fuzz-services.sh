@@ -215,6 +215,29 @@ cneg_probe () {
 # MUST NOT be called a crash — that misattribution is what #6492 was. Control 3 asserts the
 # quarkusDev command line still carries the dev-services switch, since the classifier being
 # correct about a pull is worth nothing if the pull is still happening.
+start_isolated_process () {
+  # A single-use Gradle daemon and its Quarkus child must belong to this pass.
+  # An isolated process group lets cleanup signal just these owned processes.
+  exec python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@"
+}
+
+stop_isolated_process () {
+  local pid="$1"
+  kill -TERM -- "-$pid" 2>/dev/null || true
+  for _ in $(seq 1 40); do
+    if ! kill -0 -- "-$pid" 2>/dev/null; then break; fi
+    sleep 0.25
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+
+http_listener_responds () {
+  local code
+  code="$(curl --noproxy '*' -s --max-time 1 -o /dev/null -w '%{http_code}' "$1/q/health" || true)"
+  [[ "$code" =~ ^[1-5][0-9][0-9]$ ]]
+}
+
 if [ "${1:-}" = "--self-test" ]; then
   ST_TMP="$(mktemp -d)"; ST_RC=0
   cat > "${ST_TMP}/crash.log" <<'EOF'
@@ -409,7 +432,37 @@ PY
     echo "SELF-TEST FAIL 8: content-negotiation probe did not distinguish HTTP success, 5xx (incl. 5xx ONLY under /api/v1) and transport failure"
     ST_RC=1
   fi
-  [ "${ST_RC}" = 0 ] && echo "self-test OK (8 controls)" || echo "self-test FAILED"
+  # Exercise the actual lifecycle on an ephemeral socket, including a child
+  # inherited into the group and another process outside the group.
+  ST_TMP="$(mktemp -d)"
+  sleep 30 & ST_UNRELATED=$!
+  start_isolated_process python3 -c '
+import subprocess, sys
+subprocess.run([sys.executable, "-u", "-m", "http.server", "0", "--bind", "127.0.0.1"], check=True)
+' > "${ST_TMP}/listener.log" 2>&1 & ST_OWNED=$!
+  ST_PORT=""
+  for _ in $(seq 1 40); do
+    ST_PORT="$(sed -nE 's/.* port ([0-9]+) .*/\1/p' "${ST_TMP}/listener.log" | head -1)"
+    if [ -n "$ST_PORT" ] && http_listener_responds "http://127.0.0.1:$ST_PORT"; then break; fi
+    sleep 0.25
+  done
+  if [ -z "$ST_PORT" ] || ! http_listener_responds "http://127.0.0.1:$ST_PORT"; then
+    echo "SELF-TEST FAIL 9a: isolated child did not serve HTTP"
+    ST_RC=1
+  fi
+  stop_isolated_process "$ST_OWNED"
+  if [ -n "$ST_PORT" ] && http_listener_responds "http://127.0.0.1:$ST_PORT"; then
+    echo "SELF-TEST FAIL 9b: the isolated child was left listening"
+    ST_RC=1
+  fi
+  if ! kill -0 "$ST_UNRELATED" 2>/dev/null; then
+    echo "SELF-TEST FAIL 9c: a process outside the session was stopped"
+    ST_RC=1
+  fi
+  kill "$ST_UNRELATED" 2>/dev/null || true
+  wait "$ST_UNRELATED" 2>/dev/null || true
+  rm -rf "${ST_TMP}"
+  [ "${ST_RC}" = 0 ] && echo "self-test OK (9 controls)" || echo "self-test FAILED"
   exit "${ST_RC}"
 fi
 
@@ -737,6 +790,11 @@ STUBEOF
     local label="$1"; shift
     local logsuffix="$1"; shift
 
+    if http_listener_responds "http://localhost:${PORT}"; then
+      echo "::error::[${svc}] ${label}: HARNESS ERROR — the service port is already answering before this pass"
+      OVERALL=1
+      return
+    fi
     echo "==> [${svc}] starting quarkusDev (${label})"
     # FORCE the credentials this job actually created the container with, rather than trusting
     # the service to pick them up from an env var. The fleet convention is
@@ -746,7 +804,7 @@ STUBEOF
     # Flyway died on `FATAL: password authentication failed for user "openbank_settlement"` after
     # a 237s compile (run 32289597634). System properties sit above application.yaml in SmallRye's
     # ordinal chain, so they win over any `${...:default}` expression whatever it is spelled.
-    ./gradlew ":${svc}:quarkusDev" \
+    start_isolated_process ./gradlew ":${svc}:quarkusDev" --no-daemon \
       -Dquarkus.datasource.jdbc.url="jdbc:postgresql://localhost:5432/${DB}" \
       -Dquarkus.datasource.username="${DBUSER}" \
       -Dquarkus.datasource.password="${POSTGRES_PASSWORD}" \
@@ -757,16 +815,15 @@ STUBEOF
       > "fuzz-reports/${svc}-boot${logsuffix}.log" 2>&1 &
     DEV_PID=$!
 
-    # Readiness = the main HTTP socket answers anything (000 = conn refused). The wait
-    # deliberately does NOT use $DEV_PID as a liveness proxy: `./gradlew` is a launcher that hands
-    # the build to the Gradle daemon and can exit while quarkusDev keeps running under it —
-    # `kill -0 $DEV_PID || break` aborted the wait on a service booting perfectly well (run
-    # 32284304038: openbank-domestic-payment logged `Listening on: http://localhost:8116` ~34s
-    # into a 180s budget and the job still reported a boot failure).
+    # Readiness requires the new boot log and an answering socket. An old
+    # pass may still serve briefly after TERM; its reply cannot start this pass.
     local UP=0 WAITED=0
     for _ in $(seq 1 90); do
-      code="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/q/health" || true)"
-      if [ "$code" != "000" ]; then UP=1; break; fi
+      if grep -Fq 'Listening on:' "fuzz-reports/${svc}-boot${logsuffix}.log" &&
+         http_listener_responds "http://localhost:${PORT}"; then
+        UP=1
+        break
+      fi
       WAITED=$((WAITED + 2))
       sleep 2
     done
@@ -860,10 +917,11 @@ OPSJSON
       fi
     fi
 
-    # Stop this pass's JVM before the next one re-binds the dev port.
-    kill "$DEV_PID" 2>/dev/null || true
-    pkill -f "quarkusDev" 2>/dev/null || true
-    sleep 3
+    stop_isolated_process "$DEV_PID"
+    if http_listener_responds "http://localhost:${PORT}"; then
+      echo "::error::[${svc}] ${label}: HARNESS ERROR — socket still answers after cleanup"
+      OVERALL=1
+    fi
   }
 
   run_pass "authz ON" ""
