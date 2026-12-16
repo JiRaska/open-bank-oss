@@ -196,3 +196,13 @@ postings and refuses ambiguous or incomplete journal evidence.
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+### Dedicated billing journal intake
+
+The fee endpoint is disabled by default. A verified billing client, a reviewed authorization
+grant for `ledger.billing.fee` and the dedicated endpoint switch are required to use it.
+The generic journal route refuses the named billing client. An intent reserves the original
+booking date and account mappings before posting, including a unique reversal slot. Retries
+must use the same key and payload. The journal idempotency registry recovers a successful
+posting if the response is lost. If a pending intent outlives its open accounting day, investigate
+the existing journal and resolve the intent with the books owner before issuing a substitute key.

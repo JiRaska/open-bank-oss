@@ -136,6 +136,19 @@ isolation from transport/persistence.
   Capital is never plugged as assets minus liabilities; each movement is a balanced, attributable
   journal subject to normal posting, idempotency, period-lock and frozen-evidence controls.
 
+### Dedicated billing fee posting (ADR-0392, #17823)
+
+The endpoint stays disabled by default. Both policy and code bind callers to the verified billing
+machine. The API takes a pocket, fee class, currency and amount, and the ledger builds the two
+journal lines. The caller has no generic journal grant. Currency precision, the allowed deposit
+classes and ledger invariants govern writes. Reversal reads the original journal owned by the
+dedicated fee path and can only invert its exact two lines.
+
+The database reserves one fingerprint and accounting date per idempotency key and one reversal
+intent per original journal. Identical retries return the same journal. Altered requests fail
+closed, including changes in synthetic provenance. Rollback disables the route and retains the
+intent table and unique constraints so replay evidence survives.
+
 ## 5. Open items / follow-ups
 
 - ~~Read endpoints `@PermitAll`~~ — **closed (K7 / ADR-0018):** reads role-gated; declarative contract

@@ -23,7 +23,7 @@ info:
   # 1.30.0 -> 1.31.0: additive immutable close evidence, monthly readiness and explicit participant mode.
   # 1.39.0 -> 1.40.0: additive booked journals with frozen booking attribution.
   # 1.40.0 -> 1.41.0: additive restriction-account inspection, permit issuance and revocation.
-  version: 1.41.0
+  version: 1.42.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0
@@ -340,6 +340,72 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/journals/billing-fees:
+    post:
+      tags: [Ledger]
+      operationId: postBillingFee
+      summary: Post a bank billing fee through the dedicated billing identity
+      description: The ledger resolves both accounts, constructs the journal and stamps the authenticated origin.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BillingFeeIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingFeeRequest'
+      responses:
+        '201':
+          description: Journal posted, or existing journal returned on an exact replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntryResponse'
+        '400':
+          description: A required request field or header is missing
+        '403':
+          description: Requires the verified billing service identity and dedicated ledger action
+        '404':
+          description: The dedicated endpoint is disabled
+        '409':
+          description: Posting key conflicts with an existing journal or changed fee facts
+        '422':
+          description: Fee facts are invalid or the required accounting classes cannot be resolved
+  /api/v1/journals/billing-fees/{journalId}/reversal:
+    post:
+      tags: [Ledger]
+      operationId: postBillingFeeReversal
+      summary: Post the exact opposite of an existing dedicated billing fee
+      description: The stored fee controls the amount, accounts and currency. One reversal is allowed per fee.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: journalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/BillingFeeIdempotencyKey'
+      responses:
+        '201':
+          description: Reversal posted, or existing reversal returned on exact replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntryResponse'
+        '400':
+          description: A required request field or header is missing
+        '403':
+          description: Requires the verified billing service identity and dedicated ledger action
+        '404':
+          description: The dedicated endpoint is disabled
+        '409':
+          description: Original is ineligible or already reserved under a different reversal key
+        '422':
+          description: Reversal key is invalid
   /api/v1/journals:
     get:
       tags: [Ledger]
@@ -1904,6 +1970,13 @@ paths:
 
 components:
   parameters:
+    BillingFeeIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 255
     FiscalYearPath:
       name: fiscalYear
       in: path
@@ -1984,6 +2057,22 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    BillingFeeRequest:
+      type: object
+      required: [pocketId, accountingClass, amount, currency]
+      properties:
+        pocketId:
+          type: string
+          format: uuid
+        accountingClass:
+          type: string
+          enum: [CUSTOMER_DEPOSIT_DEMAND, CUSTOMER_DEPOSIT_SAVINGS, CUSTOMER_DEPOSIT_TERM]
+        amount:
+          type: number
+          exclusiveMinimum: 0
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
     RestrictionSnapshotRequest:
       type: object
       additionalProperties: false
