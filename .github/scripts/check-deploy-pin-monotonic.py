@@ -117,8 +117,8 @@ def git_environment() -> dict[str, str]:
 
 
 def git(root: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", root, *args], text=True, capture_output=True,
-                          check=check, env=git_environment())
+    return subprocess.run(["git", "-C", root, *args], text=True, encoding="utf-8", errors="replace",
+                          capture_output=True, check=check, env=git_environment())
 
 
 DUPLICATE = ("", "", "<duplicate>")   # one manifest pins the same image name to two different values
@@ -609,6 +609,14 @@ def self_test() -> int:
             return run_gate(**args)
 
         pr(c3[:8]);   check("forward pin (c2 -> c3) passes", gate() == 0)
+        with manifest.open("ab") as generated:
+            generated.write(b"\n# generated binary payload\n\xff\xf0\xfebinary\n")
+        g("add", "-A"); g("commit", "-q", "--amend", "--no-edit")
+        try:
+            binary_rc = gate()
+        except UnicodeDecodeError:
+            binary_rc = -1
+        check("non-UTF8 generated manifest does not hide a forward pin", binary_rc == 0)
         # THE #14579 SHAPE: forward against the merge-base, backward against live main. Main moved to c4
         # after the PR was cut; the PR still pins c3. Against `base` that is forward; against main, a downgrade.
         g("checkout", "-q", "main"); write_pins(c4[:8]); g("add", "-A"); g("commit", "-q", "-m", "pins at c4 (newer deploy landed)")
