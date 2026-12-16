@@ -18,12 +18,14 @@ import com.openbank.libs.close.CloseJobRun
 import com.openbank.libs.close.CloseOutcome
 import com.openbank.libs.close.CloseParticipationReport
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.quarkus.runtime.StartupEvent
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.runBlocking
@@ -74,7 +76,11 @@ class BillingCloseParticipationTest {
     private val today = LocalDate.of(2026, 7, 3)
     private val cycleDay = LocalDate.of(2026, 7, 1)
 
-    private fun reporter(enabled: Boolean = true) = BillingCloseParticipationScheduler(
+    private fun reporter(
+        enabled: Boolean = true,
+        registry: MeterRegistry = SimpleMeterRegistry(),
+        rejectedDay: LocalDate? = null,
+    ) = BillingCloseParticipationScheduler(
         evidence = object : BillingCloseEvidencePort, CloseJobRunPort by runs {
             override fun postingsFor(cycleId: String): Uni<CycleFeePostings> {
                 postingsAsked += cycleId
@@ -85,20 +91,25 @@ class BillingCloseParticipationTest {
         },
         sink = { participant, report ->
             assertThat(participant).isEqualTo(BillingCloseJobs.PARTICIPANT)
-            delivered += report
-            Uni.createFrom().item(Unit)
+            if (report.businessDate == rejectedDay) {
+                Uni.createFrom().failure(IllegalStateException("ledger unavailable"))
+            } else {
+                delivered += report
+                Uni.createFrom().item(Unit)
+            }
         },
-        meterRegistry = SimpleMeterRegistry(),
+        meterRegistry = registry,
         clock = clock,
-        domainMetrics = noOpDomainMetrics(),
+        domainMetrics = domainMetrics(registry),
         cycleEnabled = enabled,
         cycleCron = "0 0 3 1 * ?",
         lookbackDays = 3,
     )
 
-    private fun noOpDomainMetrics(): DomainMetrics {
+    private fun domainMetrics(registry: MeterRegistry? = null): DomainMetrics {
         val instance = mockk<Instance<MeterRegistry>>()
-        every { instance.isResolvable } returns false
+        every { instance.isResolvable } returns (registry != null)
+        if (registry != null) every { instance.get() } returns registry
         return DomainMetrics().apply { registryInstance = instance }
     }
 
@@ -107,6 +118,25 @@ class BillingCloseParticipationTest {
     }
 
     private fun reportFor(day: LocalDate) = delivered.single { it.businessDate == day }
+
+    @Test
+    fun `one rejected report degrades a tick that also delivered reports`() {
+        val registry = SimpleMeterRegistry()
+        val scheduler = reporter(registry = registry, rejectedDay = cycleDay)
+        scheduler.onStart(StartupEvent())
+
+        scheduler.reportRecentDays().await().indefinitely()
+
+        assertThat(delivered).isNotEmpty()
+        val workflow = "billing-close-participation"
+        val outcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, workflow).counters().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo("degraded")
+        assertThat(outcome.count()).isEqualTo(1.0)
+        val success = registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, workflow).gauge()?.value()
+        assertThat(success).isEqualTo(0.0)
+    }
 
     @Test
     fun `an observed missing job stays required in a new reporter with scheduling off`() {
@@ -312,7 +342,7 @@ class BillingCloseParticipationTest {
         discoveryEnabled = discovery != null
         discoveryPageSize = 2
         if (discovery != null) accountDiscovery = discovery
-        domainMetrics = noOpDomainMetrics()
+        domainMetrics = domainMetrics()
         closeJobRuns = runs
     }
 
