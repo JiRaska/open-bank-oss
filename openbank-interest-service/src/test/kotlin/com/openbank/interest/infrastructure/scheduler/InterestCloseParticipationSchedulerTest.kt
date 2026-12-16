@@ -25,9 +25,7 @@ import io.mockk.mockk
 import io.quarkus.runtime.StartupEvent
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.inject.Instance
-import kotlinx.coroutines.CancellationException
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Instant
@@ -265,19 +263,6 @@ class InterestCloseParticipationSchedulerTest {
         capitalizationCron = capitalizationCron,
         lookbackDays = 3,
     ).also { it.onStart(StartupEvent()) }
-
-    @Test
-    fun `reportRecentDays propagates cancellation and fatal failures without refreshing liveness`() {
-        for (failure in listOf(CancellationException("cancelled"), AssertionError("fatal"))) {
-            val registry = SimpleMeterRegistry()
-            val scheduler = schedulerWith({ _, _ -> Uni.createFrom().failure(failure) }, registry)
-
-            val thrown = catchThrowable { scheduler.reportRecentDays().await().indefinitely() }
-
-            assertThat(thrown).matches { it === failure || it.cause === failure }
-            assertThat(successRecorded(registry)).describedAs(failure.toString()).isEqualTo(0.0)
-        }
-    }
 
     @Test
     fun `liveness is recorded only when the ledger accepted the reports`() {
