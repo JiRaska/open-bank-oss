@@ -38,7 +38,7 @@ spec:
         app.kubernetes.io/name: keycloak
       annotations:
         # Bumped by gen-theme-configmap.sh when a login theme changes.
-        openbank.dev/theme-checksum: "1368e003c0e20820"
+        openbank.dev/theme-checksum: "44f876f2be46917f"
         # Single-replica IdP: forbid Karpenter from voluntarily evicting this pod
         # for consolidation ("Evicted pod: Underutilized"). Even with the optimized
         # image (~10s start) a consolidation still lands a cold pod on a possibly
@@ -276,6 +276,9 @@ spec:
             - name: theme-openbank-admin
               mountPath: /opt/keycloak/themes/openbank-admin/login
               readOnly: true
+            - name: theme-developer-memory
+              mountPath: /opt/keycloak/themes/developer-memory/login
+              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -343,6 +346,20 @@ spec:
                 path: messages/messages_cs.properties
               - key: explorer-prague-lion.webp
                 path: resources/img/explorer-prague-lion.webp
+        - name: theme-developer-memory
+          configMap:
+            name: keycloak-theme-developer-memory
+            items:
+              - key: theme.properties
+                path: theme.properties
+              - key: developer-memory.css
+                path: resources/css/developer-memory.css
+              - key: messages_en.properties
+                path: messages/messages_en.properties
+              - key: messages_cs.properties
+                path: messages/messages_cs.properties
+              - key: galaxy-of-memories.webp
+                path: resources/img/galaxy-of-memories.webp
 ---
 apiVersion: v1
 kind: Service

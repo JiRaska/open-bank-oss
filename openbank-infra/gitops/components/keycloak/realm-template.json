@@ -1673,6 +1673,7 @@
         "https://memory.open-bank.tech"
       ],
       "attributes": {
+        "login_theme": "developer-memory",
         "pkce.code.challenge.method": "S256"
       },
       "defaultClientScopes": [
