@@ -15,13 +15,13 @@ import java.sql.DriverManager
 import java.time.LocalDate
 import java.util.UUID
 
-/** V46 must replace V45's immutable trigger before backfilling a real pre-upgrade row. */
+/** V47 must replace V46's immutable trigger before backfilling a real pre-upgrade row. */
 @Testcontainers
 class ClientDocumentErasureMigrationIT {
 
     @Test
-    fun `V45 document with content upgrades to V46 with its retention deadline backfilled`() {
-        flyway("45").migrate()
+    fun `V46 document with content upgrades to V47 with its retention deadline backfilled`() {
+        flyway("46").migrate()
         val request = UUID.randomUUID()
         val document = UUID.randomUUID()
         connect().use { c ->
@@ -38,7 +38,7 @@ class ClientDocumentErasureMigrationIT {
             }
         }
 
-        assertThat(flyway("46").migrate().migrationsExecuted).isEqualTo(1)
+        assertThat(flyway("47").migrate().migrationsExecuted).isEqualTo(1)
 
         connect().use { c ->
             c.prepareStatement(
