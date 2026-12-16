@@ -21,6 +21,7 @@ import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
+import org.jboss.resteasy.reactive.RestResponse
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -253,3 +254,25 @@ interface BillingFeeLedgerRestClient {
         @HeaderParam("Idempotency-Key") key: String,
     ): Uni<LedgerJournalEntryResponse>
 }
+
+/** The same named identity is used for posting and recording while record-only mode is enabled. */
+@RegisterRestClient(configKey = "transaction-service")
+@RegisterProvider(SyntheticTaintClientFilter::class)
+@OidcClientFilter("m2m")
+@Path("/api/v1/transactions/record-only")
+@Consumes(MediaType.APPLICATION_JSON)
+interface RecordOnlyTransactionClient {
+    @POST
+    fun record(request: RecordOnlyTransactionRequest): Uni<RestResponse<Void>>
+}
+
+data class RecordOnlyTransactionRequest(
+    val transactionId: UUID,
+    val journalId: UUID,
+    val accountId: UUID,
+    val amount: BigDecimal,
+    val currencyCode: String,
+    val description: String,
+    val side: String,
+    val type: String,
+)

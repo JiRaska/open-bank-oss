@@ -111,8 +111,6 @@ spec:
             # real-environment e2e verification (issue #548 follow-up).
             - name: LEDGER_SERVICE_URL
               value: http://ledger-service.ledger.svc:8101
-            - name: QUARKUS_PROFILE
-              value: "prod,billing-record-only-transport"
             - name: TRANSACTION_SERVICE_URL
               value: https://transaction-service.payments.svc:8443
             # Datasource: single billing-db (billing-db.yaml). Reactive URL for the app
@@ -306,6 +304,8 @@ spec:
         - name: transaction-tls
           secret:
             secretName: billing-transaction-client-tls
+            # The transport profile stays off until the client leaf is issued and staged.
+            optional: true
         - name: openbao-tls
           secret:
             secretName: billing-openbao-client-tls
