@@ -26,6 +26,12 @@ This documentation is published directly by the service at the management endpoi
 - **Auth:** Keycloak OIDC (resource server, realm `openbank`); outbound MCP tool calls carry a `openbank-services` client-credentials Bearer (ADR-0031 / ADR-0034)
 - **Governance:** every tool call passes the OPA-backed **AgentPolicyGate** (deny-by-default), bounded by the `ui-assistant` charter in `agents.yaml`; enforcement is `advisory` by default, flip to `block` (ADR-0031 D9)
 
+## Credit-officer evidence briefs
+
+`GET /agent/credit-officer/capability`, `POST /agent/credit-officer/{applicationId}/briefs`, the latest/brief reads and the feedback endpoint provide a read-only drafting workflow. The agent forwards the caller's bearer to lending, offers the model no tools, and reauthorizes the dossier before returning a brief or recording feedback. Briefs are immutable evidence records; ACCEPT, EDIT and REJECT feedback is append-only and stored separately.
+
+Model prose is restricted to fixed neutral text, exact `label: value` dossier facts and verbatim dossier open items. Policy and source evidence are copied from the dossier, not generated. Hosted processing additionally requires an authenticated synthetic-data taint; self-hosted processing remains sensitive. Deployed lending reads use the private-CA mTLS listener on port 8443, while local/test defaults remain HTTP.
+
 ## Account read-tool consumer contracts
 
 `AgentAccountReadPactConsumerTest` exercises production `RestDownstreamReadAdapter` dispatch for `get_account` and `get_account_by_iban` through an anonymous account client bound to a Pact mock server. Three interactions cover account-by-ID 200, account-by-IBAN 200 and missing-IBAN 404; the last must propagate a client exception instead of invented account data. Assertions retain identifying response fields, not every field of the provider response.

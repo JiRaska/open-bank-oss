@@ -26,6 +26,12 @@ Tuto dokumentaci publikuje služba přímo na management endpointu `/q/openbank/
 - **Auth:** Keycloak OIDC (resource server, realm `openbank`); odchozí MCP volání nesou `openbank-services` client-credentials Bearer (ADR-0031 / ADR-0034)
 - **Governance:** každé volání nástroje prochází OPA-backed **AgentPolicyGate** (deny-by-default), ohraničeno charterem `ui-assistant` v `agents.yaml`; vynucení je defaultně `advisory`, přepíná se na `block` (ADR-0031 D9)
 
+## Důkazní briefy credit officera
+
+`GET /agent/credit-officer/capability`, `POST /agent/credit-officer/{applicationId}/briefs`, čtení briefů a endpoint zpětné vazby poskytují read-only pracovní postup. Agent předává bearer volajícího do lendingu, modelu nenabízí žádné nástroje a před vrácením briefu nebo zápisem zpětné vazby znovu autorizuje přístup k dossieru. Brief je neměnný důkazní záznam; ACCEPT, EDIT a REJECT zpětná vazba je append-only a uložená odděleně.
+
+Modelový text je omezený na pevné neutrální hodnoty, přesná dossier fakta ve tvaru `label: value` a doslovně zkopírované otevřené položky. Policy a zdrojové důkazy kopíruje server z dossieru, nikoli model. Hosted zpracování navíc vyžaduje autentizovaný synthetic-data taint; self-hosted zpracování zůstává citlivé. Nasazené lending čtení používá privátní CA mTLS listener na portu 8443, lokální/testovací výchozí nastavení zůstává HTTP.
+
 ## Consumer kontrakty nástrojů pro čtení účtů
 
 `AgentAccountReadPactConsumerTest` vykonává produkční dispatch `RestDownstreamReadAdapter` pro `get_account` a `get_account_by_iban` přes anonymního klienta účtů napojeného na Pact mock server. Tři interakce pokrývají účet podle ID 200, účet podle IBAN 200 a neznámý IBAN 404; poslední musí předat klientskou výjimku místo vymyšlených dat účtu. Asserty zachovávají identifikační pole odpovědi, nikoli každé pole poskytovatele.
