@@ -215,14 +215,28 @@ cneg_probe () {
 # MUST NOT be called a crash — that misattribution is what #6492 was. Control 3 asserts the
 # quarkusDev command line still carries the dev-services switch, since the classifier being
 # correct about a pull is worth nothing if the pull is still happening.
+FUZZ_SERVICES_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+FUZZ_RUNNER_OS="$(uname -s)"
+
 start_isolated_process () {
-  # A single-use Gradle daemon and its Quarkus child must belong to this pass.
-  # An isolated process group lets cleanup signal just these owned processes.
+  local marker="$1"; shift
+  if [ "$FUZZ_RUNNER_OS" = "Linux" ]; then
+    # The child subreaper adopts owned descendants even if Gradle forks a new session.
+    exec python3 "$FUZZ_SERVICES_DIR/fuzz-process-supervisor.py" "$marker" "$@"
+  fi
+  # The non-Linux local self-test exercises the existing process-group fallback.
   exec python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@"
 }
 
 stop_isolated_process () {
-  local pid="$1"
+  local pid="$1" marker="$2" rc=0
+  if [ "$FUZZ_RUNNER_OS" = "Linux" ]; then
+    # A private per-pass marker avoids signalling even a supervisor PID that may by now be gone.
+    : > "$marker" || return 1
+    wait "$pid" || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]
+    return
+  fi
   kill -TERM -- "-$pid" 2>/dev/null || true
   for _ in $(seq 1 40); do
     if ! kill -0 -- "-$pid" 2>/dev/null; then break; fi
@@ -432,13 +446,16 @@ PY
     echo "SELF-TEST FAIL 8: content-negotiation probe did not distinguish HTTP success, 5xx (incl. 5xx ONLY under /api/v1) and transport failure"
     ST_RC=1
   fi
-  # Exercise the actual lifecycle on an ephemeral socket, including a child
-  # inherited into the group and another process outside the group.
+  # A child which creates its own session on Linux escapes the old killpg cleanup.
+  # The unrelated process remains outside the supervisor's ownership in both modes.
   ST_TMP="$(mktemp -d)"
   sleep 30 & ST_UNRELATED=$!
-  start_isolated_process python3 -c '
+  start_isolated_process "${ST_TMP}/stop" python3 -c '
 import subprocess, sys
-subprocess.run([sys.executable, "-u", "-m", "http.server", "0", "--bind", "127.0.0.1"], check=True)
+subprocess.run(
+    [sys.executable, "-u", "-m", "http.server", "0", "--bind", "127.0.0.1"],
+    check=True, start_new_session=(sys.platform == "linux"),
+)
 ' > "${ST_TMP}/listener.log" 2>&1 & ST_OWNED=$!
   ST_PORT=""
   for _ in $(seq 1 40); do
@@ -450,7 +467,10 @@ subprocess.run([sys.executable, "-u", "-m", "http.server", "0", "--bind", "127.0
     echo "SELF-TEST FAIL 9a: isolated child did not serve HTTP"
     ST_RC=1
   fi
-  stop_isolated_process "$ST_OWNED"
+  if ! stop_isolated_process "$ST_OWNED" "${ST_TMP}/stop"; then
+    echo "SELF-TEST FAIL 9b: the supervisor failed cleanup"
+    ST_RC=1
+  fi
   if [ -n "$ST_PORT" ] && http_listener_responds "http://127.0.0.1:$ST_PORT"; then
     echo "SELF-TEST FAIL 9b: the isolated child was left listening"
     ST_RC=1
@@ -469,7 +489,6 @@ fi
 # Schemathesis exposes one extension-module slot through SCHEMATHESIS_HOOKS. Do not
 # silently replace a caller-provided hook; this harness needs the slot for response
 # isolation and does not yet support composing multiple modules.
-FUZZ_SERVICES_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [ -n "${SCHEMATHESIS_HOOKS:-}" ]; then
   echo "::error::SCHEMATHESIS_HOOKS is already set; fuzz-services cannot safely compose hooks"
   exit 2
@@ -477,6 +496,22 @@ fi
 
 mkdir -p fuzz-reports
 OVERALL=0
+DEV_PID=""
+DEV_CONTROL_DIR=""
+
+cleanup_dev_pass () {
+  local rc=0
+  [ -n "$DEV_PID" ] || return 0
+  stop_isolated_process "$DEV_PID" "$DEV_CONTROL_DIR/stop" || rc=$?
+  rm -rf "$DEV_CONTROL_DIR"
+  DEV_PID=""
+  DEV_CONTROL_DIR=""
+  return "$rc"
+}
+
+trap 'cleanup_dev_pass || true' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 for svc in $SERVICES; do
   APP_YAML="${svc}/src/main/resources/application.yaml"
@@ -804,7 +839,12 @@ STUBEOF
     # Flyway died on `FATAL: password authentication failed for user "openbank_settlement"` after
     # a 237s compile (run 32289597634). System properties sit above application.yaml in SmallRye's
     # ordinal chain, so they win over any `${...:default}` expression whatever it is spelled.
-    start_isolated_process ./gradlew ":${svc}:quarkusDev" --no-daemon \
+    if ! DEV_CONTROL_DIR="$(mktemp -d)"; then
+      echo "::error::[${svc}] ${label}: HARNESS ERROR — could not create the pass control directory"
+      OVERALL=1
+      return
+    fi
+    start_isolated_process "$DEV_CONTROL_DIR/stop" ./gradlew ":${svc}:quarkusDev" --no-daemon \
       -Dquarkus.datasource.jdbc.url="jdbc:postgresql://localhost:5432/${DB}" \
       -Dquarkus.datasource.username="${DBUSER}" \
       -Dquarkus.datasource.password="${POSTGRES_PASSWORD}" \
@@ -819,6 +859,7 @@ STUBEOF
     # pass may still serve briefly after TERM; its reply cannot start this pass.
     local UP=0 WAITED=0
     for _ in $(seq 1 90); do
+      if grep -Fq 'FUZZ PROCESS SUPERVISOR ERROR:' "fuzz-reports/${svc}-boot${logsuffix}.log"; then break; fi
       if grep -Fq 'Listening on:' "fuzz-reports/${svc}-boot${logsuffix}.log" &&
          http_listener_responds "http://localhost:${PORT}"; then
         UP=1
@@ -835,7 +876,11 @@ STUBEOF
       # still working — its log ends mid-progress, its ERROR grep prints nothing, and the fix is
       # time or one less container. Classify from the LOG, never from $DEV_PID (see the wait
       # comment above for why the PID is not a liveness proxy).
-      classify_boot_failure "${svc}" "${label}" "fuzz-reports/${svc}-boot${logsuffix}.log" "${WAITED}"
+      if grep -Fq 'FUZZ PROCESS SUPERVISOR ERROR:' "fuzz-reports/${svc}-boot${logsuffix}.log"; then
+        echo "::error::[${svc}] ${label}: HARNESS ERROR — failed to supervise the service process"
+      else
+        classify_boot_failure "${svc}" "${label}" "fuzz-reports/${svc}-boot${logsuffix}.log" "${WAITED}"
+      fi
       OVERALL=1
     else
       echo "==> [${svc}] answered after ${WAITED}s (${label}); fuzzing http://localhost:${PORT}"
@@ -917,7 +962,10 @@ OPSJSON
       fi
     fi
 
-    stop_isolated_process "$DEV_PID"
+    if ! cleanup_dev_pass; then
+      echo "::error::[${svc}] ${label}: HARNESS ERROR — failed to stop the owned process tree"
+      OVERALL=1
+    fi
     if http_listener_responds "http://localhost:${PORT}"; then
       echo "::error::[${svc}] ${label}: HARNESS ERROR — socket still answers after cleanup"
       OVERALL=1
