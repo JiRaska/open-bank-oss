@@ -36,6 +36,46 @@ class RatchetTest(unittest.TestCase):
                     bench.ratchet_baseline(path, measurements)
                 self.assertEqual(path.read_bytes(), saved)
 
+    def test_baseline_updates_preserve_measurement_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = Path(directory) / "results.json"
+            baseline = Path(directory) / "baseline.json"
+            entry = {
+                "benchmark": "xml",
+                "forks": 3,
+                "jmhVersion": "1.37",
+                "jdkVersion": "25",
+                "vmName": "OpenJDK 64-Bit Server VM",
+                "vmVersion": "25+1",
+                "jvmArgs": ["-Dprivate=omit"],
+                "secondaryMetrics": {bench.METRIC: {"rawData": [[8], [9], [10]]}},
+            }
+            result.write_text(json.dumps([entry]))
+            evidence = bench.load_measurement_evidence(result, "a" * 40, "Linux", "x86_64")
+            bench.write_baseline(baseline, {"xml": 12}, evidence)
+            doc = json.loads(baseline.read_text())
+            self.assertEqual(doc["measurement_evidence"]["xml"]["forks"], 3)
+            self.assertEqual(doc["measurement_evidence"]["xml"]["revision"], "a" * 40)
+            self.assertNotIn("jvmArgs", doc["measurement_evidence"]["xml"])
+            doc["benchmarks"]["untouched"] = 20
+            doc["measurement_evidence"]["untouched"] = {"revision": "b" * 40}
+            baseline.write_text(json.dumps(doc))
+            bench.ratchet_baseline(baseline, bench.load_results(result), evidence)
+            changed = json.loads(baseline.read_text())
+            self.assertEqual(changed["benchmarks"], {"xml": 8, "untouched": 20})
+            self.assertEqual(changed["measurement_evidence"]["untouched"], {"revision": "b" * 40})
+            fork_samples = entry["secondaryMetrics"][bench.METRIC]["rawData"]
+            for invalid in (float("nan"), float("inf"), -1):
+                fork_samples[1] = [invalid]
+                result.write_text(json.dumps([entry]))
+                with self.assertRaisesRegex(ValueError, "invalid per-fork allocation samples"):
+                    bench.load_measurement_evidence(result, "a" * 40, "Linux", "x86_64")
+            fork_samples[1] = [9]
+            fork_samples.pop()
+            result.write_text(json.dumps([entry]))
+            with self.assertRaisesRegex(ValueError, "at least three"):
+                bench.load_measurement_evidence(result, "a" * 40, "Linux", "x86_64")
+
     def _result(self, directory, forks):
         path = Path(directory) / "result.json"
         path.write_text(json.dumps([{"benchmark": "tiny", "primaryMetric": {"score": 1.0},

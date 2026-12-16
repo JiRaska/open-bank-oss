@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.1](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.21.0...product-catalog-v1.21.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **admin-ui:** publish signed revisions from Product Studio ([#19029](https://github.com/JiRaska/open-bank-oss/issues/19029)) ([14c541c](https://github.com/JiRaska/open-bank-oss/commit/14c541cc45d0b91fd56a4984106d2f8503cce58b))
+
 ## [1.21.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.20.0...product-catalog-v1.21.0) (2026-12-14)
 
 
