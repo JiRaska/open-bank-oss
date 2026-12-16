@@ -25,6 +25,8 @@ package com.openbank.libs.observability
  * that both can depend on (ADR-0122).
  */
 object WorkflowLivenessMetrics {
+    /** Run counter, exported by Prometheus as `openbank_workflow_outcome_total`. */
+    const val OUTCOMES: String = "openbank.workflow.outcome"
 
     /** Meter name (Micrometer, dotted) of the age-of-last-success gauge. */
     const val LAST_SUCCESS_AGE_SECONDS: String = "openbank.workflow.last_success.age_seconds"

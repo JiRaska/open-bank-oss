@@ -23,6 +23,7 @@ import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -102,7 +103,7 @@ class TreasuryCloseParticipationScheduler(
             }
         }
         .onFailure().invoke { e -> log.errorf(e, "treasury day-close participation tick failed") }
-        .onFailure().recoverWithNull()
+        .onFailure { it !is CancellationException && it !is Error }.recoverWithNull()
         .replaceWithVoid()
 
     /** How many reports a tick tried to send and how many the ledger accepted. */
