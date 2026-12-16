@@ -5,6 +5,7 @@
 'use client'
 import { useState, useEffect, useCallback } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, pick, type Bilingual } from '@/lib/i18n/bilingual'
 import {
   Globe, TrendingUp, RefreshCw, CheckCircle2, XCircle, Clock,
   ArrowLeftRight, Save, History, Edit3, Banknote, Download,
@@ -39,7 +40,7 @@ interface CurrencyOverride {
 interface ScheduleEntry {
   id: string
   source: 'CNB' | 'ECB'
-  label: string
+  label: Bilingual
   hour: number
   minute: number
   days: string[]
@@ -50,8 +51,10 @@ interface ScheduleEntry {
 }
 
 const ALL_DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
-const DAY_LABELS_CS: Record<string, string> = { MON: 'Po', TUE: 'Út', WED: 'St', THU: 'Čt', FRI: 'Pá', SAT: 'So', SUN: 'Ne' }
-const DAY_LABELS_EN: Record<string, string> = { MON: 'Mon', TUE: 'Tue', WED: 'Wed', THU: 'Thu', FRI: 'Fri', SAT: 'Sat', SUN: 'Sun' }
+const DAY_LABELS: Record<string, Bilingual> = {
+  MON: bi('Po', 'Mon'), TUE: bi('Út', 'Tue'), WED: bi('St', 'Wed'), THU: bi('Čt', 'Thu'),
+  FRI: bi('Pá', 'Fri'), SAT: bi('So', 'Sat'), SUN: bi('Ne', 'Sun'),
+}
 
 function nextRunTime(hour: number, minute: number, days: string[]): string {
   const now = new Date()
@@ -80,11 +83,9 @@ function formatNextRun(iso: string, t: (cs: string, en: string) => string): stri
   return t('brzy', 'soon')
 }
 
-const SCHEDULE_LABELS_EN: Record<string, string> = { 'cnb-daily': 'CNB Daily rates', 'ecb-daily': 'ECB Reference rates' }
-
 const INITIAL_SCHEDULES: ScheduleEntry[] = [
-  { id: 'cnb-daily', source: 'CNB', label: 'ČNB Denní kurzy', hour: 14, minute: 30, days: ['MON', 'TUE', 'WED', 'THU', 'FRI'], nextRun: nextRunTime(14, 30, ['MON', 'TUE', 'WED', 'THU', 'FRI']), lastRun: null, lastStatus: null, lastCount: null },
-  { id: 'ecb-daily', source: 'ECB', label: 'ECB Referenční kurzy', hour: 16, minute: 0, days: ['MON', 'TUE', 'WED', 'THU', 'FRI'], nextRun: nextRunTime(16, 0, ['MON', 'TUE', 'WED', 'THU', 'FRI']), lastRun: null, lastStatus: null, lastCount: null },
+  { id: 'cnb-daily', source: 'CNB', label: bi('ČNB Denní kurzy', 'CNB Daily rates'), hour: 14, minute: 30, days: ['MON', 'TUE', 'WED', 'THU', 'FRI'], nextRun: nextRunTime(14, 30, ['MON', 'TUE', 'WED', 'THU', 'FRI']), lastRun: null, lastStatus: null, lastCount: null },
+  { id: 'ecb-daily', source: 'ECB', label: bi('ECB Referenční kurzy', 'ECB Reference rates'), hour: 16, minute: 0, days: ['MON', 'TUE', 'WED', 'THU', 'FRI'], nextRun: nextRunTime(16, 0, ['MON', 'TUE', 'WED', 'THU', 'FRI']), lastRun: null, lastStatus: null, lastCount: null },
 ]
 
 const ECB_CURRENCIES = ['USD', 'GBP', 'JPY', 'CHF', 'PLN', 'HUF', 'RON', 'SEK', 'NOK', 'DKK', 'AUD', 'CAD', 'CNY']
@@ -375,7 +376,7 @@ export default function FxPage() {
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: '5px', color: 'var(--text-tertiary)' }}>
             {cnbError ? <XCircle size={11} style={{ color: 'var(--danger-text)' }} /> : <CheckCircle2 size={11} style={{ color: 'var(--success-text)' }} />}
-            <strong style={{ color: 'var(--text-secondary)' }}>ČNB</strong>
+            <strong style={{ color: 'var(--text-secondary)' }}>{t('ČNB', 'CNB')}</strong>
             {t('externí referenční kurzy (api.cnb.cz)', 'external reference rates (api.cnb.cz)')}
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: '5px', color: 'var(--text-tertiary)' }}>
@@ -463,7 +464,7 @@ export default function FxPage() {
                           onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface-2)')}
                           onMouseLeave={e => (e.currentTarget.style.background = '')}>
                           <td style={{ padding: '8px 16px' }}><CurrencyCell code={r.currencyCode} meta={CURRENCY_META[r.currencyCode]} /></td>
-                          <td style={{ padding: '8px 16px' }}><MidCell mid={mid} symbol="Kč" /></td>
+                          <td style={{ padding: '8px 16px' }}><MidCell mid={mid} symbol={t('Kč', 'CZK')} /></td>
                           <td style={{ padding: '8px 16px' }}><span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 700, color: 'var(--success-text)' }}>{buy.toFixed(4)}</span></td>
                           <td style={{ padding: '8px 16px' }}><span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 700, color: 'var(--danger-text)' }}>{sell.toFixed(4)}</span></td>
                           <td style={{ padding: '8px 16px', fontSize: '11px', color: 'var(--text-tertiary)' }}>
@@ -672,9 +673,9 @@ export default function FxPage() {
                     {s.source === 'CNB' ? <Banknote size={14} /> : <Globe size={14} />}
                   </div>
                   <div>
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>{t(s.label, SCHEDULE_LABELS_EN[s.id] ?? s.label)}</div>
+                    <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>{pick(s.label, language)}</div>
                     <div style={{ fontSize: '11px', color: 'var(--text-tertiary)', marginTop: '2px' }}>
-                      {String(s.hour).padStart(2, '0')}:{String(s.minute).padStart(2, '0')} · {s.days.map(d => t(DAY_LABELS_CS[d], DAY_LABELS_EN[d])).join(', ')}
+                      {String(s.hour).padStart(2, '0')}:{String(s.minute).padStart(2, '0')} · {s.days.map(d => pick(DAY_LABELS[d], language)).join(', ')}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', minWidth: '110px' }}>
@@ -749,7 +750,7 @@ export default function FxPage() {
                                 return { ...p, days: active ? days.filter(d => d !== day) : [...days, day] }
                               })}
                               style={{ padding: '4px 8px', fontSize: '11px', fontWeight: 700, borderRadius: '5px', cursor: 'pointer', border: `1px solid ${active ? 'var(--accent-strong)' : 'var(--border)'}`, background: active ? 'var(--accent-strong)' : 'var(--surface-2)', color: active ? '#fff' : 'var(--text-tertiary)', transition: 'all 0.1s' }}>
-                              {t(DAY_LABELS_CS[day], DAY_LABELS_EN[day])}
+                              {pick(DAY_LABELS[day], language)}
                             </button>
                           )
                         })}
