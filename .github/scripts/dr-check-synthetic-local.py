@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
-"""Run a local Ledger logical restore with generated postings and no external network."""
+"""Restore a local Ledger from a logical backup or WAL using generated postings."""
 
 import argparse
 from decimal import Decimal
@@ -87,11 +87,47 @@ def until_ready(command, timeout):
     raise RuntimeError(f"readiness timed out after {timeout} seconds")
 
 
-def postgres(container, image, owned):
+def postgres(container, image, owned, options=(), command=()):
     docker("run", "-d", "--pull=never", "--network", "none", "--name", container,
-           "-e", f"POSTGRES_DB={DB}", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", image, stdout=subprocess.DEVNULL)
+           "-e", f"POSTGRES_DB={DB}", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", *options, image,
+           *command, stdout=subprocess.DEVNULL)
     owned.append(container)
     until_ready(["docker", "exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", DB], 60)
+
+
+def wal_source(source, image, work, owned):
+    # The outer temporary directory is owner-only. PostgreSQL in the container
+    # needs write access to these synthetic-only bind mounts.
+    for name in ("base", "wal"):
+        directory = work / name
+        directory.mkdir()
+        directory.chmod(0o777)
+    postgres(source, image, owned, ("-v", f"{work}:/dr-data"), (
+        "postgres", "-c", "archive_mode=on",
+        "-c", "archive_command=cp %p /dr-data/wal/%f",
+    ))
+
+
+def wal_base_backup(source):
+    docker("exec", "--user", "postgres", source, "pg_basebackup", "-U", "postgres",
+           "-D", "/dr-data/base", "--wal-method=stream", "--checkpoint=fast", stdout=subprocess.DEVNULL)
+
+
+def wal_restore(target, image, work, owned):
+    # Recovery consumes only the read-only local backup and archived WAL.
+    bootstrap = """
+set -eu
+mkdir -p "$PGDATA"
+cp -a /dr-data/base/. "$PGDATA/"
+touch "$PGDATA/recovery.signal"
+exec docker-entrypoint.sh postgres \
+  -c archive_mode=off \
+  -c "restore_command=cp /dr-data/wal/%f %p" \
+  -c recovery_target_name=synthetic_ledger_cut \
+  -c recovery_target_action=promote
+"""
+    postgres(target, image, owned, ("-v", f"{work}:/dr-data:ro", "--entrypoint", "sh"),
+             ("-c", bootstrap))
 
 
 def start_ledger(app, target, image, jar, auth, owned):
@@ -137,9 +173,16 @@ def drill(args, work, owned):
     migrations = sorted((LEDGER / "src/main/resources/db/migration").glob("V*.sql"),
                         key=lambda path: int(path.name.split("__")[0][1:]))
 
-    postgres(source, args.postgres_image, owned)
+    if args.mode == "pitr":
+        wal_source(source, args.postgres_image, work, owned)
+    else:
+        postgres(source, args.postgres_image, owned)
     for migration in migrations:
         sql(source, migration.read_text())
+    if args.mode == "pitr":
+        mark = time.monotonic()
+        wal_base_backup(source)
+        backup_time = seconds_since(mark)
     sql(source, FIXTURE.format(first=1, last=120))
     expected = json.loads(sql(source, EVIDENCE, capture=True))
     for key in ("journal_count", "balanced_journals", "idempotency_count", "linked_idempotency_count"):
@@ -148,18 +191,41 @@ def drill(args, work, owned):
     for key in ("debit_total", "credit_total", "pocket_credit_total"):
         require(Decimal(expected[key]) == Decimal("192.60"), f"source {key} mismatch")
     archive = work / "synthetic.backup"
-    mark = time.monotonic()
-    with archive.open("wb") as file:
-        docker("exec", source, "pg_dump", "-U", "postgres", "-d", DB, "--format=custom", "--no-owner", stdout=file)
-    backup_time = seconds_since(mark)
+    if args.mode == "pitr":
+        segment = sql(source, "SELECT pg_walfile_name(pg_create_restore_point('synthetic_ledger_cut'));",
+                      capture=True).decode().strip()
+        require(bool(re.fullmatch(r"[0-9A-F]{24}", segment)), "invalid restore-point WAL segment")
+    else:
+        mark = time.monotonic()
+        with archive.open("wb") as file:
+            docker("exec", source, "pg_dump", "-U", "postgres", "-d", DB, "--format=custom", "--no-owner", stdout=file)
+        backup_time = seconds_since(mark)
     sql(source, FIXTURE.format(first=121, last=121))
     require(json.loads(sql(source, EVIDENCE, capture=True))["journal_count"] == 121, "later marker is missing")
+    if args.mode == "pitr":
+        # Archive through the late commit as well so its absence after recovery
+        # proves the named stop point rather than an incomplete archive.
+        late_segment = sql(source, "SELECT pg_walfile_name(pg_current_wal_insert_lsn());",
+                           capture=True).decode().strip()
+        require(bool(re.fullmatch(r"[0-9A-F]{24}", late_segment)), "invalid late-commit WAL segment")
+        sql(source, "SELECT pg_switch_wal();")
+        for wal_segment in {segment, late_segment}:
+            until_ready(["docker", "exec", source, "sh", "-c",
+                         'test -f "$PGDATA/pg_wal/archive_status/$1.done"', "sh", wal_segment], 60)
     mark = time.monotonic()
-    postgres(target, args.postgres_image, owned)
+    if args.mode == "pitr":
+        wal_restore(target, args.postgres_image, work, owned)
+    else:
+        postgres(target, args.postgres_image, owned)
     db_ready = seconds_since(mark)
-    with archive.open("rb") as file:
-        docker("exec", "-i", target, "pg_restore", "-U", "postgres", "-d", DB,
-               "--exit-on-error", "--single-transaction", "--no-owner", "--no-acl", stdin=file)
+    if args.mode == "pitr":
+        until_ready(["docker", "exec", target, "sh", "-c",
+                     'psql -X -U postgres -d "$1" -qAt -c "$2" | grep -qx t',
+                     "sh", DB, "SELECT NOT pg_is_in_recovery() AND pg_last_wal_replay_lsn() IS NOT NULL;"], 60)
+    else:
+        with archive.open("rb") as file:
+            docker("exec", "-i", target, "pg_restore", "-U", "postgres", "-d", DB,
+                   "--exit-on-error", "--single-transaction", "--no-owner", "--no-acl", stdin=file)
     restored = json.loads(sql(target, EVIDENCE, capture=True))
     require(restored == expected, "restored SQL evidence differs from the snapshot")
     restore_verified = seconds_since(mark)
@@ -182,7 +248,7 @@ def drill(args, work, owned):
     require(len(trial["lines"]) == 2 and all(line["currency"] == "CZK" for line in trial["lines"]),
             "HTTP trial balance included unexpected lines or currencies")
     return {
-        "source_tree": revision, "postgres_image": args.postgres_image, "java_image": args.java_image,
+        "mode": args.mode, "source_tree": revision, "postgres_image": args.postgres_image, "java_image": args.java_image,
         "migration_count": len(migrations), "backup_seconds": backup_time, "target_db_ready_seconds": db_ready,
         "sql_restore_verified_seconds": restore_verified, "ledger_ready_seconds": app_ready,
         "http_reconciliation_verified_seconds": seconds_since(mark), "source_snapshot": expected,
@@ -201,6 +267,7 @@ def require(ok, message):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("logical", "pitr"), default="logical")
     parser.add_argument("--postgres-image", default=POSTGRES, type=pinned)
     parser.add_argument("--java-image", default=JAVA, type=pinned)
     args = parser.parse_args()
