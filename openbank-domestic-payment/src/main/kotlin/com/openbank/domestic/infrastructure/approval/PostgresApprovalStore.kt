@@ -4,7 +4,6 @@
 
 package com.openbank.domestic.infrastructure.approval
 
-import com.openbank.domestic.infrastructure.persistence.entity.DomesticOperatorApprovalEntity
 import com.openbank.libs.approval.ApprovalLimitExceededException
 import com.openbank.libs.approval.ApprovalRequestBinding
 import com.openbank.libs.approval.ApprovalStatus
