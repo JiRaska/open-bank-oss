@@ -260,9 +260,12 @@ class ScaFourEyesFlowIT {
     @Test
     @Order(13)
     @TestSecurity(user = "536a4369-2604-439e-bab1-3c681e5a513d", roles = ["ROLE_CUSTOMER"])
-    fun `owner grant is parked for approval and a foreign party is refused`() {
-        given().delete("/api/v1/sca/parties/536a4369-2604-439e-bab1-3c681e5a513d/devices/$secondDevice")
-            .then().statusCode(202)
+    fun `customer can revoke their own credential but a foreign party is refused`() {
+        val owner = UUID.fromString("536a4369-2604-439e-bab1-3c681e5a513d")
+        val ownDevice = UUID.randomUUID()
+        seedDevices(owner, listOf(ownDevice))
+        given().delete("/api/v1/sca/parties/$owner/devices/$ownDevice").then().statusCode(204)
+        assertThat(revoked(ownDevice)).isTrue()
         given().delete(path(secondDevice)).then().statusCode(403)
     }
 
@@ -352,16 +355,16 @@ class ScaFourEyesFlowIT {
 
     private fun enrollmentPath() = "/api/v1/sca/parties/$party/devices"
 
-    private fun seedDevices() {
+    private fun seedDevices(partyId: UUID = party, devices: List<UUID> = listOf(firstDevice, secondDevice)) {
         dataSource.connection.use { connection ->
             connection.prepareStatement(
                 "INSERT INTO sca_enrolled_devices " +
                     "(id, party_id, credential_id, public_key_spki, algorithm, created_at) " +
                     "VALUES (?, ?, ?, 'test-public-key', 'ES256', now())",
             ).use { query ->
-                for (device in listOf(firstDevice, secondDevice)) {
+                for (device in devices) {
                     query.setObject(1, device)
-                    query.setObject(2, party)
+                    query.setObject(2, partyId)
                     query.setString(3, "flow-$device")
                     assertThat(query.executeUpdate()).isEqualTo(1)
                 }

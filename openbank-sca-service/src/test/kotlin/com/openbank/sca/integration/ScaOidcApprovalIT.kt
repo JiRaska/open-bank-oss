@@ -4,6 +4,7 @@
 
 package com.openbank.sca.integration
 
+import com.openbank.sca.it.OIDC_CUSTOMER_PARTY_ID
 import com.openbank.sca.it.PostgresRedisTestResource
 import com.openbank.sca.it.ScaOidcTestResource
 import com.openbank.sca.it.ScaOpaTestResource
@@ -47,7 +48,7 @@ class ScaOidcApprovalIT {
     fun `real operator tokens retain maker checker binding and exactly one business write`() {
         val maker = token("sca-oidc-maker")
         val checker = token("sca-oidc-checker")
-        val customer = token("sca-oidc-customer")
+        val customer = token(OIDC_CUSTOMER_PARTY_ID)
         val party = UUID.randomUUID()
         val request = enrollment()
         val path = "/api/v1/sca/parties/$party/devices"
@@ -151,7 +152,7 @@ class ScaOidcApprovalIT {
         val parts = valid.split('.')
         val changedSignature = (if (parts[2][0] == 'A') "B" else "A") + parts[2].drop(1)
         val tampered = "${parts[0]}.${parts[1]}.$changedSignature"
-        val customer = token("sca-oidc-customer")
+        val customer = token(OIDC_CUSTOMER_PARTY_ID)
         val party = UUID.randomUUID()
         val path = "/api/v1/sca/parties/$party/devices"
         val request = enrollment()
@@ -175,6 +176,27 @@ class ScaOidcApprovalIT {
             .post("/api/v1/sca/parties/$party/devices").then().statusCode(201)
         assertThat(enrolled(party)).isEqualTo(1)
     }
+
+    @Test
+    fun `real customer token revokes only the customer credential without staff approval`() {
+        val customer = token(OIDC_CUSTOMER_PARTY_ID)
+        val edge = serviceToken("openbank-edge")
+        val ownPath = "/api/v1/sca/parties/$OIDC_CUSTOMER_PARTY_ID/devices"
+        val foreignPath = "/api/v1/sca/parties/${UUID.randomUUID()}/devices"
+        val ownDevice = enrollFromEdge(edge, ownPath)
+        val foreignDevice = enrollFromEdge(edge, foreignPath)
+
+        given().auth().oauth2(customer).delete("$foreignPath/$foreignDevice").then().statusCode(403)
+        given().auth().oauth2(customer).delete("$ownPath/$ownDevice").then().statusCode(204)
+
+        assertThat(count("sca_enrolled_devices", "id = '$ownDevice' AND revoked_at IS NOT NULL")).isEqualTo(1)
+        assertThat(count("sca_enrolled_devices", "id = '$foreignDevice' AND revoked_at IS NULL")).isEqualTo(1)
+        assertThat(count("sca_outbox", "aggregate_id = '$ownDevice' AND event_type = 'DEVICE_REVOKED'")).isEqualTo(1)
+    }
+
+    private fun enrollFromEdge(edge: String, path: String): String =
+        given().auth().oauth2(edge).contentType("application/json").body(enrollment())
+            .post(path).then().statusCode(201).extract().path("id")
 
     private fun token(user: String): String = given().contentType("application/x-www-form-urlencoded")
         .formParam("grant_type", "password").formParam("client_id", "sca-proof-browser")

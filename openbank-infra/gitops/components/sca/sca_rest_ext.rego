@@ -22,13 +22,20 @@ package openbank.rest
 
 import rego.v1
 
-# An owner can request revocation of their own credential. The ordinary money-path
-# four-eyes obligation still applies; this grant is not an exemption from approval.
-allowed_reasons contains "device-self-revocation" if {
-	input.principal.type == "HUMAN"
-	"ROLE_CUSTOMER" in input.principal.roles
-	input.action == "device.revoke"
-	input.principal.id == input.resource.id
+# A customer can revoke their own credential without waiting for a staff checker.
+# Staff who also hold ROLE_CUSTOMER still use the operator approval workflow.
+allowed_reasons contains "device-self-revocation" if customer_revokes_own_device
+
+four_eyes_exempt if customer_revokes_own_device
+
+customer_revokes_own_device if {
+    input.principal.type == "HUMAN"
+    not principal_is_machine
+    "ROLE_CUSTOMER" in input.principal.roles
+    not "ROLE_OPERATOR" in input.principal.roles
+    not "ROLE_ADMIN" in input.principal.roles
+    input.action == "device.revoke"
+    input.principal.id == input.resource.id
 }
 
 # Operators and admins may perform ANY SCA challenge lifecycle operation — the ops

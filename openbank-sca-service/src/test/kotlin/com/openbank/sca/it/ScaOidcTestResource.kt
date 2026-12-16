@@ -16,6 +16,8 @@ import java.time.Duration
 import java.util.UUID
 import kotlin.io.path.readText
 
+internal const val OIDC_CUSTOMER_PARTY_ID = "968eabe6-9076-41f0-81d0-ad1ffda3fc41"
+
 /** Isolated upstream Keycloak at the version/digest used by the deployment's image build. */
 class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
     private var container: GenericContainer<*>? = null
@@ -43,7 +45,7 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
             "users" to listOf(
                 user("sca-oidc-maker", "ROLE_OPERATOR", password),
                 user("sca-oidc-checker", "ROLE_OPERATOR", password),
-                user("sca-oidc-customer", "ROLE_CUSTOMER", password),
+                user(OIDC_CUSTOMER_PARTY_ID, "ROLE_CUSTOMER", password),
                 serviceUser("openbank-services"),
                 serviceUser("openbank-edge"),
             ),
