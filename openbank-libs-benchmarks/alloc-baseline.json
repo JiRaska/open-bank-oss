@@ -1,7 +1,7 @@
 {
   "metric": "gc.alloc.rate.norm (B/op)",
   "tolerance": "max(5%, 16 B) above baseline",
-  "regenerate": "./gradlew :openbank-libs-benchmarks:jmh && python3 .github/scripts/check-bench-alloc-baseline.py --results openbank-libs-benchmarks/build/reports/jmh/results.json --write-baseline",
+  "regenerate": "./gradlew :openbank-libs-benchmarks:jmh && python3 .github/scripts/check-bench-alloc-baseline.py --results openbank-libs-benchmarks/build/reports/jmh/results.json --write-baseline --measurement-revision <commit> --measurement-os <os> --measurement-arch <arch>",
   "benchmarks": {
     "com.openbank.libs.benchmarks.AuditChainBench.link": 12872.5,
     "com.openbank.libs.benchmarks.AuditChainBench.verify1k": 6454959.0,
