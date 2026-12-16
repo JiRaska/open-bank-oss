@@ -188,10 +188,10 @@ jobs:
       - name: tofu plan (read-only, no lock)
         id: drift
         working-directory: ${{ env.ENV_DIR }}
-        run: python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-drift-plan.py" --fail-on-drift
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-drift-plan.py"
 
       # The sanitized allowlisted diff is evidence for controlled remediation.
-      # always() preserves it on exit 2; --fail-on-drift keeps this job red.
+      # A successful non-empty preview keeps its exit-2 evidence without failing the check.
       - name: Upload sanitized drift result
         if: always() && steps.drift.outputs.exitcode != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.6.2

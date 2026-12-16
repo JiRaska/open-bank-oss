@@ -93,21 +93,21 @@ class WorkflowOutputTest(unittest.TestCase):
         for event_name in ("pull_request", "push"):
             for code in (0, 1, 2, 127):
                 with self.subTest(event_name=event_name, code=code):
-                    # A non-empty plan is a failed PR/push gate, never success.
+                    # A non-empty preview succeeds; genuine command failures stay red.
                     self.assertEqual(
                         self.invoke("plan", "tofu plan (read-only, no lock)", code,
                                     event_name=event_name),
-                        code,
+                        0 if code == 2 else code,
                     )
 
-    def test_preview_exit2_uploads_sanitized_artifact_and_stays_red(self):
+    def test_preview_exit2_succeeds_and_uploads_sanitized_artifact(self):
         for event_name in ("pull_request", "push"):
             with self.subTest(event_name=event_name):
                 rc, artifact, output = self.invoke(
                     "plan", "tofu plan (read-only, no lock)", 2,
                     event_name=event_name, details=True,
                 )
-                self.assertEqual(rc, 2)
+                self.assertEqual(rc, 0)
                 self.assertIn("aws_instance.preview: update", artifact)
                 self.assertIn("Plan: 0 to add, 1 to change, 0 to destroy.", artifact)
                 self.assertNotIn(CANARY, artifact)
