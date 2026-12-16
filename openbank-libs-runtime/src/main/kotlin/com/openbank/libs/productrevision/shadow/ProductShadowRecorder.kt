@@ -5,7 +5,10 @@
 package com.openbank.libs.productrevision.shadow
 
 import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Why a legacy decision could not be compared with the product IR (ADR-0352 §6). Each is its own
@@ -58,6 +61,7 @@ enum class ShadowNotComparable {
  * - `openbank_product_shadow_compared_total{consumer,product,rule_id}` — decisions compared;
  * - `openbank_product_shadow_diverged_total{consumer,product,rule_id}` — of those, the ones where the
  *   IR decided differently (a subset of compared, never a separate population);
+ * - `openbank_product_shadow_last_diverged_timestamp_seconds{consumer,product,rule_id}` — last divergence time;
  * - `openbank_product_shadow_not_comparable_total{consumer,reason}` — decisions that could not be
  *   compared, by [ShadowNotComparable].
  *
@@ -69,6 +73,8 @@ enum class ShadowNotComparable {
  * A `null` registry disables metrics and changes nothing else.
  */
 class ProductShadowRecorder(private val registry: MeterRegistry?, private val consumer: String) {
+
+    private val lastDivergence = ConcurrentHashMap<Pair<String, String>, AtomicLong>()
 
     init {
         require(CONSUMER.matches(consumer)) { "consumer must be a lower-case service short name" }
@@ -91,6 +97,16 @@ class ProductShadowRecorder(private val registry: MeterRegistry?, private val co
             Counter.builder(DIVERGED).tag(TAG_CONSUMER, consumer).tag(TAG_PRODUCT, productCode).tag(TAG_RULE, ruleId)
                 .description("Compared decisions where the product IR decided differently (ADR-0352)")
                 .register(reg).increment()
+            val now = reg.config().clock().wallTime()
+            // Prometheus can first scrape the counter after it has already incremented.
+            lastDivergence.computeIfAbsent(productCode to ruleId) {
+                val timestamp = AtomicLong(now)
+                Gauge.builder(LAST_DIVERGED_TIMESTAMP_SECONDS, timestamp) { it.get() / MILLIS_PER_SECOND }
+                    .tag(TAG_CONSUMER, consumer).tag(TAG_PRODUCT, productCode).tag(TAG_RULE, ruleId)
+                    .description("Unix time of the latest Product IR divergence (ADR-0352)")
+                    .register(reg)
+                timestamp
+            }.accumulateAndGet(now, ::maxOf)
         }
     }
 
@@ -117,7 +133,9 @@ class ProductShadowRecorder(private val registry: MeterRegistry?, private val co
         const val INPUTS = "openbank_product_shadow_inputs_total"
         const val COMPARED = "openbank_product_shadow_compared_total"
         const val DIVERGED = "openbank_product_shadow_diverged_total"
+        const val LAST_DIVERGED_TIMESTAMP_SECONDS = "openbank_product_shadow_last_diverged_timestamp_seconds"
         const val NOT_COMPARABLE = "openbank_product_shadow_not_comparable_total"
+        private const val MILLIS_PER_SECOND = 1000.0
         private const val TAG_CONSUMER = "consumer"
         private const val TAG_PRODUCT = "product"
         private const val TAG_RULE = "rule_id"

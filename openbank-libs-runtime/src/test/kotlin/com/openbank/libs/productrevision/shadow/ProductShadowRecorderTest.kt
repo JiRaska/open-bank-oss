@@ -4,14 +4,18 @@
 
 package com.openbank.libs.productrevision.shadow
 
+import io.micrometer.core.instrument.MockClock
+import io.micrometer.core.instrument.simple.SimpleConfig
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.time.Duration
 
 class ProductShadowRecorderTest {
 
-    private val registry = SimpleMeterRegistry()
+    private val clock = MockClock()
+    private val registry = SimpleMeterRegistry(SimpleConfig.DEFAULT, clock)
     private val recorder = ProductShadowRecorder(registry, "billing")
 
     private fun count(name: String, vararg tags: String): Double =
@@ -24,6 +28,28 @@ class ProductShadowRecorderTest {
         val tags = arrayOf("consumer", "billing", "product", "CURRENT-ACCOUNT", "rule_id", "fee.maintenance")
         assertThat(count(ProductShadowRecorder.COMPARED, *tags)).isEqualTo(2.0)
         assertThat(count(ProductShadowRecorder.DIVERGED, *tags)).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `first divergence sets timestamp and a matching decision leaves it intact`() {
+        val tags = arrayOf("consumer", "billing", "product", "CURRENT-ACCOUNT", "rule_id", "fee.maintenance")
+
+        recorder.compared("CURRENT-ACCOUNT", "fee.maintenance", diverged = false)
+        assertThat(registry.find(ProductShadowRecorder.LAST_DIVERGED_TIMESTAMP_SECONDS).gauge()).isNull()
+
+        clock.add(Duration.ofMinutes(1))
+        recorder.compared("CURRENT-ACCOUNT", "fee.maintenance", diverged = true)
+        val search = registry.find(ProductShadowRecorder.LAST_DIVERGED_TIMESTAMP_SECONDS).tags(*tags)
+        val gauge = checkNotNull(search.gauge())
+        val first = clock.wallTime() / 1000.0
+        assertThat(gauge.value()).isEqualTo(first)
+
+        clock.add(Duration.ofMinutes(1))
+        recorder.compared("CURRENT-ACCOUNT", "fee.maintenance", diverged = false)
+        assertThat(gauge.value()).isEqualTo(first)
+
+        recorder.compared("CURRENT-ACCOUNT", "fee.maintenance", diverged = true)
+        assertThat(gauge.value()).isEqualTo(clock.wallTime() / 1000.0)
     }
 
     @Test
