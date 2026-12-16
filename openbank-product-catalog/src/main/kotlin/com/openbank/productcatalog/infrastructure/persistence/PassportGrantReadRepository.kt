@@ -4,11 +4,14 @@
 
 package com.openbank.productcatalog.infrastructure.persistence
 
+import com.openbank.libs.market.MarketCountry
+import com.openbank.libs.market.MarketKey
 import com.openbank.libs.market.PassportMode
 import com.openbank.productcatalog.domain.passport.CandidateFacts
 import com.openbank.productcatalog.domain.passport.PassportGrantState
 import com.openbank.productcatalog.domain.passport.PassportGrantView
 import com.openbank.productcatalog.domain.passport.RevisionSnapshot
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Row
@@ -34,7 +37,7 @@ data class PassportGrantFilter(
  * evidence is not catalogue-reader data. The simulator and the grant list both go through this class only.
  */
 @ApplicationScoped
-class PassportGrantReadRepository(private val pool: Pool) {
+class PassportGrantReadRepository(private val pool: Pool, private val countryPackGuard: CountryPackRuntimeGuard) {
     suspend fun find(id: UUID): PassportGrantView? =
         pool.preparedQuery("SELECT * FROM passport_grants WHERE id = $1").execute(Tuple.of(id))
             .awaitSuspending().firstOrNull()?.toGrant()
@@ -65,15 +68,31 @@ class PassportGrantReadRepository(private val pool: Pool) {
     }
 
     /** Every grant on the offering plus the facts admission reads for it. Scope filtering is the domain's. */
-    suspend fun candidates(offeringId: UUID, at: Instant): List<CandidateFacts> = pool.preparedQuery(
-        CANDIDATES,
-    ).execute(Tuple.of(offeringId, at.atOffset(ZoneOffset.UTC))).awaitSuspending().map { row ->
-        CandidateFacts(
-            grant = row.toGrant(),
-            offeringMarketCountries = row.getArrayOfStrings("market_countries")?.toSet().orEmpty(),
-            countryPackApproved = row.getBoolean("country_pack_approved"),
-        )
-    }
+    suspend fun candidates(offeringId: UUID, at: Instant): List<CandidateFacts> = pool.withTransaction { connection ->
+        connection.preparedQuery(CANDIDATES).execute(Tuple.of(offeringId)).chain { rows ->
+            rows.fold(Uni.createFrom().item(mutableListOf<CandidateFacts>())) { result, row ->
+                result.chain { candidates ->
+                    val market = MarketKey(
+                        row.getUUID("bank_id"),
+                        row.getUUID("establishment_id"),
+                        MarketCountry(row.getString("host_country").trim()),
+                        PassportMode.valueOf(row.getString("mode")),
+                        row.getUUID("offering_id"),
+                        row.getString("channel"),
+                        row.getString("customer_segment"),
+                    )
+                    countryPackGuard.verify(connection, market, row.getString("pack_set_digest"), at).map { verified ->
+                        candidates += CandidateFacts(
+                            grant = row.toGrant(),
+                            offeringMarketCountries = row.getArrayOfStrings("market_countries")?.toSet().orEmpty(),
+                            countryPackApproved = verified,
+                        )
+                        candidates
+                    }
+                }
+            }
+        }
+    }.awaitSuspending()
 
     private fun Row.toGrant() = PassportGrantView(
         id = getUUID("id"),
@@ -115,8 +134,6 @@ class PassportGrantReadRepository(private val pool: Pool) {
         """.trimIndent()
         val CANDIDATES = """
             SELECT g.*,
-                approved_country_pack_scope(g.bank_id, g.establishment_id, g.host_country::TEXT, g.mode,
-                    g.offering_id, g.channel, g.customer_segment, g.pack_set_digest, $2) AS country_pack_approved,
                 ARRAY(SELECT jsonb_array_elements_text(
                     CASE WHEN jsonb_typeof(o.market -> 'countries') = 'array' THEN o.market -> 'countries'
                          ELSE '[]'::JSONB END)) AS market_countries

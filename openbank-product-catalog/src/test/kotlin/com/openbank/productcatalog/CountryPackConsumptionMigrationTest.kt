@@ -15,7 +15,9 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import java.sql.Connection
+import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.sql.DataSource
@@ -51,13 +53,11 @@ class CountryPackConsumptionMigrationTest {
     @Test
     fun `an expired approved pack does not admit first consumption`() {
         val schema = "v27_expired_${UUID.randomUUID().toString().replace("-", "")}"
-        val fixture = seededAtV27(schema)
+        val from = Instant.now().minus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        val until = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        val fixture = seededAtV27(schema, from, until)
         inSchema(schema) { db ->
-            db.insertApprovedPack(
-                fixture,
-                "CURRENT_TIMESTAMP - interval '2 days'",
-                "CURRENT_TIMESTAMP - interval '1 day'",
-            )
+            db.insertApprovedPack(fixture)
             assertNull(db.consume(fixture.pending, fixture.revision), "an expired pack must not admit")
             assertNull(
                 db.scalar("SELECT consumed_at FROM passport_account_permits WHERE id = ?", fixture.pending.permit),
@@ -68,9 +68,10 @@ class CountryPackConsumptionMigrationTest {
     @Test
     fun `a not yet effective approved pack does not admit first consumption`() {
         val schema = "v27_future_${UUID.randomUUID().toString().replace("-", "")}"
-        val fixture = seededAtV27(schema)
+        val from = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        val fixture = seededAtV27(schema, from)
         inSchema(schema) { db ->
-            db.insertApprovedPack(fixture, "CURRENT_TIMESTAMP + interval '1 day'", "NULL")
+            db.insertApprovedPack(fixture)
             assertNull(db.consume(fixture.pending, fixture.revision), "a future pack must not admit")
         }
     }
@@ -78,13 +79,11 @@ class CountryPackConsumptionMigrationTest {
     @Test
     fun `an approved pack admits only inside its validity window`() {
         val schema = "v27_window_${UUID.randomUUID().toString().replace("-", "")}"
-        val fixture = seededAtV27(schema)
+        val from = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        val until = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        val fixture = seededAtV27(schema, from, until)
         inSchema(schema) { db ->
-            db.insertApprovedPack(
-                fixture,
-                "CURRENT_TIMESTAMP - interval '1 day'",
-                "CURRENT_TIMESTAMP + interval '1 day'",
-            )
+            db.insertApprovedPack(fixture)
             assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP - interval '2 days'"), "before effectiveFrom")
             assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP + interval '2 days'"), "after effectiveUntil")
             assertEquals(true, db.scopeAt(fixture, "CURRENT_TIMESTAMP"), "inside the window")
@@ -113,37 +112,46 @@ class CountryPackConsumptionMigrationTest {
     }
 
     /** Permits predate V27 (its insert fence would refuse them), exactly as in production history. */
-    private fun seededAtV27(schema: String): HistoricalPermits {
+    private fun seededAtV27(
+        schema: String,
+        effectiveFrom: Instant = Instant.parse("2026-01-01T00:00:00Z"),
+        effectiveUntil: Instant? = null,
+    ): HistoricalPermits {
         migrate(schema, "23")
-        val fixture = HistoricalPermits()
+        val fixture = HistoricalPermits(effectiveFrom = effectiveFrom, effectiveUntil = effectiveUntil)
         inSchema(schema) { db -> seedHistoricalPermits(db, fixture) }
         migrate(schema, "27")
         return fixture
     }
 
-    private fun Connection.insertApprovedPack(fixture: HistoricalPermits, from: String, until: String) = execute(
-        """
-        INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
-            channel, customer_segment, digest, snapshot, effective_from, effective_until, proposed_by,
-            approved_by, approved_at, approved_snapshot_hash, signature_key_id, signature_algorithm,
-            signature_value, signing_input_profile, pack_references_verified)
-        VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, ?, $from, $until, ?, ?, CURRENT_TIMESTAMP,
-            encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex'), ?, ?, ?, ?, TRUE)
-        """.trimIndent(),
-        UUID.randomUUID(),
-        fixture.bank,
-        fixture.establishment,
-        fixture.offering,
-        fixture.pack.digest,
-        fixture.pack.snapshot,
-        fixture.maker,
-        fixture.checker,
-        fixture.pack.snapshot,
-        fixture.pack.manifest.signature!!.keyId,
-        fixture.pack.manifest.signature!!.algorithm,
-        fixture.pack.manifest.signature!!.value,
-        fixture.pack.manifest.signature!!.signingInputProfile,
-    )
+    private fun Connection.insertApprovedPack(fixture: HistoricalPermits) {
+        execute(
+            """
+            INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
+                channel, customer_segment, digest, snapshot, effective_from, effective_until, proposed_by,
+                approved_by, approved_at, approved_snapshot_hash, signature_key_id, signature_algorithm,
+                signature_value, signing_input_profile, pack_references_verified)
+            VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP,
+                encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex'), ?, ?, ?, ?, TRUE)
+            """.trimIndent(),
+            UUID.randomUUID(),
+            fixture.bank,
+            fixture.establishment,
+            fixture.offering,
+            fixture.pack.digest,
+            fixture.pack.snapshot,
+            fixture.pack.manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC),
+            fixture.pack.manifest.envelope.effectiveUntil?.atOffset(ZoneOffset.UTC),
+            fixture.maker,
+            fixture.checker,
+            fixture.pack.snapshot,
+            fixture.pack.manifest.signature!!.keyId,
+            fixture.pack.manifest.signature!!.algorithm,
+            fixture.pack.manifest.signature!!.value,
+            fixture.pack.manifest.signature!!.signingInputProfile,
+        )
+        verifyStoredCountryPack(this, fixture.pack.digest)
+    }
 
     private fun Connection.insertLegacyApprovedPack(fixture: HistoricalPermits) = execute(
         """
@@ -282,6 +290,8 @@ class CountryPackConsumptionMigrationTest {
     )
 
     private data class HistoricalPermits(
+        val effectiveFrom: Instant = Instant.parse("2026-01-01T00:00:00Z"),
+        val effectiveUntil: Instant? = null,
         val specification: UUID = UUID.randomUUID(),
         val offering: UUID = UUID.randomUUID(),
         val revision: UUID = UUID.randomUUID(),
@@ -292,6 +302,8 @@ class CountryPackConsumptionMigrationTest {
         val checker: UUID = UUID.randomUUID(),
         val pack: CanonicalCountryPackFixture = canonicalCountryPack(
             CountryPackFixtureScope(bank, establishment, offering = offering),
+            effectiveFrom = effectiveFrom,
+            effectiveUntil = effectiveUntil,
         ),
         val consumed: HistoricalPermit = HistoricalPermit(),
         val pending: HistoricalPermit = HistoricalPermit(),

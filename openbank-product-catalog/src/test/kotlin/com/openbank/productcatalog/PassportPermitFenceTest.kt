@@ -257,24 +257,27 @@ class PassportPermitFenceTest {
 
     private fun PermitRequest.otherLoanOperation() = if (operation == "SIGN") "DISBURSE" else "SIGN"
 
-    private fun Connection.admitLoan(request: PermitRequest): Any? = scalar(
-        "SELECT admit_passport_commitment(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        request.grant,
-        request.operation,
-        request.operationId,
-        request.party,
-        request.revision,
-        HASH,
-        request.country,
-        request.bank,
-        request.establishment,
-        "WEB",
-        "RETAIL",
-        request.packSetDigest,
-        request.contentHash,
-        "org.openbank.banking.loan",
-        request.mode,
-    )
+    private fun Connection.admitLoan(request: PermitRequest): Any? {
+        verifyStoredCountryPack(this, request.packSetDigest)
+        return scalar(
+            "SELECT admit_passport_commitment(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            request.grant,
+            request.operation,
+            request.operationId,
+            request.party,
+            request.revision,
+            HASH,
+            request.country,
+            request.bank,
+            request.establishment,
+            "WEB",
+            "RETAIL",
+            request.packSetDigest,
+            request.contentHash,
+            "org.openbank.banking.loan",
+            request.mode,
+        )
+    }
 
     @Test
     fun `only a distinct staff person can activate a proposal for issuance`() {
@@ -471,15 +474,18 @@ class PassportPermitFenceTest {
         }
     }
 
-    private fun Connection.admit(request: PermitRequest): Any? = scalar(
-        "SELECT admit_passport_account(?, ?, ?, ?, ?, ?)",
-        request.grant,
-        request.operation,
-        request.operationId,
-        request.party,
-        request.revision,
-        HASH,
-    )
+    private fun Connection.admit(request: PermitRequest): Any? {
+        verifyStoredCountryPack(this, request.packSetDigest)
+        return scalar(
+            "SELECT admit_passport_account(?, ?, ?, ?, ?, ?)",
+            request.grant,
+            request.operation,
+            request.operationId,
+            request.party,
+            request.revision,
+            HASH,
+        )
+    }
 
     private fun <T> race(winner: Connection, contend: (Connection) -> T): T =
         Executors.newSingleThreadExecutor().use { executor ->
@@ -601,26 +607,30 @@ class PassportPermitFenceTest {
         if (loan) "org.openbank.banking.loan" else "org.openbank.banking.legacy-product",
     )
 
-    private fun Connection.issue(request: PermitRequest): UUID? = scalar(
-        "SELECT issue_passport_account_permit(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        request.permit,
-        request.grant,
-        request.operation,
-        request.operationId,
-        request.party,
-        request.revision,
-        HASH,
-        request.bank,
-        request.establishment,
-        request.country,
-        request.mode,
-        "WEB",
-        "RETAIL",
-        request.packSetDigest,
-    ) as? UUID
+    private fun Connection.issue(request: PermitRequest): UUID? {
+        verifyStoredCountryPack(this, request.packSetDigest)
+        return scalar(
+            "SELECT issue_passport_account_permit(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            request.permit,
+            request.grant,
+            request.operation,
+            request.operationId,
+            request.party,
+            request.revision,
+            HASH,
+            request.bank,
+            request.establishment,
+            request.country,
+            request.mode,
+            "WEB",
+            "RETAIL",
+            request.packSetDigest,
+        ) as? UUID
+    }
 
-    private fun Connection.consume(request: PermitRequest): OffsetDateTime? =
-        prepareStatement("SELECT consume_passport_account_permit(?, ?, ?, ?, ?, ?)").use { statement ->
+    private fun Connection.consume(request: PermitRequest): OffsetDateTime? {
+        verifyStoredCountryPack(this, request.packSetDigest)
+        return prepareStatement("SELECT consume_passport_account_permit(?, ?, ?, ?, ?, ?)").use { statement ->
             listOf(
                 request.permit,
                 request.operation,
@@ -634,6 +644,7 @@ class PassportPermitFenceTest {
                 result.getObject(1, OffsetDateTime::class.java)
             }
         }
+    }
 
     private fun Connection.revoke(grant: UUID): Boolean =
         scalar("SELECT revoke_passport_grant(?, ?, 'synthetic revoke')", grant, UUID.randomUUID()) as Boolean

@@ -11,6 +11,10 @@ import com.openbank.libs.market.CountryPackManifest
 import com.openbank.libs.market.MarketCountry
 import com.openbank.libs.market.MarketKey
 import com.openbank.libs.market.PassportMode
+import com.openbank.productcatalog.domain.passport.CountryPackAdmission
+import com.openbank.productcatalog.domain.passport.StoredCountryPack
+import com.openbank.productcatalog.domain.passport.StoredCountryPackAdmission
+import com.openbank.productcatalog.infrastructure.signing.JcaCountryPackSignatureVerifier
 import java.sql.Connection
 import java.time.Instant
 import java.time.ZoneOffset
@@ -76,6 +80,8 @@ fun insertApprovedCountryPack(
     checker: UUID = UUID.randomUUID(),
     approved: Boolean = true,
     snapshot: String = fixture.snapshot,
+    digest: String = fixture.digest,
+    signatureValue: String = fixture.manifest.signature!!.value,
 ) {
     val market = fixture.manifest.market
     connection.prepareStatement(
@@ -91,14 +97,66 @@ fun insertApprovedCountryPack(
     ).use { statement ->
         listOf(
             id, market.bankId, market.establishmentId, market.hostCountry.code, market.mode.name, market.offeringId,
-            market.channel, market.customerSegment, fixture.digest, snapshot, maker, if (approved) checker else null,
+            market.channel, market.customerSegment, digest, snapshot, maker, if (approved) checker else null,
             approved, approved,
-            // Hash the original approval bytes, not `snapshot`: TAMPERED deliberately stores altered bytes.
-            fixture.snapshot, fixture.manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC),
+            // Hash the bytes actually stored, including altered bytes in forged-admission fixtures.
+            snapshot, fixture.manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC),
             fixture.manifest.envelope.effectiveUntil?.atOffset(ZoneOffset.UTC),
             fixture.manifest.signature!!.keyId, fixture.manifest.signature!!.algorithm,
-            fixture.manifest.signature!!.value, fixture.manifest.signature!!.signingInputProfile,
+            signatureValue, fixture.manifest.signature!!.signingInputProfile,
         ).forEachIndexed { index, value -> statement.setObject(index + 1, value) }
         check(statement.executeUpdate() == 1)
     }
+    if (approved) verifyStoredCountryPack(connection, digest)
+}
+
+/** Test JDBC paths receive the same capability only after the production evidence validation succeeds. */
+fun verifyStoredCountryPack(connection: Connection, digest: String): Boolean {
+    val record = connection.prepareStatement(
+        """
+        SELECT bank_id, establishment_id, host_country, mode, offering_id, channel, customer_segment,
+            digest, snapshot, proposed_by, approved_by, approved_snapshot_hash, effective_from, effective_until,
+            signature_key_id, signature_algorithm, signature_value, signing_input_profile, pack_references_verified
+        FROM country_pack_manifests WHERE digest = ?
+        """.trimIndent(),
+    ).use { statement ->
+        statement.setObject(1, digest)
+        statement.executeQuery().use { result ->
+            if (!result.next()) return false
+            StoredCountryPack(
+                market = MarketKey(
+                    result.getObject("bank_id", UUID::class.java),
+                    result.getObject("establishment_id", UUID::class.java),
+                    MarketCountry(result.getString("host_country").trim()),
+                    PassportMode.valueOf(result.getString("mode")),
+                    result.getObject("offering_id", UUID::class.java),
+                    result.getString("channel"),
+                    result.getString("customer_segment"),
+                ),
+                digest = result.getString("digest"),
+                snapshot = result.getString("snapshot"),
+                proposedBy = result.getObject("proposed_by", UUID::class.java),
+                approvedBy = result.getObject("approved_by", UUID::class.java),
+                approvedSnapshotHash = result.getString("approved_snapshot_hash"),
+                effectiveFrom = result.getTimestamp("effective_from").toInstant(),
+                effectiveUntil = result.getTimestamp("effective_until")?.toInstant(),
+                signatureKeyId = result.getString("signature_key_id"),
+                signatureAlgorithm = result.getString("signature_algorithm"),
+                signatureValue = result.getString("signature_value"),
+                signingInputProfile = result.getString("signing_input_profile"),
+                packReferencesVerified = result.getBoolean("pack_references_verified"),
+            )
+        }
+    }
+    val admission = CountryPackAdmission(
+        JcaCountryPackSignatureVerifier(mapOf(CountryPackTestSigning.KEY_ID to CountryPackTestSigning.keys.public)),
+        { reference -> reference == CountryPackConformanceFixtures.manifest(record.market).packs.single() },
+    )
+    // Temporal admission remains the SQL function's decision; this proves the persisted evidence at its start.
+    if (!StoredCountryPackAdmission(admission).verify(record, record.market, digest, record.effectiveFrom)) return false
+    connection.prepareStatement("SELECT set_config('openbank.catalog.verified_country_pack', ?, false)").use {
+        it.setObject(1, digest)
+        it.executeQuery().use { result -> check(result.next()) }
+    }
+    return true
 }

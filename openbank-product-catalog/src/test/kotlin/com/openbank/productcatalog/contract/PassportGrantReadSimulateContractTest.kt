@@ -5,9 +5,12 @@
 package com.openbank.productcatalog.contract
 
 import com.openbank.libs.testing.containers.PostgresTestResource
+import com.openbank.productcatalog.CanonicalCountryPackFixture
 import com.openbank.productcatalog.CountryPackFixtureScope
+import com.openbank.productcatalog.CountryPackSigningTestResource
 import com.openbank.productcatalog.canonicalCountryPack
 import com.openbank.productcatalog.insertApprovedCountryPack
+import com.openbank.productcatalog.verifyStoredCountryPack
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
@@ -39,6 +42,7 @@ import javax.sql.DataSource
     value = PostgresTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_products")],
 )
+@QuarkusTestResource(CountryPackSigningTestResource::class)
 class PassportGrantReadSimulateContractTest {
     @Inject
     lateinit var dataSource: DataSource
@@ -63,6 +67,9 @@ class PassportGrantReadSimulateContractTest {
             "country pack missing" to Fixture(countryPack = "MISSING"),
             "country pack pending" to Fixture(countryPack = "PENDING"),
             "country pack tampered" to Fixture(countryPack = "TAMPERED"),
+            "approved malformed snapshot with self-consistent hash" to Fixture(countryPack = "MALFORMED"),
+            "approved canonical snapshot under a foreign digest" to Fixture(countryPack = "DIGEST_SWAP"),
+            "approved snapshot with a formatted invalid signature" to Fixture(countryPack = "BAD_SIGNATURE"),
         )
         val loanFixtures = listOf(
             "fos loan" to Fixture(operation = "SIGN"),
@@ -86,6 +93,28 @@ class PassportGrantReadSimulateContractTest {
 
     @Test
     @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
+    fun `self consistent forged evidence refuses grant approval admission simulation and every write`() {
+        listOf("MALFORMED", "DIGEST_SWAP", "BAD_SIGNATURE").forEach { kind ->
+            val proposed = seed(Fixture(approved = false, countryPack = kind))
+            dataSource.connection.use { db ->
+                assertEquals(
+                    false,
+                    db.scalar("SELECT approve_passport_grant(?, ?, 'forged pack')", proposed.grant, UUID.randomUUID()),
+                    "$kind must not pass grant approval",
+                )
+            }
+            val approved = seed(Fixture(countryPack = kind)).withLiveEvidence()
+            val before = counts()
+            assertEquals(false, realAdmission(approved), "$kind must not issue or consume a permit")
+            val simulated = simulate(approved.simulationBody()).then().statusCode(200).extract().jsonPath()
+            assertEquals(false, simulated.getBoolean("wouldAdmit"), "$kind must not pass the simulator")
+            assertEquals("COUNTRY_PACK_NOT_APPROVED", simulated.getString("reasonCode"))
+            assertEquals(before, counts(), "$kind must not write permits, refusals, outbox rows or grant changes")
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
     fun `refusals carry the stable reason code of the first failed check`() {
         val expectations = mapOf(
             Fixture(approved = false) to "GRANT_NOT_APPROVED",
@@ -97,6 +126,9 @@ class PassportGrantReadSimulateContractTest {
             Fixture(countryPack = "MISSING") to "COUNTRY_PACK_NOT_APPROVED",
             Fixture(countryPack = "PENDING") to "COUNTRY_PACK_NOT_APPROVED",
             Fixture(countryPack = "TAMPERED") to "COUNTRY_PACK_NOT_APPROVED",
+            Fixture(countryPack = "MALFORMED") to "COUNTRY_PACK_NOT_APPROVED",
+            Fixture(countryPack = "DIGEST_SWAP") to "COUNTRY_PACK_NOT_APPROVED",
+            Fixture(countryPack = "BAD_SIGNATURE") to "COUNTRY_PACK_NOT_APPROVED",
         )
         expectations.forEach { (fixture, code) ->
             val json = simulate(seed(fixture).simulationBody()).then().statusCode(200).extract().jsonPath()
@@ -380,7 +412,12 @@ class PassportGrantReadSimulateContractTest {
         val pack = canonicalCountryPack(
             CountryPackFixtureScope(bank, establishment, mode = fixture.mode, offering = offeringId),
         )
-        val scopedFixture = fixture.copy(packSetDigest = pack.digest)
+        val storedDigest = if (fixture.countryPack == "DIGEST_SWAP") {
+            pack.digest.dropLast(1) + if (pack.digest.last() == '0') '1' else '0'
+        } else {
+            pack.digest
+        }
+        val scopedFixture = fixture.copy(packSetDigest = storedDigest)
         db.execute(
             """
             INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
@@ -394,21 +431,12 @@ class PassportGrantReadSimulateContractTest {
                 CASE WHEN ? THEN CURRENT_TIMESTAMP - interval '1 second' END, CAST(? AS UUID),
                 CASE WHEN ? THEN 'synthetic revoke' END)
             """.trimIndent(),
-            grant, bank, establishment, fixture.mode, offeringId, pack.digest, UUID.randomUUID(),
+            grant, bank, establishment, fixture.mode, offeringId, storedDigest, UUID.randomUUID(),
             if (fixture.approved) UUID.randomUUID() else null, fixture.approved, fixture.approved,
             fixture.grantFromHours.toInt(), fixture.grantUntilHours.toInt(),
             fixture.revoked, if (fixture.revoked) UUID.randomUUID() else null, fixture.revoked,
         )
-        if (fixture.countryPack != "MISSING") {
-            insertApprovedCountryPack(
-                db,
-                grant,
-                pack,
-                UUID.randomUUID(),
-                approved = fixture.countryPack != "PENDING",
-                snapshot = if (fixture.countryPack == "TAMPERED") "{}" else pack.snapshot,
-            )
-        }
+        db.seedCountryPack(fixture, grant, pack, storedDigest)
         fixture.evidenceHours?.let { hours ->
             db.execute(
                 """
@@ -421,6 +449,29 @@ class PassportGrantReadSimulateContractTest {
             )
         }
         Seeded(scopedFixture, grant, offeringId, revision, party, bank, establishment)
+    }
+
+    private fun Connection.seedCountryPack(
+        fixture: Fixture,
+        grant: UUID,
+        pack: CanonicalCountryPackFixture,
+        storedDigest: String,
+    ) {
+        if (fixture.countryPack == "MISSING") return
+        insertApprovedCountryPack(
+            this,
+            grant,
+            pack,
+            UUID.randomUUID(),
+            approved = fixture.countryPack != "PENDING",
+            snapshot = if (fixture.countryPack in setOf("TAMPERED", "MALFORMED")) "{}" else pack.snapshot,
+            digest = storedDigest,
+            signatureValue = if (fixture.countryPack == "BAD_SIGNATURE") {
+                "A".repeat(86) + "=="
+            } else {
+                pack.manifest.signature!!.value
+            },
+        )
     }
 
     private fun Connection.seedOffering(fixture: Fixture): UUID = UUID.randomUUID().also { id ->
@@ -492,6 +543,7 @@ class PassportGrantReadSimulateContractTest {
         db.autoCommit = false
         try {
             val f = seeded.fixture
+            verifyStoredCountryPack(db, f.packSetDigest)
             val receipt = if (f.operation in setOf("OPEN", "ACTIVATE")) {
                 db.scalar(
                     "SELECT admit_passport_account(?, ?, ?, ?, ?, ?)",

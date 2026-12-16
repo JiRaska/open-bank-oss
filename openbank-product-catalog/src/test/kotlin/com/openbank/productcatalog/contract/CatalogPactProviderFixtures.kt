@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.productcatalog.CountryPackFixtureScope
 import com.openbank.productcatalog.canonicalCountryPack
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
+import com.openbank.productcatalog.verifyStoredCountryPack
 import jakarta.enterprise.context.ApplicationScoped
 import java.sql.Connection
 import java.time.OffsetDateTime
@@ -356,6 +357,7 @@ class CatalogPactProviderFixtures(
             statement.executeUpdate()
         }
         insertApprovedCountryPackManifest(connection)
+        check(verifyStoredCountryPack(connection, PASSPORT_PACK.digest))
         connection.prepareStatement(
             "INSERT INTO passport_account_permits (id, grant_id, operation, operation_id, party_id, " +
                 "product_revision_id, binding_digest, expires_at, consumed_at) " +

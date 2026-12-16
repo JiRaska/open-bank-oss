@@ -128,6 +128,7 @@ class CountryPackManifestIT {
                 pack.digest,
                 staff(MAKER),
             )
+            assertTrue(verifyStoredCountryPack(db, pack.digest))
             assertEquals(
                 true,
                 db.scalar("SELECT approve_passport_grant(?, ?, 'independent pack approval')", grant, staff(CHECKER)),
@@ -261,6 +262,171 @@ class CountryPackManifestIT {
             insertApprovedCountryPack(it, unknownProposal, unknown, staff(MAKER), approved = false)
         }
         approve(unknownProposal, unknown.digest).then().statusCode(409)
+    }
+
+    @Test
+    @Order(8)
+    @TestSecurity(user = "service-account-openbank-account", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-account"),
+            Claim(key = "preferred_username", value = "service-account-openbank-account"),
+        ],
+    )
+    fun `approved self consistent forged packs cannot insert issue or first consume permits`() {
+        offering = seedOffering()
+        scope = CountryPackFixtureScope(UUID.randomUUID(), UUID.randomUUID(), offering = offering)
+        pack = canonicalCountryPack(scope)
+        listOf("MALFORMED", "DIGEST_SWAP", "BAD_SIGNATURE").forEach { kind ->
+            val grant = UUID.randomUUID()
+            val party = UUID.randomUUID()
+            val operation = UUID.randomUUID()
+            val forgedDigest = UUID.randomUUID().toString().replace("-", "").repeat(2)
+            dataSource.connection.use { db ->
+                db.execute(
+                    """
+                    INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
+                        channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, approved_by, approved_at,
+                        approval_reason, effective_from, effective_until)
+                    VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, 'forged-pack-proof', ?, ?,
+                        CURRENT_TIMESTAMP, 'forged pack approval', CURRENT_TIMESTAMP - interval '1 minute',
+                        CURRENT_TIMESTAMP + interval '1 day')
+                    """.trimIndent(),
+                    grant,
+                    scope.bank,
+                    scope.establishment,
+                    offering,
+                    forgedDigest,
+                    staff(MAKER),
+                    staff(CHECKER),
+                )
+                insertApprovedCountryPack(
+                    db,
+                    UUID.randomUUID(),
+                    pack,
+                    staff(MAKER),
+                    checker = staff(CHECKER),
+                    snapshot = if (kind == "MALFORMED") "{}" else pack.snapshot,
+                    digest = forgedDigest,
+                    signatureValue = if (kind ==
+                        "BAD_SIGNATURE"
+                    ) {
+                        "A".repeat(86) + "=="
+                    } else {
+                        pack.manifest.signature!!.value
+                    },
+                )
+                assertForgedPermitInsertRefused(db, grant, operation, party, kind)
+            }
+            assertForgedAccountAdmissionRefused(grant, operation, party, kind)
+        }
+    }
+
+    private fun assertForgedPermitInsertRefused(
+        db: Connection,
+        grant: UUID,
+        operation: UUID,
+        party: UUID,
+        kind: String,
+    ) {
+        val inserted = db.prepareStatement(
+            """
+            INSERT INTO passport_account_permits (id, grant_id, operation, operation_id, party_id,
+                product_revision_id, binding_digest, expires_at)
+            VALUES (?, ?, 'OPEN', ?, ?, ?, ?, CURRENT_TIMESTAMP + interval '1 hour')
+            """.trimIndent(),
+        ).use { statement ->
+            listOf(UUID.randomUUID(), grant, operation, party, revision, "a".repeat(64))
+                .forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+            statement.executeUpdate()
+        }
+        assertEquals(0, inserted, "$kind must not pass the permit INSERT trigger")
+    }
+
+    private fun assertForgedAccountAdmissionRefused(grant: UUID, operation: UUID, party: UUID, kind: String) {
+        given().contentType("application/json").body(
+            mapOf(
+                "grantId" to grant,
+                "operation" to "OPEN",
+                "operationId" to operation,
+                "partyId" to party,
+                "revisionId" to revision,
+                "binding" to "a".repeat(64),
+            ),
+        ).post("/api/v2/internal/passport-account-admissions").then().statusCode(409)
+        dataSource.connection.use { db ->
+            assertEquals(
+                0L,
+                db.scalar("SELECT count(*) FROM passport_account_permits WHERE operation_id = ?", operation),
+                "$kind must leave no issued or consumed permit",
+            )
+        }
+    }
+
+    @Test
+    @Order(9)
+    @TestSecurity(user = "service-account-openbank-account", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-account"),
+            Claim(key = "preferred_username", value = "service-account-openbank-account"),
+        ],
+    )
+    fun `exact account receipt replays after pack expiry but a new operation is refused`() {
+        val replayOffering = seedOffering()
+        val replayScope = CountryPackFixtureScope(UUID.randomUUID(), UUID.randomUUID(), offering = replayOffering)
+        val expiresAt = java.time.Instant.now().plusSeconds(10).truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
+        val replayPack = canonicalCountryPack(replayScope, effectiveUntil = expiresAt)
+        val grant = UUID.randomUUID()
+        val party = UUID.randomUUID()
+        val operation = UUID.randomUUID()
+        dataSource.connection.use { db ->
+            db.execute(
+                """
+                INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
+                    channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, effective_from, effective_until)
+                VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, 'replay-proof', ?,
+                    CURRENT_TIMESTAMP - interval '1 minute', CURRENT_TIMESTAMP + interval '1 day')
+                """.trimIndent(),
+                grant,
+                replayScope.bank,
+                replayScope.establishment,
+                replayOffering,
+                replayPack.digest,
+                staff(MAKER),
+            )
+            insertApprovedCountryPack(db, UUID.randomUUID(), replayPack, staff(MAKER), checker = staff(CHECKER))
+            assertEquals(
+                true,
+                db.scalar("SELECT approve_passport_grant(?, ?, 'independent pack approval')", grant, staff(CHECKER)),
+            )
+            db.execute(
+                "INSERT INTO passport_grant_subject_evidence(grant_id, party_id, evidence_ref, valid_until) " +
+                    "VALUES (?, ?, 'replay-subject', CURRENT_TIMESTAMP + interval '1 hour')",
+                grant,
+                party,
+            )
+        }
+        val request = mapOf(
+            "grantId" to grant,
+            "operation" to "OPEN",
+            "operationId" to operation,
+            "partyId" to party,
+            "revisionId" to revision,
+            "binding" to "a".repeat(64),
+        )
+        fun admit() = given().contentType("application/json").body(request)
+            .post("/api/v2/internal/passport-account-admissions")
+
+        admit().then().statusCode(204)
+        Thread.sleep(11_000)
+        assertTrue(java.time.Instant.now().isAfter(expiresAt))
+        admit().then().statusCode(204)
+        given().contentType("application/json").body(request + ("operationId" to UUID.randomUUID()))
+            .post("/api/v2/internal/passport-account-admissions").then().statusCode(409)
+        dataSource.connection.use { db ->
+            assertEquals(1L, db.scalar("SELECT count(*) FROM passport_account_permits WHERE grant_id = ?", grant))
+        }
     }
 
     private fun approve(id: UUID, digest: String) = given().contentType("application/json")

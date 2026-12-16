@@ -25,7 +25,7 @@ class CountryPackAdmission(
     private val clock: Clock = Clock.systemUTC(),
 ) {
 
-    fun verify(manifest: CountryPackManifest, expectedDigest: String? = null) {
+    fun verify(manifest: CountryPackManifest, expectedDigest: String? = null, at: Instant? = null) {
         manifest.packs.forEach { reference ->
             require(registry.owns(reference)) {
                 "unknown or unowned country-pack reference ${reference.packId}@${reference.version}"
@@ -33,7 +33,7 @@ class CountryPackAdmission(
         }
         // A future pack may be proposed and approved, but cannot admit until its own start. An expired
         // pack can never be newly approved. This preserves the existing validity-interval behaviour.
-        val verificationTime = maxOf(Instant.now(clock), manifest.envelope.effectiveFrom)
+        val verificationTime = maxOf(at ?: Instant.now(clock), manifest.envelope.effectiveFrom)
         val result = GovernedArtifactVerifier.verifyNewPublication(
             manifest.governed(),
             HashProfileRegistry.governedDefault(),
