@@ -17,6 +17,7 @@ class OfficerDossierContractTest {
         val path = openapi.substringAfter("/api/v1/lending/applications/{id}/officer-dossier:")
             .substringBefore("\n  /")
         assertThat(path).doesNotContain("    post:", "    put:", "    patch:", "    delete:")
+            .contains("'401':", "'403':", "'404':")
     }
 
     @Test

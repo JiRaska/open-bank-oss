@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.openbank.agent.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.agent.domain.credit.CreditOfficerBrief
+import com.openbank.agent.domain.credit.CreditOfficerBriefContent
+import com.openbank.agent.domain.credit.CreditOfficerPolicy
 import com.openbank.agent.domain.credit.FeedbackAction
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -25,8 +26,6 @@ import javax.sql.DataSource
 class JdbcCreditOfficerBriefRepositoryIT {
     @Inject lateinit var repository: JdbcCreditOfficerBriefRepository
 
-    @Inject lateinit var mapper: ObjectMapper
-
     @Inject lateinit var dataSource: DataSource
 
     @Test
@@ -34,8 +33,15 @@ class JdbcCreditOfficerBriefRepositoryIT {
         val original = CreditOfficerBrief(
             id = UUID.randomUUID(),
             applicationId = UUID.randomUUID(),
-            brief = mapper.readTree(
-                """{"summary":"Evidence only","memo":"Original memo","policy":{"outcome":"REFER"}}""",
+            brief = CreditOfficerBriefContent(
+                summary = "Credit officer evidence brief.",
+                facts = emptyList(),
+                openItems = emptyList(),
+                memo = "Original memo",
+                customerExplanation = "The cited evidence and outstanding items are available for review.",
+                sources = emptyList(),
+                dossierOpenItems = emptyList(),
+                policy = CreditOfficerPolicy("REFER", emptyList(), emptyList(), emptyMap(), null),
             ),
             dossierHash = "a".repeat(64),
             modelId = "sandbox-model",
@@ -66,6 +72,7 @@ class JdbcCreditOfficerBriefRepositoryIT {
             .containsExactly(FeedbackAction.ACCEPT, FeedbackAction.EDIT, FeedbackAction.REJECT)
         assertThat(stored?.feedbackHistory?.map { it.actor })
             .containsOnly("reviewer@example.test")
+        assertThat(stored?.feedbackHistory).allSatisfy { assertThat(it.id.version()).isEqualTo(7) }
         assertThat(repository.findLatestByApplicationId(original.applicationId)?.id).isEqualTo(original.id)
         assertThat(repository.findById(UUID.randomUUID())).isNull()
         dataSource.connection.use { connection ->

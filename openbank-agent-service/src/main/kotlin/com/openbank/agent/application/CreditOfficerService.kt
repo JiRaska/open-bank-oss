@@ -10,7 +10,10 @@ import com.openbank.agent.domain.model.ChatMessage
 import com.openbank.agent.domain.model.ChatRole
 import com.openbank.agent.domain.model.Sensitivity
 import com.openbank.agent.domain.policy.AgentIdentity
+import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.web.SyntheticTaintContext
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.net.URI
 import java.security.MessageDigest
@@ -19,13 +22,14 @@ import java.util.UUID
 
 /** Read-only credit support: model writes a brief, never a lending decision or state transition. */
 @ApplicationScoped
-class CreditOfficerService(
+class CreditOfficerService @Inject constructor(
     private val lending: LendingOfficerReadPort,
     private val chat: AgentChatService,
     private val repository: CreditOfficerBriefRepository,
     private val objectMapper: ObjectMapper,
     private val gateway: ModelGateway,
     private val validator: CreditOfficerBriefValidator,
+    private val taintContext: SyntheticTaintContext = SyntheticTaintContext(),
 ) {
     @field:ConfigProperty(name = "credit-officer.allow-hosted-models", defaultValue = "false")
     var allowHostedModels: Boolean = false
@@ -78,6 +82,9 @@ class CreditOfficerService(
         val selected =
             modelId?.takeIf(String::isNotBlank) ?: capability.defaultModel ?: throw ModelUnavailableException()
         require(capability.models.any { it.id == selected }) { "model is not eligible for credit officer brief" }
+        require(!allowHostedModels || taintContext.tainted) {
+            "hosted credit officer generation requires an authenticated synthetic taint"
+        }
         val dossier = lending.dossier(applicationId)
         val serialized = objectMapper.writeValueAsString(dossier)
         require(serialized.length <= MAX_DOSSIER_CHARS) { "officer dossier exceeds input limit" }
@@ -106,7 +113,7 @@ class CreditOfficerService(
         if (outcome.unavailable) throw ModelUnavailableException()
         val brief = validator.validate(outcome.reply, dossier)
         return CreditOfficerBrief(
-            id = UUID.randomUUID(),
+            id = Ids.newId(),
             applicationId = applicationId,
             brief = brief,
             dossierHash = sha256(serialized),
@@ -137,7 +144,7 @@ class CreditOfficerService(
         val trimmed = editedMemo?.trim()
         require((parsed == FeedbackAction.EDIT) == (trimmed != null)) { "edited memo is required only for EDIT" }
         if (trimmed != null) require(trimmed.isNotEmpty() && trimmed.length <= MAX_MEMO_CHARS) { "invalid edited memo" }
-        val distance = trimmed?.let { editDistance(original.brief["memo"].asText(), it) }
+        val distance = trimmed?.let { editDistance(original.brief.memo, it) }
         return if (repository.recordFeedback(
                 id,
                 parsed,

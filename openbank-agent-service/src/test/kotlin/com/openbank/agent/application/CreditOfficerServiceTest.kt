@@ -8,6 +8,7 @@ import com.openbank.agent.application.port.out.LendingOfficerReadPort
 import com.openbank.agent.domain.credit.CreditOfficerBrief
 import com.openbank.agent.domain.model.ModelDescriptor
 import com.openbank.agent.domain.model.Sensitivity
+import com.openbank.libs.web.SyntheticTaintContext
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -27,8 +28,9 @@ class CreditOfficerServiceTest {
         """{"schemaVersion":1,"applicationId":"$id","facts":[{"pointer":"/application/status","label":"State","value":"ASSESSMENT"}],"openItems":[],"policy":{"outcome":"REFER","reasons":[],"matchedRuleIds":[],"policyVersions":{},"inputSnapshotHash":null}}""",
     )
     private val reply = """
-        {"summary":"Human review required.","facts":[{"text":"Application is in assessment.","pointer":"/application/status","value":"ASSESSMENT"}],"openItems":[],"memo":"Check the evidence.","customerExplanation":"We need to review your evidence."}
+        {"summary":"Credit officer evidence brief.","facts":[{"text":"State: ASSESSMENT","pointer":"/application/status","value":"ASSESSMENT"}],"openItems":[],"memo":"Review the cited dossier evidence and open items.","customerExplanation":"The cited evidence and outstanding items are available for review."}
     """.trimIndent()
+    private val brief = CreditOfficerBriefValidator(mapper).validate(reply, dossier)
 
     private fun gateway(): ModelGateway = mockk {
         every { availableModels() } returns listOf(
@@ -47,14 +49,22 @@ class CreditOfficerServiceTest {
         coEvery { chat.run(any(), any(), any(), any(), any(), any(), any(), any()) } returns
             AgentChatService.ChatOutcome(reply = reply, model = "gpt", toolCalls = emptyList())
         val repository = mockk<CreditOfficerBriefRepository> { every { insert(any()) } returns Unit }
-        val service =
-            CreditOfficerService(lending, chat, repository, mapper, gateway(), CreditOfficerBriefValidator(mapper))
+        val service = CreditOfficerService(
+            lending,
+            chat,
+            repository,
+            mapper,
+            gateway(),
+            CreditOfficerBriefValidator(mapper),
+            SyntheticTaintContext().apply { tainted = true },
+        )
         service.allowHostedModels = true
 
         val result = service.generate(id, null, "officer@example.test")
 
-        assertThat(result.brief["policy"]["outcome"].asText()).isEqualTo("REFER")
+        assertThat(result.brief.policy.outcome).isEqualTo("REFER")
         assertThat(result.modelId).isEqualTo("gpt")
+        assertThat(result.id.version()).isEqualTo(7)
         assertThat(result.actor).isEqualTo("officer@example.test")
         assertThat(result.promptVersion).isEqualTo("credit-officer.v1")
         verify(exactly = 1) { repository.insert(match { it.id == result.id && it.dossierHash.length == 64 }) }
@@ -75,6 +85,56 @@ class CreditOfficerServiceTest {
     }
 
     @Test
+    fun `self hosted generation remains sensitive even for a synthetic request`(): Unit = runBlocking {
+        val selfHostedGateway = mockk<ModelGateway> {
+            every { availableModels() } returns listOf(
+                ModelDescriptor("local", "openai-compat", "http://ollama:11434/v1", Sensitivity.SELF_HOSTED),
+            )
+            every { defaultModelId() } returns "local"
+        }
+        val chat = mockk<AgentChatService>()
+        coEvery { chat.run(any(), any(), any(), any(), any(), any(), any(), any()) } returns
+            AgentChatService.ChatOutcome(reply = reply, model = "local", toolCalls = emptyList())
+        val service = CreditOfficerService(
+            mockk { every { dossier(id) } returns this@CreditOfficerServiceTest.dossier },
+            chat,
+            mockk { every { insert(any()) } returns Unit },
+            mapper,
+            selfHostedGateway,
+            CreditOfficerBriefValidator(mapper),
+            SyntheticTaintContext().apply { tainted = true },
+        )
+
+        service.generate(id, null, "officer")
+
+        coVerify(exactly = 1) {
+            chat.run(any(), any(), any(), eq("local"), eq("credit_officer"), eq(emptySet()), eq(true), eq(false))
+        }
+    }
+
+    @Test
+    fun `hosted mode rejects untainted requests before dossier model or persistence access`() {
+        val lending = mockk<LendingOfficerReadPort>()
+        val chat = mockk<AgentChatService>()
+        val repository = mockk<CreditOfficerBriefRepository>()
+        val service = CreditOfficerService(
+            lending,
+            chat,
+            repository,
+            mapper,
+            gateway(),
+            CreditOfficerBriefValidator(mapper),
+        ).also { it.allowHostedModels = true }
+
+        assertThatThrownBy { runBlocking { service.generate(id, null, "officer") } }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("synthetic")
+        verify(exactly = 0) { lending.dossier(any()) }
+        coVerify(exactly = 0) { chat.run(any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { repository.insert(any()) }
+    }
+
+    @Test
     fun `unavailable model persists nothing`(): Unit = runBlocking {
         val chat = mockk<AgentChatService>()
         coEvery { chat.run(any(), any(), any(), any(), any(), any(), any(), any()) } returns
@@ -92,6 +152,7 @@ class CreditOfficerServiceTest {
             mapper,
             gateway(),
             CreditOfficerBriefValidator(mapper),
+            SyntheticTaintContext().apply { tainted = true },
         ).also { it.allowHostedModels = true }
 
         assertThatThrownBy {
@@ -105,7 +166,7 @@ class CreditOfficerServiceTest {
         val record = CreditOfficerBrief(
             id = UUID.randomUUID(),
             applicationId = id,
-            brief = mapper.readTree(reply),
+            brief = brief,
             dossierHash = "hash",
             modelId = "gpt",
             promptVersion = "credit-officer.v1",
@@ -158,7 +219,7 @@ class CreditOfficerServiceTest {
             every { findById(briefId) } returns CreditOfficerBrief(
                 id = briefId,
                 applicationId = id,
-                brief = mapper.readTree(reply),
+                brief = brief,
                 dossierHash = "hash",
                 modelId = "gpt",
                 promptVersion = "credit-officer.v1",
@@ -188,7 +249,7 @@ class CreditOfficerServiceTest {
         val record = CreditOfficerBrief(
             id = UUID.randomUUID(),
             applicationId = id,
-            brief = mapper.readTree(reply),
+            brief = brief,
             dossierHash = "hash",
             modelId = "gpt",
             promptVersion = "credit-officer.v1",

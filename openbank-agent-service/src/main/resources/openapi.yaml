@@ -325,7 +325,7 @@ paths:
           required: true
           schema: { type: string, format: uuid }
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/CreditOfficerGenerateRequest' }
@@ -376,6 +376,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CreditOfficerBrief' }
+        "401": { description: Missing or invalid bearer }
+        "403": { description: Caller cannot read the dossier }
         "404": { description: Brief not found }
   /agent/credit-officer/briefs/{briefId}/feedback:
     post:
@@ -399,6 +401,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CreditOfficerBrief' }
         "400": { description: Invalid feedback }
+        "401": { description: Missing or invalid bearer }
+        "403": { description: Caller cannot read the dossier }
         "404": { description: Brief not found }
 
   /agent/oversight/run:
@@ -816,14 +820,15 @@ components:
         applicationId: { type: string, format: uuid }
         brief:
           type: object
-          required: [summary, facts, openItems, memo, customerExplanation, sources, policy]
+          required: [summary, facts, openItems, memo, customerExplanation, sources, dossierOpenItems, policy]
           properties:
-            summary: { type: string }
+            summary: { type: string, const: Credit officer evidence brief. }
             facts: { type: array, items: { type: object } }
             openItems: { type: array, items: { type: object } }
-            memo: { type: string }
-            customerExplanation: { type: string }
+            memo: { type: string, const: Review the cited dossier evidence and open items. }
+            customerExplanation: { type: string, const: The cited evidence and outstanding items are available for review. }
             sources: { type: array, items: { type: object } }
+            dossierOpenItems: { type: array, items: { type: object } }
             policy: { type: object, description: Unmodified engine result supplied by lending }
         dossierHash: { type: string, pattern: '^[0-9a-f]{64}$' }
         modelId: { type: string }

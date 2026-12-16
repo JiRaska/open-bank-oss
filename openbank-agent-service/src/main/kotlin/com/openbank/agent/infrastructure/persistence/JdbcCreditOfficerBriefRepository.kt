@@ -2,10 +2,12 @@
 package com.openbank.agent.infrastructure.persistence
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.agent.application.port.out.CreditOfficerBriefRepository
 import com.openbank.agent.domain.credit.CreditOfficerBrief
 import com.openbank.agent.domain.credit.CreditOfficerFeedback
 import com.openbank.agent.domain.credit.FeedbackAction
+import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import java.sql.ResultSet
 import java.sql.Timestamp
@@ -112,7 +114,7 @@ class JdbcCreditOfficerBriefRepository(private val dataSource: DataSource, priva
             SELECT ?, id, ?, ?, ?, ?, ? FROM credit_officer_brief WHERE id = ?
             """.trimIndent(),
         ).use { statement ->
-            statement.setObject(1, UUID.randomUUID())
+            statement.setObject(1, Ids.newId())
             statement.setString(2, action.name)
             statement.setString(3, editedMemo)
             if (editDistance == null) statement.setNull(4, Types.INTEGER) else statement.setInt(4, editDistance)
@@ -125,7 +127,7 @@ class JdbcCreditOfficerBriefRepository(private val dataSource: DataSource, priva
 
     private fun ResultSet.toRecord() = CreditOfficerBrief(
         id = getObject("id", UUID::class.java), applicationId = getObject("application_id", UUID::class.java),
-        brief = objectMapper.readTree(getString("brief_json")), dossierHash = getString("dossier_hash"),
+        brief = objectMapper.readValue(getString("brief_json")), dossierHash = getString("dossier_hash"),
         modelId = getString("model_id"), promptVersion = getString("prompt_version"), actor = getString("actor"),
         createdAt = getTimestamp("created_at").toInstant(),
         feedback = getString("history_action")?.let(FeedbackAction::valueOf), editedMemo = getString("history_memo"),

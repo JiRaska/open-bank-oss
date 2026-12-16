@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
-# Private-CA client certificate for agent-service's mTLS calls to aml-service (8443, client auth
-# REQUIRED). Same shape as sepa-payment-internal-tls: tls.crt/tls.key identify the caller,
-# ca.crt trusts aml-service's aml-service-internal-tls server certificate.
+# Private-CA client certificate for agent-service's mTLS calls to aml-service and lending-service
+# (8443, client auth REQUIRED). Same shape as sepa-payment-internal-tls: tls.crt/tls.key identify the
+# caller, ca.crt trusts each service's private-CA server certificate.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:

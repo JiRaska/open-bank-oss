@@ -522,6 +522,20 @@ mp:
           pem:
             certs: /mnt/aml-tls/ca.crt
         protocols: TLSv1.3
+      # lending-service's private-CA mTLS listener (8443, client auth REQUIRED).
+      lending-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/aml-tls/tls.crt
+              key: /mnt/aml-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/aml-tls/ca.crt
+        protocols: TLSv1.3
     rest-client:
       aml-service:
         tls-configuration-name: aml-authority
+      lending-officer:
+        tls-configuration-name: lending-authority

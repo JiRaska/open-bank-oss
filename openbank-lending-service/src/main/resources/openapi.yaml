@@ -504,6 +504,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OfficerDossier' }
+        '401': { description: Missing or invalid bearer }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Application not found or malformed identifier }
   /api/v1/lending/applications/summary:

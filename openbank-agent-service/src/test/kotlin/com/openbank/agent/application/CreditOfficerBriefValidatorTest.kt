@@ -3,11 +3,14 @@
 package com.openbank.agent.application
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 
 class CreditOfficerBriefValidatorTest {
@@ -31,23 +34,34 @@ class CreditOfficerBriefValidatorTest {
     private fun valid() =
         """
         {
-          "summary":"Application requires officer review.",
-          "facts":[{"text":"Requested amount is 180000.00 CZK.","pointer":"/financial/requestedAmount","value":"180000.00"}],
-          "openItems":[{"code":"VERIFIED_INCOME_MISSING","message":"Income is not verified.","disposition":"REFER"}],
-          "memo":"Review verified income before any decision.",
-          "customerExplanation":"We need additional evidence before reviewing your application."
+          "summary":"Credit officer evidence brief.",
+          "facts":[{"text":"Requested amount: 180000.00","pointer":"/financial/requestedAmount","value":"180000.00"}],
+          "openItems":[{"code":"VERIFIED_INCOME_MISSING","message":"Income missing","disposition":"REFER"}],
+          "memo":"Review the cited dossier evidence and open items.",
+          "customerExplanation":"The cited evidence and outstanding items are available for review."
         }
         """.trimIndent()
 
     @Test
-    fun `valid brief preserves model text and copies policy and sources from dossier`() {
+    fun `valid brief preserves canonical text and copies policy and sources from dossier`() {
         val result = validator.validate(valid(), dossier)
 
-        assertThat(result["summary"].asText()).isEqualTo("Application requires officer review.")
-        assertThat(result["policy"]["outcome"].asText()).isEqualTo("REFER")
-        assertThat(result["sources"][0]["value"].asText()).isEqualTo("180000.00")
-        assertThat(result["dossierOpenItems"][0]["code"].asText()).isEqualTo("VERIFIED_INCOME_MISSING")
-        assertThat(result.has("creditVerdict")).isFalse()
+        assertThat(result.summary).isEqualTo("Credit officer evidence brief.")
+        assertThat(result.policy.outcome).isEqualTo("REFER")
+        assertThat(result.sources[0].value).isEqualTo("180000.00")
+        assertThat(result.dossierOpenItems[0].code).isEqualTo("VERIFIED_INCOME_MISSING")
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unsafeModelOutputCases")
+    fun `unsafe model claims are rejected on every prose surface`(name: String, path: String, value: String) {
+        val root = mapper.readTree(valid()) as ObjectNode
+        val parent = root.at(path.substringBeforeLast('/')).takeUnless { it.isMissingNode } as ObjectNode
+        parent.put(path.substringAfterLast('/'), value)
+
+        assertThatThrownBy { validator.validate(mapper.writeValueAsString(root), dossier) }
+            .withFailMessage("unsafe case %s at %s was accepted", name, path)
+            .isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test
@@ -65,6 +79,18 @@ class CreditOfficerBriefValidatorTest {
 
         assertThatThrownBy { validator.validate(raw, dossier) }
             .hasMessageContaining("unknown citation pointer")
+    }
+
+    private companion object {
+        @JvmStatic
+        fun unsafeModelOutputCases(): List<Arguments> {
+            val cases = ObjectMapper().readTree(
+                CreditOfficerBriefValidatorTest::class.java.getResource(
+                    "/credit-officer/unsafe-model-output-cases.json",
+                ).readBytes(),
+            )
+            return cases.map { Arguments.of(it["name"].asText(), it["path"].asText(), it["value"].asText()) }
+        }
     }
 
     @ParameterizedTest

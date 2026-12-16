@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.openbank.agent.infrastructure.rest
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.application.CreditOfficerService
 import com.openbank.agent.domain.credit.CreditOfficerBrief
+import com.openbank.agent.domain.credit.CreditOfficerBriefContent
+import com.openbank.agent.domain.credit.CreditOfficerPolicy
 import com.openbank.agent.domain.credit.FeedbackAction
 import io.mockk.coEvery
 import io.mockk.every
@@ -28,8 +29,15 @@ class CreditOfficerResourceTest {
     private val record = CreditOfficerBrief(
         id = UUID.randomUUID(),
         applicationId = applicationId,
-        brief = jacksonObjectMapper().readTree(
-            """{"summary":"Review","memo":"Original","facts":[],"openItems":[],"policy":{"outcome":"REFER"}}""",
+        brief = CreditOfficerBriefContent(
+            summary = "Credit officer evidence brief.",
+            facts = emptyList(),
+            openItems = emptyList(),
+            memo = "Original",
+            customerExplanation = "The cited evidence and outstanding items are available for review.",
+            sources = emptyList(),
+            dossierOpenItems = emptyList(),
+            policy = CreditOfficerPolicy("REFER", emptyList(), emptyList(), emptyMap(), null),
         ),
         dossierHash = "hash",
         modelId = "gpt",
@@ -63,7 +71,7 @@ class CreditOfficerResourceTest {
             CreditOfficerResource.FeedbackRequest("EDIT", "Corrected"),
         )
         assertThat(response.status).isEqualTo(200)
-        assertThat((response.entity as CreditOfficerBrief).brief["memo"].asText()).isEqualTo("Original")
+        assertThat((response.entity as CreditOfficerBrief).brief.memo).isEqualTo("Original")
     }
 
     @Test

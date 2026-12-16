@@ -132,7 +132,10 @@ spec:
             - name: CREDIT_OFFICER_ALLOW_HOSTED_MODELS
               value: "true"
             - name: LENDING_SERVICE_URL
-              value: http://lending-service.lending.svc:8126
+              value: https://lending-service.lending.svc:8443
+            # Hosted drafting is limited to authenticated synthetic traffic from the sandbox edge.
+            - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS
+              value: "service-account-openbank-edge"
             # LiteLLM virtual key (OpenBao litellm/KEY_AGENT_SERVICE via ESO), not a provider key.
             # Optional so an un-seeded key degrades the chat call instead of CrashLooping the pod.
             # Model-based content safety on the operator plane (ADR-0265). Same gateway, same
