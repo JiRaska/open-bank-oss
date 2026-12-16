@@ -4,7 +4,16 @@
 
 package com.openbank.account.integration
 
+import com.openbank.account.application.usecase.ProtectedAccountStatusService
+import com.openbank.libs.idempotency.IdempotencyScope
+import com.openbank.libs.idempotency.IdempotencyStore
+import com.openbank.libs.idempotency.impl.RedisIdempotencyStore
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
+import io.mockk.coEvery
+import io.mockk.mockk
+import io.quarkus.arc.ClientProxy
+import io.quarkus.redis.datasource.ReactiveRedisDataSource
+import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -17,8 +26,12 @@ import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Base64
 import java.util.UUID
 import javax.sql.DataSource
@@ -50,6 +63,15 @@ class ProtectedAccountStatusIT {
 
     @Inject
     lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var service: ProtectedAccountStatusService
+
+    @Inject
+    lateinit var idempotencyStore: IdempotencyStore
+
+    @Inject
+    lateinit var redis: ReactiveRedisDataSource
 
     private val db get() = ProtectedAccountDb(dataSource)
     private val today = LocalDate.now(ZoneId.of("Europe/Prague"))
@@ -316,6 +338,92 @@ class ProtectedAccountStatusIT {
             Claim(key = "sub", value = "front-op"),
         ],
     )
+    fun `hand-over timestamps have database precision and replay unchanged`() {
+        val request = db.seedPending(UUID.randomUUID(), today)
+        val key = UUID.randomUUID().toString()
+        val suppliedAt = Instant.parse("2026-12-16T12:00:00.123456789Z")
+        val expected = Instant.parse("2026-12-16T12:00:00.123456Z")
+        val real = ClientProxy.unwrap(service) as ProtectedAccountStatusService
+        real.clock = Clock.fixed(suppliedAt, ZoneOffset.UTC)
+        try {
+            val first = handOver(request, key = key).then().statusCode(201).extract().jsonPath()
+            val replay = handOver(request, key = key).then().statusCode(201).extract().jsonPath()
+
+            assertThat(first.getString("suppliedAt")).isEqualTo(expected.toString())
+            assertThat(first.getString("retainUntil")).isEqualTo(expected.plusSeconds(2557 * 86400).toString())
+            assertThat(replay.getMap<String, Any>("")).isEqualTo(first.getMap<String, Any>(""))
+            assertThat(documentCount(request)).isEqualTo(1)
+            assertStoredTimestamps(request, expected, expected.plusSeconds(2557 * 86400))
+        } finally {
+            real.clock = Clock.systemUTC()
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "front-op", roles = [OPERATOR])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "front-op"),
+            Claim(key = "sub", value = "front-op"),
+        ],
+    )
+    fun `expired reservation after replay-save failure recovers the same document`() {
+        val request = db.seedPending(UUID.randomUUID(), today)
+        val key = UUID.randomUUID().toString()
+        val real = ClientProxy.unwrap(idempotencyStore) as RedisIdempotencyStore
+        val failingOnce = mockk<RedisIdempotencyStore>(relaxed = true)
+        var saves = 0
+        coEvery { failingOnce.reserve(any(), any(), any(), any()) } coAnswers {
+            real.reserve(arg(0), arg(1), arg(2), arg(3))
+        }
+        coEvery { failingOnce.save(any(), any(), any(), any(), any(), any()) } coAnswers {
+            if (++saves == 1) error("forced save failure")
+            real.save(arg(0), arg(1), arg(2), arg(3), arg(4), arg(5))
+        }
+        QuarkusMock.installMockForType(failingOnce, IdempotencyStore::class.java)
+
+        assertThat(handOver(request, key = key).statusCode).isEqualTo(422)
+        assertThat(documentCount(request)).isEqualTo(1)
+        val documentId = db.query("SELECT id FROM protected_account_client_documents WHERE request_id = ?", request)
+        val scope = IdempotencyScope("account-protected-client-document", "front-op")
+        assertThat(redis.key().del("idempotency:" + scope.storeKey(key)).await().indefinitely()).isEqualTo(1)
+
+        val retry = handOver(request, key = key).then().statusCode(201).extract().jsonPath()
+        assertThat(retry.getString("id")).isEqualTo(documentId)
+        assertThat(documentCount(request)).isEqualTo(1)
+        val replay = handOver(request, key = key).then().statusCode(201).extract().jsonPath()
+        assertThat(replay.getMap<String, Any>("")).isEqualTo(retry.getMap<String, Any>(""))
+    }
+
+    private fun assertStoredTimestamps(request: UUID, suppliedAt: Instant, retainUntil: Instant) {
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "SELECT supplied_at, retain_until FROM protected_account_client_documents WHERE request_id = ?",
+            ).use { statement ->
+                statement.setObject(1, request)
+                statement.executeQuery().use { rows ->
+                    assertThat(rows.next()).isTrue()
+                    assertThat(rows.getObject(1, OffsetDateTime::class.java).toInstant()).isEqualTo(suppliedAt)
+                    assertThat(rows.getObject(2, OffsetDateTime::class.java).toInstant()).isEqualTo(retainUntil)
+                }
+            }
+        }
+    }
+
+    private fun documentCount(request: UUID) = checkNotNull(
+        db.query("SELECT count(*) FROM protected_account_client_documents WHERE request_id = ?", request),
+    ).toInt()
+
+    @Test
+    @TestSecurity(user = "front-op", roles = [OPERATOR])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "front-op"),
+            Claim(key = "sub", value = "front-op"),
+        ],
+    )
     fun `hand-over guards - unknown request, bad type, oversize, missing key, append-only table`() {
         handOver(UUID.randomUUID()).then().statusCode(404)
         val request = db.seedPending(UUID.randomUUID(), today)
@@ -351,9 +459,13 @@ class ProtectedAccountStatusIT {
         "contentBase64" to Base64.getEncoder().encodeToString(content),
     )
 
-    private fun handOver(request: UUID, contentType: String = "application/pdf", content: ByteArray = PDF) =
-        given().header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
-            .body(docBody(contentType, content)).post(docPath(request))
+    private fun handOver(
+        request: UUID,
+        contentType: String = "application/pdf",
+        content: ByteArray = PDF,
+        key: String = UUID.randomUUID().toString(),
+    ) = given().header("Idempotency-Key", key).contentType(ContentType.JSON)
+        .body(docBody(contentType, content)).post(docPath(request))
 
     companion object {
         const val OPERATOR = "ROLE_OPERATOR"

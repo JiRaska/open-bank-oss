@@ -76,7 +76,7 @@ enum class ClientDocumentKind { COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY
  * (V46 trigger refuses every other UPDATE and all DELETEs).
  */
 interface ClientDocumentRepository {
-    suspend fun append(document: ClientSuppliedDocument)
+    suspend fun append(document: ClientSuppliedDocument): ClientSuppliedDocument
 
     /** The document [documentId] of request [requestId], content excluded; null when absent. */
     suspend fun find(requestId: UUID, documentId: UUID): ClientSuppliedDocument?

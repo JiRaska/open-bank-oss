@@ -14,7 +14,6 @@ import com.openbank.account.application.port.out.ErasureReason
 import com.openbank.account.application.port.out.ProtectedAccountStatusReader
 import com.openbank.account.application.port.out.ProtectionCandidate
 import com.openbank.account.domain.event.ClientDocumentErasedEvent
-import com.openbank.account.infrastructure.persistence.entity.ProtectedAccountClientDocumentEntity
 import com.openbank.account.infrastructure.persistence.entity.ProtectedAccountRequestEntity
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -22,6 +21,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.UUID
 
 @ApplicationScoped
@@ -72,11 +72,45 @@ class ClientDocumentRepositoryImpl(
     private val outboxRepository: AccountOutboxRepository,
     private val objectMapper: ObjectMapper,
 ) : ClientDocumentRepository {
-    override suspend fun append(document: ClientSuppliedDocument) {
-        Panache.withTransaction {
-            Panache.getSession().flatMap { s -> s.persist(ProtectedAccountClientDocumentEntity.from(document)) }
-        }.awaitSuspending()
-    }
+    override suspend fun append(document: ClientSuppliedDocument): ClientSuppliedDocument = Panache.withTransaction {
+        Panache.getSession().flatMap { s ->
+            s.createNativeQuery(
+                "INSERT INTO protected_account_client_documents " +
+                    "(id, request_id, document_kind, reference, file_name, content_type, size_bytes, content, " +
+                    "verification, supplied_by, supplied_at, retain_until) VALUES " +
+                    "(:id, :request, :kind, :reference, :fileName, :contentType, :size, :content, " +
+                    ":verification, :suppliedBy, :suppliedAt, :retainUntil) " +
+                    "ON CONFLICT (id) DO NOTHING RETURNING id, request_id, document_kind, reference, file_name, " +
+                    "content_type, size_bytes, supplied_by, supplied_at, retain_until, erased_at, erased_by, " +
+                    "erasure_reason",
+                Array<Any?>::class.java,
+            ).setParameter("id", document.id)
+                .setParameter("request", document.requestId)
+                .setParameter("kind", document.kind.name)
+                .setParameter("reference", document.reference)
+                .setParameter("fileName", document.fileName)
+                .setParameter("contentType", document.contentType)
+                .setParameter("size", document.sizeBytes)
+                .setParameter("content", document.content)
+                .setParameter("verification", document.verification)
+                .setParameter("suppliedBy", document.suppliedBy)
+                .setParameter("suppliedAt", document.suppliedAt)
+                .setParameter("retainUntil", document.retainUntil)
+                .singleResultOrNull
+                .flatMap { inserted ->
+                    if (inserted != null) {
+                        Uni.createFrom().item(inserted)
+                    } else {
+                        s.createNativeQuery(
+                            "SELECT id, request_id, document_kind, reference, file_name, content_type, size_bytes, " +
+                                "supplied_by, supplied_at, retain_until, erased_at, erased_by, erasure_reason " +
+                                "FROM protected_account_client_documents WHERE id = :id",
+                            Array<Any?>::class.java,
+                        ).setParameter("id", document.id).singleResult
+                    }
+                }
+        }
+    }.awaitSuspending().toDocument()
 
     // Content is never loaded: a tombstone or a status read has no use for the bytes.
     override suspend fun find(requestId: UUID, documentId: UUID): ClientSuppliedDocument? = Panache.withSession {
@@ -151,7 +185,7 @@ private object Col {
 }
 
 private fun Array<Any?>.toDocument(): ClientSuppliedDocument {
-    val erasedAt = this[Col.ERASED_AT] as? Instant
+    val erasedAt = this[Col.ERASED_AT].asInstant()
     return ClientSuppliedDocument(
         id = this[Col.ID] as UUID,
         requestId = this[Col.REQUEST] as UUID,
@@ -162,8 +196,8 @@ private fun Array<Any?>.toDocument(): ClientSuppliedDocument {
         sizeBytes = this[Col.SIZE] as? Int,
         content = null,
         suppliedBy = this[Col.SUPPLIED_BY] as String,
-        suppliedAt = this[Col.SUPPLIED_AT] as Instant,
-        retainUntil = this[Col.RETAIN_UNTIL] as Instant,
+        suppliedAt = this[Col.SUPPLIED_AT].asInstant()!!,
+        retainUntil = this[Col.RETAIN_UNTIL].asInstant()!!,
         erasure = erasedAt?.let {
             ClientDocumentErasure(
                 it,
@@ -172,4 +206,11 @@ private fun Array<Any?>.toDocument(): ClientSuppliedDocument {
             )
         },
     )
+}
+
+private fun Any?.asInstant(): Instant? = when (this) {
+    null -> null
+    is Instant -> this
+    is OffsetDateTime -> toInstant()
+    else -> error("Unsupported timestamp type: ${this::class.qualifiedName}")
 }

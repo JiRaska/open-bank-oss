@@ -31,6 +31,7 @@ import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.openapi.annotations.Operation
+import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
@@ -90,8 +91,11 @@ class ProtectedAccountClientDocumentResource(
             ReserveResult.Reserved -> Unit
         }
         var stored: ClientSuppliedDocument? = null
+        val documentId = UUID.nameUUIDFromBytes(
+            "${scope.storeKey(key)}:$hash".toByteArray(StandardCharsets.UTF_8),
+        )
         try {
-            stored = service.attachClientDocument(requestId, input, actor)
+            stored = service.attachClientDocument(requestId, documentId, input, actor)
         } finally {
             if (stored == null) {
                 withContext(NonCancellable) {

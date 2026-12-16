@@ -12,13 +12,13 @@ import com.openbank.account.application.port.out.ProtectedAccountStatusReader
 import com.openbank.account.application.port.out.ProtectionCandidate
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.libs.domain.error.ResourceNotFoundException
-import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -60,6 +60,7 @@ class ProtectedAccountStatusService(
      */
     suspend fun attachClientDocument(
         requestId: UUID,
+        documentId: UUID,
         input: ClientDocumentInput,
         actor: String,
     ): ClientSuppliedDocument {
@@ -80,9 +81,9 @@ class ProtectedAccountStatusService(
         require(input.fileName == null || (input.fileName.isNotBlank() && input.fileName.length <= MAX_FILE_NAME)) {
             "fileName must be at most $MAX_FILE_NAME characters"
         }
-        val now = Instant.now(clock)
+        val now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
         val document = ClientSuppliedDocument(
-            id = Ids.newId(),
+            id = documentId,
             requestId = requestId,
             kind = input.kind,
             reference = input.reference,
@@ -94,8 +95,7 @@ class ProtectedAccountStatusService(
             suppliedAt = now,
             retainUntil = now.plus(Duration.ofDays(retentionDays)),
         )
-        documents.append(document)
-        return document
+        return documents.append(document)
     }
 
     companion object {
