@@ -1,20 +1,18 @@
 package com.openbank.customeredge.integration
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.restassured.RestAssured.given
 import org.assertj.core.api.Assertions.assertThat
-import org.jose4j.jws.AlgorithmIdentifiers
-import org.jose4j.jws.JsonWebSignature
-import org.jose4j.jwt.JwtClaims
-import org.jose4j.jwt.NumericDate
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
@@ -52,30 +50,42 @@ class CustomerEdgeOidcAudienceIT {
     }
 
     private fun token(audience: String): String {
-        val claims = JwtClaims().apply {
-            issuer = ISSUER
-            subject = "customer-edge-audience-test"
-            setAudience(audience)
-            setClaim("realm_access", mapOf("roles" to listOf("ROLE_CUSTOMER")))
-            issuedAt = NumericDate.now()
-            setExpirationTimeMinutesInTheFuture(5f)
-        }
-        return JsonWebSignature().apply {
-            payload = claims.toJson()
-            key = OidcTestKey.pair.private
-            algorithmHeaderValue = AlgorithmIdentifiers.RSA_USING_SHA256
-        }.compactSerialization
+        val now = java.time.Instant.now().epochSecond
+        val header = jwtPart(mapper.writeValueAsBytes(mapOf("alg" to "RS256", "typ" to "JWT")))
+        val claims = jwtPart(
+            mapper.writeValueAsBytes(
+                mapOf(
+                    "iss" to ISSUER,
+                    "sub" to "customer-edge-audience-test",
+                    "aud" to audience,
+                    "iat" to now,
+                    "exp" to now + 300,
+                    "realm_access" to mapOf("roles" to listOf("ROLE_CUSTOMER")),
+                ),
+            ),
+        )
+        val signingInput = "$header.$claims"
+        val signature = Signature.getInstance("SHA256withRSA").apply {
+            initSign(OidcTestKey.pair.private)
+            update(signingInput.toByteArray(Charsets.US_ASCII))
+        }.sign()
+        return "$signingInput.${jwtPart(signature)}"
     }
+
+    private fun jwtPart(value: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(value)
 
     private companion object {
         const val ISSUER = "https://kc.test.example/realms/openbank-customers"
+        val mapper = ObjectMapper()
     }
 }
 
 /** The profile and test class use distinct classloaders; persist one generated pair under build/. */
 private object OidcTestKey {
     private val dir = Path.of(
-        System.getProperty("user.dir"), "build", "customer-edge-oidc-test-keys",
+        System.getProperty("user.dir"),
+        "build",
+        "customer-edge-oidc-test-keys",
         "worker-" + System.getProperty("org.gradle.test.worker", "local"),
     )
 
