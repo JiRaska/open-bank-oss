@@ -6,6 +6,7 @@ package com.openbank.securityscanner.infrastructure.rest
 
 import com.openbank.securityscanner.application.IctIncidentService
 import com.openbank.securityscanner.application.ReportIncidentCommand
+import com.openbank.securityscanner.domain.IctIncident
 import com.openbank.securityscanner.domain.IncidentCategory
 import com.openbank.securityscanner.domain.IncidentSeverity
 import com.openbank.securityscanner.domain.IncidentStatus
@@ -46,7 +47,7 @@ class IctIncidentResource(private val service: IctIncidentService, private val c
                 assignedTo = req.assignedTo,
             ),
         )
-        return Response.status(201).entity(incident).build()
+        return Response.status(201).entity(incident.toV1()).build()
     }
 
     @GET
@@ -61,12 +62,12 @@ class IctIncidentResource(private val service: IctIncidentService, private val c
             severity = severity?.let { IncidentSeverity.valueOf(it) },
             limit = limit,
             offset = offset,
-        ),
+        ).map(IctIncident::toV1),
     ).build()
 
     @GET
     @Path("/{id}")
-    suspend fun getIncident(@PathParam("id") id: UUID): Response = Response.ok(service.getIncident(id)).build()
+    suspend fun getIncident(@PathParam("id") id: UUID): Response = Response.ok(service.getIncident(id).toV1()).build()
 
     @PATCH
     @Path("/{id}/status")
@@ -79,14 +80,59 @@ class IctIncidentResource(private val service: IctIncidentService, private val c
             rtoMinutes = req.rtoMinutes,
             rpoMinutes = req.rpoMinutes,
         )
-        return Response.ok(updated).build()
+        return Response.ok(updated.toV1()).build()
     }
 
     @POST
     @Path("/{id}/regulatory-report")
     suspend fun markReportedToRegulator(@PathParam("id") id: UUID, req: RegulatoryReportRequest): Response =
-        Response.ok(service.markReportedToRegulator(id, req.regulatoryReportId)).build()
+        Response.ok(service.markReportedToRegulator(id, req.regulatoryReportId).toV1()).build()
 }
+
+/** v1 response compatibility: clients with a closed enum receive the pre-v2 fallback category. */
+data class IctIncidentV1(
+    val id: UUID,
+    val title: String,
+    val description: String,
+    val category: String,
+    val severity: IncidentSeverity,
+    val status: IncidentStatus,
+    val affectedServices: List<String>,
+    val detectedAt: Instant,
+    val reportedAt: Instant,
+    val containedAt: Instant?,
+    val resolvedAt: Instant?,
+    val rtoMinutes: Int?,
+    val rpoMinutes: Int?,
+    val reportedToRegulator: Boolean,
+    val regulatoryReportId: String?,
+    val assignedTo: String?,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+    val aggregateRevision: Long,
+)
+
+private fun IctIncident.toV1() = IctIncidentV1(
+    id = id,
+    title = title,
+    description = description,
+    category = if (category == IncidentCategory.OPERATIONAL_OUTAGE) IncidentCategory.OTHER.name else category.name,
+    severity = severity,
+    status = status,
+    affectedServices = affectedServices,
+    detectedAt = detectedAt,
+    reportedAt = reportedAt,
+    containedAt = containedAt,
+    resolvedAt = resolvedAt,
+    rtoMinutes = rtoMinutes,
+    rpoMinutes = rpoMinutes,
+    reportedToRegulator = reportedToRegulator,
+    regulatoryReportId = regulatoryReportId,
+    assignedTo = assignedTo,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    aggregateRevision = aggregateRevision,
+)
 
 data class ReportIncidentRequest(
     val title: String,

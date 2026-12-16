@@ -131,6 +131,40 @@ class IctIncidentDurabilityIT {
 
     @Test
     @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `v2 exposes operational outage while v1 preserves its legacy response enum`() {
+        val body = """
+            {"title":"operational outage ${UUID.randomUUID()}","description":"payments unavailable",
+             "category":"OPERATIONAL_OUTAGE","severity":"P1_CRITICAL","affectedServices":["ledger"],
+             "detectedAt":null,"assignedTo":null}
+        """.trimIndent()
+        val id = Given {
+            contentType("application/json")
+            body(body)
+        } When {
+            post("/api/v2/ict-incidents")
+        } Then {
+            statusCode(201)
+            body("category", org.hamcrest.Matchers.equalTo("OPERATIONAL_OUTAGE"))
+        } Extract {
+            jsonPath().getString("id")
+        }
+
+        Given { this } When {
+            get("/api/v2/ict-incidents/$id")
+        } Then {
+            statusCode(200)
+            body("category", org.hamcrest.Matchers.equalTo("OPERATIONAL_OUTAGE"))
+        }
+        Given { this } When {
+            get("/api/v1/ict-incidents/$id")
+        } Then {
+            statusCode(200)
+            body("category", org.hamcrest.Matchers.equalTo("OTHER"))
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
     fun `a reported incident lands in ict_incidents, not only in the pod's memory`() {
         val id = reportIncident("kafka outage ${UUID.randomUUID()}")
 
