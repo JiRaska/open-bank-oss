@@ -79,7 +79,7 @@ class ProductShadowSchedulerVertxContextIT {
         override suspend fun resolvePublishedRevision(productId: UUID, effectiveAt: Instant): RevisionResolution =
             RevisionResolution.Published(
                 PublishedRevision(
-                    revisionId = REVISION_ID,
+                    revisionId = if (productId == TAMPERED_PRODUCT_ID) TAMPERED_REVISION_ID else REVISION_ID,
                     offeringId = productId,
                     number = 1,
                     contentHash = ShadowFixtures.CONTENT_HASH,
@@ -88,11 +88,13 @@ class ProductShadowSchedulerVertxContextIT {
                 ),
             )
 
-        override suspend fun fetch(revisionId: String): StoredRevisionIr {
-            if (revisionId != REVISION_ID.toString()) {
-                throw CatalogRevisionNotFoundException("synthetic revision not found")
+        override suspend fun fetch(revisionId: String): StoredRevisionIr = when (revisionId) {
+            REVISION_ID.toString() -> ShadowFixtures.signed(revisionId)
+            TAMPERED_REVISION_ID.toString() -> {
+                val signed = ShadowFixtures.signed(revisionId)
+                signed.copy(signature = checkNotNull(signed.signature).copy(signature = "AAAA"))
             }
-            return ShadowFixtures.signed(revisionId)
+            else -> throw CatalogRevisionNotFoundException("synthetic revision not found")
         }
     }
 
@@ -148,23 +150,8 @@ class ProductShadowSchedulerVertxContextIT {
     @Test
     @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
     fun `a real opening is compared by the scheduler against its verified signed revision`() {
-        val party = UUID.randomUUID()
-        val product = UUID.randomUUID()
-        val accountId = given().contentType("application/json").header("Idempotency-Key", UUID.randomUUID().toString())
-            .body(
-                """{"partyId":"$party","productId":"$product","accountType":"CURRENT","currencyCode":"EUR",
-                    "legalName":"Synthetic opening shadow"}""",
-            )
-            .post("/api/v1/accounts").then().statusCode(201).extract().path<String>("id")
-
-        val deadline = System.nanoTime() + BUDGET_NANOS
-        var outcome = openingOutcome(accountId)
-        while (outcome == null && System.nanoTime() < deadline) {
-            Thread.sleep(POLL_INTERVAL_MILLIS)
-            outcome = openingOutcome(accountId)
-        }
-
-        assertThat(outcome).isEqualTo("AGREED")
+        val accountId = openAccount(UUID.randomUUID())
+        assertThat(awaitOpeningOutcome(accountId)).isEqualTo("AGREED")
         connection().use { c ->
             c.prepareStatement(
                 """
@@ -185,6 +172,46 @@ class ProductShadowSchedulerVertxContextIT {
         }
     }
 
+    @Test
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
+    fun `a real opening with a tampered signature is never compared or cached`() {
+        val accountId = openAccount(TAMPERED_PRODUCT_ID)
+
+        assertThat(awaitOpeningOutcome(accountId)).isEqualTo("VERIFICATION_FAILED")
+        connection().use { c ->
+            c.prepareStatement(
+                "SELECT EXISTS (SELECT 1 FROM account_product_revision_ir WHERE revision_id = ?)",
+            ).use { st ->
+                st.setObject(1, TAMPERED_REVISION_ID)
+                st.executeQuery().use { rs ->
+                    check(rs.next())
+                    assertThat(rs.getBoolean(1)).isFalse()
+                }
+            }
+        }
+    }
+
+    private fun openAccount(product: UUID): String {
+        val party = UUID.randomUUID()
+        return given().contentType("application/json").header("Idempotency-Key", UUID.randomUUID().toString())
+            .body(
+                """{"partyId":"$party","productId":"$product","accountType":"CURRENT","currencyCode":"EUR",
+                    "legalName":"Synthetic opening shadow"}""",
+            )
+            .post("/api/v1/accounts").then().statusCode(201).extract().path<String>("id")
+    }
+
+    private fun awaitOpeningOutcome(accountId: String): String? {
+        val deadline = System.nanoTime() + BUDGET_NANOS
+        var outcome = openingOutcome(accountId)
+        while (outcome == null && System.nanoTime() < deadline) {
+            Thread.sleep(POLL_INTERVAL_MILLIS)
+            outcome = openingOutcome(accountId)
+        }
+
+        return outcome
+    }
+
     private fun openingOutcome(accountId: String): String? = connection().use { c ->
         c.prepareStatement(
             "SELECT (SELECT outcome FROM account_product_shadow_input WHERE account_id = ?::uuid AND status = 'DONE')",
@@ -199,6 +226,9 @@ class ProductShadowSchedulerVertxContextIT {
 
     private companion object {
         val REVISION_ID: UUID = UUID.fromString("00000000-2222-4000-8000-000000000123")
+
+        val TAMPERED_PRODUCT_ID: UUID = UUID.fromString("00000000-2222-4000-8000-000000000124")
+        val TAMPERED_REVISION_ID: UUID = UUID.fromString("00000000-2222-4000-8000-000000000125")
 
         /** Generous vs the 2 s cadence so a slow CI runner cannot flake the wait. */
         const val BUDGET_NANOS = 60_000_000_000L
