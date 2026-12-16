@@ -3,10 +3,12 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.statement.infrastructure.client
 
+import com.openbank.statement.domain.model.CreditDebit
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.helpers.test.UniAssertSubscriber
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
 
@@ -17,7 +19,16 @@ class BackingTransactionRestAdapterTest {
     fun `only a COMPLETED transaction in the pocket currency backs it, never one with no status or currency`() {
         val rows = listOf(
             TransactionDto(id = "czk", currencyCode = "CZK", status = "COMPLETED"),
-            TransactionDto(id = "eur-exchange", currencyCode = "EUR", status = "COMPLETED"),
+            TransactionDto(id = "eur-payment", currencyCode = "EUR", status = "COMPLETED"),
+            TransactionDto(
+                id = "eur-exchange",
+                currencyCode = "EUR",
+                status = "COMPLETED",
+                exchangeLegs = listOf(
+                    ExchangeLegDto("CZK", BigDecimal("251.40"), CreditDebit.DBIT),
+                    ExchangeLegDto("EUR", BigDecimal("10.00"), CreditDebit.CRDT),
+                ),
+            ),
             TransactionDto(id = "no-ccy", currencyCode = null, status = "COMPLETED"),
             TransactionDto(id = null, currencyCode = "CZK", status = "COMPLETED"),
             TransactionDto(id = "no-status", currencyCode = "CZK", status = null),
@@ -41,6 +52,6 @@ class BackingTransactionRestAdapterTest {
                 LocalDate.parse("2026-11-30"),
             )
             .subscribe().withSubscriber(UniAssertSubscriber.create()).awaitItem().item
-        assertThat(ids).containsExactly("czk")
+        assertThat(ids).containsExactlyInAnyOrder("czk", "eur-exchange")
     }
 }

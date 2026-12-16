@@ -112,3 +112,5 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 ## Reconciling currency exchanges
 
 For a same-account exchange, the statement uses the booked amount and direction of the leg matching its pocket currency. Deploy transaction-service with the optional `exchangeLegs` response first, then statement-service. When checking catch-up, compare both pocket statements with the independently reported booked balances.
+
+The unbacked-posting sweep also checks the matching exchange leg when looking for the transaction that backs each journal posting.
