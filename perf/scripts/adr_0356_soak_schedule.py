@@ -15,6 +15,7 @@ import json
 import pathlib
 import sys
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import TextIO
 
 try:
@@ -94,7 +95,7 @@ def validate_peak_starts(profile: SoakProfile, starts: list[int]) -> tuple[int, 
     for start in ordered:
         if start < 0 or start + profile.peak_duration_seconds > profile.seconds_per_day:
             raise ValueError("each peak window must fit entirely inside its day")
-    for previous, current in zip(ordered, ordered[1:]):
+    for previous, current in pairwise(ordered):
         if current < previous + profile.peak_duration_seconds:
             raise ValueError("peak windows must not overlap")
     return ordered
