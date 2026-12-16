@@ -109,7 +109,7 @@ running the old binary until someone deletes it. That deletion is the controlled
 ## Product IR signing (ADR-0352)
 
 Product-catalog signs an IR-bearing revision's canonical hash with the OpenBao Transit key
-`product-ir-publish`; billing and interest verify it. This stack owns the key and the access to
+`product-ir-publish`; billing, interest and account verify it. This stack owns the key and the access to
 it (`product-ir-signing.tf`):
 
 | Object | Kind | Grant |
@@ -122,6 +122,7 @@ it (`product-ir-signing.tf`):
 | `product-catalog-ir-signing` | kubernetes-auth role | SA `accounts/product-catalog` → `product-ir-sign`, 10 min |
 | `billing-ir-verify` | kubernetes-auth role | SA `billing/billing-service` → `product-ir-verify`, 10 min |
 | `interest-ir-verify` | kubernetes-auth role | SA `interest/interest-service` → `product-ir-verify`, 10 min |
+| `account-ir-verify` | kubernetes-auth role | SA `accounts/account-service` → `product-ir-verify`, 10 min |
 
 No workload can create, rotate, export or delete the key. A consumer cannot sign.
 
@@ -141,7 +142,7 @@ be destroyed with the stack. Enable it idempotently before the plan:
 `bao secrets enable -path=transit transit` (an "already in use" answer is fine).
 
 **First apply is bootstrap-class.** The change widens `openbao-config-admin.hcl` with these named
-paths (two policies, the key and its config, three kubernetes-auth roles). The admin token cannot
+paths (two policies, the keys and their config, and the kubernetes-auth roles). The admin token cannot
 widen itself, so apply this one with the privileged identity, as in *Bootstrap*. Later changes to
 these objects go through the normal SSO flow.
 
@@ -159,7 +160,11 @@ curl --cacert <openbank-ca ca.crt> --resolve openbao.vault.svc:8203:127.0.0.1 ht
 
 **Turning signing on is a separate change.** This provisioning leaves every mode at `disabled`.
 Then set `CATALOG_IR_SIGNING_MODE=openbao` first and the consumers'
-`*_PRODUCT_SHADOW_VERIFICATION_MODE=openbao` after, each in its own PR.
+`*_PRODUCT_SHADOW_VERIFICATION_MODE=openbao` after, each in its own PR. Apply and verify
+the Account role before promoting the Account rollout. Account uses the `openbank-ca` root
+already mounted for its internal TLS listener. The opening decision stays in shadow while
+`openbank_product_shadow_compared_total{consumer="account"}` and the corresponding divergence
+and non-comparable counters establish evidence for ADR-0352 §9.
 
 ## Break-glass and root-token rotation
 
