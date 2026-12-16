@@ -244,6 +244,27 @@ zatím nevynucuje, protože billing, interest a simulace ověřují jen klasicko
 
 Těla požadavků katalogu se dekódují přísně: tělo s opakovaným klíčem JSON objektu je odmítnuto s `400`, poslední hodnota se tiše neprosadí. Limity 1 MiB a hloubky vnoření u těla IR lintu zůstávají beze změny.
 
+### Řízené manifesty country-packů (ADR-0394 D7)
+
+`POST /api/v2/country-pack-manifests` navrhne neměnný kanonický manifest pro přesnou kombinaci banky,
+zřízení, hostitelské země, režimu, nabídky, kanálu a segmentu klienta. Odpověď vrátí ID manifestu a
+`envelopeHash` podle RFC 8785; tento digest grant pasportu připíná jako `packSetDigest`.
+`POST /api/v2/country-pack-manifests/{manifestId}/approve` vyžaduje očekávaný digest a nezávislého
+schvalovatele. `GET /api/v2/country-pack-manifests/{manifestId}` vrátí kanonický snapshot a stav
+schválení. Návrh vyžaduje oprávnění autora katalogu, schválení oprávnění publikace a oba zápisy silně
+ověřenou identitu zaměstnance Admin UI. Návrh nese oddělený podpis Ed25519 nad malým hexadecimálním
+`envelopeHash`; návrh i schválení jej ověří proti `openbank.catalog.country-pack-signing.public-key` a
+každou přesnou trojici id/verze/hash balíčku proti `openbank.catalog.country-pack-registry`. Chybějící
+důvěra, chybný podpis nebo neznámá reference se odmítnou; samotný požadavek nemůže určit důvěryhodný klíč.
+
+Samotné schválení balíček neaktivuje. Návrh a schválení grantu, vydání permitu, první spotřebování
+permitu i simulace přijetí vyžadují schválený snapshot přesného rozsahu grantu v příslušném okamžiku.
+`effectiveFrom` obálky je inkluzivní a `effectiveUntil` exkluzivní. Schválený důkaz i jeho platnost jsou
+neměnné. Prvek pole s hodnotou null je chyba validace požadavku (`400`). Žádný ACTIVE country-pack ani
+právní důkaz VERIFIED se nezakládá.
+
+Aditivní API country-packů a kontrolní/kódy odmítnutí pasportu publikuje kontrakt OpenAPI 2.28.0.
+
 ### Návrh pasportového grantu (ADR-0394)
 
 `POST /api/v2/passport-grants` uloží na grant nakonfigurovanou domovskou zemi a zaznamená
