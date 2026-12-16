@@ -4,7 +4,7 @@
 -- approve_country_pack_manifest, approved_country_pack_scope,
 -- require_approved_country_pack_for_permit and preserve_approved_country_pack, then drop the table.
 -- After use the migration is irreversible without losing approved evidence; retain the table and
--- restore code only through a new migration, or recover the database from a pre-V27 backup.
+-- restore code only through a new migration, or recover the database from a pre-V29 backup.
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
@@ -100,7 +100,7 @@ $$;
 CREATE TRIGGER trg_require_approved_country_pack_for_permit BEFORE INSERT ON passport_account_permits
 FOR EACH ROW EXECUTE FUNCTION require_approved_country_pack_for_permit();
 
--- V17 permits remain replayable exactly as before. A first consumption after V27 additionally
+-- V17 permits remain replayable exactly as before. A first consumption after V29 additionally
 -- needs the approved pack while holding the same grant lock as revocation; no receipt is written
 -- when that evidence is missing or does not match the grant scope.
 CREATE OR REPLACE FUNCTION consume_passport_account_permit(

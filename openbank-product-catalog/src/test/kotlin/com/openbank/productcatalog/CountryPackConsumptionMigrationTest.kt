@@ -32,14 +32,14 @@ class CountryPackConsumptionMigrationTest {
     lateinit var dataSource: DataSource
 
     @Test
-    fun `V23 to V27 preserves exact replay but fences first consumption`() {
+    fun `V23 to V29 preserves exact replay but fences first consumption`() {
         val schema = "v23_replay_${UUID.randomUUID().toString().replace("-", "")}"
         migrate(schema, "23")
         val fixture = HistoricalPermits()
         inSchema(schema) { db ->
             seedHistoricalPermits(db, fixture)
         }
-        migrate(schema, "27")
+        migrate(schema, "29")
         inSchema(schema) { db ->
             assertEquals(fixture.consumedAt.toInstant(), db.consume(fixture.consumed, fixture.revision)?.toInstant())
             val pendingReceipt = db.consume(fixture.pending, fixture.revision)
@@ -52,10 +52,10 @@ class CountryPackConsumptionMigrationTest {
 
     @Test
     fun `an expired approved pack does not admit first consumption`() {
-        val schema = "v27_expired_${UUID.randomUUID().toString().replace("-", "")}"
+        val schema = "v29_expired_${UUID.randomUUID().toString().replace("-", "")}"
         val from = Instant.now().minus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
         val until = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
-        val fixture = seededAtV27(schema, from, until)
+        val fixture = seededAtV29(schema, from, until)
         inSchema(schema) { db ->
             db.insertApprovedPack(fixture)
             assertNull(db.consume(fixture.pending, fixture.revision), "an expired pack must not admit")
@@ -67,9 +67,9 @@ class CountryPackConsumptionMigrationTest {
 
     @Test
     fun `a not yet effective approved pack does not admit first consumption`() {
-        val schema = "v27_future_${UUID.randomUUID().toString().replace("-", "")}"
+        val schema = "v29_future_${UUID.randomUUID().toString().replace("-", "")}"
         val from = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
-        val fixture = seededAtV27(schema, from)
+        val fixture = seededAtV29(schema, from)
         inSchema(schema) { db ->
             db.insertApprovedPack(fixture)
             assertNull(db.consume(fixture.pending, fixture.revision), "a future pack must not admit")
@@ -78,10 +78,10 @@ class CountryPackConsumptionMigrationTest {
 
     @Test
     fun `an approved pack admits only inside its validity window`() {
-        val schema = "v27_window_${UUID.randomUUID().toString().replace("-", "")}"
+        val schema = "v29_window_${UUID.randomUUID().toString().replace("-", "")}"
         val from = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
         val until = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
-        val fixture = seededAtV27(schema, from, until)
+        val fixture = seededAtV29(schema, from, until)
         inSchema(schema) { db ->
             db.insertApprovedPack(fixture)
             assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP - interval '2 days'"), "before effectiveFrom")
@@ -99,9 +99,9 @@ class CountryPackConsumptionMigrationTest {
     }
 
     @Test
-    fun `V27 refuses an approved manifest without verified signature evidence`() {
-        val schema = "v27_unsigned_${UUID.randomUUID().toString().replace("-", "")}"
-        val fixture = seededAtV27(schema)
+    fun `V29 refuses an approved manifest without verified signature evidence`() {
+        val schema = "v29_unsigned_${UUID.randomUUID().toString().replace("-", "")}"
+        val fixture = seededAtV29(schema)
         val refusal = inSchema(schema) { db -> runCatching { db.insertLegacyApprovedPack(fixture) } }
         assertEquals(true, refusal.isFailure, "an unsigned approved manifest must be rejected")
         assertEquals(
@@ -111,8 +111,8 @@ class CountryPackConsumptionMigrationTest {
         )
     }
 
-    /** Permits predate V27 (its insert fence would refuse them), exactly as in production history. */
-    private fun seededAtV27(
+    /** Permits predate V29 (its insert fence would refuse them), exactly as in production history. */
+    private fun seededAtV29(
         schema: String,
         effectiveFrom: Instant = Instant.parse("2026-01-01T00:00:00Z"),
         effectiveUntil: Instant? = null,
@@ -120,7 +120,7 @@ class CountryPackConsumptionMigrationTest {
         migrate(schema, "23")
         val fixture = HistoricalPermits(effectiveFrom = effectiveFrom, effectiveUntil = effectiveUntil)
         inSchema(schema) { db -> seedHistoricalPermits(db, fixture) }
-        migrate(schema, "27")
+        migrate(schema, "29")
         return fixture
     }
 

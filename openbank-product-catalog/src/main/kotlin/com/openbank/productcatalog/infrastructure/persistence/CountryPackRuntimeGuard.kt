@@ -20,7 +20,7 @@ import java.util.UUID
 
 /**
  * Binds cryptographic verification to the same connection and transaction as the SQL admission.
- * V28 requires this transaction-local, digest-scoped capability in every grant/permit/consume path.
+ * V30 requires this transaction-local, digest-scoped capability in every grant/permit/consume path.
  */
 @ApplicationScoped
 class CountryPackRuntimeGuard(admission: CountryPackAdmission) {

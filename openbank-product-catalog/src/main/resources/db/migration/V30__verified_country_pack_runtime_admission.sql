@@ -1,7 +1,7 @@
 -- Require fresh application verification of the exact persisted country-pack evidence.
 -- CountryPackRuntimeGuard sets this digest-scoped capability with set_config(..., true) only after
 -- canonical parsing, raw-hash, exact-scope, governed-digest, registry and Ed25519 verification.
--- Rollback: restore V27 approved_country_pack_scope; this does not weaken already-persisted evidence.
+-- Rollback: restore V29 approved_country_pack_scope; this does not weaken already-persisted evidence.
 
 CREATE OR REPLACE FUNCTION approved_country_pack_scope(
     p_bank UUID, p_establishment UUID, p_country TEXT, p_mode TEXT, p_offering UUID,
