@@ -340,6 +340,24 @@ both synthetic and ordinary journals.
 | **T**ampering | A producer books its posting as a misleading type (interest recorded as a fee, a fee reversal as interest) | Each producer is bound to its own types in code (`RecordOnlyProducer.allowedTypes`): interest `INTEREST`; billing `FEE`, `REVERSAL` (fee reversal). Anything else is a terminal 422 `type_not_allowed`, checked before the ledger is read, and counted. DEBIT, CREDIT, TRANSFER and ADJUSTMENT are recordable by nobody. |
 | **E**oP | The operation becomes a back door to post or to start a payment | `RecordOnlyTransactionService` depends on a read-only `LedgerJournalPort` and no posting client, guard or Temporal client (asserted by reflection in `LedgerJournalAdapterTest`, which also asserts zero journal POSTs). It emits `transaction.completed` only, never `transaction.initiated`, so fraud velocity and AML do not see interest or fees as customer initiations. |
 
+### Billing transport and rollout
+
+Billing reaches Transaction's internal HTTPS listener using its own client-auth certificate and a
+network-policy grant scoped to the Billing workload. TLS authenticates the connection and protects
+the journal reference and pocket facts in transit. The listener is shared with other internal
+routes, so the ingress grant is workload-scoped and application authorization is operation-scoped.
+The verified Billing OIDC client still supplies the producer identity, OPA authorizes
+`transaction.record`, and the service verifies the journal against Ledger. The TLS identity and
+network grant confer no new application permissions.
+
+Issue and mount the Billing leaf and trust bundle before selecting its transport profile. Verify
+the handshake and the named OIDC identity before enabling typed fee intents. Provider Pact tests
+cover Billing's admitted request and rejection without a bearer token. The isolated packaged
+fee and reversal drill covers journal ownership, amount, and durable replay. Sandbox mTLS needs
+its own handshake evidence. To roll back, stop creating typed intents first. Keep transport and
+verification available to drain the existing typed fee and reversal intents before retiring the
+ingress grant or the client certificate.
+
 Failure semantics (ADR-0392 3a): ledger 404, PENDING journal and ledger 5xx/timeout are 503 with
 `Retry-After` (the producer's outbox retries with capped backoff); mismatch is 422 and
 producer conflict / fact mismatch 409 (terminal, dead-lettered by the producer). Every refusal increments
