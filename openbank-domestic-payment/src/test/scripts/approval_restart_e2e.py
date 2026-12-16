@@ -161,6 +161,7 @@ class PostgresRelayHandler(socketserver.BaseRequestHandler):
 
 
 CNPG_NAMESPACE = "payments"
+CNPG_PROOF_LABEL = "open-bank.tech/disposable-cnpg-proof"
 CNPG_CLUSTER = "domestic-payment-db"
 CNPG_NODE_PORT = 30432
 CNPG_CONTEXT_PATTERN = r"kind-openbank-cnpg-[a-z0-9]+"
@@ -184,7 +185,7 @@ def cnpg_fixture():
         }},
     }]}}
     namespace = {"apiVersion": "v1", "kind": "Namespace", "metadata": {
-        "name": CNPG_NAMESPACE, "labels": {"openbank.io/disposable-cnpg-proof": "true"},
+        "name": CNPG_NAMESPACE, "labels": {CNPG_PROOF_LABEL: "true"},
     }}
     return yaml.safe_dump_all((namespace, cluster), sort_keys=False)
 
@@ -215,7 +216,7 @@ class ManagedPostgres:
                    for pod in operators):
             raise ValueError("The CNPG operator must be ready on the dedicated control-plane node")
         namespace = self.kube("get", "namespace", CNPG_NAMESPACE, "-o", "json")
-        if namespace["metadata"].get("labels", {}).get("openbank.io/disposable-cnpg-proof") != "true":
+        if namespace["metadata"].get("labels", {}).get(CNPG_PROOF_LABEL) != "true":
             raise ValueError("The CNPG proof namespace has not opted in to destructive testing")
         self.kubectl += ["-n", CNPG_NAMESPACE]
         cluster = self.cluster()
