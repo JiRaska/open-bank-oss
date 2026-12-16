@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.2...account-service-v0.44.0) (2026-12-15)
+
+
+### Features
+
+* **account:** protected-account re-designation and request queue ([#18774](https://github.com/JiRaska/open-bank-oss/issues/18774)) ([4bae258](https://github.com/JiRaska/open-bank-oss/commit/4bae258ef5255a986020d26a4a31914a1ddc4ef7))
+
 ## [0.43.2](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.1...account-service-v0.43.2) (2026-12-15)
 
 

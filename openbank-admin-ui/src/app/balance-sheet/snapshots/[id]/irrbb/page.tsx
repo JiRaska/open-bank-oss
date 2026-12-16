@@ -28,19 +28,20 @@ import { getJson, riskUrl } from '@/components/balance-sheet/api'
 import { capitalSchema, irrbbSchema, type Irrbb, type ScenarioName } from '@/components/balance-sheet/contracts'
 import { formatDate, formatMoney, formatTier1Input, gapRows, outlierRatio, outlierVerdict, parseTier1 } from '@/components/balance-sheet/model'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, pick, type Bilingual } from '@/lib/i18n/bilingual'
 
 const RepricingGapChart = dynamic(
   () => import('@/components/balance-sheet/charts').then(module => module.RepricingGapChart),
   { ssr: false, loading: () => <div style={{ height: 280 }} aria-hidden="true" /> },
 )
 
-const SCENARIO_LABEL: Record<ScenarioName, [string, string]> = {
-  'parallel-up': ['Paralelní posun nahoru', 'Parallel up'],
-  'parallel-down': ['Paralelní posun dolů', 'Parallel down'],
-  steepener: ['Zestrmění', 'Steepener'],
-  flattener: ['Zploštění', 'Flattener'],
-  'short-up': ['Krátké sazby nahoru', 'Short rates up'],
-  'short-down': ['Krátké sazby dolů', 'Short rates down'],
+const SCENARIO_LABEL: Record<ScenarioName, Bilingual> = {
+  'parallel-up': bi('Paralelní posun nahoru', 'Parallel up'),
+  'parallel-down': bi('Paralelní posun dolů', 'Parallel down'),
+  steepener: bi('Zestrmění', 'Steepener'),
+  flattener: bi('Zploštění', 'Flattener'),
+  'short-up': bi('Krátké sazby nahoru', 'Short rates up'),
+  'short-down': bi('Krátké sazby dolů', 'Short rates down'),
 }
 
 /** Where the Tier 1 figure in use came from: this run's own-funds read, or the user's override. */
@@ -228,7 +229,7 @@ function SnapshotIrrbb({ id }: { id: string }) {
                   return (
                     <tr key={`${s.scenario}-${c.currency}`} data-worst={worst ? 'true' : undefined} style={worst ? { fontWeight: 600, background: 'var(--danger-bg, transparent)' } : undefined}>
                       <td>
-                        {t(SCENARIO_LABEL[s.scenario][0], SCENARIO_LABEL[s.scenario][1])}
+                        {pick(SCENARIO_LABEL[s.scenario], language)}
                         {worst && <> <StatusBadge status="WORST" tone="danger" label={t('Nejhorší', 'Worst')} /></>}
                       </td>
                       <td>{c.currency}</td>
@@ -253,8 +254,8 @@ function SnapshotIrrbb({ id }: { id: string }) {
                 {verdict && <><br /><span data-testid="sot-verdict">{verdict}</span></>}
                 {worstScenario && worstLoss !== null && (
                   <><br /><span style={{ fontSize: 12 }}>{t(
-                    `Nejhorší scénář: ${SCENARIO_LABEL[worstScenario][0]}, ztráta EVE ${formatMoney(worstLoss, data.outlierTest.currency, 'cs')}, Tier 1 ${formatMoney(data.outlierTest.tier1Capital ?? 0, data.outlierTest.currency, 'cs')}.`,
-                    `Worst scenario: ${SCENARIO_LABEL[worstScenario][1]}, EVE loss ${formatMoney(worstLoss, data.outlierTest.currency, 'en')}, Tier 1 ${formatMoney(data.outlierTest.tier1Capital ?? 0, data.outlierTest.currency, 'en')}.`,
+                    `Nejhorší scénář: ${SCENARIO_LABEL[worstScenario].cs}, ztráta EVE ${formatMoney(worstLoss, data.outlierTest.currency, 'cs')}, Tier 1 ${formatMoney(data.outlierTest.tier1Capital ?? 0, data.outlierTest.currency, 'cs')}.`,
+                    `Worst scenario: ${SCENARIO_LABEL[worstScenario].en}, EVE loss ${formatMoney(worstLoss, data.outlierTest.currency, 'en')}, Tier 1 ${formatMoney(data.outlierTest.tier1Capital ?? 0, data.outlierTest.currency, 'en')}.`,
                   )}</span></>
                 )}
               </p>

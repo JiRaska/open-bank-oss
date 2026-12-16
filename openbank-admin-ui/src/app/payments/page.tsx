@@ -9,6 +9,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, pick, type Bilingual } from '@/lib/i18n/bilingual'
 import {
   Banknote, Search, RefreshCw, Plus, Zap, Globe, CheckCircle2, XCircle,
   Clock, AlertTriangle, Timer, ShieldCheck, AlertCircle, ChevronRight, ChevronDown
@@ -174,7 +175,7 @@ function TabNav({ active, onChange }: { active: Tab; onChange: (t: Tab) => void 
 }
 
 function VopSection({ formData, setFormData }: { formData: SepaFormData; setFormData: React.Dispatch<React.SetStateAction<SepaFormData>> }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const requestRef = useRef(0)
   const vopTone: Record<VopStatus, { text: string; bg: string; border: string }> = {
     idle: { text: 'var(--text-tertiary)', bg: 'var(--surface-2)', border: 'var(--border)' },
@@ -191,10 +192,10 @@ function VopSection({ formData, setFormData }: { formData: SepaFormData; setForm
     if (s === 'no_match') return <XCircle size={16} />
     return <ShieldCheck size={16} />
   }
-  const vopLabel: Record<string, string> = {
-    idle: '', loading: 'Ověřuji...', match: 'MATCH — jméno souhlasí',
-    close_match: 'CLOSE_MATCH — jméno se mírně liší', no_match: 'NO_MATCH — jméno nesouhlasí',
-    no_data: 'NO_DATA — ověření nedostupné',
+  const vopLabel: Record<string, Bilingual> = {
+    idle: bi('', ''), loading: bi('Ověřuji...', 'Verifying...'), match: bi('MATCH — jméno souhlasí', 'MATCH — name matches'),
+    close_match: bi('CLOSE_MATCH — jméno se mírně liší', 'CLOSE_MATCH — name slightly differs'), no_match: bi('NO_MATCH — jméno nesouhlasí', 'NO_MATCH — name does not match'),
+    no_data: bi('NO_DATA — ověření nedostupné', 'NO_DATA — verification unavailable'),
   }
   const tone = vopTone[formData.vopStatus]
   return (
@@ -253,7 +254,7 @@ function VopSection({ formData, setFormData }: { formData: SepaFormData; setForm
       {formData.vopStatus !== 'idle' && (
         <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: tone.text }}>
           {vopIcon(formData.vopStatus)}
-          {vopLabel[formData.vopStatus]}
+          {pick(vopLabel[formData.vopStatus], language)}
           {/* Only close_match carries a name — the backend never echoes one on no_match. */}
           {formData.vopStatus === 'close_match' && formData.vopResult && formData.vopResult !== 'close_match' && (
             <span style={{ fontWeight: 400 }}>{t('— na účtu:', '— on account:')} {formData.vopResult}</span>
@@ -1041,7 +1042,7 @@ function PaymentsContent() {
                   </div>
                   <div>
                     <label htmlFor="sepa-end-to-end" className="stat-label" style={{ display: 'block', marginBottom: '4px' }}>{t('End-to-End ID (nepovinný)', 'End-to-End ID (optional)')}</label>
-                    <input id="sepa-end-to-end" className="input" style={{ width: '100%', fontFamily: 'var(--font-mono)' }} placeholder="Max 35 znaků"
+                    <input id="sepa-end-to-end" className="input" style={{ width: '100%', fontFamily: 'var(--font-mono)' }} placeholder={t('Max 35 znaků', 'Max 35 chars')}
                       value={sepaForm.endToEndId} onChange={e => setSepaForm({ ...sepaForm, endToEndId: e.target.value })} />
                   </div>
                 </div>
