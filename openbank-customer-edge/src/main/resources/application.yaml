@@ -46,6 +46,9 @@ quarkus:
     # cannot verify against the JWKS as that client, and without credentials.secret Keycloak
     # answers 401 invalid_client. This service validates signed JWTs locally, so it names none.
     token:
+      # Only accept tokens minted for this customer-facing resource. Both first-party app and
+      # synthetic-retail clients receive this audience from the openbank-customers realm.
+      audience: openbank-edge
       # Pin the issuer to the customers-realm PUBLIC issuer. JWKS is fetched via the
       # in-cluster auth-server-url (keycloak.iam.svc), but customer tokens carry
       # iss=<public kc host>, so the discovered (internal) issuer != token iss — which is
