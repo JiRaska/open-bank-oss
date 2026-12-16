@@ -234,3 +234,15 @@ Nasazení ve výchozím stavu ukládá schválení operátorů do Redis. Pilotn�
 Před přepnutím úložiště pozastavte řízené požadavky a nechte stávající schválení doběhnout nebo vypršet. Ověřte, že nezůstaly čekající ani schválené a dosud nevyužité požadavky. Všechny repliky musí během provozu používat stejné úložiště. Před návratem zopakujte vyprázdnění, zachovejte tabulku PostgreSQL a uchovejte spotřebovaná rozhodnutí, aby nemohla být použita znovu.
 
 Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek. Úklid maže nejvýše 500 záznamů za minutu, pokud jsou více než den po vypršení platnosti. Před širším nasazením ověřte restart a převzetí provozu s čekajícím schválením a jediný zápis v ledgeru po opakování stejné platby.
+
+### Zopakování lokálního důkazu restartu
+
+Příkazy spusťte z kořene repozitáře s lokálním Dockerem na unixovém socketu, Javou, OPA a Pythonem s knihovnami PyYAML a cryptography. Nejprve stáhněte obrazy podle digestů, sestavte variantu s PostgreSQL a spusťte test:
+
+```sh
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --images | xargs -n1 docker pull
+OPENBANK_APPROVAL_STORE=postgres QUARKUS_PROFILE=restart-proof ./gradlew :openbank-domestic-payment:quarkusBuild
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py
+```
+
+Test používá dočasné PostgreSQL, Valkey, Redpandu a Temporal na loopbacku. Spouští dva fast-jar procesy s nasazovanou politikou OPA a syntetickými podepsanými tokeny. Po zastavení prvního procesu musí opakovaný požadavek vrátit stejné ID platby a čekající schválení musí zůstat dostupné jinému operátorovi. Důkaz pokrývá jeden záznam platby, jednu událost přijetí, jednu událost změny stavu a jeden workflow Temporal. Převzetí databáze záložní instancí a následné zaúčtování do ledgeru vyžadují samostatné testy.

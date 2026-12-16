@@ -242,3 +242,15 @@ The deployment default uses Redis for operator approvals. A pilot image can sele
 Before changing backends, quiesce governed requests and let existing approvals finish or expire. Verify that pending approvals and approved but unclaimed requests have drained. A rollout must use a single approval backend across all replicas. Apply the same drain before rolling back, retain the PostgreSQL table, and preserve consumed decisions to prevent replay.
 
 The PostgreSQL record retains the original authorization deadline and request binding. Cleanup deletes batches of up to 500 records per minute once they are more than one day past expiry. Before wider rollout, verify restart and failover with a pending approval and one ledger posting when the maker retries the same payment.
+
+### Reproduce the local restart proof
+
+Run from the repository root with a local Unix Docker endpoint, Java, OPA and Python with PyYAML and cryptography. Pull the digest-pinned images once, then build the PostgreSQL pilot artifact and run the test:
+
+```sh
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --images | xargs -n1 docker pull
+OPENBANK_APPROVAL_STORE=postgres QUARKUS_PROFILE=restart-proof ./gradlew :openbank-domestic-payment:quarkusBuild
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py
+```
+
+The test uses disposable loopback PostgreSQL, Valkey, Redpanda and Temporal. It runs two fast-jar processes with the deployed OPA policy and synthetic signed bearer tokens. After the first process stops, a submitted payment must replay with the same ID while a pending approval remains available to a distinct checker. The proof covers one payment aggregate, one submission event, one status-change event and one Temporal workflow. PostgreSQL failover and downstream ledger posting require separate tests.
