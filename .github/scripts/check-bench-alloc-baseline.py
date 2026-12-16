@@ -54,7 +54,7 @@ RE-BASELINING ONE KEY
 
       gh run download <run-id> -n libs-bench-jmh-<run-id>-a<attempt> -D /tmp/jmh
       jq '[.[] | select(.benchmark | endswith(".<Class>.<method>"))]' /tmp/jmh/results.json > one.json
-      python3 .github/scripts/check-bench-alloc-baseline.py --results one.json --ratchet-baseline
+      python3 .github/scripts/check-bench-alloc-baseline.py --results one.json --ratchet-baseline --measurement-revision <commit> --measurement-os <os> --measurement-arch <arch>
 
     `--ratchet-baseline` updates only the keys present in the results and can only LOWER a
     budget: a measurement above the existing value is refused with a ValueError.
@@ -62,7 +62,7 @@ RE-BASELINING ONE KEY
     A deliberate INCREASE of one key: run `--write-baseline` on the FULL artifact (it refuses a
     partial run, so not one.json):
 
-      python3 .github/scripts/check-bench-alloc-baseline.py --results /tmp/jmh/results.json --write-baseline
+      python3 .github/scripts/check-bench-alloc-baseline.py --results /tmp/jmh/results.json --write-baseline --measurement-revision <commit> --measurement-os <os> --measurement-arch <arch>
 
     then revert every key except the one being raised (`git diff` must show one changed line),
     and give the reason in the PR. The value still comes from the tool, never
@@ -77,7 +77,7 @@ MODES
 Usage:
     check-bench-alloc-baseline.py                              # static: sources vs baseline
     check-bench-alloc-baseline.py --results <jmh.json>         # + compare B/op
-    check-bench-alloc-baseline.py --results <jmh.json> --write-baseline
+    check-bench-alloc-baseline.py --results <jmh.json> --write-baseline --measurement-revision <commit> --measurement-os <os> --measurement-arch <arch>
     check-bench-alloc-baseline.py --self-test
 """
 
@@ -197,14 +197,40 @@ def fork_floor(metric: dict) -> float:
     return min(sum(float(x) for x in f) / len(f) for f in forks)
 
 
+def result_name(entry: dict) -> str:
+    params = entry.get("params") or {}
+    suffix = "[" + ",".join(f"{key}={params[key]}" for key in sorted(params)) + "]" if params else ""
+    return entry["benchmark"] + suffix
+
+
+def load_measurement_evidence(path: pathlib.Path, revision: str, os_name: str, arch: str) -> dict:
+    evidence = {}
+    for entry in json.loads(path.read_text(encoding="utf-8")):
+        name = result_name(entry)
+        metric = entry["secondaryMetrics"][METRIC]
+        raw_forks = metric.get("rawData") or []
+        forks = len(raw_forks)
+        versions = {key: entry.get(key) for key in ("jmhVersion", "jdkVersion", "vmName", "vmVersion")}
+        if name in UNSTABLE:
+            continue
+        if name in evidence or forks < 3 or entry.get("forks") != forks:
+            raise ValueError(f"{name}: baseline evidence requires one result with at least three measured forks")
+        if any(not samples or any(not isinstance(sample, (int, float))
+                                  or not math.isfinite(sample) or sample < 0 for sample in samples)
+               for samples in raw_forks):
+            raise ValueError(f"{name}: invalid per-fork allocation samples")
+        if not all(isinstance(value, str) and value.strip() and len(value) <= 120
+                   and value.isprintable() for value in versions.values()):
+            raise ValueError(f"{name}: missing or invalid JMH/JVM metadata")
+        evidence[name] = dict(versions, revision=revision, os=os_name, arch=arch, forks=forks)
+    return evidence
+
+
 def load_results(path: pathlib.Path) -> dict[str, float]:
     """R: benchmark -> B/op. A result without the gc profiler's metric is an error, not a zero."""
     out: dict[str, float] = {}
     for entry in json.loads(path.read_text(encoding="utf-8")):
-        name = entry["benchmark"]
-        params = entry.get("params") or {}
-        if params:
-            name += "[" + ",".join(f"{k}={params[k]}" for k in sorted(params)) + "]"
+        name = result_name(entry)
         secondary = entry.get("secondaryMetrics") or {}
         if METRIC not in secondary:
             raise ValueError(f"{path}: {name} has no {METRIC} — was JMH run with -prof gc?")
@@ -297,7 +323,7 @@ def compare(declared: set[str], baseline: dict[str, float], results: dict[str, f
     return findings, notices
 
 
-def ratchet_baseline(path: pathlib.Path, results: dict[str, float]) -> None:
+def ratchet_baseline(path: pathlib.Path, results: dict[str, float], evidence: dict | None = None) -> None:
     """Update only measured entries, preserving other budgets and metadata; never raise a budget."""
     doc = json.loads(path.read_text(encoding="utf-8"))
     baseline = doc["benchmarks"]
@@ -306,29 +332,44 @@ def ratchet_baseline(path: pathlib.Path, results: dict[str, float]) -> None:
     for name, value in results.items():
         if name not in baseline or not math.isfinite(value) or value < 0 or value > baseline[name]:
             raise ValueError(f"{name}: ratchet requires a finite measurement at or below the existing budget")
+    changed = {name for name, value in results.items() if round(value, 1) < baseline[name]}
+    if changed:
+        recorded = doc.setdefault("measurement_evidence", {})
+        for name in sorted(changed):
+            if evidence is not None:
+                recorded[name] = evidence[name]
+            else:
+                recorded.pop(name, None)
     baseline.update({name: min(float(baseline[name]), round(value, 1)) for name, value in results.items()})
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
 
 
-def write_baseline(path: pathlib.Path, results: dict[str, float]) -> None:
-    bounds = {}
-    if path.is_file():
-        bounds = json.loads(path.read_text(encoding="utf-8")).get("latency_bounds") or {}
-    doc = {
+def write_baseline(path: pathlib.Path, results: dict[str, float], evidence: dict | None = None) -> None:
+    doc = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    previous_budgets = doc.get("benchmarks", {})
+    previous_evidence = doc.get("measurement_evidence", {})
+    doc.update({
         "metric": f"{METRIC} (B/op)",
         "tolerance": f"max({REL_TOLERANCE:.0%}, {ABS_TOLERANCE_BYTES:.0f} B) above baseline",
         "regenerate": (
             "./gradlew :openbank-libs-benchmarks:jmh && python3 .github/scripts/check-bench-alloc-baseline.py "
-            "--results openbank-libs-benchmarks/build/reports/jmh/results.json --write-baseline"
+            "--results openbank-libs-benchmarks/build/reports/jmh/results.json --write-baseline "
+            "--measurement-revision <commit> --measurement-os <os> --measurement-arch <arch>"
         ),
         "benchmarks": {name: round(results[name], 1) for name in sorted(results)},
-    }
-    if bounds:
-        doc["latency_bounds"] = {k: bounds[k] for k in sorted(bounds)}
+    })
+    if evidence is not None:
+        doc["measurement_evidence"] = {
+            name: previous_evidence[name] if name in previous_evidence
+            and previous_budgets.get(name) == doc["benchmarks"][name] else evidence[name]
+            for name in sorted(results)
+        }
+    else:
+        doc.pop("measurement_evidence", None)
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
 
 
-def run(root: pathlib.Path, results_path: pathlib.Path | None, enforce: bool, write: bool) -> int:
+def run(root: pathlib.Path, results_path: pathlib.Path | None, enforce: bool, write: bool, evidence: dict | None = None) -> int:
     declared = declared_benchmarks(root)
     if not declared:
         print(f"::error::no @Benchmark found under {SOURCES} — refusing to report a pass")
@@ -344,7 +385,7 @@ def run(root: pathlib.Path, results_path: pathlib.Path | None, enforce: bool, wr
             print(f"::error::refusing to write a baseline from a partial run; missing: {', '.join(missing)}")
             return 1
         compared = {k: v for k, v in results.items() if k in declared and k not in UNSTABLE}
-        write_baseline(baseline_path, compared)
+        write_baseline(baseline_path, compared, evidence)
         print(f"wrote {BASELINE} ({len(compared)} benchmarks; {len(declared) - len(compared)} UNSTABLE, reported only)")
         return 0
     if not baseline_path.is_file():
@@ -565,6 +606,9 @@ def main() -> int:
     ap.add_argument("--enforce", action="store_true")
     ap.add_argument("--write-baseline", action="store_true")
     ap.add_argument("--ratchet-baseline", action="store_true", help="lower only measured existing budgets")
+    ap.add_argument("--measurement-revision", help="full commit SHA of the measured source")
+    ap.add_argument("--measurement-os", choices=("Linux", "Windows", "macOS"))
+    ap.add_argument("--measurement-arch", choices=("x86_64", "arm64", "aarch64"))
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
@@ -573,12 +617,26 @@ def main() -> int:
     if results is not None and not results.is_file():
         print(f"::error::{results} not found — the JMH run produced no results; refusing to report a pass")
         return 1
-    if args.ratchet_baseline:
-        if results is None or args.write_baseline:
-            ap.error("--ratchet-baseline requires --results and cannot combine with --write-baseline")
-        ratchet_baseline(pathlib.Path(args.root) / BASELINE, load_results(results))
-        return 0
-    return run(pathlib.Path(args.root), results, args.enforce, args.write_baseline)
+    evidence = None
+    if args.write_baseline or args.ratchet_baseline:
+        if results is None or (args.write_baseline and args.ratchet_baseline):
+            ap.error("select one baseline update mode and supply --results")
+        if not re.fullmatch(r"[0-9a-f]{40}", args.measurement_revision or ""):
+            ap.error("baseline updates require --measurement-revision with a full commit SHA")
+        if not args.measurement_os or not args.measurement_arch:
+            ap.error("baseline updates require the measured --measurement-os and --measurement-arch")
+        try:
+            evidence = load_measurement_evidence(
+                results, args.measurement_revision, args.measurement_os, args.measurement_arch
+            )
+            if args.ratchet_baseline:
+                ratchet_baseline(pathlib.Path(args.root) / BASELINE, load_results(results), evidence)
+                return 0
+            return run(pathlib.Path(args.root), results, args.enforce, args.write_baseline, evidence)
+        except (ValueError, KeyError) as exc:
+            print(f"::error::{exc}")
+            return 1
+    return run(pathlib.Path(args.root), results, args.enforce, False)
 
 
 if __name__ == "__main__":
