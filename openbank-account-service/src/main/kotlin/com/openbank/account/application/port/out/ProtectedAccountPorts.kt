@@ -31,15 +31,16 @@ interface ProtectedAccountRequestRepository {
     suspend fun create(request: ProtectedAccountRequest, events: List<DomainEvent>): ProtectedAccountRequest
 
     /**
-     * Load [id] `FOR UPDATE`, optionally lock and revalidate its designated account in the same
-     * transaction, optionally take the per-debtor advisory lock and read the debtor's other
-     * established protected account, apply [transition], then write the row (versioned) and its
-     * events — all in one transaction. Returns the stored state, or the unchanged one on no-op.
+     * Load [id] `FOR UPDATE`, optionally lock [requiredOpenAccountId] and verify its debtor/open
+     * state, optionally take the per-debtor advisory lock and read the debtor's other established
+     * protected account, apply [transition], then write the row (versioned) and its events — all in
+     * one transaction. The request row is always locked before the account row. Returns the stored
+     * state, or the unchanged one on no-op.
      */
     suspend fun transition(
         id: UUID,
         serializeDebtor: Boolean,
-        lockDesignatedAccount: Boolean = false,
+        requiredOpenAccountId: UUID? = null,
         transition: ProtectedAccountTransition,
     ): ProtectedAccountRequest
 
@@ -53,10 +54,10 @@ interface ProtectedAccountRequestRepository {
      * past `dueBy`, the rest past `operationalDueBy`. Only those — the sweep never loads the
      * whole open book.
      */
-    suspend fun findOverdueIds(today: LocalDate, limit: Int): List<UUID>
+    suspend fun findOverdueIds(today: LocalDate, limit: Int, excluded: Set<UUID>): List<UUID>
 
     /** Ids of unescalated, open §304c(4) re-designations already past their deadline on [today]. */
-    suspend fun findOverdueRedesignationIds(today: LocalDate, limit: Int): List<UUID>
+    suspend fun findOverdueRedesignationIds(today: LocalDate, limit: Int, excluded: Set<UUID>): List<UUID>
 
     /**
      * One page of requests, newest first, for the back-office work list. [status] and [overdue]

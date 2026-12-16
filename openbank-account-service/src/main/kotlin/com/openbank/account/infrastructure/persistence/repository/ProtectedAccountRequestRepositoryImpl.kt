@@ -30,11 +30,13 @@ import java.util.UUID
 
 /**
  * Every lifecycle change goes through [transition]: the row is read `FOR UPDATE` (so two writers
- * on one request serialise and the second sees the first's status), the entity carries `@Version`
- * (a write from a stale copy fails rather than overwriting), and establishment additionally takes a
- * transaction-scoped advisory lock on the debtor, so the "does this debtor already have a protected
- * account?" read cannot race another establishment for the same debtor. Row and outbox events
- * commit together. The id is application-assigned, hence `merge`, never an INSERT-only `persist`.
+ * on one request serialise and the second sees the first's status), an optional designated account
+ * is then locked and revalidated in the same transaction (request row before account row), the
+ * entity carries `@Version` (a write from a stale copy fails rather than overwriting), and
+ * establishment additionally takes a transaction-scoped advisory lock on the debtor, so the "does
+ * this debtor already have a protected account?" read cannot race another establishment for the
+ * same debtor. Row and outbox events commit together. The id is application-assigned, hence `merge`,
+ * never an INSERT-only `persist`.
  */
 @ApplicationScoped
 class ProtectedAccountRequestRepositoryImpl(
@@ -54,7 +56,7 @@ class ProtectedAccountRequestRepositoryImpl(
     override suspend fun transition(
         id: UUID,
         serializeDebtor: Boolean,
-        lockDesignatedAccount: Boolean,
+        requiredOpenAccountId: UUID?,
         transition: ProtectedAccountTransition,
     ): ProtectedAccountRequest = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
@@ -62,17 +64,32 @@ class ProtectedAccountRequestRepositoryImpl(
                 .onItem().ifNull().failWith { ProtectedAccountRequestNotFoundException(id) }
                 .flatMap { entity ->
                     val current = entity.toDomain()
-                    val designated = if (lockDesignatedAccount) {
-                        requireDebtorsOpenDesignatedAccount(session, current)
-                    } else {
-                        Uni.createFrom().voidItem()
-                    }
-                    designated.flatMap {
-                        val other = if (serializeDebtor) {
-                            otherEstablished(session, current)
+                    val openAccount =
+                        if (requiredOpenAccountId == null) {
+                            Uni.createFrom().voidItem()
                         } else {
-                            Uni.createFrom().nullItem()
+                            session.find(
+                                AccountEntity::class.java,
+                                requiredOpenAccountId,
+                                LockModeType.PESSIMISTIC_WRITE,
+                            ).onItem().ifNull().failWith {
+                                AccountNotFoundException("Account not found: $requiredOpenAccountId")
+                            }.invoke { account ->
+                                if (account.partyId != current.partyId) {
+                                    throw AccountNotFoundException("Account not found: $requiredOpenAccountId")
+                                }
+                                check(account.status != AccountStatus.CLOSED.name) {
+                                    "the designated account is closed"
+                                }
+                            }.replaceWithVoid()
                         }
+                    openAccount.flatMap {
+                        val other =
+                            if (serializeDebtor) {
+                                otherEstablished(session, current)
+                            } else {
+                                Uni.createFrom().nullItem()
+                            }
                         other.flatMap { otherAccount ->
                             val change = transition.apply(current, otherAccount)
                             if (change == null) {
@@ -114,25 +131,37 @@ class ProtectedAccountRequestRepositoryImpl(
         find("noticeSourceMessageId", sourceMessageId).firstResult<ProtectedAccountRequestEntity>()
     }.awaitSuspending()?.id
 
-    override suspend fun findOverdueIds(today: LocalDate, limit: Int): List<UUID> = Panache.withSession {
-        find(
-            "escalatedAt is null and status not in ?1 and " +
-                "((status = ?2 and dueBy < ?3) or (status <> ?2 and operationalDueBy < ?3)) " +
-                "order by operationalDueBy asc",
-            listOf(ProtectedAccountRequestStatus.ESTABLISHED, ProtectedAccountRequestStatus.WITHDRAWN),
-            ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE,
-            today,
-        ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
-    }.awaitSuspending().map { it.id }
+    override suspend fun findOverdueIds(today: LocalDate, limit: Int, excluded: Set<UUID>): List<UUID> =
+        Panache.withSession {
+            val exclusion = if (excluded.isEmpty()) "" else " and id not in :excluded"
+            val params = mutableMapOf<String, Any>(
+                "finished" to listOf(
+                    ProtectedAccountRequestStatus.ESTABLISHED,
+                    ProtectedAccountRequestStatus.WITHDRAWN,
+                ),
+                "awaiting" to ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE,
+                "today" to today,
+            )
+            if (excluded.isNotEmpty()) params["excluded"] = excluded
+            find(
+                "escalatedAt is null and status not in :finished and " +
+                    "((status = :awaiting and dueBy < :today) or (status <> :awaiting and operationalDueBy < :today))" +
+                    exclusion + " order by operationalDueBy asc",
+                params,
+            ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
+        }.awaitSuspending().map { it.id }
 
-    override suspend fun findOverdueRedesignationIds(today: LocalDate, limit: Int): List<UUID> = Panache.withSession {
-        find(
-            "redesignationEscalatedAt is null and redesignationStatus in ?1 and redesignationDueBy < ?2 " +
-                "order by redesignationDueBy asc",
-            OPEN_REDESIGNATION,
-            today,
-        ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
-    }.awaitSuspending().map { it.id }
+    override suspend fun findOverdueRedesignationIds(today: LocalDate, limit: Int, excluded: Set<UUID>): List<UUID> =
+        Panache.withSession {
+            val exclusion = if (excluded.isEmpty()) "" else " and id not in :excluded"
+            val params = mutableMapOf<String, Any>("open" to OPEN_REDESIGNATION, "today" to today)
+            if (excluded.isNotEmpty()) params["excluded"] = excluded
+            find(
+                "redesignationEscalatedAt is null and redesignationStatus in :open and redesignationDueBy < :today" +
+                    exclusion + " order by redesignationDueBy asc",
+                params,
+            ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
+        }.awaitSuspending().map { it.id }
 
     override suspend fun list(
         status: ProtectedAccountRequestStatus?,
@@ -186,19 +215,4 @@ class ProtectedAccountRequestRepositoryImpl(
         payload = objectMapper.writeValueAsString(this),
         createdAt = occurredAt,
     )
-}
-
-/**
- * The row lock serializes this check with the close update. If close committed first, the locked
- * read sees CLOSED and the request/outbox transaction rolls back; if confirm locked first, its
- * event commits before close can update the account.
- */
-private fun requireDebtorsOpenDesignatedAccount(session: Session, current: ProtectedAccountRequest): Uni<Void> {
-    val accountId = current.redesignation?.designation?.accountId ?: return Uni.createFrom().voidItem()
-    return session.find(AccountEntity::class.java, accountId, LockModeType.PESSIMISTIC_WRITE)
-        .onItem().ifNull().failWith { AccountNotFoundException("Account not found: $accountId") }
-        .invoke { account ->
-            if (account.partyId != current.partyId) throw AccountNotFoundException("Account not found: $accountId")
-            check(account.status != AccountStatus.CLOSED.name) { "the designated account is closed" }
-        }.replaceWithVoid()
 }

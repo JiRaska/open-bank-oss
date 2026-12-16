@@ -140,10 +140,12 @@ class ProtectedAccountRedesignationService(
                 )
             }
         }
-        // The repository locks and revalidates the designated account in the request/outbox
-        // transaction; the earlier read above is only an optimistic-concurrency precheck.
         val today = accountingClock.today()
-        return requests.transition(id, serializeDebtor = false, lockDesignatedAccount = true) { current, _ ->
+        return requests.transition(
+            id = id,
+            serializeDebtor = false,
+            requiredOpenAccountId = before.redesignation?.designation?.accountId,
+        ) { current, _ ->
             current.requireReviewVersion(expectedVersion)
             val done = current.confirmRedesignation(by, today, now)
             val cycle = checkNotNull(done.redesignation)
@@ -199,8 +201,8 @@ class ProtectedAccountRedesignationService(
         return escalated
     }
 
-    suspend fun overdueIds(limit: Int = SWEEP_BATCH): List<UUID> =
-        requests.findOverdueRedesignationIds(accountingClock.today(), limit)
+    suspend fun overdueIds(limit: Int = SWEEP_BATCH, excluded: Set<UUID> = emptySet()): List<UUID> =
+        requests.findOverdueRedesignationIds(accountingClock.today(), limit, excluded)
 
     suspend fun list(
         status: ProtectedAccountRequestStatus?,
