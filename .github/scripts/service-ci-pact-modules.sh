@@ -114,6 +114,10 @@ is_inert_service_path() {
       # relevant. Both halves are self-tested below.
       if is_service_ci_recipe_path "$1"; then return 1; fi
       return 0 ;;
+    perf/k6/owned-transaction-read.js|perf/k6/owned-transaction-read.test.cjs|\
+    perf/profiles/adr-0356-owned-transaction-read.md)
+      # The owned-read workload has its own offline Node test. Literal JVM readers still expand.
+      return 0 ;;
     openbank-document-renderer/requirements.txt)
       # Main's Python sidecar lock remains outside the JVM lane.
       return 0 ;;

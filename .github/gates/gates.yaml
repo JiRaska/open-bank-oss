@@ -2661,6 +2661,7 @@ gates:
       python3 .github/scripts/test-updater-global-run.py
       python3 .github/scripts/test-updater-global-slot.py
       python3 .github/scripts/test-k6-advisory-baseline.py
+      node --test perf/k6/owned-transaction-read.test.cjs
       COMPARE_K6_BASELINE_SCRIPT=.github/scripts/compare-k6-baseline.py python3 .github/scripts/test_compare_k6_baseline.py
       python3 .github/scripts/test-ui-required-build.py
       python3 .github/scripts/test-dr-network-policy-generation.py
