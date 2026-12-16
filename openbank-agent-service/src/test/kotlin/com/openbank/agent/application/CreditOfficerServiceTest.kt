@@ -46,7 +46,7 @@ class CreditOfficerServiceTest {
                 this@CreditOfficerServiceTest.dossier
         }
         val chat = mockk<AgentChatService>()
-        coEvery { chat.run(any(), any(), any(), any(), any(), any(), any(), any()) } returns
+        coEvery { chat.run(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
             AgentChatService.ChatOutcome(reply = reply, model = "gpt", toolCalls = emptyList())
         val repository = mockk<CreditOfficerBriefRepository> { every { insert(any()) } returns Unit }
         val service = CreditOfficerService(
@@ -80,6 +80,7 @@ class CreditOfficerServiceTest {
                 eq(emptySet()),
                 eq(false),
                 eq(false),
+                eq(false),
             )
         }
     }
@@ -93,7 +94,7 @@ class CreditOfficerServiceTest {
             every { defaultModelId() } returns "local"
         }
         val chat = mockk<AgentChatService>()
-        coEvery { chat.run(any(), any(), any(), any(), any(), any(), any(), any()) } returns
+        coEvery { chat.run(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
             AgentChatService.ChatOutcome(reply = reply, model = "local", toolCalls = emptyList())
         val service = CreditOfficerService(
             mockk { every { dossier(id) } returns this@CreditOfficerServiceTest.dossier },
@@ -108,7 +109,9 @@ class CreditOfficerServiceTest {
         service.generate(id, null, "officer")
 
         coVerify(exactly = 1) {
-            chat.run(any(), any(), any(), eq("local"), eq("credit_officer"), eq(emptySet()), eq(true), eq(false))
+            chat.run(
+                any(), any(), any(), eq("local"), eq("credit_officer"), eq(emptySet()), eq(true), eq(false), eq(false),
+            )
         }
     }
 
@@ -146,14 +149,40 @@ class CreditOfficerServiceTest {
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("synthetic")
         verify(exactly = 0) { lending.dossier(any()) }
-        coVerify(exactly = 0) { chat.run(any(), any(), any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { chat.run(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { repository.insert(any()) }
+    }
+
+    @Test
+    fun `invalid raw output fails closed without persistence when model classification is disabled`() {
+        val chat = mockk<AgentChatService>()
+        coEvery { chat.run(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
+            AgentChatService.ChatOutcome(
+                reply = "Uncanonical cited PII: alice@example.test",
+                model = "gpt",
+                toolCalls = emptyList(),
+            )
+        val repository = mockk<CreditOfficerBriefRepository>()
+        val service = CreditOfficerService(
+            mockk { every { dossier(id) } returns this@CreditOfficerServiceTest.dossier },
+            chat,
+            repository,
+            mapper,
+            gateway(),
+            CreditOfficerBriefValidator(mapper),
+            SyntheticTaintContext().apply { tainted = true },
+        ).also { it.allowHostedModels = true }
+
+        assertThatThrownBy {
+            runBlocking { service.generate(id, null, "officer") }
+        }.isInstanceOf(IllegalArgumentException::class.java)
         verify(exactly = 0) { repository.insert(any()) }
     }
 
     @Test
     fun `unavailable model persists nothing`(): Unit = runBlocking {
         val chat = mockk<AgentChatService>()
-        coEvery { chat.run(any(), any(), any(), any(), any(), any(), any(), any()) } returns
+        coEvery { chat.run(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
             AgentChatService.ChatOutcome(
                 reply = "unavailable",
                 model = "gpt",

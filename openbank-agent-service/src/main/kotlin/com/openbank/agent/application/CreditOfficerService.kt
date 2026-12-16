@@ -110,6 +110,9 @@ class CreditOfficerService @Inject constructor(
             offeredToolNames = emptySet(),
             sensitive = !allowHostedModels,
             proposalExpected = false,
+            // The unrestricted LiteLLM classifier is not covered by the selected model's routing.
+            // Canonical validation below remains the fail-closed output control for this workflow.
+            modelContentSafetyEnabled = false,
         )
         if (outcome.unavailable) throw ModelUnavailableException()
         val brief = validator.validate(outcome.reply, dossier)
