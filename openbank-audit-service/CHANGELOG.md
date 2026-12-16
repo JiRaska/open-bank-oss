@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.35.0...audit-service-v0.36.0) (2026-12-16)
+
+
+### Features
+
+* **audit:** weekly live attestation of KMS-signed audit anchors ([#18968](https://github.com/JiRaska/open-bank-oss/issues/18968)) ([8da980c](https://github.com/JiRaska/open-bank-oss/commit/8da980cf8a02b11c6a3748116d3dd95816170c0d))
+
 ## [0.35.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.34.1...audit-service-v0.35.0) (2026-12-12)
 
 

@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+import { isLosslessNumber } from 'lossless-json'
 import type { ProductRevision } from '@/lib/generated/product-catalog-v2'
 
 export type CatalogDiffKind = 'ADDED' | 'REMOVED' | 'CHANGED'
@@ -23,6 +24,11 @@ export function catalogRevisionEditorDocument(revision: ProductRevision): Record
 
 export function diffCatalogDocuments(before: unknown, after: unknown, path = '$'): CatalogDiffEntry[] {
   if (Object.is(before, after)) return []
+  if (isLosslessNumber(before) || isLosslessNumber(after)) {
+    if (isLosslessNumber(before) && isLosslessNumber(after) && before.value === after.value) return []
+    return [{ path, kind: 'CHANGED', before: isLosslessNumber(before) ? before.value : before,
+      after: isLosslessNumber(after) ? after.value : after }]
+  }
   if (isObject(before) && isObject(after)) {
     const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()
     return keys.flatMap(key => {

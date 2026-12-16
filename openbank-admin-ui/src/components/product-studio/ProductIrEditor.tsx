@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react'
 import { FileJson, ShieldCheck } from 'lucide-react'
 import { catalogV2Operation, type ProductRevision } from '@/lib/product-catalog-v2'
-import { irEditorText, irSaveGate, parseIrText, revisionRequestWithBehaviour, type IrLintVerdict } from '@/lib/product-ir-editor'
+import { irEditorText, irSaveGate, parseIrText, revisionRequestWithBehaviour, serializeIrBody, type IrLintVerdict } from '@/lib/product-ir-editor'
 
 /**
  * ADR-0352 phase 5b: edit a revision's product IR. Lint is the catalog's server-side parser (the one
@@ -39,7 +39,10 @@ export function ProductIrEditor({ revision, t, onSaved }: {
     if (!parsed.ok) { setVerdict(null); setMessage(t('IR není validní JSON', 'IR is not valid JSON') + `: ${parsed.error}`); return }
     setBusy(true); setMessage('')
     try {
-      const result = await catalogV2Operation('lintProductIrV2', { body: { ir: parsed.ir } })
+      const result = await catalogV2Operation('lintProductIrV2', {
+        body: { ir: parsed.ir },
+        serializeBody: body => serializeIrBody(body, 'ir', text),
+      })
       setVerdict({ text, result })
     } catch (error) {
       setVerdict(null)
@@ -55,6 +58,7 @@ export function ProductIrEditor({ revision, t, onSaved }: {
         pathParameters: { offeringId: revision.offeringId, revisionId: revision.id },
         headers: { 'If-Match': `"${revision.revision}"` },
         body: revisionRequestWithBehaviour(revision, gate.ir),
+        serializeBody: body => serializeIrBody(body, 'behaviour', text),
       })
       setMessage(t('IR uloženo do draftu', 'IR saved to the draft'))
       await onSaved()

@@ -4,6 +4,7 @@
 import { Children, cloneElement, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Activity, ChevronDown, ExternalLink, RefreshCw } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { type Bilingual } from '@/lib/i18n/bilingual'
 import styles from './ContextualInsights.module.css'
 
 export interface InsightPanel {
@@ -17,10 +18,8 @@ export interface InsightPanel {
 
 interface Props {
   dashboardUid: string
-  titleCs: string
-  titleEn: string
-  descriptionCs: string
-  descriptionEn: string
+  title: Bilingual
+  description: Bilingual
   panels: InsightPanel[]
   from?: string
   to?: string
@@ -39,7 +38,7 @@ function utcBoundary(value: string | undefined, end: boolean) {
 }
 
 export function ContextualInsights({
-  dashboardUid, titleCs, titleEn, descriptionCs, descriptionEn, panels,
+  dashboardUid, title, description, panels,
   from, to, defaultOpen = false, variables, children,
 }: Props) {
   const { t } = useLanguage()
@@ -69,8 +68,8 @@ export function ContextualInsights({
         <span className={styles.icon}><Activity size={17} aria-hidden="true" /></span>
         <span className={styles.copy}>
           <span className={styles.eyebrow}>{t('Živý provozní přehled', 'Live operational insight')}</span>
-          <span className={styles.title}>{t(titleCs, titleEn)}</span>
-          <span className={styles.description}>{t(descriptionCs, descriptionEn)}</span>
+          <span className={styles.title}>{t(title.cs, title.en)}</span>
+          <span className={styles.description}>{t(description.cs, description.en)}</span>
         </span>
         <ChevronDown size={18} aria-hidden="true" className={open ? styles.chevronOpen : styles.chevron} />
       </button>
@@ -83,7 +82,7 @@ export function ContextualInsights({
         </a>
       </div>
     </div>
-    {open && <div id={contentId} className={styles.body} role="region" aria-label={t(titleCs, titleEn)}>
+    {open && <div id={contentId} className={styles.body} role="region" aria-label={t(title.cs, title.en)}>
       {children}
       <p className={styles.freshness}>{from && to
         ? t('Živá data · UTC · období je převzaté z této stránky', 'Live data · UTC · period follows this page')

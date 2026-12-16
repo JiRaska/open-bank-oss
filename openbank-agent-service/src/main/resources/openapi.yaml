@@ -8,7 +8,7 @@ openapi: "3.1.0"
 info:
   title: OpenBank Agent Service API (MCP)
 
-  version: "1.23.0"
+  version: "1.24.0"
   description: |
     Model Context Protocol (MCP) 2.0 server exposing OpenBank domain operations as AI-callable tools.
     All requests use JSON-RPC 2.0 over HTTP POST `/mcp`.
@@ -299,6 +299,112 @@ paths:
           description: Offering or revision not found
         "503":
           description: No capability-approved review model is available
+
+  /agent/credit-officer/capability:
+    get:
+      tags: [agent]
+      operationId: creditOfficerCapability
+      summary: List only models eligible for the officer drafting workflow
+      description: Hosted sandbox models are hidden unless the request carries a verified synthetic taint; self-hosted models do not require that taint.
+      responses:
+        "200":
+          description: Capability; unavailable means officers continue without AI
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditOfficerCapability' }
+        "401": { description: Missing or invalid bearer }
+        "403": { description: Officer role required }
+  /agent/credit-officer/{applicationId}/briefs:
+    post:
+      tags: [agent]
+      operationId: createCreditOfficerBrief
+      summary: Draft a source-cited brief without changing the lending application
+      description: Reads the caller-authorized dossier, calls a model with no tools and persists only an immutable draft. Hosted processing requires the synthetic-data sandbox opt-in.
+      parameters:
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreditOfficerGenerateRequest' }
+      responses:
+        "201":
+          description: Validated immutable brief and its provenance
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditOfficerBrief' }
+        "400": { description: Invalid identifier, model choice or model output }
+        "401": { description: Missing or invalid bearer }
+        "403": { description: Caller cannot read the dossier }
+        "503": { description: No eligible model is available }
+  /agent/credit-officer/applications/{applicationId}/briefs/latest:
+    get:
+      tags: [agent]
+      operationId: getLatestCreditOfficerBrief
+      summary: Restore the newest caller-authorized brief for one application
+      description: Revalidates the operator bearer against the lending dossier before returning any brief or feedback.
+      parameters:
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Newest immutable brief and chronological feedback history
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditOfficerBrief' }
+        "400": { description: Invalid application identifier }
+        "401": { description: Missing or invalid bearer }
+        "403": { description: Caller cannot read the dossier }
+        "404": { description: No brief exists for this application }
+  /agent/credit-officer/briefs/{briefId}:
+    get:
+      tags: [agent]
+      operationId: getCreditOfficerBrief
+      summary: Reload an immutable brief and its separate officer feedback
+      parameters:
+        - name: briefId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Persisted brief
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditOfficerBrief' }
+        "401": { description: Missing or invalid bearer }
+        "403": { description: Caller cannot read the dossier }
+        "404": { description: Brief not found }
+  /agent/credit-officer/briefs/{briefId}/feedback:
+    post:
+      tags: [agent]
+      operationId: recordCreditOfficerFeedback
+      summary: Record officer feedback about draft quality, never a credit decision
+      parameters:
+        - name: briefId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreditOfficerFeedbackRequest' }
+      responses:
+        "200":
+          description: Original brief unchanged, feedback stored separately
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditOfficerBrief' }
+        "400": { description: Invalid feedback }
+        "401": { description: Missing or invalid bearer }
+        "403": { description: Caller cannot read the dossier }
+        "404": { description: Brief not found }
 
   /agent/oversight/run:
     post:
@@ -681,6 +787,74 @@ paths:
 
 components:
   schemas:
+    CreditOfficerCapability:
+      type: object
+      required: [available, models]
+      properties:
+        available: { type: boolean }
+        mode: { type: [string, 'null'], enum: [sandbox-hosted, self-hosted, 'null'] }
+        defaultModel: { type: [string, 'null'] }
+        models:
+          type: array
+          items:
+            type: object
+            required: [id, provider, sensitivity]
+            properties:
+              id: { type: string }
+              provider: { type: string }
+              sensitivity: { type: string }
+    CreditOfficerGenerateRequest:
+      type: object
+      properties:
+        model: { type: string, maxLength: 200 }
+    CreditOfficerFeedbackRequest:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [ACCEPT, EDIT, REJECT] }
+        editedMemo: { type: string, maxLength: 12000 }
+    CreditOfficerBrief:
+      type: object
+      required: [id, applicationId, brief, dossierHash, modelId, promptVersion, actor, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        applicationId: { type: string, format: uuid }
+        brief:
+          type: object
+          required: [summary, facts, openItems, memo, customerExplanation, sources, dossierOpenItems, policy]
+          properties:
+            summary: { type: string, const: Credit officer evidence brief. }
+            facts: { type: array, items: { type: object } }
+            openItems: { type: array, items: { type: object } }
+            memo: { type: string, const: Review the cited dossier evidence and open items. }
+            customerExplanation: { type: string, const: The cited evidence and outstanding items are available for review. }
+            sources: { type: array, items: { type: object } }
+            dossierOpenItems: { type: array, items: { type: object } }
+            policy: { type: object, description: Unmodified engine result supplied by lending }
+        dossierHash: { type: string, pattern: '^[0-9a-f]{64}$' }
+        modelId: { type: string }
+        promptVersion: { type: string, const: credit-officer.v1 }
+        actor: { type: string }
+        createdAt: { type: string, format: date-time }
+        feedback: { type: [string, 'null'], enum: [ACCEPT, EDIT, REJECT, 'null'] }
+        editedMemo: { type: [string, 'null'] }
+        editDistance: { type: [integer, 'null'] }
+        feedbackActor: { type: [string, 'null'] }
+        feedbackAt: { type: [string, 'null'], format: date-time }
+        feedbackHistory:
+          type: array
+          items: { $ref: '#/components/schemas/CreditOfficerFeedback' }
+    CreditOfficerFeedback:
+      type: object
+      required: [id, briefId, action, actor, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        briefId: { type: string, format: uuid }
+        action: { type: string, enum: [ACCEPT, EDIT, REJECT] }
+        editedMemo: { type: [string, 'null'] }
+        editDistance: { type: [integer, 'null'], minimum: 0 }
+        actor: { type: string }
+        createdAt: { type: string, format: date-time }
     McpRequest:
       type: object
       required: [jsonrpc, method]

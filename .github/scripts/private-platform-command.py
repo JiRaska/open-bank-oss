@@ -52,7 +52,9 @@ def main():
         except OSError:
             print("::error::Could not write the fixed platform result summary.")
             return 72
-    return 0 if success else code
+    # Detailed exit 2 is a successful non-empty plan for tofu, but a failed
+    # PR/push preview gate here. Scheduled drift has a separate wrapper.
+    return code
 
 
 if __name__ == "__main__":

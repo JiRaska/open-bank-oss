@@ -13,6 +13,7 @@ import * as Sentry from '@sentry/nextjs'
  * Its only jobs: report to GlitchTip (ADR-0075) and render a calm, bilingual-neutral
  * fallback (never Next's bare default, per CLAUDE.md rule #1). The richer [error.tsx]
  * handles everything below the root layout.
+ * @czech-artefact renders outside the i18n LanguageProvider, so both languages are shown statically by design
  */
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {

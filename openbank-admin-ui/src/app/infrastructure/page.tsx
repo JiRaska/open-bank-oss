@@ -6,6 +6,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import {
   Server, Database, Activity, RefreshCw, AlertTriangle,
   Lock, Layers, HardDrive, CheckCircle2, XCircle, LayoutTemplate, Eye,
@@ -213,9 +214,8 @@ export default function InfrastructurePage() {
       />
 
       <ContextualInsights dashboardUid="openbank-evb" panels={EVENT_INSIGHTS}
-        titleCs="Tok událostí" titleEn="Event processing"
-        descriptionCs="Spolehlivost předávání, dead letters a služby, ve kterých se práce hromadí."
-        descriptionEn="Delivery reliability, dead letters and services where work accumulates." />
+        title={bi('Tok událostí', 'Event processing')}
+        description={bi('Spolehlivost předávání, dead letters a služby, ve kterých se práce hromadí.', 'Delivery reliability, dead letters and services where work accumulates.')} />
 
       {unavailable && (
         <div style={{
