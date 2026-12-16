@@ -13,6 +13,7 @@ import com.openbank.libs.domain.error.ResourceNotFoundException
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /** The stored tombstone and whether this call performed the atomic erasure. */
@@ -44,7 +45,7 @@ class ClientDocumentErasureService(private val documents: ClientDocumentReposito
         val current = documents.find(requestId, documentId)
             ?: throw ResourceNotFoundException("Unknown client document: $documentId")
         if (current.erasure != null) return ClientDocumentErasureResult(current, erased = false)
-        val at = Instant.now(clock)
+        val at = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
         val erased = documents.erase(
             documentId,
             ClientDocumentErasure(at, actor, reason),
@@ -66,7 +67,7 @@ class ClientDocumentErasureService(private val documents: ClientDocumentReposito
 
     /** True when this call erased the content; false when it was already gone. */
     suspend fun eraseExpired(documentId: UUID): Boolean {
-        val at = Instant.now(clock)
+        val at = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
         return documents.erase(
             documentId,
             ClientDocumentErasure(at, RETENTION_ACTOR, ErasureReason.RETENTION_EXPIRED),
