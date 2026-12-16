@@ -96,6 +96,8 @@ export interface StepUpRequest {
   /** Serialised body, exactly as sent. */
   body?: string
   contentType?: string
+  /** Optimistic write precondition, preserved over the Keycloak redirect. */
+  ifMatch?: string
 }
 
 interface PendingStepUp {
@@ -110,11 +112,11 @@ export const PENDING_STEP_UP_KEY = 'openbank.stepUp.pending'
 export const PENDING_STEP_UP_TTL_MS = 10 * 60_000
 
 /**
- * SHA-256 over method, URL and body — the identity a retry is bound to. Unkeyed, so it detects
+ * SHA-256 over method, URL, write precondition and body — the identity a retry is bound to. Unkeyed, so it detects
  * corruption or accidental change only, not deliberate tampering.
  */
 export async function requestDigest(req: StepUpRequest): Promise<string> {
-  const canonical = JSON.stringify([req.method.toUpperCase(), req.url, req.contentType ?? '', req.body ?? ''])
+  const canonical = JSON.stringify([req.method.toUpperCase(), req.url, req.contentType ?? '', req.body ?? '', req.ifMatch ?? ''])
   const bytes = new TextEncoder().encode(canonical)
   const hash = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
@@ -254,5 +256,6 @@ export async function resumePendingStepUp(
 export function sendStepUpRequest(req: StepUpRequest, fetchFn: typeof fetch = fetch): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (req.contentType) headers['Content-Type'] = req.contentType
+  if (req.ifMatch) headers['If-Match'] = req.ifMatch
   return fetchFn(req.url, { method: req.method, headers, body: req.body, cache: 'no-store' })
 }

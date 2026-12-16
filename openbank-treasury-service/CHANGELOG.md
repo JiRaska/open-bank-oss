@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.23.2](https://github.com/JiRaska/open-bank-oss/compare/treasury-service-v0.23.1...treasury-service-v0.23.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **libs:** classify close evidence outcomes ([#18983](https://github.com/JiRaska/open-bank-oss/issues/18983)) ([4cac6d4](https://github.com/JiRaska/open-bank-oss/commit/4cac6d42eccf1f5a9c95ec8e704bd17845f9d923))
+
+## [0.23.1](https://github.com/JiRaska/open-bank-oss/compare/treasury-service-v0.23.0...treasury-service-v0.23.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **libs-domain:** shared ISO 6166 ISIN validator ([#18941](https://github.com/JiRaska/open-bank-oss/issues/18941)) ([82e35e8](https://github.com/JiRaska/open-bank-oss/commit/82e35e8c4fb1b554771fa26fba8cfb0a087512e9))
+
 ## [0.23.0](https://github.com/JiRaska/open-bank-oss/compare/treasury-service-v0.22.1...treasury-service-v0.23.0) (2026-11-23)
 
 

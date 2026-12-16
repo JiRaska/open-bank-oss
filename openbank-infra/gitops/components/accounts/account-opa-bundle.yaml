@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: account-service
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "1ebb98ff12357f27"
+    openbank.tech/policy-checksum: "f8ae2dbb2cb20b25"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -977,22 +977,44 @@ data:
     # identity holding two of those duties. Human-only:
     # no machine has a reason here, and the veto below keeps the matrix path shut too.
     # Not in rules.yaml role_action_matrix on purpose — a matrix line is a machine grant no policy vetoes.
+    #
+    # Front-line staff (ROLE_OPERATOR, ROLE_SUPERVISOR) serve the debtor who ASKED for the account:
+    # they read the request, file it on the client's behalf and record the client's withdrawal.
+    # Recording the court notice (the evidence that unlocks the duty) and every DECISION (propose,
+    # approve/reject, withdrawal confirm/decline) stay with the legal roles; four-eyes is unchanged. These are
+    # explicit grants: account.protected.* is excluded from operator-read-any and operator writes.
     protected_account_grants := {
-    	"account.protected.request": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+    	"account.protected.request": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
     	"account.protected.read": {
     		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
-    		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+    		"ROLE_COMPLIANCE", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_SUPERVISOR",
     	},
     	# The notice can unlock an enforcement exception, so it is recorded by intake or counsel,
-    	# never by the officer who proposes (the service also refuses recorder == maker/checker).
+    	# never by the officer who proposes nor by front-line staff (the service also refuses
+    	# recorder == maker/checker).
     	"account.protected.notice": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_COUNSEL"},
     	"account.protected.propose": {"ROLE_LEGAL_OFFICER"},
     	# approve AND reject: both are the checker's decision on a proposal.
     	"account.protected.establish": {"ROLE_LEGAL_APPROVER"},
     	# the debtor's signed withdrawal is recorded by intake or an officer, and confirmed or
     	# declined by an approver — a second identity (the service refuses the same person).
-    	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+    	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
     	"account.protected.withdrawDecide": {"ROLE_LEGAL_APPROVER"},
+    	# The paged work list is for legal, compliance and audit staff. Front-line detail access
+    	# stays request-ID based and does not disclose which debtors are in enforcement.
+    	# Deliberately NOT named `*.list`/`*.read`: rest.rego's operator-read-any grants every such
+    	# action to ROLE_OPERATOR/ROLE_ADMIN, and which debtors are in enforcement is itself
+    	# sensitive (the same tipping-off reasoning as rules.yaml's kyb.monitoring.queue.list).
+    	"account.protected.queue": {
+    		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+    		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+    	},
+    	# §304c(4) re-designation of the enforced account: a legal officer records the bank's call on
+    	# the debtor, intake or an officer records the debtor's signed designation, and an approver
+    	# confirms or rejects it — the service refuses a confirmer who called or recorded.
+    	"account.protected.redesignationRequest": {"ROLE_LEGAL_OFFICER"},
+    	"account.protected.redesignate": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+    	"account.protected.redesignationDecide": {"ROLE_LEGAL_APPROVER"},
     }
 
     allowed_reasons contains "legal-protected-account" if {
@@ -1177,9 +1199,9 @@ data:
 
     # ADR-0380 B2: Transaction pins account-owned immutable booking context before persistence.
     allowed_reasons contains "service-transaction-account-read" if {
-        input.principal.type == "HUMAN"
-        machine_named("service-account-openbank-transaction")
-        input.action == "account.read"
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-transaction")
+    	input.action == "account.read"
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0

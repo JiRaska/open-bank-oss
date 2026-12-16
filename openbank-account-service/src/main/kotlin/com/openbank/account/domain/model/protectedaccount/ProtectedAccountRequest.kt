@@ -37,7 +37,15 @@ import java.util.UUID
  *   its document reference), a different one confirms or declines it; neither may be the
  *   proposer or the notice recorder. While pending the request cannot progress, and the sweep
  *   still escalates it.
+ * - **Re-designation (§304c(4))** — on an ESTABLISHED request a legal officer records the bank's
+ *   call on the debtor to designate a new enforced account; the deadline is frozen with its
+ *   provenance. One identity records the debtor's signed designation, a different one (never the
+ *   caller nor the recorder) confirms it; only then does [enforcedAccountId] switch. A rejection
+ *   returns the cycle to REQUESTED with the deadline unchanged. Escalated once when overdue.
  */
+// TooManyFunctions: each function is one statutory transition of this single aggregate; the rules
+// must stay together so the four-eyes invariants are checked in one place.
+@Suppress("TooManyFunctions")
 data class ProtectedAccountRequest(
     val id: UUID,
     val partyId: UUID,
@@ -52,6 +60,8 @@ data class ProtectedAccountRequest(
     val status: ProtectedAccountRequestStatus,
     val courtNotice: CourtNotice?,
     val createdAt: Instant,
+    /** Authenticated staff member who filed the request; null only on pre-V45 historical rows. */
+    val requestedBy: String? = null,
     val proposedBy: String? = null,
     val approvedBy: String? = null,
     /** Exact legal-evidence snapshot approved for this opening; never part of the historical notice. */
@@ -71,6 +81,8 @@ data class ProtectedAccountRequest(
     val duplicateDiscoveredAt: Instant? = null,
     val courtsNotifyBy: LocalDate? = null,
     val escalation: ProtectedAccountEscalation? = null,
+    /** §304c(4): the current re-designation cycle of the enforced account, if any. */
+    val redesignation: Redesignation? = null,
     /** Optimistic-lock version, carried through so a stale write fails instead of overwriting. */
     val version: Long = 0,
 ) {
@@ -209,6 +221,100 @@ data class ProtectedAccountRequest(
         return copy(pendingWithdrawal = null)
     }
 
+    /** §304c(4) maker step 1: record the bank's call on the debtor to designate a new enforced account. */
+    fun requestRedesignation(
+        by: String,
+        letterReference: String,
+        requestedOn: LocalDate,
+        deadline: RedesignationDeadline,
+        at: Instant,
+    ): ProtectedAccountRequest {
+        check(status == ProtectedAccountRequestStatus.ESTABLISHED) {
+            "protected-account request $id cannot start a re-designation from $status"
+        }
+        check(redesignation?.open != true) { "protected-account request $id already has an open re-designation" }
+        return copy(
+            redesignation = Redesignation(
+                status = RedesignationStatus.REQUESTED,
+                requestedBy = by,
+                requestedOn = requestedOn,
+                letterReference = letterReference,
+                dueBy = deadline.dueBy,
+                deadlineBasis = deadline.basis,
+                requestedAt = at,
+            ),
+        )
+    }
+
+    /**
+     * Maker: record the debtor's signed designation. [accountId] must already be validated by the
+     * caller as the debtor's own open account at this bank; the domain refuses the protected
+     * account itself and the account that is already enforced.
+     */
+    fun recordDesignation(
+        accountId: UUID,
+        by: String,
+        documentReference: String,
+        at: Instant,
+    ): ProtectedAccountRequest {
+        val cycle = openRedesignation(RedesignationStatus.REQUESTED)
+        require(accountId != this.accountId) { "the protected account cannot be designated as the enforced account" }
+        require(accountId != enforcedAccountId) { "the designated account is already the enforced account" }
+        return copy(
+            redesignation = cycle.copy(
+                status = RedesignationStatus.DESIGNATED,
+                designation = Designation(accountId, by, documentReference, at),
+            ),
+        )
+    }
+
+    /** Checker: confirm the designation; the enforced account switches. Never the caller or the recorder. */
+    fun confirmRedesignation(by: String, on: LocalDate, at: Instant): ProtectedAccountRequest {
+        val cycle = openRedesignation(RedesignationStatus.DESIGNATED)
+        val designation = checkNotNull(cycle.designation)
+        redesignationConflict(by, cycle)?.let { throw SameMakerCheckerException(id, it) }
+        return copy(
+            enforcedAccountId = designation.accountId,
+            redesignation = cycle.copy(
+                status = RedesignationStatus.COMPLETED,
+                designation = null,
+                completion = RedesignationCompletion(designation, by, enforcedAccountId, on, at),
+            ),
+        )
+    }
+
+    /** Checker: reject the recorded designation; the cycle returns to REQUESTED, deadline unchanged. */
+    fun rejectDesignation(by: String, reason: String, at: Instant): ProtectedAccountRequest {
+        val cycle = openRedesignation(RedesignationStatus.DESIGNATED)
+        require(reason.isNotBlank()) { "rejection reason is required" }
+        require(reason.codePointCount(0, reason.length) <= MAX_REDESIGNATION_REJECTION_REASON) {
+            "rejection reason exceeds $MAX_REDESIGNATION_REJECTION_REASON characters"
+        }
+        redesignationConflict(by, cycle)?.let { throw SameMakerCheckerException(id, it) }
+        return copy(
+            redesignation = cycle.copy(
+                status = RedesignationStatus.REQUESTED,
+                designation = null,
+                lastRejection = Rejection(by, reason, at),
+            ),
+        )
+    }
+
+    /** Escalate an open re-designation once when [today] is past its deadline. */
+    fun escalateRedesignationIfOverdue(today: LocalDate, at: Instant): ProtectedAccountRequest? {
+        val cycle = redesignation ?: return null
+        if (!cycle.open || cycle.escalatedAt != null || !today.isAfter(cycle.dueBy)) return null
+        return copy(redesignation = cycle.copy(escalatedAt = at))
+    }
+
+    private fun openRedesignation(expected: RedesignationStatus): Redesignation {
+        val cycle = checkNotNull(redesignation) { "protected-account request $id has no re-designation" }
+        check(cycle.status == expected) {
+            "protected-account request $id re-designation is ${cycle.status}, expected $expected"
+        }
+        return cycle
+    }
+
     /** Escalate once when past the relevant due date and still not established. */
     fun escalateIfOverdue(today: LocalDate, at: Instant): ProtectedAccountRequest? {
         if (escalation != null) return null
@@ -233,6 +339,8 @@ data class ProtectedAccountRequest(
         /** §304c(1): courts are notified of another protected account within seven days. */
         const val COURT_NOTIFICATION_DAYS = 7L
 
+        private const val MAX_REDESIGNATION_REJECTION_REASON = 500
+
         private val WITHDRAWABLE = setOf(
             ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE,
             ProtectedAccountRequestStatus.READY,
@@ -248,7 +356,9 @@ data class ProtectedAccountRequest(
             courtNotice: CourtNotice?,
             calendar: BusinessCalendar,
             at: Instant,
+            requestedBy: String,
         ): ProtectedAccountRequest {
+            require(requestedBy.isNotBlank()) { "requesting staff identity is required" }
             val due = dueBy(form.requestedOn, calendar)
             return ProtectedAccountRequest(
                 id = id,
@@ -266,6 +376,7 @@ data class ProtectedAccountRequest(
                 },
                 courtNotice = courtNotice,
                 createdAt = at,
+                requestedBy = requestedBy,
             )
         }
 
@@ -282,6 +393,12 @@ private fun ProtectedAccountRequest.confirmerConflict(by: String, pending: Withd
 private fun ProtectedAccountRequest.withdrawalConflict(by: String): String? = when (by) {
     proposedBy -> "the proposer cannot withdraw the request"
     courtNotice?.recordedBy -> "the court-notice recorder cannot withdraw the request"
+    else -> null
+}
+
+private fun redesignationConflict(by: String, cycle: Redesignation): String? = when (by) {
+    cycle.designation?.by -> "the confirmer recorded the designation"
+    cycle.requestedBy -> "the confirmer issued the re-designation call"
     else -> null
 }
 

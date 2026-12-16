@@ -3,7 +3,7 @@
 import { expect, test } from './helpers/test'
 import { waitForSettledShell } from './helpers/shell'
 import { signInAsOperator } from './helpers/auth'
-import { IR, OFFERING, mockStudioCatalog } from './helpers/studio-fixture'
+import { EXACT_AMOUNT, IR, OFFERING, mockStudioCatalog } from './helpers/studio-fixture'
 
 // ADR-0352 phase 5b: the Studio IR editor lints through the catalog and saves the DRAFT only.
 test.beforeEach(async ({ context, baseURL }) => {
@@ -67,4 +67,40 @@ test('an IR save does not silently discard unsaved Expert edits', async ({ page 
   await page.getByRole('button', { name: /Načíst ze serveru|Reload from server/ }).click()
   await expect(expert).toHaveValue(/"CZK"/)
   await expect(page.getByTestId('expert-draft-stale')).toHaveCount(0)
+})
+
+test('Studio preserves stored IR numbers through guided and Expert saves', async ({ page }) => {
+  const writes = await mockStudioCatalog(page, 'DRAFT')
+  await page.goto('/product-studio')
+  await waitForSettledShell(page)
+  await page.locator('#studio-offering').selectOption(OFFERING.id)
+  const editor = page.getByTestId('product-ir-editor')
+  const ir = editor.getByRole('textbox', { name: /IR dokument|IR document/ })
+  await expect(ir).toHaveValue(new RegExp(EXACT_AMOUNT.replace('.', '\\.')))
+
+  await page.locator('#catalog-field-note').fill('Metadata edit')
+  const save = page.getByRole('button', { name: /^(Uložit draft|Save draft)$/ })
+  await save.click()
+  await expect.poll(() => writes.find(w => w.method === 'PUT')?.raw).toContain(EXACT_AMOUNT)
+  expect(writes.find(w => w.method === 'PUT')?.body).toMatchObject({ attributes: { note: 'Metadata edit' } })
+
+  await page.getByText(/Expert režim|Expert mode/).click()
+  const reload = page.getByRole('button', { name: /Načíst ze serveru|Reload from server/ })
+  if (await reload.isVisible()) await reload.click()
+  const expert = page.locator('details textarea').first()
+  await expect(expert).toHaveValue(/Metadata edit/)
+  await expert.fill((await expert.inputValue()).replace('Metadata edit', 'Expert edit'))
+  await save.click()
+  await expect.poll(() => writes.filter(w => w.method === 'PUT')[1]?.raw).toContain(EXACT_AMOUNT)
+  expect(writes.filter(w => w.method === 'PUT')[1]?.body).toMatchObject({ attributes: { note: 'Expert edit' } })
+})
+
+test('Studio copies exact Product IR from the prior revision', async ({ page }) => {
+  const writes = await mockStudioCatalog(page, 'PUBLISHED')
+  await page.goto('/product-studio')
+  await waitForSettledShell(page)
+  await page.locator('#studio-offering').selectOption(OFFERING.id)
+  await expect(page.getByTestId('product-ir-editor').getByRole('textbox')).toHaveValue(new RegExp(EXACT_AMOUNT.replace('.', '\\.')))
+  await page.getByRole('button', { name: /Založit novou revizi|Create a new revision/ }).click()
+  await expect.poll(() => writes.find(w => w.method === 'POST' && w.path.endsWith('/revisions'))?.raw).toContain(EXACT_AMOUNT)
 })

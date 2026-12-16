@@ -106,6 +106,7 @@ class InterestServiceTest {
                 capture(claimPeriodSlot),
                 capture(claimProfileSlot),
                 any(),
+                any(),
             )
         } returns Uni.createFrom().item(Unit)
     }
@@ -824,7 +825,7 @@ class InterestServiceTest {
         // them). Failing here leaves the accruals CAPITALIZING — claimed, so the retry re-derives
         // the identical amount and key, and simply completes.
         verify(exactly = 0) { capitalizationRepo.saveWithOutbox(any(), any(), any(), any(), any()) }
-        verify(exactly = 1) { accrualRepo.claimForCapitalization(accruals.map { it.id }, toDate, any(), any()) }
+        verify(exactly = 1) { accrualRepo.claimForCapitalization(accruals.map { it.id }, toDate, any(), any(), false) }
     }
 
     @Test
@@ -871,7 +872,7 @@ class InterestServiceTest {
         // Nothing is credited, nothing is withheld, and the accruals stay ACCRUING for an operator:
         // the currency check runs BEFORE the claim, so there is nothing to unwind.
         verify(exactly = 0) { capitalizationRepo.saveWithOutbox(any(), any(), any(), any(), any()) }
-        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any()) }
+        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { taxProfilePort.resolve(any()) }
     }
 
@@ -934,7 +935,7 @@ class InterestServiceTest {
         // ledger is told about must be frozen before it is told. Claiming after the post would
         // leave the same window open.
         verifyOrder {
-            accrualRepo.claimForCapitalization(any(), any(), any(), any())
+            accrualRepo.claimForCapitalization(any(), any(), any(), any(), any())
             ledgerPostingPort.postWithReceipt(any())
             capitalizationRepo.saveWithOutbox(any(), any(), any(), any(), any())
         }
@@ -957,7 +958,7 @@ class InterestServiceTest {
         val toDate = LocalDate.of(2026, 1, 20)
         val claimed = listOf(
             sampleAccrual(accountId, productId, LocalDate.of(2026, 1, 18), BigDecimal("100.00"), currency = "CZK")
-                .copy(status = AccrualStatus.CAPITALIZING, claimedPeriodTo = toDate),
+                .copy(status = AccrualStatus.CAPITALIZING, claimedPeriodTo = toDate, claimedSynthetic = false),
         )
         stubCapitalization()
         every { accrualRepo.findClaimedForCapitalization(accountId, productId) } returns
@@ -973,7 +974,7 @@ class InterestServiceTest {
         // stays ACCRUING and falls into the next period — which is the correct answer.
         verify(exactly = 0) { accrualRepo.findPendingCapitalization(any(), any(), any()) }
         // Already claimed: re-claiming would trip the ACCRUING guard and wedge the recovery.
-        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any()) }
+        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any(), any()) }
         // ...and the credit still completes. A claimed set is never a wedge.
         verify(exactly = 1) { capitalizationRepo.saveWithOutbox(any(), any(), any(), any(), any()) }
     }
@@ -992,7 +993,12 @@ class InterestServiceTest {
         val frozen = TaxProfile(TaxpayerType.LEGAL_ENTITY, TaxResidency.RESIDENT)
         val claimed = listOf(
             sampleAccrual(accountId, productId, LocalDate.of(2026, 1, 18), BigDecimal("100.00"), currency = "CZK")
-                .copy(status = AccrualStatus.CAPITALIZING, claimedPeriodTo = toDate, claimedTaxProfile = frozen),
+                .copy(
+                    status = AccrualStatus.CAPITALIZING,
+                    claimedPeriodTo = toDate,
+                    claimedTaxProfile = frozen,
+                    claimedSynthetic = false,
+                ),
         )
         // resolve(any()) returns FAIL_SAFE_DEFAULT — an INDIVIDUAL, 15 % WITHHELD: the "changed" profile.
         stubCapitalization()
@@ -1061,7 +1067,7 @@ class InterestServiceTest {
         // accruals must stay claimable so an operator can fix the rate and re-run.
         verify(exactly = 0) { ledgerPostingPort.postWithReceipt(any()) }
         verify(exactly = 0) { capitalizationRepo.saveWithOutbox(any(), any(), any(), any(), any()) }
-        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any()) }
+        verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { taxProfilePort.resolve(any()) }
     }
 

@@ -327,6 +327,7 @@ class InterestCloseParticipationSchedulerTest {
                 accountId: UUID,
                 productId: String,
                 toDate: LocalDate,
+                synthetic: Boolean,
             ): Uni<InterestCapitalization> = error("unused")
             override fun capitalizeAll(toDate: LocalDate): Uni<Int> = error("unused")
             override fun recoverOutstandingClaims(): Uni<Int> = Uni.createFrom().item(0)

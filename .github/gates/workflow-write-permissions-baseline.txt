@@ -16,6 +16,9 @@ alert-rca-weekly.yml|job:publish|contents
 alert-rca-weekly.yml|job:publish|issues
 alert-rca-weekly.yml|job:publish|pull-requests
 api-contract-post-merge.yml|job:raise-issue|issues
+audit-anchor-attestation.yml|job:attest|id-token
+audit-anchor-attestation.yml|job:close-issue|issues
+audit-anchor-attestation.yml|job:raise-issue|issues
 auto-deploy-red-watch.yml|job:watch|issues
 auto-deploy.yml|job:build-push|contents
 auto-deploy.yml|job:build-push|id-token
@@ -90,6 +93,9 @@ platform-images.yml|job:build|id-token
 platform-tofu.yml|job:apply|id-token
 platform-tofu.yml|job:infracost|pull-requests
 platform-tofu.yml|job:plan|id-token
+# Scheduled drift detection (#9725): read-only cloud plan; one isolated durable fleet-health finding.
+platform-tofu-drift.yml|job:plan|id-token
+platform-tofu-drift.yml|job:record-drift|issues
 record-agent-merge.yml|job:raise-issue|issues
 # ADR-0404 red-team finding router: the route job files a labelled PUBLIC issue (mitigated class)
 # or a PRIVATE security advisory (exploitable/unclassified, fail-closed). Both writes are scoped to

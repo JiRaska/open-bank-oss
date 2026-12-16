@@ -75,6 +75,26 @@ github:
       variables:
         []
   unprovisioned:
+    - kind: variable
+      names: [TRANSACTION_COMPAT_BROKER_READ_URL, TRANSACTION_COMPAT_BROKER_READ_USERNAME]
+      reason: "the Broker owner must pin the reviewed HTTPS origin and dedicated read-only principal in the protected transaction-compat-broker-read environment before exact verification"
+      issue: 13888
+      review_by: 2027-01-08
+    - kind: secret
+      names: [TRANSACTION_COMPAT_BROKER_READ_PASSWORD]
+      reason: "the Broker owner provisions the dedicated read-only principal's password only in the independently reviewed transaction-compat-broker-read environment"
+      issue: 13888
+      review_by: 2027-01-08
+    - kind: variable
+      names: [TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_URL, TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_USERNAME]
+      reason: "the Broker owner must pin the reviewed HTTPS origin and approved provider-result writer principal in the protected transaction-compat-provider-result-write environment"
+      issue: 18418
+      review_by: 2027-01-08
+    - kind: secret
+      names: [TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_PASSWORD]
+      reason: "the Broker owner provisions the exclusive provider-result writer's password only in the independently reviewed transaction-compat-provider-result-write environment after authorizing the exact subjects"
+      issue: 18418
+      review_by: 2027-01-08
     - kind: secret
       names: [BREAK_GLASS_APP_ID, BREAK_GLASS_APP_PRIVATE_KEY]
       reason: "environment-scoped merge-train break-glass credential awaits owner setup; the workflow fails closed until then"
@@ -190,6 +210,16 @@ github:
       issue: 1916
       review_by: 2027-01-31
     - kind: variable
+      names: [AUDIT_SERVICE_BASE_URL, AUDIT_ANCHOR_ATTESTATION_ISSUER, AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN, AUDIT_ANCHOR_ATTESTATION_AWS_REGION, AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS]
+      reason: "sandbox audit-service mTLS URL, HTTPS Keycloak issuer and dedicated read-only KMS GetPublicKey OIDC role for the weekly live attestation (PR #18968); the workflow fails closed red until the owner provisions them, never green"
+      issue: 12923
+      review_by: 2027-03-15
+    - kind: secret
+      names: [AUDIT_ANCHOR_ATTESTATION_CLIENT_ID, AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET, AUDIT_ANCHOR_ATTESTATION_MTLS_CERT, AUDIT_ANCHOR_ATTESTATION_MTLS_KEY, AUDIT_ANCHOR_ATTESTATION_MTLS_CA]
+      reason: "CI-only OPA-bound client_credentials pair and private-CA mTLS identity for the read-only attestation export; deliberately unprovisioned until the owner creates them — the workflow fails closed red until then"
+      issue: 12923
+      review_by: 2027-03-15
+    - kind: variable
       names:
         - ADMIN_UI_ENGINES_NIGHTLY_SCHEDULE_PAUSED
         - AGENT_ISSUE_WORKER_SCHEDULE_PAUSED
@@ -207,6 +237,7 @@ github:
         - INCIDENT_GATE_COVERAGE_SCHEDULE_PAUSED
         - ISSUE_KIND_SCHEDULE_PAUSED
         - MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED
+        - PLATFORM_TOFU_DRIFT_SCHEDULE_PAUSED
         - SCHEDULES_PAUSED
         - UPSTREAM_UNBLOCK_WATCH_SCHEDULE_PAUSED
       reason: "ADR-0389 instant pause switches for scheduled workflows; unset (or anything but 'true') means the schedule runs, so unset is the intended default"
@@ -317,6 +348,16 @@ openbao:
     - pricing-service
     - temporal/db
   unprovisioned:
+    - kind: openbao
+      names: [synthetic-transfer/service-binding]
+      reason: "sandbox fixture identity is owner-provisioned separately from journey credentials; optional Customer Edge, Ledger and Account bindings stay absent until the exact owned party and account pair are approved"
+      issue: 13888
+      review_by: 2027-01-08
+    - kind: openbao
+      names: [keycloak/synthetic-transfer, synthetic-transfer/journey]
+      reason: "suspended ADR-0252 transfer runner awaits owner provisioning of the dedicated customer and scoped Ledger verifier credentials, approved HTTPS endpoints, and dedicated fixture accounts and opening balances"
+      issue: 13888
+      review_by: 2027-01-08
     - kind: openbao
       names: [keycloak/kyc-service]
       reason: "dedicated openbank-kyc client secret is owner-provisioned before rollout; the required pod secret ref fails closed until the live client, exact ROLE_API grant and KV entry exist"

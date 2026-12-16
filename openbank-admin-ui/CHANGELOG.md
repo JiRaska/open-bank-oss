@@ -1,5 +1,62 @@
 # Changelog
 
+## [4.47.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.0...admin-ui-v4.47.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **admin-ui:** preserve Product Studio IR JSON through authoring ([#19027](https://github.com/JiRaska/open-bank-oss/issues/19027)) ([c8de46b](https://github.com/JiRaska/open-bank-oss/commit/c8de46b094ffa9b9ecf74717927321da08d37755))
+
+## [4.47.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.4...admin-ui-v4.47.0) (2026-12-16)
+
+
+### Features
+
+* **account:** let front-line staff file and read protected-account requests ([#18793](https://github.com/JiRaska/open-bank-oss/issues/18793)) ([605785d](https://github.com/JiRaska/open-bank-oss/commit/605785dc92080ad94adc1a1309d30222f955b931))
+* **admin-ui:** explain product rules for a replayed account ([#19028](https://github.com/JiRaska/open-bank-oss/issues/19028)) ([ae74f59](https://github.com/JiRaska/open-bank-oss/commit/ae74f59bb39b94a5dfc893ee379f90a3207628de))
+* **agent:** add read-only credit officer copilot ([#19020](https://github.com/JiRaska/open-bank-oss/issues/19020)) ([788a16a](https://github.com/JiRaska/open-bank-oss/commit/788a16a3a3225781e50b11a2541886df29e6fb73))
+
+
+### Bug Fixes
+
+* **admin-ui:** i18n bi()/t() conversion — czech-ui-strings batch 7 (final) ([#19013](https://github.com/JiRaska/open-bank-oss/issues/19013)) ([3c95d3e](https://github.com/JiRaska/open-bank-oss/commit/3c95d3ee11085397fa503d14210141ef6970e64f))
+* **admin-ui:** publish signed revisions from Product Studio ([#19029](https://github.com/JiRaska/open-bank-oss/issues/19029)) ([14c541c](https://github.com/JiRaska/open-bank-oss/commit/14c541cc45d0b91fd56a4984106d2f8503cce58b))
+
+## [4.46.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.3...admin-ui-v4.46.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **admin-ui:** i18n bi()/t() conversion — czech-ui-strings batch 6 ([#19010](https://github.com/JiRaska/open-bank-oss/issues/19010)) ([ff8c254](https://github.com/JiRaska/open-bank-oss/commit/ff8c2544ef7cfecaa09289cf47d0e2a4afe0f0bb)), closes [#14276](https://github.com/JiRaska/open-bank-oss/issues/14276)
+
+## [4.46.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.2...admin-ui-v4.46.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **admin-ui:** i18n bi()/t() conversion — czech-ui-strings batch 5 ([#18986](https://github.com/JiRaska/open-bank-oss/issues/18986)) ([1472f84](https://github.com/JiRaska/open-bank-oss/commit/1472f84ce923b019cd8f334e15dcdc7e5c71adb3)), closes [#14276](https://github.com/JiRaska/open-bank-oss/issues/14276)
+* **admin-ui:** i18n the five highest-count docs pages ([#18967](https://github.com/JiRaska/open-bank-oss/issues/18967)) ([b01fad5](https://github.com/JiRaska/open-bank-oss/commit/b01fad578a9fd4f8d20569bdaf7fc728f8a2188b))
+
+## [4.46.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.1...admin-ui-v4.46.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **admin-ui:** extract Czech UI strings to i18n bi()/t() — batch 4 ([#18975](https://github.com/JiRaska/open-bank-oss/issues/18975)) ([157d523](https://github.com/JiRaska/open-bank-oss/commit/157d5231897102ef6e11de0a76cb67da013699c0)), closes [#14276](https://github.com/JiRaska/open-bank-oss/issues/14276)
+
+
+### Performance
+
+* **admin-ui:** instrument cold test-intelligence assemble timing ([#18966](https://github.com/JiRaska/open-bank-oss/issues/18966)) ([c72a7a1](https://github.com/JiRaska/open-bank-oss/commit/c72a7a14413336b878edcf7364c987d325a36ca7))
+
+## [4.46.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.0...admin-ui-v4.46.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **admin-ui:** extract UiMessageEditor strings to i18n ([#18940](https://github.com/JiRaska/open-bank-oss/issues/18940)) ([9231c17](https://github.com/JiRaska/open-bank-oss/commit/9231c17b91db902605018095014fbe1d843faf39))
+* **legal-process:** restore the service and streamline the admin workspace ([#18870](https://github.com/JiRaska/open-bank-oss/issues/18870)) ([ac84e31](https://github.com/JiRaska/open-bank-oss/commit/ac84e314fb4dfa42501cdce9f1f85b51770f8444))
+
 ## [4.46.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.45.1...admin-ui-v4.46.0) (2026-12-14)
 
 

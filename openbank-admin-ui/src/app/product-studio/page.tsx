@@ -10,6 +10,7 @@ import { Bot, Boxes, CheckCircle2, CircleAlert, Eye, FileJson, Link2, ListChecks
 import { AuthGuard, Can } from '@/components/auth/AuthGuard'
 import { resolveCatalogReviewCapability, type CatalogReviewCapability } from '@/lib/catalog-review-capability'
 import { catalogFieldValue, catalogSchemaFields, type CatalogSchemaField, withCatalogFieldValue } from '@/lib/catalog-schema-form'
+import { parseStudioDraft, parseStudioRevisions, serializeStudioJson } from '@/lib/product-studio-json'
 import { catalogRevisionEditorDocument, diffCatalogDocuments } from '@/lib/catalog-structural-diff'
 import {
   addOfferingRelationship,
@@ -30,6 +31,7 @@ import {
 } from '@/lib/product-catalog-v2'
 import { ProductIrEditor } from '@/components/product-studio/ProductIrEditor'
 import { BehaviouralDiffPanel } from '@/components/product-studio/BehaviouralDiffPanel'
+import { SignedPublishPanel } from '@/components/product-studio/SignedPublishPanel'
 import { LegalTermsPanel } from '@/components/product-studio/LegalTermsPanel'
 import styles from './page.module.css'
 
@@ -139,7 +141,7 @@ export default function ProductStudioPage() {
   const currentApprovalError = approvalKeyLoaded === approvalKey ? approvalError : ''
   const publishedRevision = revisions.find(item => item.state === 'PUBLISHED')
   const parsedDraft = useMemo(() => {
-    try { return draftText ? JSON.parse(draftText) as Record<string, unknown> : null } catch { return null }
+    try { return draftText ? parseStudioDraft(draftText) : null } catch { return null }
   }, [draftText])
   const savedDraftMatchesEditor = Boolean(selectedRevision && parsedDraft &&
     diffCatalogDocuments(catalogRevisionEditorDocument(selectedRevision), parsedDraft).length === 0)
@@ -231,7 +233,7 @@ export default function ProductStudioPage() {
     if (!id) { setRevisions([]); return }
     try {
       const rows = await catalogV2Operation(
-        'listOfferingRevisionsV2', { pathParameters: { id } },
+        'listOfferingRevisionsV2', { pathParameters: { id }, parseResponse: parseStudioRevisions },
       )
       setRevisions(rows); setRevisionId(current => rows.some(row => row.id === current) ? current : rows[0]?.id ?? '')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
@@ -271,7 +273,7 @@ export default function ProductStudioPage() {
   }, [fetchReviewCapability])
   useEffect(() => {
     const nextDraft = selectedRevision
-      ? JSON.stringify(catalogRevisionEditorDocument(selectedRevision), null, 2)
+      ? serializeStudioJson(catalogRevisionEditorDocument(selectedRevision), 2)
       : ''
     const loaded = draftServerRef.current
     if (loaded.revisionId === selectedRevision?.id && loaded.text === nextDraft) return
@@ -303,7 +305,7 @@ export default function ProductStudioPage() {
     if (!parsedDraft) return
     const value = field.type === 'enum-array' ? raw : field.type === 'boolean' ? raw === true : field.type === 'integer' || field.type === 'number'
       ? (raw === '' ? '' : Number(raw)) : raw
-    setDraftText(JSON.stringify(withCatalogFieldValue(parsedDraft, field.path, value), null, 2))
+    setDraftText(serializeStudioJson(withCatalogFieldValue(parsedDraft, field.path, value), 2))
     setValidationState('idle')
     setReview(null)
   }
@@ -356,9 +358,9 @@ export default function ProductStudioPage() {
   const addRelationship = () => {
     if (!parsedDraft || !selectedOffering || !relationshipTargetId) return
     try {
-      setDraftText(JSON.stringify(addOfferingRelationship(parsedDraft, selectedOffering.id, {
+      setDraftText(serializeStudioJson(addOfferingRelationship(parsedDraft, selectedOffering.id, {
         kind: relationshipKind, targetOfferingId: relationshipTargetId,
-      }), null, 2))
+      }), 2))
       setValidationState('idle')
       setReview(null)
     } catch (error) {
@@ -368,7 +370,7 @@ export default function ProductStudioPage() {
 
   const removeRelationship = (relationship: DraftRelationship) => {
     if (!parsedDraft) return
-    setDraftText(JSON.stringify(removeOfferingRelationship(parsedDraft, relationship), null, 2))
+    setDraftText(serializeStudioJson(removeOfferingRelationship(parsedDraft, relationship), 2))
     setValidationState('idle')
     setReview(null)
   }
@@ -376,9 +378,9 @@ export default function ProductStudioPage() {
   const applyBundleProposal = (targetOfferingId: string) => {
     if (!parsedDraft || !selectedOffering) return
     try {
-      setDraftText(JSON.stringify(addOfferingRelationship(parsedDraft, selectedOffering.id, {
+      setDraftText(serializeStudioJson(addOfferingRelationship(parsedDraft, selectedOffering.id, {
         kind: 'BUNDLE', targetOfferingId,
-      }), null, 2))
+      }), 2))
       setValidationState('idle')
       setReview(null)
     } catch (error) {
@@ -409,11 +411,12 @@ export default function ProductStudioPage() {
       eligibility: (baseContent?.eligibility ?? []) as RevisionRequest['eligibility'],
       relationships: (baseContent?.relationships ?? []) as RevisionRequest['relationships'],
       documentCodes: (baseContent?.documentCodes ?? []) as RevisionRequest['documentCodes'],
+      ...(baseContent?.behaviour === undefined ? {} : { behaviour: baseContent.behaviour as RevisionRequest['behaviour'] }),
       effectiveFrom: null,
       effectiveTo: null,
     }
     void run('revision:create', () => catalogV2Operation('createOfferingRevisionV2', {
-      pathParameters: { id: selectedOffering.id }, body,
+      pathParameters: { id: selectedOffering.id }, body, serializeBody: serializeStudioJson,
     }), t('Draft vytvořen; doplňte povinná pole schématu', 'Draft created; complete the schema-required fields'))
   }
 
@@ -422,7 +425,7 @@ export default function ProductStudioPage() {
     if (!parsedDraft) { setMessage(t('Draft není validní JSON', 'Draft is not valid JSON')); return }
     void run('revision:save', () => catalogV2Operation('replaceOfferingRevisionV2', {
       pathParameters: { offeringId: selectedRevision.offeringId, revisionId: selectedRevision.id },
-      headers: { 'If-Match': `"${selectedRevision.revision}"` }, body: parsedDraft as RevisionRequest,
+      headers: { 'If-Match': `"${selectedRevision.revision}"` }, body: parsedDraft as RevisionRequest, serializeBody: () => draftText,
     }), t('Draft uložen', 'Draft saved'))
   }
 
@@ -440,7 +443,8 @@ export default function ProductStudioPage() {
   }
 
   const publish = () => {
-    if (!selectedRevision || !publishReason.trim() || !approvalsComplete) return
+    if (!selectedRevision || selectedRevision.state !== 'DRAFT' || selectedRevision.content.behaviour != null ||
+      !publishReason.trim() || !approvalsComplete || !savedDraftMatchesEditor) return
     void run('revision:publish', () => catalogV2Operation('publishOfferingRevisionV2', {
       pathParameters: { offeringId: selectedRevision.offeringId, revisionId: selectedRevision.id },
       headers: { 'If-Match': `"${selectedRevision.revision}"` },
@@ -633,7 +637,7 @@ export default function ProductStudioPage() {
               {draftStale && <p role="alert" data-testid="expert-draft-stale">{t('Revize se na serveru změnila (např. uložením IR). Vaše neuložené úpravy zůstaly; uložení je zablokováno, dokud dokument nenačtete znovu.', 'The revision changed on the server (for example an IR save). Your unsaved edits are kept; saving is blocked until you reload the document.')} <button type="button" className="btn btn-secondary" onClick={reloadDraftFromServer}>{t('Načíst ze serveru', 'Reload from server')}</button></p>}
             </details>
             <ProductIrEditor revision={selectedRevision} t={t} onSaved={async () => { if (offeringId) await loadRevisions(offeringId) }} />
-            {offeringId && <BehaviouralDiffPanel key={`${offeringId}:${revisionId}`} offeringId={offeringId} revisions={revisions} selectedRevisionId={revisionId} t={t} />}
+            {offeringId && <BehaviouralDiffPanel key={`${offeringId}:${revisionId}:${selectedRevision?.revision ?? ""}`} offeringId={offeringId} revisions={revisions} selectedRevisionId={revisionId} t={t} />}
             <div className={styles.actions}><button className="btn btn-secondary" disabled={!selectedRevision} onClick={() => void validateDraft()}><CheckCircle2 size={13} aria-hidden="true" />{t('Ověřit schéma', 'Validate schema')}</button><button className="btn btn-primary" type="button" disabled={!selectedRevision || selectedRevision.state !== 'DRAFT' || busy || draftStale} aria-busy={flight.isRunning('revision:save')} onClick={saveDraft}><Send size={13} aria-hidden="true" />{flight.isRunning('revision:save') ? t('Ukládám…', 'Saving…') : t('Uložit draft', 'Save draft')}</button></div>
           </Can>
           {approvalPolicy && selectedRevision && <div className={styles.approvalPanel} aria-label={t('Schválení revize rolemi', 'Revision role approvals')}>
@@ -661,7 +665,16 @@ export default function ProductStudioPage() {
             <input id="studio-revision-approval-reason" className="input" maxLength={4096} value={approvalReason} onChange={event => setApprovalReason(event.target.value)} />
             {!approvalsComplete && <p role="status">{t('Publikace čeká na samostatné aktuální schválení všemi rolemi, které typ produktu vyžaduje.', 'Publication awaits separate current approval by every role the product type requires.')}</p>}
           </div>}
-          <Can permission="catalog:publish"><div className={styles.approvalPanel}><div className={styles.approvalHead}><ShieldCheck size={15} aria-hidden="true" /><span>{t('Nezávislé schválení', 'Independent approval')}</span></div><p>{t('Publikace je nevratné rozhodnutí. Služba ověří, že autor a schvalovatel jsou rozdílné identity — tento formulář to nemůže obejít.', 'Publication is an irreversible decision. The service verifies that maker and checker are different identities — this form cannot bypass it.')}</p><div className={styles.approvalMeta}><span>{t('Autor draftu', 'Draft maker')}: <b>{selectedRevision?.makerId ?? '—'}</b></span><span>{t('Stav ověření', 'Validation')}: <b>{validationState === 'valid' ? t('ověřeno', 'verified') : t('čeká na ověření', 'awaiting validation')}</b></span></div><div style={{ display: 'flex', gap: 7 }}><label className="sr-only" htmlFor="studio-publish-reason">{t('Důvod schválení', 'Approval reason')}</label><input id="studio-publish-reason" className="input" value={publishReason} onChange={e => setPublishReason(e.target.value)} placeholder={t('Důvod schválení', 'Approval reason')} /><button className="btn btn-primary" type="button" disabled={!selectedRevision || selectedRevision.state !== 'DRAFT' || !publishReason.trim() || busy || !approvalsComplete} aria-busy={flight.isRunning('revision:publish')} onClick={publish}><ShieldCheck size={13} aria-hidden="true" />{flight.isRunning('revision:publish') ? t('Publikuji…', 'Publishing…') : t('Publikovat', 'Publish')}</button></div></div></Can>
+          <Can permission="catalog:publish">
+            <SignedPublishPanel
+              revision={selectedRevision}
+              baseline={publishedRevision}
+              canPreview={!busy && savedDraftMatchesEditor}
+              approvalsComplete={approvalsComplete}
+              onPublished={async () => { if (offeringId) await loadRevisions(offeringId) }}
+            />
+          </Can>
+          {selectedRevision?.content.behaviour == null && <Can permission="catalog:publish"><div className={styles.approvalPanel}><div className={styles.approvalHead}><ShieldCheck size={15} aria-hidden="true" /><span>{t('Nezávislé schválení', 'Independent approval')}</span></div><p>{t('Publikace je nevratné rozhodnutí. Služba ověří, že autor a schvalovatel jsou rozdílné identity — tento formulář to nemůže obejít.', 'Publication is an irreversible decision. The service verifies that maker and checker are different identities — this form cannot bypass it.')}</p><div className={styles.approvalMeta}><span>{t('Autor draftu', 'Draft maker')}: <b>{selectedRevision?.makerId ?? '—'}</b></span><span>{t('Stav ověření', 'Validation')}: <b>{validationState === 'valid' ? t('ověřeno', 'verified') : t('čeká na ověření', 'awaiting validation')}</b></span></div><div style={{ display: 'flex', gap: 7 }}><label className="sr-only" htmlFor="studio-publish-reason">{t('Důvod schválení', 'Approval reason')}</label><input id="studio-publish-reason" className="input" value={publishReason} onChange={e => setPublishReason(e.target.value)} placeholder={t('Důvod schválení', 'Approval reason')} /><button className="btn btn-primary" type="button" disabled={!selectedRevision || selectedRevision.state !== 'DRAFT' || !publishReason.trim() || busy || !approvalsComplete || !savedDraftMatchesEditor} aria-busy={flight.isRunning('revision:publish')} onClick={publish}><ShieldCheck size={13} aria-hidden="true" />{flight.isRunning('revision:publish') ? t('Publikuji…', 'Publishing…') : t('Publikovat', 'Publish')}</button></div></div></Can>}
         </div>
       </section>
     </div>

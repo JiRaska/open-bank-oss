@@ -39,7 +39,7 @@ async function handle(req: NextRequest, { params }: Context) {
   const segments = (await params).segments ?? []
   return legalForward(req, segments,
     { k8sName: 'account-service', namespace: 'accounts', port: 8100, overrideEnv: 'ACCOUNT_SERVICE_URL' },
-    resolve)
+    resolve, ['legal:view', 'legal:protected-read'])
 }
 
 export const GET = handle

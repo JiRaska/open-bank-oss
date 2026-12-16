@@ -164,6 +164,31 @@ class IrPublishContractTest {
     }
 
     @Test
+    fun `a metadata-only draft update preserves the canonical IR hash of an exact numeric fee`() {
+        val amount = "9007199254740993.0001"
+        val numeric = irJson.replaceFirst(Regex("\"amount\"\\s*:\\s*\"5\\.00\""), "\"amount\":$amount")
+        assertThat(numeric).isNotEqualTo(irJson)
+        val expected = ProductIrParser.parse(numeric).revisionHash
+        val (offeringId, revisionId) = draft(numeric)
+        val stored = mapper.readTree(getRevision(revisionId)).at("/content/behaviour").toString()
+        assertThat(ProductIrParser.parse(stored).revisionHash).isEqualTo(expected)
+
+        Given {
+            contentType("application/json")
+            header("If-Match", "\"0\"")
+            body(revisionBody(stored).replace("Savings with behaviour", "Updated display name"))
+        } When {
+            put("/api/v2/offerings/$offeringId/revisions/$revisionId")
+        } Then {
+            statusCode(200)
+            body("content.name.en", equalTo("Updated display name"))
+        }
+
+        val updated = mapper.readTree(getRevision(revisionId)).at("/content/behaviour").toString()
+        assertThat(ProductIrParser.parse(updated).revisionHash).isEqualTo(expected)
+    }
+
+    @Test
     @TestSecurity(user = "service-account-openbank-services", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
     @OidcSecurity(
         claims = [

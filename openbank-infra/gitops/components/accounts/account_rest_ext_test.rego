@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Unit tests for account_rest_ext.rego (2026-08-05, #3734).
+# opa-test-data: real
 #
 # Run EXPLICITLY by file:
 #   opa test openbank-libs/governance/policies/rest.rego \
@@ -320,7 +321,8 @@ test_protected_approver_establishes_but_cannot_propose if {
 test_protected_operator_and_admin_denied_writes if {
 	not rest.allow with input as {"principal": operator, "action": "account.protected.establish", "resource": "r"}
 	not rest.allow with input as {"principal": admin, "action": "account.protected.propose", "resource": "r"}
-	not rest.allow with input as {"principal": operator, "action": "account.protected.notice", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.propose", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.withdrawDecide", "resource": "r"}
 		with data.rules as rules_mock
 }
 
@@ -340,8 +342,45 @@ test_protected_notice_recorded_by_intake_never_officer if {
 test_protected_withdraw_by_officer_not_approver if {
 	rest.allow with input as {"principal": legal_officer, "action": "account.protected.withdraw", "resource": "r"}
 	not rest.allow with input as {"principal": legal_approver, "action": "account.protected.withdraw", "resource": "r"}
-	not rest.allow with input as {"principal": operator, "action": "account.protected.withdraw", "resource": "r"}
 		with data.rules as rules_mock
+}
+
+# Front-line staff serve the debtor who asked for the account: read, file, record the client's
+# withdrawal. Never record the court notice (evidence), never decide. Explicit grants, not operator-read-any.
+supervisor := {"service_account": false, "type": "HUMAN", "id": "u-sup", "roles": ["ROLE_SUPERVISOR"]}
+
+viewer := {"service_account": false, "type": "HUMAN", "id": "u-view", "roles": ["ROLE_VIEWER"]}
+
+# These read the real generated governance data: account.protected.read must be withheld from
+# operator-read-any (rules.yaml: authz.operator_read_any_excluded_actions), so front-line access
+# comes from the explicit grant and admin stays denied (ADR-0397 D5).
+
+frontline_actions := {"account.protected.read", "account.protected.request", "account.protected.withdraw"}
+
+decision_actions := {"account.protected.notice", "account.protected.propose", "account.protected.establish", "account.protected.withdrawDecide"}
+
+test_protected_frontline_files_and_reads if {
+	every p in [operator, supervisor] {
+		every a in frontline_actions {
+			rest.allow with input as {"principal": p, "action": a, "resource": "r"}
+		}
+	}
+}
+
+test_protected_frontline_never_decides if {
+	every p in [operator, supervisor] {
+		every a in decision_actions {
+			not rest.allow with input as {"principal": p, "action": a, "resource": "r"}
+		}
+	}
+}
+
+test_protected_admin_viewer_machine_denied_frontline_actions if {
+	every p in [admin, viewer, legal_machine, shared] {
+		every a in frontline_actions {
+			not rest.allow with input as {"principal": p, "action": a, "resource": "r"}
+		}
+	}
 }
 
 test_protected_withdrawal_decided_by_approver_only if {
@@ -360,23 +399,56 @@ test_transaction_cannot_mutate_account if {
 		with data.rules as rules_mock
 }
 
+# --- protected account: work list and §304c(4) re-designation ---
+
+legal_intake_rd := {"service_account": false, "type": "HUMAN", "id": "u-li", "roles": ["ROLE_LEGAL_INTAKE"]}
+
+auditor_rd := {"service_account": false, "type": "HUMAN", "id": "u-au", "roles": ["ROLE_AUDITOR"]}
+
+test_protected_list_for_read_roles_only if {
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.queue"}
+	rest.allow with input as {"principal": auditor_rd, "action": "account.protected.queue"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.queue"}
+	not rest.allow with input as {"principal": admin, "action": "account.protected.queue"}
+}
+
+test_protected_list_machine_vetoed if {
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.queue"}
+}
+
+test_redesignation_call_by_officer_only if {
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.redesignationRequest", "resource": "r"}
+	not rest.allow with input as {"principal": legal_intake_rd, "action": "account.protected.redesignationRequest", "resource": "r"}
+	not rest.allow with input as {"principal": legal_approver, "action": "account.protected.redesignationRequest", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.redesignationRequest", "resource": "r"}
+}
+
+test_designation_recorded_by_intake_or_officer if {
+	rest.allow with input as {"principal": legal_intake_rd, "action": "account.protected.redesignate", "resource": "r"}
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.redesignate", "resource": "r"}
+	not rest.allow with input as {"principal": legal_approver, "action": "account.protected.redesignate", "resource": "r"}
+	not rest.allow with input as {"principal": admin, "action": "account.protected.redesignate", "resource": "r"}
+}
+
+test_designation_decided_by_approver_human_only if {
+	rest.allow with input as {"principal": legal_approver, "action": "account.protected.redesignationDecide", "resource": "r"}
+	not rest.allow with input as {"principal": legal_officer, "action": "account.protected.redesignationDecide", "resource": "r"}
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.redesignationDecide", "resource": "r"}
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.redesignate", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.redesignationDecide", "resource": "r"}
+}
+
 # The protected-account read discloses who holds a court-designated account outside enforcement.
 # Base operator-read-any admits ROLE_OPERATOR/ROLE_ADMIN to every `*.read` unless the action is in
-# rules.yaml authz.operator_read_any_excluded_actions — so the exclusion is injected from the REAL
-# generated governance data (the runner loads it at data.authz), never a mock that could agree with
-# itself. Dropping account.protected.read from that list reddens this test.
-legal_intake := {"service_account": false, "type": "HUMAN", "id": "u-li", "roles": ["ROLE_LEGAL_INTAKE"]}
+# rules.yaml authz.operator_read_any_excluded_actions. This suite's opa-test-data directive mounts
+# the REAL generated governance data at data.rules, so dropping the exclusion reddens the admin
+# denial below. Operators are deliberately allowed by the explicit front-line grant tested above.
 
-test_protected_read_denied_to_operator_and_admin if {
-	not rest.allow with data.rules.authz.operator_read_any_excluded_actions as data.authz.operator_read_any_excluded_actions
-		with input as {"principal": operator, "action": "account.protected.read", "resource": "r"}
-	not rest.allow with data.rules.authz.operator_read_any_excluded_actions as data.authz.operator_read_any_excluded_actions
-		with input as {"principal": admin, "action": "account.protected.read", "resource": "r"}
+test_protected_read_denied_to_admin if {
+	not rest.allow with input as {"principal": admin, "action": "account.protected.read", "resource": "r"}
 }
 
 test_protected_read_allowed_to_legal_roles if {
-	rest.allow with data.rules.authz.operator_read_any_excluded_actions as data.authz.operator_read_any_excluded_actions
-		with input as {"principal": legal_intake, "action": "account.protected.read", "resource": "r"}
-	rest.allow with data.rules.authz.operator_read_any_excluded_actions as data.authz.operator_read_any_excluded_actions
-		with input as {"principal": legal_officer, "action": "account.protected.read", "resource": "r"}
+	rest.allow with input as {"principal": legal_intake, "action": "account.protected.read", "resource": "r"}
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.read", "resource": "r"}
 }

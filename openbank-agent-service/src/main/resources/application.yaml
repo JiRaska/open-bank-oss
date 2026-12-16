@@ -71,7 +71,7 @@ quarkus:
     path: /q/openapi
     info-title: OpenBank Agent Service
 
-    info-version: 1.8.0
+    info-version: 1.9.0
     info-description: MCP server exposing OpenBank tools to AI agents
 
   shutdown:
@@ -114,6 +114,10 @@ quarkus:
       url: http://localhost:8104
       connect-timeout: 2000
       read-timeout: 5000
+    lending-officer:
+      url: ${LENDING_SERVICE_URL:http://localhost:8123}
+      connect-timeout: 2000
+      read-timeout: 10000
     ledger-service:
       url: http://localhost:8101
       connect-timeout: 2000
@@ -291,6 +295,10 @@ model-gateway:
 # the normal sensitive-context self-hosted routing requirement.
 catalog-review:
   allow-hosted-models: ${CATALOG_REVIEW_ALLOW_HOSTED_MODELS:false}
+
+# Officer briefs are read-only. Hosted processing requires explicit synthetic-data sandbox opt-in.
+credit-officer:
+  allow-hosted-models: ${CREDIT_OFFICER_ALLOW_HOSTED_MODELS:false}
 
 # Agent policy gate (ADR-0031 D2/D9). The PDP is now the live OPA sidecar (ADR-0018):
 # agent.policy.enforcement controls D9 (ADR-0031): `advisory` audits every decision but never
@@ -514,6 +522,20 @@ mp:
           pem:
             certs: /mnt/aml-tls/ca.crt
         protocols: TLSv1.3
+      # lending-service's private-CA mTLS listener (8443, client auth REQUIRED).
+      lending-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/aml-tls/tls.crt
+              key: /mnt/aml-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/aml-tls/ca.crt
+        protocols: TLSv1.3
     rest-client:
       aml-service:
         tls-configuration-name: aml-authority
+      lending-officer:
+        tls-configuration-name: lending-authority

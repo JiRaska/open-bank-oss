@@ -69,7 +69,7 @@ class PortfolioApiIT {
             .body("currency", equalTo("CZK"))
             .body("sourceStatements[0].statementUuid", equalTo(id))
             .body("positions", hasSize<Any>(4))
-            .body("positions.isin", contains("ZZ0000000016", "ZZ0000000024", "ZZ0000000032", "ZZ0000000040"))
+            .body("positions.isin", contains("EU0000000016", "EU0000000024", "EU0000000032", "EU0000000040"))
             .body("positions[0].instrumentClass", equalTo("GOVERNMENT_BOND"))
             .body("positions[0].quantity", equalTo("10000000"))
             .body("positions[0].valuation", equalTo("9875000.0000"))
@@ -120,7 +120,7 @@ class PortfolioApiIT {
     fun `NEGATIVE - an unmapped CFI is 400 and stores nothing, so the date stays 409`() {
         val date = freshDate()
         upload(fixture("pension-co-2026-12-31-unmapped-cfi.xml", date)).then().statusCode(400)
-            .body("message", containsString("ZZ0000000040 (CFI FFICSX)"))
+            .body("message", containsString("EU0000000040 (CFI FFICSX)"))
         periodEnd(date).then().statusCode(409)
         assertThat(rows("select count(*) from portfolio_statements where statement_date = '$date'")).isZero()
     }

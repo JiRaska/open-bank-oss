@@ -380,6 +380,48 @@ class InterestAccrualSchedulerTest {
     }
 
     @Test
+    fun `ordinary earlier-day evidence write failure fails an empty clean pass without refreshing liveness`() {
+        assertOrdinaryHealingWriteFailure(AccrualRun(0, emptyList()), WorkflowOutcome.Failed)
+    }
+
+    @Test
+    fun `ordinary earlier-day evidence write failure degrades a non-empty clean pass without refreshing liveness`() {
+        assertOrdinaryHealingWriteFailure(AccrualRun(1, emptyList(), deals = 1), WorkflowOutcome.Degraded)
+    }
+
+    private fun assertOrdinaryHealingWriteFailure(accrual: AccrualRun, expected: WorkflowOutcome) {
+        refused(DAY.minusDays(1))
+        val registry = SimpleMeterRegistry()
+        evidence.recordFailure = { run ->
+            if (run.businessDate < DAY) IllegalStateException("healing write down") else null
+        }
+        val job = InterestAccrualScheduler(deals, metrics(registry), CLOCK, true, evidence, budget, 3)
+        job.registerLiveness(mockk())
+        coEvery { deals.accrueInterest(any(), any()) } returns accrual
+
+        runBlocking { job.run() }
+
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.OUTCOMES)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, expected.metricValue)
+                .counter()?.count(),
+        ).isEqualTo(1.0)
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.UNITS)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, WorkflowOutcome.Failed.metricValue)
+                .tag(WorkflowLivenessMetrics.REASON_TAG, "healing")
+                .counter()?.count(),
+        ).isEqualTo(1.0)
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .gauge()?.value(),
+        ).isEqualTo(0.0)
+    }
+
+    @Test
     fun `ordinary healing read failure is classified without refreshing liveness`() {
         listOf(
             AccrualRun(0, emptyList()) to WorkflowOutcome.Failed,

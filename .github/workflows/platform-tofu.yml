@@ -27,6 +27,9 @@ on:
       - ".github/workflows/platform-tofu.yml"
       - ".github/scripts/private-platform-command.py"
       - ".github/scripts/test-private-platform-output.py"
+      - ".github/workflows/platform-tofu-drift.yml"
+      - ".github/scripts/private-platform-drift-plan.py"
+      - ".github/scripts/test-private-platform-drift-plan.py"
       - ".github/scripts/private-credential-action-output.cjs"
       - ".github/scripts/test-private-credential-action-output.py"
       - ".github/scripts/check-admin-ui-evidence-plan.py"
@@ -38,6 +41,9 @@ on:
       - ".github/workflows/platform-tofu.yml"
       - ".github/scripts/private-platform-command.py"
       - ".github/scripts/test-private-platform-output.py"
+      - ".github/workflows/platform-tofu-drift.yml"
+      - ".github/scripts/private-platform-drift-plan.py"
+      - ".github/scripts/test-private-platform-drift-plan.py"
       - ".github/scripts/private-credential-action-output.cjs"
       - ".github/scripts/test-private-credential-action-output.py"
       - ".github/scripts/check-admin-ui-evidence-plan.py"
@@ -83,6 +89,7 @@ jobs:
       - name: Test private platform output
         run: |
           python3 .github/scripts/test-private-platform-output.py
+          python3 .github/scripts/test-private-platform-drift-plan.py
           python3 .github/scripts/test-private-credential-action-output.py
 
       # These masked settings mirror the existing roles and region; no fallback
@@ -179,10 +186,20 @@ jobs:
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage initialization -- tofu init -input=false -lockfile=readonly
 
       - name: tofu plan (read-only, no lock)
+        id: drift
         working-directory: ${{ env.ENV_DIR }}
-        run: |
-          python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage preview -- \
-            tofu plan -input=false -lock=false -no-color -detailed-exitcode
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-drift-plan.py"
+
+      # The sanitized allowlisted diff is evidence for controlled remediation.
+      # A successful non-empty preview keeps its exit-2 evidence without failing the check.
+      - name: Upload sanitized drift result
+        if: always() && steps.drift.outputs.exitcode != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.6.2
+        with:
+          name: platform-tofu-drift-result-${{ github.run_id }}
+          path: ${{ runner.temp }}/platform-tofu-drift-result.txt
+          retention-days: 30
+          if-no-files-found: error
 
   # ── Infracost cost delta ───────────────────────────────────────────────────
   # Posts a PR comment with the AWS cost delta introduced by this change.

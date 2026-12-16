@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.3](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.2...legal-process-service-v0.6.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **legal-process:** declare trace-contract test heap ([#19036](https://github.com/JiRaska/open-bank-oss/issues/19036)) ([b267d54](https://github.com/JiRaska/open-bank-oss/commit/b267d54d5980029924c722b7a6e26aaab89b8219))
+
+## [0.6.2](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.1...legal-process-service-v0.6.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **legal-process:** restore the service and streamline the admin workspace ([#18870](https://github.com/JiRaska/open-bank-oss/issues/18870)) ([ac84e31](https://github.com/JiRaska/open-bank-oss/commit/ac84e314fb4dfa42501cdce9f1f85b51770f8444))
+
 ## [0.6.1](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.0...legal-process-service-v0.6.1) (2026-12-14)
 
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.45.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.44.0...account-service-v0.45.0) (2026-12-16)
+
+
+### Features
+
+* **account:** let front-line staff file and read protected-account requests ([#18793](https://github.com/JiRaska/open-bank-oss/issues/18793)) ([605785d](https://github.com/JiRaska/open-bank-oss/commit/605785dc92080ad94adc1a1309d30222f955b931))
+
+## [0.44.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.2...account-service-v0.44.0) (2026-12-15)
+
+
+### Features
+
+* **account:** protected-account re-designation and request queue ([#18774](https://github.com/JiRaska/open-bank-oss/issues/18774)) ([4bae258](https://github.com/JiRaska/open-bank-oss/commit/4bae258ef5255a986020d26a4a31914a1ddc4ef7))
+
+## [0.43.2](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.1...account-service-v0.43.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **account:** select a currency pocket for balance reads ([#18917](https://github.com/JiRaska/open-bank-oss/issues/18917)) ([56bcd9b](https://github.com/JiRaska/open-bank-oss/commit/56bcd9b735c078d48cf585cd3ef502aadc9b652b))
+
 ## [0.43.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.0...account-service-v0.43.1) (2026-12-14)
 
 
