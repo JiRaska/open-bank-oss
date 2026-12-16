@@ -9296,15 +9296,15 @@ gates:
 
   # ADR-0352 §5, §11, §12: the DSL is sugar and the committed IR JSON is the artifact. Every
   # authoring path must yield the same canonical bytes: the static half here holds that each
-  # committed ir/<name>.json has a DSL product of that name and that both JVM halves exist, are not
-  # disabled and cover their set — ReferenceProductsTest (DSL == committed IR) and, since phase 5a,
-  # ProductIrAuthoringParityTest (obp CLI == MCP product_compile, byte for byte). The Studio form
-  # surface (phase 6) is not on main and is printed PENDING on every run.
+  # committed ir/<name>.json has a DSL product of that name and that the three JVM suites exist, stay
+  # enabled and cover the reference set — ReferenceProductsTest (DSL == committed IR),
+  # ProductIrAuthoringParityTest (obp CLI == MCP), and IrLintContractTest (Studio JSON editor's
+  # catalog lint endpoint == committed IR). Draft-from-form authoring is reported as pending.
   - id: product-ir-authoring-parity
-    name: "committed product IR equals the DSL, and the CLI and MCP surfaces compile it to the same bytes (ADR-0352, advisory)"
+    name: "product IR canonical parity across DSL, CLI, MCP and Studio JSON lint (ADR-0352, advisory)"
     group: kotlin
     mode: advisory
-    rationale: "A hash on origin/main is what the catalog may publish (ADR-0352 §7); if two authoring surfaces yield two hashes for one product, the review approved neither. The JVM halves are tests; this half keeps their scope equal to the committed files and the registered surfaces."
+    rationale: "A hash on origin/main is what the catalog may publish (ADR-0352 §7); if two authoring surfaces yield two hashes for one product, the review approved neither. The JVM tests assert runtime parity. This check keeps their scope equal to the committed files and registered surfaces."
     review_after: "2027-03-31"
     verified: "2026-10-29 — 3 committed reference IRs each have a DSL product and both parity tests. STATIC half: 23 --self-test cases (a missing, disabled, one-sided, comment-only or status-blind surface test each red). Surface half covers lint/compile/simulate/explain plus invalid-IR and unknown-rule failures on RAW bytes and isError==non-zero exit; proven red by perturbing the MCP handler in place (EUR->CZK bytes: 3/3 red; failures not flagged isError: 3/3 red), green on revert. Studio form surface PENDING (no draft-from-form path on main)"
     budget_seconds: 10
