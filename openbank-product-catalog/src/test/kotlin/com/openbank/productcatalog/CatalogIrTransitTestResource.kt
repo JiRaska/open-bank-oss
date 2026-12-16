@@ -9,6 +9,7 @@ import com.openbank.libs.productrevision.IrSignerPort
 import com.openbank.libs.productrevision.OpenBaoTransitIrSigner
 import com.openbank.libs.productrevision.RevisionIdentity
 import com.openbank.libs.security.OpenBaoTransport
+import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
 import io.quarkus.runtime.Startup
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import jakarta.enterprise.context.ApplicationScoped
@@ -28,6 +29,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Uses dev OpenBao only for this test profile. The root token only provisions two scoped tokens. */
 class CatalogIrTransitTestResource : QuarkusTestResourceLifecycleManager {
     private var container: GenericContainer<*>? = null
+    private var started = false
+    private val evidenceScopeId = UUID.randomUUID().toString()
 
     override fun start(): Map<String, String> {
         val root = UUID.randomUUID().toString()
@@ -39,6 +42,8 @@ class CatalogIrTransitTestResource : QuarkusTestResourceLifecycleManager {
         container = bao
         try {
             bao.start()
+            started = true
+            TestInfrastructureEvidence.record("openbao", bao.dockerImageName, "started", evidenceScopeId)
             val address = "http://${bao.host}:${bao.getMappedPort(8200)}"
             HttpClient.newHttpClient().use { http ->
                 val setup = TransitSetup(http, URI.create(address), root)
@@ -57,8 +62,12 @@ class CatalogIrTransitTestResource : QuarkusTestResourceLifecycleManager {
     }
 
     override fun stop() {
-        container?.stop()
+        container?.let { bao ->
+            bao.stop()
+            if (started) TestInfrastructureEvidence.record("openbao", bao.dockerImageName, "stopped", evidenceScopeId)
+        }
         container = null
+        started = false
     }
 
     private class TransitSetup(private val http: HttpClient, private val address: URI, private val root: String) {
