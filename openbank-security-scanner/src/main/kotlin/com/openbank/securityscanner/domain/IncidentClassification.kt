@@ -294,6 +294,7 @@ private object IncidentMateriality {
         }
 
     private fun adverseDataThreshold(impact: DataImpactAssessment): ThresholdAssessment = when {
+        impact.adverseBusinessOrRegulatoryImpact == true -> ThresholdAssessment.MET
         impact.impacts == null -> ThresholdAssessment.UNKNOWN
         impact.impacts.isEmpty() -> ThresholdAssessment.NOT_MET
         else -> ThresholdLogic.stateOf(impact.adverseBusinessOrRegulatoryImpact)

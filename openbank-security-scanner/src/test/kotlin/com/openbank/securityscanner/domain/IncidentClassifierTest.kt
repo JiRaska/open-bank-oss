@@ -297,6 +297,26 @@ class IncidentClassifierTest {
         assertThat(classification.severity).isNull()
     }
 
+    @Test
+    fun `unknown impact type with Article 9 5 a adverse effect proves major incident`() {
+        val classification = IncidentClassifier.classify(
+            completeAssessment().copy(
+                criticalServicesAffected = true,
+                reputationalImpact = ReputationalImpact(
+                    setOf(ReputationalImpactCondition.MEDIA_COVERAGE),
+                ),
+                dataImpact = completeData().copy(
+                    impacts = null,
+                    adverseBusinessOrRegulatoryImpact = true,
+                    successfulMaliciousUnauthorizedAccessMayCauseDataLoss = false,
+                ),
+            ),
+        )
+
+        assertThat(classification.materiality[IncidentCriterion.DATA_LOSSES]).isEqualTo(ThresholdAssessment.MET)
+        assertThat(classification.majorIncident).isTrue()
+    }
+
     @ParameterizedTest
     @MethodSource("invalidAssessments")
     fun `invalid or impossible measurements are rejected`(assessment: IncidentImpactAssessment) {
