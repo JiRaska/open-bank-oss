@@ -187,10 +187,13 @@ class ProductShadowSchedulerVertxContextIT {
 
     private fun openingOutcome(accountId: String): String? = connection().use { c ->
         c.prepareStatement(
-            "SELECT outcome FROM account_product_shadow_input WHERE account_id = ?::uuid AND status = 'DONE'",
+            "SELECT (SELECT outcome FROM account_product_shadow_input WHERE account_id = ?::uuid AND status = 'DONE')",
         ).use { st ->
             st.setString(1, accountId)
-            st.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+            st.executeQuery().use { rs ->
+                check(rs.next())
+                rs.getString(1)
+            }
         }
     }
 
