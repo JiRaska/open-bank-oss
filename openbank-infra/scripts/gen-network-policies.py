@@ -102,6 +102,7 @@ ARC_RUNNER_NS = "arc-runners"
 ARC_RUNNER_CALLEES = [
     ("iam", "keycloak", 8080, "record-agent-merge.yml mints a client_credentials token"),
     ("platform", "agent-service", 8109, "record-agent-merge.yml POSTs /api/v1/agent-merge-records"),
+    ("audit", "audit-service", 8443, "audit-anchor-attestation.yml reads anchors over mTLS"),
 ]
 
 # Container ports that speak a datastore wire protocol, not HTTP — keyed by the
