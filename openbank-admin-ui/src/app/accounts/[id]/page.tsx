@@ -11,7 +11,6 @@ import { ArrowLeft, RefreshCw, Lock, Unlock, XCircle, AlertCircle } from 'lucide
 import { accountApi } from '@/lib/api'
 import { EntityChip } from '@/components/entities/EntityChip'
 import { Can } from '@/components/auth/AuthGuard'
-import { ProtectedAccountBadge } from '@/components/legal/ProtectionStatus'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
@@ -166,7 +165,6 @@ export default function AccountDetailPage() {
         breadcrumb={<div className="breadcrumb"><span>OpenBank</span><span className="breadcrumb-sep">/</span><Link href="/accounts" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>{t('Účty', 'Accounts')}</Link><span className="breadcrumb-sep">/</span><span className="breadcrumb-current mono" style={{ fontSize: '12px' }}>{account.accountNumber}</span></div>}
         actions={<div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <span className={STATUS_PILL[account.status] ?? 'pill pill-neutral'}>{account.status}</span>
-          <ProtectedAccountBadge accountId={account.id} />
           <Link href="/accounts" className="btn btn-secondary"><ArrowLeft size={13} aria-hidden="true"/> {t('Zpět', 'Back')}</Link>
           {account.status === 'ACTIVE' && (
             <Can permission="accounts:freeze">

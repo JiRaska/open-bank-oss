@@ -299,7 +299,6 @@ _EU_VAT_SHAPE_ONLY = ()  # kyb implements a check for every state (#16887); a st
 KNOWN_DEFECTS = {
     "currency-cuc": ("#16821", "currency", lambda v: v == "CUC"),
     "currency-bgn": ("#16821", "currency", lambda v: v == "BGN"),
-    "isin-prefix-not-iso3166": ("#16773", "isin", lambda v: len(v) == 12 and v[:2] not in _ISO3166),
 }
 KNOWN_DEFECTS["eu-vat-future-birthdate-SK"] = (
     "#16897", "eu-vat", lambda v: v.startswith("SK") and (_vat_birthdate(v) or AS_OF) > AS_OF)

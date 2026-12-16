@@ -21,14 +21,18 @@ import com.openbank.account.application.port.out.AccountRepository
 import com.openbank.account.application.port.out.AccountRestrictionCoverage
 import com.openbank.account.application.port.out.AccountRestrictionProjection
 import com.openbank.account.application.port.out.BalanceQueryPort
+import com.openbank.account.application.port.out.CurrencyPocketRepository
 import com.openbank.account.application.port.out.DelegationProjectionRepository
 import com.openbank.account.domain.event.AccountCreatedEvent
 import com.openbank.account.domain.model.Account
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.AccountType
+import com.openbank.account.domain.model.CurrencyPocket
 import com.openbank.account.domain.model.DelegatedAccessGrant
+import com.openbank.account.domain.model.PocketStatus
 import com.openbank.account.domain.model.restriction.AccountRestriction
 import com.openbank.libs.domain.account.Iban
+import com.openbank.libs.domain.account.IbanCheckDigits
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import io.quarkus.test.InjectMock
@@ -162,9 +166,6 @@ class AccountPactFolderProviderVerificationTest {
     @Inject
     lateinit var testIdentityAssociation: TestIdentityAssociation
 
-    @Inject
-    lateinit var dataSource: javax.sql.DataSource
-
     /**
      * Bridges reactive Panache into Pact-JVM's synchronous `@State` callback — Pact-JVM invokes
      * `@State` by reflection on the JUnit thread, which has no Vert.x context, so a bare
@@ -225,9 +226,6 @@ class AccountPactFolderProviderVerificationTest {
         // requires that verified service-account name.
         if (context != null && TaxReportingReplayIdentity.appliesTo(context.interaction.description)) {
             testIdentityAssociation.setTestIdentity(TaxReportingReplayIdentity.identity())
-        }
-        if (context != null && CustomerEdgeProtectionReplay.appliesTo(context.interaction.description)) {
-            testIdentityAssociation.setTestIdentity(CustomerEdgeProtectionReplay.identity())
         }
         context?.verifyInteraction()
     }
@@ -303,10 +301,6 @@ class AccountPactFolderProviderVerificationTest {
      * `findById`: `AccountRepositoryImpl.save` calls `persist` on an application-assigned id, so a
      * second call for the same account would fail on the primary key rather than upsert.
      */
-    /** customer-edge's protected-account status read (see [CustomerEdgeProtectionReplay]). */
-    @State(CustomerEdgeProtectionReplay.STATE)
-    fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
-
     @State("an account owned by a known party exists")
     fun accountOwnedByKnownParty() {
         runBlocking {
@@ -348,6 +342,52 @@ class AccountPactFolderProviderVerificationTest {
         runOnVertxContext {
             if (balancePort.getByAccountAndCurrency(ACCOUNT_ID, "CZK") == null) {
                 balancePort.initialize(ACCOUNT_ID, "CZK", java.math.BigDecimal.ZERO)
+            }
+            Unit
+        }
+    }
+
+    @Inject
+    lateinit var pocketRepository: CurrencyPocketRepository
+
+    @State("an EUR primary account has a CZK balance pocket")
+    fun anEurPrimaryAccountHasCzkPocket() {
+        runOnVertxContext {
+            val accountId = UUID.fromString("94444444-5555-4666-8777-888888888888")
+            val openedAt = Instant.parse("2026-01-01T00:00:00Z")
+            if (accountRepository.findById(accountId) == null) {
+                accountRepository.save(
+                    Account(
+                        id = accountId,
+                        accountNumber = IbanCheckDigits.build("CZ", "08000000001234567871"),
+                        accountType = AccountType.CURRENT,
+                        partyId = UUID.fromString("93bbbbbb-5555-4666-8777-888888888888"),
+                        productId = UUID.fromString("99999999-8888-4777-8666-555555555555"),
+                        currency = CurrencyCode.EUR,
+                        status = AccountStatus.ACTIVE,
+                        openedAt = openedAt,
+                        closedAt = null,
+                        version = 0,
+                    ),
+                )
+                pocketRepository.save(
+                    CurrencyPocket(
+                        id = UUID.randomUUID(),
+                        accountId = accountId,
+                        currency = CurrencyCode.CZK,
+                        isPrimary = false,
+                        status = PocketStatus.ACTIVE,
+                        openedAt = openedAt,
+                        closedAt = null,
+                        version = 0,
+                    ),
+                )
+            }
+            if (balancePort.getByAccountAndCurrency(accountId, "CZK") == null) {
+                balancePort.initialize(accountId, "CZK", java.math.BigDecimal.ZERO)
+            }
+            if (balancePort.getByAccountAndCurrency(accountId, "EUR") == null) {
+                balancePort.initialize(accountId, "EUR", java.math.BigDecimal.TEN)
             }
             Unit
         }

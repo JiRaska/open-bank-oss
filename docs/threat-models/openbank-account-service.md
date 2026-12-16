@@ -14,6 +14,14 @@ BIAN-aligned account lifecycle: open / query / freeze / unfreeze / close, IBAN a
 multi-currency pockets. Source of truth for account *identity and state* (not balances —
 that is balance-service).
 
+### Currency-specific balance reads (ADR-0374)
+
+The existing Account read permission and customer ownership check run before a requested
+currency can select an active pocket on the same account. The query accepts an ISO currency,
+not a pocket or owner identifier. Missing pockets fail closed and the response identifies the
+same account and selected currency. A caller that omits the query retains the primary balance
+behavior.
+
 ## 2. Data flow (DFD)
 
 ```
@@ -1440,44 +1448,6 @@ Residual: only allowed openings are observable (a refusal writes nothing), and I
 so a later IR version cannot diverge unobserved. OpenBao `verify` role for account is not provisioned by
 this change.
 
-## 2026-12-13 — Protected-account status read and front-line client-document hand-over
-
-**Surface.** `GET /api/v1/accounts/{accountId}/protection`, `GET /api/v1/parties/{partyId}/protection`
-(actions `account.protected.status` / `account.protected.partyStatus`) and `POST /api/v1/protected-account-requests/{id}/client-documents`
-(action `account.protected.client-document`), table `protected_account_client_documents` (V45, append-only).
-
-| Threat | Mitigation |
-|---|---|
-| The status read widens who learns that a debtor is in enforcement | Response is five fields (protected, requestId, status, designatedAccountId, designatedAt) — no debtor name, no court reference, no actor names. Roles are front-line operator/supervisor, the four legal roles, compliance and auditor; `@RolesAllowed` and `account_rest_ext.rego` carry the identical set. |
-| Admin or viewer read it through the generic `*.read` grant | The action is deliberately `account.protected.status`, not `*.read`/`*.list`, so base `operator-read-any` never matches; ADR-0397 D5 keeps admin and viewer out. OPA tests and `ProtectedAccountStatusIT` assert 403 for both. |
-| customer-edge reads a party's status (customers see their own protected account) | One machine only: `service-account-openbank-edge`, identity-pinned with `machine_named` on its own action `account.protected.partyStatus`; the resource also requires `verifiedClientId == openbank-edge`. The per-account read, the request surface and the hand-over stay vetoed for every machine (OPA tests + IT). customer-edge enforces party ownership before calling. |
-| A machine credential reads status or hands over a document | `isHumanStaff` on every endpoint; the existing `prohibited` veto on `account.protected.*` for any machine applies; IT asserts 403 for a service account holding operator and legal roles. |
-| Probing by id enumerates parties | Unknown account / party is 404, same body shape as any unknown resource; staff-only surface, every call audited by the authz interceptor. |
-| Front-line uses the hand-over to advance a request or launder a court notice | The hand-over writes only the new table: no status, escalation, `operationalDueBy` or version change and no outbox event; it never touches `court_notice_source_message_id`, so it cannot reserve a court message. Every row is `UNVERIFIED` (CHECK). Recording the notice stays `account.protected.notice` (intake/counsel); IT asserts the operator still gets 403 there and that the request row is byte-identical before and after. |
-| Hand-over record is rewritten after the fact | Trigger refuses UPDATE and DELETE; actor (`supplied_by`) and time recorded server-side. |
-| Malicious or oversized upload | Allow-list `application/pdf`, `image/png`, `image/jpeg`; 5 MiB cap checked on the encoded length before decoding, again after decoding, and by a CHECK (`size_bytes = octet_length(content)`); SHA-256 is a database-generated column, so it cannot disagree with the stored bytes. Content is never served back by this change and never logged — logs carry ids only. |
-
-**Residual.** No malware scanning of stored content (no read-back path exists yet; add scanning before any download route). The monthly protected amount of a §304c account is not modelled in account-service, so the status read does not report it.
-
-## 2026-12-13 — Protected account: front-line staff file and read, legal decides
-
-**Change.** `ROLE_OPERATOR` and `ROLE_SUPERVISOR` gain explicit `account_rest_ext.rego` grants
-(and matching `@RolesAllowed`) for `account.protected.read`, `account.protected.request` and
-`account.protected.withdraw`: reading a request, filing one for the client, and recording the
-client's withdrawal. A §304c protected account is something the debtor asks for; the client
-already holds the enforcement documents, so the staff serving that client are not a tipping-off
-audience. Recording the court notice (`account.protected.notice`) is NOT granted: it is the
-evidence that makes the duty arise, moves the request to READY and clears the escalation, so it
-stays with `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_COUNSEL`; a filing with an embedded `courtNotice` from
-front-line staff is refused (403). A separate client-document hand-over action is a follow-up.
-
-| STRIDE | Threat | Mitigation |
-|---|---|---|
-| E | Front-line staff open a protected account alone | Decisions are unchanged and legal-only: `account.protected.propose` (`ROLE_LEGAL_OFFICER`), `account.protected.establish` and `account.protected.withdrawDecide` (`ROLE_LEGAL_APPROVER`). |
-| S/E | Front-line staff inject unverified evidence | `account.protected.notice` stays legal-only in rego, `@RolesAllowed` and `requireNoticeRecorder` (also for a notice embedded in the filing). Rego tests and `ProtectedAccountFrontlineIT` require 403 for operator/supervisor on court-notice, propose, approve, reject, confirm and decline. |
-| E | Grant leaks via a generic path | Grants are explicit, not via `operator-read-any` (`account.protected.read` is withheld from it by `rules.yaml: authz.operator_read_any_excluded_actions`, added by #18767; the rego tests read the real generated data, so they pass only with that exclusion in place and measure the explicit grant). `ROLE_ADMIN` and `ROLE_VIEWER` stay denied (ADR-0397 D5); the machine veto on `account.protected.*` is unchanged, so a service-account holding `ROLE_OPERATOR` is still refused. |
-| I | Front-line reads requests of clients it does not serve | **Decision:** no relationship/branch scoping, the same model as `account.read`, which operators already hold fleet-wide via `operator-read-any`; no party/branch binding exists to bind to, and no reduced projection is introduced. The full request DTO was reviewed: it carries the debtor's request, the court notice fields and the legal workflow's staff identities, and no link to a criminal seizure, AML case or restricted legal case (those live in the account-restriction projection, not here). **Residual:** every successful read writes an access log line (`protected-account read: request=<id> actor=<subject>`, ids only); that is an operational log, not a tamper-evident audit record, and the authz interceptor records allow decisions only as a metric. |
-| R | Who filed for the client | The filer and withdrawal recorder are the front-line staff member's own token subject, as for legal intake. |
 ## 2026-12-12 — ADR-0352 product-IR onOpen `decision-mode: ir` (built, not enabled)
 
 `openbank.account.product-ir.decision-mode` now accepts `ir` (default stays `shadow`; no environment sets
@@ -1520,7 +1490,7 @@ debtor move protection away from the account under enforcement.
 |---|---|
 | One insider switches the source account alone | Three roles: `ROLE_LEGAL_OFFICER` issues the call (`account.protected.redesignationRequest`), `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_OFFICER` record the debtor's signed designation (`account.protected.redesignate`), `ROLE_LEGAL_APPROVER` confirms or rejects (`account.protected.redesignationDecide`). The domain refuses a confirmer who recorded the designation or issued the call (403 `FOUR_EYES_SAME_IDENTITY`) and V44's `chk_protected_account_redesignation_confirmer` refuses it again. `ProtectedAccountRedesignationIT` drives maker == checker and caller == checker to 403. |
 | Machine or generic operator acts | Every endpoint requires `ServiceAccountIdentity.isHumanStaff`; `account_rest_ext.rego`'s `prohibited` vetoes all `account.protected.*` for machines; `@RolesAllowed` and the grant map exclude `ROLE_OPERATOR`/`ROLE_ADMIN` (rego tests + IT). |
-| Designating a third party's account | The service loads the account and requires `partyId` == debtor; foreign and unknown ids both answer 404 (no enumeration). It is re-validated at confirm (closed meanwhile ⇒ 422). The protected account itself and the current source are refused (400; V44 CHECK `..._not_self`). |
+| Designating a third party's account | The service loads the account and requires `partyId` == debtor; foreign and unknown ids both answer 404 (no enumeration). At confirm, the repository locks the request row and then the designated account row, revalidating ownership and open status in the same transaction; a concurrently closed account answers 422 without a state change or outbox event. `ProtectedAccountRedesignationIT` drives that close/confirm race through real HTTP and JDBC locks. The protected account itself and the current source are refused (400; V44 CHECK `..._not_self`). |
 | Self-attested designation | The designation carries the reference of the debtor's signed document (required, ≤128) and the recorder identity; the confirmer is a different identity who checks it. Document verification against a signed-evidence store is NOT automated (residual, as for withdrawal). |
 | Deadline miscounted or silently guessed | The deadline is computed by the shared `LegalDeadlineEvaluator` (ADR-0395 D3) and frozen at the call with its provenance (`deadlineBasis`). The CZ pack has no §304c(4) requirement yet, so the rule is configuration (`calendar-days-after`, 14, verification `unverified`) — visible in every response and event. An unsupported or invalid configured rule stops the service at boot (`@Startup` probe), never yields a guessed date. |
 | Overdue call never noticed | The sweep selects only open, unescalated cycles past `dueBy`, escalates each once in its own transaction, counts failures on `openbank.protected_account.escalation.failures{kind}` and records liveness only when both lists loaded and every item succeeded. The IT drives the REAL cron past a poisoned row. |

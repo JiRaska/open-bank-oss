@@ -46,4 +46,4 @@ The standing-settlement-instruction rail (`CERTIS`, `SEPA`, `TARGET2`, `SWIFT`) 
 
 ## ISIN validation
 
-A security's ISIN is checked in one place, `Isin.isValid` in `Portfolio.kt`: the ISO 6166 format and the Luhn check digit over the letters-as-numbers expansion. The `SecurityPayload` reference record calls the same check as the portfolio snapshots, so the two accept exactly the same values. The prefix is not yet checked against ISO 3166 country codes (#16773).
+A security's ISIN is checked in one place, `Isin.isValid` in `Portfolio.kt`, which delegates to the shared ISO 6166 validator in `openbank-libs-domain` (`com.openbank.libs.domain.portfolio.Isin`): the two-letter prefix against the ISO 3166-1 alpha-2 country codes plus the ISIN-specific international prefixes (XS, EU, ...), the NSIN format and the Luhn check digit over the letters-as-numbers expansion (#16773). The `SecurityPayload` reference record calls the same check as the portfolio snapshots, so the two accept exactly the same values.

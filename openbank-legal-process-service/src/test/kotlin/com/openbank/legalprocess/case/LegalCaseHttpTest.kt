@@ -6,7 +6,12 @@ package com.openbank.legalprocess.case
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.legalprocess.LegalDeliveryOutcome
 import com.openbank.legalprocess.LegalInboxDatabase
+import com.openbank.legalprocess.PostgresLegalDeliveryInbox
+import com.openbank.legalprocess.TestPki
+import com.openbank.legalprocess.isds.IsdsImport
+import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.reply.ReplySettings
 import com.openbank.legalprocess.reply.sha256Hex
 import com.openbank.legalprocess.review.LEGAL_OFFICER
@@ -376,6 +381,111 @@ class LegalCaseHttpTest {
                 """{"expectedRevision":1,"instrument":${instrumentBody()}}""",
             ).statusCode(),
         )
+    }
+
+    @Test
+    @TestSecurity(user = "case-inbox-evidence", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "client_id", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "human-subject"),
+            Claim(key = "preferred_username", value = "case-inbox-evidence"),
+        ],
+    )
+    fun `case links an unsent receipt and hides it after restricted classification`() {
+        val (receipt, messageDigest) = recordReceipt("synthetic-inbox", "600101")
+        val (hidden, hiddenDigest) = recordReceipt("other-mailbox", "600102")
+
+        assertEquals(404, post("", receiptCaseBody("HIDDEN-EVIDENCE", hidden)).statusCode())
+        val hiddenByReference =
+            json.readTree(createBody("HIDDEN-KEY", evidenceReference = "inbound/$hidden/message.zfo")) as ObjectNode
+        (hiddenByReference.required("instrument") as ObjectNode).put("evidenceDigest", hiddenDigest)
+        assertEquals(404, post("", hiddenByReference.toString()).statusCode())
+
+        val wrongDigest = createBody("INBOX-BAD-DIGEST", evidenceReference = caseReceiptEvidenceReference(receipt))
+        assertEquals(400, post("", wrongDigest).statusCode())
+        val mixedSources = json.readTree(receiptCaseBody("MIXED-EVIDENCE", receipt)) as ObjectNode
+        (mixedSources.required("instrument") as ObjectNode).put("evidenceDigest", messageDigest)
+        assertEquals(400, post("", mixedSources.toString()).statusCode())
+
+        val response = post("", receiptCaseBody("INBOX-EVIDENCE", receipt))
+        assertEquals(201, response.statusCode(), response.body())
+        val created = tree(response)
+        val caseId = created.required("caseId").asText()
+        val instrument = created.required("instruments").single()
+        val instrumentId = instrument.required("instrumentId").asText()
+        val snapshot = instrument.required("snapshot")
+        assertEquals(caseReceiptEvidenceReference(receipt), snapshot.required("evidenceReference").asText())
+        assertEquals(messageDigest, snapshot.required("evidenceDigest").asText())
+        assertEquals("REVIEW_REQUIRED", instrument.at("/verification/status").asText())
+        assertEquals(200, get("/$caseId").statusCode())
+
+        val nextSnapshot = receiptSnapshot(receipt)
+        val path = "/$caseId/instruments/$instrumentId/revisions"
+        val revision = post(path, """{"expectedRevision":1,"instrument":$nextSnapshot}""")
+        assertEquals(200, revision.statusCode(), revision.body())
+        assertEquals(messageDigest, tree(revision).at("/snapshot/evidenceDigest").asText())
+        assertTrue(audit(caseId).containsAll(listOf("CREATE", "REVISE_INSTRUMENT")))
+
+        classifyRestricted(receipt)
+        assertEquals(404, post("", receiptCaseBody("RESTRICTED-EVIDENCE", receipt)).statusCode())
+        assertEquals(404, get("/$caseId").statusCode())
+        assertEquals(404, get("/$caseId/timeline").statusCode())
+        assertFalse(tree(get("")).required("items").any { it.required("caseId").asText() == caseId })
+    }
+
+    @Test
+    @TestSecurity(user = "case-inbox-cleared", roles = [LEGAL_OFFICER, "legal:restricted"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "client_id", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "human-subject"),
+            Claim(key = "preferred_username", value = "case-inbox-cleared"),
+        ],
+    )
+    fun `a cleared operator must link a restricted receipt to a restricted case`() {
+        val (receipt, digest) = recordReceipt("synthetic-inbox", "600103")
+        classifyRestricted(receipt)
+        assertEquals(403, post("", receiptCaseBody("WRONG-CASE-CLASS", receipt)).statusCode())
+        val response = post("", receiptCaseBody("RESTRICTED-INBOX-EVIDENCE", receipt, restricted = true))
+        assertEquals(201, response.statusCode(), response.body())
+        assertTrue(tree(response).required("restricted").asBoolean())
+        assertEquals(digest, tree(response).at("/instruments/0/snapshot/evidenceDigest").asText())
+    }
+
+    private fun recordReceipt(mailbox: String, messageId: String): Pair<UUID, String> {
+        val pki = TestPki.shared
+        val message = pki.sign(TestPki.envelope(messageId))
+        val delivery = pki.sign(TestPki.deliveryXml(messageId, 4, "2026-03-02T10:00:00+01:00", null))
+        val verifier = IsdsSignatureVerifier(listOf(pki.ca))
+        val evidence = IsdsImport.evidence(verifier, messageId, message, delivery)
+        val imported = PostgresLegalDeliveryInbox(dataSource).record(mailbox, messageId, evidence)
+        return (imported as LegalDeliveryOutcome.Received).receiptId to sha256Hex(message)
+    }
+
+    private fun classifyRestricted(receiptId: UUID) {
+        dataSource.connection.use { db ->
+            db.prepareStatement(
+                """
+                INSERT INTO legal_receipt_classification
+                    (receipt_id, restricted, allowed_bases, reason, classified_by)
+                VALUES (?, true, ARRAY['CRIMINAL_PROCEEDINGS'], 'synthetic classification', 'test-intake')
+                """.trimIndent(),
+            ).use { sql ->
+                sql.setObject(1, receiptId)
+                assertEquals(1, sql.executeUpdate())
+            }
+        }
+    }
+
+    private fun receiptCaseBody(reference: String, receiptId: UUID, restricted: Boolean = false): String =
+        """{"reference":"$reference","restricted":$restricted,"instrument":${receiptSnapshot(receiptId)}}"""
+
+    private fun receiptSnapshot(receiptId: UUID): ObjectNode = (json.readTree(instrumentBody()) as ObjectNode).apply {
+        remove(listOf("evidenceReference", "evidenceDigest"))
+        put("evidenceReceiptId", receiptId.toString())
     }
 
     private fun createBody(

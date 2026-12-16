@@ -43,8 +43,13 @@ class ProtectedAccountDeadlineSweep(
         identity = "protected-account-deadline-sweep",
     )
     suspend fun sweep() {
-        val establishment = escalateAll("establishment", { service.overdueIds() }) { service.escalateIfOverdue(it) }
-        val redesignation = escalateAll("re-designation", { redesignations.overdueIds() }) {
+        val establishment = escalateAll("establishment", { excluded -> service.overdueIds(excluded = excluded) }) {
+            service.escalateIfOverdue(it)
+        }
+        val redesignation = escalateAll(
+            "re-designation",
+            { excluded -> redesignations.overdueIds(excluded = excluded) },
+        ) {
             redesignations.escalateIfOverdue(it)
         }
         // The heartbeat records success only when both lists loaded and every item succeeded.
@@ -53,26 +58,33 @@ class ProtectedAccountDeadlineSweep(
 
     /**
      * One bad row must not stop the rest: each request is its own transaction, failures are
-     * counted and logged. Returns whether the list loaded and every item succeeded.
+     * counted and logged. Failed ids are excluded only from subsequent pages of this run, so a full
+     * page of permanently broken oldest rows cannot starve newer deadlines. Returns whether every
+     * list loaded and every item succeeded.
      */
     private suspend fun escalateAll(
         kind: String,
-        list: suspend () -> List<UUID>,
+        list: suspend (Set<UUID>) -> List<UUID>,
         escalate: suspend (UUID) -> Boolean,
     ): Boolean {
-        val ids = runCatching { list() }
-            .onFailure { log.errorf(it, "protected-account %s sweep could not list overdue requests", kind) }
-            .getOrNull() ?: return false
+        val excluded = mutableSetOf<UUID>()
         var escalated = 0
         var failed = 0
-        for (id in ids) {
-            runCatching { escalate(id) }
-                .onSuccess { if (it) escalated++ }
-                .onFailure {
-                    failed++
-                    registry.counter(FAILURE_METRIC, "kind", kind).increment()
-                    log.errorf(it, "protected-account %s escalation failed for request %s", kind, id)
-                }
+        while (true) {
+            val ids = runCatching { list(excluded) }
+                .onFailure { log.errorf(it, "protected-account %s sweep could not list overdue requests", kind) }
+                .getOrNull() ?: return false
+            if (ids.isEmpty()) break
+            for (id in ids) {
+                runCatching { escalate(id) }
+                    .onSuccess { if (it) escalated++ }
+                    .onFailure {
+                        failed++
+                        excluded += id
+                        registry.counter(FAILURE_METRIC, "kind", kind).increment()
+                        log.errorf(it, "protected-account %s escalation failed for request %s", kind, id)
+                    }
+            }
         }
         if (escalated > 0) log.warnf("escalated %d overdue protected-account %s(s)", escalated, kind)
         return failed == 0

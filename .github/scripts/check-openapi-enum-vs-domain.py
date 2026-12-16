@@ -206,11 +206,6 @@ BASELINE: dict[str, str] = {
         "#7984 — mis-pairing: task lifecycle shares APPROVED/REJECTED with libs ApprovalStatus.",
     "openbank-customer-edge:ACKNOWLEDGED,COMPLETED,FAILED,PENDING,REJECTED,SENT,VALIDATED":
         "#7984 — mis-pairing: payment status shares FAILED/PENDING/SENT with libs OutboxStatus.",
-    # MIS-PAIRING (#18769): Account.status mirrors account-service's account lifecycle, including
-    # FROZEN/CLOSED. CustomerProtectionStatus is the independent protected-account projection
-    # (ACTIVE/PENDING/ENDING/NONE); the two vocabularies share only ACTIVE/PENDING.
-    "openbank-customer-edge:ACTIVE,CLOSED,FROZEN,PENDING":
-        "#18769 — mis-pairing: Account.status shares ACTIVE/PENDING with CustomerProtectionStatus.",
     # MIS-PAIRING (#15737): the domestic-submission lookup's `approvalStatus` is relayed verbatim
     # from delegation-service's `receipt.status` (CustomerEdgeResource, a String), whose source is
     # delegation's own `ApprovalStatus` in domain/model/BusinessSigning.kt — the spec lists exactly

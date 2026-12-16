@@ -14,9 +14,8 @@
 //  - Account restrictions: account-service GET /accounts?partyId (AccountPage.data, first page) → standing.restrictionReason.
 //    That endpoint is not granted to the legal roles, so a 401/403 says "not available", never
 //    "no restriction".
-//  - Protected-account designation and pending requests: account-service
-//    GET /parties/{partyId}/protection (account:protected-status). A front-line holder of
-//    that permission without legal:view sees only this summary, never the rest of the panel.
+//  - Protected-account designation and pending requests: account-service exposes no by-party
+//    read (only GET by request id), so the panel states the gap and links to the request screen.
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -26,7 +25,6 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { hasPermission } from '@/lib/auth/roles'
 import { svcUrl } from '@/lib/services/bff'
 import { legalCaseSchema, type LegalCase } from '@/lib/legal/types'
-import { ProtectionSummary } from '@/components/legal/ProtectionStatus'
 
 /** Upper bound on case pages scanned per party; the list has no party filter upstream. */
 export const LEGAL_CASE_PAGE_CAP = 5
@@ -78,10 +76,7 @@ export function LegalPanel({ partyId }: { partyId: string }) {
   const visible = hasPermission(roles, 'legal:view')
   const canCases = hasPermission(roles, 'legal:cases')
   const canProtected = hasPermission(roles, 'legal:protected-read')
-  if (!visible) {
-    if (!hasPermission(roles, 'account:protected-status')) return null
-    return <ProtectionOnlyCard partyId={partyId} />
-  }
+  if (!visible) return null
   return <LegalPanelBody partyId={partyId} canCases={canCases} canProtected={canProtected} />
 }
 
@@ -126,18 +121,11 @@ function LegalPanelBody({ partyId, canCases, canProtected }: { partyId: string; 
           : <ul>{restrictions.value.map(r => <li key={r.accountId}><code>{r.accountId}</code> · {r.reason}</li>)}</ul>}
 
       <h3 style={{ fontSize: 13, margin: '12px 0 6px' }}>{t('Chráněný účet', 'Protected account')}</h3>
-      <ProtectionSummary partyId={partyId} />
-      {canProtected && <p style={{ fontSize: 12 }}><Link href="/legal-process/protected-accounts">{t('Otevřít žádost podle ID', 'Open a request by id')}</Link></p>}
-    </section>
-  )
-}
-
-function ProtectionOnlyCard({ partyId }: { partyId: string }) {
-  const { t } = useLanguage()
-  return (
-    <section className="card" data-testid="customer-360-protection" style={{ marginBottom: '20px', padding: '20px' }}>
-      <h2 className="section-title" style={{ marginBottom: '12px' }}>{t('Chráněný účet', 'Protected account')}</h2>
-      <ProtectionSummary partyId={partyId} />
+      <p role="note" style={{ fontSize: 12 }}>
+        {t('Služba účtů zatím nenabízí dotaz podle party na označení chráněného účtu ani na čekající žádosti.',
+          'account-service does not yet offer a by-party read of the protected-account designation or pending requests.')}
+        {canProtected && <> <Link href="/legal-process/protected-accounts">{t('Otevřít žádost podle ID', 'Open a request by id')}</Link></>}
+      </p>
     </section>
   )
 }

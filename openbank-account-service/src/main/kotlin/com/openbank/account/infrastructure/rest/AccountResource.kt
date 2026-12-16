@@ -302,9 +302,10 @@ class AccountResource(
     suspend fun getBalance(
         @PathParam("accountId") accountId: UUID,
         @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
+        @QueryParam("currency") currency: String? = null,
     ): Response {
         ownershipRefusal(accountId, customerContext.scope(customerPartyId))?.let { return it }
-        val balance = accountUseCase.getBalance(accountId)
+        val balance = accountUseCase.getBalance(accountId, currency?.let(CurrencyCode::of))
         return Response.ok(
             AccountBalanceResponse(
                 accountId = balance.accountId,
