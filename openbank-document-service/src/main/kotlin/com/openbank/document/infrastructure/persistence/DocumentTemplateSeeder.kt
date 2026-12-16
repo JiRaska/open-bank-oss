@@ -14,6 +14,7 @@ import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
 import org.jboss.logging.Logger
 
@@ -46,7 +47,11 @@ import org.jboss.logging.Logger
  * [Mutiny.SessionFactory] and [DocumentTemplateEntity] directly instead.
  */
 @ApplicationScoped
-class DocumentTemplateSeeder(private val sf: Mutiny.SessionFactory) {
+class DocumentTemplateSeeder(
+    private val sf: Mutiny.SessionFactory,
+    @ConfigProperty(name = "document.template-seeder.enabled", defaultValue = "true")
+    private val enabled: Boolean,
+) {
     private val log = Logger.getLogger(DocumentTemplateSeeder::class.java)
 
     // The broad catch is deliberate: a concurrent first boot (e.g. KEDA scaling 0 -> N replicas at
@@ -58,6 +63,7 @@ class DocumentTemplateSeeder(private val sf: Mutiny.SessionFactory) {
     // even though the body never reads it — same as ProductCatalogSeeder.onStart's identical shape.
     @Suppress("TooGenericExceptionCaught", "UnusedParameter")
     fun onStart(@Observes ev: StartupEvent) {
+        if (!enabled) return
         val inserted = try {
             seed()
         } catch (e: RuntimeException) {

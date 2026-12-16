@@ -6,6 +6,12 @@ plugins {
     id("openbank.quarkus-service")
 }
 
+// ADR-0388: the trace-contract IT boots a second Quarkus app in the test fork; on the Gradle
+// default ~512 MiB heap that OOMed fleet-wide (2026-11-18). Statement-service convention (#16805).
+tasks.test {
+    maxHeapSize = "2g"
+}
+
 dependencies {
     // Blocking JDBC on purpose: the importer stores signed originals of up to 25 MiB as BYTEA and
     // never holds a connection across an ISDS HTTP call (each store step opens its own).

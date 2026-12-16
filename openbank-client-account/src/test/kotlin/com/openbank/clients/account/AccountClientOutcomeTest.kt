@@ -7,6 +7,9 @@ package com.openbank.clients.account
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.clients.account.api.AccountsApi
+import com.openbank.clients.account.model.AccountBalanceResponse
+import com.openbank.clients.account.model.AccountPage
 import com.openbank.clients.account.model.AccountResponse
 import com.sun.net.httpserver.HttpServer
 import io.mockk.every
@@ -25,6 +28,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.lang.reflect.Type
 import java.net.InetSocketAddress
@@ -163,6 +167,119 @@ class AccountClientOutcomeTest {
         assertThatThrownBy { AccountClient.classify(Uni.createFrom().item(response)).await().indefinitely() }
             .isInstanceOf(AccountHttpException::class.java)
         verify { response.close() }
+    }
+
+    // --- the listing and balance reads (interest-service's accrual run, ADR-0319 #13169): the
+    // same classification as the single-account reads, minus the 404-as-answer neither read has.
+
+    @Test
+    fun `the public listing facade forwards limit and cursor to the generated API`() {
+        val api = mockk<AccountsApi>()
+        every { api.listActiveAccounts(100, "cursor-1") } returns Uni.createFrom().item(
+            rawJson("""{"data":[],"pagination":{"hasMore":false}}"""),
+        )
+
+        val page = AccountClient(api).listActiveAccounts(100, "cursor-1").await().indefinitely()
+
+        assertThat(page.data).isEmpty()
+        verify(exactly = 1) { api.listActiveAccounts(100, "cursor-1") }
+    }
+
+    @Test
+    fun `the public balance facade forwards a null currency to the generated API`() {
+        val api = mockk<AccountsApi>()
+        val accountId = UUID.randomUUID()
+        every { api.getAccountBalance(accountId, null) } returns Uni.createFrom().item(
+            rawJson("""{"accountId":"$accountId","currentBalance":1000.5,"currencyCode":"CZK"}"""),
+        )
+
+        val balance = AccountClient(api).getAccountBalance(accountId).await().indefinitely()
+
+        assertThat(balance.accountId).isEqualTo(accountId)
+        verify(exactly = 1) { api.getAccountBalance(accountId, null) }
+    }
+
+    @Test
+    fun `a readable ACTIVE page is the listing answer`() {
+        body =
+            """{"data":[{"id":"${UUID.randomUUID()}","productId":"p-1",""" +
+            """"accountType":"CURRENT","currencyCode":"CZK"}],""" +
+            """"pagination":{"hasNextPage":true,"nextCursor":"c-2"}}"""
+
+        val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
+
+        assertThat(page.data).hasSize(1)
+        assertThat(page.pagination?.hasMore).isTrue()
+        assertThat(page.pagination?.nextCursor).isEqualTo("c-2")
+    }
+
+    @Test
+    fun `a listing 404 is AccountHttpException, not an empty page`() {
+        status = 404
+
+        assertThatThrownBy {
+            AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
+        }.isInstanceOfSatisfying(AccountHttpException::class.java) { assertThat(it.status).isEqualTo(404) }
+    }
+
+    // --- the party-scoped list (document-service's framework-agreement clause, ADR-0319 #13169):
+    // the same classification as the other list-style reads.
+
+    @Test
+    fun `a readable party-scoped page is the listing answer`() {
+        body =
+            """{"data":[{"id":"${UUID.randomUUID()}","accountNumber":"CZ6508000000192000145399",""" +
+            """"accountType":"CURRENT","productId":"${UUID.randomUUID()}","status":"ACTIVE"}]}"""
+
+        val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
+
+        assertThat(page.data).hasSize(1)
+        assertThat(page.data!!.first().accountNumber).isEqualTo("CZ6508000000192000145399")
+    }
+
+    @Test
+    fun `an unreadable party-scoped page is AccountBodyException`() {
+        body = """{"data":"not-an-array"}"""
+
+        assertThatThrownBy {
+            AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
+        }.isInstanceOf(AccountBodyException::class.java)
+    }
+
+    @Test
+    fun `a readable balance body is the balance answer`() {
+        val accountId = UUID.randomUUID()
+        body = """{"accountId":"$accountId","currentBalance":1000.5,"currencyCode":"CZK"}"""
+
+        val balance = AccountClient.classifyBody(get(), AccountBalanceResponse::class.java).await().indefinitely()
+
+        assertThat(balance.accountId).isEqualTo(accountId)
+        assertThat(balance.currentBalance).isEqualByComparingTo("1000.5")
+    }
+
+    @Test
+    fun `an unreadable balance body is AccountBodyException`() {
+        body = """{"accountId":"not-a-uuid"}"""
+
+        assertThatThrownBy {
+            AccountClient.classifyBody(get(), AccountBalanceResponse::class.java).await().indefinitely()
+        }.isInstanceOf(AccountBodyException::class.java)
+    }
+
+    @Test
+    fun `balance 403 is AccountHttpException carrying the status`() {
+        status = 403
+        body = "{}"
+
+        assertThatThrownBy {
+            AccountClient.classifyBody(get(), AccountBalanceResponse::class.java).await().indefinitely()
+        }.isInstanceOfSatisfying(AccountHttpException::class.java) { assertThat(it.status).isEqualTo(403) }
+    }
+
+    private fun rawJson(body: String): Response = mockk(relaxed = true) {
+        every { status } returns 200
+        every { hasEntity() } returns true
+        every { readEntity(InputStream::class.java) } returns ByteArrayInputStream(body.toByteArray())
     }
 
     private class JsonReader(private val mapper: ObjectMapper) : MessageBodyReader<Any> {

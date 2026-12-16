@@ -111,7 +111,7 @@ class RevisionPublishGateContractTest {
         val (offeringId, publishedId) = publishedOffering()
         val draftId = createRevision(offeringId, raisedJson)
         setMaker(draftId, "independent-ir-author")
-        Given { this } When {
+        val reviewSha256 = Given { this } When {
             post("/api/v2/offerings/$offeringId/revisions/$draftId/publish-simulation")
         } Then {
             statusCode(200)
@@ -119,6 +119,8 @@ class RevisionPublishGateContractTest {
             body("acknowledgementRequired", equalTo(true))
             body("changedAccounts", greaterThan(0))
             body("baselineRevisionId", equalTo(publishedId.toString()))
+        } Extract {
+            path<String>("reviewSha256")
         }
         publishIr(offeringId, draftId, """{"reason":"rate rise"}""") Then {
             statusCode(422)
@@ -131,11 +133,14 @@ class RevisionPublishGateContractTest {
         }
         assertDraftWithoutEvidence(offeringId, draftId)
 
-        publishIr(
-            offeringId,
-            draftId,
-            """{"reason":"rate rise","simulationAcknowledgement":{"reason":"moves reviewed with treasury"}}""",
-        ) Then {
+        val acknowledgement =
+            """{"reason":"rate rise","simulationAcknowledgement":{"reason":"moves reviewed with treasury"}}"""
+        publishIr(offeringId, draftId, acknowledgement) Then {
+            statusCode(422)
+            body("code", equalTo("PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED"))
+        }
+        assertStaleReviewRefused(offeringId, draftId, acknowledgement)
+        publishIr(offeringId, draftId, bindReview(acknowledgement, reviewSha256)) Then {
             statusCode(200)
             body("state", equalTo("PUBLISHED"))
         }
@@ -149,6 +154,7 @@ class RevisionPublishGateContractTest {
             body("verdict.baselineHash", equalTo(ProductIrParser.parse(irJson).revisionHash))
             body("verdict.candidateHash", equalTo(ProductIrParser.parse(raisedJson).revisionHash))
             body("acknowledgementReason", equalTo("moves reviewed with treasury"))
+            body("verdict.reviewSha256", equalTo(reviewSha256))
         }
         assertThat(acknowledgedBy(draftId)).isNotBlank()
     }
@@ -221,11 +227,7 @@ class RevisionPublishGateContractTest {
             body("code", equalTo("PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED"))
         }
         assertDraftWithoutEvidence(offeringId, draftId)
-        publishIr(
-            offeringId,
-            draftId,
-            """{"reason":"new contracts earn more","simulationAcknowledgement":{"reason":"priced for new savers"}}""",
-        ) Then {
+        publishReview(offeringId, draftId, "new contracts earn more", "priced for new savers") Then {
             statusCode(200)
         }
         Given { this } When {
@@ -306,6 +308,7 @@ class RevisionPublishGateContractTest {
         val (offeringId, publishedId) = publishedOffering()
         val draftId = createRevision(offeringId, raisedJson)
         setMaker(draftId, "independent-ir-author")
+        val reviewSha256 = previewReview(offeringId, draftId)
         val original = catalog.beforePublishTransaction
         // A concurrent change of the baseline, in the window between verdict and commit: the published
         // revision stops being effective (triggers bypassed for this one session only).
@@ -327,7 +330,7 @@ class RevisionPublishGateContractTest {
             publishIr(
                 offeringId,
                 draftId,
-                """{"reason":"rate rise","simulationAcknowledgement":{"reason":"reviewed"}}""",
+                reviewedBody("rate rise", "reviewed", reviewSha256),
             ) Then {
                 statusCode(409)
                 body("code", equalTo("PRODUCT_SIMULATION_STALE"))
@@ -347,11 +350,7 @@ class RevisionPublishGateContractTest {
         val scheduledId =
             createRevision(offeringId, scheduledJson, effectiveFrom = now.plus(10, ChronoUnit.DAYS).toString())
         setMaker(scheduledId, "independent-ir-author")
-        publishIr(
-            offeringId,
-            scheduledId,
-            """{"reason":"scheduled","simulationAcknowledgement":{"reason":"ok"}}""",
-        ) Then
+        publishReview(offeringId, scheduledId, "scheduled", "ok") Then
             {
                 statusCode(200)
             }
@@ -368,12 +367,13 @@ class RevisionPublishGateContractTest {
 
         // Evidence bound to B is stale once B no longer precedes the draft's start: refused, even though
         // the revision effective NOW (A) never changed.
+        val reviewSha256 = previewReview(offeringId, draftId)
         val original = catalog.beforePublishTransaction
         catalog.beforePublishTransaction = {
             retire(scheduledId, "now() + interval '10 days'", "now() + interval '11 days'")
         }
         try {
-            publishIr(offeringId, draftId, """{"reason":"later","simulationAcknowledgement":{"reason":"ok"}}""") Then {
+            publishIr(offeringId, draftId, reviewedBody("later", "ok", reviewSha256)) Then {
                 statusCode(409)
                 body("code", equalTo("PRODUCT_SIMULATION_STALE"))
             }
@@ -447,6 +447,38 @@ class RevisionPublishGateContractTest {
             }
         }
     }
+
+    private fun assertStaleReviewRefused(offeringId: UUID, draftId: UUID, acknowledgement: String) {
+        val original = catalog.beforePublishTransaction
+        catalog.beforePublishTransaction = { error("a stale review must never reach the signing path") }
+        try {
+            val wrongReview = "0".repeat(64)
+            publishIr(offeringId, draftId, bindReview(acknowledgement, wrongReview)) Then {
+                statusCode(409)
+                body("code", equalTo("PRODUCT_SIMULATION_STALE"))
+            }
+        } finally {
+            catalog.beforePublishTransaction = original
+        }
+        assertDraftWithoutEvidence(offeringId, draftId)
+    }
+
+    private fun previewReview(offeringId: UUID, revisionId: UUID): String = Given { this } When {
+        post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish-simulation")
+    } Then {
+        statusCode(200)
+    } Extract {
+        path<String>("reviewSha256")
+    }
+
+    private fun bindReview(body: String, reviewSha256: String): String =
+        body.dropLast(1) + ""","simulationReviewSha256":"$reviewSha256"}"""
+
+    private fun reviewedBody(reason: String, acknowledgement: String, reviewSha256: String): String =
+        bindReview("""{"reason":"$reason","simulationAcknowledgement":{"reason":"$acknowledgement"}}""", reviewSha256)
+
+    private fun publishReview(offeringId: UUID, revisionId: UUID, reason: String, acknowledgement: String) =
+        publishIr(offeringId, revisionId, reviewedBody(reason, acknowledgement, previewReview(offeringId, revisionId)))
 
     private fun publishIr(offeringId: UUID, revisionId: UUID, body: String) = Given {
         contentType("application/json")

@@ -65,6 +65,12 @@ class RegisteredPromptTemplatesTest {
     }
 
     @Test
+    fun `credit officer prompt equals the registered template`() {
+        assertThat(RegisteredPromptTemplates.creditOfficerPrompt())
+            .isEqualTo(registeredPrompt("ui-assistant", "credit-officer.v1"))
+    }
+
+    @Test
     fun `missing registered prompt resource fails fast`() {
         assertThatThrownBy { RegisteredPromptTemplates.loadRegisteredPrompt("missing-agent", "system.v1") }
             .isInstanceOf(IllegalStateException::class.java)

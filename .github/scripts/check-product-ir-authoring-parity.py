@@ -25,9 +25,9 @@ TWO HALVES, AND WHERE EACH RUNS
     JVM half is `ProductIrAuthoringParityTest` (openbank-agent-service); this script requires it to
     exist, not be disabled, drive `Obp.run` and the lint/compile/simulate/explain MCP handlers, and
     assert raw-byte equality and that MCP `isError` holds exactly when the CLI exits non-zero.
-    (c) the Studio form path (product-catalog draft-from-form, phase 6) does not exist on main yet:
-    it is declared PENDING below and printed on every run, so its absence is never silent. When it
-    lands it joins SURFACE_TEST and STUDIO_PENDING goes.
+    (c) the Studio JSON editor calls the catalog lint endpoint. IrLintContractTest checks every
+    committed IR through that HTTP endpoint, asserting canonical bytes and revision hash. The
+    separate draft-from-form authoring path remains pending.
 
 SCOPE is derived from the filesystem (every *.json under openbank-products/ir/) and from the DSL
 source. Prints SUBJECTS=<n committed IR files>.
@@ -58,6 +58,12 @@ MODULE_BUILD = "openbank-products/build.gradle.kts"
 SURFACE_TEST = "openbank-agent-service/src/test/kotlin/com/openbank/agent/application/ProductIrAuthoringParityTest.kt"
 SURFACE_TOKENS = ("Obp.run(", '"product_compile"', '"product_lint"', '"product_simulate"', '"product_diff"', '"product_explain"',
                   "isEqualTo(cli.first != 0)", "ReferenceProducts.all")
+STUDIO_TEST = "openbank-product-catalog/src/test/kotlin/com/openbank/productcatalog/contract/IrLintContractTest.kt"
+STUDIO_TOKENS = (
+    "Files.list(IR_DIR)", "files.forEach", 'post("/api/v2/product-ir/lint")',
+    'body("revisionHash", equalTo(expected.revisionHash))',
+    'getString("canonicalIr")', 'assertThat(canonical).describedAs(file.fileName.toString()).isEqualTo(committed)',
+)
 STUDIO_PENDING = "surface (c) Studio form: PENDING — no product-catalog draft-from-form path on main (ADR-0352 phase 6)"
 DISABLED_RE = re.compile(r"^\s*@(?:org\.junit\.jupiter\.api\.)?Disabled\b", re.M)
 
@@ -146,6 +152,16 @@ def findings(root: pathlib.Path) -> tuple[list[str], list[str]]:
         for token in SURFACE_TOKENS:
             if token not in code:
                 f.append(f"{SURFACE_TEST}: no `{token}` — it does not compare the CLI and MCP surfaces byte for byte")
+    studio = root / STUDIO_TEST
+    if not studio.is_file():
+        f.append(f"{STUDIO_TEST}: missing — the Studio JSON editor parity contract does not exist")
+    else:
+        code = strip_kotlin_comments(studio.read_text(encoding="utf-8"))
+        if DISABLED_RE.search(code):
+            f.append(f"{STUDIO_TEST}: carries @Disabled — the Studio JSON editor parity contract is switched off")
+        for token in STUDIO_TOKENS:
+            if token not in code:
+                f.append(f"{STUDIO_TEST}: no `{token}` — the Studio contract must check every reference IR's bytes and hash")
     build = root / MODULE_BUILD
     if build.is_file():
         code = strip_kotlin_comments(build.read_text(encoding="utf-8"))
@@ -204,12 +220,20 @@ GOOD_SURFACE = (
 )
 
 
+GOOD_STUDIO = "\n".join(STUDIO_TOKENS)
+
+
 def _fixture(root: pathlib.Path, irs: dict[str, dict], dsl_names: list[str] | None, test_text: str | None = GOOD_TEST,
-             dsl_text: str | None = None, build_text: str | None = None, surface_text: str | None = GOOD_SURFACE) -> None:
+             dsl_text: str | None = None, build_text: str | None = None, surface_text: str | None = GOOD_SURFACE,
+             studio_text: str | None = GOOD_STUDIO) -> None:
     if surface_text is not None:
         sp = root / SURFACE_TEST
         sp.parent.mkdir(parents=True, exist_ok=True)
         sp.write_text(surface_text, encoding="utf-8")
+    if studio_text is not None:
+        studio = root / STUDIO_TEST
+        studio.parent.mkdir(parents=True, exist_ok=True)
+        studio.write_text(studio_text, encoding="utf-8")
     for name, doc in irs.items():
         p = root / IR_DIR / f"{name}.json"
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -239,11 +263,11 @@ def self_test() -> int:
     failures = 0
 
     def case(label: str, want_exit: int, text: str, irs, dsl_names, test_text=GOOD_TEST, enforce=True,
-             dsl_text=None, build_text=None, surface_text=GOOD_SURFACE) -> None:
+             dsl_text=None, build_text=None, surface_text=GOOD_SURFACE, studio_text=GOOD_STUDIO) -> None:
         nonlocal failures
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
-            _fixture(root, irs, dsl_names, test_text, dsl_text, build_text, surface_text)
+            _fixture(root, irs, dsl_names, test_text, dsl_text, build_text, surface_text, studio_text)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 got = run(root, None, enforce)
@@ -282,6 +306,12 @@ def self_test() -> int:
          surface_text="// Obp.run( \"product_compile\" \"product_lint\" \"product_simulate\" \"product_diff\" \"product_explain\" isEqualTo(cli.first != 0) ReferenceProducts.all\nclass ProductIrAuthoringParityTest {}")
     case("a surface test that never compares failure status is red", 1, "isEqualTo(cli.first != 0)", {"a": _ir()}, ["a"],
          surface_text=GOOD_SURFACE.replace("isEqualTo(cli.first != 0)", "isEqualTo(true)"))
+    case("a missing Studio JSON parity contract is red", 1, "parity contract does not exist",
+         {"a": _ir()}, ["a"], studio_text=None)
+    case("a disabled Studio JSON parity contract is red", 1, "parity contract is switched off",
+         {"a": _ir()}, ["a"], studio_text="@Disabled\n" + GOOD_STUDIO)
+    case("a Studio JSON parity contract with hash only in a comment is red", 1, "no `body(\"revisionHash\"",
+         {"a": _ir()}, ["a"], studio_text=GOOD_STUDIO.replace(STUDIO_TOKENS[3], "// " + STUDIO_TOKENS[3]))
     case("the Studio surface is reported pending on every run, never silently", 0, "Studio form: PENDING", {"a": _ir()}, ["a"])
     # The JUnit half: a missing report and a report with no case for a product are both findings.
     with tempfile.TemporaryDirectory() as d:
@@ -301,7 +331,7 @@ def self_test() -> int:
     if failures:
         print(f"self-test: {failures} failure(s)")
         return 1
-    print("self-test: OK (23 cases)")
+    print("self-test: OK (26 cases)")
     return 0
 
 

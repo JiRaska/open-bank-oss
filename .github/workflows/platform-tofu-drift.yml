@@ -1,0 +1,169 @@
+# Scheduled read-only OpenTofu drift detection (#9725).
+#
+# This lane is deliberately separate from platform-tofu.yml: adding detection must
+# not change the established PR/push preview or its exit-code semantics. A non-empty
+# scheduled plan publishes an allowlisted resource/action diff as an artifact and
+# durable fleet-health issue; command failures remain red. Attribute values, raw
+# provider output and diagnostics stay private.
+# Infrastructure remediation remains the existing human-dispatched workflow.
+name: Platform OpenTofu drift
+
+on:
+  schedule:
+    - cron: "7 5 * * 1,4"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-tofu-drift
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ secrets.PLATFORM_TOFU_AWS_REGION }}
+  TOFU_VERSION: "1.12.1"
+  ENV_DIR: openbank-infra/aws/envs/sandbox-platform
+
+jobs:
+  plan:
+    if: github.event_name != 'schedule' || (vars.PLATFORM_TOFU_DRIFT_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      drift: ${{ steps.drift.outputs.drift }}
+      diff_b64: ${{ steps.drift.outputs.diff_b64 }}
+    name: tofu drift plan (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLATFORM_ROLE: ${{ secrets.PLATFORM_TOFU_PLAN_ROLE }}
+      TF_VAR_governance_gh_pat: ${{ secrets.GOVERNANCE_GH_PAT }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test private platform output
+        run: |
+          python3 .github/scripts/test-private-platform-drift-plan.py
+          python3 .github/scripts/test-private-credential-action-output.py
+
+      - name: Require masked platform configuration
+        run: |
+          if [ -z "$PLATFORM_ROLE" ] || [ -z "$AWS_REGION" ]; then
+            echo "::error::Masked platform configuration is required."
+            exit 1
+          fi
+          if [[ ! "$PLATFORM_ROLE" =~ ^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9_+=,.@/-]+$ ]]; then
+            echo "::error::Masked platform role configuration is invalid."
+            exit 1
+          fi
+          printf '::add-mask::%s\n' "${BASH_REMATCH[1]}"
+
+      - name: Configure AWS credentials (OIDC, read-only plan role)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        env:
+          NODE_OPTIONS: '${{ env.NODE_OPTIONS }} --require="${{ github.workspace }}/.github/scripts/private-credential-action-output.cjs"'
+        with:
+          role-to-assume: ${{ env.PLATFORM_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Ensure AWS CLI
+        run: |
+          if command -v aws >/dev/null; then aws --version; exit 0; fi
+          case "$(uname -m)" in
+            aarch64 | arm64) aws_arch=aarch64 ;;
+            x86_64 | amd64) aws_arch=x86_64 ;;
+            *) aws_arch=aarch64 ;;
+          esac
+          curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${aws_arch}.zip" -o /tmp/awscliv2.zip
+          python3 -m zipfile -e /tmp/awscliv2.zip /tmp/
+          chmod -R +x /tmp/aws/dist
+          echo "/tmp/aws/dist" >> "$GITHUB_PATH"
+          /tmp/aws/dist/aws --version
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: Export SAFE tofu knobs from repository variables
+        env:
+          K_ARC_MIN_RUNNERS: ${{ vars.TF_ARC_MIN_RUNNERS }}
+          K_ARC_MAX_RUNNERS: ${{ vars.TF_ARC_MAX_RUNNERS }}
+          K_ARC_DEPLOY_MAX_RUNNERS: ${{ vars.TF_ARC_DEPLOY_MAX_RUNNERS }}
+          K_ARC_BATCH_MAX_RUNNERS: ${{ vars.TF_ARC_BATCH_MAX_RUNNERS }}
+          K_ARC_DR_MAX_RUNNERS: ${{ vars.TF_ARC_DR_MAX_RUNNERS }}
+        run: |
+          set -euo pipefail
+          for knob in ARC_MIN_RUNNERS ARC_MAX_RUNNERS ARC_DEPLOY_MAX_RUNNERS ARC_BATCH_MAX_RUNNERS ARC_DR_MAX_RUNNERS; do
+            ref="K_${knob}"
+            value="${!ref:-}"
+            if [ -z "$value" ]; then
+              echo "TF_${knob}: unset -> tofu default"
+              continue
+            fi
+            if ! [[ "$value" =~ ^[0-9]+$ ]]; then
+              echo "::error::repository variable TF_${knob}='${value}' is not a non-negative integer."
+              exit 1
+            fi
+            name="$(printf '%s' "$knob" | tr '[:upper:]' '[:lower:]')"
+            echo "TF_VAR_${name}=${value}" >> "$GITHUB_ENV"
+            echo "TF_${knob}: ${value} (repository variable override)"
+          done
+
+      - name: tofu init
+        working-directory: ${{ env.ENV_DIR }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage initialization -- tofu init -input=false -lockfile=readonly
+
+      - name: Detect drift (read-only, no lock)
+        id: drift
+        working-directory: ${{ env.ENV_DIR }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-drift-plan.py"
+
+      - name: Upload sanitized drift result
+        if: always() && steps.drift.outputs.exitcode != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.6.2
+        with:
+          name: platform-tofu-drift-result-${{ github.run_id }}
+          path: ${{ runner.temp }}/platform-tofu-drift-result.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  record-drift:
+    needs: plan
+    permissions:
+      contents: read
+      issues: write
+    name: Record scheduled tofu drift
+    if: needs.plan.outputs.drift == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open or update drift finding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SANITIZED_DIFF_B64: ${{ needs.plan.outputs.diff_b64 }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/drift-body.md"
+          {
+            echo "Scheduled read-only \`tofu plan\` on \`main\` found a non-empty diff: a merged declaration is not real infrastructure until a human dispatches the apply (#9725)."
+            echo
+            echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "- Result artifact: \`platform-tofu-drift-result-$GITHUB_RUN_ID\` (allowlisted resource actions and change counts; no attribute values or provider diagnostics)"
+            echo
+            echo '```text'
+            printf '%s' "$SANITIZED_DIFF_B64" | base64 --decode
+            echo '```'
+          } > "$body"
+          n=$(gh issue list --state open --label fleet-health --search 'in:title "Platform tofu drift"' --json number --jq '.[0].number // empty')
+          if [ -n "$n" ]; then
+            gh issue edit "$n" --body-file "$body"
+            gh issue comment "$n" --body-file "$body"
+          else
+            gh issue create --title "Platform tofu drift: scheduled plan has a non-empty diff" \
+              --label fleet-health --body-file "$body"
+          fi

@@ -1615,7 +1615,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: clearing-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-service:sandbox-40e48fb4@sha256:71cf8d1c5c41b35abd50c7b61e5ba067b989d2165c67505144a20fc714179849
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-service:sandbox-ff8c2544@sha256:979d1157924b99b842cc0f55e53e02d5b0c145c92f476e837bd930d51e91da5f
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -3683,7 +3683,7 @@ spec:
       containers:
         - name: vop-service
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-6b4aab2d@sha256:bac2b235b66a2261eedba39292cdc2d9ba938145a81be0e84d58c01b8b26da44
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-ff8c2544@sha256:74d0f19c2154a379bf592448a57c29a1cd24b75c5dab58c4a943326126b142fc
 
           imagePullPolicy: IfNotPresent
           ports:

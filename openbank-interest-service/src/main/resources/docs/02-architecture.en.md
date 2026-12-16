@@ -156,3 +156,13 @@ sequenceDiagram
 3. **Net credit, recorded liability** — capitalization credits the net amount and records the withholding decision (even zero-tax treatments) for the audit trail.
 4. **No remote calls in the write TX** — the event lands with the aggregate change via the outbox; downstream propagation is async via Kafka.
 5. **Idempotent remittance** — one batch per `(year, month)`; re-running returns the assembled batch and re-marks nothing.
+
+
+## Account reads ride the generated account client (ADR-0319)
+
+The account lookups (`AccountServiceClient` — the accrual run's ACTIVE listing and balance
+reads, and the ADR-0339 B tax profile's account→partyId hop) are GENERATED from
+account-service's own `openapi.yaml` (`openbank-client-account`). This interface attaches only
+what is consumer-specific (config key, synthetic-taint filter, the NAMED oidc-client `ledger`),
+and every call goes through the `AccountClient` facade, the one place that classifies
+account-service's raw `Response`s; consumers never interpret HTTP themselves.

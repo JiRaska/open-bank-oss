@@ -19,6 +19,13 @@ have an exercised successful persisted receipt during the month. Empty sweeps do
 that evidence, and daily accrual cannot substitute for capitalization. Readiness never changes
 configuration and does not itself authorize enforcement or deployment.
 
+A tie-out that checked no control accounts is persisted as ERROR even when it found no errors; it
+never becomes an OK receipt and cannot advance a CUTOFF day. A failed receipt write, a failed
+account check and an empty-account ERROR all leave workflow liveness unchanged. A persisted BREAK
+with no account errors remains an exercised control, with the integrity incident reported through
+its separate break metric. Outcome is recorded only after the cluster-lock transaction commits;
+losing the lock records neither success nor failure.
+
 Rollout order: ledger schema/read endpoint first, then the participant images carrying exercised
 job evidence. Keep shadow and all existing holds until the full monthly proof and rollout review
 are complete. Legacy reports remain accepted and fail monthly qualification safely. Do not infer
