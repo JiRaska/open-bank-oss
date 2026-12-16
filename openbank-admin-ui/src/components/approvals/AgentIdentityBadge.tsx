@@ -18,7 +18,7 @@ interface Props {
 }
 
 export function AgentIdentityBadge({ identity, loading = false, lang = 'en' }: Props) {
-  const cs = lang === 'cs'
+  const t = (csText: string, enText: string): string => (lang === 'cs' ? csText : enText)
 
   if (loading) {
     return (
@@ -27,7 +27,7 @@ export function AgentIdentityBadge({ identity, loading = false, lang = 'en' }: P
         data-state="loading"
         className="badge badge-sm badge-neutral"
       >
-        {cs ? 'Ověřuji charter…' : 'Checking charter…'}
+        {t('Ověřuji charter…', 'Checking charter…')}
       </span>
     )
   }
@@ -45,7 +45,7 @@ export function AgentIdentityBadge({ identity, loading = false, lang = 'en' }: P
         <Bot size={11} aria-hidden="true" />
         {charter.id}
         <span className="badge-detail">
-          · {cs ? 'charter' : 'charter'} · {charter.plane}
+          · charter · {charter.plane}
         </span>
       </span>
     )
@@ -59,7 +59,7 @@ export function AgentIdentityBadge({ identity, loading = false, lang = 'en' }: P
         className="badge badge-sm badge-neutral"
       >
         <ShieldQuestion size={11} aria-hidden="true" />
-        {cs ? 'Bez charteru v agents.yaml' : 'No charter in agents.yaml'}
+        {t('Bez charteru v agents.yaml', 'No charter in agents.yaml')}
       </span>
     )
   }
@@ -71,7 +71,7 @@ export function AgentIdentityBadge({ identity, loading = false, lang = 'en' }: P
       className="badge badge-sm badge-danger"
     >
       <ShieldQuestion size={11} aria-hidden="true" />
-      {cs ? 'Identitu nelze ověřit — registr charterů nedostupný' : 'Identity unverifiable — charter registry unavailable'}
+      {t('Identitu nelze ověřit — registr charterů nedostupný', 'Identity unverifiable — charter registry unavailable')}
     </span>
   )
 }

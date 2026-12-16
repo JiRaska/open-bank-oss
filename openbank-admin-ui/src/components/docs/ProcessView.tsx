@@ -70,7 +70,7 @@ export function ProcessView({ proc }: { proc: Process }) {
               fontFamily: 'inherit',
               background: mode === m ? 'var(--accent-strong)' : 'var(--surface)',
               color: mode === m ? '#fff' : 'var(--text-secondary)',
-            }}>{m === 'reality' ? 'Realita (dnes)' : 'Cíl (CNB/EBA)'}</button>
+            }}>{m === 'reality' ? t('Realita (dnes)', 'Reality (today)') : t('Cíl (CNB/EBA)', 'Target (CNB/EBA)')}</button>
           ))}
         </div>
         {(Object.keys(STATUS_META) as Status[]).map(s => (
@@ -81,13 +81,13 @@ export function ProcessView({ proc }: { proc: Process }) {
         ))}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: 'auto', fontSize: '11px', color: 'var(--text-secondary)' }}>
           <Info size={13} aria-hidden="true" />
-          Skóre = produkční compliance cíl. Dev sandbox je záměrně mimo scope pro některé prod controls (TLS, secrets — řeší infra vrstva).
+          {t('Skóre = produkční compliance cíl. Dev sandbox je záměrně mimo scope pro některé prod controls (TLS, secrets — řeší infra vrstva).', 'Score = production compliance target. The dev sandbox is intentionally out of scope for some prod controls (TLS, secrets — the infra layer owns those).')}
         </div>
       </div>
 
       {/* Lens tabs */}
       <div role="group" aria-label={t('Čočka zobrazení procesu', 'Process view lens')} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
-        {([['story', '① Příběh'], ['token', '② Tokeny'], ['tech', '③ Technologie']] as [Lens, string][]).map(([id, label]) => (
+        {([['story', t('① Příběh', '① Story')], ['token', t('② Tokeny', '② Tokens')], ['tech', t('③ Technologie', '③ Technology')]] as [Lens, string][]).map(([id, label]) => (
           <button key={id} type="button" aria-pressed={lens === id} onClick={() => setLens(id)} style={{
             padding: '8px 16px', fontSize: '13px', fontWeight: 600, borderRadius: '8px',
             border: `1px solid ${lens === id ? 'var(--accent)' : 'var(--border)'}`,
@@ -116,7 +116,7 @@ export function ProcessView({ proc }: { proc: Process }) {
               <Mermaid chart={mode === 'reality' ? proc.token.reality : proc.token.target} />
               <div style={{ marginTop: '20px' }}>
                 <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-tertiary)', marginBottom: '8px' }}>
-                  Anatomie access tokenu (JWT)
+                  {t('Anatomie access tokenu (JWT)', 'Access token anatomy (JWT)')}
                 </div>
                 <div style={{ display: 'grid', gap: '6px' }}>
                   {proc.token.claims.map(c => (
@@ -127,7 +127,7 @@ export function ProcessView({ proc }: { proc: Process }) {
                   ))}
                 </div>
                 <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '12px', lineHeight: 1.6 }}>
-                  Roli čte UI z access tokenu, ale <strong>autoritou je backend</strong> přes JWKS validaci — ne cookie.
+                  {t('Roli čte UI z access tokenu, ale ', 'The UI reads the role from the access token, but ')}<strong>{t('autoritou je backend', 'the backend is the authority')}</strong>{t(' přes JWKS validaci — ne cookie.', ' via JWKS validation — not a cookie.')}
                 </p>
               </div>
             </div>
@@ -167,7 +167,7 @@ export function ProcessView({ proc }: { proc: Process }) {
                 </div>
               )}
               <p style={{ fontSize: '11px', color: 'var(--text-tertiary)', margin: 0 }}>
-                Technologická čočka je vždy poctivý overlay reálného stavu — barva = co skutečně běží, ne co je v plánu.
+                {t('Technologická čočka je vždy poctivý overlay reálného stavu — barva = co skutečně běží, ne co je v plánu.', 'The technology lens is always an honest overlay of the real state — colour = what actually runs, not what is planned.')}
               </p>
             </div>
           )}
@@ -176,12 +176,12 @@ export function ProcessView({ proc }: { proc: Process }) {
         {/* Compliance scorecard */}
         <div className="card" style={{ padding: '20px', position: 'sticky', top: '16px' }}>
           <div style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-tertiary)', marginBottom: '12px' }}>
-            Compliance (produkční cíl)
+            {t('Compliance (produkční cíl)', 'Compliance (production target)')}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '16px' }}>
             <div className={TONE_TEXT_CLASS[gaugeTone]} style={{ fontSize: '40px', fontWeight: 800, lineHeight: 1 }}>{overall}%</div>
             <div style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-              vážený compliance score vůči CNB/EBA/PSD2/DORA. Cíl: 100 %.
+              {t('vážený compliance score vůči CNB/EBA/PSD2/DORA. Cíl: 100 %.', 'weighted compliance score against CNB/EBA/PSD2/DORA. Target: 100%.')}
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>

@@ -9,6 +9,7 @@
 import type { LedgerJournalEntry } from '@/lib/ledger/contracts'
 import { formatMoneyCompact } from '@/lib/format/money'
 import { czechPlural, englishPlural } from '@/lib/i18n/plural'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 
 type T = (cs: string, en: string) => string
 
@@ -38,25 +39,25 @@ export function postingEventLabel(event: string, idempotencyKey: string, t: T, l
 }
 
 /** Names of the treasury chart (ledger V29/V30, `TreasuryChart` in treasury-service). */
-const GL_NAMES: Record<string, [string, string]> = {
-  '1001': ['Nostro CZK', 'Nostro CZK'],
-  '1002': ['Nostro EUR', 'Nostro EUR'],
-  '1500': ['Umístění na peněžním trhu CZK', 'MM placements CZK'],
-  '1501': ['Umístění na peněžním trhu EUR', 'MM placements EUR'],
-  '1510': ['Depozitní facilita ČNB', 'ČNB deposit facility'],
-  '1520': ['Naběhlé úroky — pohledávka CZK', 'Accrued interest receivable CZK'],
-  '1521': ['Naběhlé úroky — pohledávka EUR', 'Accrued interest receivable EUR'],
-  '1990': ['FX pozice CZK', 'FX position CZK'],
-  '1991': ['FX pozice EUR', 'FX position EUR'],
-  '2300': ['Přijaté výpůjčky od bank CZK', 'MM borrowings CZK'],
-  '2301': ['Přijaté výpůjčky od bank EUR', 'MM borrowings EUR'],
-  '2310': ['Naběhlé úroky — závazek CZK', 'Accrued interest payable CZK'],
-  '2311': ['Naběhlé úroky — závazek EUR', 'Accrued interest payable EUR'],
-  '2320': ['Lombardní úvěr ČNB', 'ČNB lombard borrowing'],
-  '4200': ['Úrokové výnosy z peněžního trhu CZK', 'MM interest income CZK'],
-  '4201': ['Úrokové výnosy z peněžního trhu EUR', 'MM interest income EUR'],
-  '5200': ['Úrokové náklady peněžního trhu CZK', 'MM interest expense CZK'],
-  '5201': ['Úrokové náklady peněžního trhu EUR', 'MM interest expense EUR'],
+const GL_NAMES: Record<string, Bilingual> = {
+  '1001': bi('Nostro CZK', 'Nostro CZK'),
+  '1002': bi('Nostro EUR', 'Nostro EUR'),
+  '1500': bi('Umístění na peněžním trhu CZK', 'MM placements CZK'),
+  '1501': bi('Umístění na peněžním trhu EUR', 'MM placements EUR'),
+  '1510': bi('Depozitní facilita ČNB', 'ČNB deposit facility'),
+  '1520': bi('Naběhlé úroky — pohledávka CZK', 'Accrued interest receivable CZK'),
+  '1521': bi('Naběhlé úroky — pohledávka EUR', 'Accrued interest receivable EUR'),
+  '1990': bi('FX pozice CZK', 'FX position CZK'),
+  '1991': bi('FX pozice EUR', 'FX position EUR'),
+  '2300': bi('Přijaté výpůjčky od bank CZK', 'MM borrowings CZK'),
+  '2301': bi('Přijaté výpůjčky od bank EUR', 'MM borrowings EUR'),
+  '2310': bi('Naběhlé úroky — závazek CZK', 'Accrued interest payable CZK'),
+  '2311': bi('Naběhlé úroky — závazek EUR', 'Accrued interest payable EUR'),
+  '2320': bi('Lombardní úvěr ČNB', 'ČNB lombard borrowing'),
+  '4200': bi('Úrokové výnosy z peněžního trhu CZK', 'MM interest income CZK'),
+  '4201': bi('Úrokové výnosy z peněžního trhu EUR', 'MM interest income EUR'),
+  '5200': bi('Úrokové náklady peněžního trhu CZK', 'MM interest expense CZK'),
+  '5201': bi('Úrokové náklady peněžního trhu EUR', 'MM interest expense EUR'),
 }
 
 /** The treasury GL ids are seeded as `a0000000-0000-0000-0000-00000000<code>`. */
@@ -70,7 +71,7 @@ export type PostingAccount = { code: string | null; name: string; amount: number
 export function glAccount(glAccountId: string, amount: number, currency: string, t: T): PostingAccount {
   const code = glCode(glAccountId)
   const names = code ? GL_NAMES[code] : undefined
-  return { code, name: names ? t(names[0], names[1]) : (code ?? t('Neznámý účet', 'Unknown account')), amount, currency }
+  return { code, name: names ? t(names.cs, names.en) : (code ?? t('Neznámý účet', 'Unknown account')), amount, currency }
 }
 
 export type PostingRow = {
