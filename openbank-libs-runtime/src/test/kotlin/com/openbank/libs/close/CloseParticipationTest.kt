@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicInteger
 
 class CloseParticipationTest {
@@ -215,7 +216,7 @@ class CloseParticipationTest {
     }
 
     @Test
-    fun `reporter never fails the caller, counts the failure, and does not resend a delivered report`() {
+    fun `reporter isolates ordinary delivery failure and does not resend a delivered report`() {
         val calls = AtomicInteger()
         var fail = true
         val registry = SimpleMeterRegistry()
@@ -243,6 +244,26 @@ class CloseParticipationTest {
             )
                 .count(),
         ).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `reporter propagates cancellation and fatal errors without counting delivery failures`() {
+        val registry = SimpleMeterRegistry()
+        val report = CloseParticipationReport(day, CloseOutcome.RAN, 1, 1)
+        listOf(CancellationException("cancelled"), AssertionError("fatal")).forEach { failure ->
+            val reporter = CloseParticipationReporter("interest", { _, _ ->
+                Uni.createFrom().failure(failure)
+            }, registry)
+            var observed: Throwable? = null
+
+            reporter.report(report).onFailure().recoverWithItem { thrown: Throwable ->
+                observed = thrown
+                false
+            }.await().atMost(Duration.ofSeconds(1))
+
+            assertThat(observed).isSameAs(failure)
+        }
+        assertThat(registry.find(CloseParticipationReporter.METRIC).counters()).isEmpty()
     }
 
     @Test

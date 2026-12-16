@@ -52,7 +52,18 @@ class RecordingCloseEvidence : TreasuryCloseEvidencePort {
         }.values.maxOrNull(),
     )
 
+    /** When true, [record] fails and the in-flight marker remains. */
+    var recordDown = false
+
+    /** Optional failure returned by [record], selected from the attempted run. */
+    var recordFailure: (CloseJobRun) -> Throwable? = { null }
+
+    var findBetweenFailure: Throwable? = null
+    var inFlightBetweenFailure: Throwable? = null
+
     override fun record(run: CloseJobRun): Uni<Unit> {
+        if (recordDown) return Uni.createFrom().failure(IllegalStateException("evidence store down"))
+        recordFailure(run)?.let { return Uni.createFrom().failure(it) }
         val key = run.businessDate to run.job
         val prior = runs[key]
         runs[key] = if (prior == null) run else run.copy(itemsProcessed = prior.itemsProcessed + run.itemsProcessed)
@@ -60,15 +71,21 @@ class RecordingCloseEvidence : TreasuryCloseEvidencePort {
         return Uni.createFrom().item(Unit)
     }
 
-    override fun findBetween(from: LocalDate, to: LocalDate): Uni<List<CloseJobRun>> = Uni.createFrom().item(
-        runs.filter { (key, run) -> run.businessDate in from..to && key !in inFlight }.values.toList(),
-    )
+    override fun findBetween(from: LocalDate, to: LocalDate): Uni<List<CloseJobRun>> {
+        findBetweenFailure?.let { return Uni.createFrom().failure(it) }
+        return Uni.createFrom().item(
+            runs.filter { (key, run) -> run.businessDate in from..to && key !in inFlight }.values.toList(),
+        )
+    }
 
-    override fun inFlightBetween(from: LocalDate, to: LocalDate): Uni<List<InFlightRun>> = Uni.createFrom().item(
-        inFlight.filter { (key, _) ->
-            key.first in from..to
-        }.map { (key, at) -> InFlightRun(key.first, key.second, at) },
-    )
+    override fun inFlightBetween(from: LocalDate, to: LocalDate): Uni<List<InFlightRun>> {
+        inFlightBetweenFailure?.let { return Uni.createFrom().failure(it) }
+        return Uni.createFrom().item(
+            inFlight.filter { (key, _) ->
+                key.first in from..to
+            }.map { (key, at) -> InFlightRun(key.first, key.second, at) },
+        )
+    }
 
     override fun postingsFor(accountingDate: LocalDate): Uni<DayJournalPostings> =
         Uni.createFrom().item(postings[accountingDate] ?: DayJournalPostings(0, 0, 0))

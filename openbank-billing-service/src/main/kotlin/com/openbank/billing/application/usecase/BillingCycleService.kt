@@ -7,6 +7,7 @@ package com.openbank.billing.application.usecase
 import com.openbank.billing.application.port.out.BillingAssessmentRepository
 import com.openbank.billing.domain.BillingAssessment
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 
 /**
@@ -87,6 +88,7 @@ class BillingCycleService(
             runCatching { assessAndPost(cycleId, accountId, currency, scheduledCadence) }
                 .onSuccess { processed++ }
                 .onFailure { ex ->
+                    if (ex is CancellationException || ex is Error) throw ex
                     failed++
                     log.errorf(
                         ex,
