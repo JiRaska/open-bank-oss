@@ -109,7 +109,7 @@ export function IrrbbSummaryPanel({ runId }: { runId: string }) {
         <tbody>
           {rows.map(r => (
             <tr key={`${r.scenario}-${r.currency}`} data-worst={r.worst ? 'true' : undefined} style={r.worst ? { fontWeight: 600 } : undefined}>
-              <td>{t(SCENARIO_NAMES[r.scenario][0], SCENARIO_NAMES[r.scenario][1])}</td>
+              <td>{t(SCENARIO_NAMES[r.scenario].cs, SCENARIO_NAMES[r.scenario].en)}</td>
               <td>{r.currency}</td>
               <td style={{ textAlign: 'right' }}>{formatMoney(r.deltaEve, r.currency, lang)}</td>
               <td style={{ textAlign: 'right' }}>{pct(r.eveToTier1)}</td>
@@ -144,7 +144,7 @@ export function IrrbbSummaryPanel({ runId }: { runId: string }) {
                   <td style={{ textAlign: 'right' }}>
                     {r.deltaEve === null || r.scenario === null
                       ? '—'
-                      : `${formatMoney(r.deltaEve, r.currency, lang)} (${t(SCENARIO_NAMES[r.scenario][0], SCENARIO_NAMES[r.scenario][1])})`}
+                      : `${formatMoney(r.deltaEve, r.currency, lang)} (${t(SCENARIO_NAMES[r.scenario].cs, SCENARIO_NAMES[r.scenario].en)})`}
                   </td>
                 </tr>
               ))}

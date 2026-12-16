@@ -1,0 +1,250 @@
+{
+  "baseline_version": 1,
+  "issue": "https://github.com/JiRaska/open-bank-oss/issues/3348",
+  "status": "no-measured-history-yet",
+  "status_explanation": "Every entry records the p(95) threshold DECLARED in the committed k6 script as intent. No historical measured p95 run exists in the repo, so measured_p95_ms is null everywhere; the first real measured run must fill these via a reviewed PR.",
+  "unit": "milliseconds",
+  "sources": [
+    "openbank-account-service/src/test/k6/account-read-baseline.js",
+    "openbank-balance-service/src/test/k6/balance-read-baseline.js",
+    "openbank-card-issuance-service/src/test/k6/card-issuance-read-baseline.js",
+    "openbank-card-processing-service/src/test/k6/card-processing-read-baseline.js",
+    "openbank-clearing-service/src/test/k6/clearing-read-baseline.js",
+    "openbank-consent-service/src/test/k6/consent-read-baseline.js",
+    "openbank-domestic-payment/src/test/k6/domestic-payment-read-baseline.js",
+    "openbank-fx-service/src/test/k6/fx-read-baseline.js",
+    "openbank-interest-service/src/test/k6/interest-read-baseline.js",
+    "openbank-ledger-service/src/test/k6/ledger-read-baseline.js",
+    "openbank-pension-service/src/test/k6/pension-read-baseline.js",
+    "openbank-sanctions-service/src/test/k6/sanctions-read-baseline.js",
+    "openbank-sca-service/src/test/k6/sca-read-baseline.js",
+    "openbank-sdd-service/src/test/k6/sdd-read-baseline.js",
+    "openbank-sepa-instant/src/test/k6/sepa-instant-read-baseline.js",
+    "openbank-sepa-payment/src/test/k6/sepa-payment-read-baseline.js",
+    "openbank-settlement-service/src/test/k6/settlement-read-baseline.js",
+    "openbank-standing-order-service/src/test/k6/standing-order-read-baseline.js",
+    "openbank-swift-service/src/test/k6/swift-read-baseline.js",
+    "openbank-transaction-service/src/test/k6/transaction-read-baseline.js",
+    "openbank-treasury-service/src/test/k6/treasury-read-baseline.js",
+    "perf/k6/money-path-smoke.js",
+    "perf/k6/money-path-write-benchmark.js"
+  ],
+  "scenarios": {
+    "openbank-account-service/src/test/k6/account-read-baseline.js": {
+      "definition": "openbank-account-service/src/test/k6/account-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "account_list_ms": 800.0,
+        "account_detail_ms": 400.0,
+        "account_search_ms": 1200.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-balance-service/src/test/k6/balance-read-baseline.js": {
+      "definition": "openbank-balance-service/src/test/k6/balance-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "balance_currency_ms": 250.0,
+        "balance_all_ms": 400.0,
+        "balance_reconciliation_latest_ms": 800.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-card-issuance-service/src/test/k6/card-issuance-read-baseline.js": {
+      "definition": "openbank-card-issuance-service/src/test/k6/card-issuance-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "card_list_ms": 2600.0,
+        "card_account_ms": 2000.0,
+        "card_taxonomy_ms": 2000.0,
+        "card_category_limits_ms": 2000.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-card-processing-service/src/test/k6/card-processing-read-baseline.js": {
+      "definition": "openbank-card-processing-service/src/test/k6/card-processing-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "cardproc_auth_detail_ms": 2000.0,
+        "cardproc_auth_by_card_ms": 2600.0,
+        "cardproc_dispute_detail_ms": 2000.0,
+        "cardproc_dispute_by_card_ms": 2000.0,
+        "cardproc_tokens_by_card_ms": 2000.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-clearing-service/src/test/k6/clearing-read-baseline.js": {
+      "definition": "openbank-clearing-service/src/test/k6/clearing-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "clearing_batch_detail_ms": 300.0,
+        "clearing_approvals_ms": 400.0,
+        "clearing_batches_ms": 500.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-consent-service/src/test/k6/consent-read-baseline.js": {
+      "definition": "openbank-consent-service/src/test/k6/consent-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "consent_active_ms": 250.0,
+        "consent_by_party_ms": 500.0,
+        "consent_by_grantee_ms": 500.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-domestic-payment/src/test/k6/domestic-payment-read-baseline.js": {
+      "definition": "openbank-domestic-payment/src/test/k6/domestic-payment-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "domestic_payment_list_ms": 1000.0,
+        "domestic_payment_approvals_ms": 600.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-fx-service/src/test/k6/fx-read-baseline.js": {
+      "definition": "openbank-fx-service/src/test/k6/fx-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "fx_pair_ms": 200.0,
+        "fx_rates_ms": 400.0,
+        "fx_history_ms": 1000.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-interest-service/src/test/k6/interest-read-baseline.js": {
+      "definition": "openbank-interest-service/src/test/k6/interest-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "interest_accruals_list_ms": 2600.0,
+        "interest_accruals_account_ms": 2000.0,
+        "interest_accruals_summary_ms": 2000.0,
+        "interest_capitalizations_ms": 2000.0,
+        "interest_remittances_ms": 2000.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-ledger-service/src/test/k6/ledger-read-baseline.js": {
+      "definition": "openbank-ledger-service/src/test/k6/ledger-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "ledger_journals_ms": 800.0,
+        "ledger_trial_balance_ms": 2000.0,
+        "ledger_accounting_day_ms": 300.0,
+        "ledger_journal_detail_ms": 800.0,
+        "ledger_sub_ledger_ms": 1500.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-pension-service/src/test/k6/pension-read-baseline.js": {
+      "definition": "openbank-pension-service/src/test/k6/pension-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "pension_participant_aggregates_ms": 2600.0,
+        "pension_sc_returns_ms": 2000.0,
+        "pension_return_reports_ms": 2000.0,
+        "pension_sc_deadlines_ms": 2000.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-sanctions-service/src/test/k6/sanctions-read-baseline.js": {
+      "definition": "openbank-sanctions-service/src/test/k6/sanctions-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "sanctions_checks_ms": 3000.0,
+        "sanctions_pending_ms": 2600.0,
+        "sanctions_hits_ms": 2600.0,
+        "sanctions_check_detail_ms": 2500.0,
+        "sanctions_lists_ms": 2500.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-sca-service/src/test/k6/sca-read-baseline.js": {
+      "definition": "openbank-sca-service/src/test/k6/sca-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "sca_devices_ms": 300.0,
+        "sca_challenge_ms": 300.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-sdd-service/src/test/k6/sdd-read-baseline.js": {
+      "definition": "openbank-sdd-service/src/test/k6/sdd-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "sdd_mandates_account_ms": 2600.0,
+        "sdd_mandates_recent_ms": 2000.0,
+        "sdd_mandate_detail_ms": 2000.0,
+        "sdd_refund_assessment_ms": 2000.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-sepa-instant/src/test/k6/sepa-instant-read-baseline.js": {
+      "definition": "openbank-sepa-instant/src/test/k6/sepa-instant-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "sepa_instant_list_ms": 600.0,
+        "sepa_instant_by_debtor_ms": 400.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-sepa-payment/src/test/k6/sepa-payment-read-baseline.js": {
+      "definition": "openbank-sepa-payment/src/test/k6/sepa-payment-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "sepa_payment_list_ms": 1000.0,
+        "sepa_payment_approvals_ms": 600.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-settlement-service/src/test/k6/settlement-read-baseline.js": {
+      "definition": "openbank-settlement-service/src/test/k6/settlement-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "settlement_detail_ms": 2000.0,
+        "settlement_approvals_pending_ms": 2000.0,
+        "settlement_approval_detail_ms": 2000.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-standing-order-service/src/test/k6/standing-order-read-baseline.js": {
+      "definition": "openbank-standing-order-service/src/test/k6/standing-order-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "standing_order_by_party_ms": 600.0,
+        "standing_order_list_all_ms": 800.0,
+        "standing_order_detail_ms": 400.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-swift-service/src/test/k6/swift-read-baseline.js": {
+      "definition": "openbank-swift-service/src/test/k6/swift-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "swift_status_ms": 400.0,
+        "swift_approvals_ms": 400.0,
+        "swift_messages_ms": 500.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-transaction-service/src/test/k6/transaction-read-baseline.js": {
+      "definition": "openbank-transaction-service/src/test/k6/transaction-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "txn_list_ms": 800.0,
+        "txn_search_ms": 1500.0
+      },
+      "measured_p95_ms": null
+    },
+    "openbank-treasury-service/src/test/k6/treasury-read-baseline.js": {
+      "definition": "openbank-treasury-service/src/test/k6/treasury-read-baseline.js",
+      "declared_intent_p95_ms": {
+        "treasury_deals_list_ms": 2600.0,
+        "treasury_deals_filtered_ms": 2600.0,
+        "treasury_posting_rules_ms": 2000.0,
+        "treasury_calendar_ms": 2000.0,
+        "treasury_counterparties_ms": 2000.0,
+        "treasury_limits_utilisation_ms": 2000.0,
+        "treasury_positions_ms": 2000.0,
+        "treasury_day_completion_ms": 2000.0
+      },
+      "measured_p95_ms": null
+    },
+    "perf/k6/money-path-smoke.js": {
+      "definition": "perf/k6/money-path-smoke.js",
+      "declared_intent_p95_ms": {
+        "ledger_journals_ms": 800.0,
+        "txn_list_ms": 800.0,
+        "info_ms": 200.0
+      },
+      "measured_p95_ms": null
+    },
+    "perf/k6/money-path-write-benchmark.js": {
+      "definition": "perf/k6/money-path-write-benchmark.js",
+      "declared_intent_p95_ms": {
+        "txn_post_ms": 3000.0
+      },
+      "measured_p95_ms": null
+    }
+  }
+}

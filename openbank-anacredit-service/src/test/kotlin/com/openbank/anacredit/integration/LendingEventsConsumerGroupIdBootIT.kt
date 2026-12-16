@@ -108,6 +108,7 @@ class LendingEventsConsumerGroupIdBootIT {
             "disbursement",
             """"cashConfirmedAt":"$earlier"""",
         )
+        awaitPartitionAssignment(bootstrap)
         val offset = KafkaProducer(
             mapOf(
                 ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to bootstrap,
@@ -122,6 +123,23 @@ class LendingEventsConsumerGroupIdBootIT {
         }
         awaitOffset(bootstrap, offset)
         assertFactHistory(loanId, disbursementId, earlier, repaymentId, later)
+    }
+
+    private fun awaitPartitionAssignment(bootstrap: String) {
+        AdminClient.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to bootstrap)).use { admin ->
+            val partition = TopicPartition(LENDING_TOPIC, 0)
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DEADLINE_MS)
+            while (System.nanoTime() < deadline) {
+                val group = admin.describeConsumerGroups(listOf(EXPECTED_GROUP_ID))
+                    .describedGroups()[EXPECTED_GROUP_ID]?.get(5, TimeUnit.SECONDS)
+                val assigned = group?.members().orEmpty().any {
+                    it.assignment().topicPartitions().contains(partition)
+                }
+                if (assigned) return
+                Thread.sleep(POLL_INTERVAL_MS)
+            }
+            error("Lending consumer was not assigned to the event partition")
+        }
     }
 
     private fun awaitOffset(bootstrap: String, offset: Long) {

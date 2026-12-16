@@ -1,6 +1,6 @@
 {
-  "openbank-account-service": "0.43.2",
-  "openbank-admin-ui": "4.46.2",
+  "openbank-account-service": "0.44.0",
+  "openbank-admin-ui": "4.46.4",
   "openbank-agent-service": "1.36.0",
   "openbank-aml-service": "0.22.0",
   "openbank-anacredit-service": "0.11.2",
