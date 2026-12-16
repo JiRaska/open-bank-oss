@@ -321,7 +321,8 @@ test_protected_approver_establishes_but_cannot_propose if {
 test_protected_operator_and_admin_denied_writes if {
 	not rest.allow with input as {"principal": operator, "action": "account.protected.establish", "resource": "r"}
 	not rest.allow with input as {"principal": admin, "action": "account.protected.propose", "resource": "r"}
-	not rest.allow with input as {"principal": operator, "action": "account.protected.notice", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.propose", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.withdrawDecide", "resource": "r"}
 		with data.rules as rules_mock
 }
 
@@ -341,8 +342,45 @@ test_protected_notice_recorded_by_intake_never_officer if {
 test_protected_withdraw_by_officer_not_approver if {
 	rest.allow with input as {"principal": legal_officer, "action": "account.protected.withdraw", "resource": "r"}
 	not rest.allow with input as {"principal": legal_approver, "action": "account.protected.withdraw", "resource": "r"}
-	not rest.allow with input as {"principal": operator, "action": "account.protected.withdraw", "resource": "r"}
 		with data.rules as rules_mock
+}
+
+# Front-line staff serve the debtor who asked for the account: read, file, record the client's
+# withdrawal. Never record the court notice (evidence), never decide. Explicit grants, not operator-read-any.
+supervisor := {"service_account": false, "type": "HUMAN", "id": "u-sup", "roles": ["ROLE_SUPERVISOR"]}
+
+viewer := {"service_account": false, "type": "HUMAN", "id": "u-view", "roles": ["ROLE_VIEWER"]}
+
+# These read the real generated governance data: account.protected.read must be withheld from
+# operator-read-any (rules.yaml: authz.operator_read_any_excluded_actions), so front-line access
+# comes from the explicit grant and admin stays denied (ADR-0397 D5).
+
+frontline_actions := {"account.protected.read", "account.protected.request", "account.protected.withdraw"}
+
+decision_actions := {"account.protected.notice", "account.protected.propose", "account.protected.establish", "account.protected.withdrawDecide"}
+
+test_protected_frontline_files_and_reads if {
+	every p in [operator, supervisor] {
+		every a in frontline_actions {
+			rest.allow with input as {"principal": p, "action": a, "resource": "r"}
+		}
+	}
+}
+
+test_protected_frontline_never_decides if {
+	every p in [operator, supervisor] {
+		every a in decision_actions {
+			not rest.allow with input as {"principal": p, "action": a, "resource": "r"}
+		}
+	}
+}
+
+test_protected_admin_viewer_machine_denied_frontline_actions if {
+	every p in [admin, viewer, legal_machine, shared] {
+		every a in frontline_actions {
+			not rest.allow with input as {"principal": p, "action": a, "resource": "r"}
+		}
+	}
 }
 
 test_protected_withdrawal_decided_by_approver_only if {
@@ -404,9 +442,9 @@ test_designation_decided_by_approver_human_only if {
 # Base operator-read-any admits ROLE_OPERATOR/ROLE_ADMIN to every `*.read` unless the action is in
 # rules.yaml authz.operator_read_any_excluded_actions. This suite's opa-test-data directive mounts
 # the REAL generated governance data at data.rules, so dropping the exclusion reddens the admin
-# denial below.
-test_protected_read_denied_to_operator_and_admin if {
-	not rest.allow with input as {"principal": operator, "action": "account.protected.read", "resource": "r"}
+# denial below. Operators are deliberately allowed by the explicit front-line grant tested above.
+
+test_protected_read_denied_to_admin if {
 	not rest.allow with input as {"principal": admin, "action": "account.protected.read", "resource": "r"}
 }
 
