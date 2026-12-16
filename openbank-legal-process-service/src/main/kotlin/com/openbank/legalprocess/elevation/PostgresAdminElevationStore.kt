@@ -18,6 +18,8 @@ import javax.sql.DataSource
 
 internal class ElevationConflictException(message: String) : RuntimeException(message)
 
+internal data class AdminElevationAnchorInspection(val brokenAt: Long?, val localSeq: Long, val externalSeq: Long?)
+
 /**
  * Server-side elevation records (ADR-0406 D3) and their hash-chained, append-only log (D4). Every
  * lifecycle change and every request made under an elevation appends one log row in the same
@@ -151,7 +153,9 @@ internal class PostgresAdminElevationStore(
      * can rewrite it, so it is never independent evidence. An absent or different external
      * watermark is not intact (including a pre-migration truncated chain).
      */
-    fun verifyChain(): Long? {
+    fun verifyChain(): Long? = inspectAnchor().brokenAt
+
+    fun inspectAnchor(): AdminElevationAnchorInspection {
         // Never hold a JDBC connection across the audit-service request. If an append commits
         // between the local snapshot and the remote read, confirm the snapshot is still current
         // and retry rather than reporting that legitimate race as tampering.
@@ -162,20 +166,24 @@ internal class PostgresAdminElevationStore(
                 head to localBreak(db, head)
             }
             val head = snapshot.first
-            snapshot.second?.let { return it }
+            snapshot.second?.let {
+                return AdminElevationAnchorInspection(it, head.first, null)
+            }
             val external = externalAnchor.head()
             val stillCurrent = transaction { db ->
                 lockChain(db)
                 chainHead(db) == head
             }
             if (!stillCurrent) return@repeat
-            return when {
+            val brokenAt = when {
                 head.first == 0L && external == null -> null
                 external == null || external.seq != head.first || external.hash != head.second -> head.first
                 else -> null
             }
+            return AdminElevationAnchorInspection(brokenAt, head.first, external?.seq)
         }
-        return transaction { db -> chainHead(db).first }
+        val currentHead = transaction { db -> chainHead(db).first }
+        return AdminElevationAnchorInspection(currentHead, currentHead, null)
     }
 
     private fun localBreak(db: Connection, head: Pair<Long, String>): Long? = db.createStatement().use { st ->

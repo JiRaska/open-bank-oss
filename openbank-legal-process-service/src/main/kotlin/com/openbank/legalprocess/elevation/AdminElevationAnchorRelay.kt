@@ -19,6 +19,11 @@ import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 internal data class PendingAdminElevationAnchor(val eventId: UUID, val seq: Long, val payload: String)
+internal data class AdminElevationOutboxHealth(
+    val pendingRows: Long,
+    val oldestAgeSeconds: Long,
+    val maximumAttempts: Long,
+)
 
 /** At-least-once delivery of the byte-identical atomic outbox payload; no JDBC across broker I/O. */
 @ApplicationScoped
@@ -28,6 +33,7 @@ internal class AdminElevationAnchorRelay(
     @ConfigProperty(name = "legal.admin-elevation.relay.enabled", defaultValue = "true")
     private val enabled: Boolean,
     domainMetrics: DomainMetrics,
+    private val evidence: AdminElevationAnchorEvidenceMetrics,
 ) {
     private val liveness = domainMetrics.registerWorkflowLiveness(
         "legal-admin-elevation-anchor-relay",
@@ -40,11 +46,31 @@ internal class AdminElevationAnchorRelay(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     fun tick() {
-        if (enabled) {
-            pending().forEach(::deliver)
-            liveness.recordSuccess()
-        }
+        if (!enabled) return
+        pending().forEach(::deliver)
+        val health = refreshOutboxEvidence()
+        if (health.pendingRows == 0L) liveness.recordSuccess()
     }
+
+    private fun refreshOutboxEvidence(): AdminElevationOutboxHealth = dataSource.connection.use { db ->
+        db.createStatement().use { statement ->
+            statement.executeQuery(
+                """
+                SELECT count(*) AS pending,
+                  COALESCE(extract(epoch from now() - min(created_at)), 0) AS oldest_age,
+                  COALESCE(max(attempt_count), 0) AS max_attempts
+                FROM legal_admin_elevation_anchor_outbox WHERE delivered_at IS NULL
+                """.trimIndent(),
+            ).use { rows ->
+                check(rows.next())
+                AdminElevationOutboxHealth(
+                    rows.getLong("pending"),
+                    rows.getLong("oldest_age"),
+                    rows.getLong("max_attempts"),
+                )
+            }
+        }
+    }.also { evidence.outbox(it.pendingRows, it.oldestAgeSeconds, it.maximumAttempts) }
 
     internal fun pending(): List<PendingAdminElevationAnchor> = dataSource.connection.use { db ->
         db.prepareStatement(
@@ -70,13 +96,14 @@ internal class AdminElevationAnchorRelay(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun deliver(row: PendingAdminElevationAnchor) {
-        try {
-            publish(row.payload)
-            markDelivered(row.eventId)
-        } catch (failure: Exception) {
-            recordFailure(row.eventId, failure.javaClass.simpleName)
-        }
+    private fun deliver(row: PendingAdminElevationAnchor): Boolean = try {
+        publish(row.payload)
+        markDelivered(row.eventId)
+        true
+    } catch (failure: Exception) {
+        evidence.deliveryFailed()
+        recordFailure(row.eventId, failure.javaClass.simpleName)
+        false
     }
 
     internal fun publish(payload: String) {

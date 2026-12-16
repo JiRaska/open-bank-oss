@@ -424,3 +424,112 @@ tests:
       - eval_time: 8m
         alertname: LegalAdminElevationInUse
         exp_alerts: []
+
+  - interval: 1m
+    name: "an integrity failure fires LegalAdminElevationAnchorVerificationFailed"
+    input_series:
+      - series: 'openbank_legal_admin_elevation_anchor_verification_status{outcome="integrity_failure",pod="p1"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: LegalAdminElevationAnchorVerificationFailed
+        exp_alerts:
+          - exp_labels:
+              outcome: integrity_failure
+              severity: critical
+              team: legal
+            exp_annotations:
+              summary: "External admin-elevation evidence is broken or unavailable"
+              description: "The production verifier reports integrity_failure. Preserve the local log and outbox; investigate audit-service and the external watermark before treating the chain as intact."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorverificationfailed"
+
+  - interval: 1m
+    name: "a healthy verification keeps LegalAdminElevationAnchorVerificationFailed silent"
+    input_series:
+      - series: 'openbank_legal_admin_elevation_anchor_verification_status{outcome="healthy",pod="p1"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: LegalAdminElevationAnchorVerificationFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: "a stale anchor outbox fires LegalAdminElevationAnchorOutboxStale"
+    input_series:
+      - series: 'openbank_legal_admin_elevation_anchor_outbox_oldest_age_seconds{pod="p1"}'
+        values: "1000x20"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: LegalAdminElevationAnchorOutboxStale
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: legal
+            exp_annotations:
+              summary: "Admin-elevation evidence is stuck in the relay outbox"
+              description: "The oldest undelivered external-anchor commitment is over 15 minutes old. Inspect last_error and broker connectivity; never rewrite the payload or event id."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchoroutboxstale"
+
+  - interval: 1m
+    name: "an empty anchor outbox keeps LegalAdminElevationAnchorOutboxStale silent"
+    input_series:
+      - series: 'openbank_legal_admin_elevation_anchor_outbox_oldest_age_seconds{pod="p1"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: LegalAdminElevationAnchorOutboxStale
+        exp_alerts: []
+
+  - interval: 1m
+    name: "a relay failure fires LegalAdminElevationAnchorRelayFailing"
+    input_series:
+      - series: 'openbank_legal_admin_elevation_anchor_delivery_failures_total{pod="p1"}'
+        values: "0x5 1x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: LegalAdminElevationAnchorRelayFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: legal
+            exp_annotations:
+              summary: "Admin-elevation anchor delivery attempts are failing"
+              description: "The relay observed 1 failed publish or durable-mark attempts in 15 minutes. Pending rows are retried with their original event id and byte-identical payload."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorrelayfailing"
+
+  - interval: 1m
+    name: "a quiet relay keeps LegalAdminElevationAnchorRelayFailing silent"
+    input_series:
+      - series: 'openbank_legal_admin_elevation_anchor_delivery_failures_total{pod="p1"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: LegalAdminElevationAnchorRelayFailing
+        exp_alerts: []
+
+  - interval: 1m
+    name: "a lagging watermark fires LegalAdminElevationAnchorWatermarkLag"
+    input_series:
+      - series: 'openbank_legal_admin_elevation_anchor_watermark_lag_entries{pod="p1"}'
+        values: "2x15"
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: LegalAdminElevationAnchorWatermarkLag
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: legal
+            exp_annotations:
+              summary: "Audit-service watermark lags the legal admin-elevation chain"
+              description: "The durable external watermark is 2 entries behind the intact local chain. Check relay/outbox health and audit-consumer progress before relying on external evidence."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorwatermarklag"
+
+  - interval: 1m
+    name: "an unknown or current watermark keeps LegalAdminElevationAnchorWatermarkLag silent"
+    input_series:
+      - series: 'openbank_legal_admin_elevation_anchor_watermark_lag_entries{pod="p1"}'
+        values: "-1x5 0x10"
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: LegalAdminElevationAnchorWatermarkLag
+        exp_alerts: []

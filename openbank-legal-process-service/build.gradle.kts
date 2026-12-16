@@ -50,6 +50,9 @@ tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileProviderPac
 }
 
 tasks.withType<Test>().configureEach {
+    // The additional verifier/relay profiles boot Quarkus twice more; the default 512m fork OOMs.
+    // Keep this per-module, as in the other suites with repeated profile restarts.
+    maxHeapSize = "2g"
     val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
     val opaBundle = rootProject.file("openbank-infra/gitops/components/legal-process/legal-process-opa-bundle.yaml")
     val legalDeployment = rootProject.file("openbank-infra/gitops/components/legal-process/legal-process-service.yaml")
