@@ -89,6 +89,35 @@ class CustomerEdgeResourceTest {
     """.trimIndent()
 
     @Test
+    fun `decline review forwards the customer identity and request key and preserves the refusal`() {
+        val party = UUID.randomUUID()
+        val application = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        val path = "http://lending/api/v1/lending/intake/applications/$application/decline-review"
+        val body = """{"error":"REVIEW_WINDOW_ELAPSED"}"""
+        every { upstream.post(path, party.toString(), "{}", "review-request") } returns
+            Response.status(409).entity(body).build()
+
+        val response = resourceFor(upstream, party).apply { lendingServiceUrl = "http://lending" }
+            .requestLoanDeclineReview(application, "review-request")
+
+        assertThat(response.status).isEqualTo(409)
+        assertThat(response.entity).isEqualTo(body)
+        assertThat(response.getHeaderString("Cache-Control")).isEqualTo("no-store")
+        verify(exactly = 1) { upstream.post(path, party.toString(), "{}", "review-request") }
+    }
+
+    @Test
+    fun `decline review rejects an absent key before forwarding`() {
+        val upstream = mockk<UpstreamClient>()
+
+        assertThatThrownBy {
+            resourceFor(upstream, UUID.randomUUID()).requestLoanDeclineReview(UUID.randomUUID(), null)
+        }.isInstanceOf(IllegalArgumentException::class.java)
+        verify { upstream wasNot Called }
+    }
+
+    @Test
     fun `claimIncentive derives party and offer from trusted sources and forwards exact idempotency`() {
         val caller = UUID.randomUUID()
         val interactionRef = UUID.randomUUID()

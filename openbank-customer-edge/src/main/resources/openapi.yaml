@@ -76,7 +76,7 @@ info:
   # 1.106.0 -> 1.108.0 (#18043): additive assistant-limits (spending mandate) and grant-validity
   # routes for the first-party app (ADR-0400).
   # 1.108.0 -> 1.109.0 (#15682): additive statutory delegation signing routes.
-  version: 1.109.0
+  version: 1.110.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -3381,6 +3381,32 @@ paths:
               schema: {$ref: '#/components/schemas/CreditJourney'}
         '404':
           description: No such application for this caller
+
+  /credit-applications/{applicationId}/decline-review:
+    post:
+      tags: [Lending]
+      summary: Request human review of an automated decline of the caller's credit application
+      operationId: requestLoanDeclineReview
+      security:
+        - customerOidc: [accounts:write]
+      parameters:
+        - {name: applicationId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+      responses:
+        '200':
+          description: The existing review
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CustomerDeclineReview'}
+        '201':
+          description: A review was requested
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CustomerDeclineReview'}
+        '400': {description: Invalid application identifier or idempotency key}
+        '404': {description: No such application for this caller}
+        '409': {description: The decline is ineligible for review or the request conflicts with an earlier submission}
+        '502': {description: The lending service is unavailable}
 
   /loans/{loanId}/schedule:
     get:
@@ -9250,6 +9276,15 @@ components:
             as 0% — which reads to a customer as free credit.
         validUntil: {type: string, format: date-time}
         binding: {type: boolean}
+
+    CustomerDeclineReview:
+      type: object
+      required: [id, applicationId, status, requestedAt]
+      properties:
+        id: {type: string, format: uuid}
+        applicationId: {type: string, format: uuid}
+        status: {type: string, enum: [REQUESTED, CONFIRMED, OVERTURNED]}
+        requestedAt: {type: string, format: date-time}
 
     CreditJourney:
       type: object

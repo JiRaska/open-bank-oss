@@ -476,3 +476,7 @@ The edge gets the signer from the customer JWT and resolves the selected company
 acting-for guard. Delegation independently verifies the current statutory roster. The edge
 creates a device approval from the operation it fetched for that exact human and company.
 The response is marked no-store. Personal profiles cannot create company signing requests.
+
+## Customer-requested review of an automated lending decline
+
+The edge admits the authenticated customer role and derives the party from the existing customer identity resolver. It forwards the request to Lending using its service identity and rejects requests without an idempotency key before contacting Lending. Lending determines application ownership and scopes replay records to the customer party. An absent application and an application owned by another party share the same 404. The reply is marked no-store. Only application, actor and outcome identifiers enter the edge audit event.

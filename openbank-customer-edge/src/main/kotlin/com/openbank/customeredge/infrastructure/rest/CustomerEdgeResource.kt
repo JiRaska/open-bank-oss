@@ -1143,6 +1143,39 @@ class CustomerEdgeResource(
             .build()
     }
 
+    @POST
+    @Path("/credit-applications/{applicationId}/decline-review")
+    @Consumes(MediaType.WILDCARD)
+    @Authorize(action = "customer.profile.write", resource = "#applicationId")
+    @Blocking
+    fun requestLoanDeclineReview(
+        @PathParam("applicationId") applicationId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        require(!idempotencyKey.isNullOrBlank()) { "Idempotency-Key header is required" }
+        require(idempotencyKey.length <= MAX_IDEMPOTENCY_KEY_LENGTH) { "Idempotency-Key is too long" }
+        val customer = customer()
+        val resp = upstream.post(
+            "$lendingServiceUrl/api/v1/lending/intake/applications/$applicationId/decline-review",
+            customer.partyId.toString(),
+            "{}",
+            idempotencyKey,
+        )
+        audit.emit(
+            eventType = "LOAN_DECLINE_REVIEW_REQUESTED",
+            partyId = customer.partyId.toString(),
+            operation = "creditApplications.declineReview",
+            result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
+            resourceId = applicationId.toString(),
+            details = mapOf("upstreamStatus" to resp.status.toString()),
+        )
+        return Response.status(resp.status)
+            .entity(resp.entity ?: "{}")
+            .type(MediaType.APPLICATION_JSON)
+            .header("Cache-Control", "no-store")
+            .build()
+    }
+
     /**
      * The repayment schedule for one of the caller's OWN loans. Ownership enforced HERE: the loan is
      * fetched and its partyId compared to the caller (403 otherwise) — lending-service scopes by loan

@@ -40,6 +40,7 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 
 | Method & path | Scope | Notes |
 |---|---|---|
+| `POST /credit-applications/{applicationId}/decline-review` | `accounts:write` | Request human review of an automated decline for the caller's application. Requires an idempotency key. |
 | `GET /accounts` | `accounts:read` | list the caller's accounts; optional `cursor` query parameter (forwarded unchanged to account-service). Accounts shared with the caller (ACTIVE delegation grants with read capability) are appended to `data` on the first page only (no `cursor`), marked `sharedWithMe: true`, and raise `pagination.totalCount`; they sit outside cursor pagination |
 | `GET /accounts/{accountId}` | `accounts:read` | 403 if not owner |
 | `GET /balances/{accountId}` | `accounts:read` | 403 if not owner; answers `{"balances": [...]}`, one entry per currency (not a bare array) |
