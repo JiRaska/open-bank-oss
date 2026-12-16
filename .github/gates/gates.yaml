@@ -4925,7 +4925,7 @@ gates:
       is-a-test-suite — offline adversarial tests exercise the real policy reader, CLI
       capability preflight, committed read-back, canonical parent/tree/blob identity and
       PR timeline. Unknown policy source, codex downgrade and revoked intent fail closed.
-    budget_seconds: 60
+    budget_seconds: 90   # 2026-12-14: the same 111 tests measured 37.7s on main c6982849 and 62.5s on PR #18911; allow for runner variance.
     min_subjects: 38
     rationale: >-
       PR intent under a reviewed pre-merge prefix rule is distinct from exact-head approval
