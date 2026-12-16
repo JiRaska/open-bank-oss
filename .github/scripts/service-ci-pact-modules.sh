@@ -81,6 +81,14 @@ is_assistant_package_path() {
 is_inert_service_path() {
   # Direct JVM readers are still derived by the Services CI selector.
   if is_assistant_package_path "$1"; then return 0; fi
+
+  # The external benchmark tools have their own python-lint and governance-script-unit-tests
+  # gates. Limit this classification to their direct Python files, discoverable tests, and
+  # profile prose. Both Services CI lanes still expand the original paths for Gradle resource
+  # readers and JVM test readers. Other perf inputs retain the unknown-input fallback.
+  if [[ ! -L "$1" ]] && [[ "$1" =~ ^perf/(scripts/[^/]+\.py|tests/test_[^/]+\.py|profiles/[^/]+\.md)$ ]]; then
+    return 0
+  fi
   # Shared umbrella docs are consumed by the Admin UI image bundle, not by any
   # Gradle module. Keep this exact root-level Markdown set out of JVM builds;
   # nested docs and other shared-library files retain the conservative path.
