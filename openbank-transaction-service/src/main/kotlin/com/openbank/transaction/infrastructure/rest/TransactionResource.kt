@@ -560,6 +560,7 @@ private fun Transaction.toResponse(
         ?.let { overrides[it] }
         ?.takeIf { SpendCategory.isKnown(it) }
     val resolved = mine ?: merchantCategory ?: catalogue?.category
+    val sameAccount = sourceAccountId != null && sourceAccountId == targetAccountId
     return TransactionResponse(
         id = id,
         referenceNumber = referenceNumber,
@@ -588,12 +589,7 @@ private fun Transaction.toResponse(
         targetBookingContext = targetBookingContext,
         // A pocket exchange has one IBAN for both deposit-control legs. The transaction's
         // top-level amount is the buy leg; the ledger debits the separately stored sell amount.
-        exchangeLegs = if (
-            type == TransactionType.TRANSFER &&
-            sourceAccountId != null &&
-            sourceAccountId == targetAccountId &&
-            baseAmount.currency != amount.currency
-        ) {
+        exchangeLegs = if (type == TransactionType.TRANSFER && sameAccount && baseAmount.currency != amount.currency) {
             listOf(
                 ExchangeLegResponse(baseAmount.currency.code, baseAmount.amount, "DBIT"),
                 ExchangeLegResponse(amount.currency.code, amount.amount, "CRDT"),
