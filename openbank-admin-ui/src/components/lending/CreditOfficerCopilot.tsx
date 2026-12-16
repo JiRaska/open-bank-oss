@@ -17,6 +17,10 @@ type Brief = {
   }
 }
 export function CreditOfficerCopilot({ applicationId }: { applicationId: string }) {
+  return <CreditOfficerCopilotForApplication key={applicationId} applicationId={applicationId} />
+}
+
+function CreditOfficerCopilotForApplication({ applicationId }: { applicationId: string }) {
   const { t } = useLanguage()
   const [capability, setCapability] = useState<Capability | null>(null)
   const [brief, setBrief] = useState<Brief | null>(null)
