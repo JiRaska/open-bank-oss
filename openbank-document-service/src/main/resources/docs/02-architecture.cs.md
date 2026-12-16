@@ -122,3 +122,13 @@ zachází stejně a jejich rozlišení by někomu, kdo zkouší id, prozradilo, 
 Co to odblokovalo: do té doby delegation-service odpovídal `UNVERIFIABLE` pro každý objektový typ
 zdroje, jeho offer cesta na tom odmítá, a tak se nedal nasdílet žádný dokument — přitom čtecí cesta
 pro nasdílený dokument už byla v customer-edge nasazená.
+
+
+## Čtení z account-service jedou přes generovaného klienta (ADR-0319)
+
+Dotaz na účty pro rámcovou smlouvu (`AccountServiceClient`, `GET /api/v1/accounts?partyId=…`)
+je GENEROVÁN z vlastního `openapi.yaml` account-service (`openbank-client-account`). Rozhraní
+přidává jen to, co je specifické pro tohoto konzumenta (config key `account-service-api`,
+synthetic-taint filter, NAMED oidc-client `m2m`), a každé volání prochází fasádou
+`AccountClient` — jediným místem, které klasifikuje surové `Response` account-service;
+adapter zůstává fail-open stejně jako dřív (ADR-0162 D7).

@@ -7,6 +7,7 @@ package com.openbank.treasury.infrastructure.scheduler
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.treasury.application.port.`in`.AccrualRun
 import com.openbank.treasury.application.port.`in`.TreasuryDealUseCase
 import com.openbank.treasury.application.port.out.AccountingDayClosedException
@@ -21,6 +22,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -72,43 +74,41 @@ class InterestAccrualScheduler @Inject constructor(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
         identity = "treasury-interest-accrual",
     )
-    @Suppress("TooGenericExceptionCaught") // any marker failure must stop the pass, whatever its type
     suspend fun run() {
         if (!enabled) return
         // The Prague accounting day (ADR-0207), once: the accrual and its evidence agree on the day.
         val asOf = AccountingClock.bank(clock).today()
-        try {
-            closeJobRuns.markStarted(asOf, TreasuryCloseJobs.ACCRUAL, clock.instant()).awaitSuspending()
-        } catch (e: Exception) {
-            log.errorf("interest accrual pass not started: in-flight marker not recorded (%s)", e.javaClass.simpleName)
-            return
-        }
+        if (!markPassStarted(asOf)) return
         runCatching { deals.accrueInterest(asOf, clock.instant().plus(passBudget)) }
             .onSuccess { r ->
-                runCatching {
-                    dayCompletion?.record(
-                        DayStepRecord.of(
-                            asOf,
-                            DayStep.ACCRUALS,
-                            r.journals,
-                            r.failures.size,
-                            clock.instant(),
-                            refused = r.failures.count { it is AccountingDayClosedException },
-                        ),
-                    )
-                }
-                    .onFailure { log.error("could not record the ACCRUALS day-completion step", it) }
+                val dayCompletionFailed = recordDayCompletion(asOf, r)
                 r.failures.forEach { log.error("interest accrual could not accrue a deal", it) }
-                if (r.failures.isEmpty() && r.unassessed == 0) liveness?.recordSuccess()
+                // Deferred deals were assessed by this pass and remain refusals in the separate day evidence.
                 if (r.journals > 0) log.infof("interest accrual posted %d journal(s)", r.journals)
                 if (r.unassessed > 0) log.warnf("interest accrual pass budget spent: %d deal(s) left", r.unassessed)
                 if (r.deferred > 0) {
                     log.infof("interest accrual deferred %d deal(s) with an open posting intent (#13883)", r.deferred)
                 }
-                recordEvidence(asOf, r)
-                if (r.failures.isEmpty() && r.unassessed == 0) healEarlierDays(asOf)
+                val closeEvidenceFailed = tryRecordEvidence(asOf, r)
+                val healingFailed = if (r.failures.isEmpty() && r.unassessed == 0 && closeEvidenceFailed == 0) {
+                    tryHealEarlierDays(asOf)
+                } else {
+                    0
+                }
+                liveness?.recordRun(
+                    succeeded = r.deals,
+                    failedByReason = mapOf(
+                        "deal_failed" to r.failures.size,
+                        "budget_exhausted" to r.unassessed,
+                        "day_completion" to dayCompletionFailed,
+                        "close_evidence" to closeEvidenceFailed,
+                        "healing" to healingFailed,
+                    ),
+                )
             }
             .onFailure {
+                if (it is CancellationException || it is Error) throw it
+                liveness?.recordRun(WorkflowOutcome.Failed)
                 log.error("interest accrual pass failed", it)
                 TreasuryCloseJobs.record(
                     closeJobRuns,
@@ -120,6 +120,49 @@ class InterestAccrualScheduler @Inject constructor(
                     reason = TreasuryCloseJobs.REASON_PASS_FAILED,
                 ).awaitSuspending()
             }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // any marker failure must stop the pass, whatever its type
+    private suspend fun markPassStarted(asOf: LocalDate): Boolean = try {
+        closeJobRuns.markStarted(asOf, TreasuryCloseJobs.ACCRUAL, clock.instant()).awaitSuspending()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        liveness?.recordRun(WorkflowOutcome.Failed)
+        log.errorf("interest accrual pass not started: in-flight marker not recorded (%s)", e.javaClass.simpleName)
+        false
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun recordDayCompletion(asOf: LocalDate, r: AccrualRun): Int = try {
+        dayCompletion?.record(
+            DayStepRecord.of(
+                asOf,
+                DayStep.ACCRUALS,
+                r.journals,
+                r.failures.size,
+                clock.instant(),
+                refused = r.failures.count { it is AccountingDayClosedException },
+            ),
+        )
+        0
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        log.error("could not record the ACCRUALS day-completion step", e)
+        1
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun tryRecordEvidence(asOf: LocalDate, r: AccrualRun): Int = try {
+        recordEvidence(asOf, r)
+        0
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        log.error("could not record the ACCRUAL close evidence", e)
+        1
     }
 
     /**
@@ -136,7 +179,7 @@ class InterestAccrualScheduler @Inject constructor(
             if (r.unassessed > 0) "${r.unassessed} ${TreasuryCloseJobs.REASON_ACCRUAL_UNFINISHED}" else null,
             if (r.deferred > 0) "${r.deferred} ${TreasuryCloseJobs.REASON_ACCRUAL_DEFERRED}" else null,
         )
-        TreasuryCloseJobs.record(
+        TreasuryCloseJobs.recordRequired(
             closeJobRuns,
             clock,
             asOf,
@@ -147,6 +190,17 @@ class InterestAccrualScheduler @Inject constructor(
             refused = r.failures.size + r.unassessed + r.deferred,
             reason = reasons.joinToString("; ").ifBlank { null },
         ).awaitSuspending()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun tryHealEarlierDays(asOf: LocalDate): Int = try {
+        healEarlierDays(asOf)
+        0
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        log.error("could not heal earlier-day close evidence", e)
+        1
     }
 
     /**
@@ -173,7 +227,7 @@ class InterestAccrualScheduler @Inject constructor(
             .filter { day -> day !in live && (runs[day]?.refused ?: 1) > 0 }
             .forEach { day ->
                 log.infof("treasury accrual: %s re-recorded complete by the pass as of %s", day, asOf)
-                TreasuryCloseJobs.record(closeJobRuns, clock, day, TreasuryCloseJobs.ACCRUAL, items = 0)
+                TreasuryCloseJobs.recordRequired(closeJobRuns, clock, day, TreasuryCloseJobs.ACCRUAL, items = 0)
                     .awaitSuspending()
             }
     }

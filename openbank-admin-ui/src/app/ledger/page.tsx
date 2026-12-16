@@ -6,6 +6,7 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { Search, ChevronDown, ChevronRight } from 'lucide-react'
 import { svcUrl, classifyBffFailure } from '@/lib/services/bff'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
@@ -139,9 +140,8 @@ export default function LedgerPage() {
 
       <Can permission="system:view">
         <ContextualInsights dashboardUid="openbank-ledger-int" panels={LEDGER_INSIGHTS}
-          titleCs="Integrita účetního toku" titleEn="Ledger flow integrity"
-          descriptionCs="Čekající předání, chybovost a rychlost zaúčtování bez zavádějících účetních závěrů."
-          descriptionEn="Pending delivery, failures and posting speed without misleading accounting conclusions." />
+          title={bi('Integrita účetního toku', 'Ledger flow integrity')}
+          description={bi('Čekající předání, chybovost a rychlost zaúčtování bez zavádějících účetních závěrů.', 'Pending delivery, failures and posting speed without misleading accounting conclusions.')} />
       </Can>
 
       <div className="card">

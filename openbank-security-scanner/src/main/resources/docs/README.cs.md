@@ -14,6 +14,7 @@ Tato dokumentace je vystavena přímo službou na management endpointu `/q/openb
 | [04 — Data](./04-data.md) | Data, analytics, DBA | Migrace a proč se nic provozního neukládá |
 | [05 — Operations](./05-operations.md) | DevOps, SRE, release engineers | Build, deploy, runbooks, SLO |
 | [06 — Compliance](./06-compliance.md) | Compliance, audit, GRC | DORA čl. 17 reportování incidentů, EBA ICT, OWASP mapping |
+| [08 — Klasifikace incidentů](./08-incident-classification.md) | Compliance, audit, GRC | Kritéria DORA čl. 17(4) jako referenční data, deterministická pravidla kategorie, mapování závažnosti |
 
 ## TL;DR
 

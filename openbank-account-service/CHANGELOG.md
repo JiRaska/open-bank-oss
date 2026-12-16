@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.44.0...account-service-v0.45.0) (2026-12-16)
+
+
+### Features
+
+* **account:** let front-line staff file and read protected-account requests ([#18793](https://github.com/JiRaska/open-bank-oss/issues/18793)) ([605785d](https://github.com/JiRaska/open-bank-oss/commit/605785dc92080ad94adc1a1309d30222f955b931))
+
 ## [0.44.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.2...account-service-v0.44.0) (2026-12-15)
 
 

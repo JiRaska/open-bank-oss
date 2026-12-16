@@ -934,7 +934,7 @@ describe('IRRBB and liquidity forecast — run context, curve-set picker and Tie
     router = routeWith({ sets: [SET], forecast: FORECAST(12, true) })
     await renderPage(<SnapshotLiquidityForecastPage params={Promise.resolve({ id: RUN_ID })} />)
     const survival = await screen.findByTestId('survival-CZK')
-    expect(survival.textContent).toMatch(/Banka vydrží 11 dní při scénáři „behaviorální model nmd-linear-core v1\.0\.0“|The bank survives 11 day\(s\) under the "behavioural model nmd-linear-core v1\.0\.0" scenario/)
+    expect(survival.textContent).toMatch(/Banka vydrží 11 dní při scénáři „behaviorální model nmd-linear-core v1\.0\.0“|The bank survives 11 days under the "behavioural model nmd-linear-core v1\.0\.0" scenario/)
     expect(screen.getByTestId('run-subtitle').textContent).not.toContain(RUN_ID)
     expect(calls.some(c => c.url.includes('/liquidity-forecast') && c.url.includes('curveSetId=cs-ref'))).toBe(true)
   })

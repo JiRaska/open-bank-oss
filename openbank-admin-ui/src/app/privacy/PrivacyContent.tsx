@@ -6,11 +6,16 @@
 
 import { ArrowLeft, Clock3, Cookie, FileCheck2, Languages, Mail, ShieldCheck, UserRoundCheck } from "lucide-react"
 import { useLanguage } from "@/lib/i18n/LanguageContext"
+import { bi } from "@/lib/i18n/bilingual"
 import styles from "./privacy.module.css"
+
+// The language switch names the OTHER locale; the pair is bilingual by construction.
+const SWITCH_LABEL = bi("Přepnout do češtiny", "Switch to English")
+const LOCALE_LABEL = bi("Čeština", "Czech")
 
 const COPY = {
   en: {
-    switchLanguage: "Přepnout do češtiny", locale: "Čeština", eyebrow: "Privacy, explained",
+    switchLanguage: SWITCH_LABEL.cs, locale: LOCALE_LABEL.cs, eyebrow: "Privacy, explained",
     title: "Know what happens to your operator data.",
     intro: "OpenBank Admin uses only the identity, session and audit information needed to operate a governed banking workspace. There are no marketing or tracking cookies.",
     flowTitle: "The data journey",
@@ -27,7 +32,7 @@ const COPY = {
     back: "Back to secure sign-in", note: "This notice is available before sign-in because operators should understand the boundary before entering the workspace.",
   },
   cs: {
-    switchLanguage: "Switch to English", locale: "English", eyebrow: "Soukromí srozumitelně",
+    switchLanguage: SWITCH_LABEL.en, locale: LOCALE_LABEL.en, eyebrow: "Soukromí srozumitelně",
     title: "Víte, co se děje s údaji operátora.",
     intro: "OpenBank Admin používá pouze údaje o identitě, relaci a auditu nezbytné pro řízené bankovní prostředí. Nepoužívá marketingové ani sledovací cookies.",
     flowTitle: "Cesta údajů",

@@ -128,6 +128,11 @@ class AgentChatService {
         sensitive: Boolean = false,
         /** Marks this bounded response as a human-review proposal in the run-level audit. */
         proposalExpected: Boolean = false,
+        /**
+         * Disable only for machine-generated workflows whose dossier and canonical output must not
+         * be sent to a second model outside the selected model's sensitivity and taint policy.
+         */
+        modelContentSafetyEnabled: Boolean = true,
     ): ChatOutcome {
         // ADR-0031 D5 (#3667): resolve the acting model ONCE, up front, and carry it on the identity
         // for the whole run. Every AI-attributed audit event this run emits — the policy gate's
@@ -155,6 +160,7 @@ class AgentChatService {
                 offeredToolNames = offeredToolNames,
                 sensitive = sensitive,
                 proposalExpected = proposalExpected,
+                modelContentSafetyEnabled = modelContentSafetyEnabled,
             )
             span.setAttribute("openbank.agent.model_id", run.outcome.model)
             span.setAttribute("openbank.agent.tool_calls", run.outcome.toolCalls.size.toLong())
@@ -204,6 +210,7 @@ class AgentChatService {
         offeredToolNames: Set<String>?,
         sensitive: Boolean,
         proposalExpected: Boolean,
+        modelContentSafetyEnabled: Boolean,
     ): LoopResult {
         // D7: kill switch — the highest-precedence pre-flight. A halted agent never reaches the
         // model, the tools, or even the rate limiter. Runtime break-glass > config baseline.
@@ -249,7 +256,7 @@ class AgentChatService {
         // turns were classified when they arrived, and re-classifying the whole history would pay
         // for every turn again on every turn.
         history.lastOrNull { it.role == ChatRole.USER }?.let { msg ->
-            if (contentSafety.checkUserInput(identity, msg.content)) {
+            if (modelContentSafetyEnabled && contentSafety.checkUserInput(identity, msg.content)) {
                 return LoopResult(
                     outcome = ChatOutcome(
                         reply = UNSAFE_REFUSAL,
@@ -389,7 +396,7 @@ class AgentChatService {
                 // Output side: an unsafe completion is not predictable from a safe-looking
                 // question, and an assistant that renders unsafe content into an admin screen has
                 // laundered it through a trusted UI. Checked before the reply leaves the loop.
-                if (contentSafety.checkAssistantOutput(identity, finalReply)) {
+                if (modelContentSafetyEnabled && contentSafety.checkAssistantOutput(identity, finalReply)) {
                     return LoopResult(
                         outcome = ChatOutcome(reply = UNSAFE_REFUSAL, model = lastModel, toolCalls = record),
                         promptHash = promptHash,

@@ -1,6 +1,6 @@
--- GDPR retention and erasure for client-supplied protected-account documents (V45).
+-- GDPR retention and erasure for client-supplied protected-account documents (V46).
 --
--- V45 made the table append-only by refusing every UPDATE and DELETE, which left no way to honour
+-- V46 made the table append-only by refusing every UPDATE and DELETE, which left no way to honour
 -- a retention period or a lawful erasure. This keeps DELETE refused (the hand-over record stays as
 -- a tombstone) and admits exactly ONE kind of UPDATE: erasure, which nulls the content and records
 -- when, by whom and why. Every other column must stay identical, and an erased row can never change
@@ -11,7 +11,7 @@
 -- sets it on insert from openbank.protected-account.client-document-retention). Past it, the
 -- retention sweep erases.
 --
--- Rollback: restore V45's trigger function body (refuse all UPDATE/DELETE), drop the erasure
+-- Rollback: restore V46's trigger function body (refuse all UPDATE/DELETE), drop the erasure
 -- constraints and columns. Erased content cannot be restored by a rollback.
 ALTER TABLE protected_account_client_documents
     ADD COLUMN retain_until   TIMESTAMPTZ,
@@ -19,7 +19,7 @@ ALTER TABLE protected_account_client_documents
     ADD COLUMN erased_by      VARCHAR(255),
     ADD COLUMN erasure_reason VARCHAR(32);
 
--- The V45 trigger still points to the refuse-every-UPDATE function. Flyway runs this migration in
+-- The V46 trigger still points to the refuse-every-UPDATE function. Flyway runs this migration in
 -- one transaction, so dropping and recreating the trigger here exposes no unguarded window.
 DROP TRIGGER trg_pa_client_documents_append_only ON protected_account_client_documents;
 

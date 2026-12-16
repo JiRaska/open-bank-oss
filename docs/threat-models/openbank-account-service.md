@@ -1464,7 +1464,7 @@ this change.
 
 **Surface.** `GET /api/v1/accounts/{accountId}/protection`, `GET /api/v1/parties/{partyId}/protection`
 (actions `account.protected.status` / `account.protected.partyStatus`) and `POST /api/v1/protected-account-requests/{id}/client-documents`
-(action `account.protected.client-document`), table `protected_account_client_documents` (V45, append-only).
+(action `account.protected.client-document`), table `protected_account_client_documents` (V46, append-only).
 
 | Threat | Mitigation |
 |---|---|
@@ -1482,10 +1482,10 @@ this change.
 ## 2026-12-15 — Client-document retention and erasure (follow-up to #18800)
 
 **Surface.** `POST /api/v1/protected-account-requests/{id}/client-documents/{documentId}/erasure`
-(action `account.protected.client-document-erase`), `ClientDocumentRetentionSweep`, migration V46.
+(action `account.protected.client-document-erase`), `ClientDocumentRetentionSweep`, migration V47.
 
-**Correction to V45.** V45's comment and the section above describe the table as append-only, with
-all UPDATE and DELETE refused. From V46, rows are never deleted and the only permitted UPDATE is
+**Correction to V46.** V46's comment and the section above describe the table as append-only, with
+all UPDATE and DELETE refused. From V47, rows are never deleted and the only permitted UPDATE is
 controlled erasure: content set to NULL together with `erased_at`, `erased_by` and `erasure_reason`,
 every other column unchanged. A tombstone can never change again.
 
@@ -1498,7 +1498,7 @@ every other column unchanged. A tombstone can never change again.
 
 **Residual.** Erasure cannot remove bytes from existing backups; their lifecycle remains governed by
 the platform backup/retention controls. The generated content hash is removed with the bytes, so a
-tombstone cannot prove the exact original content. Rollback restores V45's trigger and drops V46's
+tombstone cannot prove the exact original content. Rollback restores V46's trigger and drops V47's
 columns; erased content cannot be restored.
 
 ## 2026-12-13 — Protected account: front-line staff file and read, legal decides
@@ -1519,7 +1519,7 @@ front-line staff is refused (403). A separate client-document hand-over action i
 | S/E | Front-line staff inject unverified evidence | `account.protected.notice` stays legal-only in rego, `@RolesAllowed` and `requireNoticeRecorder` (also for a notice embedded in the filing). Rego tests and `ProtectedAccountFrontlineIT` require 403 for operator/supervisor on court-notice, propose, approve, reject, confirm and decline. |
 | E | Grant leaks via a generic path | Grants are explicit, not via `operator-read-any` (`account.protected.read` is withheld from it by `rules.yaml: authz.operator_read_any_excluded_actions`, added by #18767; the rego tests read the real generated data, so they pass only with that exclusion in place and measure the explicit grant). `ROLE_ADMIN` and `ROLE_VIEWER` stay denied (ADR-0397 D5); the machine veto on `account.protected.*` is unchanged, so a service-account holding `ROLE_OPERATOR` is still refused. |
 | I | Front-line reads requests of clients it does not serve | **Decision:** no relationship/branch scoping, the same model as `account.read`, which operators already hold fleet-wide via `operator-read-any`; no party/branch binding exists to bind to, and no reduced projection is introduced. The full request DTO was reviewed: it carries the debtor's request, the court notice fields and the legal workflow's staff identities, and no link to a criminal seizure, AML case or restricted legal case (those live in the account-restriction projection, not here). **Residual:** every successful read writes an access log line (`protected-account read: request=<id> actor=<subject>`, ids only); that is an operational log, not a tamper-evident audit record, and the authz interceptor records allow decisions only as a metric. |
-| R | Who filed for the client | The filer and withdrawal recorder are the front-line staff member's own token subject, as for legal intake. |
+| R | Who filed for the client | The filer and withdrawal recorder are the front-line staff member's own token subject, as for legal intake. Filing persists the filer as `protected_account_requests.requested_by` (V45) and in the additive nullable `requestedBy` field of `ProtectedAccountRequested` v1; the idempotency record is not the audit record. Pre-V45 rows/events retain NULL because their filer cannot be reconstructed. |
 ## 2026-12-12 — ADR-0352 product-IR onOpen `decision-mode: ir` (built, not enabled)
 
 `openbank.account.product-ir.decision-mode` now accepts `ir` (default stays `shadow`; no environment sets
@@ -1566,7 +1566,7 @@ debtor move protection away from the account under enforcement.
 | Self-attested designation | The designation carries the reference of the debtor's signed document (required, ≤128) and the recorder identity; the confirmer is a different identity who checks it. Document verification against a signed-evidence store is NOT automated (residual, as for withdrawal). |
 | Deadline miscounted or silently guessed | The deadline is computed by the shared `LegalDeadlineEvaluator` (ADR-0395 D3) and frozen at the call with its provenance (`deadlineBasis`). The CZ pack has no §304c(4) requirement yet, so the rule is configuration (`calendar-days-after`, 14, verification `unverified`) — visible in every response and event. An unsupported or invalid configured rule stops the service at boot (`@Startup` probe), never yields a guessed date. |
 | Overdue call never noticed | The sweep selects only open, unescalated cycles past `dueBy`, escalates each once in its own transaction, counts failures on `openbank.protected_account.escalation.failures{kind}` and records liveness only when both lists loaded and every item succeeded. The IT drives the REAL cron past a poisoned row. |
-| Work list leaks who is under enforcement | `GET` is restricted to human legal, compliance and auditor staff. Its action is `account.protected.queue`, deliberately not `*.list`/`*.read`, because `rest.rego`'s `operator-read-any` grants every such action to `ROLE_OPERATOR`/`ROLE_ADMIN` (measured with `opa eval`: a hypothetical action named with a `.list` suffix resolved `allow=true, reason=operator-read-any` for an operator). Front-line detail-read access does not open the queue. Each item is a strict subset of the detail (no debtor name, notice contents or staff identities) — enforced by `ProtectedAccountRedesignationOpenApiTest`. |
+| Work list leaks who is under enforcement | `GET` is restricted to human legal, compliance and auditor staff. Its action is `account.protected.queue`, deliberately not `*.list`/`*.read`, because `rest.rego`'s `operator-read-any` grants every such action to `ROLE_OPERATOR`/`ROLE_ADMIN` (measured with `opa eval`: a hypothetical action named with a `.list` suffix resolved `allow=true, reason=operator-read-any` for an operator). Front-line detail-read access does not open the queue: `ProtectedAccountFrontlineIT` requires 403 for operator and supervisor. Each item is a strict subset of the detail (no debtor name, notice contents or staff identities), as checked by `ProtectedAccountRedesignationOpenApiTest`. |
 | Decision applied to replacement evidence | Both decision endpoints require the request version from the detail the approver reviewed. The service verifies it before account revalidation and under the request row lock. If the designation was replaced, the decision returns 409 before a write or outbox event. |
 | History overwritten | Only the current cycle is on the row; a new call after COMPLETED replaces it. Every cycle's call, designation, rejection, switch and escalation is an outbox event committed with the row change. |
 
@@ -1577,3 +1577,20 @@ the debtor never designates (the escalation is the only consequence today).
 The detail action `account.protected.read` is excluded from the shared `operator-read-any` rule
 by `rules.yaml`. `ROLE_OPERATOR` receives it only through the explicit front-line grant; `ROLE_ADMIN`
 remains denied. The Account OPA tests verify both sides against the real generated governance data.
+
+## 2026-12-16 — Account Product IR shadow verification (ADR-0352)
+
+The Account shadow scheduler now authenticates to OpenBao as the Kubernetes ServiceAccount
+`accounts/account-service`. The `account-ir-verify` role binds that exact namespace and identity
+and issues tokens with a ten-minute maximum lifetime. Account's openings continue to be decided
+in `shadow` mode.
+
+| Threat | Control |
+|---|---|
+| A co-tenant pod impersonates Account or takes over publication (spoofing, elevation of privilege) | OpenBao checks the workload's Kubernetes token against the named role. The attached `product-ir-verify` policy permits verification on the Product IR Transit keys. Signing and key administration require separate authority. |
+| A substituted verifier endpoint accepts a forged revision (tampering) | The client requires TLS and trusts the `openbank-ca` root from the existing read-only Account TLS mount. The Transit verification input is the revision signing identity and its signature. The loader binds the verified result to the account's frozen catalog pin. |
+| A role, certificate or Transit failure masks a lack of shadow evidence (availability, integrity) | Failed verification prevents that revision from contributing a comparison. Check successful comparison, divergence and non-comparable counters together before treating a window as evidence. Verify the role before promoting the shadow rollout. |
+
+Residual risk: compromise of the Account pod exposes its short-lived verify authority. Only
+committed openings reach the shadow scheduler, so the resulting observations cover those openings.
+Roll back by returning the shadow verifier to `disabled`.

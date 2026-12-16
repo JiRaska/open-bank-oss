@@ -87,6 +87,13 @@ admits under `ledger.close.participate` for this participant only.
   when the ledger answered `409 ACCOUNTING_DAY_CLOSED`, when its budget ran out with deals left, or
   when the pass failed. A closed-day refusal has its own category. If the in-flight marker cannot be
   written, the pass does not run.
+- **Outcome and liveness.** Assessed deals are successful units. Failed deals, an exhausted pass
+  budget, and failed day-completion, close-evidence, or earlier-day healing work are failed units.
+  A mixture is `degraded`; failures without assessed deals are `failed`; neither refreshes liveness.
+  A clean pass with no work is `nothing_to_do` and refreshes liveness only after healing finishes.
+  Close-evidence failure prevents healing earlier days. Coroutine cancellation and fatal `Error`
+  propagate: they are not converted to per-deal or pass-failed evidence and do not record an ordinary
+  failed/degraded outcome.
 - **Journal dating.** The ledger accepts postings only into an open day. Every treasury journal is
   therefore booked with `entryDate` = today's open Prague day and carries its economic day as
   `valueDate` (an accrual's day, a settlement's value date). This is the decision lending made. A

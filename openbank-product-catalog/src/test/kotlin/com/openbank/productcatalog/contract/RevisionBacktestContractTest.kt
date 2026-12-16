@@ -376,9 +376,22 @@ class RevisionBacktestContractTest {
 
     private fun publish(offeringId: UUID, revisionId: UUID) {
         setMaker(revisionId, "independent-ir-author")
+        val reviewSha256 = Given { this } When {
+            post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish-simulation")
+        } Then {
+            statusCode(200)
+        } Extract {
+            path<String>("reviewSha256")
+        }
         Given {
             contentType("application/json")
-            body("""{"reason":"baseline for backtest","simulationAcknowledgement":{"reason":"backtest fixture"}}""")
+            body(
+                mapOf(
+                    "reason" to "baseline for backtest",
+                    "simulationAcknowledgement" to mapOf("reason" to "backtest fixture"),
+                    "simulationReviewSha256" to reviewSha256,
+                ),
+            )
             header("If-Match", "\"0\"")
         } When {
             post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish-ir")

@@ -4,7 +4,7 @@
 -- Nothing here references the request's status, deadlines or court_notice_source_message_id.
 --
 -- Append-only: a trigger refuses UPDATE and DELETE, so the hand-over record cannot be rewritten.
--- V45 (not V44): V44 is claimed by the open re-designation change; this keeps both free to land.
+-- V45 records the filer of the protected-account request.
 --
 -- Rollback: additive table. Stop the writer (ProtectedAccountClientDocumentResource) and keep the
 -- table — it is evidence once any production row exists. Only on an environment with no rows:
