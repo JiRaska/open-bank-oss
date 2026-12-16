@@ -214,7 +214,8 @@ making those fixtures public.
 The Quarkus OpenTelemetry extension traces service requests. The blocking Agroal datasource also
 sets `quarkus.datasource.jdbc.telemetry: true`, because JDBC spans are opt-in; this makes the SQL
 operations inside request transactions visible in the same trace. The restriction-confirmation
-trace contract covers the business update, both outbox writes, and the audit insert.
+trace contract covers the business update, both outbox writes, and the audit insert. The module
+allocates a 2 GiB test JVM heap for Quarkus startup, coverage instrumentation, and trace capture.
 
 ## Operations
 

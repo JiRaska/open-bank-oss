@@ -52,6 +52,10 @@ tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileProviderPac
     friendPaths.from(sourceSets.main.get().output.classesDirs)
 }
 
+tasks.test {
+    maxHeapSize = "2g"
+}
+
 tasks.withType<Test>().configureEach {
     val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
     val opaBundle = rootProject.file("openbank-infra/gitops/components/legal-process/legal-process-opa-bundle.yaml")
