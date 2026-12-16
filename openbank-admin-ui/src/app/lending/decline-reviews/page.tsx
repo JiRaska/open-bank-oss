@@ -5,6 +5,7 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
+import { AuthGuard } from '@/components/auth/AuthGuard'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { PageHeader, ShortId } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
@@ -25,6 +26,14 @@ const PATH = '/api/v1/lending/decline-reviews'
 const LIMIT = 50
 
 export default function DeclineReviewsPage() {
+  return (
+    <AuthGuard permission="lending:decline-review:manage">
+      <DeclineReviewsContent />
+    </AuthGuard>
+  )
+}
+
+function DeclineReviewsContent() {
   const { t, language } = useLanguage()
   const [reviews, setReviews] = useState<Review[] | null>(null)
   const [loadError, setLoadError] = useState<BffFailure | null>(null)
@@ -116,7 +125,7 @@ export default function DeclineReviewsPage() {
   }
 
   return (
-    <main>
+    <div>
       <PageHeader
         title={t('Přezkumy zamítnutých úvěrů', 'Declined credit reviews')}
         actions={<button type="button" className="btn btn-ghost" disabled={loading || deciding} onClick={() => setReload((i) => i + 1)}>
@@ -133,9 +142,12 @@ export default function DeclineReviewsPage() {
       {!!reviews?.length && <ul aria-label={t('Čekající přezkumy', 'Pending reviews')} className="space-y-4">
         {reviews.map((row) => (
           <li key={row.id} className="rounded-lg border border-[var(--border)] p-4">
-            <Link href={`/lending/applications/${encodeURIComponent(row.applicationId)}`}>
-              {t('Úvěrová žádost', 'Credit application')} {row.applicationId.slice(0, 8)}
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href={`/lending/applications/${encodeURIComponent(row.applicationId)}`}>
+                {t('Detail úvěrové žádosti', 'Credit application details')}
+              </Link>
+              <ShortId value={row.applicationId} copyLabel={t('Kopírovat ID žádosti', 'Copy application ID')} />
+            </div>
             <dl className="mt-2 grid gap-2 sm:grid-cols-2">
               <div><dt>{t('Klient', 'Customer')}</dt><dd><ShortId value={row.partyId} copyLabel={t('Kopírovat ID klienta', 'Copy customer ID')} /></dd></div>
               <div><dt>{t('Vyžádáno', 'Requested')}</dt><dd>{date.format(new Date(row.requestedAt))}</dd></div>
@@ -169,6 +181,6 @@ export default function DeclineReviewsPage() {
           </li>
         ))}
       </ul>}
-    </main>
+    </div>
   )
 }

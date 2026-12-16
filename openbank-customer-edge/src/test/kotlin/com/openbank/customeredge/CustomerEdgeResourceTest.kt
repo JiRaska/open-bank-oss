@@ -5,6 +5,7 @@
 package com.openbank.customeredge
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.PaymentSessionStore
@@ -36,9 +37,13 @@ class CustomerEdgeResourceTest {
     // verify the account belongs to the JWT party before proxying. Mirrors the guard
     // already applied to transactions/statements/payments.
 
-    private fun resourceFor(upstream: UpstreamClient, callerParty: UUID): CustomerEdgeResource = CustomerEdgeResource(
+    private fun resourceFor(
+        upstream: UpstreamClient,
+        callerParty: UUID,
+        audit: EdgeAuditPublisher = mockk(relaxed = true),
+    ): CustomerEdgeResource = CustomerEdgeResource(
         upstream,
-        mockk(relaxed = true),
+        audit,
         inMemoryPaymentSessionStore(),
         mockk(relaxed = true),
         mockk(relaxed = true),
@@ -105,6 +110,34 @@ class CustomerEdgeResourceTest {
         assertThat(response.entity).isEqualTo(body)
         assertThat(response.getHeaderString("Cache-Control")).isEqualTo("no-store")
         verify(exactly = 1) { upstream.post(path, party.toString(), "{}", "review-request") }
+    }
+
+    @Test
+    fun `decline review audits the human actor separately from the represented party`() {
+        val human = UUID.randomUUID()
+        val company = UUID.randomUUID()
+        val application = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        val audit = mockk<EdgeAuditPublisher>(relaxed = true)
+        val path = "http://lending/api/v1/lending/intake/applications/$application/decline-review"
+        every { upstream.post(path, company.toString(), "{}", "review-request") } returns
+            Response.status(201).entity("{}").build()
+
+        val response = businessResourceFor(upstream, human, company, audit = audit)
+            .apply { lendingServiceUrl = "http://lending" }
+            .requestLoanDeclineReview(application, "review-request")
+
+        assertThat(response.status).isEqualTo(201)
+        verify(exactly = 1) {
+            audit.emit(
+                eventType = "LOAN_DECLINE_REVIEW_REQUESTED",
+                partyId = human.toString(),
+                operation = "creditApplications.declineReview",
+                result = "SUCCESS",
+                resourceId = application.toString(),
+                details = mapOf("upstreamStatus" to "201", "actingForPartyId" to company.toString()),
+            )
+        }
     }
 
     @Test
@@ -2070,7 +2103,8 @@ class CustomerEdgeResourceTest {
         human: UUID,
         company: UUID,
         mandate: Boolean = true,
-    ): CustomerEdgeResource = resourceFor(upstream, human).apply {
+        audit: EdgeAuditPublisher = mockk(relaxed = true),
+    ): CustomerEdgeResource = resourceFor(upstream, human, audit).apply {
         actingForResolver = ActingForResolver(upstream, ObjectMapper(), Clock.systemUTC(), "http://party", true)
         requestHeaders = mockk { every { getHeaderString("X-Acting-For") } returns company.toString() }
         every {

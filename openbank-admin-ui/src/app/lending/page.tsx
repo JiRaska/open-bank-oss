@@ -265,15 +265,10 @@ export default function LendingPage() {
         )}
         icon={<TrendingUp size={18} style={{ color: 'var(--accent)' }} />}
         actions={
-          <>
-            <Link href="/lending/decline-reviews" className="btn btn-secondary">
-              {t('Přezkumy zamítnutí', 'Decline reviews')}
-            </Link>
-            <button onClick={load} disabled={loading} type="button" aria-busy={loading}
-              aria-label={t('Obnovit lending', 'Refresh lending')} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-              <RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin' : ''} /> {t('Obnovit', 'Refresh')}
-            </button>
-          </>
+          <button onClick={load} disabled={loading} type="button" aria-busy={loading}
+            aria-label={t('Obnovit lending', 'Refresh lending')} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+            <RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin' : ''} /> {t('Obnovit', 'Refresh')}
+          </button>
         }
       />
 

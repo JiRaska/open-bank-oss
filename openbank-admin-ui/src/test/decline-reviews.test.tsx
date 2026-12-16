@@ -4,9 +4,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import DeclineReviewsPage from '@/app/lending/decline-reviews/page'
+import { pathAllowedByRoles, ROLES } from '@/lib/auth/roles'
 
 vi.mock('@/lib/i18n/LanguageContext', () => ({
   useLanguage: () => ({ language: 'en', t: (_cs: string, en: string) => en }),
+}))
+
+vi.mock('@/components/auth/AuthGuard', () => ({
+  AuthGuard: ({ children }: { children: React.ReactNode }) => children,
 }))
 
 const REVIEW = {
@@ -22,6 +27,15 @@ const REVIEW = {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('declined credit review queue', () => {
+  it('lets Credit Risk and Admin open the route but keeps the payments roles out', () => {
+    const route = '/lending/decline-reviews'
+    expect(pathAllowedByRoles('/lending/applications/' + REVIEW.applicationId, [ROLES.CREDIT_RISK])).toBe(true)
+    for (const role of [ROLES.CREDIT_RISK, ROLES.ADMIN]) expect(pathAllowedByRoles(route, [role])).toBe(true)
+    for (const role of [ROLES.OPERATOR, ROLES.PAYMENTS, ROLES.VIEWER, ROLES.LENDING_OFFICER]) {
+      expect(pathAllowedByRoles(route, [role])).toBe(false)
+    }
+  })
+
   it('requires a reason and submits an overturn with an idempotency key before refreshing the queue', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json([REVIEW]))

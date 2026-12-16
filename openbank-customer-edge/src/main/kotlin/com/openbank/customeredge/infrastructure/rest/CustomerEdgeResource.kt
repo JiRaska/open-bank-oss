@@ -1163,11 +1163,11 @@ class CustomerEdgeResource(
         )
         audit.emit(
             eventType = "LOAN_DECLINE_REVIEW_REQUESTED",
-            partyId = customer.partyId.toString(),
+            partyId = customer.human.toString(),
             operation = "creditApplications.declineReview",
             result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
             resourceId = applicationId.toString(),
-            details = mapOf("upstreamStatus" to resp.status.toString()),
+            details = mapOf("upstreamStatus" to resp.status.toString()) + actingForAuditDetails(customer),
         )
         return Response.status(resp.status)
             .entity(resp.entity ?: "{}")
@@ -4888,7 +4888,7 @@ class CustomerEdgeResource(
             partyId = customer.human.toString(),
             operation = "sca.enrollDevice",
             result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
-            details = scaContext(customer),
+            details = actingForAuditDetails(customer),
         )
         return resp
     }
@@ -4964,7 +4964,9 @@ class CustomerEdgeResource(
             operation = "sca.decision",
             result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
             resourceId = id.toString(),
-            details = mapOf("decision" to extractTextField(objectMapper, body, "decision")) + scaContext(customer),
+            details = mapOf(
+                "decision" to extractTextField(objectMapper, body, "decision"),
+            ) + actingForAuditDetails(customer),
         )
         return resp
     }
@@ -6449,8 +6451,8 @@ class CustomerEdgeResource(
         return CustomerIdentity(effective, human)
     }
 
-    /** Audit context for an SCA action: the entity acted for, when there is one. */
-    private fun scaContext(customer: CustomerIdentity): Map<String, String?> =
+    /** The represented party on an audit event whose actor is the authenticated customer. */
+    private fun actingForAuditDetails(customer: CustomerIdentity): Map<String, String?> =
         customer.actingFor?.let { mapOf("actingForPartyId" to it.toString()) }.orEmpty()
 
     private sealed interface ActivePartyResult {
