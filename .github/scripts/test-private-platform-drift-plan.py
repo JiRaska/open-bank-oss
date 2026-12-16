@@ -121,6 +121,27 @@ class DriftPlanTest(unittest.TestCase):
         self.assertNotIn(CANARY, artifact)
         self.assertNotIn("diff_b64=", output)
 
+    def test_non_string_actions_fail_closed(self):
+        for action in (["create", CANARY], {"value": CANARY}):
+            with self.subTest(action=action):
+                events = [
+                    {"type": "planned_change",
+                     "change": {"action": action,
+                                "resource": {"resource_type": "aws_s3_bucket",
+                                             "resource_name": "logs"}}},
+                    {"type": "change_summary",
+                     "changes": {"operation": "plan", "add": 1, "change": 0, "remove": 0}},
+                ]
+                rc, artifact, output = self.invoke(2, events=events)
+                self.assertEqual(rc, 73)
+                self.assertEqual(
+                    artifact,
+                    "Platform drift: plan sanitization failed; raw output remains private.\n",
+                )
+                self.assertEqual(output, "exitcode=2\ndrift=false\n")
+                self.assertNotIn(CANARY, artifact)
+                self.assertNotIn("diff_b64=", output)
+
     def test_plan_errors_remain_failures(self):
         for code in (1, 127):
             with self.subTest(code=code):

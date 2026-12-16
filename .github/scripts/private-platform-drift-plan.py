@@ -37,7 +37,8 @@ def sanitize_plan(raw):
                 raise ValueError("invalid planned change")
             resource = change.get("resource")
             action = change.get("action")
-            if not isinstance(resource, dict) or action not in ACTIONS:
+            if (not isinstance(resource, dict) or not isinstance(action, str)
+                    or action not in ACTIONS):
                 raise ValueError("invalid planned change")
             # Build a non-instance address from independent, allowlisted fields.
             # Full addresses can contain attacker-controlled for_each/count keys.
