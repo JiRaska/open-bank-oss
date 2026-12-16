@@ -18,16 +18,13 @@ import { TrendingUp, RefreshCw, ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 import { parseFunnelAnalytics, type FunnelAnalytics } from '@/lib/onboarding/funnelAnalyticsContract'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { bi, pick, type Bilingual } from '@/lib/i18n/bilingual'
 
 // ── Step labels (contract order WELCOME→SIGN) ─────────────────────────────────
 
-const STEP_LABEL_CS: Record<string, string> = {
-  WELCOME: 'Úvod', IDENTITY: 'Totožnost', EMAIL: 'E-mail',
-  AGREEMENT: 'Souhlasy', PASSKEY: 'Passkey', SIGN: 'Podpis',
-}
-const STEP_LABEL_EN: Record<string, string> = {
-  WELCOME: 'Welcome', IDENTITY: 'Identity', EMAIL: 'Email',
-  AGREEMENT: 'Agreements', PASSKEY: 'Passkey', SIGN: 'Signature',
+const STEP_LABEL: Record<string, Bilingual> = {
+  WELCOME: bi('Úvod', 'Welcome'), IDENTITY: bi('Totožnost', 'Identity'), EMAIL: bi('E-mail', 'Email'),
+  AGREEMENT: bi('Souhlasy', 'Agreements'), PASSKEY: bi('Passkey', 'Passkey'), SIGN: bi('Podpis', 'Signature'),
 }
 
 // Theme-agnostic chart palette. recharts writes `fill`/`stroke` as SVG attributes, where CSS
@@ -51,7 +48,10 @@ function isoDay(d: Date) { return d.toISOString().slice(0, 10) }
 export default function OnboardingAnalyticsPage() {
   const { t, language } = useLanguage()
   const stepLabel = useCallback(
-    (s: string) => (language === 'cs' ? STEP_LABEL_CS[s] : STEP_LABEL_EN[s]) ?? s,
+    (s: string) => {
+      const label = STEP_LABEL[s]
+      return label ? pick(label, language) : s
+    },
     [language],
   )
 

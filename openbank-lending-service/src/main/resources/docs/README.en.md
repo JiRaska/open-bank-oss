@@ -26,6 +26,10 @@ This documentation is published directly by the service at the management endpoi
 - **Auth:** Keycloak OIDC; roles `ROLE_LENDING_OFFICER`, `ROLE_CREDIT_RISK`, `ROLE_COMPLIANCE`, `ROLE_ADMIN`
 - **Money-path:** yes — 2 approvals + threat model required (`docs/threat-models/openbank-lending-service.md`)
 
+## Read-only officer dossier
+
+`GET /api/v1/lending/applications/{id}/officer-dossier` returns exact persisted facts, open items and deterministic policy evidence for the credit-officer drafting workflow. It requires an allowed officer role and object-level `lending.read` authorization for the requested application. The endpoint never executes a model, generates a credit decision or changes application state.
+
 ## Build-time wiring
 
 - **Four-eyes approval store.** `openbank.approval.store: redis` in `application.yaml` makes libs-runtime's `RedisApprovalStoreProducer` supply the Redis-backed `ApprovalStore`. It is read at build time; removing it removes the bean, and the service then fails `quarkusBuild` instead of silently running without four-eyes. The deployed Redis host comes from `QUARKUS_REDIS_HOSTS` on the workload, never the `localhost` default.

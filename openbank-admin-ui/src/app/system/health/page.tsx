@@ -6,6 +6,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { RefreshCw, Clock, CheckCircle2, AlertTriangle, XCircle, Wifi, WifiOff, Tag, Cpu, GitCommit, Activity } from 'lucide-react'
 import { fetchAllServiceSnapshotsEvidence, fetchAllServiceConfigSnapshots, fetchAllGovernanceManifests } from '@/lib/api'
 import type { ServiceSnapshot, ServiceConfigResponse } from '@/types'
@@ -139,9 +140,8 @@ export default function SystemHealthPage() {
       <OperationalEvidence />
 
       <ContextualInsights dashboardUid="openbank-slo" panels={HEALTH_INSIGHTS}
-        titleCs="Dopad na zákazníky" titleEn="Customer impact"
-        descriptionCs="Dostupnost klíčových platebních cest a tempo čerpání jejich chybového rozpočtu."
-        descriptionEn="Availability of critical payment journeys and the rate at which they consume error budget."
+        title={bi('Dopad na zákazníky', 'Customer impact')}
+        description={bi('Dostupnost klíčových platebních cest a tempo čerpání jejich chybového rozpočtu.', 'Availability of critical payment journeys and the rate at which they consume error budget.')}
         />
 
       {/* Summary */}

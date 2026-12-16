@@ -692,7 +692,10 @@ class TreasuryDealService(
                     if (progress.complete) assessed++ else unassessed++
                     if (progress.deferred) deferred++
                 }
-                .onFailure { failures += it }
+                .onFailure {
+                    if (it is kotlin.coroutines.cancellation.CancellationException || it is Error) throw it
+                    failures += it
+                }
         }
         return AccrualRun(
             journals = journals,

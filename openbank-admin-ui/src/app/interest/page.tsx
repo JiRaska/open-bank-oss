@@ -19,7 +19,7 @@ import { parseInterestAccruals, statusTone, type AccrualRecord } from '@/lib/int
 type AccessBlock = 'unauthorized' | 'forbidden'
 
 function InterestAccessDenied({ language }: { language: 'cs' | 'en' }) {
-  const cs = language === 'cs'
+  const { t } = useLanguage()
   return (
     <div
       role="alert"
@@ -31,12 +31,11 @@ function InterestAccessDenied({ language }: { language: 'cs' | 'en' }) {
     >
       <ShieldAlert size={28} aria-hidden="true" style={{ color: 'var(--danger)' }} />
       <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-        {cs ? 'Přístup odepřen' : 'Access denied'}
+        {t('Přístup odepřen', 'Access denied')}
       </div>
       <div style={{ fontSize: '12px', color: 'var(--text-tertiary)', maxWidth: '460px', lineHeight: 1.5 }}>
-        {cs
-          ? 'Vaše aktuální role nemá oprávnění zobrazit tato data. Žádná dříve načtená data se nezobrazují.'
-          : 'Your current role does not have permission to view this data. No previously loaded data is shown.'}
+        {t('Vaše aktuální role nemá oprávnění zobrazit tato data. Žádná dříve načtená data se nezobrazují.',
+          'Your current role does not have permission to view this data. No previously loaded data is shown.')}
       </div>
     </div>
   )

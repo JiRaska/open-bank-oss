@@ -182,6 +182,7 @@ function highlightHtmlSource(source: string): string {
 // token shape. Pure UX convenience so a new template shows a real merged
 // preview immediately — the author can freely edit it in the "Sample data
 // (JSON)" panel; it is never persisted with the template.
+/** @czech-artefact sample preview customer data (a Czech name/address is the point of the sample) */
 const DEFAULT_SAMPLE_DATA = {
   party: { name: 'Jana Nováková', address: 'Václavské náměstí 1, 110 00 Praha 1', email: 'jana.novakova@example.com' },
   product: { name: 'Standard Savings Account', code: 'SAVINGS_STANDARD' },

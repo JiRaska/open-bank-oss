@@ -9,8 +9,13 @@ import { signIn } from "next-auth/react"
 import { useSearchParams } from "next/navigation"
 import { Suspense, useState } from "react"
 import { useLanguage } from "@/lib/i18n/LanguageContext"
+import { bi } from "@/lib/i18n/bilingual"
 import { safeCallbackPath } from "@/lib/auth/safeCallbackPath"
 import styles from "../recovery.module.css"
+
+// The language switch names the OTHER locale; the pair is bilingual by construction.
+const SWITCH_LABEL = bi('Přepnout do češtiny', 'Switch to English')
+const LOCALE_LABEL = bi('Čeština', 'Czech')
 
 const COPY = {
   en: {
@@ -19,8 +24,8 @@ const COPY = {
     intro: "Your bank session was not started. No operational action was performed.",
     retry: "Try secure sign-in again",
     retrying: "Reconnecting securely…",
-    switchLanguage: "Přepnout do češtiny",
-    locale: "Čeština",
+    switchLanguage: SWITCH_LABEL.cs,
+    locale: LOCALE_LABEL.cs,
     help: "If this keeps happening, share the time of the attempt with your bank administrator — never share a password or token.",
     Configuration: "The identity service is not configured correctly. Please contact your bank administrator.",
     AccessDenied: "The identity provider did not grant access. Confirm that you selected the correct bank account.",
@@ -33,8 +38,8 @@ const COPY = {
     intro: "Bankovní relace nebyla zahájena a nebyla provedena žádná provozní akce.",
     retry: "Zkusit bezpečné přihlášení znovu",
     retrying: "Obnovuji zabezpečené spojení…",
-    switchLanguage: "Switch to English",
-    locale: "English",
+    switchLanguage: SWITCH_LABEL.en,
+    locale: LOCALE_LABEL.en,
     help: "Pokud se problém opakuje, sdělte administrátorovi banky čas pokusu — nikdy neposílejte heslo ani token.",
     Configuration: "Služba identity není správně nastavena. Obraťte se na administrátora banky.",
     AccessDenied: "Poskytovatel identity přístup nepovolil. Ověřte, že jste zvolili správný bankovní účet.",

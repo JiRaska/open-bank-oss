@@ -1196,3 +1196,23 @@ reused for that. Tracked as #16993.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+
+## 16. Read-only officer dossier for the credit copilot (2026-12-15)
+
+`GET /api/v1/lending/applications/{id}/officer-dossier` exposes a persisted, read-only evidence view to
+the same operator/officer/risk/compliance roles and `lending.read` object authorization as the underlying
+application. The caller's bearer is forwarded by agent-service, so lending remains the authorization boundary for generation, brief reads,
+latest restoration and feedback. The resource class path is `/api/v1/lending`; only the method path
+contains `/applications/{id}/officer-dossier`, preventing shadowing of the existing application routes.
+
+The dossier contains source pointers and values, deterministic policy output and open evidence items. It
+is data for an untrusted-model boundary, not a new decision command. No model output is written back to
+the application, policy, pricing or disbursement tables. Generated briefs and officer feedback belong to
+agent-service. The generated NetworkPolicy permits ingress from `platform` on the existing service ports;
+it creates no public endpoint and no write permission.
+
+Residual risks are the same as for the source data: no-op bureau and flat PD/LGD placeholders are not
+production-grade credit evidence. A cited brief can faithfully reproduce incomplete source evidence, so
+exact citations are not proof of creditworthiness. Business evaluation and real bureau/model validation
+remain mandatory before any production credit-decision support claim.

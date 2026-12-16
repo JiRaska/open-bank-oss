@@ -145,7 +145,7 @@ describe('step-up return URL validation', () => {
 
 describe('the single retry after return', () => {
   it('re-issues the stored action exactly once', async () => {
-    await savePendingStepUp('catalog.publish-ir', REQ)
+    await savePendingStepUp('catalog.publish-ir', { ...REQ, ifMatch: '"3"' })
     const fetchFn = vi.fn().mockResolvedValue(json(200, { ok: true }))
     const first = await resumePendingStepUp('catalog.publish-ir', fetchFn)
     const second = await resumePendingStepUp('catalog.publish-ir', fetchFn)
@@ -156,6 +156,7 @@ describe('the single retry after return', () => {
     expect(url).toBe(REQ.url)
     expect(init.body).toBe(REQ.body)
     expect(init.method).toBe('POST')
+    expect(new Headers(init.headers).get('if-match')).toBe('"3"')
   })
 
   it('never replays a tampered payload (digest mismatch)', async () => {
@@ -237,7 +238,10 @@ describe('useStepUpAction + StepUpPrompt', () => {
   it('on mount after return, replays the stored action once', async () => {
     await savePendingStepUp('catalog.publish-ir', REQ)
     const fetchFn = vi.fn().mockResolvedValue(json(200, { ok: true })) as unknown as typeof fetch
-    const { result, rerender } = renderHook(() => useStepUpAction({ actionId: 'catalog.publish-ir', fetchFn, signIn: vi.fn() }))
+    const { result, rerender } = renderHook(
+      () => useStepUpAction({ actionId: 'catalog.publish-ir', fetchFn, signIn: vi.fn() }),
+      { reactStrictMode: true },
+    )
     await waitFor(() => expect(result.current.state.kind).toBe('done'))
     rerender()
     await act(async () => {})

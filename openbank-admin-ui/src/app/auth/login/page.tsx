@@ -10,8 +10,13 @@ import { useSearchParams } from "next/navigation"
 import Image from "next/image"
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react"
 import { useLanguage } from "@/lib/i18n/LanguageContext"
+import { bi } from "@/lib/i18n/bilingual"
 import { safeCallbackPath } from "@/lib/auth/safeCallbackPath"
 import styles from "./login.module.css"
+
+// The language switch names the OTHER locale; the pair is bilingual by construction.
+const SWITCH_LABEL = bi('Přepnout do češtiny', 'Switch to English')
+const LOCALE_LABEL = bi('Čeština', 'Czech')
 
 const COPY = {
   en: {
@@ -31,8 +36,8 @@ const COPY = {
     privacy: "Privacy and data protection",
     sessionExpired: "Your session expired. Sign in again to continue safely.",
     genericError: "We could not complete sign-in. Please try again or contact your administrator.",
-    switchLanguage: "Přepnout do češtiny",
-    locale: "Čeština",
+    switchLanguage: SWITCH_LABEL.cs,
+    locale: LOCALE_LABEL.cs,
     scenes: ["OpenBank Explorer over Prague", "OpenBank Explorer lioness over Prague"],
   },
   cs: {
@@ -52,8 +57,8 @@ const COPY = {
     privacy: "Soukromí a ochrana dat",
     sessionExpired: "Vaše relace vypršela. Pro bezpečné pokračování se znovu přihlaste.",
     genericError: "Přihlášení se nepodařilo dokončit. Zkuste to znovu nebo kontaktujte administrátora.",
-    switchLanguage: "Switch to English",
-    locale: "English",
+    switchLanguage: SWITCH_LABEL.en,
+    locale: LOCALE_LABEL.en,
     scenes: ["OpenBank Explorer nad Prahou", "Lvice OpenBank Explorer nad Prahou"],
   },
 } as const

@@ -9,10 +9,18 @@ import com.openbank.libs.close.CloseOutcome
 import com.openbank.libs.close.CloseParticipationReport
 import com.openbank.libs.close.CloseParticipationSink
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.treasury.application.port.out.DayJournalPostings
+import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.every
+import io.mockk.mockk
+import io.quarkus.runtime.StartupEvent
 import io.smallrye.mutiny.Uni
+import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.CancellationException
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Duration
@@ -33,12 +41,16 @@ class TreasuryCloseParticipationSchedulerTest {
         Uni.createFrom().item(Unit)
     }
 
-    private fun scheduler(accrualEnabled: Boolean = true) = TreasuryCloseParticipationScheduler(
+    private fun scheduler(
+        accrualEnabled: Boolean = true,
+        sink: CloseParticipationSink = this.sink,
+        domainMetrics: DomainMetrics = DomainMetrics(),
+    ) = TreasuryCloseParticipationScheduler(
         evidence,
         sink,
         SimpleMeterRegistry(),
         CLOCK,
-        DomainMetrics(),
+        domainMetrics,
         accrualEnabled,
         BUDGET,
         1,
@@ -257,6 +269,47 @@ class TreasuryCloseParticipationSchedulerTest {
             CLOCK.instant().minus(TreasuryCloseJobs.staleAfter(BUDGET)).plusSeconds(1)
         assertThat(report()!!.outcome).isEqualTo(CloseOutcome.REFUSED)
     }
+
+    @Test
+    fun `reportRecentDays propagates cancellation and fatal failures without refreshing liveness`() {
+        for (failure in listOf(CancellationException("cancelled"), AssertionError("fatal"))) {
+            val registry = SimpleMeterRegistry()
+            val scheduler = scheduler(
+                sink = { _, _ -> Uni.createFrom().failure(failure) },
+                domainMetrics = metricsOver(registry),
+            ).also { it.onStart(StartupEvent()) }
+
+            val thrown = catchThrowable { scheduler.reportRecentDays().await().indefinitely() }
+
+            assertThat(thrown).matches { it === failure || it.cause === failure }
+            assertThat(successRecorded(registry)).describedAs(failure.toString()).isEqualTo(0.0)
+        }
+    }
+
+    @Test
+    fun `an ordinary reporting failure is recovered without refreshing liveness`() {
+        val registry = SimpleMeterRegistry()
+        val scheduler = scheduler(
+            sink = { _, _ -> Uni.createFrom().failure(IllegalStateException("ledger unavailable")) },
+            domainMetrics = metricsOver(registry),
+        ).also { it.onStart(StartupEvent()) }
+
+        scheduler.reportRecentDays().await().indefinitely()
+
+        assertThat(successRecorded(registry)).isEqualTo(0.0)
+    }
+
+    private fun metricsOver(registry: MeterRegistry): DomainMetrics {
+        val instance = mockk<Instance<MeterRegistry>>()
+        every { instance.isResolvable } returns true
+        every { instance.get() } returns registry
+        return DomainMetrics().apply { registryInstance = instance }
+    }
+
+    private fun successRecorded(registry: MeterRegistry): Double? = registry
+        .find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-close-participation")
+        .gauge()?.value()
 
     private companion object {
         val CLOCK: Clock = Clock.fixed(Instant.parse("2026-10-21T08:00:00Z"), ZoneOffset.UTC)

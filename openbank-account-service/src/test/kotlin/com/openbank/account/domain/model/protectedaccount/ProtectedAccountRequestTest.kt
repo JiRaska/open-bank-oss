@@ -31,13 +31,15 @@ class ProtectedAccountRequestTest {
         verification,
     )
 
-    private fun open(on: String, courtNotice: CourtNotice? = null) = ProtectedAccountRequest.open(
-        UUID.randomUUID(),
-        DebtorRequestForm(party, "Jan Dlužník", true, LocalDate.parse(on)),
-        courtNotice,
-        cz,
-        at,
-    )
+    private fun open(on: String, courtNotice: CourtNotice? = null, requestedBy: String = "frontline-operator") =
+        ProtectedAccountRequest.open(
+            UUID.randomUUID(),
+            DebtorRequestForm(party, "Jan Dlužník", true, LocalDate.parse(on)),
+            courtNotice,
+            cz,
+            at,
+            requestedBy,
+        )
 
     private fun pending() = open("2026-11-30", notice()).proposeOpening("officer-a")
 
@@ -58,6 +60,14 @@ class ProtectedAccountRequestTest {
     fun `the debtor's declaration of no other protected account is required`() {
         assertThatThrownBy { DebtorRequestForm(party, "Jan", false, LocalDate.parse("2026-12-01")) }
             .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `filing permanently records the authenticated staff identity`() {
+        assertThat(open("2026-12-01").requestedBy).isEqualTo("frontline-operator")
+        assertThatThrownBy { open("2026-12-01", requestedBy = " ") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("requesting staff identity")
     }
 
     @Test
