@@ -277,4 +277,56 @@ python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --fai
 
 These modes create a disposable physical replica from the pinned PostgreSQL image. They wait for the replica to replay the primary's flushed WAL and verify that it has the pending approval and payment. They keep the first Domestic Payment JVM running, kill the primary, explicitly promote the standby and reroute the loopback database endpoint. The checker reads the pending approval from the original JVM after the switch. The approval run consumes it once with separate maker and checker identities. The Ledger run then starts a second JVM to enable the payment worker and verifies that replay yields exactly one settled payment and one matching journal.
 
-The report measures primary kill through database writability and the time from writability until the original JVM reads the approval. Managed database promotion, automatic endpoint rerouting and the asynchronous data-loss window require separate measurements in the target environment.
+The report measures primary kill through database writability and the time from writability until the original JVM reads the approval. Automatic promotion is covered by the local CloudNativePG drill below. The deployed outage timing and asynchronous data-loss window require measurements in the target environment.
+
+### Reproduce automatic CloudNativePG failover locally
+
+This drill stops an entire worker in a dedicated local KIND cluster. Use KIND 0.30.0 and the pinned Kubernetes image below with the same fast-jars and Docker fixtures as the restart proof. The generated fixture uses the deployed two-instance asynchronous setup, PostgreSQL image and host anti-affinity. It substitutes local storage and omits the cloud backup and PodMonitor settings.
+
+```sh
+(
+set -eu
+proof_docker_host=${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}
+case "$proof_docker_host" in unix:///*) ;; *) exit 1 ;; esac
+export DOCKER_HOST=$proof_docker_host
+unset DOCKER_CONTEXT
+proof_dir=$(mktemp -d)
+cnpg_cluster=openbank-cnpg-proof$(date +%s)
+proof_script=openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py
+cat > "$proof_dir/kind.yaml" <<'YAML'
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  apiServerAddress: "127.0.0.1"
+nodes:
+- role: control-plane
+  extraPortMappings:
+  - containerPort: 30432
+    hostPort: 0
+    listenAddress: "127.0.0.1"
+- role: worker
+- role: worker
+YAML
+kind create cluster --name "$cnpg_cluster" --kubeconfig "$proof_dir/kubeconfig" \
+  --config "$proof_dir/kind.yaml" \
+  --image kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
+trap 'kind delete cluster --name "$cnpg_cluster" --kubeconfig "$proof_dir/kubeconfig"' EXIT
+cat > "$proof_dir/operator.yaml" <<'YAML'
+nodeSelector:
+  node-role.kubernetes.io/control-plane: ""
+tolerations:
+- key: node-role.kubernetes.io/control-plane
+  operator: Exists
+YAML
+helm install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts \
+  --version 0.29.1 --namespace cnpg-system --create-namespace --wait -f "$proof_dir/operator.yaml" \
+  --kubeconfig "$proof_dir/kubeconfig" --kube-context "kind-$cnpg_cluster"
+python3 "$proof_script" --cnpg-fixture | \
+  kubectl --kubeconfig "$proof_dir/kubeconfig" --context "kind-$cnpg_cluster" apply -f -
+kubectl --kubeconfig "$proof_dir/kubeconfig" --context "kind-$cnpg_cluster" -n payments \
+  wait cluster/domestic-payment-db --for=condition=Ready --timeout=180s
+python3 "$proof_script" --cnpg-kubeconfig "$proof_dir/kubeconfig" --ledger
+)
+```
+
+Use a fresh cluster per run. Omit `--ledger` to execute the preserved approval with a separate checker. The harness verifies the local Docker node, the dedicated kubeconfig, the opt-in namespace and both CNPG-owned writer Services before fault injection. It waits for the standby to replay the committed payment and pending approval, stops only the primary's worker and lets CNPG elect the standby. The application keeps its loopback endpoint. The report measures the time to a writable standby and the original JVM's reconnect separately. These timings describe one local drill with pre-replayed WAL. Deployed outage timing and the asynchronous data-loss window depend on the target environment.

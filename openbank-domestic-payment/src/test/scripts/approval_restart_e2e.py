@@ -8,6 +8,7 @@ import contextlib
 import datetime
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -159,7 +160,155 @@ class PostgresRelayHandler(socketserver.BaseRequestHandler):
             return
 
 
-def run(directory, with_ledger=False, with_failover=False):
+CNPG_NAMESPACE = "payments"
+CNPG_CLUSTER = "domestic-payment-db"
+CNPG_NODE_PORT = 30432
+CNPG_CONTEXT_PATTERN = r"kind-openbank-cnpg-[a-z0-9]+"
+CNPG_SERVICE = "domestic-payment-db-proof-rw"
+
+
+def cnpg_fixture():
+    source = ROOT / "openbank-infra/gitops/components/payments/postgres.yaml"
+    cluster = next(
+        item for item in yaml.safe_load_all(source.read_text())
+        if item and item.get("kind") == "Cluster" and item["metadata"]["name"] == CNPG_CLUSTER
+    )
+    spec = cluster["spec"]
+    spec.pop("backup")
+    spec.pop("monitoring", None)
+    spec["storage"]["storageClass"] = "standard"
+    spec["managed"] = {"services": {"additional": [{
+        "selectorType": "rw",
+        "serviceTemplate": {"metadata": {"name": CNPG_SERVICE}, "spec": {
+            "type": "NodePort", "ports": [{"port": 5432, "nodePort": CNPG_NODE_PORT}],
+        }},
+    }]}}
+    namespace = {"apiVersion": "v1", "kind": "Namespace", "metadata": {
+        "name": CNPG_NAMESPACE, "labels": {"openbank.io/disposable-cnpg-proof": "true"},
+    }}
+    return yaml.safe_dump_all((namespace, cluster), sort_keys=False)
+
+
+class ManagedPostgres:
+    """Attach the proof to an explicitly prepared, disposable KIND cluster."""
+
+    def __init__(self, path, docker_cli):
+        self.docker_cli = docker_cli
+        self.kubectl = ["kubectl", "--kubeconfig", str(path.resolve())]
+        config = self.kube("config", "view", "--minify", "-o", "json")
+        context = config["current-context"]
+        if not re.fullmatch(CNPG_CONTEXT_PATTERN, context):
+            raise ValueError("CNPG proof requires a dedicated kind-openbank-cnpg-* context")
+        self.name = context.removeprefix("kind-")
+        self.kubectl += ["--context", context]
+        binding = self.owned_node(f"{self.name}-control-plane")["NetworkSettings"]["Ports"]
+        api_port = self.loopback_port(binding, 6443)
+        connection = config["clusters"][0]["cluster"]
+        if connection.get("proxy-url") or connection["server"] != f"https://127.0.0.1:{api_port}":
+            raise ValueError("Kubeconfig API does not match the owned KIND node's loopback binding")
+        self.port = self.loopback_port(binding, CNPG_NODE_PORT)
+        operators = self.kube("get", "pods", "-n", "cnpg-system", "-l",
+                              "app.kubernetes.io/name=cloudnative-pg", "-o", "json")["items"]
+        if not any(pod["spec"].get("nodeName") == f"{self.name}-control-plane"
+                   and any(c["type"] == "Ready" and c["status"] == "True"
+                           for c in pod["status"].get("conditions", ()))
+                   for pod in operators):
+            raise ValueError("The CNPG operator must be ready on the dedicated control-plane node")
+        namespace = self.kube("get", "namespace", CNPG_NAMESPACE, "-o", "json")
+        if namespace["metadata"].get("labels", {}).get("openbank.io/disposable-cnpg-proof") != "true":
+            raise ValueError("The CNPG proof namespace has not opted in to destructive testing")
+        self.kubectl += ["-n", CNPG_NAMESPACE]
+        cluster = self.cluster()
+        if cluster["spec"]["instances"] != 2 or cluster["status"].get("readyInstances") != 2:
+            raise ValueError("CNPG proof requires two healthy instances before starting")
+        self.database = cluster["spec"]["bootstrap"]["initdb"]["database"]
+        self.user = cluster["spec"]["bootstrap"]["initdb"]["owner"]
+        if (self.user, self.database) != ("openbank", "openbank_domestic_payment"):
+            raise ValueError("CNPG proof requires the supplied fixture's application database and owner")
+        self.services = (f"{CNPG_CLUSTER}-rw", CNPG_SERVICE)
+        primary = self.primary()
+        self.service_uids = self.service_identities()
+        if any(self.service_targets(service) != {primary} for service in self.services):
+            raise ValueError("Both CNPG services must initially select the same ready primary")
+        if self.sql("select count(*) from pg_tables where schemaname = 'public'") != "0":
+            raise ValueError("CNPG proof requires a fresh disposable database")
+        secret = self.kube("get", "secret", f"{CNPG_CLUSTER}-app", "-o", "json")
+        self.password = base64.b64decode(secret["data"]["password"]).decode()
+
+    def kube(self, *args):
+        raw = subprocess.check_output(self.kubectl + list(args), text=True, timeout=16, stderr=subprocess.DEVNULL).strip()
+        return json.loads(raw) if args[-2:] == ("-o", "json") else raw
+
+    def owned_node(self, name):
+        node = json.loads(self.docker_cli("inspect", name))[0]
+        if node["Config"]["Labels"].get("io.x-k8s.kind.cluster") != self.name:
+            raise ValueError("Fault injection target is not a Docker node of the owned KIND cluster")
+        return node
+
+    @staticmethod
+    def loopback_port(bindings, container_port):
+        ports = bindings.get(f"{container_port}/tcp") or []
+        if len(ports) != 1 or ports[0]["HostIp"] != "127.0.0.1":
+            raise ValueError(f"KIND port {container_port} must have exactly one loopback binding")
+        return int(ports[0]["HostPort"])
+
+    def cluster(self):
+        return self.kube("get", "cluster", CNPG_CLUSTER, "-o", "json")
+
+    def primary(self):
+        return self.cluster()["status"].get("currentPrimary")
+
+    def service_identities(self):
+        services = [self.kube("get", "service", n, "-o", "json") for n in self.services]
+        uid = self.cluster()["metadata"]["uid"]
+        if any(not any(ref["uid"] == uid for ref in service["metadata"].get("ownerReferences", ()))
+               for service in services):
+            raise ValueError("The writer Services must be owned by this CNPG cluster")
+        ports = services[1]["spec"]["ports"]
+        if len(ports) != 1 or ports[0].get("nodePort") != CNPG_NODE_PORT:
+            raise ValueError("CNPG NodePort does not match the host mapping")
+        return [(service["metadata"]["uid"], service["spec"]["clusterIP"]) for service in services]
+
+    def service_targets(self, service):
+        endpoints = self.kube("get", "endpointslices", "-l", f"kubernetes.io/service-name={service}", "-o", "json")
+        return {target["targetRef"]["name"] for item in endpoints["items"] for target in (item.get("endpoints") or ())
+                if target["conditions"].get("ready") and target.get("targetRef", {}).get("kind") == "Pod"}
+
+    def sql(self, query, database=None, pod=None):
+        return self.kube("exec", pod or self.primary(), "--", "psql", "-XAt", "-U", "postgres",
+                         "-d", database or self.database, "-v", "ON_ERROR_STOP=1", "-c", query)
+
+    def promote(self, approval_id, payment_id):
+        primary = self.primary()
+        pods = self.kube("get", "pod", "-l", f"cnpg.io/cluster={CNPG_CLUSTER}", "-o", "json")["items"]
+        nodes = {pod["metadata"]["name"]: pod["spec"]["nodeName"] for pod in pods
+                 if pod["metadata"]["labels"].get("cnpg.io/podRole") == "instance"}
+        if len(nodes) != 2 or set(nodes.values()) != {f"{self.name}-worker", f"{self.name}-worker2"}:
+            raise ValueError("CNPG instances must occupy the two dedicated KIND workers")
+        standby = next(name for name in nodes if name != primary)
+        cutoff = self.sql("select pg_current_wal_flush_lsn()")
+        await_ready("CNPG standby replays committed WAL", lambda: self.sql(
+            f"select pg_last_wal_replay_lsn() >= '{cutoff}'::pg_lsn", pod=standby,
+        ) == "t")
+        approval = f"select status from domestic_operator_approvals where id='{approval_id}'"
+        payment = f"select status from domestic_payments where payment_id='{payment_id}'"
+        assert self.sql(approval, pod=standby) == "PENDING"
+        assert self.sql(payment, pod=standby) == "RECEIVED"
+        self.owned_node(nodes[primary])
+        started = time.monotonic()
+        self.docker_cli("stop", "--timeout", "0", nodes[primary])
+        await_ready("CNPG elects the standby and reroutes both writer Services", lambda: (
+            self.primary() == standby and self.sql("select pg_is_in_recovery()", pod=standby) == "f"
+            and all(self.service_targets(service) == {standby} for service in self.services)
+        ))
+        duration = round(time.monotonic() - started, 3)
+        assert self.service_identities() == self.service_uids
+        assert self.sql(approval) == "PENDING"
+        return {"automaticCnpgFailover": True, "cnpgReroutingSeconds": duration,
+                "preCrashApproval": "PENDING", "postPromotionApproval": "PENDING"}
+
+
+def run(directory, with_ledger=False, with_failover=False, cnpg_kubeconfig=None):
     docker, docker_env = local_docker()
     for image in IMAGES.values():
         subprocess.run(docker + ["image", "inspect", image], env=docker_env, stdout=subprocess.DEVNULL, check=True)
@@ -168,6 +317,7 @@ def run(directory, with_ledger=False, with_failover=False):
         stderr = subprocess.DEVNULL if quiet else None
         return subprocess.check_output(docker + list(args), env=env, stderr=stderr, text=True).strip()
 
+    managed = ManagedPostgres(cnpg_kubeconfig, cli) if cnpg_kubeconfig else None
     with contextlib.ExitStack() as cleanup:
         suffix = uuid.uuid4().hex[:8]
 
@@ -187,17 +337,22 @@ def run(directory, with_ledger=False, with_failover=False):
             return name
 
         pg_port, redis_port, kafka_port, temporal_port, opa_port = (port() for _ in range(5))
-        password = uuid.uuid4().hex
-        pg_network = ()
-        if with_failover:
-            network = f"openbank-domestic-repl-{suffix}"
-            cli("network", "create", network)
-            cleanup.callback(subprocess.run, docker + ["network", "rm", network], env=docker_env,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-            pg_network = ("--network", network)
-        pg = container("postgres", pg_port, 5432, env={**docker_env, "POSTGRES_PASSWORD": password}, options=[
-            *pg_network, "-e", f"POSTGRES_USER={DB}", "-e", "POSTGRES_PASSWORD", "-e", f"POSTGRES_DB={DB}",
-        ])
+        database, user = DB, DB
+        pg = None
+        if managed:
+            pg_port, database, user, password = managed.port, managed.database, managed.user, managed.password
+        else:
+            password = uuid.uuid4().hex
+            pg_network = ()
+            if with_failover:
+                network = f"openbank-domestic-repl-{suffix}"
+                cli("network", "create", network)
+                cleanup.callback(subprocess.run, docker + ["network", "rm", network], env=docker_env,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                pg_network = ("--network", network)
+            pg = container("postgres", pg_port, 5432, env={**docker_env, "POSTGRES_PASSWORD": password}, options=[
+                *pg_network, "-e", f"POSTGRES_USER={DB}", "-e", "POSTGRES_PASSWORD", "-e", f"POSTGRES_DB={DB}",
+            ])
         container("valkey", redis_port, 6379)
         kafka = container("kafka", kafka_port, 9092, arguments=[
             "redpanda", "start", "--overprovisioned", "--smp", "1", "--memory", "512M", "--reserve-memory", "0M",
@@ -214,14 +369,16 @@ def run(directory, with_ledger=False, with_failover=False):
             return cli("exec", node, "psql", "-XAt", "-U", DB, "-d", database, "-v", "ON_ERROR_STOP=1",
                        "-c", query, quiet=quiet)
 
-        def sql(query, database=DB):
-            return dbsql(writer, query, database)
+        def sql(query, target_database=database):
+            if managed:
+                return managed.sql(query, target_database)
+            return dbsql(writer, query, target_database)
 
         def temporal_cli(*args):
             return cli("exec", temporal, "temporal", *args, "--address", "127.0.0.1:7233", "--namespace", NS, quiet=True)
 
         await_ready("PostgreSQL", lambda: sql("select 1") == "1")
-        promote = None
+        promote = managed.promote if managed else None
         if with_failover:
             relay = PostgresRelay(pg_port)
             cleanup.callback(relay.server_close)
@@ -286,9 +443,9 @@ def run(directory, with_ledger=False, with_failover=False):
         app_env = {
             "PATH": os.environ["PATH"], "QUARKUS_PROFILE": "restart-proof", "OPENBANK_APPROVAL_STORE": "postgres",
             "QUARKUS_HTTP_HOST": "127.0.0.1", "QUARKUS_MANAGEMENT_HOST": "127.0.0.1", "QUARKUS_MANAGEMENT_ENABLED": "true",
-            "QUARKUS_DATASOURCE_JDBC_URL": f"jdbc:postgresql://127.0.0.1:{pg_port}/{DB}",
-            "QUARKUS_DATASOURCE_REACTIVE_URL": f"postgresql://127.0.0.1:{pg_port}/{DB}",
-            "QUARKUS_DATASOURCE_USERNAME": DB, "QUARKUS_DATASOURCE_PASSWORD": password,
+            "QUARKUS_DATASOURCE_JDBC_URL": f"jdbc:postgresql://127.0.0.1:{pg_port}/{database}",
+            "QUARKUS_DATASOURCE_REACTIVE_URL": f"postgresql://127.0.0.1:{pg_port}/{database}",
+            "QUARKUS_DATASOURCE_USERNAME": user, "QUARKUS_DATASOURCE_PASSWORD": password,
             "QUARKUS_REDIS_HOSTS": f"redis://127.0.0.1:{redis_port}", "KAFKA_BOOTSTRAP_SERVERS": f"127.0.0.1:{kafka_port}",
             "QUARKUS_OIDC_PUBLIC_KEY": base64.b64encode(public_key).decode(), "QUARKUS_OIDC_AUTH_SERVER_URL": "",
             "QUARKUS_OIDC_DISCOVERY_ENABLED": "false", "QUARKUS_OIDC_TOKEN_ISSUER": ISSUER,
@@ -401,7 +558,9 @@ def verify(app, sql, temporal, maker, checker, promote=None):
 
 def verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch, pg_port, temporal_cli, promote=None):
     payer = str(uuid.uuid4())
-    sql("create role openbank nologin")  # Role granted privileges by Balance migration V16.
+    # Balance V16 grants privileges to openbank. CNPG already bootstrapped that application role.
+    if sql("select count(*) from pg_roles where rolname = 'openbank'") == "0":
+        sql("create role openbank nologin")
     end_to_end = f"RESTART-{uuid.uuid4().hex[:12]}"
     allowed_clients = {"openbank-services", "openbank-domestic-payment", "openbank-transaction"}
     payment = {
@@ -468,7 +627,8 @@ def verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch
 
     def start(name, component, extra=None, properties=()):
         database = f"{name}_proof"
-        sql(f"create database {database}")
+        user = app_env["QUARKUS_DATASOURCE_USERNAME"]
+        sql(f"create database {database} owner {user}")
         main_port, manage_port, opa_port = (port() for _ in range(3))
         bundle = directory / f"{name}-bundle"
         unpack_policy(bundle, ROOT / f"openbank-infra/gitops/components/{component}/{name}-opa-bundle.yaml")
@@ -592,12 +752,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--images", action="store_true", help="print the required image digests")
     parser.add_argument("--ledger", action="store_true", help="verify the payment reaches the real synthetic Ledger")
-    parser.add_argument("--failover", action="store_true", help="kill the local primary and promote a physical standby")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--cnpg-kubeconfig", type=Path, help="kill an owned KIND worker and observe automatic CNPG failover")
+    mode.add_argument("--cnpg-fixture", action="store_true", help="print the disposable CNPG namespace and Cluster fixture")
+    mode.add_argument("--failover", action="store_true", help="kill the local primary and promote a physical standby")
     args = parser.parse_args()
     if args.images:
-        if args.ledger or args.failover:
+        if args.ledger or args.failover or args.cnpg_kubeconfig or args.cnpg_fixture:
             parser.error("--images must be used alone")
         print("\n".join(IMAGES.values()))
+        return
+    if args.cnpg_fixture:
+        if args.ledger:
+            parser.error("--cnpg-fixture must be used alone")
+        print(cnpg_fixture(), end="")
         return
     if not __debug__:
         parser.error("run the proof without Python optimization")
@@ -614,7 +782,7 @@ def main():
     signal.signal(signal.SIGTERM, terminate)
     directory = Path(tempfile.mkdtemp(prefix="openbank-domestic-restart-proof-"))
     try:
-        result = run(directory, with_ledger=args.ledger, with_failover=args.failover)
+        result = run(directory, with_ledger=args.ledger, with_failover=args.failover, cnpg_kubeconfig=args.cnpg_kubeconfig)
     except BaseException:
         print(f"Restart proof logs retained for local diagnosis in {directory}", file=sys.stderr)
         raise

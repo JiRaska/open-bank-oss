@@ -269,4 +269,56 @@ python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --fai
 
 Test vytvoří dočasnou fyzickou repliku z připnutého obrazu PostgreSQL. Počká, až replika zpracuje WAL potvrzený primárem, a ověří, že má čekající schválení i platbu. První JVM Domestic Payment zůstane spuštěná. Test ukončí primár, výslovně povýší repliku a přesměruje na ni lokální databázový endpoint. Schvalovatel po přepnutí přečte čekající schválení přes původní JVM. Scénář schválení ho jednou využije se dvěma odlišnými identitami. Scénář Ledger poté spustí druhou JVM s platebním workerem a ověří, že opakování vede k jediné vypořádané platbě a jednomu odpovídajícímu zápisu.
 
-Výsledek měří dobu od ukončení primáru do připravenosti repliky k zápisu a následnou dobu do přečtení schválení přes původní JVM. Převzetí řízené databázovou službou, automatické přesměrování klientů a možné ztráty při asynchronní replikaci je třeba změřit v cílovém prostředí.
+Výsledek měří dobu od ukončení primáru do připravenosti repliky k zápisu a následnou dobu do přečtení schválení přes původní JVM. Automatické převzetí ověřuje níže uvedený lokální test CloudNativePG. Dobu výpadku a možné ztráty dat při asynchronní replikaci je třeba změřit v cílovém prostředí.
+
+### Jak lokálně ověřit automatické převzetí provozu v CloudNativePG
+
+Test zastaví celý worker vyhrazeného lokálního clusteru KIND. Použijte stejnou sestavu fast-jarů a obrazy jako u ověření restartu. Příkazy níže používají KIND 0.30.0. Vygenerovaná konfigurace vychází z nasazovaného clusteru se dvěma asynchronními instancemi, stejným obrazem PostgreSQL a povinným oddělením instancí na různé uzly. Pro lokální běh použije místní úložiště a vynechá cloudové zálohy a PodMonitor.
+
+```sh
+(
+set -eu
+proof_docker_host=${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}
+case "$proof_docker_host" in unix:///*) ;; *) exit 1 ;; esac
+export DOCKER_HOST=$proof_docker_host
+unset DOCKER_CONTEXT
+proof_dir=$(mktemp -d)
+cnpg_cluster=openbank-cnpg-proof$(date +%s)
+proof_script=openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py
+cat > "$proof_dir/kind.yaml" <<'YAML'
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  apiServerAddress: "127.0.0.1"
+nodes:
+- role: control-plane
+  extraPortMappings:
+  - containerPort: 30432
+    hostPort: 0
+    listenAddress: "127.0.0.1"
+- role: worker
+- role: worker
+YAML
+kind create cluster --name "$cnpg_cluster" --kubeconfig "$proof_dir/kubeconfig" \
+  --config "$proof_dir/kind.yaml" \
+  --image kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
+trap 'kind delete cluster --name "$cnpg_cluster" --kubeconfig "$proof_dir/kubeconfig"' EXIT
+cat > "$proof_dir/operator.yaml" <<'YAML'
+nodeSelector:
+  node-role.kubernetes.io/control-plane: ""
+tolerations:
+- key: node-role.kubernetes.io/control-plane
+  operator: Exists
+YAML
+helm install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts \
+  --version 0.29.1 --namespace cnpg-system --create-namespace --wait -f "$proof_dir/operator.yaml" \
+  --kubeconfig "$proof_dir/kubeconfig" --kube-context "kind-$cnpg_cluster"
+python3 "$proof_script" --cnpg-fixture | \
+  kubectl --kubeconfig "$proof_dir/kubeconfig" --context "kind-$cnpg_cluster" apply -f -
+kubectl --kubeconfig "$proof_dir/kubeconfig" --context "kind-$cnpg_cluster" -n payments \
+  wait cluster/domestic-payment-db --for=condition=Ready --timeout=180s
+python3 "$proof_script" --cnpg-kubeconfig "$proof_dir/kubeconfig" --ledger
+)
+```
+
+Pro každý běh použijte nový cluster. Bez `--ledger` test dokončí zachované schválení s jiným schvalovatelem. Před vyvoláním výpadku ověří vlastnictví lokálních uzlů v Dockeru, samostatný kubeconfig, označení testovacího namespace a obě zapisovací služby spravované CNPG. Počká na přehrání potvrzené platby a čekajícího schválení na replice. Pak zastaví pouze worker s primární instancí a nechá CNPG povýšit repliku. Adresa aplikace na loopbacku zůstává stejná. Výstup měří zvlášť čas přechodu na zapisovatelnou repliku a opětovné připojení původního JVM. Naměřené hodnoty platí pro tento lokální běh s předem přehrátým WAL. Doba výpadku a okno možné ztráty dat při asynchronní replikaci závisejí v nasazení na konkrétním prostředí.
