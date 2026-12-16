@@ -20,7 +20,7 @@ class M2mOidcClientIdentityWiringTest : M2mOidcClientIdentityWiringConformance()
     override val clientId = "openbank-document"
 
     override val namedClients: List<Class<*>> = listOf(
-        AccountClient::class.java,
+        AccountServiceClient::class.java,
         ProductCatalogClient::class.java,
     )
 }
