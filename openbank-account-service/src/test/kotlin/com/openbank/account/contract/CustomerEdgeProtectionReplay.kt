@@ -23,7 +23,7 @@ object CustomerEdgeProtectionReplay {
     const val STATE = "a party with an ESTABLISHED protected account exists"
 
     // Must match customer-edge's consumer test.
-    val PARTY_ID: UUID = UUID.fromString("66666666-7777-4888-8999-aaaaaaaaaaaa")
+    val PARTY_ID: UUID = UUID.fromString("77777777-8888-4999-8aaa-aaaaaaaaaaaa")
     val ACCOUNT_ID: UUID = UUID.fromString("77777777-8888-4999-8aaa-bbbbbbbbbbbb")
     private val REQUEST_ID: UUID = UUID.fromString("77777777-8888-4999-8aaa-cccccccccccc")
 

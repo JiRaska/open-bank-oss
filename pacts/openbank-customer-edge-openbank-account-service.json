@@ -12,7 +12,7 @@
       ],
       "request": {
         "method": "GET",
-        "path": "/api/v1/parties/66666666-7777-4888-8999-aaaaaaaaaaaa/protection"
+        "path": "/api/v1/parties/77777777-8888-4999-8aaa-aaaaaaaaaaaa/protection"
       },
       "response": {
         "body": {

@@ -87,7 +87,7 @@ class CustomerEdgeDelegatedPaymentPactConsumerTest {
         const val CURRENCY = "CZK"
 
         // Protected-account status read (o.s.ř. §304c) — must match the provider's @State seed.
-        const val PROTECTED_PARTY_ID = "66666666-7777-4888-8999-aaaaaaaaaaaa"
+        const val PROTECTED_PARTY_ID = "77777777-8888-4999-8aaa-aaaaaaaaaaaa"
         const val PROTECTED_ACCOUNT_ID = "77777777-8888-4999-8aaa-bbbbbbbbbbbb"
     }
 
