@@ -88,7 +88,13 @@ LendingService ── writes ──► lending_outbox (same TX as state change)
                        mark sent / mark failed (attempt_count, last_error)
 ```
 
-Emitted event types: `loan.disbursed`, `loan.interest_accrued`, `loan.written_off`, `loan.provisioned`.
+Emitted event types: `loan.disbursed`, `loan.interest_accrued`, `loan.written_off`, `loan.provisioned`,
+and `loan.stage_changed`. The stage-changed JSON body carries `eventType: "loan.stage_changed"` as
+well as the outbox's `ce-type` Kafka header, because string-payload consumers route on the body. It
+also carries `loanId`, `partyId`, `previousStage`, `newStage`, integer `daysPastDue`, `period`, `asOf`,
+`occurredAt`, and source/aggregate metadata. Adding the body discriminator is additive: consumers
+that already use it can process the event, while JSON consumers continue to ignore fields they do
+not read. The anacredit consumer pact pins the fields its IFRS 9 projection requires.
 
 ## Servicing posting loop
 
