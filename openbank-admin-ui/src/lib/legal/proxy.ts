@@ -128,7 +128,9 @@ export async function legalForward(
     }
     if (route.download) {
       headers.set('Content-Type', 'application/octet-stream')
-      headers.set('Content-Disposition', `attachment; filename="${route.download}"`)
+      const disposition = response.headers.get('Content-Disposition') ?? ''
+      const safeReplyFilename = /^attachment; filename="(reply-(?:1?\d)\.(?:pdf|zfo))"$/.exec(disposition)?.[1]
+      headers.set('Content-Disposition', `attachment; filename="${safeReplyFilename ?? route.download}"`)
     } else {
       headers.set('Content-Type', 'application/json')
     }

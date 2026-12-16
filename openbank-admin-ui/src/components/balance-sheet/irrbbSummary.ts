@@ -11,17 +11,18 @@
 //   - An outlier status the engine could not evaluate is NOT_EVALUABLE, never a green badge.
 //   - Every data gap the engine reports is listed; an unknown code falls back to its own detail.
 
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import type { Irrbb, IrrbbDataGap, IrrbbTreasury, ScenarioName } from './contracts'
 
 export type Lang = 'cs' | 'en'
 
-export const SCENARIO_NAMES: Record<ScenarioName, [string, string]> = {
-  'parallel-up': ['Paralelní posun nahoru', 'Parallel up'],
-  'parallel-down': ['Paralelní posun dolů', 'Parallel down'],
-  steepener: ['Zestrmění', 'Steepener'],
-  flattener: ['Zploštění', 'Flattener'],
-  'short-up': ['Krátké sazby nahoru', 'Short rates up'],
-  'short-down': ['Krátké sazby dolů', 'Short rates down'],
+export const SCENARIO_NAMES: Record<ScenarioName, Bilingual> = {
+  'parallel-up': bi('Paralelní posun nahoru', 'Parallel up'),
+  'parallel-down': bi('Paralelní posun dolů', 'Parallel down'),
+  steepener: bi('Zestrmění', 'Steepener'),
+  flattener: bi('Zploštění', 'Flattener'),
+  'short-up': bi('Krátké sazby nahoru', 'Short rates up'),
+  'short-down': bi('Krátké sazby dolů', 'Short rates down'),
 }
 
 export type IrrbbRow = {
@@ -64,33 +65,30 @@ export function outlierStatus(data: Irrbb): OutlierStatus {
 }
 
 export function dataGapText(gap: IrrbbDataGap, lang: Lang): string {
-  const cs = lang === 'cs'
+  const t = (csText: string, enText: string): string => (lang === 'cs' ? csText : enText)
   switch (gap.code) {
     case 'CURVE_EXTRAPOLATED_FLAT':
       if (gap.flowsBeyond !== null && gap.flowsBeyond !== undefined) {
-        return cs
-          ? `Křivka ${gap.curveIndex ?? ''} (${gap.currency ?? ''}) končí ${gap.lastPillarDate ?? '—'}; ${gap.flowsBeyond} toků až do ${gap.lastFlowDate ?? '—'} se diskontuje poslední sazbou drženou konstantní (plochá extrapolace). Šoky se přesto aplikují podle splatnosti každého toku.`
-          : `Curve ${gap.curveIndex ?? ''} (${gap.currency ?? ''}) ends ${gap.lastPillarDate ?? '—'}; ${gap.flowsBeyond} flows up to ${gap.lastFlowDate ?? '—'} are discounted at its last rate held flat (flat extrapolation). Shocks are still applied at each flow's own tenor.`
+        return t(
+          `Křivka ${gap.curveIndex ?? ''} (${gap.currency ?? ''}) končí ${gap.lastPillarDate ?? '—'}; ${gap.flowsBeyond} toků až do ${gap.lastFlowDate ?? '—'} se diskontuje poslední sazbou drženou konstantní (plochá extrapolace). Šoky se přesto aplikují podle splatnosti každého toku.`,
+          `Curve ${gap.curveIndex ?? ''} (${gap.currency ?? ''}) ends ${gap.lastPillarDate ?? '—'}; ${gap.flowsBeyond} flows up to ${gap.lastFlowDate ?? '—'} are discounted at its last rate held flat (flat extrapolation). Shocks are still applied at each flow's own tenor.`,
+        )
       }
-      return cs
-        ? `Křivka ${gap.curveIndex ?? ''} (${gap.currency ?? ''}) končí ${gap.lastPillarDate ?? '—'}; pozdější fixace pohyblivých úvěrů se projektují z poslední sazby (plochá extrapolace).`
-        : `Curve ${gap.curveIndex ?? ''} (${gap.currency ?? ''}) ends ${gap.lastPillarDate ?? '—'}; later floating fixings are projected from its last rate (flat extrapolation).`
+      return t(
+        `Křivka ${gap.curveIndex ?? ''} (${gap.currency ?? ''}) končí ${gap.lastPillarDate ?? '—'}; pozdější fixace pohyblivých úvěrů se projektují z poslední sazby (plochá extrapolace).`,
+        `Curve ${gap.curveIndex ?? ''} (${gap.currency ?? ''}) ends ${gap.lastPillarDate ?? '—'}; later floating fixings are projected from its last rate (flat extrapolation).`,
+      )
     case 'PREPAYMENT_NOT_MODELLED':
-      return cs
-        ? 'Předčasné splátky úvěrů nejsou modelovány: úvěry se splácejí podle smluvního kalendáře.'
-        : 'Loan prepayment is not modelled: loans run off on their contractual schedule.'
+      return t('Předčasné splátky úvěrů nejsou modelovány: úvěry se splácejí podle smluvního kalendáře.', 'Loan prepayment is not modelled: loans run off on their contractual schedule.')
     case 'NMD_BEHAVIOUR_SIMPLIFIED':
-      return cs
-        ? 'Vklady bez splatnosti používají zjednodušený lineární model (jádro a volatilní část), bez citlivosti sazeb vkladů (beta) a bez kalibrace na vlastní historii banky.'
-        : 'Non-maturity deposits use a simplified linear core/volatile model, with no deposit beta and no calibration to the bank’s own history.'
+      return t('Vklady bez splatnosti používají zjednodušený lineární model (jádro a volatilní část), bez citlivosti sazeb vkladů (beta) a bez kalibrace na vlastní historii banky.', 'Non-maturity deposits use a simplified linear core/volatile model, with no deposit beta and no calibration to the bank’s own history.')
     case 'COMMERCIAL_MARGIN_INCLUDED':
-      return cs
-        ? 'Toky úvěrů se diskontují včetně obchodní marže; marže se z EVE nevylučuje.'
-        : 'Loan flows are discounted including the commercial margin; it is not stripped out of EVE.'
+      return t('Toky úvěrů se diskontují včetně obchodní marže; marže se z EVE nevylučuje.', 'Loan flows are discounted including the commercial margin; it is not stripped out of EVE.')
     case 'INSTRUMENTS_NOT_PROJECTED':
-      return cs
-        ? `Nástroje, které projekce nečte (${gap.count ?? '?'}), nejsou v mezeře přecenění, EVE ani NII zahrnuty: ${gap.detail}`
-        : `Instruments the projection does not read (${gap.count ?? '?'}) are not in the repricing gap, EVE or NII: ${gap.detail}`
+      return t(
+        `Nástroje, které projekce nečte (${gap.count ?? '?'}), nejsou v mezeře přecenění, EVE ani NII zahrnuty: ${gap.detail}`,
+        `Instruments the projection does not read (${gap.count ?? '?'}) are not in the repricing gap, EVE or NII: ${gap.detail}`,
+      )
     default:
       return gap.detail
   }

@@ -22,6 +22,22 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    # merge-train.py of #18982 after merging #18939, reviewed with #18982.
+    '58873d38469c778b24225bf88004f29071e1bc1a',
+    # merge-train.py of #18982 after merging #18938, reviewed with #18982.
+    '43198bcd02af1ac25c994d190e62cc8ee70a218a',
+    # merge-train.py of #18982 (the auto-merge trigger declaration is removed), reviewed with #18982.
+    '6fcc1dc5c72b306ed4d2644352b0f55f86cfe6ce',
+    # merge-train.py of #18939 after merging #18938, reviewed with #18939.
+    'd9f36b0669e31d1ffe41dec97db36304e69c2955',
+    # merge-train.py of #18938 after merging #18937, reviewed with #18938.
+    '224db40b23651f5b3c9404b28e9fabdc6c40b85b',
+    # merge-train.py of #18937 (every non-plain xargs operand names its literal containing directory), reviewed with #18937.
+    '18e6b2552fb0b63e1143f4f3f717ff96542cc27e',
+    # merge-train.py of #18937 (all xargs glob forms name their containing judge directory), reviewed with #18937.
+    'f909be76e200fb763ddb3dce0f7a4cdf84d5b04a',
+    # merge-train.py of #18937 (basename globs name their containing judge directory), reviewed with #18937.
+    'f9f20377727e571c24f9c50b1c8c3ac49facbc78',
     'aa03a3ca048fe282375857cd6edcadc5ec2f8a53',
     'cfe5f98d721d6b8272a94d5ce49b9c7a571ecd15',
     '51c36c418771c188e66d7dc46d6e76cb66b6b6e6',
@@ -190,6 +206,17 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'fceebbed33078141050882f402e7418a974bf5e5',
     # Combined controller with candidate-scoped planner prefetch.
     'cacd90ba1f9b6c58cacc851a9cfb4f964451a572',
+    # #18939: merged/closed strict urgent grants keep spending the daily cap; only proven fast-lane N/A
+    # grants are excluded, with an exact source-chain fixture for this review.
+    '18baa915ee9d22b9b9a5e49ccdaa1dc07b3b5f8e',
+    # #18939: fast-lane cap relief requires the App's fast-lane success at or before the grant;
+    # later strict-to-fast reclassification and missing historical evidence keep spending the cap.
+    '2640ccdacfab460a6dc2c2a16ced824b033cdca5',
+    # #18939: second-resolution timestamps cannot order an equal-time status and grant; cap relief
+    # requires the App's fast-lane success strictly before the grant.
+    'af7a0d188b8cbaba820486a6cf0a6324baad2511',
+    # Absent required jobs remain main-red except PR-only issue-hygiene; reviewed with #18938.
+    'be4cda2ca559c40791558e0ce452169ddef29087',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}
@@ -217,17 +244,6 @@ def requires_exact_head(source, branch, expected_context):
         module = ast.parse(source)
     except (SyntaxError, RecursionError, ValueError) as error:
         raise ValueError('unreadable owner-prefix policy') from error
-    nodes = [(module, None)]
-    functions = []
-    dynamic_calls = {}
-    for node, parent in nodes:
-        nodes.extend((child, node) for child in ast.iter_child_nodes(node))
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == 'owner_approval_valid':
-            functions.append(node)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'globals':
-            dynamic_calls[node] = parent
-    if len(functions) != 1 or functions[0] not in module.body or _check_shape(functions[0]) != _check_shape(ast.parse(_SUPPORTED_CHECK).body[0]):
-        raise ValueError('unsupported owner-prefix policy function')
     bindings = {}
     approved_targets = set()
     for statement in module.body:
@@ -243,7 +259,15 @@ def requires_exact_head(source, branch, expected_context):
                 approved_targets.add(id(statement.targets[0]))
     if bindings != {'EXCLUDED_BRANCH_PREFIXES': ('codex/',), 'OWNER_APPROVAL_CONTEXT': expected_context}:
         raise ValueError('unsupported owner-prefix policy constants')
-    for node, parent in nodes:
+    # Validate while walking once; retaining the whole tree for a second pass dominates large fixtures.
+    nodes = [(module, None, None)]
+    functions = []
+    while nodes:
+        node, parent, grandparent = nodes.pop()
+        for child in ast.iter_child_nodes(node):
+            nodes.append((child, node, parent))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == 'owner_approval_valid':
+            functions.append(node)
         if isinstance(node, ast.Name) and node.id in _PROTECTED and isinstance(node.ctx, (ast.Store, ast.Del)) and id(node) not in approved_targets:
             raise ValueError('owner-prefix policy is rebound')
         if isinstance(node, ast.Global) and set(node.names) & _PROTECTED:
@@ -254,7 +278,7 @@ def requires_exact_head(source, branch, expected_context):
             # Existing self-tests temporarily replace unrelated API/clock fixtures through
             # globals()['literal']. Do not mistake these for changes to the owner rule.
             call = parent
-            access = dynamic_calls.get(call)
+            access = grandparent
             if not (node.id == 'globals' and isinstance(call, ast.Call) and call.func is node
                     and not call.args and not call.keywords and isinstance(access, ast.Subscript)
                     and access.value is call and isinstance(access.slice, ast.Constant)
@@ -262,6 +286,8 @@ def requires_exact_head(source, branch, expected_context):
                 raise ValueError('dynamic owner-prefix policy is unsupported')
         if isinstance(node, (ast.Import, ast.ImportFrom)) and any((a.asname or a.name.split('.')[0]) in _PROTECTED for a in node.names):
             raise ValueError('owner-prefix policy is rebound by an import')
+    if len(functions) != 1 or functions[0] not in module.body or _check_shape(functions[0]) != _check_shape(ast.parse(_SUPPORTED_CHECK).body[0]):
+        raise ValueError('unsupported owner-prefix policy function')
     return branch.startswith(bindings['EXCLUDED_BRANCH_PREFIXES'])
 
 

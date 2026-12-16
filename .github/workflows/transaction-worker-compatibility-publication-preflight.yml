@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Transaction worker compatibility publication preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      oci_run:
+        description: Exact protected-main two-lane OCI producer run ID
+        required: true
+        type: string
+      broker_run:
+        description: Exact protected-main positive Broker verification run ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  preflight:
+    if: github.repository == 'JiRaska/open-bank-oss' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reverify both OCI artifacts and exact Broker qualification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OCI_RUN_ID: ${{ inputs.oci_run }}
+          BROKER_RUN_ID: ${{ inputs.broker_run }}
+        run: |
+          python3 .github/scripts/transaction-compat-publication-preflight.py "$OCI_RUN_ID" "$BROKER_RUN_ID" \
+            > "$RUNNER_TEMP/transaction-compat-publication-preflight.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.0
+        with:
+          name: transaction-compat-publication-preflight-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transaction-compat-publication-preflight.json
+          if-no-files-found: error

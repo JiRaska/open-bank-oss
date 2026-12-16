@@ -75,8 +75,12 @@ Exact latency SLO numbers are TBD until measured in the sandbox; the saga's down
 - Never rewrite an applied migration. If a checksum mismatch blocks startup, set `QUARKUS_FLYWAY_REPAIR_AT_START=true` in the gitops env, let the DB settle, then remove it.
 
 ### V22 global-idempotency maintenance (#13231)
-- A registered `BEFORE_EACH_MIGRATE` Flyway callback targets only V22 and sets a transaction-local 5 s `lock_timeout`; the committed V22 bytes remain unchanged. This bounds lock acquisition, not the subsequent historical scan/backfill.
+- A registered `BEFORE_EACH_MIGRATE` Flyway callback covers V22 and V29 and sets a transaction-local 5 s `lock_timeout`; the committed V22 bytes remain unchanged. This bounds lock acquisition, not the subsequent historical scan/backfill.
 - Run V22 only under `docs/runbooks/transaction-v22-global-idempotency-maintenance.md`: exact approved subject/window, writer and retry barriers with drain, duplicate reconciliation, registry/trigger post-checks and branch-specific rollback are mandatory. Existing V22 history is a stop condition, not a reason for repair.
+
+### V29 outbox cutover (#18418)
+
+The same callback sets a transaction-local 5 s lock timeout for V29 and preserves its checksum. If lock acquisition fails, verify that V29 rolled back and retry only under the reviewed transaction outbox cutover runbook. Keep dispatch paused until the separate readiness and fencing checks pass.
 - Repository tests do not satisfy the environment evidence record. The transaction deploy holds, ADR-0355 worker rollout and card backlog re-drive remain independent owner decisions.
 
 ### `transactions` partition horizon (#17101)

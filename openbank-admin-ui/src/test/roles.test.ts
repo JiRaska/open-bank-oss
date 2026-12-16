@@ -11,7 +11,7 @@ describe('hasPermission', () => {
   const ADMIN_EXCLUDED_BY_SERVICE = new Set(['treasury:deal:create', 'treasury:deal:approve', 'treasury:deal:cancel', 'treasury:deal:override-limit', 'treasury:nostro:upload', 'catalog:revision-approve:LEGAL_COUNSEL', 'catalog:revision-approve:PRODUCT_OWNER', 'statutory-returns:operate', 'markets:grant:propose', 'markets:grant:revoke',
     // #16324 / ADR-0397 D5: ADMIN holds nothing in the legal area; the service denies it too.
     'legal:view', 'legal:intake', 'legal:evidence', 'legal:act', 'legal:approve', 'legal:restricted', 'legal:admin-packs-view',
-    'legal:cases', 'legal:case-write', 'legal:replies', 'legal:reply-draft', 'legal:classify', 'legal:protected-read',
+    'legal:cases', 'legal:case-write', 'legal:replies', 'legal:reply-draft', 'legal:reply-requeue', 'legal:classify', 'legal:protected-read',
     'legal:protected-record', 'legal:court-notice', 'legal:propose', 'legal:funds-request', 'legal:funds-view',
     // account-service account.protected.status / client-document: ADMIN denied (ADR-0397 D5).
     'account:protected-status', 'account:protected-client-document'])

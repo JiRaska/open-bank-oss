@@ -66,20 +66,30 @@ Flyway běží `migrate-at-start` s `connect-retries: 10` (interval 2s), takže 
 `openbank.interest.record-only-enabled` má výchozí hodnotu `false`. Po zapnutí zapisuje
 kapitalizace se zaúčtovaným journalem a kladnou čistou částkou interní příkaz
 `interest.record-only.command.v1` do outboxu ve stejné databázové transakci jako kapitalizaci
-a srážkovou daň. Dispatcher pod stávající identitou interest služby požádá transaction-service
+a srážkovou daň. Příznak řídí pouze vytváření těchto příkazů v outboxu; `false` nezastaví
+kapitalizaci ani obnovu rozpracovaných případů. Dispatcher pod stávající identitou interest
+služby požádá transaction-service
 o záznam čisté částky k zaúčtovanému journalu. Transaction-service ověří journal a použije jeho
 stabilní identifikátor transakce, aby opakované doručení vytvořilo jedinou položku. Interest
 uloží označení syntetických dat z úspěšného potvrzení Ledgeru. Dispatcher přenese uložené
 označení do odchozího HTTP požadavku.
 
-Před zapnutím nasaďte podporu dispatchingu na všechny repliky služby a ověřte, že
-transaction-service přebírá z journalu označení syntetických dat. Ověřte, že používaná
-identita služby Interest smí předávat označení syntetických dat Ledgeru a že plánovaná
-obnova dokáže dokončit syntetický případ s původním označením. Plánovač při opakovaném
-požadavku v současnosti nemá uložený zdroj tohoto označení. Ledger odmítne opakování,
-jehož označení se liší od původního journalu. Příznak při tomto nasazení ponechte vypnutý,
-dokud neověříte obnovu syntetického případu. Příznak ponechte vypnutý,
-dokud všechny repliky účtující kapitalizaci nezapisují ověřený původ služby interest. Všechny
+Při každém nasazení s různými verzemi replik pozastavte příjem syntetických kapitalizací
+a obnovu rozpracovaných případů. Před nasazením dokončete rozpracované kapitalizace a poté
+ponechte syntetický příjem i obnovu pozastavené, dokud všechny repliky Interest neběží na této
+verzi. Ověřte, že plánovaná obnova dokončí syntetický případ s původním označením. Nové
+kapitalizace uloží ověřené označení požadavku před voláním Ledgeru. Syntetická opakování
+používají rozhraní Ledgeru určené pouze pro syntetické zápisy. Důvěru produkčního Ledgeru
+pro Interest ponechte vypnutou; před aktivací v sandboxu ověřte všechny repliky Interest
+a důvěru Ledgeru pouze v sandboxu. Chybějící nebo rozporné uložené označení zastaví
+obnovu před voláním Ledgeru a zvýší metriku `openbank_interest_capitalization_claims_provenance_blocked_total`.
+Takové případy odsouhlaste na základě nezávisle ověřeného původního označení a dokladů Ledgeru.
+Ledger odmítne opakování, jehož označení se liší od původního journalu. Příznak při tomto nasazení ponechte vypnutý,
+dokud neověříte obnovu syntetického případu. Před povolením syntetických kapitalizací
+aktualizujte všechny repliky Interest. Starší verze neumějí uložené označení přečíst.
+
+Příznak ponechte vypnutý, dokud všechny repliky účtující kapitalizaci nezapisují ověřený
+původ služby interest. Všechny
 neuzavřené případy kapitalizace z doby před tímto přechodem porovnejte s Ledgerem podle
 původního klíče idempotence a dokončete jejich obnovu před zapnutím vytváření příkazů.
 Ověřte, že žádný takový případ nezůstal otevřený, a uschovejte seznam obnovených a již
@@ -95,15 +105,23 @@ dispatchingu se opakují s rostoucí prodlevou. Při konečném konfliktu přejd
 Hodnota `false` zastaví vytváření nových příkazů. Existující příkazy zůstávají připravené
 k odeslání. Před návratem verze dispatcheru zkontrolujte čekající a neúspěšné příkazy.
 
+Před návratem kterékoli repliky Interest na verzi před migrací V24 zastavte ruční
+i plánovanou kapitalizaci a obnovu rozpracovaných případů. Odsouhlaste syntetické případy,
+dokud současná verze umí přečíst jejich uložené označení. Zahrňte i případy, pro které
+Ledger dosud journal nezaúčtoval. Starší verze označení ignoruje a mohla by zaúčtovat
+běžný journal. Během návratu verze ponechte sloupec i doklady o odsouhlasení.
+
 ## FinOps workload tier (ADR-0057)
 
-`interest-service` **není** money-path služba (není v `rules.yaml: money_path_services`), a proto **není T0** ve výchozím stavu. Jeho workload je směs:
+`interest-service` je **money-path služba** (je uvedena v `rules.yaml: money_path_services`),
+protože kapitalizace a odvody srážkové daně zapisují do Ledgeru. Workload má několik tvarů
+spouštění:
 
 - **Asynchronní outbox dispatcher** (Kafka publisher) — kandidát **T2** (event → 0) (KEDA na consumer-group lag / backlog outboxu).
 - **Periodický scheduler** (accrual/kapitalizační cron) — tvar **T3** (periodicky, bez listeneru); rozvrh musí workload probudit.
 - **HTTP read/admin plocha** — kandidát **T1** (HTTP → 0), tolerující cold-start v rámci SLO.
 
-Dle ADR-0057 je tier **odvozen z měřeného chování**, ne přiřazen ručně; default pro novou ne-money-path službu je nejnižší tier, který její spouštěč dovolí. **Výhrada:** outbox dispatcher pinuje Deployment na `replicas: 1` (garance jednoho writeru, ADR-0050) a cron úlohy musí střílet dle rozvrhu — obojí omezuje, jak agresivně může workload škálovat na nulu. Před přepnutím scale-to-zero sladit deklarovaný tier s invarianty dispatcheru/scheduleru.
+Dle ADR-0057 je tier **odvozen z měřeného chování**, ne přiřazen ručně. Uvedené tvary spouštění nemění klasifikaci služby jako money-path ani nepovolují škálování na nulu. Outbox dispatcher pinuje Deployment na `replicas: 1` (garance jednoho writeru, ADR-0050) a cron úlohy musí běžet dle rozvrhu. Před změnou deklarovaného tieru slaďte money-path a invarianty dispatcheru a scheduleru.
 
 ## SLO
 

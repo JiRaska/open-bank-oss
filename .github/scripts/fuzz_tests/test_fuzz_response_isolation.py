@@ -16,6 +16,28 @@ hook_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hook_module)
 
 
+
+HTTP_METHODS = {'get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'}
+
+
+def expected_sca_operations():
+    # Count operations straight from the RAW spec instead of hardcoding a number. The
+    # self-test exists to catch the hook silently DROPPING an operation; a hardcoded count
+    # answers a different question — "has the spec changed?" — and turns every legitimate
+    # spec growth into a red run: SCA grew from 12 to 14 operations (statutory approvals,
+    # c639a2fa449) and this job failed five consecutive nightly runs (2026-12-10..14,
+    # e.g. run 49391554023) even though the hook was fine. Deriving the expectation from
+    # the same file still catches a hook that drops an operation, and survives spec growth.
+    import yaml
+    raw = yaml.safe_load((REPO_ROOT / 'openbank-sca-service/src/main/resources/openapi.yaml').read_text())
+    return sum(
+        1
+        for item in raw['paths'].values()
+        if isinstance(item, dict)
+        for method in item
+        if method.lower() in HTTP_METHODS
+    )
+
 def schema_with(responses, component_responses):
     return {
         'openapi': '3.0.3',
@@ -153,8 +175,9 @@ class ResponseIsolationTests(unittest.TestCase):
         config = SchemathesisConfig.discover()
         schema = schemathesis.openapi.from_path(path, config=config)
         operations = [(op.method.lower(), op.path) for op in (item.ok() for item in schema.get_all_operations())]
-        self.assertEqual(len(operations), 12)
-        self.assertEqual(len(set(operations)), 12)
+        expected = expected_sca_operations()
+        self.assertEqual(len(operations), expected)
+        self.assertEqual(len(set(operations)), expected)
         schema._build_state_machine(error_feedback=None, link_calibration=None, extra_data_source=None)
         by_identity = {(op.method.lower(), op.path): op for item in schema.get_all_operations() if (op := item.ok())}
         enroll = by_identity[('post', '/api/v1/sca/parties/{partyId}/devices')]
@@ -182,17 +205,28 @@ class ResponseIsolationTests(unittest.TestCase):
 import os
 from pathlib import Path
 import schemathesis
+import yaml
 from schemathesis.config import SchemathesisConfig
 
 root = Path(os.environ["OPENBANK_REPO_ROOT"])
+METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+EXPECTED = sum(
+    1
+    for item in yaml.safe_load(
+        (root / "openbank-sca-service/src/main/resources/openapi.yaml").read_text()
+    )["paths"].values()
+    if isinstance(item, dict)
+    for method in item
+    if method.lower() in METHODS
+)
 config = SchemathesisConfig.discover()
 schema = schemathesis.openapi.from_path(
     root / "openbank-sca-service/src/main/resources/openapi.yaml", config=config
 )
 operations = [result.ok() for result in schema.get_all_operations()]
-assert len(operations) == 12
+assert len(operations) == EXPECTED
 schema._build_state_machine(error_feedback=None, link_calibration=None, extra_data_source=None)
-print("SCHEMATHESIS_HOOK_STATE_MACHINE_OK", len(operations))
+print("SCHEMATHESIS_HOOK_STATE_MACHINE_OK", len(operations), EXPECTED)
 '''
         env = os.environ.copy()
         env['OPENBANK_REPO_ROOT'] = str(REPO_ROOT)
@@ -201,7 +235,7 @@ print("SCHEMATHESIS_HOOK_STATE_MACHINE_OK", len(operations))
             [sys.executable, '-c', code], env=env, text=True, capture_output=True, check=False
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('SCHEMATHESIS_HOOK_STATE_MACHINE_OK 12', result.stdout)
+        self.assertIn('SCHEMATHESIS_HOOK_STATE_MACHINE_OK', result.stdout)
 
 
 if __name__ == '__main__':

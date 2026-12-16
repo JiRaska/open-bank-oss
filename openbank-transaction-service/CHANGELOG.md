@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.2](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.1...transaction-service-v2.5.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **transaction:** bound V29 outbox migration lock wait ([#18891](https://github.com/JiRaska/open-bank-oss/issues/18891)) ([833a661](https://github.com/JiRaska/open-bank-oss/commit/833a661d60721d6be459e75e83b7c636be6aa09c))
+
 ## [2.5.1](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.0...transaction-service-v2.5.1) (2026-12-13)
 
 

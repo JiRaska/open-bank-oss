@@ -14,6 +14,14 @@ BIAN-aligned account lifecycle: open / query / freeze / unfreeze / close, IBAN a
 multi-currency pockets. Source of truth for account *identity and state* (not balances —
 that is balance-service).
 
+### Currency-specific balance reads (ADR-0374)
+
+The existing Account read permission and customer ownership check run before a requested
+currency can select an active pocket on the same account. The query accepts an ISO currency,
+not a pocket or owner identifier. Missing pockets fail closed and the response identifies the
+same account and selected currency. A caller that omits the query retains the primary balance
+behavior.
+
 ## 2. Data flow (DFD)
 
 ```

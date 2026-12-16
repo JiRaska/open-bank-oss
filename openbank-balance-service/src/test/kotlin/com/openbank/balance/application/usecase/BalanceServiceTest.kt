@@ -72,6 +72,37 @@ class BalanceServiceTest {
         }
 
     @Test
+    fun `synthetic retry recovers the winner that reserved the last available funds`(): Unit = runBlocking {
+        val balance = sampleBalance(booked = "0.01", available = "0.01")
+        val balanceRepo = FakeBalanceRepository(balance)
+        val holds = FakeHoldRepository()
+        val movement = FakeBalanceMovementPort(balanceRepo)
+        val command = PlaceHoldCommand(
+            balance.accountId,
+            Money.of(BigDecimal("0.01"), "CZK"),
+            "payment",
+            "same-reference",
+            synthetic = true,
+        )
+        val winner = BalanceService(balanceRepo, holds, movement).placeHold(command)
+        val exhaustedRepo = FakeBalanceRepository(balance.withReservation(command.amount.amount))
+        var lookups = 0
+        val interleavedHolds = object : HoldRepository by holds {
+            override suspend fun findByNaturalKey(
+                accountId: UUID,
+                currency: String,
+                referenceId: String,
+            ): BalanceHold? = if (++lookups == 1) null else holds.findByNaturalKey(accountId, currency, referenceId)
+        }
+
+        val retry = BalanceService(exhaustedRepo, interleavedHolds, movement).placeHold(command)
+
+        assertEquals(winner, retry)
+        assertEquals(2, lookups)
+        assertEquals(1, holds.savedWithEvent.size)
+    }
+
+    @Test
     fun `placeHold persists hold and emits HOLD_PLACED event`(): Unit = runBlocking {
         val balance = sampleBalance()
         val balanceRepo = FakeBalanceRepository(balance)

@@ -27,18 +27,19 @@ info:
   # /api/v1/protected-account-requests (ADR-0397 legal-operations roles, human staff only).
   # 1.31 -> 1.32 (#18548): additive — AccountStanding publishes optional restrictionReason
   # for ACCOUNT_RESTRICTED and fail-closed ACCOUNT_RESTRICTION_UNKNOWN projection outcomes.
-  # 1.32 -> 1.33 (#18098): additive — o.s.ř. §304c(4) re-designation of the enforced account
+  # 1.32.0 -> 1.33.0: optional currency selects an active pocket for a balance read.
+  # 1.33 -> 1.34 (#18098): additive — o.s.ř. §304c(4) re-designation of the enforced account
   # (call / designation / confirm / reject under /{id}/redesignation), the optional
   # `redesignation` object on ProtectedAccountRequest, and the paged staff work list
   # GET /api/v1/protected-account-requests (status / overdue filters).
-  # 1.33 -> 1.34: additive authorization — front-line staff (ROLE_OPERATOR, ROLE_SUPERVISOR) may
+  # 1.34 -> 1.35: additive authorization — front-line staff (ROLE_OPERATOR, ROLE_SUPERVISOR) may
   # read protected-account requests, file one for the client and record the client's withdrawal;
   # the court notice and every decision stay with the legal roles.
-  # 1.34 -> 1.35 (protected-account status read): additive — GET /api/v1/accounts/{accountId}/protection,
+  # 1.35 -> 1.36 (protected-account status read): additive — GET /api/v1/accounts/{accountId}/protection,
   # GET /api/v1/parties/{partyId}/protection and POST
   # /api/v1/protected-account-requests/{id}/client-documents.
-  # 1.35 -> 1.36: additive client-document erasure endpoint and retention/tombstone fields.
-  version: 1.36.0
+  # 1.36 -> 1.37: additive client-document erasure endpoint and retention/tombstone fields.
+  version: 1.37.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -980,6 +981,10 @@ paths:
       operationId: getAccountBalance
       parameters:
         - $ref: '#/components/parameters/accountId'
+        - name: currency
+          in: query
+          description: ISO 4217 currency of the active pocket. Omit for the account's primary currency.
+          schema: {type: string, pattern: '^[A-Za-z]{3}$'}
       responses:
         '200':
           description: Balance detail
@@ -987,8 +992,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountBalanceResponse'
+        '400':
+          description: Invalid currency
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Account, active pocket, or balance not found
 
   /api/v1/accounts/{accountId}/close:
     post:

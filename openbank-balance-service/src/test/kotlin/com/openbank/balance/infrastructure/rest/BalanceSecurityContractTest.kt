@@ -37,7 +37,8 @@ class BalanceSecurityContractTest {
     @Test
     fun `every balance endpoint is role-gated, never permit-all`() {
         val all = endpoints(BalanceResource::class.java) + endpoints(ReconciliationResource::class.java) +
-            endpoints(LowBalanceAlertResource::class.java) + endpoints(LegalFundsResource::class.java)
+            endpoints(LowBalanceAlertResource::class.java) + endpoints(LegalFundsResource::class.java) +
+            endpoints(BalanceSyntheticHoldResource::class.java)
         assertThat(all).describedAs("expected to find HTTP endpoints by reflection").isNotEmpty
 
         all.forEach { m ->
@@ -59,6 +60,14 @@ class BalanceSecurityContractTest {
                 .describedAs("%s roles", name)
                 .containsExactlyInAnyOrder("ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN")
         }
+    }
+
+    @Test
+    fun `synthetic hold placement requires the service role`() {
+        val endpoint = BalanceSyntheticHoldResource::class.java.declaredMethods.single {
+            it.name == "placeSyntheticHold"
+        }
+        assertThat(rolesOf(endpoint)).containsExactly("ROLE_API")
     }
 
     @Test

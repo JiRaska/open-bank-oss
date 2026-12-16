@@ -62,7 +62,10 @@ def require_validated_wrapper(producer: Path, source: Path) -> None:
             raise ValueError("release wrapper differs from the validated producer inputs")
 
 
-def prepare(root: Path, module: str, component: str, version: str, tag: str) -> str:
+def prepare(
+    root: Path, module: str, component: str, version: str, tag: str,
+    *, validated_wrapper: Path | None = None,
+) -> str:
     if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", module) is None:
         raise ValueError("invalid release module")
     if tag != f"{component}-v{version}":
@@ -88,7 +91,7 @@ def prepare(root: Path, module: str, component: str, version: str, tag: str) -> 
             sbom = checkout / (tag + ".cdx.json")
             env = {**os.environ, "RELEASE_EVIDENCE_SOURCE_SHA": commit, "SOURCE_COMMIT": commit}
             if (module_path / "build.gradle.kts").is_file():
-                require_validated_wrapper(root, checkout)
+                require_validated_wrapper(validated_wrapper or root, checkout)
                 # A failed JVM build must not fall back to an incomplete filesystem SBOM.
                 subprocess.run(["./gradlew", f":{module}:cyclonedxBom", "--console=plain", "--no-daemon"], cwd=checkout, env=env, stdout=sys.stderr, check=True)
                 shutil.copyfile(module_path / "build/reports/bom.json", sbom)
@@ -115,6 +118,7 @@ def prepare(root: Path, module: str, component: str, version: str, tag: str) -> 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-remote", nargs=2, metavar=("TAG", "COMMIT"))
+    parser.add_argument("--validated-wrapper", type=Path, help="checkout inspected by wrapper validation")
     parser.add_argument("identity", nargs="*")
     args = parser.parse_args()
     root = Path.cwd()
@@ -122,7 +126,7 @@ def main() -> int:
         if args.check_remote:
             require_remote(root, *args.check_remote)
         elif len(args.identity) == 4:
-            print(prepare(root, *args.identity))
+            print(prepare(root, *args.identity, validated_wrapper=args.validated_wrapper))
         else:
             parser.error("expected MODULE COMPONENT VERSION TAG")
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
