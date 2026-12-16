@@ -2548,16 +2548,23 @@ class LendingServiceTest {
 
         // single{} asserts exactly one stage_changed event was emitted.
         val payload = emitted.single { it.eventType == "loan.stage_changed" }.payload
+        assertStageChangedEnvelope(payload, loanId, loan.partyId)
+    }
+
+    /**
+     * The stage_changed envelope invariants — each line is a consumer's load-bearing field:
+     * anacredit's LoanStageEventConsumer classifies on the BODY-level eventType (the Pact contract
+     * pins it), ADR-0220 D1's vulnerable-customer exclusion keys on partyId.
+     */
+    private fun assertStageChangedEnvelope(payload: String, loanId: LoanId, partyId: UUID) {
+        assertThat(payload).contains(""""eventType":"loan.stage_changed"""")
         assertThat(payload).contains(""""loanId":"${loanId.value}"""")
         assertThat(payload).contains(""""previousStage":"STAGE_1"""")
         assertThat(payload).contains(""""newStage":"STAGE_2"""")
         assertThat(payload).contains(""""daysPastDue":40""")
-        // ADR-0220 D1's vulnerable-customer exclusion needs WHOSE loan moved stage: without a
-        // partyId a consumer must call back on the app-open hot path, so a dropped partyId makes
-        // the arrears feed unusable.
         assertThat(payload)
             .describedAs("adverse-state consumers key on partyId; without it this event is unusable to them")
-            .contains(""""partyId":"${loan.partyId}"""")
+            .contains(""""partyId":"$partyId"""")
     }
 
     @Test
