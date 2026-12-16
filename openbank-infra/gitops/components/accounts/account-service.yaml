@@ -39,6 +39,7 @@ spec:
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
         openbank.tech/policy-checksum: "f8ae2dbb2cb20b25"
     spec:
+      serviceAccountName: account-service
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
@@ -144,6 +145,12 @@ spec:
               value: http://keda-add-ons-http-interceptor-proxy.keda:8080
             - name: PRODUCT_CATALOG_API_HOST_OVERRIDE
               value: product-catalog.accounts.svc
+            # ADR-0352: verify signed revisions in the opening shadow with the
+            # account-ir-verify role. Reuse the openbank-ca root from the existing TLS mount.
+            - name: ACCOUNT_PRODUCT_SHADOW_VERIFICATION_MODE
+              value: openbao
+            - name: OPENBANK_ACCOUNT_PRODUCT_SHADOW_VERIFICATION_OPENBAO_CA_FILE
+              value: /mnt/internal-tls/ca.crt
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -404,6 +411,14 @@ spec:
         - pause:
             duration: 5m
         - setWeight: 100
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: account-service
+  namespace: accounts
+  labels:
+    app.kubernetes.io/name: account-service
 ---
 # Stable service — original DNS name preserved; Rollouts controller adds
 # rollouts-pod-template-hash selector to pin to stable replica set.

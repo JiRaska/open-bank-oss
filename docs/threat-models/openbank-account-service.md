@@ -1536,3 +1536,20 @@ the debtor never designates (the escalation is the only consequence today).
 The detail action `account.protected.read` is excluded from the shared `operator-read-any` rule
 by `rules.yaml`. `ROLE_OPERATOR` receives it only through the explicit front-line grant; `ROLE_ADMIN`
 remains denied. The Account OPA tests verify both sides against the real generated governance data.
+
+## 2026-12-16 — Account Product IR shadow verification (ADR-0352)
+
+The Account shadow scheduler now authenticates to OpenBao as the Kubernetes ServiceAccount
+`accounts/account-service`. The `account-ir-verify` role binds that exact namespace and identity
+and issues tokens with a ten-minute maximum lifetime. Account's openings continue to be decided
+in `shadow` mode.
+
+| Threat | Control |
+|---|---|
+| A co-tenant pod impersonates Account or takes over publication (spoofing, elevation of privilege) | OpenBao checks the workload's Kubernetes token against the named role. The attached `product-ir-verify` policy permits verification on the Product IR Transit keys. Signing and key administration require separate authority. |
+| A substituted verifier endpoint accepts a forged revision (tampering) | The client requires TLS and trusts the `openbank-ca` root from the existing read-only Account TLS mount. The Transit verification input is the revision signing identity and its signature. The loader binds the verified result to the account's frozen catalog pin. |
+| A role, certificate or Transit failure masks a lack of shadow evidence (availability, integrity) | Failed verification prevents that revision from contributing a comparison. Check successful comparison, divergence and non-comparable counters together before treating a window as evidence. Verify the role before promoting the shadow rollout. |
+
+Residual risk: compromise of the Account pod exposes its short-lived verify authority. Only
+committed openings reach the shadow scheduler, so the resulting observations cover those openings.
+Roll back by returning the shadow verifier to `disabled`.
