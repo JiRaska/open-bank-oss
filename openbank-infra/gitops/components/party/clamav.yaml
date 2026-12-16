@@ -1,0 +1,166 @@
+# ADR-0407: in-boundary KYC malware scanner. No ingress or public Service.
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: clamav-signatures
+  namespace: party
+  labels:
+    app.kubernetes.io/name: clamav
+    app.kubernetes.io/part-of: party
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: gp3
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clamav
+  namespace: party
+  labels:
+    app.kubernetes.io/name: clamav
+    app.kubernetes.io/part-of: party
+  annotations:
+    open-bank.tech/same-namespace-ingress-from: party-service
+spec:
+  replicas: 1
+  # RWO single-attach rollout without Recreate's server-side-apply incompatibility.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clamav
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clamav
+        app.kubernetes.io/part-of: party
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: clamav
+          # Official multi-architecture Debian image: amd64, arm64 and ppc64le in this digest.
+          image: docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: clamav
+              containerPort: 3310
+              protocol: TCP
+          # Initial population can require downloading several GiB. Readiness also rejects stale databases.
+          startupProbe:
+            exec:
+              command: ["/bin/sh", "/health/signature-health.sh"]
+            periodSeconds: 5
+            failureThreshold: 180
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "/health/signature-health.sh"]
+            periodSeconds: 30
+            failureThreshold: 2
+          # Liveness deliberately checks only the daemon: stale signatures make it NotReady,
+          # while freshclam remains alive and can recover instead of entering a restart loop.
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "test \"$(printf 'PING\\n' | nc -w 3 localhost 3310)\" = PONG"]
+            periodSeconds: 30
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: signatures
+              mountPath: /var/lib/clamav
+            - name: run
+              mountPath: /run/clamav
+            - name: logs
+              mountPath: /var/log/clamav
+            - name: tmp
+              mountPath: /tmp
+            - name: health
+              mountPath: /health
+              readOnly: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+        - name: signature-metrics
+          image: docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/health/metrics-server.sh"]
+          env:
+            - name: CLAMAV_NO_CLAMD
+              value: "true"
+            - name: CLAMAV_NO_FRESHCLAMD
+              value: "true"
+          ports:
+            - name: management
+              containerPort: 9101
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: health
+              mountPath: /health
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+      volumes:
+        - name: signatures
+          persistentVolumeClaim:
+            claimName: clamav-signatures
+        - name: health
+          configMap:
+            name: clamav-health
+            defaultMode: 0555
+        - name: run
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clamav
+  namespace: party
+  labels:
+    app.kubernetes.io/name: clamav
+    app.kubernetes.io/part-of: party
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: clamav
+  ports:
+    - name: clamav
+      port: 3310
+      targetPort: clamav
+      protocol: TCP

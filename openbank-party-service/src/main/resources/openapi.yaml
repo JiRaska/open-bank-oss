@@ -20,7 +20,8 @@ info:
   # the CRS/FATCA TIN boundary: the derived statuses and residencies WITH TINs, readable by
   # service-account-openbank-tax-reporting alone, audit-logged without TINs).
   # 1.30.0 -> 1.31.0: additive — verified statutory representation publication and inspection.
-  version: 1.33.0
+  # 1.33.0 -> 1.34.0 (ADR-0407): additive malware/content errors on KYC binary upload/download.
+  version: 1.34.0
   description: Legal entity and individual party management with document storage.
   license:
     name: Apache-2.0
@@ -837,6 +838,10 @@ paths:
                 format: binary
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          description: Stored document was identified as malware and is not released
+        '503':
+          description: A legacy document cannot be released because malware scanning is unavailable
 
   /api/v1/parties/{id}/documents/upload:
     post:
@@ -859,7 +864,13 @@ paths:
                   format: binary
       responses:
         '201':
-          description: Document uploaded
+          description: Document uploaded after clean malware scan
+        '415':
+          description: Only PDF, JPEG and PNG content is accepted, detected from bytes
+        '422':
+          description: Document rejected by malware scanning
+        '503':
+          description: Document was not stored because malware scanning is unavailable
   /api/v1/parties/resolve:
     post:
       tags: [Parties]

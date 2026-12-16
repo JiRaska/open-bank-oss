@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.party.application.usecase
+
+/** Minimal bounded format checks; malware scanning does not make active content safe to render. */
+@Suppress("MagicNumber") // Byte-level file signatures are protocol constants, not business numbers.
+object DocumentContentPolicy {
+    private val PNG_SIGNATURE = byteArrayOf(
+        0x89.toByte(),
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+    )
+    private val PDF_SIGNATURE = "%PDF-".toByteArray()
+
+    fun detectedMimeType(content: ByteArray): String? = when {
+        content.startsWith(PDF_SIGNATURE) -> "application/pdf"
+        content.size >= 4 &&
+            content[0] == 0xFF.toByte() &&
+            content[1] == 0xD8.toByte() &&
+            content[content.size - 2] == 0xFF.toByte() &&
+            content.last() == 0xD9.toByte() -> "image/jpeg"
+        content.startsWith(PNG_SIGNATURE) -> "image/png"
+        else -> null
+    }
+
+    private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
+        size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
+}
+
+class MalwareDetectedException : RuntimeException("Document rejected")
+class UnsupportedDocumentContentException : RuntimeException("Unsupported document content")

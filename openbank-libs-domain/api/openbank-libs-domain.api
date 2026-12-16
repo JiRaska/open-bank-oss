@@ -5568,6 +5568,36 @@ public final class com/openbank/libs/security/LogSanitizationKt {
 	public static final fun sanitizeForLog (Ljava/lang/String;)Ljava/lang/String;
 }
 
+public final class com/openbank/libs/security/MalwareScanResult {
+	public fun <init> (Lcom/openbank/libs/security/MalwareScanStatus;Ljava/lang/String;)V
+	public final fun component1 ()Lcom/openbank/libs/security/MalwareScanStatus;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Lcom/openbank/libs/security/MalwareScanStatus;Ljava/lang/String;)Lcom/openbank/libs/security/MalwareScanResult;
+	public static synthetic fun copy$default (Lcom/openbank/libs/security/MalwareScanResult;Lcom/openbank/libs/security/MalwareScanStatus;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/security/MalwareScanResult;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSignature ()Ljava/lang/String;
+	public final fun getStatus ()Lcom/openbank/libs/security/MalwareScanStatus;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/security/MalwareScanStatus : java/lang/Enum {
+	public static final field CLEAN Lcom/openbank/libs/security/MalwareScanStatus;
+	public static final field INFECTED Lcom/openbank/libs/security/MalwareScanStatus;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/security/MalwareScanStatus;
+	public static fun values ()[Lcom/openbank/libs/security/MalwareScanStatus;
+}
+
+public final class com/openbank/libs/security/MalwareScanUnavailableException : java/lang/RuntimeException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public abstract interface class com/openbank/libs/security/MalwareScanner {
+	public abstract fun scan ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class com/openbank/libs/security/MaskStrategy : java/lang/Enum {
 	public static final field EMAIL Lcom/openbank/libs/security/MaskStrategy;
 	public static final field FULL Lcom/openbank/libs/security/MaskStrategy;

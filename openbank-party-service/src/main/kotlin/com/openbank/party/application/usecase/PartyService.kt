@@ -14,6 +14,9 @@ import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.identity.BlindIndex
 import com.openbank.libs.identity.RodneCislo
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.security.MalwareScanStatus
+import com.openbank.libs.security.MalwareScanUnavailableException
+import com.openbank.libs.security.MalwareScanner
 import com.openbank.party.application.port.`in`.ActingForProfile
 import com.openbank.party.application.port.`in`.AddDocumentCommand
 import com.openbank.party.application.port.`in`.CreatePartyCommand
@@ -44,11 +47,29 @@ import com.openbank.party.application.port.out.PartyPayeeRepository
 import com.openbank.party.application.port.out.PartyRepository
 import com.openbank.party.application.port.out.PartyWrite
 import com.openbank.party.application.port.out.PortabilityAggregationPort
-import com.openbank.party.domain.model.*
+import com.openbank.party.domain.model.AmlStatus
+import com.openbank.party.domain.model.DocumentScanStatus
+import com.openbank.party.domain.model.KycStatus
+import com.openbank.party.domain.model.MandateAuthority
+import com.openbank.party.domain.model.MandateStatus
+import com.openbank.party.domain.model.Party
+import com.openbank.party.domain.model.PartyActor
+import com.openbank.party.domain.model.PartyChange
+import com.openbank.party.domain.model.PartyDocument
 import com.openbank.party.domain.model.PartyDocumentFile
+import com.openbank.party.domain.model.PartyEvents
+import com.openbank.party.domain.model.PartyGdprExport
+import com.openbank.party.domain.model.PartyMandate
+import com.openbank.party.domain.model.PartyPortabilityExport
+import com.openbank.party.domain.model.PartyStatus
+import com.openbank.party.domain.model.PartyType
+import com.openbank.party.domain.model.Payee
+import com.openbank.party.domain.model.PhoneDirectory
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import java.security.MessageDigest
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.Optional
 import java.util.UUID
@@ -131,6 +152,8 @@ class PartyService : PartyUseCase {
     @Inject lateinit var documentRepo: PartyDocumentRepository
 
     @Inject lateinit var documentFileRepo: PartyDocumentFileRepository
+
+    @Inject lateinit var malwareScanner: MalwareScanner
 
     @Inject lateinit var payeeRepo: PartyPayeeRepository
 
@@ -698,20 +721,63 @@ class PartyService : PartyUseCase {
 
     override suspend fun uploadDocument(cmd: UploadDocumentCommand): PartyDocumentFile {
         partyRepo.findById(cmd.partyId) ?: throw PartyNotFoundException(cmd.partyId)
+        val mimeType = DocumentContentPolicy.detectedMimeType(cmd.content)
+            ?: throw UnsupportedDocumentContentException()
+        val verdict = scan(cmd.content, "upload")
+        if (verdict.status == MalwareScanStatus.INFECTED) throw MalwareDetectedException()
         val file = PartyDocumentFile(
             id = UUID.randomUUID(),
             partyId = cmd.partyId,
             documentType = cmd.documentType,
             fileName = cmd.fileName,
-            mimeType = cmd.mimeType,
+            mimeType = mimeType,
             content = cmd.content,
             uploadedAt = Instant.now(clock),
+            scanStatus = DocumentScanStatus.CLEAN,
+            contentSha256 = sha256(cmd.content),
+            scannedAt = Instant.now(clock),
+            scanSignature = verdict.signature,
         )
         return documentFileRepo.save(file)
     }
 
-    override suspend fun getDocumentContent(partyId: UUID, fileId: UUID): PartyDocumentFile? =
-        documentFileRepo.findByIdAndPartyId(fileId, partyId)
+    override suspend fun getDocumentContent(partyId: UUID, fileId: UUID): PartyDocumentFile? {
+        val file = documentFileRepo.findByIdAndPartyId(fileId, partyId) ?: return null
+        when (file.scanStatus) {
+            DocumentScanStatus.CLEAN -> return file
+            DocumentScanStatus.INFECTED -> throw MalwareDetectedException()
+            DocumentScanStatus.PENDING -> Unit
+        }
+        val verdict = scan(file.content, "legacy_download")
+        val scanned = file.copy(
+            scanStatus = if (verdict.status == MalwareScanStatus.CLEAN) {
+                DocumentScanStatus.CLEAN
+            } else {
+                DocumentScanStatus.INFECTED
+            },
+            contentSha256 = sha256(file.content),
+            scannedAt = Instant.now(clock),
+            scanSignature = verdict.signature,
+        )
+        documentFileRepo.updateScanEvidence(scanned)
+        if (scanned.scanStatus == DocumentScanStatus.INFECTED) throw MalwareDetectedException()
+        return scanned
+    }
+
+    private suspend fun scan(content: ByteArray, source: String): com.openbank.libs.security.MalwareScanResult {
+        val started = System.nanoTime()
+        try {
+            val result = malwareScanner.scan(content)
+            metrics.malwareScan(source, result.status.name.lowercase(), Duration.ofNanos(System.nanoTime() - started))
+            return result
+        } catch (failure: MalwareScanUnavailableException) {
+            metrics.malwareScan(source, "error", Duration.ofNanos(System.nanoTime() - started))
+            throw failure
+        }
+    }
+
+    private fun sha256(content: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(content)
+        .joinToString("") { "%02x".format(it) }
 
     override suspend fun getPartyKeycloakSub(id: UUID): String? = partyRepo.findById(id)?.keycloakSub
 

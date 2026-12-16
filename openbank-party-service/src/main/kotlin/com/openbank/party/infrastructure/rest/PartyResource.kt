@@ -11,8 +11,8 @@ import com.openbank.libs.audit.AuditResult
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.flags.FeatureClient
-import com.openbank.libs.flags.enabledSuspending
 import com.openbank.libs.flags.FeatureFlag
+import com.openbank.libs.flags.enabledSuspending
 import com.openbank.party.application.port.`in`.AddDocumentCommand
 import com.openbank.party.application.port.`in`.CreatePartyCommand
 import com.openbank.party.application.port.`in`.ErasePartyCommand
