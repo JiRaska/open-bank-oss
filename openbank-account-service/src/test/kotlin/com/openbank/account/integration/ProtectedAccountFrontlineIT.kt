@@ -51,6 +51,7 @@ class ProtectedAccountFrontlineIT {
             .extract().jsonPath().getString("id")
         call().get("$PATH/$id").then().statusCode(200)
             .extract().jsonPath().also { assertThat(it.getString("status")).isEqualTo("AWAITING_COURT_NOTICE") }
+        call().get(PATH).then().statusCode(403)
         json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(403)
         assertThat(db.status(UUID.fromString(id))).isEqualTo("AWAITING_COURT_NOTICE")
 
@@ -106,6 +107,7 @@ class ProtectedAccountFrontlineIT {
         val id = json().body(requestBody(UUID.randomUUID())).post(PATH)
             .then().statusCode(201).extract().jsonPath().getString("id")
         call().get("$PATH/$id").then().statusCode(200)
+        call().get(PATH).then().statusCode(403)
         val pending = db.seedPending(UUID.randomUUID(), today)
         call().post("$PATH/$pending/proposal/approve").then().statusCode(403)
         assertThat(db.status(pending)).isEqualTo("PENDING_APPROVAL")
