@@ -209,6 +209,14 @@ The `providerPactTest` task uses a separate Kotlin compilation for the provider 
 ordinary test compilation, so provider tests can use main's `internal` ISDS fixtures without
 making those fixtures public.
 
+## Test JVM heap budget
+
+The trace-contract IT boots a second Quarkus application in the forked test JVM. Fleet-wide
+measurements on 2026-11-18 showed that the Gradle default ~512 MiB heap can be exhausted by this
+second boot (ADR-0388), so `tasks.test { maxHeapSize = "2g" }` bounds this module's test JVM only;
+it does not change the service's runtime memory. To re-measure, run the full
+`:openbank-legal-process-service:test` suite, not only the trace-contract class.
+
 ## Operations
 
 Runbook: `docs/runbooks/legal-process-alerts.md`. Configuration and invariants: the service's
