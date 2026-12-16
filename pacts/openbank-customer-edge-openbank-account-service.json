@@ -4,6 +4,50 @@
   },
   "interactions": [
     {
+      "description": "GET the protected-account status of a party",
+      "providerStates": [
+        {
+          "name": "a party with an ESTABLISHED protected account exists"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/parties/66666666-7777-4888-8999-aaaaaaaaaaaa/protection"
+      },
+      "response": {
+        "body": {
+          "designatedAccountId": "77777777-8888-4999-8aaa-bbbbbbbbbbbb",
+          "designatedAt": "2026-12-01",
+          "protected": true,
+          "status": "ESTABLISHED"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.designatedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.status": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET the delegated-payment authorization decision for an amount within the ceiling",
       "providerStates": [
         {

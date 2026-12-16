@@ -14,9 +14,12 @@ import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
+import com.openbank.customeredge.infrastructure.rest.CustomerProtectedAccountResource
+import com.openbank.customeredge.infrastructure.rest.PartyMergeResolver
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.customeredge.infrastructure.rest.inMemoryPaymentSessionStore
 import com.sun.net.httpserver.HttpServer
+import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
@@ -58,9 +61,15 @@ import java.util.UUID
  * as happily against a provider that ignores it — and a provider that ignores the amount is a
  * provider with no ceiling at all.
  *
- * Provider replay: `AccountPactFolderProviderVerificationTest` (`@PactFolder`, runs on every PR).
- * Its `@State` seed and the fixed UUIDs below must stay in step, and the broker twin
- * `AccountEventPactProviderVerificationTest` carries the same state handler.
+ * This class also carries the customer's protected-account status read (`GET
+ * /api/v1/parties/{partyId}/protection`): pact files are written with `pact.writer.overwrite`, so
+ * every customer-edge → account-service interaction must live in ONE consumer class or the last
+ * class to run silently drops the others. A wrong path there answers 404, which the edge renders
+ * as "not protected" — a debtor told they have no protected account while they do.
+ *
+ * Provider replay is supplied by #18800 together with the provider endpoint and the edge's M2M
+ * grant: `AccountPactFolderProviderVerificationTest` (`@PactFolder`, runs on every PR) gets the
+ * `@State` seed for the fixed UUIDs below, and its broker twin carries the same state handler.
  */
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-account-service", pactVersion = PactSpecVersion.V3)
@@ -76,6 +85,10 @@ class CustomerEdgeDelegatedPaymentPactConsumerTest {
         // Under the seeded grant's 5000.00 CZK per-transaction ceiling, so the decision is DELEGATED.
         const val AMOUNT = "1500.00"
         const val CURRENCY = "CZK"
+
+        // Protected-account status read (o.s.ř. §304c) — must match the provider's @State seed.
+        const val PROTECTED_PARTY_ID = "66666666-7777-4888-8999-aaaaaaaaaaaa"
+        const val PROTECTED_ACCOUNT_ID = "77777777-8888-4999-8aaa-bbbbbbbbbbbb"
     }
 
     /**
@@ -173,5 +186,60 @@ class CustomerEdgeDelegatedPaymentPactConsumerTest {
         assertThat(decision.outcome).isEqualTo("DELEGATED")
         assertThat(decision.delegationId).isEqualTo(GRANT_ID)
         assertThat(decision.grantorPartyId).isEqualTo(UUID.fromString(GRANTOR_PARTY_ID))
+    }
+
+    private fun protectedAccountResource(baseUrl: String): CustomerProtectedAccountResource {
+        val upstream = UpstreamClient().apply {
+            tlsConfigurationName = java.util.Optional.empty()
+            tokenEndpointBase = "http://127.0.0.1:${tokenServer.address.port}"
+            clientId = "openbank-edge"
+            clientSecret = "pact"
+            tlsTrustCertificateFile = java.util.Optional.empty()
+        }
+        return CustomerProtectedAccountResource(
+            upstream,
+            mockk<PartyMergeResolver> { every { resolve(any()) } answers { firstArg() } },
+        ).apply {
+            jwt = mockk {
+                every { getClaim<String>("party_id") } returns PROTECTED_PARTY_ID
+                every { subject } returns PROTECTED_PARTY_ID
+            }
+            objectMapper = ObjectMapper()
+            accountServiceUrl = baseUrl
+        }
+    }
+
+    @Pact(consumer = "openbank-customer-edge", provider = "openbank-account-service")
+    fun protectionStatusPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("a party with an ESTABLISHED protected account exists")
+        .uponReceiving("GET the protected-account status of a party")
+        // LITERAL, deliberately.
+        .path("/api/v1/parties/$PROTECTED_PARTY_ID/protection")
+        .method("GET")
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            newJsonBody { o ->
+                o.booleanValue("protected", true)
+                o.stringType("status", "ESTABLISHED")
+                o.stringValue("designatedAccountId", PROTECTED_ACCOUNT_ID)
+                o.stringType("designatedAt", "2026-12-01")
+            }.build(),
+        )
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "protectionStatusPact")
+    fun `the edge's own request reads the token party's protected account`(mockServer: MockServer) {
+        val response = protectedAccountResource(mockServer.getUrl()).forAccount(PROTECTED_ACCOUNT_ID)
+
+        // 404 here means the edge's request did not match the contract (or the projection lost
+        // designatedAccountId) — which in production reads as "not protected".
+        assertThat(response.status).isEqualTo(200)
+        val body = ObjectMapper().readTree(response.entity as String)
+        assertThat(body.path("protected").asBoolean()).isTrue()
+        assertThat(body.path("designatedAccountId").asText()).isEqualTo(PROTECTED_ACCOUNT_ID)
+        assertThat(body.path("status").asText()).isEqualTo("ACTIVE")
     }
 }
