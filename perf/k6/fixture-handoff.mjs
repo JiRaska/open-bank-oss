@@ -17,14 +17,14 @@ export function validateFixtureOrigin(origin) {
 }
 
 export function validateFixturePoolSizes(independentCount, contentionCount) {
-  if (!Number.isInteger(independentCount) || !Number.isInteger(contentionCount) || independentCount < 0 || contentionCount < 0 || independentCount + contentionCount === 0 || independentCount + contentionCount > MAX_FIXTURE_IDS) {
+  if (!Number.isInteger(independentCount) || !Number.isInteger(contentionCount) || independentCount < 2 || contentionCount < 2 || independentCount + contentionCount > MAX_FIXTURE_IDS) {
     throw new Error(`fixture handoff requires 1-${MAX_FIXTURE_IDS} bounded account IDs`);
   }
 }
 
 export function buildFixtureManifest(independentAccounts, contentionAccounts, currency, fundingAmount) {
   const ids = [...independentAccounts, ...contentionAccounts];
-  if (ids.length === 0 || ids.length > MAX_FIXTURE_IDS || ids.some((id) => typeof id !== "string" || id.length < 1 || id.length > 128)) {
+  if (independentAccounts.length < 2 || contentionAccounts.length < 2 || ids.length > MAX_FIXTURE_IDS || ids.some((id) => typeof id !== "string" || id.length < 1 || id.length > 128)) {
     throw new Error(`fixture handoff requires 1-${MAX_FIXTURE_IDS} bounded account IDs`);
   }
   if (new Set(ids).size !== ids.length) {

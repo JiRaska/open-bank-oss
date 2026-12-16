@@ -27,7 +27,7 @@ The receiver gets a version 1 JSON object with exactly these fields:
 }
 ```
 
-The handoff is capped at 23 account IDs and 16 KiB. It carries no access token, client ID,
+The handoff requires at least two IDs in each pool, and is capped at 23 account IDs and 16 KiB. It carries no access token, client ID,
 client secret, authorization header, party ID, or transaction data. The receiver must treat IDs
 as disposable synthetic fixtures and should bind only to loopback. It must not fund accounts or
 re-authenticate on behalf of this setup. A later workload driver must obtain its own local test
