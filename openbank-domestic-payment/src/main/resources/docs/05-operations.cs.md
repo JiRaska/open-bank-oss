@@ -245,4 +245,15 @@ OPENBANK_APPROVAL_STORE=postgres QUARKUS_PROFILE=restart-proof ./gradlew :openba
 python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py
 ```
 
-Test používá dočasné PostgreSQL, Valkey, Redpandu a Temporal na loopbacku. Spouští dva fast-jar procesy s nasazovanou politikou OPA a syntetickými podepsanými tokeny. Po zastavení prvního procesu musí opakovaný požadavek vrátit stejné ID platby a čekající schválení musí zůstat dostupné jinému operátorovi. Důkaz pokrývá jeden záznam platby, jednu událost přijetí, jednu událost změny stavu a jeden workflow Temporal. Převzetí databáze záložní instancí a následné zaúčtování do ledgeru vyžadují samostatné testy.
+Test používá dočasné PostgreSQL, Valkey, Redpandu a Temporal na loopbacku. Spouští dva fast-jar procesy s nasazovanou politikou OPA a syntetickými podepsanými tokeny. Po zastavení prvního procesu musí opakovaný požadavek vrátit stejné ID platby a čekající schválení musí zůstat dostupné jinému operátorovi. Důkaz pokrývá jeden záznam platby, jednu událost přijetí, jednu událost změny stavu a jeden workflow Temporal. Převzetí databáze vyžaduje prostředí s replikovaným PostgreSQL.
+
+### Jak zopakovat lokální ověření restartu a zaúčtování v Ledgeru
+
+Sestavte fast-jary tří navazujících služeb a spusťte stejný test v režimu Ledger. Použijte také variantu fast-jaru Domestic Payment s PostgreSQL a obrazy infrastruktury z testu schvalování.
+
+```sh
+QUARKUS_PROFILE=restart-proof ./gradlew :openbank-transaction-service:quarkusBuild :openbank-ledger-service:quarkusBuild :openbank-balance-service:quarkusBuild
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --ledger
+```
+
+Test odešle syntetickou platbu, dokud worker Domestic Payment neběží. Po zastavení procesu zapne druhý proces worker a přijme stejný požadavek s původním klíčem idempotence. Test ověří stejné ID platby, jedinou vypořádanou platbu, jedinou dokončenou transakci propojenou s platbou, jeden běh Temporal na službu a jediný zaúčtovaný zápis v Ledgeru. Po připsání 100 Kč plátci přes Ledger test ověří, že se po odepsání 40 Kč promítne přes Redpandu účetní zůstatek 60 Kč. Lokálně podepsané tokeny podléhají nasazovaným politikám OPA. Potvrzení clearingu, výsledek kontrol a metadata účtu poskytují lokální testovací služby.

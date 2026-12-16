@@ -4,6 +4,7 @@
 
 import base64
 import contextlib
+import datetime
 import json
 import os
 import shutil
@@ -12,8 +13,11 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -98,15 +102,15 @@ def http(base, method, path, *, token=None, body=None, headers=None, status=200)
         return json.loads(payload) if payload else None, response.headers
 
 
-def bearer(key, actor):
+def bearer(key, actor, client="openbank-admin-ui", roles=("ROLE_PAYMENTS",)):
     def b64(data):
         return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
     now = int(time.time())
     claims = {
         "iss": ISSUER, "aud": AUDIENCE, "sub": actor, "preferred_username": actor,
-        "azp": "openbank-admin-ui", "person_id": f"person-{actor}", "amr": ["pwd", "otp"],
-        "groups": ["ROLE_PAYMENTS"], "iat": now, "exp": now + 1200,
+        "azp": client, "person_id": f"person-{actor}", "amr": ["pwd", "otp"],
+        "groups": list(roles), "iat": now, "exp": now + 1200,
     }
     prefix = b64(b'{"alg":"RS256","typ":"JWT"}')
     unsigned = f"{prefix}.{b64(json.dumps(claims).encode())}"
@@ -114,8 +118,8 @@ def bearer(key, actor):
     return f"{unsigned}.{b64(signature)}"
 
 
-def unpack_policy(directory):
-    data = yaml.safe_load(BUNDLE.read_text())["data"]
+def unpack_policy(directory, bundle=BUNDLE):
+    data = yaml.safe_load(bundle.read_text())["data"]
     mounts = {"rules-data.yaml": "rules/data.yaml", "agents-data.yaml": "agents/data.yaml", "manifest.json": ".manifest"}
     for key in data:
         if key.endswith(".rego") or key in mounts:
@@ -124,7 +128,7 @@ def unpack_policy(directory):
             path.write_text(data[key])
 
 
-def run(directory):
+def run(directory, with_ledger=False):
     docker, docker_env = local_docker()
     for image in IMAGES.values():
         subprocess.run(docker + ["image", "inspect", image], env=docker_env, stdout=subprocess.DEVNULL, check=True)
@@ -156,16 +160,17 @@ def run(directory):
             "-e", f"POSTGRES_USER={DB}", "-e", "POSTGRES_PASSWORD", "-e", f"POSTGRES_DB={DB}",
         ])
         container("valkey", redis_port, 6379)
-        container("kafka", kafka_port, 9092, arguments=[
+        kafka = container("kafka", kafka_port, 9092, arguments=[
             "redpanda", "start", "--overprovisioned", "--smp", "1", "--memory", "512M", "--reserve-memory", "0M",
-            "--check=false", "--kafka-addr=0.0.0.0:9092", f"--advertise-kafka-addr=127.0.0.1:{kafka_port}",
+            "--check=false", "--kafka-addr=external://0.0.0.0:9092,internal://127.0.0.1:19092",
+            f"--advertise-kafka-addr=external://127.0.0.1:{kafka_port},internal://127.0.0.1:19092",
         ])
         temporal = container("temporal", temporal_port, 7233, arguments=[
             "server", "start-dev", "--ip", "0.0.0.0", "--headless", "--namespace", NS,
         ])
 
-        def sql(query):
-            return cli("exec", pg, "psql", "-XAt", "-U", DB, "-d", DB, "-v", "ON_ERROR_STOP=1", "-c", query)
+        def sql(query, database=DB):
+            return cli("exec", pg, "psql", "-XAt", "-U", DB, "-d", database, "-v", "ON_ERROR_STOP=1", "-c", query)
 
         def temporal_cli(*args):
             return cli("exec", temporal, "temporal", *args, "--address", "127.0.0.1:7233", "--namespace", NS, quiet=True)
@@ -198,13 +203,28 @@ def run(directory):
             "OPA_URL": opa, "OPA_TIMEOUT_MS": "5000",
         }
 
-        def app(name):
+        def app(name, **settings):
             main_port, management_port = port(), port()
-            env = {**app_env, "QUARKUS_HTTP_PORT": str(main_port), "QUARKUS_MANAGEMENT_PORT": str(management_port)}
-            child = launch(name, ["java", "-jar", str(RUNNER)], env)
+            env = {**app_env, **settings, "QUARKUS_HTTP_PORT": str(main_port), "QUARKUS_MANAGEMENT_PORT": str(management_port)}
+            properties = []
+            if settings:
+                fixture = settings["QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL"]
+                for name_prefix, client in (("quarkus.oidc-client", "openbank-services"),
+                                            ("quarkus.oidc-client.m2m", "openbank-domestic-payment")):
+                    properties.extend([
+                        f"-D{name_prefix}.auth-server-url={fixture}",
+                        f"-D{name_prefix}.discovery-enabled=false",
+                        f"-D{name_prefix}.token-path=/token/{client}",
+                        f"-D{name_prefix}.client-enabled=true",
+                    ])
+                env = {k: v for k, v in env.items() if not k.startswith("QUARKUS_OIDC_CLIENT_")}
+            child = launch(name, ["java", *properties, "-jar", str(RUNNER)], env)
             management = f"http://127.0.0.1:{management_port}"
             await_ready(name, lambda: http(management, "GET", "/q/health/ready"), child)
             return child, f"http://127.0.0.1:{main_port}"
+
+        if with_ledger:
+            return verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch, pg_port, temporal_cli)
 
         return verify(app, sql, temporal_cli, bearer(key, "synthetic-maker"), bearer(key, "synthetic-checker"))
 
@@ -259,12 +279,192 @@ def verify(app, sql, temporal, maker, checker):
     }
 
 
+def verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch, pg_port, temporal_cli):
+    payer = str(uuid.uuid4())
+    sql("create role openbank nologin")  # Role granted privileges by Balance migration V16.
+    end_to_end = f"RESTART-{uuid.uuid4().hex[:12]}"
+    allowed_clients = {"openbank-services", "openbank-domestic-payment", "openbank-transaction"}
+    payment = {
+        "debtorAccountId": payer, "debtorAccountNumber": "2000145399", "debtorBankCode": "2000",
+        "debtorName": "Synthetic payer", "creditorAccountNumber": "9876543211", "creditorBankCode": "0800",
+        "creditorName": "Synthetic payee", "amount": 40, "currency": "CZK", "priority": "STANDARD",
+        "endToEndId": end_to_end,
+    }
+
+    class Fixture(BaseHTTPRequestHandler):
+        def log_message(self, _format, *_args):
+            pass
+
+        def reply(self, body, media="application/json"):
+            payload = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", media)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_GET(self):
+            if self.path == f"/api/v1/accounts/{payer}":
+                self.reply({"id": payer, "currencyCode": "CZK"})
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            client = self.path.removeprefix("/token/")
+            if self.path.startswith("/token/") and client in allowed_clients:
+                self.reply({"access_token": bearer(key, f"service-account-{client}", client, ("ROLE_API",)),
+                            "token_type": "Bearer", "expires_in": 1200})
+            elif self.path == "/api/v1/sanctions/screen":
+                self.reply({"status": "CLEAR", "overallScore": 0, "matches": []})
+            elif self.path == "/api/v1/fraud/score":
+                self.reply({"verdict": "ALLOW", "score": 0})
+            elif self.path == "/api/v1/clearing/credit-transfers":
+                if ET.fromstring(body).findtext(".//{*}EndToEndId") != end_to_end:
+                    self.send_error(400)
+                    return
+                self.reply((
+                    '<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pacs.002.001.10"><FIToFIPmtStsRpt>'
+                    f'<TxInfAndSts><OrgnlEndToEndId>{end_to_end}</OrgnlEndToEndId><TxSts>ACSC</TxSts></TxInfAndSts>'
+                    '</FIToFIPmtStsRpt></Document>'
+                ).encode(), "application/xml")
+            else:
+                self.send_error(404)
+
+    fixture = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
+    cleanup.callback(fixture.server_close)
+    server = threading.Thread(target=fixture.serve_forever, daemon=True)
+    server.start()
+    cleanup.callback(fixture.shutdown)
+    fixture_url = f"http://127.0.0.1:{fixture.server_port}"
+    service_settings = {
+        "QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL": fixture_url,
+        "OIDC_CLIENT_SECRET": uuid.uuid4().hex,
+        "OIDC_M2M_CLIENT_SECRET": uuid.uuid4().hex,
+        "ACCOUNT_SERVICE_URL": fixture_url,
+    }
+    await_ready("Kafka", lambda: bool(cli("exec", kafka, "rpk", "cluster", "info", "-X", "brokers=127.0.0.1:19092", quiet=True)))
+    cli("exec", kafka, "rpk", "topic", "create", "openbank.ledger.journal.posted", "-X", "brokers=127.0.0.1:19092")
+
+    def start(name, component, extra=None, properties=()):
+        database = f"{name}_proof"
+        sql(f"create database {database}")
+        main_port, manage_port, opa_port = (port() for _ in range(3))
+        bundle = directory / f"{name}-bundle"
+        unpack_policy(bundle, ROOT / f"openbank-infra/gitops/components/{component}/{name}-opa-bundle.yaml")
+        opa = f"http://127.0.0.1:{opa_port}"
+        process = launch(f"{name}-opa", ["opa", "run", "--server", f"--addr=127.0.0.1:{opa_port}", "--bundle", str(bundle)])
+        await_ready(f"{name} OPA", lambda: http(opa, "GET", "/health?bundles=true"), process)
+        env = {
+            **app_env, "OPA_URL": opa, "QUARKUS_HTTP_PORT": str(main_port), "QUARKUS_MANAGEMENT_PORT": str(manage_port),
+            "QUARKUS_DATASOURCE_JDBC_URL": f"jdbc:postgresql://127.0.0.1:{pg_port}/{database}",
+            "QUARKUS_DATASOURCE_REACTIVE_URL": f"postgresql://127.0.0.1:{pg_port}/{database}",
+            "AUTHZ_FOUR_EYES_ENFORCE": "false", "QUARKUS_SCHEDULER_ENABLED": "true", "OPENBANK_OUTBOX_DISPATCH_ENABLED": "true",
+            **(extra or {}),
+        }
+        jar = ROOT / f"openbank-{name}-service/build/quarkus-app/quarkus-run.jar"
+        child = launch(name, ["java", "-XX:ActiveProcessorCount=2", "-Xmx384m", *properties, "-jar", str(jar)], env)
+        await_ready(name, lambda: http(f"http://127.0.0.1:{manage_port}", "GET", "/q/health/ready"), child)
+        print(f"{name} ready", flush=True, file=sys.stderr)
+        return f"http://127.0.0.1:{main_port}"
+
+    ledger = start("ledger", "ledger")
+    balance = start("balance", "balances", properties=("-Dmp.messaging.incoming.ledger-events-in.auto.offset.reset=earliest",))
+    build = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    transaction = start("transaction", "payments", {
+        "ACCOUNT_SERVICE_URL": fixture_url, "QUARKUS_OIDC_CLIENT_M2M_CLIENT_ENABLED": "true",
+        "QUARKUS_OIDC_CLIENT_M2M_AUTH_SERVER_URL": fixture_url, "QUARKUS_OIDC_CLIENT_M2M_DISCOVERY_ENABLED": "false",
+        "QUARKUS_OIDC_CLIENT_M2M_TOKEN_PATH": "/token/openbank-transaction",
+        "LEDGER_SERVICE_URL": ledger, "BALANCE_SERVICE_URL": balance,
+        "OPENBANK_TRANSACTION_WORKER_ENABLED": "true", "OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED": "true",
+        "OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME": "domestic-restart-proof",
+        "OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID": build,
+    })
+    await_ready("local Temporal deployment routed", lambda: bool(temporal_cli(
+        "worker", "deployment", "set-current-version", "--deployment-name", "domestic-restart-proof",
+        "--build-id", build, "--yes",
+    )))
+    operator = bearer(key, "synthetic-operator", roles=("ROLE_OPERATOR", "ROLE_PAYMENTS"))
+    balance_path = f"/api/v1/balances/{payer}"
+    http(balance, "POST", f"{balance_path}/initialize", token=operator,
+         body={"currency": "CZK", "initialAmount": 0}, status=201)
+    journals = "/api/v1/journals"
+    funding_id = str(uuid.uuid4())
+    today = datetime.date.today().isoformat()
+    lines = [
+        {"glAccountId": f"a0000000-0000-0000-0000-00000000000{code}", "side": side,
+         "amount": 100, "currencyCode": "CZK", "baseAmount": 100, "baseCurrencyCode": "CZK", "subAccountId": account}
+        for code, side, account in ((1, "DEBIT", None), (2, "CREDIT", payer))
+    ]
+    http(ledger, "POST", journals, token=operator, status=201, body={
+        "idempotencyKey": f"funding-{funding_id}", "transactionId": funding_id, "entryDate": today, "valueDate": today,
+        "description": "Isolated proof funding", "createdBy": str(uuid.uuid4()), "lines": lines,
+    })
+
+    def booked():
+        return http(balance, "GET", f"{balance_path}/CZK", token=operator)[0]["bookedAmount"]
+
+    await_ready("funding projected", lambda: booked() == 100)
+    domestic_settings = {
+        **service_settings,
+        "TRANSACTION_SERVICE_URL": transaction, "SANCTIONS_SERVICE_URL": fixture_url,
+        "FRAUD_SERVICE_URL": fixture_url, "CLEARING_SIMULATOR_URL": fixture_url,
+        "DOMESTIC_SCHEME_SUBMISSION_ENABLED": "true",
+    }
+    maker = bearer(key, "synthetic-maker")
+    submission = {"Idempotency-Key": f"restart-ledger-{uuid.uuid4()}"}
+    first, base = app("first", **domestic_settings)
+    created, _ = http(base, "POST", PAYMENTS, token=maker, headers=submission, body=payment, status=201)
+    pid = uuid.UUID(created["id"])
+    domestic_status = f"select status from domestic_payments where payment_id='{pid}'"
+    assert sql(domestic_status) == "RECEIVED"
+    assert sql("select count(*) from transactions", "transaction_proof") == "0"
+    stop(first)
+    second, base = app("second", **domestic_settings, OPENBANK_DOMESTIC_WORKER_ENABLED="true")
+    assert second.pid != first.pid
+    replayed, headers = http(base, "POST", PAYMENTS, token=maker, headers=submission, body=payment, status=201)
+    assert uuid.UUID(replayed["id"]) == pid
+    assert headers["X-Idempotency-Replayed"] == "true"
+    await_ready("payment SETTLED", lambda: sql(domestic_status) == "SETTLED", second)
+    assert sql("select count(*) from domestic_payments") == "1"
+    assert sql("select count(*) from transactions", "transaction_proof") == "1"
+    transaction_id, status = sql(
+        f"select id,status from transactions where idempotency_key='domestic-settlement-{pid}'", "transaction_proof"
+    ).split("|")
+    assert status == "COMPLETED"
+    uuid.UUID(transaction_id)
+    posted, _ = http(ledger, "GET", f"{journals}/transaction/{transaction_id}", token=operator)
+    assert sql(f"select booking_transaction_id from domestic_payments where payment_id='{pid}'") == transaction_id
+    assert len(posted) == 1
+    journal = posted[0]
+    assert journal["status"] == "POSTED"
+    assert journal["transactionId"] == transaction_id
+    assert {(line["side"], line.get("subAccountId"), line["currencyCode"], line["amount"])
+            for line in journal["lines"]} == {("DEBIT", payer, "CZK", 40), ("CREDIT", None, "CZK", 40)}
+    assert len(journal["lines"]) == 2
+    for workflow in (f"domestic-payment-{pid}", f"payment-{transaction_id}"):
+        assert len(json.loads(temporal_cli(
+            "workflow", "list", "--query", f"WorkflowId = '{workflow}'", "--output", "json",
+        ))) == 1
+    await_ready("payment projected", lambda: booked() == 60)
+    return {"result": "PASS", "processes": [first.pid, second.pid], "paymentRows": 1,
+            "transactionRows": 1, "domesticStatus": "SETTLED", "postedJournals": 1,
+            "debitAmountCzk": 40, "bookedBalanceCzk": booked(), "domesticWorkflowCount": 1,
+            "transactionWorkflowCount": 1}
+
+
 def main():
     if sys.argv[1:] == ["--images"]:
         print("\n".join(IMAGES.values()))
         return
-    if sys.argv[1:] or not __debug__ or not RUNNER.is_file():
-        raise SystemExit("Build the PostgreSQL fast-jar and run the proof without arguments or Python optimization")
+    if sys.argv[1:] not in ([], ["--ledger"]) or not __debug__:
+        raise SystemExit("Run the proof without Python optimization and with either no arguments or --ledger")
+    jars = [RUNNER]
+    if sys.argv[1:] == ["--ledger"]:
+        jars.extend(ROOT / f"openbank-{name}-service/build/quarkus-app/quarkus-run.jar"
+                    for name in ("balance", "ledger", "transaction"))
+    if missing := [str(jar.relative_to(ROOT)) for jar in jars if not jar.is_file()]:
+        raise SystemExit("Build fast-jar artifacts before running the proof: " + ", ".join(missing))
 
     def terminate(_signal, _frame):
         raise SystemExit(143)
@@ -272,7 +472,7 @@ def main():
     signal.signal(signal.SIGTERM, terminate)
     directory = Path(tempfile.mkdtemp(prefix="openbank-domestic-restart-proof-"))
     try:
-        result = run(directory)
+        result = run(directory, with_ledger=sys.argv[1:] == ["--ledger"])
     except BaseException:
         print(f"Restart proof logs retained for local diagnosis in {directory}", file=sys.stderr)
         raise

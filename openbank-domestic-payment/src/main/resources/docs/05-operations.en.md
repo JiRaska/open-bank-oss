@@ -253,4 +253,15 @@ OPENBANK_APPROVAL_STORE=postgres QUARKUS_PROFILE=restart-proof ./gradlew :openba
 python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py
 ```
 
-The test uses disposable loopback PostgreSQL, Valkey, Redpanda and Temporal. It runs two fast-jar processes with the deployed OPA policy and synthetic signed bearer tokens. After the first process stops, a submitted payment must replay with the same ID while a pending approval remains available to a distinct checker. The proof covers one payment aggregate, one submission event, one status-change event and one Temporal workflow. PostgreSQL failover and downstream ledger posting require separate tests.
+The test uses disposable loopback PostgreSQL, Valkey, Redpanda and Temporal. It runs two fast-jar processes with the deployed OPA policy and synthetic signed bearer tokens. After the first process stops, a submitted payment must replay with the same ID while a pending approval remains available to a distinct checker. The proof covers one payment aggregate, one submission event, one status-change event and one Temporal workflow. PostgreSQL failover requires an environment with replicated PostgreSQL.
+
+### Reproduce the local restart and Ledger posting proof
+
+Build the three downstream fast-jars and run the same harness in Ledger mode. The PostgreSQL Domestic Payment fast-jar and infrastructure image digests from the approval proof are also required.
+
+```sh
+QUARKUS_PROFILE=restart-proof ./gradlew :openbank-transaction-service:quarkusBuild :openbank-ledger-service:quarkusBuild :openbank-balance-service:quarkusBuild
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --ledger
+```
+
+This mode submits a synthetic payment before Domestic Payment starts its worker. After the process stops, a second process starts the worker and receives the same request and idempotency key. The test checks the replayed payment ID, a single settled payment, a single completed Transaction linked to that payment, one Temporal execution per service and a single posted Ledger journal. After funding the payer with 100 CZK through Ledger, it checks that the 40 CZK debit projects to a 60 CZK booked balance through Redpanda. The locally issued bearer tokens exercise the deployed OPA policies. The clearing acknowledgement, screening results and account metadata come from loopback fixtures.
