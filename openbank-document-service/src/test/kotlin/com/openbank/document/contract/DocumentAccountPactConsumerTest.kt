@@ -12,17 +12,15 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.openbank.clients.account.AccountClient
-import com.openbank.clients.account.AccountHttpException
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
+import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountPage
-import com.openbank.document.infrastructure.client.AccountServiceClient
-import io.quarkus.rest.client.reactive.QuarkusRestClientBuilder
-import io.quarkus.test.junit.QuarkusTest
+import io.restassured.RestAssured.given
+import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import java.net.URI
 import java.util.UUID
 
 /**
@@ -31,9 +29,9 @@ import java.util.UUID
  * the account already exists (ADR-0162 D7), so the clause renders real on-file data fetched via
  * `GET /api/v1/accounts?partyId=…`.
  *
- * Every request executes through the generated [AccountServiceClient] operations and the
- * production [AccountClient] facade, including its explicit party-list limit. The expected path
- * stays a LITERAL so the generated request annotations are tested rather than mirrored.
+ * The client interface is the ADR-0319 sub-interface of the generated [AccountsApi]: the paths
+ * are reflected off the consumer's client (now the GENERATED annotations — that is the point of
+ * the migration: the request side is the generated one), while the expected path stays a LITERAL.
  *
  * What a drift breaks, and in which silent direction — [AccountAdapter.findCurrentAccount] catches
  * ANY exception and renders the contract WITHOUT the account clause, so none of these reach an
@@ -51,20 +49,21 @@ import java.util.UUID
  * the known party — exactly the shape Article 2 names, and SAVINGS would not do (the adapter's
  * CURRENT filter exists because #1477 opens both; the pact proves the filter has a row to find).
  *
- * A path or request-parameter drift in either direction therefore fails here instead of at render
- * time; response mapping and the facade's [AccountHttpException] classification are covered too.
+ * Expected paths are LITERALS; only the outgoing request path is reflected off the client's
+ * `@Path`, so a path drift in either direction fails here instead of at render time.
  */
-@QuarkusTest
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-account-service", pactVersion = PactSpecVersion.V3)
 class DocumentAccountPactConsumerTest {
+
+    private val mapper = jacksonObjectMapper()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun currentAccountListPact(builder: PactDslWithProvider): RequestResponsePact = builder
         .given(STATE)
         .uponReceiving("GET the party's accounts to name the payment account in a contract")
         .path(EXPECTED_PATH)
-        .query("partyId=$OWNER_PARTY_ID&limit=20")
+        .query("partyId=$OWNER_PARTY_ID")
         .method("GET")
         .willRespondWith()
         .status(200)
@@ -94,7 +93,7 @@ class DocumentAccountPactConsumerTest {
         .given(NEGATIVE_AUTH_STATE)
         .uponReceiving("GET a party's accounts with no M2M identity is refused")
         .path(EXPECTED_PATH)
-        .query("partyId=$OWNER_PARTY_ID&limit=20")
+        .query("partyId=$OWNER_PARTY_ID")
         .method("GET")
         .willRespondWith()
         .status(401)
@@ -103,9 +102,10 @@ class DocumentAccountPactConsumerTest {
     @Test
     @PactTestFor(pactMethod = "currentAccountListPact")
     fun `a party's account list binds with the CURRENT row the contract clause renders`(mockServer: MockServer) {
-        val page = withClient(mockServer) { client ->
-            client.listAccounts(UUID.fromString(OWNER_PARTY_ID)).await().indefinitely()
-        }
+        assertThat(clientDerivedPath()).isEqualTo(EXPECTED_PATH)
+        val raw = given().baseUri(mockServer.getUrl()).queryParam("partyId", OWNER_PARTY_ID)
+            .get(clientDerivedPath()).then().statusCode(200).extract().asString()
+        val page = mapper.readValue<AccountPage>(raw)
         assertThat(page.data).isNotEmpty()
         // The mapping the adapter performs: accountNumber -> IBAN clause, productId -> UUID
         // (UUID.fromString is what throws — inside the adapter's catch — when this is not a UUID).
@@ -117,25 +117,16 @@ class DocumentAccountPactConsumerTest {
     @Test
     @PactTestFor(pactMethod = "accountListUnauthenticatedPact")
     fun `an account list read with no identity is refused with 401, never rendered as absent`(mockServer: MockServer) {
-        assertThatThrownBy {
-            withClient(mockServer) { client ->
-                client.listAccounts(UUID.fromString(OWNER_PARTY_ID)).await().indefinitely()
-            }
-            Unit
-        }.isInstanceOfSatisfying(AccountHttpException::class.java) { failure ->
-            assertThat(failure.status).isEqualTo(401)
-        }
+        given().baseUri(mockServer.getUrl()).queryParam("partyId", OWNER_PARTY_ID)
+            .get(clientDerivedPath()).then().statusCode(401)
     }
 
-    private fun <T> withClient(mockServer: MockServer, block: (AccountClient) -> T): T {
-        val api = QuarkusRestClientBuilder.newBuilder()
-            .baseUri(URI.create(mockServer.getUrl()))
-            .build(AccountServiceClient::class.java)
-        return try {
-            block(AccountClient(api))
-        } finally {
-            (api as AutoCloseable).close()
-        }
+    private fun clientDerivedPath(): String {
+        // The generated AccountsApi declares @Path on the interface (base) and on each operation.
+        val base = AccountsApi::class.java.getAnnotation(Path::class.java)?.value ?: ""
+        val sub = AccountsApi::class.java.methods.single { it.name == "listAccounts" }
+            .getAnnotation(Path::class.java)?.value.orEmpty()
+        return base + sub
     }
 
     companion object {

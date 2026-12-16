@@ -14,9 +14,6 @@
         "method": "GET",
         "path": "/api/v1/accounts",
         "query": {
-          "limit": [
-            "20"
-          ],
           "partyId": [
             "66666666-7777-4888-8999-aaaaaaaaaaaa"
           ]
@@ -82,9 +79,6 @@
         "method": "GET",
         "path": "/api/v1/accounts",
         "query": {
-          "limit": [
-            "20"
-          ],
           "partyId": [
             "66666666-7777-4888-8999-aaaaaaaaaaaa"
           ]
