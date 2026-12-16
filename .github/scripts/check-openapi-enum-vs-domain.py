@@ -303,6 +303,14 @@ BASELINE: dict[str, str] = {
     # exception. The v1 resource independently enforces the same seven-value allow-list (#10760).
     "openbank-sanctions-service:CNB_DOMESTIC,EU_CONSOLIDATED,FATF_HIGH_RISK,HM_TREASURY,OFAC_SDN,PEP_GLOBAL,UN_CONSOLIDATED":
         "#10760 — v1 SanctionsListType: deliberate compatibility subset; CZ_TERRORISTS is v3-only.",
+    # NOT drift — the frozen v1 response vocabulary (#15752). The v2 contract (2.0.0) publishes
+    # the complete IncidentCategory (incl. OPERATIONAL_OUTAGE) and pairs exactly; the v1
+    # LegacyIctIncident response keeps the pre-#15752 eleven-value enum because the v1 resource
+    # maps the new category to OTHER for backward compatibility, so v1 clients never receive a
+    # value they do not know. Same shape as the sanctions v1 SanctionsListType entry above.
+    "openbank-security-scanner:AUTHENTICITY,AVAILABILITY,CONFIDENTIALITY,DATA_BREACH,DDOS,INSIDER_THREAT,INTEGRITY,OTHER,RANSOMWARE,SUPPLY_CHAIN,UNAUTHORIZED_ACCESS":
+        "#15752 — v1 LegacyIctIncident.category: deliberate compatibility subset; "
+        "OPERATIONAL_OUTAGE is v2-only, v1 maps it to OTHER.",
 }
 
 SPEC_ENUM_INLINE = re.compile(r"enum:\s*\[([^\]]*)\]")
