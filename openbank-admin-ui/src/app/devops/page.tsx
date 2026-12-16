@@ -10,6 +10,7 @@ import {
   Info, Zap,
 } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { useAuth } from '@/lib/auth/useAuth'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
@@ -81,9 +82,9 @@ function DoraLevelBadge({ level, large }: { level: DoraLevel; large?: boolean })
   )
 }
 
-function DoraCard({ icon, titleEn, titleCs, value, sub, level, note, noDataMsg }: {
+function DoraCard({ icon, title, value, sub, level, note, noDataMsg }: {
   icon: React.ReactNode
-  titleEn: string; titleCs: string
+  title: Bilingual
   value: string | null
   sub: string | null
   level: DoraLevel
@@ -116,7 +117,7 @@ function DoraCard({ icon, titleEn, titleCs, value, sub, level, note, noDataMsg }
           {value ?? '—'}
         </div>
         <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '2px' }}>
-          {t(titleCs, titleEn)}
+          {t(title.cs, title.en)}
         </div>
         {sub && <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{sub}</div>}
         {!value && noDataMsg && (
@@ -407,8 +408,7 @@ function DevOpsContent() {
           <div className="grid-4" style={{ marginBottom: '28px' }}>
             <DoraCard
               icon={<Rocket size={18} />}
-              titleEn="Merged Changes (proxy)"
-              titleCs="Sloučené změny (proxy)"
+              title={bi('Sloučené změny (proxy)', 'Merged Changes (proxy)')}
               value={df?.description ?? null}
               sub={df?.count30d != null ? t(`${df.count30d} změn za 30 dní`, `${df.count30d} changes in last 30 days`) : null}
               level={df?.level ?? null}
@@ -417,8 +417,7 @@ function DevOpsContent() {
             />
             <DoraCard
               icon={<Clock size={18} />}
-              titleEn="Lead Time for Changes"
-              titleCs="Průběžná doba změny"
+              title={bi('Průběžná doba změny', 'Lead Time for Changes')}
               value={lt?.description ?? null}
               sub={t('Medián: commit → trunk', 'Median: commit → trunk')}
               level={lt?.level ?? null}
@@ -427,8 +426,7 @@ function DevOpsContent() {
             />
             <DoraCard
               icon={<AlertTriangle size={18} />}
-              titleEn="Change Failure Rate"
-              titleCs="Chybovost nasazení"
+              title={bi('Chybovost nasazení', 'Change Failure Rate')}
               value={cfr?.pct != null ? `${cfr.pct}%` : null}
               sub={t('30denní 5xx chybová sazba (proxy)', '30-day 5xx error rate (proxy)')}
               level={cfr?.level ?? null}
@@ -437,8 +435,7 @@ function DevOpsContent() {
             />
             <DoraCard
               icon={<Wrench size={18} />}
-              titleEn="Mean Time to Restore"
-              titleCs="Průměrná doba obnovy"
+              title={bi('Průměrná doba obnovy', 'Mean Time to Restore')}
               value={mttr?.hours != null ? `${mttr.hours}h` : null}
               sub={t('Čas od incidentu do obnovy služby', 'Time from incident to service restore')}
               level={mttr?.level ?? null}

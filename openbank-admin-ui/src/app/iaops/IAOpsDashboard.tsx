@@ -14,6 +14,7 @@ import {
   AlertOctagon, ChevronRight, Sparkles, Hand, Fingerprint,
 } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import type { UnavailableKind } from '@/components/feedback/DataUnavailable'
@@ -610,9 +611,8 @@ function IAOpsContent({ section }: { section: IAOpsSection }) {
       {section === 'costs' && (
           <div>
             <ContextualInsights dashboardUid="openbank-ai" panels={AI_INSIGHTS}
-              titleCs="Cena a spolehlivost AI" titleEn="AI cost and reliability"
-              descriptionCs="Kolik agentní provoz stojí, jak rychle odpovídá a kdy se požadavky neprovedly."
-              descriptionEn="What agent operations cost, how quickly they respond and when requests were not executed." />
+              title={bi('Cena a spolehlivost AI', 'AI cost and reliability')}
+              description={bi('Kolik agentní provoz stojí, jak rychle odpovídá a kdy se požadavky neprovedly.', 'What agent operations cost, how quickly they respond and when requests were not executed.')} />
             {!loading && !unavailable && <AgentInsightsPanel
               icon={<AlertOctagon size={16} />}
               title={t('Cost anomálie', 'Cost Anomalies')}
