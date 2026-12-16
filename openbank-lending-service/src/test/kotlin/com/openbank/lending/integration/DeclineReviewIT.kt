@@ -221,6 +221,13 @@ class DeclineReviewIT {
             body("applicationId", equalTo(confirmedApp))
         } Extract { path<String>("id") }
 
+        customerRequest(PARTY_A, confirmedApp, requestKey) Then {
+            statusCode(201)
+            header("X-Idempotency-Replayed", "true")
+            body("id", equalTo(confirmedReview))
+            body("status", equalTo("REQUESTED"))
+            body("applicationId", equalTo(confirmedApp))
+        }
         customerRequest(PARTY_A, confirmedApp) Then {
             statusCode(200)
             body("id", equalTo(confirmedReview))
