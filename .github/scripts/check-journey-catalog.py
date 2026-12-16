@@ -31,9 +31,9 @@
 #        while others still run produces no alert at all. Per-journey or nothing.
 #     5. every journey — active or planned — declares its falsification. A journey that has
 #        only ever been green is unfalsified, the same rule gates.yaml applies to CI gates.
-#     6. a `planned` journey names what blocks it. Without this the file becomes a wish list,
-#        and a gap that is written down but unexplained decays into background noise the same
-#        way an untriaged advisory finding does.
+#     6. a `planned` journey names what blocks it. It may claim a staged CronJob only if the
+#        committed manifest is suspended and matches its target cadence. A gap without a
+#        stated blocker decays into background noise like an untriaged advisory finding.
 #
 # WHAT IT DELIBERATELY DOES NOT CHECK
 #   Whether the journey's assertions are any good, and whether the capability text is true.
@@ -101,9 +101,11 @@ def load_docs(path: pathlib.Path):
 
 
 def find_journey_cronjobs(root: pathlib.Path):
-    """Every CronJob on disk whose name starts with `journey-`, as {name: file}."""
-    found = {}
-    for path in sorted((root / COMPONENTS).rglob("*.yaml")):
+    """Keep every journey CronJob name and path so duplicate claims cannot hide a workload."""
+    found = []
+    paths = sorted(path for path in (root / COMPONENTS).rglob("*.y*ml")
+                   if path.suffix in {".yaml", ".yml"} and path.is_file())
+    for path in paths:
         try:
             docs = load_docs(path)
         except yaml.YAMLError:
@@ -115,7 +117,7 @@ def find_journey_cronjobs(root: pathlib.Path):
                 continue
             name = (doc.get("metadata") or {}).get("name", "")
             if name.startswith(CRONJOB_PREFIX):
-                found[name] = path.relative_to(root).as_posix()
+                found.append((name, path.relative_to(root).as_posix()))
     return found
 
 
@@ -145,6 +147,8 @@ def cronjob_facts(root: pathlib.Path, rel_path: str, journey_id: str):
         if (doc.get("metadata") or {}).get("name") != f"{CRONJOB_PREFIX}{journey_id}":
             continue
         spec = doc.get("spec") or {}
+        if spec.get("suspend") is True:
+            return spec.get("schedule"), defined_configmaps, f"{rel_path}: active journey CronJob is suspended"
         pod = (((spec.get("jobTemplate") or {}).get("spec") or {}).get("template") or {}).get("spec") or {}
         mounted = {
             (v.get("configMap") or {}).get("name")
@@ -162,6 +166,34 @@ def cronjob_facts(root: pathlib.Path, rel_path: str, journey_id: str):
             )
         return spec.get("schedule"), defined_configmaps, None
     return None, defined_configmaps, f"{rel_path} defines no CronJob named {CRONJOB_PREFIX}{journey_id}"
+
+
+def staged_cronjob_error(
+    root: pathlib.Path, rel_path: str, journey_id: str, target_schedule: str, target_time_zone: str,
+):
+    """Check a staged CronJob claim without promoting its script or alert to active."""
+    path = root / rel_path
+    if not path.resolve().is_relative_to((root / COMPONENTS).resolve()) or not path.is_file():
+        return f"staged CronJob manifest not found under {COMPONENTS}: {rel_path}"
+    try:
+        docs = load_docs(path)
+    except yaml.YAMLError as exc:
+        return f"staged CronJob manifest is not valid YAML: {rel_path} ({exc})"
+    name = f"{CRONJOB_PREFIX}{journey_id}"
+    matches = [
+        doc for doc in docs if isinstance(doc, dict) and doc.get("kind") == "CronJob"
+        and (doc.get("metadata") or {}).get("name") == name
+    ]
+    if len(matches) != 1:
+        return f"{rel_path} must define exactly one staged CronJob named {name}"
+    spec = matches[0].get("spec") or {}
+    if spec.get("suspend") is not True:
+        return f"{rel_path}: planned journey CronJob must explicitly set spec.suspend: true"
+    if spec.get("schedule") != target_schedule:
+        return f"{rel_path}: staged manifest schedule {spec.get('schedule')!r} != target_schedule {target_schedule!r}"
+    if spec.get("timeZone") != target_time_zone:
+        return f"{rel_path}: staged manifest timeZone {spec.get('timeZone')!r} != target_time_zone {target_time_zone!r}"
+    return None
 
 
 def workflow_facts(root: pathlib.Path, rel_path: str, schedule: str, workflow_name: str):
@@ -270,6 +302,8 @@ def check(root: pathlib.Path):
     findings = []
     seen_ids = set()
     claimed_cronjobs = {}
+    active_cronjobs = set()
+    staged_cronjobs = set()
 
     for entry in journeys:
         if not isinstance(entry, dict):
@@ -316,9 +350,26 @@ def check(root: pathlib.Path):
             target_schedule = str(entry.get("target_schedule") or "")
             if target_schedule and not CRON_EXPRESSION.match(target_schedule):
                 findings.append(f"{jid}: target_schedule is not a five-field cron expression")
+            if any(field in entry for field in ("cronjob", "workflow", "workflow_name", "schedule")):
+                findings.append(f"{jid}: planned journeys can claim only a `staged_cronjob`")
+            if "staged_cronjob" in entry:
+                rel = entry["staged_cronjob"]
+                zone = entry.get("target_time_zone")
+                if not isinstance(rel, str) or not rel:
+                    findings.append(f"{jid}: staged_cronjob must be a non-empty manifest path")
+                elif not isinstance(zone, str) or not zone.strip():
+                    findings.append(f"{jid}: a staged CronJob requires an explicit target_time_zone")
+                else:
+                    error = staged_cronjob_error(root, rel, jid, target_schedule, zone)
+                    if error:
+                        findings.append(f"{jid}: {error}")
+                    claimed_cronjobs[f"{CRONJOB_PREFIX}{jid}"] = rel
+                    staged_cronjobs.add(jid)
             continue
         if status != "active":
             continue
+        if "staged_cronjob" in entry:
+            findings.append(f"{jid}: active journeys cannot declare a staged CronJob")
 
         # Test Intelligence projects a journey's verdict onto the components it `covers`; an
         # active journey covering nothing is a green or red run no component's matrix row can
@@ -365,6 +416,7 @@ def check(root: pathlib.Path):
         if not rel:
             continue
         claimed_cronjobs[f"{CRONJOB_PREFIX}{jid}"] = rel
+        active_cronjobs.add(jid)
         schedule, _, error = cronjob_facts(root, rel, jid)
         if error:
             findings.append(f"{jid}: {error}")
@@ -376,10 +428,16 @@ def check(root: pathlib.Path):
             )
 
     on_disk = find_journey_cronjobs(root)
-    for name, path in sorted(on_disk.items()):
-        if name not in claimed_cronjobs:
+    unclaimed = 0
+    seen_cronjobs = set()
+    for name, path in sorted(on_disk):
+        if name in seen_cronjobs:
+            findings.append(f"{name} ({path}) duplicates another journey CronJob")
+        seen_cronjobs.add(name)
+        if claimed_cronjobs.get(name) != path:
+            unclaimed += 1
             findings.append(
-                f"{name} ({path}) is a journey CronJob that no catalog entry claims — "
+                f"{name} ({path}) is a journey CronJob that no catalog entry claims at that path — "
                 "a journey outside the catalog can be deleted with nothing noticing"
             )
 
@@ -387,17 +445,15 @@ def check(root: pathlib.Path):
     if rules_error:
         findings.append(rules_error)
     else:
-        for name in sorted(claimed_cronjobs):
-            jid = name[len(CRONJOB_PREFIX):]
-            if jid not in covered:
-                findings.append(
-                    f"{jid}: no per-journey absent() alert in {RULES} — a regex alert cannot "
-                    "detect the absence of one journey while others still report"
-                )
-    # Subjects are the catalog entries plus any journey CronJob the catalog does not claim —
-    # i.e. everything this gate had an opinion about. Counting only the entries would let a
-    # catalog emptied to one line still clear a floor set for the corpus it used to have.
-    return findings, None, len(journeys) + len(set(on_disk) - set(claimed_cronjobs))
+        for jid in sorted(active_cronjobs - covered):
+            findings.append(
+                f"{jid}: no per-journey absent() alert in {RULES} — a regex alert cannot "
+                "detect the absence of one journey while others still report"
+            )
+        for jid in sorted(staged_cronjobs & covered):
+            findings.append(f"{jid}: a planned staged CronJob must not have a live journey alert in {RULES}")
+    # Count the catalog plus every unclaimed manifest, even when it shares a claimed name.
+    return findings, None, len(journeys) + unclaimed
 
 
 SELF_TEST_CATALOG_OK = """
@@ -548,6 +604,71 @@ def self_test():
         SELF_TEST_CATALOG_OK,
         SELF_TEST_CRONJOB + "\n---\n" + SELF_TEST_CRONJOB.replace("journey-demo", "journey-orphan"),
         SELF_TEST_RULES, expect_finding=True)
+
+    staged_claim = '    target_schedule: "0 * * * *"\n'
+    staged_path = f"{COMPONENTS}/observability/cronjob-journey-demo.yaml"
+    staged_catalog = SELF_TEST_CATALOG_OK.replace(
+        staged_claim, staged_claim + f'    staged_cronjob: {staged_path}\n    target_time_zone: Etc/UTC\n',
+    )
+    staged_manifest = """
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: journey-later
+spec:
+  schedule: "0 * * * *"
+  timeZone: Etc/UTC
+  suspend: true
+"""
+    run("planned suspended CronJob may be claimed without a live alert",
+        staged_catalog, SELF_TEST_CRONJOB + staged_manifest, SELF_TEST_RULES, expect_finding=False)
+    run("a staged .yml claim is discovered and checked",
+        staged_catalog.replace("cronjob-journey-demo.yaml", "cronjob-journey-demo.yml"),
+        SELF_TEST_CRONJOB + staged_manifest, SELF_TEST_RULES, expect_finding=False,
+        cronjob_name="cronjob-journey-demo.yml")
+    run("an unclaimed suspended CronJob still fails",
+        SELF_TEST_CATALOG_OK, SELF_TEST_CRONJOB + staged_manifest, SELF_TEST_RULES, expect_finding=True)
+    for value in ("false", '"true"'):
+        run(f"planned claimed CronJob requires boolean true, rejects {value}",
+            staged_catalog, SELF_TEST_CRONJOB + staged_manifest.replace("suspend: true", f"suspend: {value}"),
+            SELF_TEST_RULES, expect_finding=True)
+    run("planned claimed CronJob with suspension omitted fails",
+        staged_catalog, SELF_TEST_CRONJOB + staged_manifest.replace("  suspend: true\n", ""),
+        SELF_TEST_RULES, expect_finding=True)
+    run("planned claimed CronJob must match its target cadence",
+        staged_catalog, SELF_TEST_CRONJOB + staged_manifest.replace("0 * * * *", "1 * * * *"),
+        SELF_TEST_RULES, expect_finding=True)
+    run("planned claimed CronJob must match its target time zone",
+        staged_catalog, SELF_TEST_CRONJOB + staged_manifest.replace("Etc/UTC", "Europe/Prague"),
+        SELF_TEST_RULES, expect_finding=True)
+    run("planned claim must point at the exact manifest",
+        staged_catalog.replace(f"staged_cronjob: {staged_path}", f"staged_cronjob: {staged_path}.missing"),
+        SELF_TEST_CRONJOB + staged_manifest, SELF_TEST_RULES, expect_finding=True)
+    run("planned claim must not introduce a live journey alert",
+        staged_catalog, SELF_TEST_CRONJOB + staged_manifest,
+        SELF_TEST_RULES + '        - alert: JourneyMissing\n          expr: absent(up{cronjob="journey-later"})\n',
+        expect_finding=True)
+    run("suspended CronJob cannot masquerade as an active journey",
+        SELF_TEST_CATALOG_OK, SELF_TEST_CRONJOB.replace("  jobTemplate:", "  suspend: true\n  jobTemplate:"),
+        SELF_TEST_RULES, expect_finding=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        write_tree(root, staged_catalog, SELF_TEST_CRONJOB + staged_manifest, SELF_TEST_RULES)
+        cases.append(("staged claims do not enter the active CI executor set", active_ids(root) == ["demo"], []))
+        duplicate = root / COMPONENTS / "observability/duplicate-journey-later.yml"
+        duplicate.write_text(staged_manifest.replace("suspend: true", "suspend: false"), encoding="utf-8")
+        orphan = root / COMPONENTS / "observability/orphan-journey.yml"
+        orphan.write_text(staged_manifest.replace("journey-later", "journey-orphan").replace(
+            "suspend: true", "suspend: false",
+        ), encoding="utf-8")
+        findings, fatal, _ = check(root)
+        cases.append(("an unsuspended .yml duplicate cannot hide behind a staged claim",
+                      fatal is None and any("duplicate-journey-later.yml" in finding
+                                            and "duplicates" in finding for finding in findings), findings))
+        cases.append(("an unsuspended .yml orphan cannot escape discovery",
+                      fatal is None and any("orphan-journey.yml" in finding
+                                            and "no catalog entry claims" in finding for finding in findings), findings))
 
     run("active journey with no per-journey absent() alert",
         SELF_TEST_CATALOG_OK, SELF_TEST_CRONJOB,

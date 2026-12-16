@@ -4,6 +4,7 @@
 
 'use client'
 
+import { bi, pick, type Bilingual } from '@/lib/i18n/bilingual'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { StatusBadge } from '@/components/ui'
 import type { Policy, PolicyRule } from './model'
@@ -12,11 +13,11 @@ const OPERATOR_GLYPH: Record<string, string> = {
   GT: '>', GTE: '≥', LT: '<', LTE: '≤', EQ: '=', NEQ: '≠', IN: '∈', NOT_IN: '∉',
 }
 
-const KIND_LABEL_CS: Record<string, string> = {
-  EXCLUSION: 'Vyloučení', ELIGIBILITY: 'Způsobilost', AFFORDABILITY: 'Bonita', PRICING_BAND: 'Cenové pásmo',
-}
-const KIND_LABEL_EN: Record<string, string> = {
-  EXCLUSION: 'Exclusion', ELIGIBILITY: 'Eligibility', AFFORDABILITY: 'Affordability', PRICING_BAND: 'Pricing band',
+const KIND_LABELS: Record<string, Bilingual> = {
+  EXCLUSION: bi('Vyloučení', 'Exclusion'),
+  ELIGIBILITY: bi('Způsobilost', 'Eligibility'),
+  AFFORDABILITY: bi('Bonita', 'Affordability'),
+  PRICING_BAND: bi('Cenové pásmo', 'Pricing band'),
 }
 
 /** The rule as a credit officer would read it: `DSTI ≤ 0.45`, `RESIDENCY ∈ {CZ, DE, SK}`. */
@@ -43,7 +44,7 @@ type Props = {
 export function PolicyTables({ policy, hits, sample }: Props) {
   const { t, language } = useLanguage()
   const numberLocale = language === 'cs' ? 'cs-CZ' : 'en-GB'
-  const kindLabel = (k: string) => (language === 'cs' ? KIND_LABEL_CS[k] : KIND_LABEL_EN[k]) ?? k
+  const kindLabel = (k: string) => pick(KIND_LABELS[k] ?? k, language)
   const order = ['EXCLUSION', 'ELIGIBILITY', 'AFFORDABILITY', 'PRICING_BAND']
   const tables = [...policy.tables].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || b.version - a.version)
   const th = { padding: '8px 12px', fontSize: 11, color: 'var(--text-tertiary)', textAlign: 'left' } as const

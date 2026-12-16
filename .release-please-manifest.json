@@ -1,6 +1,6 @@
 {
-  "openbank-account-service": "0.43.2",
-  "openbank-admin-ui": "4.46.1",
+  "openbank-account-service": "0.44.0",
+  "openbank-admin-ui": "4.46.4",
   "openbank-agent-service": "1.36.0",
   "openbank-aml-service": "0.22.0",
   "openbank-anacredit-service": "0.11.2",
@@ -69,7 +69,7 @@
   "openbank-wealth-service": "0.3.2",
   "openbank-context-service": "0.5.1",
   "openbank-risk-engine": "0.34.0",
-  "openbank-treasury-service": "0.23.0",
+  "openbank-treasury-service": "0.23.1",
   "openbank-card-processing-service": "0.8.0",
   "openbank-products": "0.8.0",
   "openbank-markets": "0.3.1",

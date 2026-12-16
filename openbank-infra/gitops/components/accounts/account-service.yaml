@@ -37,7 +37,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "57649d9453aa9a43"
+        openbank.tech/policy-checksum: "9e1691c62302378f"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -49,7 +49,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-2c8e89ae@sha256:05385f7301a662b1e557798fd08c3c63e251cd52367ec479bdb1a2c275552890
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-24c0fc78@sha256:9031a8127e5f976975873e22a1249568fd623e9123f5d2e5f1f0f6749fd36d4e
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -176,6 +176,13 @@ spec:
               value: http://transaction-service.payments.svc:8102
             - name: OPENBANK_WELCOME_BONUS_ENABLED
               value: "true"
+            # Sandbox pilot scope is supplied by the fixture operator before the Account rollout.
+            - name: OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: journey-synthetic-transfer-account-scope
+                  key: party-id
+                  optional: true
             # Digital business onboarding (sandbox only): open the PENDING business CURRENT account on a
             # COMPANY / SOLE_TRADER PARTY_CREATED. Default off — production keeps operator opening.
             - name: OPENBANK_ACCOUNT_ONBOARDING_OPEN_BUSINESS_ACCOUNTS
