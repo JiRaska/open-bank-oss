@@ -205,6 +205,9 @@ class ProtectedAccountRequestEntity {
     @Column(name = "created_at", nullable = false)
     lateinit var createdAt: Instant
 
+    @Column(name = "requested_by")
+    var requestedBy: String? = null
+
     @Version
     @Column(name = "version", nullable = false)
     var version: Long = 0
@@ -230,6 +233,7 @@ class ProtectedAccountRequestEntity {
             )
         },
         createdAt = createdAt,
+        requestedBy = requestedBy,
         proposedBy = proposedBy,
         approvedBy = approvedBy,
         approvalEvidenceVersion = approvalEvidenceVersion,
@@ -322,6 +326,7 @@ class ProtectedAccountRequestEntity {
 
     /** Copy every mutable fact of [d] onto this (possibly managed) entity; the version is untouched. */
     fun copyFrom(d: ProtectedAccountRequest): ProtectedAccountRequestEntity = apply {
+        requestedBy = d.requestedBy
         operationalDueBy = d.operationalDueBy
         status = d.status
         noticeReference = d.courtNotice?.reference
