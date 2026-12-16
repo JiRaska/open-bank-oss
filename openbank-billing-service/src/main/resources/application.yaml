@@ -260,6 +260,26 @@ openbank:
         verification: none
       enabled: false
 
+# The Kubernetes Billing workload adds this profile after mounting the private-CA client secret.
+# Standalone service builds retain the base configuration when the profile is absent.
+"%billing-record-only-transport":
+  quarkus:
+    tls:
+      transaction-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/transaction-tls/tls.crt
+              key: /mnt/transaction-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/transaction-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      transaction-service:
+        tls-configuration-name: transaction-authority
+
 "%test":
   quarkus:
     management:
