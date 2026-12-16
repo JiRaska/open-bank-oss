@@ -110,12 +110,24 @@ data:
       .developer-memory-login .pf-v5-c-login {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas: "access";
-        padding-block-start: clamp(12rem, 31svh, 18rem);
+        position: relative;
+        isolation: isolate;
+        padding-block-start: clamp(12rem, 70vw, 19rem);
         background-image:
           linear-gradient(180deg, rgb(7 11 24 / 8%) 8%, rgb(7 11 24 / 46%) 35%, rgb(7 11 24 / 76%) 85%),
           url("../img/galaxy-of-memories.webp");
-        background-position: center, 18% bottom;
-        background-size: cover, auto max(125%, 92vw);
+        background-position: center, right center;
+      }
+
+      .developer-memory-login .pf-v5-c-login::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0 0 auto;
+        height: clamp(15rem, 82vw, 23rem);
+        background: url("../img/galaxy-of-memories.webp") center top / cover no-repeat;
+        mask-image: linear-gradient(#000 65%, transparent);
+        pointer-events: none;
       }
 
       .developer-memory-login .pf-v5-c-login__container {
