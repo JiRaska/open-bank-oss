@@ -4,6 +4,8 @@
 
 package com.openbank.interest.infrastructure.tax
 
+import com.openbank.clients.account.AccountClient
+import com.openbank.clients.account.AccountLookup
 import com.openbank.interest.application.port.out.TaxProfilePort
 import com.openbank.interest.domain.tax.TaxProfile
 import com.openbank.interest.domain.tax.TaxResidency
@@ -59,6 +61,10 @@ class PartyTaxProfileProvider @Inject constructor(
 
     private val log: Logger = Logger.getLogger(PartyTaxProfileProvider::class.java)
 
+    // The account leg goes through the ADR-0319 facade, the one place that classifies
+    // account-service's raw Responses; a 404 is a lookup answer (NotFound), not an exception.
+    private val accounts = AccountClient(accountClient)
+
     // The deadline is applied INSIDE the recovery, not as a fault-tolerance @Timeout: an
     // interceptor-level timeout fails the Uni the method RETURNS, downstream of
     // recoverWithItem, so a slow chain (three sequential calls, 5 s read timeout each) would
@@ -76,14 +82,23 @@ class PartyTaxProfileProvider @Inject constructor(
             TaxProfile.FAIL_SAFE_DEFAULT
         }
 
-    private fun resolveProfile(accountId: UUID): Uni<TaxProfile> =
-        accountClient.getAccount(accountId).flatMap { account ->
-            val partyId = account.partyId
-                ?: return@flatMap Uni.createFrom().failure<TaxProfile>(
-                    IllegalStateException("account $accountId carries no partyId"),
-                )
-            partyClient.getParty(partyId).flatMap { party -> profileFor(partyId, party) }
+    private fun resolveProfile(accountId: UUID): Uni<TaxProfile> = accounts.getAccount(accountId).flatMap { lookup ->
+        when (lookup) {
+            // A missing account cannot carry a tax profile; the recovery below resolves the
+            // failure to the fail-safe default, exactly as any account-service failure did
+            // before the generated client (a 404 arrived as a WebApplicationException then).
+            AccountLookup.NotFound -> Uni.createFrom().failure<TaxProfile>(
+                IllegalStateException("account $accountId is unknown to account-service"),
+            )
+            is AccountLookup.Found -> {
+                val partyId = lookup.account.partyId
+                    ?: return@flatMap Uni.createFrom().failure<TaxProfile>(
+                        IllegalStateException("account $accountId carries no partyId"),
+                    )
+                partyClient.getParty(partyId).flatMap { party -> profileFor(partyId, party) }
+            }
         }
+    }
 
     private fun profileFor(partyId: UUID, party: PartyDetailClientResponse): Uni<TaxProfile> {
         // NOT the AML profile's job: it is person-only and would 422. The party record decides.
