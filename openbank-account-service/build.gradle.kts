@@ -12,6 +12,8 @@ plugins {
 dependencies {
     implementation(project(":openbank-libs-market"))
     implementation(project(":openbank-libs-restriction"))
+    // o.s.r. s.304c(4) re-designation deadline: the shared ADR-0395 legal-deadline evaluator.
+    implementation(project(":openbank-libs-legal"))
     implementation(libs.quarkus.rest.client.reactive)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.hibernate.reactive.panache)

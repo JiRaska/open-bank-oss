@@ -236,8 +236,8 @@ class ProtectedAccountService(
         return escalated
     }
 
-    suspend fun overdueIds(limit: Int = SWEEP_BATCH): List<UUID> =
-        requests.findOverdueIds(accountingClock.today(), limit)
+    suspend fun overdueIds(limit: Int = SWEEP_BATCH, excluded: Set<UUID> = emptySet()): List<UUID> =
+        requests.findOverdueIds(accountingClock.today(), limit, excluded)
 
     private suspend fun toCourtNotice(
         input: CourtNoticeInput,
