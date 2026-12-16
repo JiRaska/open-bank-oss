@@ -1,6 +1,6 @@
 # API
 
-The REST contract is formalized in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version 1.35.0`). Swagger UI is served at `/api/docs`. All paths are versioned under `/api/v1` (ADR-0048: the OpenAPI `major` == `openbank.api.version` == URL `/api/v{N}`).
+The REST contract is formalized in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version 1.47.0`). Swagger UI is served at `/api/docs`. All paths are versioned under `/api/v1` (ADR-0048: the OpenAPI `major` == `openbank.api.version` == URL `/api/v{N}`).
 
 Base path: `/api/v1/lending`. All endpoints require a Keycloak bearer JWT (`bearerAuth`).
 
@@ -21,6 +21,7 @@ The resource class is role-gated; the **acting principal is always the authentic
 | `/applications` | `POST` | (class roles) | Submit application (maker). 201 / 400 |
 | `/applications` | `GET` | (class roles) | List applications by `partyId` (required query) |
 | `/applications/{id}` | `GET` | (class roles) | 200 / 404 |
+| `/applications/{id}/officer-dossier` | `GET` | (class roles) + `lending.read` on the requested id | Immutable evidence for drafting; no credit decision, model output or state transition. 200 / 401 / 403 / 404 |
 | `/applications/{id}/advance` | `POST` | (class roles) | Advance one origination step; cannot leave `FOUR_EYES` or advance a post-decision application with no recorded decider. 200 / 409 / 422 |
 | `/applications/{id}/decision` | `POST` | `ROLE_CREDIT_RISK`, `ROLE_ADMIN` | Decide at `FOUR_EYES` (checker). Checker must differ from maker. 200 / 409 |
 | `/applications/{id}/disburse` | `POST` | `ROLE_LENDING_OFFICER`, `ROLE_ADMIN` | Disburse at `READY_TO_DISBURSE` with a recorded decision. Disburser must differ from maker and checker. 201 / 409 |
