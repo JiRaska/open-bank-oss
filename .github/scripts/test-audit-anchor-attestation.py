@@ -24,18 +24,20 @@ verifier = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verifier)
 
 
-def signed_anchor(private_key, key_id, signed_at, count):
+def signed_anchor(private_key, key_id, signed_at, count, last_entry_id=None, last_record_hash=None):
     signed_instant = verifier.parse_instant(signed_at)
+    last_entry_id = last_entry_id or f"entry-{count}"
+    last_record_hash = last_record_hash or "ab" * 32
     digest = verifier.anchor_digest(
-        f"entry-{count}", "ab" * 32, count, "INTACT", signed_instant
+        last_entry_id, last_record_hash, count, "INTACT", signed_instant
     )
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
 
     signature = private_key.sign(digest.encode("ascii"), ec.ECDSA(hashes.SHA256()))
     return {
-        "lastEntryId": f"entry-{count}",
-        "lastRecordHash": "ab" * 32,
+        "lastEntryId": last_entry_id,
+        "lastRecordHash": last_record_hash,
         "chainedCount": count,
         "chainStatus": "INTACT",
         "anchorDigest": digest,
@@ -77,6 +79,56 @@ class VerifierRegressionTest(unittest.TestCase):
             signed_anchor(self.new_key, self.new_id, "2026-12-15T11:00:00Z", 10001),
         ]
         _, code = verifier.run(anchors, None, None, public_keys=self.public_keys)
+        self.assertEqual(verifier.EXIT_VERIFIED, code)
+
+    def test_equal_count_divergent_head_is_tampered_with_valid_signatures(self):
+        original = signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 1)
+        variants = {
+            "different entry id": ("entry-other", "ab" * 32),
+            "different record hash": ("entry-1", "cd" * 32),
+            "different entry id and record hash": ("entry-other", "cd" * 32),
+        }
+        for name, (entry_id, record_hash) in variants.items():
+            with self.subTest(name=name):
+                divergent = signed_anchor(
+                    self.old_key,
+                    self.old_id,
+                    "2026-12-15T11:00:00Z",
+                    1,
+                    last_entry_id=entry_id,
+                    last_record_hash=record_hash,
+                )
+                findings, code = verifier.run(
+                    [original, divergent], None, None, public_keys=self.public_keys
+                )
+                self.assertEqual(2, findings.verified, "both anchors must have valid signatures")
+                self.assertEqual(verifier.EXIT_TAMPERED, code)
+                self.assertIn("EQUAL-COUNT ANCHOR HEAD DIVERGED", " ".join(findings.rejections))
+
+    def test_equal_count_divergent_head_is_tampered_across_key_rotation(self):
+        anchors = [
+            signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 1),
+            signed_anchor(
+                self.new_key,
+                self.new_id,
+                "2026-12-15T11:00:00Z",
+                1,
+                last_entry_id="entry-other",
+                last_record_hash="cd" * 32,
+            ),
+        ]
+        findings, code = verifier.run(anchors, None, None, public_keys=self.public_keys)
+        self.assertEqual(2, findings.verified, "both generations must have valid signatures")
+        self.assertEqual(verifier.EXIT_TAMPERED, code)
+        self.assertIn("EQUAL-COUNT ANCHOR HEAD DIVERGED", " ".join(findings.rejections))
+
+    def test_repeated_identical_checkpoint_still_verifies_across_key_rotation(self):
+        anchors = [
+            signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 1),
+            signed_anchor(self.new_key, self.new_id, "2026-12-15T11:00:00Z", 1),
+        ]
+        findings, code = verifier.run(anchors, None, None, public_keys=self.public_keys)
+        self.assertEqual(2, findings.verified)
         self.assertEqual(verifier.EXIT_VERIFIED, code)
 
     def test_dual_anchor_is_unverifiable_until_ml_dsa_is_supported(self):
@@ -168,6 +220,24 @@ class WrapperRegressionTest(unittest.TestCase):
     def test_close_issue_requires_an_explicit_verified_output(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("needs.attest.outputs.verdict == 'VERIFIED'", text)
+
+    def test_manual_dispatch_cannot_cancel_scheduled_attestation(self):
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        triggers = workflow[True]
+        self.assertIn("schedule", triggers)
+        self.assertIn("workflow_dispatch", triggers)
+        self.assertEqual(
+            "audit-anchor-attestation-${{ github.ref }}-${{ github.event_name }}",
+            workflow["concurrency"]["group"],
+        )
+        self.assertEqual(
+            "${{ github.event_name == 'workflow_dispatch' }}",
+            workflow["concurrency"]["cancel-in-progress"],
+        )
+        self.assertIn(
+            "failure() && github.event_name == 'schedule'",
+            WORKFLOW.read_text(encoding="utf-8"),
+        )
 
     def test_wrapper_is_the_workflow_verification_entry_point(self):
         text = WORKFLOW.read_text(encoding="utf-8")

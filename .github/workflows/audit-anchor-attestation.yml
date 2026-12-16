@@ -46,8 +46,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: audit-anchor-attestation-${{ github.ref }}
-  cancel-in-progress: true
+  # Scheduled evidence must never be cancelled by a manual dispatch. Manual runs retain
+  # superseding within their own event lane; a scheduled run is never auto-cancelled.
+  group: audit-anchor-attestation-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 env:
   # Cluster-DNS mTLS base URL of the sandbox audit-service, e.g.

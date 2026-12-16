@@ -286,6 +286,17 @@ def verify_anchor_bundle(
                     f"entries after an earlier anchor attested {previous['chainedCount']} -- the "
                     f"log was truncated or re-anchored over a shortened range"
                 )
+            if anchor["chainedCount"] == previous["chainedCount"] and (
+                anchor.get("lastEntryId"), anchor.get("lastRecordHash")
+            ) != (
+                previous.get("lastEntryId"), previous.get("lastRecordHash")
+            ):
+                findings.reject(
+                    f"EQUAL-COUNT ANCHOR HEAD DIVERGED: {label} attests "
+                    f"({anchor.get('lastEntryId')}, {anchor.get('lastRecordHash')}) after an "
+                    f"earlier anchor attested ({previous.get('lastEntryId')}, "
+                    f"{previous.get('lastRecordHash')}) at the same chainedCount -- a forked history"
+                )
             if parse_instant(anchor["signedAt"]) == parse_instant(previous["signedAt"]) \
                     and anchor["anchorDigest"] != previous["anchorDigest"]:
                 findings.reject(
