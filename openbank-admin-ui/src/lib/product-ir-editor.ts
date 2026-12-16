@@ -67,3 +67,12 @@ export function revisionRequestWithBehaviour(revision: ProductRevision, ir: Reco
   if (revision.state !== 'DRAFT') throw new Error('only a DRAFT revision can be edited')
   return { ...catalogRevisionEditorDocument(revision), behaviour: ir } as unknown as RevisionRequest
 }
+
+/** Forward the validated JSON object text so the catalog sees exact decimals and duplicate keys. */
+export function serializeIrBody(body: object, field: 'ir' | 'behaviour', text: string): string {
+  const members = Object.entries(body).map(([key, value]) => {
+    const json = key === field ? text : JSON.stringify(value)
+    return json === undefined ? undefined : `${JSON.stringify(key)}:${json}`
+  })
+  return `{${members.filter(member => member !== undefined).join(',')}}`
+}

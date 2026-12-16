@@ -39,7 +39,7 @@ type RequiredWhenPresent<T, K extends string> = keyof T extends never
     : { [P in K]: T }
 type BodyFor<I extends CatalogOperationId> = CatalogOperationRequest<I> extends undefined
   ? { body?: never }
-  : { body: CatalogOperationRequest<I> }
+  : { body: CatalogOperationRequest<I>; serializeBody?: (body: CatalogOperationRequest<I>) => string }
 export type CatalogOperationOptions<I extends CatalogOperationId> =
   Omit<RequestInit, 'method' | 'body' | 'headers'> &
   RequiredWhenPresent<CatalogOperationPathParameters<I>, 'pathParameters'> &
@@ -80,7 +80,7 @@ export function catalogV2Operation<I extends CatalogOperationId>(
   options: CatalogOperationOptions<I>,
   transport: CatalogV2Transport = {},
 ): Promise<CatalogOperationResponse<I>> {
-  const { pathParameters, query, body, ...request } = options as CatalogOperationOptions<I> & {
+  const { pathParameters, query, body, serializeBody, ...request } = options as CatalogOperationOptions<I> & {
     pathParameters?: Record<string, string | number>
     query?: Record<string, string | number | undefined>
     body?: CatalogOperationRequest<I>
@@ -89,7 +89,7 @@ export function catalogV2Operation<I extends CatalogOperationId>(
     catalogOperationPath(operationId, pathParameters, query),
     {
       ...(request as unknown as RequestInit), method: catalogOperations[operationId].method,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : { body: serializeBody ? serializeBody(body) : JSON.stringify(body) }),
     },
     transport.fetcher ?? fetch,
     transport.baseUrl,
