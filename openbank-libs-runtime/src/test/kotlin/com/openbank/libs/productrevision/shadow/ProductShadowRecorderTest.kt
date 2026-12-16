@@ -12,6 +12,8 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Duration
 
+private const val LAST_DIVERGED_TIMESTAMP_SECONDS = "openbank_product_shadow_last_diverged_timestamp_seconds"
+
 class ProductShadowRecorderTest {
 
     private val clock = MockClock()
@@ -35,11 +37,11 @@ class ProductShadowRecorderTest {
         val tags = arrayOf("consumer", "billing", "product", "CURRENT-ACCOUNT", "rule_id", "fee.maintenance")
 
         recorder.compared("CURRENT-ACCOUNT", "fee.maintenance", diverged = false)
-        assertThat(registry.find(ProductShadowRecorder.LAST_DIVERGED_TIMESTAMP_SECONDS).gauge()).isNull()
+        assertThat(registry.find(LAST_DIVERGED_TIMESTAMP_SECONDS).gauge()).isNull()
 
         clock.add(Duration.ofMinutes(1))
         recorder.compared("CURRENT-ACCOUNT", "fee.maintenance", diverged = true)
-        val search = registry.find(ProductShadowRecorder.LAST_DIVERGED_TIMESTAMP_SECONDS).tags(*tags)
+        val search = registry.find(LAST_DIVERGED_TIMESTAMP_SECONDS).tags(*tags)
         val gauge = checkNotNull(search.gauge())
         val first = clock.wallTime() / 1000.0
         assertThat(gauge.value()).isEqualTo(first)

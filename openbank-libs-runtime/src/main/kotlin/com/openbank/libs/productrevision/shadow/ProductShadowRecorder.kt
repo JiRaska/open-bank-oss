@@ -133,7 +133,7 @@ class ProductShadowRecorder(private val registry: MeterRegistry?, private val co
         const val INPUTS = "openbank_product_shadow_inputs_total"
         const val COMPARED = "openbank_product_shadow_compared_total"
         const val DIVERGED = "openbank_product_shadow_diverged_total"
-        const val LAST_DIVERGED_TIMESTAMP_SECONDS = "openbank_product_shadow_last_diverged_timestamp_seconds"
+        private const val LAST_DIVERGED_TIMESTAMP_SECONDS = "openbank_product_shadow_last_diverged_timestamp_seconds"
         const val NOT_COMPARABLE = "openbank_product_shadow_not_comparable_total"
         private const val MILLIS_PER_SECOND = 1000.0
         private const val TAG_CONSUMER = "consumer"
