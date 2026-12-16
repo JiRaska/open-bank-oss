@@ -8,6 +8,9 @@ import type { EvidenceObservation, EvidenceState, TestIntelligenceReport } from 
 import { enforceRuntimeFreshness, runtimeFreshnessState } from '@/lib/test-intelligence-freshness'
 import { executionEvidenceTotals } from '@/lib/test-intelligence-execution-evidence.mjs'
 import { createSnapshotCache, type SnapshotCache } from '@/lib/evidence/snapshotCache'
+import {
+  assembleTimingEnabled, createAssembleTiming, noopAssembleTiming, type AssembleTiming,
+} from '@/lib/evidence/assembleTiming'
 import { createCommitEvidenceReader } from '@/lib/evidence/commitEvidence'
 import { loadRunningCommits } from '@/lib/evidence/runningCommits'
 import { createEvidenceSnapshotReader, type EvidenceSnapshotResult } from '@/lib/evidence/publishedSnapshot'
@@ -206,10 +209,11 @@ function projectedVerdict(journey: TestIntelligenceReport['syntheticJourneys'][n
   return { state: runtimeFreshnessState(journey.state, observedAt), observedAt }
 }
 
-async function attachLiveJourneys(report: TestIntelligenceReport): Promise<TestIntelligenceReport> {
+async function attachLiveJourneys(report: TestIntelligenceReport, timing: AssembleTiming): Promise<TestIntelligenceReport> {
   const base = prometheusBase()
   const nowSeconds = Date.now() / 1000
-  const syntheticJourneys = await Promise.all(report.syntheticJourneys.map(async journey => {
+  // One span per journey attributes the Prometheus fan-out to the journey that paid it.
+  const syntheticJourneys = await Promise.all(report.syntheticJourneys.map(journey => timing.span(`journey.live ${journey.id}`, async () => {
     if (journey.status !== 'active') return journey
     // Browser synthetics run in GitHub Actions, not Kubernetes. Their immutable run envelope is
     // the authoritative verdict; querying a non-existent CronJob would turn valid evidence into
@@ -273,7 +277,7 @@ async function attachLiveJourneys(report: TestIntelligenceReport): Promise<TestI
         },
       },
     }
-  }))
+  })))
   // A scheduled k6 synthetic is both an availability journey and a measured runtime
   // performance observation. Keep the Kubernetes verdict authoritative for the journey,
   // but surface only actually published k6 metrics in the dedicated Performance view too.
@@ -357,7 +361,7 @@ async function attachLiveJourneys(report: TestIntelligenceReport): Promise<TestI
   }
 }
 
-async function attachLiveClientExperience(report: TestIntelligenceReport): Promise<TestIntelligenceReport> {
+async function attachLiveClientExperience(report: TestIntelligenceReport, timing: AssembleTiming): Promise<TestIntelligenceReport> {
   const metricsBase = prometheusBase()
   const tracesBase = tempoBase()
   if (!metricsBase && !tracesBase) return report
@@ -368,7 +372,7 @@ async function attachLiveClientExperience(report: TestIntelligenceReport): Promi
   // Tempo's span-metrics prove arrival after the hardened, consent-gated RUM gateway.
   // `or vector(0)` distinguishes a reachable Prometheus with no sampled mobile signal
   // from an unavailable query. Zero is normal and must not become a failed CI verdict.
-  const [tempoTraces, adminTempoTraces, mobilePlatforms, spanCounterIncrements, errorSpans, adminSpanCounterIncrements, adminErrorSpans, auditScheduled, auditScheduledSuccessful, auditManualSuccessful] = await Promise.all([
+  const [tempoTraces, adminTempoTraces, mobilePlatforms, spanCounterIncrements, errorSpans, adminSpanCounterIncrements, adminErrorSpans, auditScheduled, auditScheduledSuccessful, auditManualSuccessful] = await timing.span('live-client-experience.fanout', () => Promise.all([
     tracesBase ? queryTempoMobileTraces(tracesBase) : Promise.resolve(null),
     tracesBase ? queryTempoServiceTraces(tracesBase, ADMIN_RUM_SERVICE_NAME) : Promise.resolve(null),
     tracesBase ? queryTempoMobilePlatforms(tracesBase) : Promise.resolve(null),
@@ -382,15 +386,15 @@ async function attachLiveClientExperience(report: TestIntelligenceReport): Promi
     metricsBase ? queryPrometheus(metricsBase, 'max(kube_cronjob_status_last_schedule_time{namespace="observability",cronjob="rum-attribute-audit"})') : Promise.resolve(null),
     metricsBase ? queryPrometheus(metricsBase, 'max(kube_job_status_completion_time{namespace="observability",job_name=~"rum-attribute-audit-[0-9]+"})') : Promise.resolve(null),
     metricsBase ? queryPrometheus(metricsBase, 'max(kube_job_status_completion_time{namespace="observability",job_name=~"rum-attribute-audit-manual-.*"})') : Promise.resolve(null),
-  ])
+  ]))
   if (tempoTraces === null && spanCounterIncrements === null && adminTempoTraces === null && adminSpanCounterIncrements === null) return report
 
-  const [backendCorrelations, adminBackendCorrelations] = await Promise.all([
+  const [backendCorrelations, adminBackendCorrelations] = await timing.span('live-client-experience.correlation', () => Promise.all([
     tempoTraces === null ? Promise.resolve(null)
       : queryTempoBackendCorrelation(tracesBase!, tempoTraces.traceIds, tempoTraces.truncated, 'openbank-app'),
     adminTempoTraces === null ? Promise.resolve(null)
       : queryTempoBackendCorrelation(tracesBase!, adminTempoTraces.traceIds, adminTempoTraces.truncated, ADMIN_RUM_SERVICE_NAME),
-  ])
+  ]))
 
   const observedAt = new Date().toISOString()
   const sampled = tempoTraces?.count ?? Math.max(0, Math.round(spanCounterIncrements ?? 0))
@@ -511,14 +515,25 @@ function datasetMeta(result: DatasetResult) {
 async function assembleReport(file: string, publishedReader: ReturnType<typeof createEvidenceSnapshotReader<TestIntelligenceReport>>): Promise<{
   report: TestIntelligenceReport; runningKnown: boolean; dataset: ReturnType<typeof datasetMeta>
 }> {
-  const published = await publishedReader.read()
+  // Per-read timing for the cold assemble (#15004). No-op unless the flag is set, so the
+  // steady-state path is unchanged; the emitted line is what tells the warm-up work WHERE
+  // the cold seconds are spent, which the issue requires before optimizing.
+  const timingEnabled = assembleTimingEnabled()
+  const timing = timingEnabled ? createAssembleTiming() : noopAssembleTiming
+  const commitReads = { attempted: 0, hit: 0, miss: 0, error: 0, disabled: 0, totalMs: 0, maxMs: 0, slowestComponent: null as string | null }
+  const published = await timing.span('published-snapshot.read', () => publishedReader.read())
   const dataset = datasetMeta(published)
-  if (published.status === 'unavailable') {
-    const report = emptyReport(`Published Test Intelligence snapshot unavailable: ${published.error ?? 'no validated snapshot'}`)
-    return { report, runningKnown: false, dataset }
-  }
   try {
-    const parsed = published.snapshot ?? JSON.parse(await fs.readFile(file, 'utf8')) as TestIntelligenceReport
+    if (published.status === 'unavailable') {
+      const report = emptyReport(`Published Test Intelligence snapshot unavailable: ${published.error ?? 'no validated snapshot'}`)
+      return { report, runningKnown: false, dataset }
+    }
+    // The bundled file read is the fallback when no published snapshot is configured; read
+    // and JSON parse are timed separately because the issue asks which of them dominates.
+    const parsed = published.snapshot ?? await timing.span('bundled-report.load', async () => {
+      const raw = await timing.span('bundled-file.read', () => fs.readFile(file, 'utf8'))
+      return timing.measure('bundled-report.parse', () => JSON.parse(raw) as TestIntelligenceReport)
+    })
     if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.components)) {
       return { report: emptyReport('Unsupported test-intelligence report schema'), runningKnown: false, dataset }
     }
@@ -531,19 +546,38 @@ async function assembleReport(file: string, publishedReader: ReturnType<typeof c
       })),
     }
     // Running commits come from ONE Kubernetes list call, never from the services (#13201).
-    const running = await loadRunningCommits().catch(() => null)
-    const joined = await overlayRunningEvidence(compatible, running, (component, commit) => commitEvidence.read(component, commit))
-    const current = enforceRuntimeFreshness(joined)
+    const running = await timing.span('running-commits.load', () => loadRunningCommits().catch(() => null))
+    // Cold process, populated store: one store read per component, bounded by the reader's
+    // internal concurrency — the fan-out most likely to dominate a cold assemble, so each
+    // read is timed and the counts/totals are aggregated into the emitted line.
+    const timedCommitRead = timingEnabled ? async (component: string, commit: string) => {
+      commitReads.attempted += 1
+      const start = Date.now()
+      const result = await commitEvidence.read(component, commit)
+      const ms = Date.now() - start
+      commitReads.totalMs += ms
+      if (ms >= commitReads.maxMs) { commitReads.maxMs = ms; commitReads.slowestComponent = component }
+      if (result.status === 'hit') commitReads.hit += 1
+      else if (result.status === 'miss') commitReads.miss += 1
+      else if (result.status === 'error') commitReads.error += 1
+      else commitReads.disabled += 1
+      timing.record(`commit-evidence.read ${component}`, ms, result.status)
+      return result
+    } : (component: string, commit: string) => commitEvidence.read(component, commit)
+    const joined = await timing.span('overlay-running-evidence', () => overlayRunningEvidence(compatible, running, timedCommitRead))
+    const current = timing.measure('runtime-freshness.enforce', () => enforceRuntimeFreshness(joined))
     const [withJourneys, withClientExperience] = await Promise.all([
-      attachLiveJourneys(current),
-      attachLiveClientExperience(current),
+      timing.span('live-journeys.attach', () => attachLiveJourneys(current, timing)),
+      timing.span('live-client-experience.attach', () => attachLiveClientExperience(current, timing)),
     ])
     const report = { ...withJourneys, clientExperiences: withClientExperience.clientExperiences }
-    return { report: attachAiEvalAssurance(report), runningKnown: running !== null, dataset }
+    return { report: timing.measure('ai-eval-assurance.attach', () => attachAiEvalAssurance(report)), runningKnown: running !== null, dataset }
   } catch {
     return { report: emptyReport(published.status === 'stale'
       ? `Published Test Intelligence snapshot stale and no usable snapshot was available: ${published.error ?? 'unknown reason'}`
       : 'test-intelligence.json is not bundled'), runningKnown: false, dataset }
+  } finally {
+    timing.finish({ datasetStatus: dataset.status, commitEvidence: commitReads })
   }
 }
 

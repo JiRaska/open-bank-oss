@@ -7,41 +7,42 @@
 // 409/422 on a self-approval whatever the UI shows, and the page renders that refusal readably.
 import type { Allocation, AnnuityProvider, Nav, PensionContract, StrategyChange } from './contracts'
 import type { WriteResult } from './api'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 
 type T = (cs: string, en: string) => string
 
-const STATUS_LABELS: Record<string, [string, string]> = {
-  DRAFT: ['Koncept', 'Draft'],
-  PENDING_ACTIVATION: ['Čeká na aktivaci', 'Pending activation'],
-  ACTIVE: ['Aktivní', 'Active'],
-  SUSPENDED: ['Přerušené placení', 'Contributions paused'],
-  TERMINATING: ['Ukončuje se', 'Terminating'],
-  PAID_OUT: ['Vyplaceno', 'Paid out'],
-  TRANSFERRED_OUT: ['Převedeno', 'Transferred out'],
-  CLOSED: ['Uzavřeno', 'Closed'],
-  CALCULATED: ['Spočteno', 'Calculated'],
-  PUBLISHED: ['Zveřejněno', 'Published'],
-  REJECTED: ['Zamítnuto', 'Rejected'],
-  SUPERSEDED: ['Nahrazeno', 'Superseded'],
-  PENDING_APPROVAL: ['Čeká na schválení', 'Pending approval'],
-  APPROVED: ['Schváleno', 'Approved'],
-  APPLIED: ['Účinné', 'Applied'],
-  DISABLED: ['Vypnuto', 'Disabled'],
-  OFFERED: ['Nabídnuto', 'Offered'],
-  SELECTED: ['Vybráno', 'Selected'],
-  PREMIUM_SENT: ['Pojistné odesláno', 'Premium sent'],
-  CANCELLED: ['Zrušeno', 'Cancelled'],
-  FAILED: ['Selhalo', 'Failed'],
-  DUE: ['K vrácení', 'Due'],
-  REPORTED: ['Nahlášeno', 'Reported'],
-  CONFIRMED: ['Potvrzeno', 'Confirmed'],
-  SETTLED: ['Vypořádáno', 'Settled'],
+const STATUS_LABELS: Record<string, Bilingual> = {
+  DRAFT: bi('Koncept', 'Draft'),
+  PENDING_ACTIVATION: bi('Čeká na aktivaci', 'Pending activation'),
+  ACTIVE: bi('Aktivní', 'Active'),
+  SUSPENDED: bi('Přerušené placení', 'Contributions paused'),
+  TERMINATING: bi('Ukončuje se', 'Terminating'),
+  PAID_OUT: bi('Vyplaceno', 'Paid out'),
+  TRANSFERRED_OUT: bi('Převedeno', 'Transferred out'),
+  CLOSED: bi('Uzavřeno', 'Closed'),
+  CALCULATED: bi('Spočteno', 'Calculated'),
+  PUBLISHED: bi('Zveřejněno', 'Published'),
+  REJECTED: bi('Zamítnuto', 'Rejected'),
+  SUPERSEDED: bi('Nahrazeno', 'Superseded'),
+  PENDING_APPROVAL: bi('Čeká na schválení', 'Pending approval'),
+  APPROVED: bi('Schváleno', 'Approved'),
+  APPLIED: bi('Účinné', 'Applied'),
+  DISABLED: bi('Vypnuto', 'Disabled'),
+  OFFERED: bi('Nabídnuto', 'Offered'),
+  SELECTED: bi('Vybráno', 'Selected'),
+  PREMIUM_SENT: bi('Pojistné odesláno', 'Premium sent'),
+  CANCELLED: bi('Zrušeno', 'Cancelled'),
+  FAILED: bi('Selhalo', 'Failed'),
+  DUE: bi('K vrácení', 'Due'),
+  REPORTED: bi('Nahlášeno', 'Reported'),
+  CONFIRMED: bi('Potvrzeno', 'Confirmed'),
+  SETTLED: bi('Vypořádáno', 'Settled'),
 }
 
 /** A status the console does not know yet renders verbatim, never as an error. */
 export function statusLabel(status: string, t: T): string {
   const pair = STATUS_LABELS[status]
-  return pair ? t(pair[0], pair[1]) : status
+  return pair ? t(pair.cs, pair.en) : status
 }
 
 export type TimelineEvent = { at: string; label: string }

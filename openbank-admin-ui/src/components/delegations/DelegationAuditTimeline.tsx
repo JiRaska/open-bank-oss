@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Circle, RefreshCw, ShieldCheck, UserRound } from 'lucide-react'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { DelegationStatusBadge } from '@/components/delegations/GrantView'
+import { bi, pick } from '@/lib/i18n/bilingual'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import type { DelegationAuditTimelineEntry, DelegationAuditTimelineResponse } from '@/lib/delegations/auditTimeline'
 import styles from './DelegationAuditTimeline.module.css'
@@ -16,18 +17,20 @@ type LoadFailure = 'forbidden' | 'unauthorized' | 'unavailable' | 'invalid'
 
 const REASON_EVENTS = new Set(['DelegationRevoked', 'DelegationSuspended'])
 
+const EVENT_LABELS = {
+  DelegationOffered: bi('Delegace nabídnuta', 'Delegation offered'),
+  DelegationActivated: bi('Delegace přijata a aktivována', 'Delegation accepted and activated'),
+  DelegationDeclined: bi('Nabídka odmítnuta', 'Offer declined'),
+  DelegationRevoked: bi('Delegace odvolána', 'Delegation revoked'),
+  DelegationSuspended: bi('Delegace pozastavena', 'Delegation suspended'),
+  DelegationReinstated: bi('Delegace obnovena', 'Delegation reinstated'),
+  DelegationRenounced: bi('Příjemce se delegace vzdal', 'Delegation renounced by recipient'),
+  DelegationExpired: bi('Platnost delegace skončila', 'Delegation expired'),
+} as const
+
 function eventLabel(eventType: string, language: 'cs' | 'en'): string {
-  const labels: Record<string, [string, string]> = {
-    DelegationOffered: ['Delegace nabídnuta', 'Delegation offered'],
-    DelegationActivated: ['Delegace přijata a aktivována', 'Delegation accepted and activated'],
-    DelegationDeclined: ['Nabídka odmítnuta', 'Offer declined'],
-    DelegationRevoked: ['Delegace odvolána', 'Delegation revoked'],
-    DelegationSuspended: ['Delegace pozastavena', 'Delegation suspended'],
-    DelegationReinstated: ['Delegace obnovena', 'Delegation reinstated'],
-    DelegationRenounced: ['Příjemce se delegace vzdal', 'Delegation renounced by recipient'],
-    DelegationExpired: ['Platnost delegace skončila', 'Delegation expired'],
-  }
-  return labels[eventType]?.[language === 'cs' ? 0 : 1] ?? eventType
+  const label = (EVENT_LABELS as Record<string, (typeof EVENT_LABELS)[keyof typeof EVENT_LABELS]>)[eventType]
+  return label ? pick(label, language) : eventType
 }
 
 function formatTime(value: string, locale: string): string {

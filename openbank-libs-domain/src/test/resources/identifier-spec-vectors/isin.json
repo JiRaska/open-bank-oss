@@ -35,11 +35,6 @@
       "value": "XX0378331005",
       "valid": false,
       "rule": "country not ISO 3166",
-      "known_defect": {
-        "issue": "#16773",
-        "current": true,
-        "why": "Isin checks format and Luhn only"
-      },
       "stdnum": false,
       "origin": "synthetic",
       "policy": "spec"
@@ -58,6 +53,11 @@
       "module": "openbank-treasury-service",
       "symbol": "com.openbank.treasury.domain.model.Isin.isValid",
       "file": "openbank-treasury-service/src/main/kotlin/com/openbank/treasury/domain/model/Portfolio.kt"
+    },
+    {
+      "module": "openbank-libs-domain",
+      "symbol": "com.openbank.libs.domain.portfolio.Isin.isValid",
+      "file": "openbank-libs-domain/src/main/kotlin/com/openbank/libs/domain/portfolio/Isin.kt"
     }
   ],
   "differential": true

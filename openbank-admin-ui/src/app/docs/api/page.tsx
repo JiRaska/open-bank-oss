@@ -7,6 +7,7 @@ import { useEffect, useState, useCallback, type CSSProperties } from 'react'
 import { FileCode, RefreshCw, CheckCircle2, XCircle, MinusCircle, HelpCircle, ChevronDown, ChevronRight, Zap } from 'lucide-react'
 import { svcUrl } from '@/lib/services/bff'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { DocsPageHeader } from '@/components/docs/DocsPageHeader'
 import { ContentSourceNote } from '@/components/docs/ContentSourceNote'
 import type { ContentSourceMetadata } from '@/lib/evidence/contentSource'
@@ -105,38 +106,38 @@ const EDITORIAL: Record<string, { name: string; version: string; desc: string }>
   'sepa-instant': { name: 'SEPA Instant Service', version: 'v1', desc: 'Real-time EUR payment processing (SCT Inst clearing)' },
 }
 
-// Czech translations for the editorial SERVICES `desc` prose, keyed by service id.
-// Kept here as data so the English original can stay verbatim in SERVICES above;
-// the actual t() call happens at the render site (hooks can't run at module scope).
-const SERVICE_DESC_CS: Record<string, string> = {
-  account:           'Životní cyklus účtu, IBAN, autorizace (Jádrový systém pro bankovní účty)',
-  ledger:            'GL účty, účetní zápisy, podvojné účetnictví (Finanční kniha záznamů)',
-  transaction:       'Zpracování transakcí, partitionované úložiště (Engine pro provádění plateb)',
-  balance:           'Zůstatky v reálném čase, správa blokací (Aktuální dostupnost prostředků)',
-  'product-catalog':           'Bankovní produkty, ceny, limity (Definice produktů a poplatků)',
-  pid:               'Identifikační doklady klienta, externí ID (Rozlišení identity)',
-  consent:           'Správa souhlasů PSD2, AIS/PIS/CBPII (Schválení uživatele v Open Bankingu)',
-  psd2:              'API brána Berlin Group NextGenPSD2 (Regulované API rozhraní)',
-  'tpp-registry':               'Registr poskytovatelů třetích stran, synchronizace s EBA (Ověření externí konzumenti)',
-  agent:             'AI agent MCP server, nástroje OpenBank (Backend inteligentního asistenta)',
-  sca:               'Silné ověření klienta, OTP (Poskytovatel vícefaktorového ověření)',
-  party:             'Kmenová data klientů/firem, příznaky PEP (Centrální záznam klienta)',
-  notification:      'E-mailové/SMS/Push notifikace (Omnikanálové doručování)',
-  audit:             'Neměnná auditní stopa, EBA ICT Risk (Logování regulovaných akcí)',
-  kyc:               'Správa případů KYC/CDD/EDD (Prověření Poznej svého klienta)',
-  'sepa-payment':              'SEPA úhrada, SCT Inst (Standardní platby v eurozóně)',
-  'domestic-payment':          'České tuzemské platby (Lokální clearingová síť)',
-  aml:               'AML screening, sankce, podání SAR (Engine proti praní špinavých peněz)',
-  'card-issuance':   'Vydávání a správa životního cyklu karet (Fyzické a virtuální karty)',
-  fx:                'Devizové kurzy a konverze (Engine pro obchodování s měnami)',
-  'security-scanner':'Průběžné skenování zranitelností (Bezpečnost infrastruktury)',
-  'standing-order':  'Opakované platby a naplánované převody (Automatizovaný clearing)',
-  swift:             'Zprávy SWIFT MT/MX (Mezinárodní bankovní převody)',
-  sanctions:         'Screening sankčních seznamů v reálném čase (Kontroly embarg a blocklistů)',
-  clearing:          'Mezibankovní clearing a zúčtování (Finalita plateb)',
-  interest:          'Výpočet a akruál úroků (Engine pro výnosy a poplatky)',
-  dispute:           'Reklamace karet a chargebacky (Proces vymáhání při podvodu)',
-  'sepa-instant':    'Zpracování okamžitých EUR plateb v reálném čase (Clearing SCT Inst)',
+// Bilingual Czech/English overlay for the editorial SERVICES `desc` prose, keyed by service id.
+// English side references EDITORIAL so the two never drift; the actual t() call happens at the
+// render site (hooks can't run at module scope).
+const SERVICE_DESC: Record<string, Bilingual> = {
+  'account': bi('Životní cyklus účtu, IBAN, autorizace (Jádrový systém pro bankovní účty)', EDITORIAL['account'].desc),
+  'ledger': bi('GL účty, účetní zápisy, podvojné účetnictví (Finanční kniha záznamů)', EDITORIAL['ledger'].desc),
+  'transaction': bi('Zpracování transakcí, partitionované úložiště (Engine pro provádění plateb)', EDITORIAL['transaction'].desc),
+  'balance': bi('Zůstatky v reálném čase, správa blokací (Aktuální dostupnost prostředků)', EDITORIAL['balance'].desc),
+  'product-catalog': bi('Bankovní produkty, ceny, limity (Definice produktů a poplatků)', EDITORIAL['product-catalog'].desc),
+  'pid': bi('Identifikační doklady klienta, externí ID (Rozlišení identity)', EDITORIAL['pid'].desc),
+  'consent': bi('Správa souhlasů PSD2, AIS/PIS/CBPII (Schválení uživatele v Open Bankingu)', EDITORIAL['consent'].desc),
+  'psd2': bi('API brána Berlin Group NextGenPSD2 (Regulované API rozhraní)', EDITORIAL['psd2'].desc),
+  'tpp-registry': bi('Registr poskytovatelů třetích stran, synchronizace s EBA (Ověření externí konzumenti)', EDITORIAL['tpp-registry'].desc),
+  'agent': bi('AI agent MCP server, nástroje OpenBank (Backend inteligentního asistenta)', EDITORIAL['agent'].desc),
+  'sca': bi('Silné ověření klienta, OTP (Poskytovatel vícefaktorového ověření)', EDITORIAL['sca'].desc),
+  'party': bi('Kmenová data klientů/firem, příznaky PEP (Centrální záznam klienta)', EDITORIAL['party'].desc),
+  'notification': bi('E-mailové/SMS/Push notifikace (Omnikanálové doručování)', EDITORIAL['notification'].desc),
+  'audit': bi('Neměnná auditní stopa, EBA ICT Risk (Logování regulovaných akcí)', EDITORIAL['audit'].desc),
+  'kyc': bi('Správa případů KYC/CDD/EDD (Prověření Poznej svého klienta)', EDITORIAL['kyc'].desc),
+  'sepa-payment': bi('SEPA úhrada, SCT Inst (Standardní platby v eurozóně)', EDITORIAL['sepa-payment'].desc),
+  'domestic-payment': bi('České tuzemské platby (Lokální clearingová síť)', EDITORIAL['domestic-payment'].desc),
+  'aml': bi('AML screening, sankce, podání SAR (Engine proti praní špinavých peněz)', EDITORIAL['aml'].desc),
+  'card-issuance': bi('Vydávání a správa životního cyklu karet (Fyzické a virtuální karty)', EDITORIAL['card-issuance'].desc),
+  'fx': bi('Devizové kurzy a konverze (Engine pro obchodování s měnami)', EDITORIAL['fx'].desc),
+  'security-scanner': bi('Průběžné skenování zranitelností (Bezpečnost infrastruktury)', EDITORIAL['security-scanner'].desc),
+  'standing-order': bi('Opakované platby a naplánované převody (Automatizovaný clearing)', EDITORIAL['standing-order'].desc),
+  'swift': bi('Zprávy SWIFT MT/MX (Mezinárodní bankovní převody)', EDITORIAL['swift'].desc),
+  'sanctions': bi('Screening sankčních seznamů v reálném čase (Kontroly embarg a blocklistů)', EDITORIAL['sanctions'].desc),
+  'clearing': bi('Mezibankovní clearing a zúčtování (Finalita plateb)', EDITORIAL['clearing'].desc),
+  'interest': bi('Výpočet a akruál úroků (Engine pro výnosy a poplatky)', EDITORIAL['interest'].desc),
+  'dispute': bi('Reklamace karet a chargebacky (Proces vymáhání při podvodu)', EDITORIAL['dispute'].desc),
+  'sepa-instant': bi('Zpracování okamžitých EUR plateb v reálném čase (Clearing SCT Inst)', EDITORIAL['sepa-instant'].desc),
 }
 
 const SPEC_BASE_URL = 'https://raw.githubusercontent.com/JiRaska/open-bank-oss/main'
@@ -769,7 +770,7 @@ export default function ApiCatalogPage() {
                       }}>{t('Nenasazeno', 'Not deployed')}</span>
                     )}
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>{t(SERVICE_DESC_CS[svc.id] ?? svc.desc, svc.desc)}</div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>{t(SERVICE_DESC[svc.id]?.cs ?? svc.desc, SERVICE_DESC[svc.id]?.en ?? svc.desc)}</div>
                 </div>
 
                 {status && (

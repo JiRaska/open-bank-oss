@@ -81,7 +81,6 @@ const BASELINE = new Set<string>([
 // that becomes clean MUST be removed, so this set can only ever shrink.
 const COMPONENT_BASELINE = new Set<string>([
   'docs/BpmnView.tsx',    // BPMN catalogue: long prose, already part cs/part en — needs a real sweep, not a mechanical wrap
-  'docs/ProcessView.tsx', // auth-flow/JWT narrative: same, long-form mixed-language prose
 ])
 
 function walk(dir: string, match: (entry: string) => boolean): string[] {

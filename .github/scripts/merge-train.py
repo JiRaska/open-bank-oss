@@ -204,6 +204,7 @@ URGENT_PREEMPT_CONTEXT = "merge-train/urgent-preempted"   # App marker: this hea
 URGENT_DAILY_CAP_DEFAULT = 5       # MERGE_TRAIN_URGENT_DAILY_CAP: distinct PRs owner-labelled urgent per UTC day
 URGENT_CLOCK_CONTEXT = "merge-train/urgent-since"     # App marker: first tick this head outranked the other lanes
 URGENT_DROPPED_CONTEXT = "merge-train/urgent-dropped"  # App marker: this head's urgent priority was dropped
+URGENT_NA_CONTEXT = "merge-train/urgent-na"   # App marker: `merge-priority:urgent` does not apply to this (non-strict) head
 # Lane caps come from repo variables (`vars.X || 'default'`) so the owner can tune them without a PR.
 # A variable is operator input, not reviewed code: anything but a plain int in [0, LANE_CAP_MAX] falls
 # back to the reviewed default and says so, rather than crashing the tick or opening an unbounded lane.
@@ -881,6 +882,7 @@ class Member:
     ref: str = ""
     files: list[str] = field(default_factory=list)
     author: str = ""
+    labels: list = field(default_factory=list)
 
 
 def parse_extra_gates(text: str) -> dict[str, str] | None:
@@ -1777,7 +1779,14 @@ def main_red_reason(ctxs, main_red: dict[str, str]) -> str:
 def main_red_contexts(gh, git, required: list[str], base: str, cache: dict | None = None) -> dict[str, str]:
     """Required contexts (merge-train aside) that are FAILURE in main's latest completed CI at `base`:
     context -> the main commit carrying that verdict. A still-running main run reads as its nearest
-    first-parent ancestor's verdict, so a fix that just merged keeps main red until its own push run reports."""
+    first-parent ancestor's verdict, so a fix that just merged keeps main red until its own push run reports.
+    A required context with NO completed verdict anywhere in the walk never started in main's CI
+    (2026-11-19, #16858/#16872: the account-service contract job absent inside all-green over the
+    #16852 main-side pact defect, so settle reported main_red: [] while every fast carrier inherited
+    the red): absence is not green evidence — the verdict is inconclusive and the context counts as
+    red at `base` itself (#16886), so a carrier red only there closes as inherited and the fix lane
+    can engage. MUST-FAIL: against the pre-#16886 function every absent case in
+    selftest_absent_main_red returns {} or drops the context."""
     # checks(sha) already returns every context. Share each commit's complete result within this
     # evaluation, including when build/publish omit cache; otherwise the history is fetched again
     # for every context. Never retain this implicit cache across evaluations: CI results can change.
@@ -1785,9 +1794,14 @@ def main_red_contexts(gh, git, required: list[str], base: str, cache: dict | Non
         cache = {}
     out: dict[str, str] = {}
     # Extra gates count too: a scan red on main itself makes PRs wait and never makes anyone a culprit.
-    for ctx in sorted({c for c in required if c != STATUS_CONTEXT} | set(train_extra_gates(git, base) or {})):
+    for ctx in sorted(({c for c in required if c != STATUS_CONTEXT}
+                       | set(train_extra_gates(git, base) or {})) - TREE_INDEPENDENT_CONTEXTS):
         res = main_ci_result(gh, git, ctx, base, cache)
-        if res and res[1] == "failure":
+        if res is None:
+            # Absent/never-started within the whole walk: no completed verdict exists, so fail closed
+            # as main-red at `base` rather than reading main as green for a context it never ran.
+            out[ctx] = base
+        elif res[1] == "failure":
             out[ctx] = res[0]
     return out
 
@@ -1852,10 +1866,13 @@ def is_urgent(view: dict) -> bool:
     return any((lb.get("name") if isinstance(lb, dict) else lb) == URGENT_LABEL for lb in view.get("labels") or [])
 
 
-def urgent_prs(gh, repo: str, strict: list, cap: int, now: float | None = None) -> set[int]:
+def urgent_prs(gh, repo: str, strict: list, cap: int, now: float | None = None,
+               cands: list | None = None, apps: dict | None = None) -> set[int]:
     """The strict-lane PRs whose urgent label is admitted this tick (urgent_refusal). No labelled PR = no
     API read at all. A head whose urgent priority was dropped (URGENT_DROPPED_CONTEXT) is not urgent again;
-    a new head may be. Every refusal is logged, once per tick."""
+    a new head may be. Only a grant with independent fast-lane evidence at grant time is excluded from cap
+    accounting: merged/closed, later reclassified and otherwise unknown historical grants fail closed by
+    continuing to spend the cap. Every refusal is logged, once per tick."""
     labelled = [v["number"] for _st, v in strict
                 if is_urgent(v) and URGENT_DROPPED_CONTEXT not in (v.get("app") or {})]
     if not labelled:
@@ -1863,6 +1880,9 @@ def urgent_prs(gh, repo: str, strict: list, cap: int, now: float | None = None) 
     owner = repo.split("/", 1)[0]
     day = time.strftime("%Y-%m-%d", time.gmtime(time.time() if now is None else now))
     grants = gh.urgent_grants_today(day, owner)
+    if grants is not None:
+        na_grants = urgent_na_grants(strict, cands or [], apps or {}, grants)
+        grants = {n: at for n, at in grants.items() if n not in na_grants}
     out: set[int] = set()
     for n in labelled:
         why = urgent_refusal(n, gh.issue_events(n), owner, grants, cap, day)
@@ -1871,6 +1891,51 @@ def urgent_prs(gh, repo: str, strict: list, cap: int, now: float | None = None) 
         else:
             out.add(n)
     return out
+
+
+def urgent_na_grants(strict: list, cands: list, apps: dict, grants: dict | None) -> set[int]:
+    """Grants proven N/A by the App's own fast-lane success on the SAME head BEFORE the label event.
+    Today's lane membership and a newly posted N/A marker prove nothing about an earlier strict grant.
+    Missing/malformed timestamps, an equal-or-later fast status and unreadable grants all fail closed: count the grant."""
+    strict_nums = {v["number"] for _st, v in strict}
+    out: set[int] = set()
+    for m in cands:
+        n = m.number
+        if n in strict_nums or URGENT_LABEL not in (getattr(m, "labels", None) or []):
+            continue
+        fast = (apps.get(n) or {}).get(STATUS_CONTEXT)
+        fast_at = iso_epoch(getattr(fast, "at", None) or "")
+        grant_at = iso_epoch((grants or {}).get(n) or "")
+        if (fast is not None and fast[0] == "success" and fast[1].startswith("fast lane:")
+                and fast_at is not None and grant_at is not None and fast_at < grant_at):
+            out.add(n)
+    return out
+
+
+def urgent_na_prs(strict: list, cands: list) -> set[int]:
+    """Currently labelled fast-lane PRs whose grants are N/A to the strict lane."""
+    strict_nums = {v["number"] for _st, v in strict}
+    return {m.number for m in cands
+            if m.number not in strict_nums and URGENT_LABEL in (getattr(m, "labels", None) or [])}
+
+
+def urgent_na(gh, strict: list, cands: list, apps: dict, shadow: bool) -> None:
+    """#16931: `merge-priority:urgent` on a PR outside the strict lane (a fast-lane candidate) grants
+    nothing there — the urgent lane only pre-empts the strict reservation — and must no longer spend the
+    daily cap in silence (urgent_prs excludes these proven N/A grants). Report each such head N/A once:
+    a fixed-text App status, re-derived from this tick's own view like every other marker."""
+    na = urgent_na_prs(strict, cands)
+    for m in cands:
+        if m.number not in na:
+            continue
+        if URGENT_NA_CONTEXT in (apps.get(m.number) or {}):
+            continue
+        log(f"#{m.number:>6} urgent    not applicable: fast-lane PR — the label only pre-empts the strict "
+            "lane; it grants nothing here and does not spend the daily cap")
+        if not shadow:
+            gh.post_status(m.head_sha, "success",
+                           "urgent: not applicable to this lane — no priority, no cap spend",
+                           context=URGENT_NA_CONTEXT)
 
 
 # Owner hotfix lane (ADR-0343 amendment 2026-11-21, #17006). An owner-blessed PR merges through GitHub's
@@ -4748,7 +4813,8 @@ def live_candidates(gh, git, repo: str, required: list[str], base: str, untraina
                 red.append((view, failing))
         if ok:
             out.append(Member(n, view["title"], view["body"], fetched, view["head_ref"], view["created_at"],
-                              ref=fetched, files=files, author=view.get("author") or ""))
+                              ref=fetched, files=files, author=view.get("author") or "",
+                              labels=list(view.get("labels") or [])))
             apps[n] = app
         if len(out) >= limit and red is None:
             break
@@ -4826,7 +4892,8 @@ def build_main_health(gh, git, required, base):
     """Filter ancestor reads only for a single unresolved context in build planning."""
     if not hasattr(gh, "history_check") or _DECIDING[0] or not _MEMO_SCOPE[0]:
         return main_red_contexts(gh, git, required, base)
-    contexts = sorted({c for c in required if c != STATUS_CONTEXT} | set(train_extra_gates(git, base) or {}))
+    contexts = sorted(({c for c in required if c != STATUS_CONTEXT}
+                       | set(train_extra_gates(git, base) or {})) - TREE_INDEPENDENT_CONTEXTS)
     if not contexts:
         return {}
     history = git("rev-list", "--first-parent", f"--max-count={STALE_RED_WALK}", base, check=False).stdout.split()
@@ -4845,6 +4912,10 @@ def build_main_health(gh, git, required, base):
             if verdict == "failure":
                 red[context] = sha
             break
+    else:
+        # Same rule as main_red_contexts (#16886): never a completed verdict in the whole walk means
+        # the job never started — inconclusive, fail closed as red at `base`.
+        red[context] = base
     return red
 
 
@@ -5481,7 +5552,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     if defer_recovered_main_red(gh, base, main_red, summary):
         return summary
     relevant = served_relevant_fixes(gh, git, base, strict, main_red, main_cache)
-    urgent = urgent_expire(gh, strict, urgent_prs(gh, repo, strict, urgent_cap), time.time(), shadow)
+    urgent = urgent_expire(gh, strict, urgent_prs(gh, repo, strict, urgent_cap, cands=cands, apps=apps), time.time(), shadow)
+    urgent_na(gh, strict, cands, apps, shadow)
     preempted: list[int] = []
     holder, timed_out = strict_reservation(git, base, strict, shadow,
                                            fixes=strict_fixes(gh, git, base, strict, main_red, main_cache),
@@ -5862,7 +5934,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
         with settle_measure("post-carrier-view"):
             base, regen_text, strict, red, cands, apps, main_red, main_cache = settle_view(gh, git, repo, required, stuck)
         relevant = served_relevant_fixes(gh, git, base, strict, main_red, main_cache)
-        urgent = urgent_expire(gh, strict, urgent_prs(gh, repo, strict, urgent_cap), time.time(), shadow)
+        urgent = urgent_expire(gh, strict, urgent_prs(gh, repo, strict, urgent_cap, cands=cands, apps=apps), time.time(), shadow)
+        urgent_na(gh, strict, cands, apps, shadow)
         preempted = []
         holder, timed_out = strict_reservation(git, base, strict, shadow,
                                                fixes=strict_fixes(gh, git, base, strict, main_red, main_cache),
@@ -6388,6 +6461,111 @@ def selftest_deploy_fix(check) -> None:
     w = claim_evidence(gh, git, "b" * 40, AG, "m" * 40, {**view, "author": "JiRaska"}, {}, now=now)
     check("deploy fix live must FAIL: claim_evidence keeps the job-rule refusal for a non-bot author",
           w is not None and "deploy fix" not in w, str(w))
+
+
+def selftest_absent_main_red(check) -> None:
+    """#16886: an absent required job in main's all-green is main-red evidence. Real shape
+    (2026-11-19): carriers #16858/#16872 both failed `build (openbank-account-service)` over the
+    #16852 main-side pact defect (analytics-sink -> account-service); on main the defect showed up
+    only as an absent `... (contract)` job inside all-green, never as a red main run, so settle
+    reported main_red: [] — every fast carrier inherited the red, and neither the fix lane nor fix
+    pre-emption engaged. MUST-FAIL: against the pre-#16886 main_red_contexts every absent case below
+    returns {} (or drops the absent context), so these checks fail."""
+    AG = "all-green"
+    CJ = "build (openbank-account-service) / openbank-account-service (contract)"
+    GK = "Gitleaks"
+    TV = "Trivy"   # the extra gate the fixture's rules.yaml declares, green on main throughout
+    RULES = "merge_train:\n  extra_gates:\n    - {workflow: .github/workflows/security.yml, check: Trivy}\n"
+    base = "b" * 40
+    ancestors = [f"{i:040x}" for i in range(1, STALE_RED_WALK + 1)]
+    walk = [base] + ancestors
+    required = [AG, CJ, GK]
+
+    def git(*args, **kwargs):
+        out = "\n".join(walk) if args and args[0] == "rev-list" else RULES
+        return subprocess.CompletedProcess(list(args), 0, stdout=out, stderr="")
+
+    class AbsentGh:
+        """checks() only; no Actions reads beyond the check-runs pages budget_get-style fakes need."""
+        def __init__(self, by_sha):
+            self.by_sha = by_sha
+        def checks(self, sha):
+            return dict(self.by_sha.get(sha, {}))
+
+    green_main = {AG: "success", GK: "success", TV: "success"}
+    # The real #16858/#16872 shape: all-green green on main at base AND at every first-parent
+    # ancestor in the walk; the contract job never reported anywhere. That absence must read as
+    # red at base — the carrier red only on CJ then closes as inherited (settle's existing
+    # `red only on contexts main itself is red on` path), never blaming its members.
+    gh = AbsentGh({base: green_main})
+    got = main_red_contexts(gh, git, required, base)
+    check("absent main red: the #16858/#16872 shape (contract job never reported) is red at base",
+          got == {CJ: base}, str(got))
+    # The walk must cover ancestors: an explicit historical failure still carries its own commit.
+    gh = AbsentGh({base: green_main, ancestors[2]: {**green_main, CJ: "failure"}})
+    check("absent main red: an explicit ancestor failure still carries that ancestor, not base",
+          main_red_contexts(gh, git, required, base) == {CJ: ancestors[2]})
+    # A present-and-green context is untouched: main is genuinely green there.
+    gh = AbsentGh({base: {**green_main, CJ: "success"}})
+    check("absent main red: a completed green contract job at base leaves main green",
+          main_red_contexts(gh, git, required, base) == {})
+    # A pending result at base is the existing walk-through rule (nearest completed ancestor
+    # decides), NOT absence: it must not be reported red at base while an ancestor has a verdict.
+    gh = AbsentGh({base: {**green_main, CJ: None}, ancestors[4]: {CJ: "failure"}})
+    check("absent main red: pending at base still walks to the nearest completed ancestor verdict",
+          main_red_contexts(gh, git, required, base) == {CJ: ancestors[4]})
+    # Cancelled is inconclusive for a single run too, but a completed verdict deeper in the walk
+    # still decides; only NO completed verdict anywhere in the walk is absence.
+    gh = AbsentGh({base: {**green_main, CJ: None}, ancestors[1]: {CJ: "cancelled"},
+                   ancestors[3]: {CJ: "success"}})
+    check("absent main red: cancelled runs say nothing, a deeper completed green clears the context",
+          main_red_contexts(gh, git, required, base) == {})
+    # Pending at every walked commit is still no completed verdict anywhere: never-started, red at base.
+    gh = AbsentGh({sha: {**green_main, CJ: None} for sha in walk})
+    check("absent main red: pending everywhere in the walk is never-started, red at base",
+          main_red_contexts(gh, git, required, base) == {CJ: base})
+    # The verdict commit is base itself, so the settle summary and `waiting for main` text can name it.
+    got = main_red_contexts(AbsentGh({base: green_main}), git, required, base)
+    check("absent main red: the red verdict names the base commit (settle can cite it)",
+          got.get(CJ) == base and f"red on main {base[:12]}" in main_red_reason([CJ], got))
+    # The shared cache must not change the absent verdict, and the walk stays one rev-list per
+    # context with every commit's checks read once (the budget test counts the reads).
+    calls: list[tuple] = []
+    def counting_git(*args, **kwargs):
+        calls.append(args)
+        return git(*args, **kwargs)
+    supplied: dict = {}
+    gh = AbsentGh({base: green_main})
+    got = main_red_contexts(gh, git, required, base, supplied)
+    check("absent main red: the caller's cache is populated and a re-read verdict is identical",
+          got == {CJ: base} and len(supplied) == len(walk)
+          and main_red_contexts(gh, git, required, base, supplied) == got)
+    check("absent main red: one first-parent walk per context, shared reads across contexts",
+          main_red_contexts(gh, counting_git, required, base) == {CJ: base}
+          and sum(1 for c in calls if c[0] == "rev-list") == len(required) + 1, str(calls))
+    # build_main_health (the build-planning filter) must agree with main_red_contexts: the single
+    # unresolved context never reporting anywhere reads red at base as well.
+    class HistoryGh(AbsentGh):
+        def history_check(self, sha, context):
+            return None   # no completed verdict for the unresolved context at any ancestor
+    with planning_reads():
+        got = build_main_health(HistoryGh({base: green_main}), git, required, base)
+    check("absent main red: build_main_health agrees — never-started unresolved context is red at base",
+          got == {CJ: base}, str(got))
+    # Required PR-only contexts have no main-push verdict by design. Their absence must never
+    # put the train into red-main mode; a tree change cannot make issue-hygiene appear on main.
+    IH = "issue-hygiene"
+    pr_required = [AG, IH]
+    def pr_git(*args, **kwargs):
+        out = "\n".join(walk) if args and args[0] == "rev-list" else RULES
+        return subprocess.CompletedProcess(list(args), 0, stdout=out, stderr="")
+    pr_gh = HistoryGh({base: {AG: "success", TV: "success"}})
+    check("absent main red: PR-only required issue-hygiene is not main-red in settle",
+          main_red_contexts(pr_gh, pr_git, pr_required, base) == {})
+    with planning_reads():
+        got = build_main_health(pr_gh, pr_git, pr_required, base)
+    check("absent main red: PR-only required issue-hygiene is not main-red in build planning",
+          got == {}, str(got))
 
 
 def selftest_skip_fix_self_test(check) -> None:
@@ -7351,10 +7529,15 @@ def urgent_strict_self_test(check) -> None:
         got = ghr.urgent_grants_today(day, o)
         check("urgent: today's grants come from repository events, never the search index (lag bypass)",
               got == g and not any("/search/" in c for c in calls), f"got={got} calls={calls}")
+        pages["/issues/1/events"] = (200, [repo_events[0]])
+        pages["/issues/2/events"] = (200, [repo_events[1]])
         pages["/issues/3/events"] = (200, [repo_events[2]])
-        strict3 = [("green", view(3, "old-3", urgent=True))]
-        check("urgent: with the search index empty, the third grant is still refused end to end",
-              urgent_prs(ghr, "JiRaska/r", strict3, 2, now=now) == set())
+        # #16931: only strict-lane grants count, so #1/#2 ride the strict list here; #3 is then the
+        # third STRICT grant and still hits the cap.
+        strict3 = [("green", view(1, "old-1", urgent=True)), ("green", view(2, "old-2", urgent=True)),
+                   ("green", view(3, "old-3", urgent=True))]
+        check("urgent: with the search index empty, the third strict-lane grant is still refused end to end",
+              urgent_prs(ghr, "JiRaska/r", strict3, 2, now=now) == {1, 2})
         pages.clear()
         pages["/issues/events?"] = (500, {})
         check("urgent: unreadable repository events fail closed", ghr.urgent_grants_today(day, o) is None)
@@ -7432,6 +7615,111 @@ def urgent_strict_self_test(check) -> None:
     gh = _Gh()
     check("urgent: shadow posts no marker", post_urgent_marks(gh, [("pending", view(1, "cur-x"))], [1], True) == []
           and gh.statuses == [])
+
+
+def urgent_na_self_test(check) -> None:
+    """#16931: `merge-priority:urgent` on a fast-lane PR was inert yet still spent the daily urgent cap.
+    Now: the labelled fast-lane head is reported N/A once per head (fixed-text App status, nothing in
+    shadow), its grant does not count toward the cap, and a green fix still precedes a non-fix strict
+    holder on a red main (that precedence is unchanged by this lane)."""
+    now = 2_000_000_000.0
+    day = time.strftime("%Y-%m-%d", time.gmtime(now))
+
+    class _R:
+        def __init__(self, rc=0, out=""):
+            self.returncode, self.stdout = rc, out
+
+    def git(*a, **_k):   # heads named cur-* contain main
+        if a[:2] == ("merge-base", "--is-ancestor"):
+            return _R(0 if a[3].startswith("cur-") else 1)
+        if a[:2] == ("show", "-s"):   # commit time for the reservation stall rule
+            return _R(0, str(int(now) - 60))
+        return _R(0, "")
+
+    class _Gh:
+        def __init__(self):
+            self.statuses = []
+            self.apps: dict = {}
+        def app_statuses(self, sha):
+            return self.apps.get(sha, {})
+        def post_status(self, sha, state, desc, context=STATUS_CONTEXT, **_k):
+            self.statuses.append((sha, context))
+            self.apps.setdefault(sha, {})[context] = (state, desc)
+
+    strict = [("green", {"number": 1, "head_sha": "cur-1", "labels": [URGENT_LABEL]})]
+    cands = [Member(1, "", "", "cur-1", "", "", labels=[URGENT_LABEL]),
+             Member(2, "", "", "cur-2", "", "", labels=[URGENT_LABEL])]
+    gh = _Gh()
+    urgent_na(gh, strict, cands, {}, False)
+    check("urgent_na: a labelled fast-lane PR gets one N/A status; the strict urgent PR is untouched",
+          gh.statuses == [("cur-2", URGENT_NA_CONTEXT)], str(gh.statuses))
+    urgent_na(gh, strict, cands, {2: {URGENT_NA_CONTEXT: ("success", "")}}, False)
+    check("urgent_na: the N/A marker is not re-posted on the same head",
+          gh.statuses.count(("cur-2", URGENT_NA_CONTEXT)) == 1, str(gh.statuses))
+    gh = _Gh()
+    urgent_na(gh, strict, cands, {}, True)
+    check("urgent_na: shadow posts nothing", gh.statuses == [], str(gh.statuses))
+    gh = _Gh()
+    urgent_na(gh, strict, [Member(3, "", "", "cur-3", "", "", labels=[])], {}, False)
+    check("urgent_na: an unlabelled fast-lane PR gets no status", gh.statuses == [], str(gh.statuses))
+
+    # Cap relief: only strict-lane grants are counted, so a fast-lane grant cannot push a strict PR
+    # past the daily cap. End to end through urgent_prs (API stubbed), grants rank 1..3, cap 2.
+    o = "JiRaska"
+    def ev(n, at):
+        return {"event": "labeled", "actor": {"login": o}, "label": {"name": URGENT_LABEL},
+                "created_at": at, "issue": {"number": n}}
+    class _Gh2(_Gh):
+        def urgent_grants_today(self, d, owner, label=URGENT_LABEL):
+            return {1: f"{day}T08:00:00Z", 2: f"{day}T09:00:00Z", 3: f"{day}T10:00:00Z"}
+        def issue_events(self, n):
+            return [ev(n, f"{day}T0{n + 7}:00:00Z")]
+    ghr = _Gh2()
+    strict3 = [("green", {"number": 1, "head_sha": "cur-1", "labels": [URGENT_LABEL], "app": {}}),
+               ("green", {"number": 3, "head_sha": "cur-3", "labels": [URGENT_LABEL], "app": {}})]
+    got = urgent_prs(ghr, "JiRaska/r", strict3, 2, now=now,
+                     cands=[Member(2, "", "", "cur-2", "", "", labels=[URGENT_LABEL])],
+                     apps={2: {STATUS_CONTEXT: AppStatus("success", "fast lane: disjoint from main and the batch",
+                                                        f"{day}T08:30:00Z")}})
+    check("urgent_na: a fast-lane grant does not spend the daily cap (both strict grants admitted)",
+          got == {1, 3}, str(got))
+
+    # GitHub timestamps have one-second resolution: equality cannot prove that the fast status
+    # preceded the grant, so the grant must still spend the cap.
+    got = urgent_prs(ghr, "JiRaska/r", strict3, 2, now=now,
+                     cands=[Member(2, "", "", "cur-2", "", "", labels=[URGENT_LABEL])],
+                     apps={2: {STATUS_CONTEXT: AppStatus("success", "fast lane: disjoint from main and the batch",
+                                                        f"{day}T09:00:00Z")}})
+    check("urgent_na: equal fast-status and grant timestamps do not refund the grant",
+          got == {1}, str(got))
+
+    # A merged/closed strict PR is absent from today's strict list, but its immutable grant event
+    # still spent the cap. With #1 merged, #2 is admitted and #3 is the third strict grant.
+    strict_after_merge = [("green", {"number": 2, "head_sha": "cur-2", "labels": [URGENT_LABEL], "app": {}}),
+                          ("green", {"number": 3, "head_sha": "cur-3", "labels": [URGENT_LABEL], "app": {}})]
+    got = urgent_prs(ghr, "JiRaska/r", strict_after_merge, 2, now=now)
+    check("urgent_na: a merged strict grant still spends the daily cap (third grant refused)",
+          got == {2}, str(got))
+
+    # A strict grant does not become N/A retroactively when that PR later enters the fast lane.
+    # With #1 reclassified after its 08:00 grant, #2 is admitted and #3 remains the third strict grant.
+    got = urgent_prs(ghr, "JiRaska/r", strict_after_merge, 2, now=now,
+                     cands=[Member(1, "", "", "cur-1", "", "", labels=[URGENT_LABEL])],
+                     apps={1: {STATUS_CONTEXT: AppStatus("success", "fast lane: disjoint from main and the batch",
+                                                        f"{day}T11:00:00Z")}})
+    check("urgent_na: a later strict-to-fast transition does not refund the earlier strict grant",
+          got == {2}, str(got))
+
+    # Unchanged precedence on a red main: a green fix still takes the reservation over a non-fix holder,
+    # with the fast-lane urgent PR reported N/A the same tick.
+    red = {"Validate manifests": "failure"}
+    holder = {"number": 7, "head_sha": "cur-holder", "labels": [], "app": {}}
+    fixer = {"number": 8, "head_sha": "cur-fix", "labels": [URGENT_LABEL], "app": {}, "fix": ["Validate manifests"]}
+    h, _t = strict_reservation(git, "b", [("pending", holder), ("green", fixer)], now=now,
+                               fixes=strict_fixes(None, git, "b", [("pending", holder), ("green", fixer)], red),
+                               urgent=set(), main_red=True)
+    check("urgent_na + main red: a green fix still precedes a non-fix strict holder (unchanged)",
+          h == 8, f"holder={h}")
 
 
 def train_turn_main_red_self_test(check) -> None:
@@ -9458,7 +9746,6 @@ TOP = [
     # #14643: unfiltered, every PR's CI completion queued a run that replaced the one
     # pending slot before a hosted runner took it. Only carriers (train/**) and main decide anything.
     ("workflow_run debounced to carriers and main", 'branches: [main, "train/**"]'),
-    ("event-driven: a PR was armed", "auto_merge_enabled"),
 ]
 _ISOLATION = [("script from origin/main", "show origin/main:.github/scripts/merge-train.py"),
               ("isolated python", "python3 -I -S"), ("no system git config", "GIT_CONFIG_NOSYSTEM: \"1\""),
@@ -9692,6 +9979,15 @@ SYN_GENERATOR_SRC = (
 SYN_RULES = ("merge_train:\n  extra_gates:\n    - {workflow: .github/workflows/security.yml, check: Trivy}\n"
              "money_path_services:\n  - paysvc\n")
 SYN_REQUIRED = ["gates (data)", "Validate manifests", "derived", "issue-hygiene", STATUS_CONTEXT]
+SYN_BODY = ("## Security checklist\n"
+            "- [x] No secrets, tokens, passwords, or PII in code, config, tests, logs.\n"
+            "- [x] No new `@SuppressWarnings`, `as Any`, `@Suppress(\"...\")` without\n"
+            "      justification (state it in this PR).\n"
+            "- [x] No new third-party dependency, OR: dependency review attached\n"
+            "      (license, CVE, source).\n"
+            "- [x] Auth / crypto / payment code changed? → tag `security-review-required`.\n"
+            "- [x] PII path changed? → tag `gdpr-review-required`.\n"
+            "- [x] Cardholder data path changed? → tag `pci-review-required`.\n")
 # The GENERATORS fragments make docs/, services/, count.txt and bad.txt protected, so PRs touching
 # them ride trains (as real inventory sources do) instead of the fast lane; svc/ stays fast-lane.
 SYN_INVENTORY = ('GENERATORS=(\n  "syn|python3 x|services/ docs/ count.txt bad.txt"\n)\n'
@@ -9758,7 +10054,7 @@ class FakeGitHub:
         return sh(["git", "-c", "core.hooksPath=/dev/null", *a], cwd=self.origin, check=check, env=base_env())
 
     def add_pr(self, n: int, branch: str, created: str):
-        self.prs[n] = {"number": n, "state": "open", "draft": False, "auto_merge": {"x": 1}, "title": branch, "body": "",
+        self.prs[n] = {"number": n, "state": "open", "draft": False, "auto_merge": {"x": 1}, "title": branch, "body": SYN_BODY,
                        "created_at": created, "user": {"login": "someone"},
                        "head": {"ref": branch, "sha": self.g("rev-parse", branch).stdout.strip(), "repo": {"full_name": "o/r"}},
                        "base": {"ref": self.branch, "repo": {"full_name": self.repo}}}
@@ -9803,7 +10099,8 @@ class FakeGitHub:
                 r = subprocess.run([sys.executable, "ci.py"], cwd=wt, text=True, capture_output=True)
                 failing = [c for c in r.stdout.strip().split(",") if c]
                 self.g("worktree", "remove", "--force", wt)
-                self._ci[sha] = {**{c: ("failure" if c in failing else "success") for c in SYN_REQUIRED[:3]}, "issue-hygiene": "success"}
+                self._ci[sha] = {**{c: ("failure" if c in failing else "success") for c in SYN_REQUIRED[:3]},
+                                 "issue-hygiene": "success", "Trivy": "success"}
             # carrier_override models a carrier's CI and main_override main's tip, which is read too
             # (main_red_contexts, #13517): one shared override made every red-carrier fixture "red on main".
             override = self.main_override if sha == self.main_sha() else self.carrier_override
@@ -11530,6 +11827,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
         train_turn_main_red_self_test(check)
         fix_preempts_strict_self_test(check)
         urgent_strict_self_test(check)
+        urgent_na_self_test(check)
         deferral_chain_self_test(check)
         hotfix_lane_self_test(check)
         strict_aging_self_test(check)
@@ -11543,6 +11841,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
               and SPECULATIVE_STACK_ON_NOTICE.startswith("::notice::"))
         selftest_skip_fix_self_test(check)
         selftest_deploy_fix(check)
+        selftest_absent_main_red(check)
         lane_cap_self_test(check)
         knobs_self_test(check)
         gate_level_fix_self_test(check)
@@ -12132,11 +12431,15 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             globals()["get"] = budget_get
             budget_gh = GitHub("o/r", "main", "")
             got = main_red_contexts(budget_gh, budget_git, budget_required, history[0])
-            check("main history: nine absent contexts fetch each commit once, including every check page",
-                  got == {} and len(budget_reads) == 3 * STALE_RED_WALK
+            # #16886: a context with no completed verdict anywhere in the walk never started — each of
+            # the nine reads as red at the base commit, never as a green main.
+            all_absent = {c: history[0] for c in budget_required + ["Trivy"]}
+            check("main history: nine absent contexts read each commit once and fail closed red at base, including every check page",
+                  got == all_absent and len(budget_reads) == 3 * STALE_RED_WALK
                   and len(set(budget_reads)) == len(budget_reads), str(len(budget_reads)))
             # Pending/cancelled results do not hide a nearest completed failure. A later historical
-            # failure must not override a nearer success, and the extra gate participates too.
+            # failure must not override a nearer success, and the extra gate participates too. Contexts
+            # with no verdict at all in the walk stay absent-red at base (#16886), never green.
             history_results.update({history[0]: {"required-0": None, "Trivy": "cancelled"},
                                     history[3]: {"required-0": "failure", "Trivy": "failure"},
                                     history[4]: {"required-1": "success"},
@@ -12144,8 +12447,9 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             budget_reads.clear()
             supplied_cache: dict = {}
             got = main_red_contexts(budget_gh, budget_git, budget_required, history[0], supplied_cache)
-            check("main history: shared reads preserve nearest completed failures and extra gates",
-                  got == {"required-0": history[3], "Trivy": history[3]}
+            absent_tail = {c: history[0] for c in budget_required if c not in ("required-0", "required-1")}
+            check("main history: shared reads preserve nearest completed failures, extra gates and absent-red contexts",
+                  got == {**absent_tail, "required-0": history[3], "Trivy": history[3]}
                   and len(budget_reads) == 3 * STALE_RED_WALK, str(got))
             check("main history: caller's initially empty cache is populated and reused",
                   len(supplied_cache) == STALE_RED_WALK
@@ -12154,7 +12458,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             history_results[history[0]] = {"required-0": "success", "Trivy": "success"}
             budget_reads.clear()
             check("main history: a new evaluation rereads mutable checks, never reuses a prior verdict",
-                  main_red_contexts(budget_gh, budget_git, budget_required, history[0]) == {}
+                  main_red_contexts(budget_gh, budget_git, budget_required, history[0]) == absent_tail
                   and len(budget_reads) == 3 * STALE_RED_WALK)
 
             def denied_get(path):

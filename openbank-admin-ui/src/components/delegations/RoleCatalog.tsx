@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { AlertTriangle, Check, Crown, LayoutGrid, Pencil, Plus, Shield, Table2, Trash2, X } from 'lucide-react'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { useAuth } from '@/lib/auth/useAuth'
 import { CAPABILITIES_BY_RESOURCE, assignablePresetCapabilities, capabilityIntent, capabilityLabel, isAssignablePresetCapability, isReservedOwnershipPresetName, truthfulPresetName, type CapabilityIntent, type DelegationResource, type RolePreset } from '@/lib/delegations/rolePresets'
@@ -256,17 +257,17 @@ function LegacyOwnershipNameEvidence({ rolePreset }: { rolePreset: RolePreset })
 }
 const labelStyle = { display: 'grid', gap: 6, fontSize: 13, fontWeight: 600, marginBottom: 12 } as const
 const stickyRoleStyle = { position: 'sticky', left: 0, zIndex: 1, minWidth: 240, background: 'var(--surface-1)' } as const
-const RESOURCE_LABELS: Record<DelegationResource, [string, string]> = {
-  ACCOUNT: ['Účet', 'Account'],
-  CARD: ['Karta', 'Card'],
-  SAVINGS_GOAL: ['Spoření', 'Savings'],
-  PAYMENT: ['Platba', 'Payment'],
-  STATEMENT: ['Výpis', 'Statement'],
-  DOCUMENT: ['Dokument', 'Document'],
+const RESOURCE_LABELS: Record<DelegationResource, Bilingual> = {
+  ACCOUNT: bi('Účet', 'Account'),
+  CARD: bi('Karta', 'Card'),
+  SAVINGS_GOAL: bi('Spoření', 'Savings'),
+  PAYMENT: bi('Platba', 'Payment'),
+  STATEMENT: bi('Výpis', 'Statement'),
+  DOCUMENT: bi('Dokument', 'Document'),
 }
 const resourceLabel = (resource: DelegationResource, t: (cs: string, en: string) => string) => {
   const label = RESOURCE_LABELS[resource]
-  return t(label[0], label[1])
+  return t(label.cs, label.en)
 }
 const intentLabel = (intent: CapabilityIntent, t: (cs: string, en: string) => string) => ({
   view: t('Může vidět', 'Can view'),
