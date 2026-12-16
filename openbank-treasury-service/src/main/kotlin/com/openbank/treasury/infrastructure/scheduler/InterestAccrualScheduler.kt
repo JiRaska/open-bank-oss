@@ -227,7 +227,7 @@ class InterestAccrualScheduler @Inject constructor(
             .filter { day -> day !in live && (runs[day]?.refused ?: 1) > 0 }
             .forEach { day ->
                 log.infof("treasury accrual: %s re-recorded complete by the pass as of %s", day, asOf)
-                TreasuryCloseJobs.record(closeJobRuns, clock, day, TreasuryCloseJobs.ACCRUAL, items = 0)
+                TreasuryCloseJobs.recordRequired(closeJobRuns, clock, day, TreasuryCloseJobs.ACCRUAL, items = 0)
                     .awaitSuspending()
             }
     }
