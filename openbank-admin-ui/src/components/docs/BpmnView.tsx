@@ -330,7 +330,7 @@ export function BpmnView({ processes, contentSource }: { processes: BpmnProcess[
             <span className="breadcrumb-current">Business Processes</span>
           </>}
         title="Business Process Diagrams (BPMN 2.0)"
-        subtitle="Klíčové bankovní procesy vizualizované pro business, compliance a IT týmy"
+        subtitle={t('Klíčové bankovní procesy vizualizované pro business, compliance a IT týmy', 'Key banking processes visualised for business, compliance and IT teams')}
         icon={<GitBranch aria-hidden="true" size={18} style={{ color: 'var(--accent)' }} />}
       />
 
@@ -375,7 +375,7 @@ export function BpmnView({ processes, contentSource }: { processes: BpmnProcess[
 
         <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid var(--border)' }}>
           <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-tertiary)', marginBottom: '8px' }}>
-            Zapojené services
+            {t('Zapojené services', 'Services involved')}
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             {process.services.map((svc) => (
@@ -397,7 +397,7 @@ export function BpmnView({ processes, contentSource }: { processes: BpmnProcess[
             { shape: 'circle', color: '#22c55e', label: 'Start event' },
             { shape: 'circle', color: '#1e40af', label: 'End event' },
             { shape: 'circle', color: '#dc2626', label: 'Error end' },
-            { shape: 'diamond', color: '#d97706', label: 'Gateway (rozhodnutí)' },
+            { shape: 'diamond', color: '#d97706', label: t('Gateway (rozhodnutí)', 'Gateway (decision)') },
             { shape: 'rect', color: '#93c5fd', label: 'Task (Core Banking)' },
             { shape: 'rect', color: '#fca5a5', label: 'Task (Compliance)' },
             { shape: 'rect', color: '#fde68a', label: 'Task (PSD2)' },

@@ -43,7 +43,7 @@ class AuditAuthzWiringIT {
                     val auditor = input["principal"]["roles"].any { it.asText() == "ROLE_AUDITOR" }
                     val allowed = when (action) {
                         "audit.evidence.reconstruct", "audit.customerRead" -> true
-                        "audit.verify", "audit.trail.inspect" -> auditor
+                        "audit.verify", "audit.anchors.export", "audit.trail.inspect" -> auditor
                         else -> false
                     }
                     val response = "{\"result\":{\"allow\":$allowed}}".toByteArray()

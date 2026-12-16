@@ -9,6 +9,10 @@ metadata:
   labels:
     app.kubernetes.io/name: audit-service
     app.kubernetes.io/part-of: audit
+  annotations:
+    # Keep the ARC attestation caller on mTLS/8443 only instead of inheriting the legacy
+    # plaintext 8113 port through the generator's all-callers fallback.
+    open-bank.tech/port-scoped-ingress: "true"
 spec:
   replicas: 1
   # Terminate-first, deliberately (#3545): with one replica the default maxSurge 1 /
@@ -31,7 +35,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-audit-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "b36dcc15c6df93ab"
+        openbank.tech/policy-checksum: "714b66845e50b22a"
     spec:
       serviceAccountName: audit-service
       securityContext:

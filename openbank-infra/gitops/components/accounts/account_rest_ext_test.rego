@@ -6,7 +6,6 @@
 #   opa test openbank-libs/governance/policies/rest.rego \
 #            openbank-infra/gitops/components/accounts/account_rest_ext.rego \
 #            openbank-infra/gitops/components/accounts/account_rest_ext_test.rego
-# opa-test-data: real
 
 package openbank.rest_test
 

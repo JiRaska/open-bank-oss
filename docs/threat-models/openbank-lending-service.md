@@ -631,6 +631,14 @@ disbursement controls (§7) are passed.
 
 ## 10. Change log
 
+- **2026-12-15** — **Audit evidence mTLS NetworkPolicy alignment (#18968).** The generated audit
+  ingress rule now places lending-service's existing evidence-bundle caller on audit-service 8443
+  only, matching the private-CA mTLS edge already recorded below, instead of also admitting legacy
+  plaintext 8113. The separately admitted ARC attestation identity can read anchors only; it is not
+  a caller of lending's evidence bundle and receives no lending credential. No lending endpoint,
+  bearer-forwarding rule, client certificate, role or outbound destination changes. The threat
+  change is reduced transport exposure; an audit outage still fails the evidence read closed with
+  no fallback to a partial local bundle.
 - **2026-11-12** — **Staff decision on a decline review (#15751).** `loan_application.predecessor_application_id`
   (V34), events `credit.decline_review.confirmed|overturned`, endpoints `GET /api/v1/lending/decline-reviews`
   and `POST /api/v1/lending/decline-reviews/{id}/decision`, actions `lending.declineReview.read|decide`

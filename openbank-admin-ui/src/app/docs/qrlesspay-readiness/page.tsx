@@ -6,6 +6,7 @@
 import Link from 'next/link'
 import { ShieldCheck, ScrollText, Scale, Lock, Landmark, ListOrdered, Info } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { DocsPageHeader } from '@/components/docs/DocsPageHeader'
 import { PrintDocumentButton } from '@/components/docs/PrintDocumentButton'
 
@@ -13,7 +14,6 @@ const ACCENT = 'var(--accent-text)'
 const INK = 'var(--text-primary)'
 const SUB = 'var(--text-secondary)'
 
-type Bilingual = [string, string]
 type Verdict = 'pass' | 'conditional' | 'risk' | 'missing'
 
 const VERDICT_STYLE: Record<Verdict, { color: string; bg: string; border: string; cs: string; en: string }> = {
@@ -29,74 +29,62 @@ const AREAS: Area[] = [
   {
     id: 'security',
     Icon: ShieldCheck,
-    title: ['Bezpečnostní review banky', 'Bank security review'],
+    title: bi('Bezpečnostní review banky', 'Bank security review'),
     verdict: 'conditional',
-    summary: [
-      'Nic strukturálního nechybí. Podmínkou jsou čtyři brány, které si threat model §8 ukládá sám — a security oddělení by si je vyžádalo tak jako tak.',
-      'Nothing structural is missing. The conditions are the four gates the threat model §8 sets for itself — which a security function would demand anyway.',
-    ],
+    summary: bi('Nic strukturálního nechybí. Podmínkou jsou čtyři brány, které si threat model §8 ukládá sám — a security oddělení by si je vyžádalo tak jako tak.', 'Nothing structural is missing. The conditions are the four gates the threat model §8 sets for itself — which a security function would demand anyway.'),
     items: [
-      { label: ['Nezávislé krypto review', 'Independent cryptographic review'], note: ['Nikdo mimo tým neprověřil práci se seedem, životnost klíče ani porovnávání.', 'Nobody outside the team has examined seed handling, key lifetime or comparison behaviour.'] },
-      { label: ['Fuzzing CBOR dekodéru', 'CBOR decoder fuzzing'], note: ['Nový money-path kód. Striktnost je pokrytá unit testy, fuzzer nikdy neběžel.', 'New money-path code. Strictness is unit-tested; a fuzzer has never run against it.'] },
-      { label: ['Dvě souběžné CBCentralManager instance', 'Two concurrent CBCentralManager instances'], note: ['Aplikace je nikdy neběžela současně. Očekáváme, že to jde — a „očekáváme" odstraní jen test na dvou zařízeních.', 'The app has never run two at once. It is expected to work, and only a two-device lab run removes the word “expected”.'] },
-      { label: ['Účinnost varování', 'Warning efficacy'], note: ['Sami jsme napsali, že varování, které nikdo nečte, není kontrola. Netestováno s uživateli.', 'We wrote that a warning nobody reads is not a control. It has not been tested with users.'] },
+      { label: bi('Nezávislé krypto review', 'Independent cryptographic review'), note: bi('Nikdo mimo tým neprověřil práci se seedem, životnost klíče ani porovnávání.', 'Nobody outside the team has examined seed handling, key lifetime or comparison behaviour.') },
+      { label: bi('Fuzzing CBOR dekodéru', 'CBOR decoder fuzzing'), note: bi('Nový money-path kód. Striktnost je pokrytá unit testy, fuzzer nikdy neběžel.', 'New money-path code. Strictness is unit-tested; a fuzzer has never run against it.') },
+      { label: bi('Dvě souběžné CBCentralManager instance', 'Two concurrent CBCentralManager instances'), note: bi('Aplikace je nikdy neběžela současně. Očekáváme, že to jde — a „očekáváme" odstraní jen test na dvou zařízeních.', 'The app has never run two at once. It is expected to work, and only a two-device lab run removes the word “expected”.') },
+      { label: bi('Účinnost varování', 'Warning efficacy'), note: bi('Sami jsme napsali, že varování, které nikdo nečte, není kontrola. Netestováno s uživateli.', 'We wrote that a warning nobody reads is not a control. It has not been tested with users.') },
     ],
   },
   {
     id: 'gdpr',
     Icon: Lock,
-    title: ['Ochrana osobních údajů', 'Data protection'],
+    title: bi('Ochrana osobních údajů', 'Data protection'),
     verdict: 'risk',
-    summary: [
-      'Nejrizikovější oblast a jediná, která pravděpodobně změní samotný návrh. Advert vysílá křestní jméno komukoli v dosahu, včetně lidí bez jakéhokoli vztahu k platbě.',
-      'The highest-risk area, and the one most likely to change the design itself. The advert broadcasts a first name to everyone in range, including people with no relationship to the payment.',
-    ],
+    summary: bi('Nejrizikovější oblast a jediná, která pravděpodobně změní samotný návrh. Advert vysílá křestní jméno komukoli v dosahu, včetně lidí bez jakéhokoli vztahu k platbě.', 'The highest-risk area, and the one most likely to change the design itself. The advert broadcasts a first name to everyone in range, including people with no relationship to the payment.'),
     items: [
-      { label: ['Právní základ nepokrývá kolemjdoucí', 'Lawful basis does not cover bystanders'], note: ['Plnění smlouvy pokrývá plátce a příjemce. Kolemjdoucí nejsou stranou ničeho.', 'Performance of a contract covers payer and payee. Bystanders are party to nothing.'] },
-      { label: ['DPIA vyžadována', 'DPIA required'], note: ['Pozice je obhajitelná, ale nejspíš dopadne na „jen iniciály" jako výchozí stav, ne jako opt-out. Počítat s tím.', 'The position is defensible but will plausibly land on initials-only as the default rather than an opt-out. Plan for it.'] },
-      { label: ['European Accessibility Act', 'European Accessibility Act'], note: ['Od června 2025 na bankovní služby. Varování a SAS musí fungovat pod VoiceOver/TalkBack. Neřešeno.', 'Applies to banking services since June 2025. Warnings and SAS must work under VoiceOver/TalkBack. Unaddressed.'] },
+      { label: bi('Právní základ nepokrývá kolemjdoucí', 'Lawful basis does not cover bystanders'), note: bi('Plnění smlouvy pokrývá plátce a příjemce. Kolemjdoucí nejsou stranou ničeho.', 'Performance of a contract covers payer and payee. Bystanders are party to nothing.') },
+      { label: bi('DPIA vyžadována', 'DPIA required'), note: bi('Pozice je obhajitelná, ale nejspíš dopadne na „jen iniciály" jako výchozí stav, ne jako opt-out. Počítat s tím.', 'The position is defensible but will plausibly land on initials-only as the default rather than an opt-out. Plan for it.') },
+      { label: bi('European Accessibility Act', 'European Accessibility Act'), note: bi('Od června 2025 na bankovní služby. Varování a SAS musí fungovat pod VoiceOver/TalkBack. Neřešeno.', 'Applies to banking services since June 2025. Warnings and SAS must work under VoiceOver/TalkBack. Unaddressed.') },
     ],
   },
   {
     id: 'payments',
     Icon: Scale,
-    title: ['Platební compliance (PSD2, AML, ČNB)', 'Payments compliance (PSD2, AML, ČNB)'],
+    title: bi('Platební compliance (PSD2, AML, ČNB)', 'Payments compliance (PSD2, AML, ČNB)'),
     verdict: 'pass',
-    summary: [
-      'Nejsilnější místo návrhu: QRlessPay nikdy nehýbe penězi. Přenáší návrh platby, samotná platba jde existujícím railem s nezměněnou SCA.',
-      'The strongest part of the design: QRlessPay never moves money. It transfers a proposal; the payment itself runs on the existing rail with unchanged SCA.',
-    ],
+    summary: bi('Nejsilnější místo návrhu: QRlessPay nikdy nehýbe penězi. Přenáší návrh platby, samotná platba jde existujícím railem s nezměněnou SCA.', 'The strongest part of the design: QRlessPay never moves money. It transfers a proposal; the payment itself runs on the existing rail with unchanged SCA.'),
     items: [
-      { label: ['Nová platební služba dle PSD2?', 'A new payment service under PSD2?'], note: ['Nejspíš ne. Závěr ale musí potvrdit právník — není inženýrský.', 'Most likely not. That conclusion is counsel’s to make, not engineering’s.'] },
-      { label: ['SCA a dynamic linking', 'SCA and dynamic linking'], note: ['Beze změny. Částka i příjemce pocházejí z podepsaného bundle, který si plátce ověřil.', 'Unchanged. Amount and payee come from the signed bundle the payer verified.'] },
-      { label: ['Odpovědnost za chybnou platbu', 'Misdirected-payment liability'], note: ['Rozhodnutí „varovat, ne blokovat" je vědomé přijetí rizika. Dnes žije jen v pull requestu, potřebuje byznys sign-off.', 'The decision to warn rather than block is a deliberate risk acceptance. It lives only in a pull request and needs business sign-off.'] },
+      { label: bi('Nová platební služba dle PSD2?', 'A new payment service under PSD2?'), note: bi('Nejspíš ne. Závěr ale musí potvrdit právník — není inženýrský.', 'Most likely not. That conclusion is counsel’s to make, not engineering’s.') },
+      { label: bi('SCA a dynamic linking', 'SCA and dynamic linking'), note: bi('Beze změny. Částka i příjemce pocházejí z podepsaného bundle, který si plátce ověřil.', 'Unchanged. Amount and payee come from the signed bundle the payer verified.') },
+      { label: bi('Odpovědnost za chybnou platbu', 'Misdirected-payment liability'), note: bi('Rozhodnutí „varovat, ne blokovat" je vědomé přijetí rizika. Dnes žije jen v pull requestu, potřebuje byznys sign-off.', 'The decision to warn rather than block is a deliberate risk acceptance. It lives only in a pull request and needs business sign-off.') },
     ],
   },
   {
     id: 'legal',
     Icon: Landmark,
-    title: ['Právo, IP a standardizace', 'Legal, IP and standardisation'],
+    title: bi('Právo, IP a standardizace', 'Legal, IP and standardisation'),
     verdict: 'missing',
-    summary: [
-      'Technicky je architektura na standard stavěná dobře. Celá právně-institucionální vrstva ale chybí — nic z toho není těžké, všechno má dlouhé lhůty a nic nezačalo.',
-      'Technically the architecture suits a standard well. The entire legal and institutional layer is absent — none of it is hard, all of it has long lead times, and none has started.',
-    ],
+    summary: bi('Technicky je architektura na standard stavěná dobře. Celá právně-institucionální vrstva ale chybí — nic z toho není těžké, všechno má dlouhé lhůty a nic nezačalo.', 'Technically the architecture suits a standard well. The entire legal and institutional layer is absent — none of it is hard, all of it has long lead times, and none has started.'),
     items: [
-      { label: ['Bluetooth SIG identifikátory', 'Bluetooth SIG identifiers'], note: ['UUID jsou placeholdery a 16bitový alias je fakticky obsazený bez přidělení. Pro pilot jedno, pro cizí implementátory povinné.', 'The UUIDs are placeholders and the 16-bit alias is squatted. Immaterial for a pilot, mandatory before third parties implement.'] },
-      { label: ['Patentová rešerše a IPR politika', 'Patent search and IPR policy'], note: ['Proximity payments je hustě patentované pole. Bez rešerše a závazku (royalty-free nebo FRAND) to žádná banka nepřijme.', 'Proximity payments is densely patented. No bank adopts it without a search and a royalty-free or FRAND commitment.'] },
-      { label: ['Ochranná známka', 'Trademark'], note: ['„QRlessPay" není registrovaná. Podat před publikací, jinak ji zaregistruje někdo jiný.', '“QRlessPay” is unregistered. File before publication, or someone else will.'] },
-      { label: ['Neutrální governance', 'Neutral governance'], note: ['EPC ani ČBA nepřijmou repozitář jedné banky. Otevřená otázka: self-certifikace, nebo certifikační autorita?', 'Neither EPC nor ČBA adopts one bank’s repository. Open question: self-declared conformance, or a certifying body?'] },
+      { label: bi('Bluetooth SIG identifikátory', 'Bluetooth SIG identifiers'), note: bi('UUID jsou placeholdery a 16bitový alias je fakticky obsazený bez přidělení. Pro pilot jedno, pro cizí implementátory povinné.', 'The UUIDs are placeholders and the 16-bit alias is squatted. Immaterial for a pilot, mandatory before third parties implement.') },
+      { label: bi('Patentová rešerše a IPR politika', 'Patent search and IPR policy'), note: bi('Proximity payments je hustě patentované pole. Bez rešerše a závazku (royalty-free nebo FRAND) to žádná banka nepřijme.', 'Proximity payments is densely patented. No bank adopts it without a search and a royalty-free or FRAND commitment.') },
+      { label: bi('Ochranná známka', 'Trademark'), note: bi('„QRlessPay" není registrovaná. Podat před publikací, jinak ji zaregistruje někdo jiný.', '“QRlessPay” is unregistered. File before publication, or someone else will.') },
+      { label: bi('Neutrální governance', 'Neutral governance'), note: bi('EPC ani ČBA nepřijmou repozitář jedné banky. Otevřená otázka: self-certifikace, nebo certifikační autorita?', 'Neither EPC nor ČBA adopts one bank’s repository. Open question: self-declared conformance, or a certifying body?') },
     ],
   },
 ]
 
 const SEQUENCE: Bilingual[] = [
-  ['DPIA a nezávislé krypto review — obojí může změnit návrh, všechno ostatní je pak levnější.', 'DPIA and independent cryptographic review — either can change the design; everything else is cheaper afterwards.'],
-  ['Test na dvou zařízeních a fuzzing v CI — prerekvizity §8, nikoho externího nepotřebují.', 'Two-device lab run and fuzzing in CI — §8 prerequisites, neither needs anyone external.'],
-  ['Rozhodnutí: SAS default, hodnotový práh, jen iniciály, přístupnost.', 'Decisions: SAS default, high-value threshold, initials-only, accessibility.'],
-  ['Bluetooth SIG a ochranná známka — levné, dlouhé lhůty, začít brzy.', 'Bluetooth SIG and trademark — cheap, long lead times, start early.'],
-  ['ADR-0030 druhé schválení, pak pilot.', 'ADR-0030 second approval, then pilot.'],
-  ['Patenty a governance — až s prvním vážným zájemcem; dělat to spekulativně znamená platit za opci, kterou nikdo nevyužil.', 'Patents and governance — only with a genuinely interested second institution; doing it speculatively buys an option nobody has taken up.'],
+  bi('DPIA a nezávislé krypto review — obojí může změnit návrh, všechno ostatní je pak levnější.', 'DPIA and independent cryptographic review — either can change the design; everything else is cheaper afterwards.'),
+  bi('Test na dvou zařízeních a fuzzing v CI — prerekvizity §8, nikoho externího nepotřebují.', 'Two-device lab run and fuzzing in CI — §8 prerequisites, neither needs anyone external.'),
+  bi('Rozhodnutí: SAS default, hodnotový práh, jen iniciály, přístupnost.', 'Decisions: SAS default, high-value threshold, initials-only, accessibility.'),
+  bi('Bluetooth SIG a ochranná známka — levné, dlouhé lhůty, začít brzy.', 'Bluetooth SIG and trademark — cheap, long lead times, start early.'),
+  bi('ADR-0030 druhé schválení, pak pilot.', 'ADR-0030 second approval, then pilot.'),
+  bi('Patenty a governance — až s prvním vážným zájemcem; dělat to spekulativně znamená platit za opci, kterou nikdo nevyužil.', 'Patents and governance — only with a genuinely interested second institution; doing it speculatively buys an option nobody has taken up.'),
 ]
 
 export default function QrlessPayReadinessPage() {
@@ -137,20 +125,20 @@ export default function QrlessPayReadinessPage() {
           <div key={area.id} className="card" style={{ padding: 20, marginBottom: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <h2 style={{ fontSize: 15, fontWeight: 700, color: INK, margin: 0, display: 'flex', alignItems: 'center', gap: 7 }}>
-                <area.Icon size={15} style={{ color: ACCENT }} /> {t(area.title[0], area.title[1])}
+                <area.Icon size={15} style={{ color: ACCENT }} /> {t(area.title.cs, area.title.en)}
               </h2>
               <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: v.color, background: v.bg, border: `1px solid ${v.border}`, padding: '2px 9px', borderRadius: 20 }}>
                 {t(v.cs, v.en)}
               </span>
             </div>
             <p style={{ fontSize: 12.5, color: SUB, margin: '6px 0 14px', lineHeight: 1.6 }}>
-              {t(area.summary[0], area.summary[1])}
+              {t(area.summary.cs, area.summary.en)}
             </p>
             <div style={{ display: 'grid', gap: 8 }}>
               {area.items.map((item, i) => (
                 <div key={i} style={{ borderLeft: `3px solid ${v.border}`, paddingLeft: 10 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: INK }}>{t(item.label[0], item.label[1])}</div>
-                  <div style={{ fontSize: 12.5, color: SUB, lineHeight: 1.5 }}>{t(item.note[0], item.note[1])}</div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: INK }}>{t(item.label.cs, item.label.en)}</div>
+                  <div style={{ fontSize: 12.5, color: SUB, lineHeight: 1.5 }}>{t(item.note.cs, item.note.en)}</div>
                 </div>
               ))}
             </div>
@@ -166,7 +154,7 @@ export default function QrlessPayReadinessPage() {
           {t('Seřazeno tak, aby práce, která může změnit návrh, proběhla dřív než ta, která na něm staví.', 'Ordered so that work which can change the design happens before work that builds on it.')}
         </p>
         <ol style={{ margin: 0, paddingLeft: 18, color: SUB, fontSize: 13, lineHeight: 1.75 }}>
-          {SEQUENCE.map((step, i) => <li key={i}>{t(step[0], step[1])}</li>)}
+          {SEQUENCE.map((step, i) => <li key={i}>{t(step.cs, step.en)}</li>)}
         </ol>
       </div>
 

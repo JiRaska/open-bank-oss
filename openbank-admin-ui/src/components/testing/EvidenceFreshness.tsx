@@ -8,13 +8,14 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import type { TestEvidenceMeta } from '@/lib/types/test-intelligence'
 
 export function formatAge(seconds: number, cs: boolean): string {
-  if (seconds < 90) return cs ? 'před chvílí' : 'just now'
+  const t = (csText: string, enText: string): string => (cs ? csText : enText)
+  if (seconds < 90) return t('před chvílí', 'just now')
   const m = Math.round(seconds / 60)
-  if (m < 90) return cs ? `před ${m} min` : `${m} min ago`
+  if (m < 90) return t(`před ${m} min`, `${m} min ago`)
   const h = Math.round(seconds / 3600)
-  if (h < 48) return cs ? `před ${h} h` : `${h} h ago`
+  if (h < 48) return t(`před ${h} h`, `${h} h ago`)
   const d = Math.round(seconds / 86400)
-  return cs ? `před ${d} dny` : `${d} days ago`
+  return t(`před ${d} dny`, `${d} days ago`)
 }
 
 /** Provenance + staleness + running-commit match. Never renders a number it was not given. */
