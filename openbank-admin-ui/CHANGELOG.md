@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.47.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.0...admin-ui-v4.47.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **admin-ui:** preserve Product Studio IR JSON through authoring ([#19027](https://github.com/JiRaska/open-bank-oss/issues/19027)) ([c8de46b](https://github.com/JiRaska/open-bank-oss/commit/c8de46b094ffa9b9ecf74717927321da08d37755))
+
 ## [4.47.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.4...admin-ui-v4.47.0) (2026-12-16)
 
 
