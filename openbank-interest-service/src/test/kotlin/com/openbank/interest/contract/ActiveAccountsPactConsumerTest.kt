@@ -15,8 +15,9 @@ import au.com.dius.pact.core.model.annotations.Pact
 import com.openbank.clients.account.AccountClient
 import com.openbank.clients.account.AccountHttpException
 import com.openbank.clients.account.AccountLookup
-import com.openbank.clients.account.api.AccountsApi
+import com.openbank.interest.infrastructure.client.AccountServiceClient
 import io.quarkus.rest.client.reactive.QuarkusRestClientBuilder
+import io.quarkus.test.junit.QuarkusTest
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -42,11 +43,12 @@ import java.util.UUID
  * balance for it. All reads live in this one class because `pact.writer.overwrite=true` makes each
  * test class rewrite the whole interest-service -> account-service pact file.
  *
- * Every request goes through the real generated [AccountsApi] proxy and the production
+ * Every request goes through the real generated [AccountServiceClient] proxy and the production
  * [AccountClient] facade. The pact's expected path remains a LITERAL (CLAUDE.md "Contract tests",
  * #2290), so the generated annotations, HTTP transport, response classification and DTO mapping are
  * all exercised against the mock provider rather than bypassed with RestAssured and a second mapper.
  */
+@QuarkusTest
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-account-service", pactVersion = PactSpecVersion.V3)
 class ActiveAccountsPactConsumerTest {
@@ -70,7 +72,8 @@ class ActiveAccountsPactConsumerTest {
                     a.stringType("currencyCode", "CZK")
                 }
                 o.`object`("pagination") { p ->
-                    p.booleanType("hasNextPage", false)
+                    p.booleanType("hasNextPage", true)
+                    p.stringType("nextCursor", "c-2")
                 }
             }.build(),
         )
@@ -115,6 +118,8 @@ class ActiveAccountsPactConsumerTest {
         // contract exists for.
         assertThat(page.data).isNotEmpty()
         assertThat(page.data!!.first().accountType).isNotBlank()
+        assertThat(page.pagination?.hasMore).isTrue()
+        assertThat(page.pagination?.nextCursor).isEqualTo("c-2")
     }
 
     // --- booked-balance read (#8345). Same consumer->provider pair, so it lives in this class:
@@ -225,7 +230,7 @@ class ActiveAccountsPactConsumerTest {
     private fun <T> withClient(mockServer: MockServer, block: (AccountClient) -> T): T {
         val api = QuarkusRestClientBuilder.newBuilder()
             .baseUri(URI.create(mockServer.getUrl()))
-            .build(AccountsApi::class.java)
+            .build(AccountServiceClient::class.java)
         return try {
             block(AccountClient(api))
         } finally {

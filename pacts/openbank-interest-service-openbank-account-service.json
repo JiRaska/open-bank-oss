@@ -121,7 +121,8 @@
             }
           ],
           "pagination": {
-            "hasNextPage": false
+            "hasNextPage": true,
+            "nextCursor": "c-2"
           }
         },
         "generators": {
@@ -183,6 +184,14 @@
               ]
             },
             "$.pagination.hasNextPage": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.pagination.nextCursor": {
               "combine": "AND",
               "matchers": [
                 {

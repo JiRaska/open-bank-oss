@@ -209,6 +209,7 @@ class AccountClientOutcomeTest {
         val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
 
         assertThat(page.data).hasSize(1)
+        assertThat(page.pagination?.hasMore).isTrue()
         assertThat(page.pagination?.nextCursor).isEqualTo("c-2")
     }
 
