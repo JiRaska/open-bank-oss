@@ -148,9 +148,6 @@ tasks.withType<Test> {
     // memory; the suite's boot metadata does, and every publish in it now churns more. The next
     // profile added here should count boots (or fork per profile) rather than raise this again.
     maxHeapSize = "2g"
-    inputs.files(rootProject.fileTree("openbank-products/ir") { include("*.json") })
-        .withPropertyName("catalogProductIrReferenceFixtures")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
     val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
     inputs.file(keycloakDockerfile)
         .withPropertyName("catalogKeycloakImage")
