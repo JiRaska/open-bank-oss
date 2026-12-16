@@ -44,8 +44,10 @@
 #                  calls; the periodic CronJob mounts it directly. One executable artifact,
 #                  three call sites, enforced by check-journey-catalog.py.
 #   schedule       cron expression, mirrored from the manifest (active only).
-#   target_schedule intended cadence once a planned journey's blocker is removed. It is shown
-#                  in Test Intelligence but never interpreted as proof that a scheduler exists.
+#   target_schedule intended cadence once a planned journey's blocker is removed.
+#   staged_cronjob  optional manifest path for a planned journey whose CronJob is explicitly suspended.
+#   target_time_zone time zone of a staged CronJob. Together with target_schedule it must match
+#                  the committed manifest. A staged claim grants no live coverage or CI execution.
 #   falsification  how to make this journey go red on purpose. A journey that has only ever
 #                  been green is unfalsified — the same rule gates.yaml applies to CI gates.
 #   runtime_note    an active journey's known, evidence-backed runtime prerequisite. It is
@@ -295,13 +297,18 @@ journeys:
     severity: ticket
     money_moving: true
     target_schedule: "15 3 * * *"
+    target_time_zone: Etc/UTC
+    staged_cronjob: openbank-infra/gitops/components/sandbox-synthetic-transfer/cronjob.yaml
     falsification: >-
       Drop the trusted synthetic origin or return a mismatched ledger proof. The journey
       must fail, and its return leg must not follow an unproven outbound leg. Retry the
-      same UTC day after an ambiguous response and verify there are still only two journals.
+      same Europe/Prague booking day after an ambiguous response and verify there are still only two journals.
     blocked_by: >-
-      Provision the separate sandbox party, funded accounts and read-only proof client
-      and deploy the compatible service versions. The standalone sandbox CronJob renders suspended.
+      Refs #13888 and #18418. The fixture owner must verify the dedicated active synthetic
+      party, fund and verify its two owned CZK accounts, provision the customer and scoped
+      Ledger verifier credentials, and approve the HTTPS origins and service bindings.
+      Deploy compatible service versions and verify the scoped Ledger mTLS path before
+      authorizing a sandbox run. The CronJob remains suspended.
 
   - id: sepa-credit-transfer
     title: "SEPA credit-transfer lifecycle"
