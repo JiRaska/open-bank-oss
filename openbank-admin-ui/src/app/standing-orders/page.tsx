@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { Repeat, Search, CheckCircle2, XCircle, Clock, RefreshCw, Calendar } from 'lucide-react'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, pick, type Bilingual } from '@/lib/i18n/bilingual'
 import { svcUrl } from '@/lib/services/bff'
 import { useServiceResource } from '@/lib/services/useServiceResource'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
@@ -14,15 +15,15 @@ import { ServiceStatusBadge } from '@/components/feedback/ServiceStatusBadge'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { formatLocalDate, formatMinorUnits, parseStandingOrders, type StandingOrder } from '@/lib/standing-orders/standingOrderContract'
 
-const FREQ_LABELS: Record<StandingOrder['frequency'], [string, string]> = {
-  ONCE: ['Jednorázově', 'Once'], DAILY: ['Denně', 'Daily'], WEEKLY: ['Týdně', 'Weekly'],
-  BIWEEKLY: ['Každé dva týdny', 'Every two weeks'], MONTHLY: ['Měsíčně', 'Monthly'],
-  QUARTERLY: ['Čtvrtletně', 'Quarterly'], ANNUALLY: ['Ročně', 'Annually'],
+const FREQ_LABELS: Record<StandingOrder['frequency'], Bilingual> = {
+  ONCE: bi('Jednorázově', 'Once'), DAILY: bi('Denně', 'Daily'), WEEKLY: bi('Týdně', 'Weekly'),
+  BIWEEKLY: bi('Každé dva týdny', 'Every two weeks'), MONTHLY: bi('Měsíčně', 'Monthly'),
+  QUARTERLY: bi('Čtvrtletně', 'Quarterly'), ANNUALLY: bi('Ročně', 'Annually'),
 }
-const PAYMENT_TYPE_LABELS: Record<StandingOrder['paymentType'], [string, string]> = {
-  SEPA_CREDIT: ['SEPA převod', 'SEPA credit transfer'],
-  DOMESTIC: ['Domácí platba', 'Domestic payment'],
-  INTERNAL: ['Vnitrobankovní převod', 'Internal transfer'],
+const PAYMENT_TYPE_LABELS: Record<StandingOrder['paymentType'], Bilingual> = {
+  SEPA_CREDIT: bi('SEPA převod', 'SEPA credit transfer'),
+  DOMESTIC: bi('Domácí platba', 'Domestic payment'),
+  INTERNAL: bi('Vnitrobankovní převod', 'Internal transfer'),
 }
 
 export default function StandingOrdersPage() {
@@ -135,8 +136,8 @@ export default function StandingOrdersPage() {
                   <td style={{ padding: '12px 16px', fontFamily: 'var(--font-mono)', fontSize: '13px', color: 'var(--text-primary)' }}>
                     {formatMinorUnits(o.amountMinorUnits, numberLocale)} {o.currency}
                   </td>
-                  <td style={{ padding: '12px 16px', fontSize: '12px', color: 'var(--text-secondary)' }}>{t(...PAYMENT_TYPE_LABELS[o.paymentType])}</td>
-                  <td style={{ padding: '12px 16px', fontSize: '12px', color: 'var(--text-secondary)' }}>{t(...FREQ_LABELS[o.frequency])}</td>
+                  <td style={{ padding: '12px 16px', fontSize: '12px', color: 'var(--text-secondary)' }}>{pick(PAYMENT_TYPE_LABELS[o.paymentType], language)}</td>
+                  <td style={{ padding: '12px 16px', fontSize: '12px', color: 'var(--text-secondary)' }}>{pick(FREQ_LABELS[o.frequency], language)}</td>
                   <td style={{ padding: '12px 16px', fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <Calendar size={11} aria-hidden="true" style={{ color: 'var(--text-tertiary)' }} />
                     {formatLocalDate(o.nextExecutionDate, numberLocale)}

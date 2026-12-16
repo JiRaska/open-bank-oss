@@ -6,6 +6,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, pick, type Bilingual } from '@/lib/i18n/bilingual'
 import { classifyBffFailure, svcUrl } from '@/lib/services/bff'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
 import { ClipboardList, RefreshCw, ChevronRight, X, TrendingUp } from 'lucide-react'
@@ -28,24 +29,14 @@ type FunnelCounts = Record<Stage, number>
 
 // ── Stage display config ──────────────────────────────────────────────────────
 
-const STAGE_LABEL_CS: Record<Stage, string> = {
-  REGISTERED:               'Registrován',
-  KYC_OPEN:                 'KYC otevřeno',
-  KYC_DOCUMENTS_REQUIRED:  'KYC — dokumenty',
-  KYC_UNDER_REVIEW:         'KYC — přezkoumání',
-  SCA_PENDING:              'SCA čeká',
-  ACTIVE:                   'Aktivní',
-  BLOCKED:                  'Blokován',
-}
-
-const STAGE_LABEL_EN: Record<Stage, string> = {
-  REGISTERED:               'Registered',
-  KYC_OPEN:                 'KYC Open',
-  KYC_DOCUMENTS_REQUIRED:  'KYC Documents',
-  KYC_UNDER_REVIEW:         'KYC Under Review',
-  SCA_PENDING:              'SCA Pending',
-  ACTIVE:                   'Active',
-  BLOCKED:                  'Blocked',
+const STAGE_LABEL: Record<Stage, Bilingual> = {
+  REGISTERED:              bi('Registrován', 'Registered'),
+  KYC_OPEN:                bi('KYC otevřeno', 'KYC Open'),
+  KYC_DOCUMENTS_REQUIRED: bi('KYC — dokumenty', 'KYC Documents'),
+  KYC_UNDER_REVIEW:        bi('KYC — přezkoumání', 'KYC Under Review'),
+  SCA_PENDING:             bi('SCA čeká', 'SCA Pending'),
+  ACTIVE:                  bi('Aktivní', 'Active'),
+  BLOCKED:                 bi('Blokován', 'Blocked'),
 }
 
 const STAGE_COLOR: Record<Stage, string> = {
@@ -96,11 +87,10 @@ export default function OnboardingPage() {
     setListUnavail({ kind: 'unauthorized' })
   }, [])
 
-  const stageLabel = useCallback((s: string) =>
-    language === 'cs'
-      ? (STAGE_LABEL_CS[s as Stage] ?? s)
-      : (STAGE_LABEL_EN[s as Stage] ?? s),
-    [language]
+  const stageLabel = useCallback((s: string) => {
+    const label = STAGE_LABEL[s as Stage]
+    return label ? pick(label, language) : s
+  }, [language]
   )
 
   // ── Load funnel counts ──────────────────────────────────────────────────────
