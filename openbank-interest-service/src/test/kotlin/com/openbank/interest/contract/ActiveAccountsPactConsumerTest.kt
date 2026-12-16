@@ -71,9 +71,12 @@ class ActiveAccountsPactConsumerTest {
                     a.stringType("accountType", "CURRENT")
                     a.stringType("currencyCode", "CZK")
                 }
+                // Wire reality for the first page of this provider state: hasNextPage false and
+                // NO nextCursor key (the seed holds a single page; #18774 made the endpoint echo
+                // real pagination instead of example values). Pinning a cursor the provider does
+                // not send fails provider verification — the value is an example, not a contract.
                 o.`object`("pagination") { p ->
-                    p.booleanType("hasNextPage", true)
-                    p.stringType("nextCursor", "c-2")
+                    p.booleanType("hasNextPage", false)
                 }
             }.build(),
         )
