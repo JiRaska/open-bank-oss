@@ -38,7 +38,7 @@ type RequiredWhenPresent<T, K extends string> = keyof T extends never
     ? { [P in K]?: T }
     : { [P in K]: T }
 type BodyFor<I extends CatalogOperationId> = CatalogOperationRequest<I> extends undefined
-  ? { body?: never }
+  ? { body?: never; serializeBody?: never }
   : { body: CatalogOperationRequest<I>; serializeBody?: (body: CatalogOperationRequest<I>) => string }
 export type CatalogOperationOptions<I extends CatalogOperationId> =
   Omit<RequestInit, 'method' | 'body' | 'headers'> &
