@@ -12,6 +12,7 @@ import { isValidIban, normalizeIban } from '@/lib/validation/iban'
 import { svcUrl, classifyBffFailure, type BffFailure } from '@/lib/services/bff'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { EmptyState, PageHeader, StatusBadge } from '@/components/ui'
 import { ContextualInsights } from '@/components/insights/ContextualInsights'
 import { PAYMENT_INSIGHTS } from '@/components/insights/catalog'
@@ -264,9 +265,8 @@ export default function TransactionsPage() {
 
       <Can permission="system:view">
         <ContextualInsights dashboardUid="openbank-sla" panels={PAYMENT_INSIGHTS}
-          titleCs="Zdraví plateb" titleEn="Payment health"
-          descriptionCs="Úspěšnost, rychlost a SLA napříč platebními cestami."
-          descriptionEn="Success, speed and SLA across payment rails." />
+          title={bi('Zdraví plateb', 'Payment health')}
+          description={bi('Úspěšnost, rychlost a SLA napříč platebními cestami.', 'Success, speed and SLA across payment rails.')} />
       </Can>
 
       <div className="card" style={{ marginBottom: '16px' }}>

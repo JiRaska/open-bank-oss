@@ -5,6 +5,7 @@
 'use client'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { Shield, RefreshCw, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
@@ -36,17 +37,17 @@ const GRADE_TONES: Record<string, { text: string; bg: string; border: string }> 
 
 const gradeTone = (grade: string) => GRADE_TONES[grade] ?? { text: 'var(--text-secondary)', bg: 'var(--surface-2)', border: 'var(--border)' }
 
-const OWASP_LABELS: Record<string, [string, string]> = {
-  A01_BROKEN_ACCESS_CONTROL:       ['A01 Řízení přístupu',      'A01 Access Control'],
-  A02_CRYPTOGRAPHIC_FAILURES:      ['A02 Kryptografie',          'A02 Cryptographic Failures'],
-  A03_INJECTION:                   ['A03 Injection',             'A03 Injection'],
-  A04_INSECURE_DESIGN:             ['A04 Návrh systému',         'A04 Insecure Design'],
-  A05_SECURITY_MISCONFIGURATION:   ['A05 Konfigurace',           'A05 Misconfiguration'],
-  A06_VULNERABLE_COMPONENTS:       ['A06 Zranitelné komponenty', 'A06 Vulnerable Components'],
-  A07_AUTH_FAILURES:               ['A07 Autentizace',           'A07 Auth Failures'],
-  A08_SOFTWARE_INTEGRITY_FAILURES: ['A08 Integrita SW',          'A08 Integrity Failures'],
-  A09_LOGGING_MONITORING_FAILURES: ['A09 Logování',              'A09 Logging Failures'],
-  A10_SSRF:                        ['A10 SSRF',                  'A10 SSRF'],
+const OWASP_LABELS: Record<string, Bilingual> = {
+  A01_BROKEN_ACCESS_CONTROL:       bi('A01 Řízení přístupu', 'A01 Access Control'),
+  A02_CRYPTOGRAPHIC_FAILURES:      bi('A02 Kryptografie', 'A02 Cryptographic Failures'),
+  A03_INJECTION:                   bi('A03 Injection', 'A03 Injection'),
+  A04_INSECURE_DESIGN:             bi('A04 Návrh systému', 'A04 Insecure Design'),
+  A05_SECURITY_MISCONFIGURATION:   bi('A05 Konfigurace', 'A05 Misconfiguration'),
+  A06_VULNERABLE_COMPONENTS:       bi('A06 Zranitelné komponenty', 'A06 Vulnerable Components'),
+  A07_AUTH_FAILURES:               bi('A07 Autentizace', 'A07 Auth Failures'),
+  A08_SOFTWARE_INTEGRITY_FAILURES: bi('A08 Integrita SW', 'A08 Integrity Failures'),
+  A09_LOGGING_MONITORING_FAILURES: bi('A09 Logování', 'A09 Logging Failures'),
+  A10_SSRF:                        bi('A10 SSRF', 'A10 SSRF'),
 }
 
 export default function SecurityPage() {
@@ -288,8 +289,8 @@ export default function SecurityPage() {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px' }}>
               {Object.entries(report.owaspCoverage).map(([key, count]) => {
-                const [labelCs, labelEn] = OWASP_LABELS[key] ?? [key, key]
-                const label = t(labelCs, labelEn)
+                const owaspLabel = OWASP_LABELS[key] ?? bi(key, key)
+                const label = t(owaspLabel.cs, owaspLabel.en)
                 const color = count === 0 ? 'var(--success-text)' : count < 3 ? 'var(--warning-text)' : 'var(--danger-text)'
                 const bg    = count === 0 ? 'var(--success-bg)'   : count < 3 ? 'var(--warning-bg)'   : 'var(--danger-bg)'
                 const border= count === 0 ? 'var(--success-border)': count < 3 ? 'var(--warning-border)': 'var(--danger-border)'

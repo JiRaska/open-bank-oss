@@ -256,7 +256,7 @@ const PHASES: { titleCs: string; titleEn: string; bodyCs: string; bodyEn: string
   {
     titleCs: 'Nový výchozí formát', titleEn: 'New default', state: 'later',
     bodyCs: 'Až telemetrie ukáže, že staré verze scannerů zmizely, a ostatní banky odkaz čtou. Podmínka: rozšíření SPAYD přijaté ČBA, včetně domény asociace.',
-    bodyEn: 'Once telemetry shows old scanner versions are gone and other banks read the link. Precondition: the SPAYD extension adopted by ČBA, including the association\'s host.',
+    bodyEn: 'Once telemetry shows old scanner versions are gone and other banks read the link. Precondition: the SPAYD extension adopted by the Czech Banking Association, including the association\'s host.',
   },
 ]
 
