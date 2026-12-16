@@ -121,8 +121,10 @@ class ActiveAccountsPactConsumerTest {
         // contract exists for.
         assertThat(page.data).isNotEmpty()
         assertThat(page.data!!.first().accountType).isNotBlank()
-        assertThat(page.pagination?.hasMore).isTrue()
-        assertThat(page.pagination?.nextCursor).isEqualTo("c-2")
+        // The pinned example is the provider's real first-page answer: hasNextPage false (bound
+        // to the generated `hasMore` via the facade alias) and no nextCursor — the run must stop.
+        assertThat(page.pagination?.hasMore).isFalse()
+        assertThat(page.pagination?.nextCursor).isNull()
     }
 
     // --- booked-balance read (#8345). Same consumer->provider pair, so it lives in this class:
