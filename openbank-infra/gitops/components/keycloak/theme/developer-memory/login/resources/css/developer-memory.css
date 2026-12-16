@@ -15,21 +15,15 @@ body.developer-memory-login {
 .developer-memory-login .pf-v5-c-login {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(23rem, 2fr);
-  grid-template-areas: "galaxy access";
+  grid-template-areas: ". access";
   align-content: stretch;
   align-items: stretch;
   min-height: 100vh;
   min-height: 100svh;
   padding: 0;
-  background: #070b18;
-}
-
-.developer-memory-login .pf-v5-c-login::before {
-  content: "";
-  grid-area: galaxy;
   background:
-    linear-gradient(90deg, transparent 80%, #070b18),
-    #111632 url("../img/galaxy-of-memories.webp") center / cover no-repeat;
+    linear-gradient(90deg, transparent 38%, rgb(7 11 24 / 50%) 63%, rgb(7 11 24 / 82%)),
+    #070b18 url("../img/galaxy-of-memories.webp") center / cover no-repeat;
 }
 
 .developer-memory-login .pf-v5-c-login__container {
@@ -53,7 +47,9 @@ body.developer-memory-login {
 }
 
 .developer-memory-login .pf-v5-c-login__main {
-  background: #0c1428;
+  width: 100%;
+  max-width: none;
+  background: rgb(12 20 40 / 94%);
   color: #f3f6ff;
   border: 1px solid #293655;
   border-radius: 1.25rem;
@@ -97,15 +93,13 @@ body.developer-memory-login {
 @media (max-width: 48rem) {
   .developer-memory-login .pf-v5-c-login {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: clamp(9rem, 34vw, 15rem) 1fr;
-    grid-template-areas: "galaxy" "access";
-  }
-
-  .developer-memory-login .pf-v5-c-login::before {
+    grid-template-areas: "access";
+    padding-block-start: clamp(12rem, 31svh, 18rem);
     background-image:
-      linear-gradient(180deg, transparent 74%, #070b18),
+      linear-gradient(180deg, rgb(7 11 24 / 8%) 8%, rgb(7 11 24 / 46%) 35%, rgb(7 11 24 / 76%) 85%),
       url("../img/galaxy-of-memories.webp");
-    background-position: center 41%;
+    background-position: center, 18% bottom;
+    background-size: cover, auto max(125%, 92vw);
   }
 
   .developer-memory-login .pf-v5-c-login__container {
