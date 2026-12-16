@@ -40,6 +40,37 @@ outbound clients. Verify actual startup, authorization, network isolation and si
 effects before accepting a live drill. Local orchestration tests exercise shell control
 flow with fake Kubernetes/HTTP boundaries; they neither restore data nor prove isolation.
 
+## Local synthetic logical recovery
+
+Use a fresh Ledger fast-jar from the checkout being tested. The standalone
+smoke test runs `pg_dump` on a generated fixture and `pg_restore` on a separate
+database. Both PostgreSQL containers have no network. The Ledger JVM joins
+only the target's loopback namespace, with scheduled writes, dispatch and
+startup migrations disabled. The test reuses the temporary viewer credential
+helper and authenticates a trial balance scoped to synthetic postings.
+
+```bash
+./gradlew :openbank-ledger-service:quarkusBuild
+python3 .github/scripts/dr-check-synthetic-local.py
+```
+
+Docker and Python 3 are required. The default pinned PostgreSQL and Java
+references in the script were tested on ARM64. Preload those exact references in
+your Docker daemon before running. For another platform, provide compatible
+digest-qualified references with `--postgres-image` and `--java-image`.
+The script uses `--pull=never`, no cloud credentials or cluster access,
+and cleans up the temporary archive, credential files, containers and volumes.
+
+The JSON output captures the Ledger source revision, image references, table
+counts, exact snapshot-to-restore totals and independently measured database
+and application readiness times. It checks every generated posting balances in
+its currency, the posting hash and idempotency links survive, and an
+authenticated synthetic trial balance returns the exact restored totals. The
+one deliberately later journal must stay outside the restored snapshot. This
+is a small logical-recovery smoke test. Operational RPO, WAL/PITR, the
+scheduled restore and cross-service recovery require their own evidence
+under #8347.
+
 ## Remaining production proof
 
 - Run the restore with verified least-privilege backup access and isolated network paths.
