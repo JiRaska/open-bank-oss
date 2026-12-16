@@ -4,8 +4,15 @@
 
 package com.openbank.productcatalog
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
+import com.openbank.libs.product.ir.ProductIrParser
+import com.openbank.libs.productrevision.IrSignature
+import com.openbank.libs.productrevision.OpenBaoTransitIrSigner
+import com.openbank.libs.productrevision.PinnedRevisionLoader
+import com.openbank.libs.productrevision.RevisionIdentity
+import com.openbank.libs.productrevision.SignedRevisionCopy
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -32,17 +39,27 @@ import javax.sql.DataSource
     initArgs = [ResourceArg(name = "db", value = "openbank_catalog_pension_oidc")],
 )
 @QuarkusTestResource(CatalogPensionOidcTestResource::class, restrictToAnnotatedClass = true)
+@QuarkusTestResource(CatalogIrTransitTestResource::class, restrictToAnnotatedClass = true)
 @TestProfile(CatalogPensionOidcApprovalProfile::class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class CatalogPensionOidcApprovalIT {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    lateinit var irSigner: CatalogIrTransitTestSigner
+
     @ConfigProperty(name = "openbank.test.pension.issuer")
     lateinit var issuer: String
 
     @ConfigProperty(name = "openbank.test.pension.secret")
     lateinit var secret: String
+
+    @ConfigProperty(name = "openbank.test.ir-transit.address")
+    lateinit var transitAddress: String
+
+    @ConfigProperty(name = "openbank.test.ir-transit.verifier-token")
+    lateinit var transitVerifierToken: String
 
     @Test
     @Order(4)
@@ -57,18 +74,45 @@ class CatalogPensionOidcApprovalIT {
 
         // The HTTP entry point must reject the author even though both tokens share
         // roles and scopes and the requested revision is otherwise publishable.
+        val signaturesBefore = irSigner.signingCalls()
         submitIrPublication(publishPath, maker, 403)
+        assertThat(irSigner.signingCalls()).isEqualTo(signaturesBefore)
         val published = submitIrPublication(publishPath, checker, 200)
+        assertThat(irSigner.signingCalls()).isEqualTo(signaturesBefore + 1)
         assertThat(published.path("state").asText()).isEqualTo("PUBLISHED")
         assertThat(published.path("makerId").asText()).isEqualTo("catalog-ir-maker")
         assertThat(published.path("checkerId").asText()).isEqualTo("catalog-checker")
 
-        val signature = published.path("irSignature")
-        assertThat(signature.path("algorithm").asText()).isEqualTo("hmac-sha256")
-        assertThat(signature.path("revisionHash").asText()).matches("[0-9a-f]{64}")
-        val served = given().auth().oauth2(checker)
+        val response = given().auth().oauth2(checker)
             .get("/api/v2/revisions/$revisionId").then().statusCode(200).extract().asString()
-        assertThat(ObjectMapper().readTree(served).path("irSignature")).isEqualTo(signature)
+        val served = ObjectMapper().readTree(response)
+        assertThat(served.path("irSignature")).isEqualTo(published.path("irSignature"))
+        verifyPublishedIr(served, UUID.fromString(revisionId))
+    }
+
+    private fun verifyPublishedIr(served: JsonNode, revisionId: UUID) {
+        val detached = served.path("irSignature")
+        val signature = IrSignature(
+            detached.path("keyId").asText(),
+            detached.path("algorithm").asText(),
+            detached.path("signature").asText(),
+        )
+        assertThat(signature.algorithm).isEqualTo(OpenBaoTransitIrSigner.ALGORITHM)
+        assertThat(signature.keyId).isEqualTo(CatalogIrTransitTestResource.KEY)
+        val irJson = served.at("/content/behaviour").toString()
+        val ir = ProductIrParser.parse(irJson)
+        val pin = RevisionIdentity(
+            ir.productCode,
+            revisionId,
+            served.path("number").asLong(),
+            ir.irVersion,
+            ir.revisionHash,
+        )
+        assertThat(detached.path("revisionHash").asText()).isEqualTo(pin.revisionHash)
+        val copy = SignedRevisionCopy(irJson, pin, signature)
+        val verifier = catalogIrTransit(transitAddress, transitVerifierToken)
+        assertThat(PinnedRevisionLoader({ copy }, verifier).load(pin)).isEqualTo(ir)
+        assertThat(verifier.verify(pin.copy(revisionId = UUID.randomUUID()), signature)).isFalse()
     }
 
     private fun createIrDraft(maker: String): Pair<String, String> {
@@ -266,6 +310,8 @@ class CatalogPensionOidcApprovalIT {
 }
 
 class CatalogPensionOidcApprovalProfile : QuarkusTestProfile {
+    override fun getEnabledAlternatives(): Set<Class<*>> = setOf(CatalogIrTransitTestSigner::class.java)
+
     override fun getConfigOverrides(): Map<String, String> = mapOf(
         "quarkus.oidc.enabled" to "true",
         "quarkus.oidc.tenant-enabled" to "true",

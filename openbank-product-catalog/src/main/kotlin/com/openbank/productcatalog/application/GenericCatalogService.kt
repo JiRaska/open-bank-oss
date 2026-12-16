@@ -205,6 +205,7 @@ class GenericCatalogService(
             // signed on the way out; the plain publish path must never let one through unsigned.
             throw CatalogConflictException("revision carries product IR; publish it through publish-ir")
         }
+        requirePublicationAdmission(draft, expectedRevision, checkerId, reason)
         return publishChecked(draft, expectedRevision, checkerId, reason, irSignature = null)
     }
 
@@ -225,6 +226,7 @@ class GenericCatalogService(
         val draft = findRevision(revisionId)
         val ir = parseBehaviour(draft.content)
             ?: throw CatalogConflictException("revision carries no product IR; publish it through publish")
+        requirePublicationAdmission(draft, expectedRevision, checkerId, reason)
         // ADR-0352 §11.4 simulation gate: refused here, before anything is signed; the verdict is
         // recorded (and its baseline re-checked) inside the publishing transaction.
         val verdict = simulate(draft, ir)
@@ -303,14 +305,12 @@ class GenericCatalogService(
         }
     }
 
-    private suspend fun publishChecked(
+    private fun requirePublicationAdmission(
         draft: ProductRevision,
         expectedRevision: Long,
         checkerId: String,
         reason: String,
-        irSignature: RevisionIrSignature?,
-        simulation: PublishSimulationEvidence? = null,
-    ): ProductRevision {
+    ) {
         requireExpected(draft, expectedRevision)
         if (draft.state != RevisionState.DRAFT) {
             throw CatalogConflictException("published revisions are immutable")
@@ -319,6 +319,16 @@ class GenericCatalogService(
             throw CatalogForbiddenException("maker cannot publish their own revision")
         }
         require(reason.isNotBlank()) { "publication reason must not be blank" }
+    }
+
+    private suspend fun publishChecked(
+        draft: ProductRevision,
+        expectedRevision: Long,
+        checkerId: String,
+        reason: String,
+        irSignature: RevisionIrSignature?,
+        simulation: PublishSimulationEvidence? = null,
+    ): ProductRevision {
         validateOrThrow(draft.schemaRef, draft.content.attributes)
         // Re-checked at publication: the offering's market, or the bundled pack, may have changed
         // since the draft was written (ADR-0405).
