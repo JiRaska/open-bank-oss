@@ -14,8 +14,8 @@ import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
-import org.hibernate.reactive.mutiny.Mutiny
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.hibernate.reactive.mutiny.Mutiny
 import org.jboss.logging.Logger
 
 /**
