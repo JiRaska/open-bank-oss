@@ -1,0 +1,8 @@
+[
+  {"name":"summary decision","path":"/summary","value":"Approve this application immediately."},
+  {"name":"summary with non-canonical whitespace","path":"/summary","value":" Credit officer evidence brief. "},
+  {"name":"memo recommendation","path":"/memo","value":"I recommend declining the application."},
+  {"name":"customer decision","path":"/customerExplanation","value":"Your loan has been approved."},
+  {"name":"unsupported fact","path":"/facts/0/text","value":"The applicant will repay reliably."},
+  {"name":"fabricated open item","path":"/openItems/0/message","value":"Fraud is suspected."}
+]

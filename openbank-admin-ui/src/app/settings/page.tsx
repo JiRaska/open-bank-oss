@@ -64,7 +64,7 @@ function ProfileTab() {
 
 function RegionalTab() {
   const { language, setLanguage, t } = useLanguage()
-  return <div className="card"><div className="card-header"><span className="card-header-title">{t('Jazyk', 'Language')}</span></div><div style={{ padding: '20px' }}><label className="field">{t('Jazyk rozhraní', 'Interface language')}<select className="input" value={language} onChange={event => setLanguage(event.target.value as 'en' | 'cs')}><option value="en">English</option><option value="cs">Čeština</option></select></label><p style={{ margin: '12px 0 0', fontSize: '12px', color: 'var(--text-tertiary)' }}>{t('Volba se uloží do tohoto prohlížeče. Ostatní regionální volby zatím nejsou podporované serverem.', 'The choice is saved in this browser. Other regional preferences are not yet supported by the server.')}</p></div></div>
+  return <div className="card"><div className="card-header"><span className="card-header-title">{t('Jazyk', 'Language')}</span></div><div style={{ padding: '20px' }}><label className="field">{t('Jazyk rozhraní', 'Interface language')}<select className="input" value={language} onChange={event => setLanguage(event.target.value as 'en' | 'cs')}><option value="en">English</option><option value="cs">{t('Čeština', 'Czech')}</option></select></label><p style={{ margin: '12px 0 0', fontSize: '12px', color: 'var(--text-tertiary)' }}>{t('Volba se uloží do tohoto prohlížeče. Ostatní regionální volby zatím nejsou podporované serverem.', 'The choice is saved in this browser. Other regional preferences are not yet supported by the server.')}</p></div></div>
 }
 
 function UnavailableSettings({ title, detail }: { title: string; detail: string }) {

@@ -6,6 +6,7 @@
 
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 import { GitCompareArrows } from 'lucide-react'
+import type { CatalogOperationResponse } from '@/lib/generated/product-catalog-v2'
 import { catalogV2Operation, type ProductRevision } from '@/lib/product-catalog-v2'
 import {
   parsePortfolioText, viewOfBacktestError, viewOfBacktestResponse,
@@ -62,6 +63,9 @@ function BehaviouralDiffPanelInner({ offeringId, revisions, selectedRevisionId, 
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [threshold, setThreshold] = useState('')
+  const [accountId, setAccountId] = useState('')
+  const [trace, setTrace] = useState<CatalogOperationResponse<'explainOfferingRevisionV2'> | null>(null)
+  const [traceError, setTraceError] = useState('')
   const [view, setView] = useState<BacktestView | null>(null)
   const [inputError, setInputError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -76,11 +80,13 @@ function BehaviouralDiffPanelInner({ offeringId, revisions, selectedRevisionId, 
     abortRef.current?.abort()
     abortRef.current = null
     setView(null)
+    setTrace(null)
+    setTraceError('')
     setBusy(false)
   }
   const edit = <T,>(setter: (value: T) => void) => (value: T) => { supersede(); setter(value) }
 
-  const run = async () => {
+  const run = async (mode: 'backtest' | 'explain') => {
     supersede()
     const runId = runRef.current
     setInputError('')
@@ -90,6 +96,16 @@ function BehaviouralDiffPanelInner({ offeringId, revisions, selectedRevisionId, 
     abortRef.current = controller
     setBusy(true)
     try {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(BACKTEST_TIMEOUT_MS)])
+      if (mode === 'explain') {
+        const result = await catalogV2Operation('explainOfferingRevisionV2', {
+          pathParameters: { offeringId, revisionId: candidateId },
+          body: { portfolio: parsed.portfolio, accountId: accountId.trim(), from, to },
+          signal,
+        })
+        if (runId === runRef.current) setTrace(result)
+        return
+      }
       const result = await catalogV2Operation('backtestOfferingRevisionV2', {
         pathParameters: { offeringId, revisionId: candidateId },
         body: {
@@ -99,13 +115,18 @@ function BehaviouralDiffPanelInner({ offeringId, revisions, selectedRevisionId, 
           ...(baselineId ? { baselineRevisionId: baselineId } : {}),
           ...(threshold.trim() ? { materialityThreshold: threshold.trim() } : {}),
         },
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(BACKTEST_TIMEOUT_MS)]),
+        signal,
       })
       if (runId !== runRef.current) return
       setView(viewOfBacktestResponse(result))
     } catch (error) {
       if (runId !== runRef.current) return
-      setView(viewOfBacktestError(error))
+      if (mode === 'explain') {
+        const message = error instanceof Error ? error.message : String(error)
+        setTraceError(message || t('Pravidla nelze vysvětlit.', 'Could not explain the rules.'))
+      } else {
+        setView(viewOfBacktestError(error))
+      }
     } finally {
       if (runId === runRef.current) { setBusy(false); abortRef.current = null }
     }
@@ -140,10 +161,40 @@ function BehaviouralDiffPanelInner({ offeringId, revisions, selectedRevisionId, 
       <textarea id="studio-backtest-portfolio" className="input" rows={8} spellCheck={false} value={portfolioText}
         onChange={e => edit(setPortfolioText)(e.target.value)} placeholder='{"zone": "Europe/Prague", "accounts": [...]}' />
       <div>
-        <button type="button" className="btn btn-secondary" onClick={() => void run()} disabled={!canRun} aria-busy={busy}>
+        <button type="button" className="btn btn-secondary" onClick={() => void run('backtest')} disabled={!canRun} aria-busy={busy}>
           {busy ? t('Přehrávám…', 'Replaying…') : t('Spustit backtest', 'Run backtest')}
         </button>
       </div>
+      <div>
+        <label htmlFor="studio-explain-account">{t('ID účtu v portfoliu', 'Account ID in portfolio')}</label>
+        <input id="studio-explain-account" className="input" value={accountId}
+          onChange={e => edit(setAccountId)(e.target.value)} />
+        <button type="button" className="btn btn-secondary" disabled={!canRun || !accountId.trim()}
+          onClick={() => void run('explain')}>
+          {t('Vysvětlit pravidla kandidáta', 'Explain candidate rules')}
+        </button>
+      </div>
+      {traceError && <p role="alert">{traceError}</p>}
+      {trace && (
+        <section aria-label={t('Průběh pravidel', 'Rule trace')}>
+          <h4>{t('Průběh pravidel', 'Rule trace')} · {trace.accountId}</h4>
+          <p>{t('Hash revize', 'Revision hash')} <code>{trace.revisionHash}</code></p>
+          {trace.trace.length === 0 && <p>{t('V tomto období nevznikly žádné instrukce.', 'No instructions were emitted in this period.')}</p>}
+          {trace.trace.map(day => (
+            <details key={day.on}>
+              <summary>{day.on} · {day.instructions.length} {t('instrukcí', 'instructions')}</summary>
+              <ol>
+                {day.instructions.map((instruction, index) => (
+                  <li key={index}>
+                    <code>{String(instruction.type)}</code> · <code>{String(instruction.ruleId)}</code>
+                    {typeof instruction.irPath === 'string' && <> · <code>{instruction.irPath}</code></>}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ))}
+        </section>
+      )}
       {inputError && <p role="alert">{inputError}</p>}
       {busy && <p role="status" data-testid="backtest-loading">{t('Backtest běží…', 'Backtest running…')}</p>}
       {view?.state === 'error' && <BacktestError failure={view.failure} status={view.status} message={view.message} t={t} />}

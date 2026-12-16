@@ -11,7 +11,6 @@ import com.openbank.interest.domain.model.AccrualStatus
 import com.openbank.interest.domain.tax.TaxProfile
 import com.openbank.interest.domain.tax.TaxResidency
 import com.openbank.interest.domain.tax.TaxpayerType
-import com.openbank.interest.infrastructure.client.AccountDetailClientResponse
 import com.openbank.interest.infrastructure.client.AccountServiceClient
 import com.openbank.interest.infrastructure.client.PartyAmlProfileClientResponse
 import com.openbank.interest.infrastructure.client.PartyDetailClientResponse
@@ -35,6 +34,8 @@ import org.hibernate.reactive.mutiny.Mutiny
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayInputStream
+import java.io.InputStream
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -46,6 +47,10 @@ import java.util.UUID
  * profile through the REAL [com.openbank.interest.infrastructure.tax.PartyTaxProfileProvider]
  * while account-service and party-service stand in for their fleet contracts at the REST-client
  * boundary (the HTTP layer those clients speak is covered by the Pact consumer contract).
+ *
+ * The account mock answers at the GENERATED client's boundary (ADR-0319): `getAccount` returns
+ * the raw JAX-RS `Response` the generated `AccountsApi` declares, classified by the module
+ * facade before the provider sees it.
  *
  * This is the test that would have caught the dormant half of #1355: the moment resolution
  * stops being constant, the profile the policy sees must come from party-owned facts — CZ-only
@@ -139,9 +144,7 @@ class TaxProfileResolutionIT {
     @Test
     fun `a legal-entity beneficiary is not withheld, and the AML profile is never read`() {
         val accountId = UUID.randomUUID()
-        every { accounts.getAccount(accountId) } returns Uni.createFrom().item(
-            AccountDetailClientResponse(id = accountId, partyId = partyId),
-        )
+        stubAccount(accountId)
         every { parties.getParty(partyId) } returns Uni.createFrom().item(
             PartyDetailClientResponse(id = partyId, partyType = "COMPANY"),
         )
@@ -158,10 +161,10 @@ class TaxProfileResolutionIT {
     }
 
     @Test
-    fun `an unreachable party-service fails safe to withholding, never to a pass-through`() {
+    fun `an unreachable account-service fails safe to withholding, never to a pass-through`() {
         val accountId = UUID.randomUUID()
         every { accounts.getAccount(accountId) } returns
-            Uni.createFrom().failure(RuntimeException("party-service unreachable"))
+            Uni.createFrom().failure(RuntimeException("account-service unreachable"))
         persistAccrual(accountId, "100.000000", LocalDate.of(2026, 1, 18))
 
         val cap = capitalize(accountId)
@@ -177,9 +180,7 @@ class TaxProfileResolutionIT {
     @Test
     fun `an account whose party never declared a profile fails safe to withholding`() {
         val accountId = UUID.randomUUID()
-        every { accounts.getAccount(accountId) } returns Uni.createFrom().item(
-            AccountDetailClientResponse(id = accountId, partyId = partyId),
-        )
+        stubAccount(accountId)
         every { parties.getParty(partyId) } returns Uni.createFrom().item(
             PartyDetailClientResponse(id = partyId, partyType = "INDIVIDUAL"),
         )
@@ -197,15 +198,24 @@ class TaxProfileResolutionIT {
     // --- Helpers ---------------------------------------------------------------------------------
 
     private fun stubIndividual(accountId: UUID, residencies: List<String>) {
-        every { accounts.getAccount(accountId) } returns Uni.createFrom().item(
-            AccountDetailClientResponse(id = accountId, partyId = partyId),
-        )
+        stubAccount(accountId)
         every { parties.getParty(partyId) } returns Uni.createFrom().item(
             PartyDetailClientResponse(id = partyId, partyType = "INDIVIDUAL"),
         )
         every { parties.getAmlProfile(partyId) } returns Uni.createFrom().item(
             PartyAmlProfileClientResponse(taxResidencies = residencies, usPerson = false),
         )
+    }
+
+    /** The generated `getAccount` answers with the raw `Response` the ADR-0319 facade classifies. */
+    private fun stubAccount(accountId: UUID) {
+        val body = """{"id":"$accountId","partyId":"$partyId","status":"ACTIVE"}"""
+        val response = mockk<Response>()
+        every { response.status } returns 200
+        every { response.hasEntity() } returns true
+        every { response.readEntity(InputStream::class.java) } returns ByteArrayInputStream(body.toByteArray())
+        every { response.close() } returns Unit
+        every { accounts.getAccount(accountId) } returns Uni.createFrom().item(response)
     }
 
     /** The profile the claim froze, rebuilt from the entity's claimed_* columns (V13, #1355). */

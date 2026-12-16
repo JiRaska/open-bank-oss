@@ -115,6 +115,9 @@ export const catalogPaths = {
   revision: (offeringId: string, revisionId: string) => catalogOperationPath(
     'getOfferingRevisionV2', { offeringId, revisionId },
   ),
+  publishIr: (offeringId: string, revisionId: string) => catalogOperationPath(
+    'publishOfferingRevisionIrV2', { offeringId, revisionId },
+  ),
   publish: (offeringId: string, revisionId: string) => catalogOperationPath(
     'publishOfferingRevisionV2', { offeringId, revisionId },
   ),

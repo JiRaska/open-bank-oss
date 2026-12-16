@@ -30,6 +30,9 @@ dependencies {
     implementation(libs.jackson.datatype.jsr310)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
+    // ADR-0319: account-service client GENERATED from its openapi.yaml (the framework agreement's
+    // party-scoped account list, ADR-0162 D7).
+    implementation(project(":openbank-client-account"))
     // ADR-0161: openbank-libs-runtime only compiles S3ObjectStore against the AWS SDK as
     // compileOnly — a consuming service opts in itself to get the real jar on its runtime
     // classpath. This service supports openbank.objectstore.backend=s3.

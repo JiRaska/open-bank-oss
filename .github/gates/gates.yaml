@@ -2190,6 +2190,10 @@ gates:
     selftest_expect: pass
     needs_base: optional
     run: |
+      # Restore-only identities have no CNPG barmanObjectStore, so the association checker below
+      # cannot see them. Exercise their IAM and Pod Identity declarations in this enforced gate.
+      python3 -m unittest openbank-infra/scripts/check_developer_memory_backup_declarations_test.py -v
+
       # --base adds the SAME-DIFF rule: a PR may not add a cluster's barmanObjectStore AND its
       # pod-identity association together. GitOps deploys the Cluster minutes after merge, the
       # association exists only after `tofu apply`, and Pod Identity injects credentials at pod

@@ -23,6 +23,7 @@ on:
       - "openbank-infra/aws/envs/sandbox-platform/db-backups.tf"
       - "openbank-infra/scripts/check-db-backup-associations.py"
       - "openbank-infra/scripts/check_db_backup_associations_test.py"
+      - "openbank-infra/scripts/check_developer_memory_backup_declarations_test.py"
       - ".github/workflows/db-backup-associations.yml"
   workflow_dispatch: {}
 
@@ -52,7 +53,9 @@ jobs:
 
       # Unit tests first — a broken parser must fail here, not silently pass the live check.
       - name: Unit tests
-        run: python3 -m unittest openbank-infra/scripts/check_db_backup_associations_test.py
+        run: |
+          python3 -m unittest openbank-infra/scripts/check_db_backup_associations_test.py
+          python3 -m unittest openbank-infra/scripts/check_developer_memory_backup_declarations_test.py -v
 
       - name: Configure AWS credentials (OIDC, read-only plan role)
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2

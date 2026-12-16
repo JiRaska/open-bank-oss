@@ -10,6 +10,7 @@ import com.openbank.treasury.application.port.out.AccountingDayClosedException
 import com.openbank.treasury.application.port.out.CloseJobRunPort
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.WebApplicationException
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
@@ -79,10 +80,26 @@ object TreasuryCloseJobs {
 
     /**
      * Records one job's pass under [businessDate], the Prague accounting day the pass worked as of
-     * (taken once at its start). Never fails the caller: a lost record only means the day is not
-     * reported, which holds the ledger's close and pages, the safe direction.
+     * (taken once at its start). Ordinary evidence-write failures are best-effort: a lost record only
+     * means the day is not reported, which holds the ledger's close and pages, the safe direction.
+     * Coroutine cancellation and fatal [Error] failures propagate unchanged.
      */
     fun record(
+        runs: CloseJobRunPort,
+        clock: Clock,
+        businessDate: LocalDate,
+        job: String,
+        items: Int,
+        refused: Int = 0,
+        reason: String? = null,
+    ): Uni<Unit> = recordRequired(runs, clock, businessDate, job, items, refused, reason)
+        .onFailure { it !is CancellationException && it !is Error }.recoverWithItem { e ->
+            log.warnf("treasury day-close evidence for job %s NOT recorded (%s)", job, e.javaClass.simpleName)
+            Unit
+        }
+
+    /** Records required current-pass evidence and propagates a failed write to its caller. */
+    fun recordRequired(
         runs: CloseJobRunPort,
         clock: Clock,
         businessDate: LocalDate,
@@ -100,8 +117,5 @@ object TreasuryCloseJobs {
             refusalReason = reason,
             completedAt = clock.instant(),
         ),
-    ).onFailure().recoverWithItem { e ->
-        log.warnf("treasury day-close evidence for job %s NOT recorded (%s)", job, e.javaClass.simpleName)
-        Unit
-    }
+    )
 }

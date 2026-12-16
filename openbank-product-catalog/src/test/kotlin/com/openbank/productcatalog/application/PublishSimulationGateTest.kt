@@ -59,7 +59,19 @@ class PublishSimulationGateTest {
         assertThatThrownBy { gate.admit(v, null) }
             .isInstanceOf(PublishSimulationAcknowledgementRequiredException::class.java)
         val ack = SimulationAcknowledgement("checker-1", "rate rise reviewed")
-        assertThat(gate.admit(v, ack)).isEqualTo(ack)
+        assertThatThrownBy { gate.admit(v, ack) }
+            .isInstanceOf(PublishSimulationAcknowledgementRequiredException::class.java)
+        assertThat(gate.admit(v, ack, v.reviewSha256)).isEqualTo(ack)
+        listOf(
+            v.copy(candidateHash = published.revisionHash),
+            v.copy(baselineRevisionId = UUID.randomUUID()),
+            v.copy(baselineHash = raised.revisionHash),
+            v.copy(diffSha256 = "0".repeat(64)),
+            v.copy(rangeFrom = v.rangeFrom.plusDays(1)),
+        ).forEach { changed ->
+            assertThatThrownBy { gate.admit(changed, ack, v.reviewSha256) }
+                .isInstanceOf(PublishSimulationStaleException::class.java)
+        }
     }
 
     @Test
