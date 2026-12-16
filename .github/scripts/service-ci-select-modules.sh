@@ -380,7 +380,11 @@ select_modules() {
       # step left to exercise) -- exercising the entire recipe on a single job.
       # Skip the canary if a real service is already in the matrix (it validates
       # the recipe too).
-      if [ -z "${CHANGED// /}" ] && recipe_path_changed "$FILES"; then
+      if grep -Fxq '.github/scripts/service-ci-steps/prewarm-public-images.sh' <<< "$FILES"; then
+        # The generic library canary never executes the hosted image pre-warm step.
+        echo "Decision: hosted image pre-warm changed -> build canary openbank-statement-service."
+        CHANGED="$CHANGED openbank-statement-service"
+      elif [ -z "${CHANGED// /}" ] && recipe_path_changed "$FILES"; then
         echo "Decision: recipe-only change -> build canary openbank-libs."
         CHANGED="openbank-libs"
       fi
