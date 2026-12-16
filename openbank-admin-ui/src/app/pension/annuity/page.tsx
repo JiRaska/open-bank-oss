@@ -28,6 +28,7 @@ import { PensionQueue } from '@/components/pension/PensionQueue'
 import { principalNameFromToken } from '@/lib/auth/principal'
 import { hasPermission } from '@/lib/auth/roles'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, pick, type Bilingual } from '@/lib/i18n/bilingual'
 
 export default function PensionAnnuityPage() {
   return (
@@ -141,9 +142,9 @@ function Annuity() {
     if (res.ok) { setDraft(EMPTY); void load() }
   }
 
-  const field = (key: keyof Draft, cs: string, en: string, placeholder?: string) => (
+  const field = (key: keyof Draft, label: Bilingual, placeholder?: string) => (
     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-      {t(cs, en)}
+      {pick(label, language)}
       <input
         className="input"
         value={draft[key] as string}
@@ -241,20 +242,20 @@ function Annuity() {
         <form className="card" onSubmit={register} style={{ marginBottom: 16 }}>
           <h2 style={{ fontSize: 15, marginTop: 0 }}>{t('Registrovat partnera', 'Register a partner')}</h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
-            {field('partnerId', 'ID partnera', 'Partner id', 'acme-life')}
-            {field('legalName', t('Název pojišťovny', 'Legal name'))}
-            {field('legalEntityPartyId', t('ID právnické osoby (party)', 'Legal-entity party id'))}
-            {field('licenceRef', t('Číslo licence', 'Licence reference'))}
-            {field('licenceAuthority', t('Orgán dohledu', 'Licensing authority'))}
-            {field('jurisdictions', t('Jurisdikce (čárkou)', 'Jurisdictions (comma-separated)'))}
-            {field('currency', t('Měna', 'Currency'))}
-            {field('minPremium', t('Min. pojistné', 'Min premium'))}
-            {field('maxPremium', t('Max. pojistné', 'Max premium'))}
-            {field('coolingOffDays', t('Lhůta na rozmyšlenou (dny)', 'Cooling-off (days)'))}
-            {field('premiumIban', t('IBAN pro pojistné', 'Premium IBAN'))}
-            {field('adapter', t('Adaptér', 'Adapter'))}
-            {field('endpointUrl', 'Adresa partnera (HTTPS)', 'Partner endpoint (HTTPS)')}
-            {field('effectiveFrom', t('Účinnost od (RRRR-MM-DD)', 'Effective from (YYYY-MM-DD)'))}
+            {field('partnerId', bi('ID partnera', 'Partner id'), 'acme-life')}
+            {field('legalName', bi('Název pojišťovny', 'Legal name'))}
+            {field('legalEntityPartyId', bi('ID právnické osoby (party)', 'Legal-entity party id'))}
+            {field('licenceRef', bi('Číslo licence', 'Licence reference'))}
+            {field('licenceAuthority', bi('Orgán dohledu', 'Licensing authority'))}
+            {field('jurisdictions', bi('Jurisdikce (čárkou)', 'Jurisdictions (comma-separated)'))}
+            {field('currency', bi('Měna', 'Currency'))}
+            {field('minPremium', bi('Min. pojistné', 'Min premium'))}
+            {field('maxPremium', bi('Max. pojistné', 'Max premium'))}
+            {field('coolingOffDays', bi('Lhůta na rozmyšlenou (dny)', 'Cooling-off (days)'))}
+            {field('premiumIban', bi('IBAN pro pojistné', 'Premium IBAN'))}
+            {field('adapter', bi('Adaptér', 'Adapter'))}
+            {field('endpointUrl', bi('Adresa partnera (HTTPS)', 'Partner endpoint (HTTPS)'))}
+            {field('effectiveFrom', bi('Účinnost od (RRRR-MM-DD)', 'Effective from (YYYY-MM-DD)'))}
           </div>
           <fieldset style={{ border: 'none', padding: 0, marginTop: 8, display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12 }}>
             <legend style={{ fontSize: 12 }}>{t('Druhy renty', 'Annuity types')}</legend>
