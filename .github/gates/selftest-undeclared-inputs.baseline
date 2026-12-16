@@ -36,7 +36,6 @@ dashboard-metric-emitted .github/
 dashboard-metric-emitted build-logic/
 dashboard-metric-emitted openbank-*/
 dashboard-metric-emitted openbank-infra/
-edge-decoy-rule-parity openbank-infra/
 event-consumer-liveness build-logic/
 event-consumer-liveness openbank-*/
 event-contract-code-agreement build-logic/
@@ -104,7 +103,6 @@ gate-script-registration scripts/
 gate-script-registration settings.gradle.kts
 gen-service-alert-rules-drift-gate openbank-infra/
 helm-values-key-effect openbank-infra/
-honeytoken-wiring openbank-infra/
 incoming-dlq-wiring openbank-infra/gitops/
 kafka-acl-coverage openbank-infra/
 kafka-deployment-wiring openbank-infra/
@@ -154,11 +152,6 @@ probe-scrape-port-has-a-listener openbank-*/
 probe-scrape-port-has-a-listener openbank-infra/
 promql-alert-unit-tests openbank-infra/gitops/components/
 readiness-collectors-agree build-logic/
-readiness-collectors-agree docs/
-readiness-collectors-agree openbank-*/
-readiness-collectors-agree openbank-admin-ui/
-readiness-collectors-agree openbank-infra/
-readiness-collectors-agree openbank-libs/
 ruleset-context-parity .github/
 scheduler-exercised-in-tests build-logic/
 scheduler-exercised-in-tests openbank-*/

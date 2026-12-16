@@ -9,6 +9,7 @@ import type { GovernanceManifestEntry } from '@/lib/governance/manifest'
 import { classifyBffFailure, svcUrl, type BffFailure } from '@/lib/services/bff'
 import { CatalogDriftBanner } from '@/components/governance/CatalogDriftBanner'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { DocsPageHeader } from '@/components/docs/DocsPageHeader'
 import { ContentSourceNote } from '@/components/docs/ContentSourceNote'
 import type { ContentSourceMetadata } from '@/lib/evidence/contentSource'
@@ -553,40 +554,40 @@ export default function ServiceMapPage() {
     : []
 
   const groupLabel = (key: string) => domainLabel(key, language === 'cs' ? 'cs' : 'en')
-  const descCs: Record<string, string> = {
-    account: 'Správa životního cyklu účtu, přidělování IBAN',
-    ledger: 'Podvojné účetnictví, GL účty, účetní zápisy',
-    transaction: 'Zpracování transakcí, partiční dělení podle booking_date',
-    'product-catalog': 'Bankovní produkty, cenotvorba, limity',
-    balance: 'Sledování zůstatku v reálném čase, správa blokací',
-    interest: 'Výpočet a časové rozlišení úroků',
-    fx: 'Kurzy a převody cizích měn',
-    pid: 'Identifikační doklady party, externí ID',
-    party: 'Kmenová data klienta/firmy, příznaky PEP/sankce',
-    agent: 'AI agent MCP server, OpenBank nástroje pro LLM',
-    notification: 'E-mail/SMS/Push notifikace, šablonovací engine',
-    'security-scanner': 'Průběžné skenování zranitelností',
-    'card-issuance': 'Vydávání karet a správa jejich životního cyklu',
-    dispute: 'Reklamace karet a chargebacky',
-    audit: 'Neměnná auditní stopa, compliance EBA ICT Risk',
-    kyc: 'Správa KYC/CDD/EDD případů, ověřování dokladů',
-    aml: 'AML screening, podávání SAR',
-    sanctions: 'Screening sankčních seznamů v reálném čase',
-    'sepa-payment': 'SEPA Credit Transfer, SCT Inst, SEPA Direct Debit',
-    'sepa-instant': 'Zpracování okamžitých EUR plateb',
-    'domestic-payment': 'Tuzemské české platby',
-    'standing-order': 'Opakované platby a naplánované převody',
-    swift: 'SWIFT MT/MX zprávy',
-    clearing: 'Mezibankovní clearing a zúčtování',
-    consent: 'Správa souhlasů PSD2',
-    sca: 'Silné ověření klienta',
-    psd2: 'API brána PSD2',
-    'tpp-registry': 'Registr poskytovatelů třetích stran',
-    lending: 'Úvěrové produkty a jejich poskytování',
-    statement: 'Generování výpisů z účtu (EoM)',
-    onboarding: 'Onboardingová cesta klienta (ADR-0069)',
-    anacredit: 'Regulatorní reporting AnaCredit (ECB)',
-    sdd: 'SEPA Direct Debit mandáty a inkasa',
+  const SERVICE_DESC: Record<string, Bilingual> = {
+    'account': bi('Správa životního cyklu účtu, přidělování IBAN', EDITORIAL['account'].desc),
+    'ledger': bi('Podvojné účetnictví, GL účty, účetní zápisy', EDITORIAL['ledger'].desc),
+    'transaction': bi('Zpracování transakcí, partiční dělení podle booking_date', EDITORIAL['transaction'].desc),
+    'product-catalog': bi('Bankovní produkty, cenotvorba, limity', EDITORIAL['product-catalog'].desc),
+    'balance': bi('Sledování zůstatku v reálném čase, správa blokací', EDITORIAL['balance'].desc),
+    'interest': bi('Výpočet a časové rozlišení úroků', EDITORIAL['interest'].desc),
+    'fx': bi('Kurzy a převody cizích měn', EDITORIAL['fx'].desc),
+    'pid': bi('Identifikační doklady party, externí ID', EDITORIAL['pid'].desc),
+    'party': bi('Kmenová data klienta/firmy, příznaky PEP/sankce', EDITORIAL['party'].desc),
+    'agent': bi('AI agent MCP server, OpenBank nástroje pro LLM', EDITORIAL['agent'].desc),
+    'notification': bi('E-mail/SMS/Push notifikace, šablonovací engine', EDITORIAL['notification'].desc),
+    'security-scanner': bi('Průběžné skenování zranitelností', EDITORIAL['security-scanner'].desc),
+    'card-issuance': bi('Vydávání karet a správa jejich životního cyklu', EDITORIAL['card-issuance'].desc),
+    'dispute': bi('Reklamace karet a chargebacky', EDITORIAL['dispute'].desc),
+    'audit': bi('Neměnná auditní stopa, compliance EBA ICT Risk', EDITORIAL['audit'].desc),
+    'kyc': bi('Správa KYC/CDD/EDD případů, ověřování dokladů', EDITORIAL['kyc'].desc),
+    'aml': bi('AML screening, podávání SAR', EDITORIAL['aml'].desc),
+    'sanctions': bi('Screening sankčních seznamů v reálném čase', EDITORIAL['sanctions'].desc),
+    'sepa-payment': bi('SEPA Credit Transfer, SCT Inst, SEPA Direct Debit', EDITORIAL['sepa-payment'].desc),
+    'sepa-instant': bi('Zpracování okamžitých EUR plateb', EDITORIAL['sepa-instant'].desc),
+    'domestic-payment': bi('Tuzemské české platby', EDITORIAL['domestic-payment'].desc),
+    'standing-order': bi('Opakované platby a naplánované převody', EDITORIAL['standing-order'].desc),
+    'swift': bi('SWIFT MT/MX zprávy', EDITORIAL['swift'].desc),
+    'clearing': bi('Mezibankovní clearing a zúčtování', EDITORIAL['clearing'].desc),
+    'consent': bi('Správa souhlasů PSD2', EDITORIAL['consent'].desc),
+    'sca': bi('Silné ověření klienta', EDITORIAL['sca'].desc),
+    'psd2': bi('API brána PSD2', EDITORIAL['psd2'].desc),
+    'tpp-registry': bi('Registr poskytovatelů třetích stran', EDITORIAL['tpp-registry'].desc),
+    'lending': bi('Úvěrové produkty a jejich poskytování', EDITORIAL['lending'].desc),
+    'statement': bi('Generování výpisů z účtu (EoM)', EDITORIAL['statement'].desc),
+    'onboarding': bi('Onboardingová cesta klienta (ADR-0069)', EDITORIAL['onboarding'].desc),
+    'anacredit': bi('Regulatorní reporting AnaCredit (ECB)', EDITORIAL['anacredit'].desc),
+    'sdd': bi('SEPA Direct Debit mandáty a inkasa', EDITORIAL['sdd'].desc),
   }
 
   const evidenceLabels = {
@@ -924,7 +925,7 @@ export default function ServiceMapPage() {
               </div>
               <div>
                 <div style={{ fontSize: '11px', color: 'var(--text-tertiary)', marginBottom: '3px' }}>{t('POPIS', 'DESCRIPTION')}</div>
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{t(descCs[selectedSvc.id] ?? selectedSvc.desc, selectedSvc.desc)}</div>
+                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{t(SERVICE_DESC[selectedSvc.id]?.cs ?? selectedSvc.desc, SERVICE_DESC[selectedSvc.id]?.en ?? selectedSvc.desc)}</div>
               </div>
 
               <a

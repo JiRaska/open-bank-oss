@@ -1,5 +1,25 @@
 # Changelog
 
+## [4.46.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.2...admin-ui-v4.46.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **admin-ui:** i18n bi()/t() conversion — czech-ui-strings batch 5 ([#18986](https://github.com/JiRaska/open-bank-oss/issues/18986)) ([1472f84](https://github.com/JiRaska/open-bank-oss/commit/1472f84ce923b019cd8f334e15dcdc7e5c71adb3)), closes [#14276](https://github.com/JiRaska/open-bank-oss/issues/14276)
+* **admin-ui:** i18n the five highest-count docs pages ([#18967](https://github.com/JiRaska/open-bank-oss/issues/18967)) ([b01fad5](https://github.com/JiRaska/open-bank-oss/commit/b01fad578a9fd4f8d20569bdaf7fc728f8a2188b))
+
+## [4.46.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.1...admin-ui-v4.46.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **admin-ui:** extract Czech UI strings to i18n bi()/t() — batch 4 ([#18975](https://github.com/JiRaska/open-bank-oss/issues/18975)) ([157d523](https://github.com/JiRaska/open-bank-oss/commit/157d5231897102ef6e11de0a76cb67da013699c0)), closes [#14276](https://github.com/JiRaska/open-bank-oss/issues/14276)
+
+
+### Performance
+
+* **admin-ui:** instrument cold test-intelligence assemble timing ([#18966](https://github.com/JiRaska/open-bank-oss/issues/18966)) ([c72a7a1](https://github.com/JiRaska/open-bank-oss/commit/c72a7a14413336b878edcf7364c987d325a36ca7))
+
 ## [4.46.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.0...admin-ui-v4.46.1) (2026-12-15)
 
 
