@@ -495,7 +495,7 @@ paths:
       tags: [Lending]
       operationId: getOfficerDossier
       summary: Read immutable, source-addressed evidence for an officer drafting assistant
-      description: No model output and no credit decision is created by this endpoint.
+      description: No model output and no credit decision is created by this endpoint. Requires the same operator or officer lending.read authorization as the underlying application.
       parameters:
         - $ref: '#/components/parameters/IdPath'
       responses:

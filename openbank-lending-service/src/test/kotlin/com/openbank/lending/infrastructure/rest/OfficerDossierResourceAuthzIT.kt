@@ -34,4 +34,10 @@ class OfficerDossierResourceAuthzIT {
     fun `authorized unknown application dossier is 404`() {
         given().`when`().get(path).then().statusCode(404)
     }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR"])
+    fun `existing synthetic reader can read the same authorized dossier`() {
+        given().`when`().get(path).then().statusCode(404)
+    }
 }

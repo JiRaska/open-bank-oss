@@ -44,6 +44,7 @@ class CreditOfficerService @Inject constructor(
     )
 
     fun capability(): Capability {
+        if (allowHostedModels && !taintContext.tainted) return Capability(false, null, null, emptyList())
         val registered = gateway.availableModels()
         val configuredDefault = registered.firstOrNull { it.id == gateway.defaultModelId() }
         val approvedEndpoint = configuredDefault?.takeIf {
@@ -78,13 +79,13 @@ class CreditOfficerService @Inject constructor(
     }
 
     suspend fun generate(applicationId: UUID, modelId: String?, actor: String): CreditOfficerBrief {
+        require(!allowHostedModels || taintContext.tainted) {
+            "hosted credit officer generation requires an authenticated synthetic taint"
+        }
         val capability = capability()
         val selected =
             modelId?.takeIf(String::isNotBlank) ?: capability.defaultModel ?: throw ModelUnavailableException()
         require(capability.models.any { it.id == selected }) { "model is not eligible for credit officer brief" }
-        require(!allowHostedModels || taintContext.tainted) {
-            "hosted credit officer generation requires an authenticated synthetic taint"
-        }
         val dossier = lending.dossier(applicationId)
         val serialized = objectMapper.writeValueAsString(dossier)
         require(serialized.length <= MAX_DOSSIER_CHARS) { "officer dossier exceeds input limit" }

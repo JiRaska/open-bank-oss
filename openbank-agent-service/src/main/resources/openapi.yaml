@@ -305,6 +305,7 @@ paths:
       tags: [agent]
       operationId: creditOfficerCapability
       summary: List only models eligible for the officer drafting workflow
+      description: Hosted sandbox models are hidden unless the request carries a verified synthetic taint; self-hosted models do not require that taint.
       responses:
         "200":
           description: Capability; unavailable means officers continue without AI

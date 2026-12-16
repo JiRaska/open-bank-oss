@@ -113,6 +113,22 @@ class CreditOfficerServiceTest {
     }
 
     @Test
+    fun `hosted capability is hidden from untainted interactive requests`() {
+        val service = CreditOfficerService(
+            mockk(),
+            mockk(),
+            mockk(),
+            mapper,
+            gateway(),
+            CreditOfficerBriefValidator(mapper),
+        ).also { it.allowHostedModels = true }
+
+        assertThat(service.capability()).isEqualTo(
+            CreditOfficerService.Capability(false, null, null, emptyList()),
+        )
+    }
+
+    @Test
     fun `hosted mode rejects untainted requests before dossier model or persistence access`() {
         val lending = mockk<LendingOfficerReadPort>()
         val chat = mockk<AgentChatService>()

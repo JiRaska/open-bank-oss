@@ -19,7 +19,7 @@ import java.util.UUID
 @Path("/api/v1/lending")
 @Produces(MediaType.APPLICATION_JSON)
 @Tag(name = "Lending", description = "Read-only evidence for credit officers")
-@RolesAllowed("ROLE_LENDING_OFFICER", "ROLE_CREDIT_RISK", "ROLE_COMPLIANCE", "ROLE_ADMIN")
+@RolesAllowed("ROLE_OPERATOR", "ROLE_LENDING_OFFICER", "ROLE_CREDIT_RISK", "ROLE_COMPLIANCE", "ROLE_ADMIN")
 class OfficerDossierResource(private val dossiers: OfficerDossierService) {
     @GET
     @Path("/applications/{id}/officer-dossier")
