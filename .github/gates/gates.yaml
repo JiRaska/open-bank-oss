@@ -2657,6 +2657,7 @@ gates:
       python3 .github/scripts/test-updater-global-run.py
       python3 .github/scripts/test-updater-global-slot.py
       python3 .github/scripts/test-k6-advisory-baseline.py
+      COMPARE_K6_BASELINE_SCRIPT=.github/scripts/compare-k6-baseline.py python3 .github/scripts/test_compare_k6_baseline.py
       python3 .github/scripts/test-ui-required-build.py
       python3 .github/scripts/test-dr-network-policy-generation.py
       python3 .github/scripts/test-historical-admin-ui-pact.py
@@ -2890,11 +2891,18 @@ gates:
     name: "offline audit-anchor verifier self-test (ADR-0031 D5)"
     group: security
     mode: enforced
-    min_subjects: 13   # 2 acceptances + 7 rejections + 4 distinct UNVERIFIABLE outcomes
+    min_subjects: 31   # 13 verifier cases + 18 live-wrapper/deployment regression tests
     rationale: "The offline anchor verifier is the only D5 control an auditor can run without trusting the bank, and nothing in CI can exercise it against production data; its rejection paths would otherwise be code that has never run, so a tool whose only observed behaviour is VERIFIED would read as tamper-evidence while being decoration — and the party it misleads is a regulator rather than a developer."
     review_after: "2027-02-21"
     run: |
-      python3 .github/scripts/verify-audit-anchors.py --self-test
+      offline="$(python3 .github/scripts/verify-audit-anchors.py --self-test)"
+      printf '%s\n' "$offline"
+      live="$(python3 .github/scripts/test-audit-anchor-attestation.py)"
+      printf '%s\n' "$live"
+      offline_n="$(printf '%s\n' "$offline" | sed -n 's/^SUBJECTS=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+      live_n="$(printf '%s\n' "$live" | sed -n 's/^SUBJECTS=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+      [ -n "$offline_n" ] && [ -n "$live_n" ] || { echo "missing test subject count"; exit 1; }
+      echo "SUBJECTS=$((offline_n + live_n))  # offline verifier + live-path regressions"
 
   # Offline approval-receipt verifier self-test (ADR-0401 D1/D2). Like the anchor verifier above,
   # this is the tool a THIRD PARTY runs on their own machine — a customer, a proposing MCP client or
@@ -4924,7 +4932,7 @@ gates:
       is-a-test-suite — offline adversarial tests exercise the real policy reader, CLI
       capability preflight, committed read-back, canonical parent/tree/blob identity and
       PR timeline. Unknown policy source, codex downgrade and revoked intent fail closed.
-    budget_seconds: 60
+    budget_seconds: 90   # 2026-12-14: the same 111 tests measured 37.7s on main c6982849 and 62.5s on PR #18911; allow for runner variance.
     min_subjects: 38
     rationale: >-
       PR intent under a reviewed pre-merge prefix rule is distinct from exact-head approval

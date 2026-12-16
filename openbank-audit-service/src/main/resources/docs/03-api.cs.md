@@ -6,7 +6,13 @@ Major API verze je `1` (`openbank.api.version`), takže všechny cesty žijí po
 
 ## Autorizace
 
-Obě čtení stopy (`GET /entries/{aggregateId}`, `GET /entries/by-actor/{actorId}`) vyžadují `@RolesAllowed` AUDITOR / ADMIN / COMPLIANCE **a** OPA akci `audit.trail.inspect`; endpointy integrity a kotev používají `audit.verify`. Žádné z těchto sloves není v množině `{list, read}` základního `rest.rego`, takže jedinou povolující cestou v OPA je pravidlo `auditor-audit-oversight-read` v `audit_rest_ext.rego`, které vylučuje servisní účty Keycloaku (`service-account-*`). Strojová identita je tak odmítnuta samotným rozhodnutím politiky, nejen kontrolou rolí. Zákaznický pohled na soukromí (`/customer/{partyId}`) je samostatná akce `audit.customerRead`.
+Obě čtení stopy (`GET /entries/{aggregateId}`, `GET /entries/by-actor/{actorId}`) vyžadují `@RolesAllowed` AUDITOR / ADMIN / COMPLIANCE **a** OPA akci `audit.trail.inspect`. Integrity, verification-key a online ověření kotev používají `audit.verify`; seznam kotev `GET /anchors` má naproti tomu samostatnou akci `audit.anchors.export`. Žádné z těchto sloves není v množině `{list, read}` základního `rest.rego`. Lidské volající povoluje pravidlo `auditor-audit-oversight-read` v `audit_rest_ext.rego`, které vylučuje strojové identity. Jedinou strojovou výjimkou je `ci-audit-anchor-attestation`: vyžaduje přesný client id `github-audit-anchor-attestation`, ověřený označovač servisního účtu a `ROLE_AUDITOR` a povoluje pouze `audit.anchors.export`. Zákaznický pohled na soukromí (`/customer/{partyId}`) je samostatná akce `audit.customerRead`.
+
+### Export kotev
+
+`GET /api/v1/audit/anchors?limit=200` vrátí nejvýše 200 nejnovějších podepsaných kotev. Zachovává kontrolu rolí AUDITOR / ADMIN / COMPLIANCE, ale dedikovaná OPA akce zabraňuje CI exportní identitě přistupovat k integrity, verification-key, online-verify nebo endpointům auditní stopy. Klientský certifikát autentizuje mTLS kanál a nenahrazuje bearer token ani rozhodnutí OPA.
+
+Týdenní workflow ověřuje tento omezený export veřejnými klíči získanými nezávisle z AWS KMS. Provisioning a počáteční i post-rotační live důkazy jsou provozní předpoklady popsané v [05 — Operations](./05-operations.md); offline testy a definice workflow nejsou důkazem, že tyto live kroky proběhly.
 
 ## Endpointy
 

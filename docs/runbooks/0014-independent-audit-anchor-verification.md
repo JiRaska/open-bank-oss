@@ -168,8 +168,137 @@ score must not advance on the strength of this runbook.
 python3 .github/scripts/verify-audit-anchors.py --self-test
 ```
 
-Ten cases: one clean range that must be **accepted** (ten rejections prove nothing if the tool
-rejects everything), seven distinct tamperings that must be rejected with a naming message, and
-two absence cases that must produce `UNVERIFIABLE` rather than either other verdict. Enforced in
-CI as gate `audit-anchor-offline-verifier-unit-test` with a `min_subjects: 10` floor, so a suite
-that quietly stopped constructing cases cannot read as a pass on the ones left.
+Thirteen offline cases cover clean acceptance, seven distinct tamperings and four distinct
+`UNVERIFIABLE` outcomes. The same enforced gate also runs fourteen live-path regression tests for
+unexpected wrapper exits, rotation boundaries, malformed and dual anchors, independent KMS trust,
+step-local client/mTLS/AWS credential scope, mTLS, the runner NetworkPolicy and the explicit
+close-issue condition (`min_subjects: 27`).
+
+## 8. CI attestation — the verifier against a LIVE export
+
+`.github/workflows/audit-anchor-attestation.yml` (weekly, Wednesday 07:23 UTC, plus
+`workflow_dispatch`) closes the loop this runbook leaves open for humans: it exports the anchors
+from the live sandbox audit-service over mTLS, obtains each named public key with **AWS KMS
+`GetPublicKey` through a separate read-only GitHub OIDC role**, runs one global multi-generation
+verification, and uploads the raw export, KMS PEMs, manifest, verifier output and `verdict.json`
+as the `audit-anchor-attestation` artifact (30-day retention). The service under test never
+supplies its own trust anchor.
+
+Provisioning is deliberately external and the workflow fails closed until all of it exists.
+**A green unit/gate run is not live verification.** Until the procedure below has produced the
+listed evidence, the attestation status is **not live-verified**, regardless of review approval or
+offline test results.
+
+### 8.1 Provision and record the AWS KMS OIDC trust
+
+1. Enumerate every classical KMS key ARN that may occur in the exported window. Create a dedicated
+   GitHub OIDC provider/role for this repository (do not reuse the audit-service Pod Identity). The
+   role trust policy must require `aud=sts.amazonaws.com`, the exact repository, the exact workflow
+   path/ref, and the intended branch/ref; it must not admit `pull_request`, a wildcard repository,
+   or a wildcard ref. A suitable condition shape is:
+
+   ```json
+   {
+     "StringEquals": {
+       "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+       "token.actions.githubusercontent.com:repository": "OWNER/REPO",
+       "token.actions.githubusercontent.com:workflow_ref": "OWNER/REPO/.github/workflows/audit-anchor-attestation.yml@refs/heads/main",
+       "token.actions.githubusercontent.com:ref": "refs/heads/main"
+     }
+   }
+   ```
+
+2. Attach an inline policy containing only `kms:GetPublicKey`, with `Resource` set to the exact key
+   ARNs (not `*`). Grant no `Sign`, `Verify`, `ScheduleKeyDeletion`, or audit-service role chaining.
+   Set `vars.AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN` and
+   `vars.AUDIT_ANCHOR_ATTESTATION_AWS_REGION`. Set
+   `vars.AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS` to an independently reviewed JSON copy of
+   `AUDIT_ANCHOR_DUAL_REQUIRED_KEY_IDS` (`[]` before cutover).
+3. Preserve redacted evidence: role name/ARN, the complete trust and permission policy JSON, key
+   ARNs, and the OIDC provider configuration. After the live run, record its assumed-role ARN and
+   CloudTrail `GetPublicKey` events, each matched to the run's GitHub OIDC subject. Never record a
+   GitHub OIDC token or AWS session credential in the evidence bundle.
+
+### 8.2 Provision and record Keycloak and mTLS identities
+
+1. In the sandbox `openbank` realm create the confidential client
+   **`github-audit-anchor-attestation`**, enable `client_credentials`, disable public/implicit flows,
+   and assign its service account only `ROLE_AUDITOR`. The OPA extension grants this exact
+   `client_id` only **`audit.anchors.export`**; it does not grant `audit.verify`, integrity,
+   verification-key, anchors/verify, or trail inspection. Store its ID/secret as
+   `AUDIT_ANCHOR_ATTESTATION_CLIENT_{ID,SECRET}`. Record the client UUID, enabled flows and service
+   account role mapping, not the client secret.
+2. Issue a short-lived CI-only client certificate from the existing internal CA. Restrict its SAN
+   to this CI identity, require client-auth EKU and a validity shorter than the rotation interval,
+   and store `AUDIT_ANCHOR_ATTESTATION_MTLS_{CERT,KEY,CA}` as repository secrets. Record issuer,
+   serial number, SAN, fingerprint and `notBefore`/`notAfter`, never the private key. Set
+   `vars.AUDIT_SERVICE_BASE_URL=https://audit-service.audit.svc:8443` and
+   `vars.AUDIT_ANCHOR_ATTESTATION_ISSUER=https://kc.open-bank.tech/realms/openbank` (or the actual
+   HTTPS sandbox issuer). Confirm the audit listener trusts only the intended private CA and
+   requires TLS 1.3 client authentication. The generated NetworkPolicy must admit `arc-runners` to
+   audit **8443 only**.
+
+### 8.3 Deploy and prove authorization/network enforcement
+
+1. Merge and deploy the audit-service image containing the `audit.anchors.export` annotation and
+   the regenerated OPA bundle/NetworkPolicy. Record the deployed image digest and Git commit. Read
+   the live audit ConfigMap and confirm its embedded policy/checksum matches the approved commit;
+   ArgoCD `Synced` alone is not enough. Confirm the audit pod restarted after the bundle roll and
+   authorization enforcement is enabled.
+2. Read the live NetworkPolicy and prove the ARC rule contains only TCP 8443. From an ARC runner,
+   prove a TLS connection to 8443 succeeds with the CI identity and fails without a client
+   certificate; prove 8113 is not admitted by that rule.
+3. With the CI bearer and mTLS identity, require HTTP 200 from `GET /api/v1/audit/anchors?limit=200`.
+   Require 403 from `/api/v1/audit/integrity`, `/api/v1/audit/anchors/verification-key?keyId=<id>`,
+   `/api/v1/audit/anchors/verify`, and an audit trail endpoint. Repeat export with another M2M
+   client carrying `ROLE_AUDITOR` and with the CI client after temporarily removing its role in a
+   controlled test: both must be 403. Restore the role before continuing. Require a human auditor
+   export to remain 200. Preserve request IDs, status codes and OPA decision IDs/reasons, not
+   bearer tokens.
+
+### 8.4 Dispatch the exact commit and retain evidence
+
+After the default branch contains the workflow and all deployed components report the approved
+commit, dispatch that exact commit (never merely whichever commit a moving branch names):
+
+```bash
+APPROVED_SHA=<full-40-hex-default-branch-commit>
+gh api repos/OWNER/REPO/actions/workflows/audit-anchor-attestation.yml/dispatches \
+  --method POST -f ref="$APPROVED_SHA"
+```
+
+Wait for the run, then verify `headSha == APPROVED_SHA`, `event == workflow_dispatch`, every
+required step succeeded, and `verdict.json` says `VERIFIED`. Record the run URL and immutable run
+ID and download `audit-anchor-attestation`. The retained bundle must include the raw export,
+independently fetched KMS PEMs and manifest, verifier output, and `verdict.json`; it must not
+include client credentials, private mTLS keys, bearer tokens or AWS session credentials. A failed,
+missing, empty, unsigned or dual-required export is **not** live verification.
+
+### 8.5 Rotate the certificate and repeat the live proof
+
+Before certificate expiry, issue a new key pair and certificate (do not reuse the private key),
+update all three mTLS repository secrets, and dispatch the same approved workflow commit again.
+Retain the second successful run URL/artifact and the old/new public certificate metadata. Verify
+the new fingerprint in the successful connection, revoke the old certificate, and then prove the
+old certificate is denied at 8443. Schedule the next rotation before `notAfter`; a successful
+scheduled run after rotation is required to show that the weekly control will not silently expire.
+The external hold is cleared only when both the initial and post-rotation evidence are available.
+
+What a green weekly run proves: every included KMS anchor recomputes to its stored digest,
+verifies under its independently fetched AWS KMS key, and the global sequence is sound across
+rotations. Unsigned and dual/ML-DSA anchors make the run non-VERIFIED. Pre-cutover HMAC anchors
+(`keyId=local-hmac-sha256`) are excluded from the claim — a shared secret is not third-party
+verifiable, and including them would make every run `UNVERIFIABLE` (see §5a). The independently
+attested window therefore starts at the KMS cutover.
+
+What even a green run does **not** prove — unchanged from §6, and restated in the artifact's
+`verdict.json` so a reader of the bundle alone cannot over-claim:
+
+1. An anchor **missing** for a period is still not detectable — cross-check the
+   `audit-anchor-capture` cadence separately (§6.1).
+2. `signedAt` is the producer's own claim; nothing external timestamps it (§6.2).
+3. The entry **log** is not cross-checked against the attested heads — the workflow does not
+   pass `--entries`, so signature authenticity is proven, not log-custody (§6.3).
+
+A non-VERIFIED scheduled run opens or refreshes one tracking issue and a clean run closes it;
+`workflow_dispatch` failures simply fail red.

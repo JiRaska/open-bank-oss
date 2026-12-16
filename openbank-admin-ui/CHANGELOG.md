@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.46.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.3...admin-ui-v4.46.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **admin-ui:** i18n bi()/t() conversion — czech-ui-strings batch 6 ([#19010](https://github.com/JiRaska/open-bank-oss/issues/19010)) ([ff8c254](https://github.com/JiRaska/open-bank-oss/commit/ff8c2544ef7cfecaa09289cf47d0e2a4afe0f0bb)), closes [#14276](https://github.com/JiRaska/open-bank-oss/issues/14276)
+
 ## [4.46.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.2...admin-ui-v4.46.3) (2026-12-15)
 
 
