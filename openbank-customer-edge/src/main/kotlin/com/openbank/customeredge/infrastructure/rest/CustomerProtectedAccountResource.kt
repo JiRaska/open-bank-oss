@@ -68,7 +68,8 @@ class CustomerProtectedAccountResource(
     @Blocking
     fun status(): Response {
         val status = fetch() ?: return upstreamUnavailable()
-        return Response.ok(objectMapper.writeValueAsString(status)).type(MediaType.APPLICATION_JSON).build()
+        return Response.ok(objectMapper.writeValueAsString(status)).type(MediaType.APPLICATION_JSON)
+            .header("Cache-Control", "no-store").build()
     }
 
     @GET
@@ -80,7 +81,8 @@ class CustomerProtectedAccountResource(
         val status = fetch() ?: return upstreamUnavailable()
         val designated = status.path("designatedAccountId").asText(null)
         if (!status.path("protected").asBoolean(false) || designated != wanted.toString()) return notFound()
-        return Response.ok(objectMapper.writeValueAsString(status)).type(MediaType.APPLICATION_JSON).build()
+        return Response.ok(objectMapper.writeValueAsString(status)).type(MediaType.APPLICATION_JSON)
+            .header("Cache-Control", "no-store").build()
     }
 
     /** The projected status, `{"protected":false}` when account-service knows none, null on failure. */
@@ -133,10 +135,12 @@ class CustomerProtectedAccountResource(
     }
 
     private fun notFound(): Response = Response.status(Response.Status.NOT_FOUND)
-        .entity("""{"error":"NOT_FOUND"}""").type(MediaType.APPLICATION_JSON).build()
+        .entity("""{"error":"NOT_FOUND"}""").type(MediaType.APPLICATION_JSON)
+        .header("Cache-Control", "no-store").build()
 
     private fun upstreamUnavailable(): Response = Response.status(Response.Status.BAD_GATEWAY)
-        .entity("""{"error":"upstream unavailable"}""").type(MediaType.APPLICATION_JSON).build()
+        .entity("""{"error":"upstream unavailable"}""").type(MediaType.APPLICATION_JSON)
+        .header("Cache-Control", "no-store").build()
 
     /** The closed set the app sees; account-service's internal lifecycle never reaches the client. */
     enum class CustomerProtectionStatus { ACTIVE, PENDING, ENDING, NONE }

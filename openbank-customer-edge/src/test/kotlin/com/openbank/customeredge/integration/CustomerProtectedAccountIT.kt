@@ -60,6 +60,7 @@ class CustomerProtectedAccountIT {
             queryParam("partyId", PA_OTHER)
         } When { get("/customer/v1/me/protected-account") } Then {
             statusCode(200)
+            header("Cache-Control", "no-store")
             body("protected", equalTo(true))
             body("designatedAccountId", equalTo(PA_OWN_ACCOUNT))
             body("remaining", equalTo("9000.00"))
@@ -74,6 +75,7 @@ class CustomerProtectedAccountIT {
     fun `own designated account answers 200`() {
         When { get("/customer/v1/me/protected-account/accounts/$PA_OWN_ACCOUNT") } Then {
             statusCode(200)
+            header("Cache-Control", "no-store")
             body("status", equalTo("ACTIVE"))
         }
     }
@@ -84,8 +86,20 @@ class CustomerProtectedAccountIT {
             get("/customer/v1/me/protected-account/accounts/$PA_OTHER_ACCOUNT")
         } Then {
             statusCode(404)
+            header("Cache-Control", "no-store")
             body(not(containsString(PA_OTHER_ACCOUNT)))
         }
         assertThat(StubUpstreamResource.requests(PA_OTHER_PATH)).isEmpty()
+    }
+
+    @Test
+    fun `upstream failure answers a non-cacheable 502`() {
+        StubUpstreamResource.stub(PA_PATH, status = 503, body = """{"error":"unavailable"}""")
+
+        When { get("/customer/v1/me/protected-account") } Then {
+            statusCode(502)
+            header("Cache-Control", "no-store")
+            body("error", equalTo("upstream unavailable"))
+        }
     }
 }
