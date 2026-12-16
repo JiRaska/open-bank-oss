@@ -133,3 +133,7 @@ intermediate view downgrade. This plan does not delete tables or business rows.
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Release evidence
+
+The analytics sink reads its build version from `version.txt`. Release Please creates component tags in the form `analytics-sink-v<version>`. The release workflow constructs the CycloneDX SBOM from the exact tagged Gradle source and publishes the signed evidence bundle and official SBOM provenance with the GitHub release. The fleet verifier checks the bundle and source identity. The deployment inventory continues to track the deployed image digest separately.
