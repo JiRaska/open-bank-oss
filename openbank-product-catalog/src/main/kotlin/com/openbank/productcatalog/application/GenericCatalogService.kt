@@ -220,6 +220,7 @@ class GenericCatalogService(
         checkerId: String,
         reason: String,
         acknowledgementReason: String? = null,
+        expectedReviewSha256: String? = null,
     ): ProductRevision {
         val draft = findRevision(revisionId)
         val ir = parseBehaviour(draft.content)
@@ -233,6 +234,7 @@ class GenericCatalogService(
                 require(it.isNotBlank()) { "simulationAcknowledgement.reason must not be blank" }
                 SimulationAcknowledgement(checkerId, it)
             },
+            expectedReviewSha256,
         )
         beforePublishTransaction()
         val simulation = PublishSimulationEvidence(

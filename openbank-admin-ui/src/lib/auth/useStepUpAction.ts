@@ -15,6 +15,7 @@ import {
   type SignInFn,
   type StepUpDemand,
   type StepUpRequest,
+  type StepUpResume,
 } from '@/lib/auth/stepUp'
 
 /**
@@ -59,14 +60,14 @@ export function useStepUpAction(opts: UseStepUpActionOptions) {
   const returnTo = opts.returnTo ?? currentPath
   const [state, setState] = useState<StepUpActionState>({ kind: 'idle' })
   const pending = useRef<{ request: StepUpRequest; demand: StepUpDemand } | null>(null)
-  const resumed = useRef(false)
+  const resumeAttempt = useRef<Promise<StepUpResume> | null>(null)
 
   // On return from Keycloak: replay the stored action once (resumePendingStepUp deletes it first).
   useEffect(() => {
-    if (resumed.current) return
-    resumed.current = true
     let alive = true
-    void resumePendingStepUp(actionId, fetchFn).then(result => {
+    // React can restart this effect on mount. Reuse the consumed retry and observe its result.
+    resumeAttempt.current ??= resumePendingStepUp(actionId, fetchFn)
+    void resumeAttempt.current.then(result => {
       if (!alive) return
       if (result.kind === 'retried') setState({ kind: 'done', response: result.response, afterStepUp: true })
       else if (result.kind === 'still_required') setState({ kind: 'still_required' })

@@ -4,6 +4,7 @@
 
 package com.openbank.document.infrastructure.client
 
+import com.openbank.clients.account.AccountClient
 import com.openbank.document.application.port.out.AccountInfo
 import com.openbank.document.application.port.out.AccountLookupPort
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -17,13 +18,22 @@ import java.util.UUID
  * **Fail-open** [AccountLookupPort] adapter (mirrors [ProductCatalogAdapter]'s stance): an
  * unreachable account-service must never block signing — the caller degrades to a template
  * render without the IBAN/product clause rather than failing the ceremony.
+ *
+ * The generated client returns raw JAX-RS Responses; every call goes through the [AccountClient]
+ * facade, the one place that classifies account-service's answers (ADR-0319, #13169). The
+ * generated row type binds every field nullable, so a CURRENT row that arrives without a
+ * `accountNumber`/`productId` degrades to "no account clause" exactly like any account-service
+ * failure did before the migration; a `productId` that is not a UUID still throws inside the
+ * catch below, same as with the hand-written DTO.
  */
 @ApplicationScoped
 class AccountAdapter : AccountLookupPort {
 
     @Inject
     @RestClient
-    lateinit var client: AccountClient
+    lateinit var client: AccountServiceClient
+
+    private val accounts: AccountClient by lazy { AccountClient(client) }
 
     private val log = Logger.getLogger(AccountAdapter::class.java)
 
@@ -32,9 +42,15 @@ class AccountAdapter : AccountLookupPort {
     // but is not what "the Customer is provided with a payment account" refers to.
     @Suppress("TooGenericExceptionCaught")
     override suspend fun findCurrentAccount(partyId: UUID): AccountInfo? = try {
-        client.listByParty(partyId.toString()).awaitSuspending().data
+        val current = accounts.listAccounts(partyId).awaitSuspending().data.orEmpty()
             .firstOrNull { it.accountType == "CURRENT" }
-            ?.let { AccountInfo(iban = it.accountNumber, productId = UUID.fromString(it.productId)) }
+        val iban = current?.accountNumber
+        val productId = current?.productId
+        if (iban != null && productId != null) {
+            AccountInfo(iban = iban, productId = UUID.fromString(productId))
+        } else {
+            null
+        }
     } catch (e: Exception) {
         log.warnf(
             "account-service unavailable for party %s; contract will omit account details: %s",

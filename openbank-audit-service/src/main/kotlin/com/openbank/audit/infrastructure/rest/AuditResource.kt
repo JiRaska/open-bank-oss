@@ -251,7 +251,7 @@ class AuditResource {
     @GET
     @Path("/anchors")
     @RolesAllowed("ROLE_AUDITOR", "ROLE_ADMIN", "ROLE_COMPLIANCE")
-    @Authorize(action = "audit.verify", resource = "")
+    @Authorize(action = "audit.anchors.export", resource = "")
     @Operation(summary = "List recent signed audit anchors (ADR-0031 D5)")
     suspend fun listAnchors(@QueryParam("limit") @DefaultValue("50") limit: Int): Response =
         Response.ok(anchors.recent(limit)).build()

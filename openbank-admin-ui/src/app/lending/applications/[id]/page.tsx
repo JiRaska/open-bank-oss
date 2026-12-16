@@ -37,6 +37,7 @@ import { EntityChip } from '@/components/entities/EntityChip'
 import { OriginationFlow, STATE_LABELS, type StepFact } from '@/components/lending/OriginationFlow'
 import { currencyCode, formatMoney, type WireMoney } from '@/lib/lending/money'
 import { EvidenceIntegrityNotice } from '@/components/lending/EvidenceIntegrityNotice'
+import { CreditOfficerCopilot } from '@/components/lending/CreditOfficerCopilot'
 import { evidenceIntegrity, hashBadge, hashStatusOf, type EvidenceIntegrity } from '@/lib/lending/evidenceIntegrity'
 
 type Application = {
@@ -214,6 +215,8 @@ export default function ApplicationFlowPage({ params }: { params: Promise<{ id: 
               </div>
             </div>
           </div>
+
+          <CreditOfficerCopilot applicationId={id} />
 
           <div className="section-title">{t('Stavový průběh', 'Lifecycle')}</div>
           <div className="card" style={{ padding: 14, marginBottom: 16, overflowX: 'auto' }}>

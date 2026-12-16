@@ -6,7 +6,13 @@ The major API version is `1` (`openbank.api.version`), so all paths live under `
 
 ## Authorization
 
-Both trail reads (`GET /entries/{aggregateId}`, `GET /entries/by-actor/{actorId}`) require `@RolesAllowed` AUDITOR / ADMIN / COMPLIANCE **and** the OPA action `audit.trail.inspect`; the integrity and anchor endpoints use `audit.verify`. Neither verb is in base `rest.rego`'s `{list, read}` set, so the only OPA permit path is `audit_rest_ext.rego`'s `auditor-audit-oversight-read`, which excludes Keycloak service accounts (`service-account-*`). A machine identity is refused by the policy decision itself, not only by the role check. The customer privacy view (`/customer/{partyId}`) is a separate action, `audit.customerRead`.
+Both trail reads (`GET /entries/{aggregateId}`, `GET /entries/by-actor/{actorId}`) require `@RolesAllowed` AUDITOR / ADMIN / COMPLIANCE **and** the OPA action `audit.trail.inspect`. Integrity, verification-key and online anchor verification use `audit.verify`; the anchor list `GET /anchors` instead uses the separate `audit.anchors.export` action. None of these verbs is in base `rest.rego`'s `{list, read}` set. Human callers use `audit_rest_ext.rego`'s `auditor-audit-oversight-read`, which excludes machine identities. The only machine exception is `ci-audit-anchor-attestation`: it requires the exact `github-audit-anchor-attestation` client id, a verified service-account marker and `ROLE_AUDITOR`, and grants only `audit.anchors.export`. The customer privacy view (`/customer/{partyId}`) is a separate action, `audit.customerRead`.
+
+### Anchor export
+
+`GET /api/v1/audit/anchors?limit=200` returns at most the 200 most recent signed anchors. It retains the AUDITOR / ADMIN / COMPLIANCE role check, but its dedicated OPA action prevents the CI export identity from reaching integrity, verification-key, online-verify or trail endpoints. A client certificate authenticates the mTLS channel and does not replace the bearer token or OPA decision.
+
+The weekly workflow verifies this bounded export with public keys fetched independently from AWS KMS. Provisioning and the initial and post-rotation live proofs are operational prerequisites described in [05 — Operations](./05-operations.md); offline tests and a workflow definition are not evidence that those live steps have completed.
 
 ## Endpoints
 

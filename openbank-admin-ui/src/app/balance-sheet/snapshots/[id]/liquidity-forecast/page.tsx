@@ -29,14 +29,15 @@ import { getJson, riskUrl } from '@/components/balance-sheet/api'
 import { liquidityForecastSchema, type LiquidityForecast } from '@/components/balance-sheet/contracts'
 import { formatDate, formatMoney } from '@/components/balance-sheet/model'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 
 const HORIZONS = [30, 90, 180, 365] as const
 
-/** Czech count of days: 1 den, 2–4 dny, otherwise dní. */
-function daysCs(n: number): string {
-  if (n === 1) return '1 den'
-  if (n >= 2 && n <= 4) return `${n} dny`
-  return `${n} dní`
+/** Day count as a bilingual pair: 1 den/day, 2–4 dny/days, otherwise dní/days. */
+function daysBi(n: number): Bilingual {
+  if (n === 1) return bi('1 den', '1 day')
+  if (n >= 2 && n <= 4) return bi(`${n} dny`, `${n} days`)
+  return bi(`${n} dní`, `${n} days`)
 }
 
 export default function SnapshotLiquidityForecastPage({ params }: { params: Promise<{ id: string }> }) {
@@ -142,7 +143,7 @@ function SnapshotLiquidityForecast({ id }: { id: string }) {
                 <p data-testid={`survival-${c.currency}`} style={{ fontSize: 13, marginBottom: 4 }}>
                   {survival !== null ? (
                     <>
-                      <strong>{t(`Banka vydrží ${daysCs(survival - 1)} při scénáři ${scenario.cs}`, `The bank survives ${survival - 1} day(s) under the ${scenario.en} scenario`)}</strong>
+                      <strong>{t(`Banka vydrží ${daysBi(survival - 1).cs} při scénáři ${scenario.cs}`, `The bank survives ${daysBi(survival - 1).en} under the ${scenario.en} scenario`)}</strong>
                       {t(`: ${survival}. den (${formatDate(c.survivalDate ?? '', 'cs')}) klesne kumulativní likvidní pozice pod nulu. `, `: on day ${survival} (${formatDate(c.survivalDate ?? '', 'en')}) the cumulative liquidity position turns negative. `)}
                       <StatusBadge status="BREACH" tone="danger" label={t('Kumulativní pozice záporná', 'Cumulative position negative')} />
                     </>
