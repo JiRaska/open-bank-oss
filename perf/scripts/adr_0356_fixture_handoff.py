@@ -206,7 +206,7 @@ class RunFixtureStore:
                     except (OSError, json.JSONDecodeError, InvalidFixtureManifest) as exc:
                         raise FixtureRunConflict("existing run fixture artifact is not a valid immutable v1 binding") from exc
                     if existing.canonical_bytes() != payload:
-                        raise FixtureRunConflict("run_id is already bound to another fixture manifest")
+                        raise FixtureRunConflict("run_id is already bound to another fixture manifest") from None
                     self._bound = binding
                     return binding, False
 
