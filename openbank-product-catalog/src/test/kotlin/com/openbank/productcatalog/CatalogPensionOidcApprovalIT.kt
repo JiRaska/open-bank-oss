@@ -45,6 +45,79 @@ class CatalogPensionOidcApprovalIT {
     lateinit var secret: String
 
     @Test
+    @Order(4)
+    fun `two real Keycloak identities author and publish product IR without database seeding`() {
+        val scopes = "openid profile catalog:author catalog:publish catalog:read"
+        val maker = humanToken("catalog-ir-maker", scopes)
+        val checker = humanToken("catalog-checker", scopes)
+        assertThat(jwtPayload(maker).path("sub").asText()).isNotBlank()
+            .isNotEqualTo(jwtPayload(checker).path("sub").asText())
+        val (offeringId, revisionId) = createIrDraft(maker)
+        val publishPath = "/api/v2/offerings/$offeringId/revisions/$revisionId/publish-ir"
+
+        // The HTTP entry point must reject the author even though both tokens share
+        // roles and scopes and the requested revision is otherwise publishable.
+        submitIrPublication(publishPath, maker, 403)
+        val published = submitIrPublication(publishPath, checker, 200)
+        assertThat(published.path("state").asText()).isEqualTo("PUBLISHED")
+        assertThat(published.path("makerId").asText()).isEqualTo("catalog-ir-maker")
+        assertThat(published.path("checkerId").asText()).isEqualTo("catalog-checker")
+
+        val signature = published.path("irSignature")
+        assertThat(signature.path("algorithm").asText()).isEqualTo("hmac-sha256")
+        assertThat(signature.path("revisionHash").asText()).matches("[0-9a-f]{64}")
+        val served = given().auth().oauth2(checker)
+            .get("/api/v2/revisions/$revisionId").then().statusCode(200).extract().asString()
+        assertThat(ObjectMapper().readTree(served).path("irSignature")).isEqualTo(signature)
+    }
+
+    private fun createIrDraft(maker: String): Pair<String, String> {
+        val code = "OIDC_IR_${UUID.randomUUID().toString().replace("-", "").uppercase()}"
+        val depositSchema = mapOf("id" to "org.openbank.banking.deposit", "version" to 2)
+        val mapper = ObjectMapper()
+        fun create(path: String, body: Map<String, Any>): String = given().auth().oauth2(maker)
+            .contentType("application/json").body(mapper.writeValueAsString(body)).post(path)
+            .then().statusCode(201).extract().path("id")
+
+        val specificationId = create("/api/v2/specifications", mapOf("code" to code, "schemaRef" to depositSchema))
+        val offeringId = create(
+            "/api/v2/offerings",
+            mapOf(
+                "code" to code,
+                "specificationId" to specificationId,
+                "market" to mapOf("countries" to listOf("CZ")),
+            ),
+        )
+        val irFixture = checkNotNull(javaClass.getResourceAsStream("/product-ir/savings-fixed.json"))
+        val behaviour = irFixture.use(mapper::readTree)
+        val revisionId = create(
+            "/api/v2/offerings/$offeringId/revisions",
+            mapOf(
+                "schemaRef" to depositSchema,
+                "name" to mapOf("en" to "Synthetic savings"),
+                "attributes" to mapOf(
+                    "currency" to "CZK",
+                    "productType" to "SAVINGS",
+                    "interest" to mapOf(
+                        "rateType" to "FIXED",
+                        "dayCount" to "ACT_365",
+                        "payoutFrequency" to "MONTHLY",
+                        "annualRate" to "0.0425",
+                    ),
+                ),
+                "behaviour" to behaviour,
+            ),
+        )
+        return offeringId to revisionId
+    }
+
+    private fun submitIrPublication(path: String, token: String, status: Int) = ObjectMapper().readTree(
+        given().auth().oauth2(token).contentType("application/json").header("If-Match", "\"0\"")
+            .body("""{"reason":"reviewed synthetic pricing behaviour"}""")
+            .post(path).then().log().ifValidationFails().statusCode(status).extract().asString(),
+    )
+
+    @Test
     @Order(3)
     fun `pension service JWT gains scoped read and unrelated service JWT is forbidden`() {
         val path = "/api/v2/offerings/${UUID.randomUUID()}/revisions/${UUID.randomUUID()}/pension-approvals"
