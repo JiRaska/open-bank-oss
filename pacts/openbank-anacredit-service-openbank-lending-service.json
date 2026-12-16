@@ -25,7 +25,8 @@
             "combine": "AND",
             "matchers": [
               {
-                "match": "type"
+                "match": "regex",
+                "regex": "\\d{4}-\\d{2}-\\d{2}"
               }
             ]
           },

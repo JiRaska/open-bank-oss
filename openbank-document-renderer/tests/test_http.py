@@ -122,7 +122,9 @@ def test_render_oversized_body_returns_413_and_keeps_connection_reusable(request
         conn.putrequest("POST", "/render")
         conn.putheader("Content-Length", str(oversized))
         conn.endheaders()
-        conn.send(b"x" * min(oversized, 1024))
+        # Send exactly the declared body. A short write leaves the handler draining
+        # subsequent bytes (including a follow-up request) as the oversized body.
+        conn.send(b"x" * oversized)
         response = conn.getresponse()
         assert response.status == 413
         payload = json.loads(response.read())

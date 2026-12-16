@@ -14,9 +14,21 @@ import au.com.dius.pact.core.model.annotations.Pact
 import au.com.dius.pact.core.model.messaging.Message
 import au.com.dius.pact.core.model.messaging.MessagePact
 import com.fasterxml.jackson.databind.ObjectMapper
-import org.assertj.core.api.Assertions.assertThat
+import com.openbank.anacredit.application.port.out.LoanStageProjectionRepository
+import com.openbank.anacredit.domain.model.LoanStageProjection
+import com.openbank.anacredit.infrastructure.kafka.LoanStageEventConsumer
+import com.openbank.anacredit.infrastructure.observability.AnaCreditMetricsAdapter
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import java.time.Clock
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -37,8 +49,8 @@ import java.util.UUID
  *  - `loanId` — parsed as a UUID; a missing/invalid one is the consumer's MALFORMED branch.
  *  - `newStage` — the IFRS 9 stage the projection advances to; blank is MALFORMED.
  *  - `daysPastDue` — read via `asInt(0)`, so an INTEGER matcher, not a string.
- *  - `asOf` — the business date of the transition (ISO-8601; the consumer parses leniently with a
- *    clock fallback, so the contract pins the string type, not a strict timestamp regex).
+ *  - `asOf` — the business date of the transition (`YYYY-MM-DD`). The consumer interprets it as
+ *    UTC midnight so delayed delivery cannot make an older business transition look newer.
  *
  * Deliberately NOT asserted: `aggregateType`, `aggregateId`, `partyId`, `previousStage`, `period`,
  * `occurredAt`, `sourceService` — production carries them (other consumers need `partyId`, e.g.
@@ -67,21 +79,40 @@ class LoanStageEventMessagePactConsumerTest {
                 o.uuid("loanId")
                 o.stringType("newStage", "STAGE_2")
                 o.integerType("daysPastDue", 40)
-                o.stringType("asOf", "2026-07-01")
+                o.stringMatcher("asOf", "\\d{4}-\\d{2}-\\d{2}", "2026-07-01")
             }.build(),
         )
         .toPact()
 
     @Test
     @PactTestFor(pactMethod = "loanStageChangedPact")
-    fun `the loan stage_changed event carries the fields LoanStageEventConsumer needs`(messages: List<Message>) {
-        val node = ObjectMapper().readTree(messages.first().contentsAsBytes())
+    fun `the real consumer applies the loan stage_changed business date`(messages: List<Message>): Unit = runBlocking {
+        val payload = messages.first().contentsAsBytes()
+        val objectMapper = ObjectMapper()
+        val node = objectMapper.readTree(payload)
+        val loanId = UUID.fromString(node.path("loanId").asText())
+        val projections = mockk<LoanStageProjectionRepository>()
+        coEvery { projections.applyIfNewer(any()) } returns true
+        val clock = Clock.fixed(Instant.parse("2026-07-15T12:00:00Z"), ZoneOffset.UTC)
+        val consumer = LoanStageEventConsumer().also {
+            it.projections = projections
+            it.objectMapper = objectMapper
+            it.clock = clock
+            it.metrics = AnaCreditMetricsAdapter(SimpleMeterRegistry())
+        }
 
-        assertThat(node.path("eventType").asText()).isEqualTo("loan.stage_changed")
-        assertThat(UUID.fromString(node.path("loanId").asText())).isNotNull()
-        assertThat(node.path("newStage").asText()).isNotBlank()
-        assertThat(node.path("daysPastDue").isInt).isTrue()
-        assertThat(node.path("daysPastDue").asInt()).isEqualTo(40)
-        assertThat(node.path("asOf").asText()).isEqualTo("2026-07-01")
+        consumer.consume(String(payload))
+
+        coVerify(exactly = 1) {
+            projections.applyIfNewer(
+                LoanStageProjection(
+                    loanId = loanId,
+                    stage = "STAGE_2",
+                    daysPastDue = 40,
+                    eventTimestamp = OffsetDateTime.parse("2026-07-01T00:00:00Z"),
+                    updatedAt = OffsetDateTime.now(clock),
+                ),
+            )
+        }
     }
 }

@@ -30,5 +30,8 @@ This documentation is published directly by the service at the management endpoi
 `LoanStageEventConsumer` receives the Kafka value as a JSON string and routes on the body-level
 `eventType`. For `loan.stage_changed`, the body must contain that discriminator plus `loanId`,
 `newStage`, integer `daysPastDue`, and `asOf`; the `ce-type` Kafka header is not available to this
-consumer. Unknown body fields are ignored. `LoanStageEventMessagePactConsumerTest` records this
-consumer-driven message contract, and `libs.pact.consumer` is therefore a test-only dependency.
+consumer. A date-only `asOf` (`YYYY-MM-DD`) is ordered as UTC midnight, so delivery time cannot make
+an older business transition overwrite a newer one; precise offset timestamps remain accepted.
+Unknown body fields are ignored. `LoanStageEventMessagePactConsumerTest` drives the real consumer
+and records this consumer-driven message contract, and `libs.pact.consumer` is therefore a test-only
+dependency.
