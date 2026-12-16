@@ -28,6 +28,8 @@ data class ProtectedAccountRequestedEvent(
     val awaitingCourtNotice: Boolean,
     val declaredNoOtherProtectedAccount: Boolean,
     override val occurredAt: Instant,
+    /** Additive v1 field: absent/null only when replaying events emitted before V45. */
+    val requestedBy: String? = null,
     val sourceService: String = SOURCE_SERVICE,
 ) : DomainEvent(occurredAt) {
     override val aggregateType = AGGREGATE_TYPE

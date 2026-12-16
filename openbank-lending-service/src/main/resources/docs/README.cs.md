@@ -26,6 +26,10 @@ Tato dokumentace je publikována přímo službou na management endpointu `/q/op
 - **Auth:** Keycloak OIDC; role `ROLE_LENDING_OFFICER`, `ROLE_CREDIT_RISK`, `ROLE_COMPLIANCE`, `ROLE_ADMIN`
 - **Money-path:** ano — vyžaduje 2 schválení + threat model (`docs/threat-models/openbank-lending-service.md`)
 
+## Read-only dossier pro officera
+
+`GET /api/v1/lending/applications/{id}/officer-dossier` vrací přesná perzistentní fakta, otevřené položky a deterministické policy důkazy pro credit-officer drafting. Vyžaduje povolenou officerskou roli a objektovou autorizaci `lending.read` pro požadovanou žádost. Endpoint nikdy nespouští model, negeneruje úvěrové rozhodnutí ani nemění stav žádosti.
+
 ## Zapojení při buildu
 
 - **Úložiště schvalování čtyř očí.** `openbank.approval.store: redis` v `application.yaml` zapne v libs-runtime `RedisApprovalStoreProducer`, který dodá `ApprovalStore` nad Redisem. Čte se při buildu; po odebrání bean zmizí a služba neprojde `quarkusBuild`, místo aby tiše běžela bez čtyř očí. Nasazený host Redisu určuje `QUARKUS_REDIS_HOSTS` na workloadu, nikdy výchozí `localhost`.

@@ -14,6 +14,18 @@ BIAN-aligned account lifecycle: open / query / freeze / unfreeze / close, IBAN a
 multi-currency pockets. Source of truth for account *identity and state* (not balances —
 that is balance-service).
 
+### Sandbox transfer fixture onboarding (ADR-0252)
+
+The sandbox Account Rollout imports an optional fixture party UUID from the GitOps-managed
+`journey-synthetic-transfer-account-scope` ExternalSecret in the Accounts namespace. It projects
+`party_id` from the independently owner-provisioned OpenBao `synthetic-transfer/service-binding`
+entry. A trusted sandbox fixture operator assigns the UUID before Party creation or activation
+and verifies that the ready Account replica uses the same value. The comparison only suppresses
+the onboarding bonus and its notification for that party. Account creation, activation and
+authorization follow the existing paths. An absent value preserves the existing bonus behavior,
+so a missing or stale binding must stop fixture provisioning. To remove the fixture, consume its
+onboarding events before removing the binding.
+
 ### Currency-specific balance reads (ADR-0374)
 
 The existing Account read permission and customer ownership check run before a requested
@@ -1448,6 +1460,25 @@ Residual: only allowed openings are observable (a refusal writes nothing), and I
 so a later IR version cannot diverge unobserved. OpenBao `verify` role for account is not provisioned by
 this change.
 
+## 2026-12-13 — Protected account: front-line staff file and read, legal decides
+
+**Change.** `ROLE_OPERATOR` and `ROLE_SUPERVISOR` gain explicit `account_rest_ext.rego` grants
+(and matching `@RolesAllowed`) for `account.protected.read`, `account.protected.request` and
+`account.protected.withdraw`: reading a request, filing one for the client, and recording the
+client's withdrawal. A §304c protected account is something the debtor asks for; the client
+already holds the enforcement documents, so the staff serving that client are not a tipping-off
+audience. Recording the court notice (`account.protected.notice`) is NOT granted: it is the
+evidence that makes the duty arise, moves the request to READY and clears the escalation, so it
+stays with `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_COUNSEL`; a filing with an embedded `courtNotice` from
+front-line staff is refused (403). A separate client-document hand-over action is a follow-up.
+
+| STRIDE | Threat | Mitigation |
+|---|---|---|
+| E | Front-line staff open a protected account alone | Decisions are unchanged and legal-only: `account.protected.propose` (`ROLE_LEGAL_OFFICER`), `account.protected.establish` and `account.protected.withdrawDecide` (`ROLE_LEGAL_APPROVER`). |
+| S/E | Front-line staff inject unverified evidence | `account.protected.notice` stays legal-only in rego, `@RolesAllowed` and `requireNoticeRecorder` (also for a notice embedded in the filing). Rego tests and `ProtectedAccountFrontlineIT` require 403 for operator/supervisor on court-notice, propose, approve, reject, confirm and decline. |
+| E | Grant leaks via a generic path | Grants are explicit, not via `operator-read-any` (`account.protected.read` is withheld from it by `rules.yaml: authz.operator_read_any_excluded_actions`, added by #18767; the rego tests read the real generated data, so they pass only with that exclusion in place and measure the explicit grant). `ROLE_ADMIN` and `ROLE_VIEWER` stay denied (ADR-0397 D5); the machine veto on `account.protected.*` is unchanged, so a service-account holding `ROLE_OPERATOR` is still refused. |
+| I | Front-line reads requests of clients it does not serve | **Decision:** no relationship/branch scoping, the same model as `account.read`, which operators already hold fleet-wide via `operator-read-any`; no party/branch binding exists to bind to, and no reduced projection is introduced. The full request DTO was reviewed: it carries the debtor's request, the court notice fields and the legal workflow's staff identities, and no link to a criminal seizure, AML case or restricted legal case (those live in the account-restriction projection, not here). **Residual:** every successful read writes an access log line (`protected-account read: request=<id> actor=<subject>`, ids only); that is an operational log, not a tamper-evident audit record, and the authz interceptor records allow decisions only as a metric. |
+| R | Who filed for the client | The filer and withdrawal recorder are the front-line staff member's own token subject, as for legal intake. Filing persists the filer as `protected_account_requests.requested_by` (V45) and in the additive nullable `requestedBy` field of `ProtectedAccountRequested` v1; the idempotency record is not the audit record. Pre-V45 rows/events retain NULL because their filer cannot be reconstructed. |
 ## 2026-12-12 — ADR-0352 product-IR onOpen `decision-mode: ir` (built, not enabled)
 
 `openbank.account.product-ir.decision-mode` now accepts `ir` (default stays `shadow`; no environment sets
@@ -1489,12 +1520,12 @@ debtor move protection away from the account under enforcement.
 | Threat | Control |
 |---|---|
 | One insider switches the source account alone | Three roles: `ROLE_LEGAL_OFFICER` issues the call (`account.protected.redesignationRequest`), `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_OFFICER` record the debtor's signed designation (`account.protected.redesignate`), `ROLE_LEGAL_APPROVER` confirms or rejects (`account.protected.redesignationDecide`). The domain refuses a confirmer who recorded the designation or issued the call (403 `FOUR_EYES_SAME_IDENTITY`) and V44's `chk_protected_account_redesignation_confirmer` refuses it again. `ProtectedAccountRedesignationIT` drives maker == checker and caller == checker to 403. |
-| Machine or generic operator acts | Every endpoint requires `ServiceAccountIdentity.isHumanStaff`; `account_rest_ext.rego`'s `prohibited` vetoes all `account.protected.*` for machines; `@RolesAllowed` and the grant map exclude `ROLE_OPERATOR`/`ROLE_ADMIN` (rego tests + IT). |
+| Machine or generic operator acts | Every endpoint requires `ServiceAccountIdentity.isHumanStaff`; `account_rest_ext.rego`'s `prohibited` vetoes all `account.protected.*` for machines. Front-line staff (`ROLE_OPERATOR`/`ROLE_SUPERVISOR`) may read details, file a request and record a client's withdrawal; the queue remains legal/compliance/auditor-only and every re-designation action remains legal-only. `ROLE_VIEWER` and `ROLE_ADMIN` receive no front-line grant (rego tests + IT). |
 | Designating a third party's account | The service loads the account and requires `partyId` == debtor; foreign and unknown ids both answer 404 (no enumeration). At confirm, the repository locks the request row and then the designated account row, revalidating ownership and open status in the same transaction; a concurrently closed account answers 422 without a state change or outbox event. `ProtectedAccountRedesignationIT` drives that close/confirm race through real HTTP and JDBC locks. The protected account itself and the current source are refused (400; V44 CHECK `..._not_self`). |
 | Self-attested designation | The designation carries the reference of the debtor's signed document (required, ≤128) and the recorder identity; the confirmer is a different identity who checks it. Document verification against a signed-evidence store is NOT automated (residual, as for withdrawal). |
 | Deadline miscounted or silently guessed | The deadline is computed by the shared `LegalDeadlineEvaluator` (ADR-0395 D3) and frozen at the call with its provenance (`deadlineBasis`). The CZ pack has no §304c(4) requirement yet, so the rule is configuration (`calendar-days-after`, 14, verification `unverified`) — visible in every response and event. An unsupported or invalid configured rule stops the service at boot (`@Startup` probe), never yields a guessed date. |
 | Overdue call never noticed | The sweep selects only open, unescalated cycles past `dueBy`, escalates each once in its own transaction, counts failures on `openbank.protected_account.escalation.failures{kind}` and records liveness only when both lists loaded and every item succeeded. The IT drives the REAL cron past a poisoned row. |
-| Work list leaks who is under enforcement | `GET` is restricted to exactly the detail-read roles, human staff only. Its action is `account.protected.queue`, deliberately not `*.list`/`*.read`, because `rest.rego`'s `operator-read-any` grants every such action to `ROLE_OPERATOR`/`ROLE_ADMIN` (measured with `opa eval`: a hypothetical action named with a `.list` suffix resolved `allow=true, reason=operator-read-any` for an operator). Each item is a strict subset of the detail (no debtor name, notice contents or staff identities) — enforced by `ProtectedAccountRedesignationOpenApiTest`. |
+| Work list leaks who is under enforcement | `GET` is restricted to human legal, compliance and auditor staff. Its action is `account.protected.queue`, deliberately not `*.list`/`*.read`, because `rest.rego`'s `operator-read-any` grants every such action to `ROLE_OPERATOR`/`ROLE_ADMIN` (measured with `opa eval`: a hypothetical action named with a `.list` suffix resolved `allow=true, reason=operator-read-any` for an operator). Front-line detail-read access does not open the queue: `ProtectedAccountFrontlineIT` requires 403 for operator and supervisor. Each item is a strict subset of the detail (no debtor name, notice contents or staff identities). |
 | Decision applied to replacement evidence | Both decision endpoints require the request version from the detail the approver reviewed. The service verifies it before account revalidation and under the request row lock. If the designation was replaced, the decision returns 409 before a write or outbox event. |
 | History overwritten | Only the current cycle is on the row; a new call after COMPLETED replaces it. Every cycle's call, designation, rejection, switch and escalation is an outbox event committed with the row change. |
 
@@ -1503,4 +1534,5 @@ working days, period-end shift) should replace the configured rule. (2) What the
 the debtor never designates (the escalation is the only consequence today).
 
 The detail action `account.protected.read` is excluded from the shared `operator-read-any` rule
-by `rules.yaml`. The Account OPA tests verify that generic operators and admins cannot use it.
+by `rules.yaml`. `ROLE_OPERATOR` receives it only through the explicit front-line grant; `ROLE_ADMIN`
+remains denied. The Account OPA tests verify both sides against the real generated governance data.

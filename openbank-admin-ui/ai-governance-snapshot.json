@@ -232,7 +232,7 @@
     },
     "promptRegistryCoverage": {
       "source": "openbank-libs/governance/prompts/registry.yaml",
-      "sha256": "0d089b0563530245",
+      "sha256": "6fb8f5c2badfa5a1",
       "counts": {
         "external": 2,
         "not-applicable": 2,
@@ -282,7 +282,8 @@
           "system.v1",
           "system.v2",
           "system.v3",
-          "catalog-review.v1"
+          "catalog-review.v1",
+          "credit-officer.v1"
         ],
         "customer-copilot": [
           "system.v1",

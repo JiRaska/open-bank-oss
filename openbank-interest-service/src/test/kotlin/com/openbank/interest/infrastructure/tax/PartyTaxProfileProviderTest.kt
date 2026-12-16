@@ -7,7 +7,6 @@ package com.openbank.interest.infrastructure.tax
 import com.openbank.interest.domain.tax.TaxProfile
 import com.openbank.interest.domain.tax.TaxResidency
 import com.openbank.interest.domain.tax.TaxpayerType
-import com.openbank.interest.infrastructure.client.AccountDetailClientResponse
 import com.openbank.interest.infrastructure.client.AccountServiceClient
 import com.openbank.interest.infrastructure.client.PartyAmlProfileClientResponse
 import com.openbank.interest.infrastructure.client.PartyDetailClientResponse
@@ -26,6 +25,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
+import java.io.ByteArrayInputStream
+import java.io.InputStream
 import java.util.UUID
 
 /**
@@ -34,6 +35,11 @@ import java.util.UUID
  * port's: **never propagate a resolution failure** — every 404/422/timeout/5xx resolves to
  * the fiscally conservative default, because an over-withholding is correctable by the
  * taxpayer and an under-withholding is a bank liability.
+ *
+ * The account leg answers at the GENERATED client's boundary (ADR-0319): the mocked
+ * `getAccount` returns the raw JAX-RS `Response` the generated `AccountsApi` declares, and the
+ * ADR-0319 facade classifies it — a 404 `Response` is [com.openbank.clients.account.AccountLookup.NotFound],
+ * which the provider resolves to the fail-safe exactly like any other account-service failure.
  */
 class PartyTaxProfileProviderTest {
 
@@ -119,24 +125,26 @@ class PartyTaxProfileProviderTest {
 
     @Test
     fun `account without a partyId fails safe`() {
-        every { accountClient.getAccount(accountId) } returns Uni.createFrom().item(
-            AccountDetailClientResponse(id = accountId, partyId = null),
-        )
+        stubAccount(null)
 
         val profile = provider.resolve(accountId).await().indefinitely()
 
         assertThat(profile).isEqualTo(TaxProfile.FAIL_SAFE_DEFAULT)
         assertThat(failSafeCount()).isEqualTo(1.0)
+        verify(exactly = 0) { partyClient.getParty(any()) }
+        verify(exactly = 0) { partyClient.getAmlProfile(any()) }
     }
 
     @Test
     fun `account lookup 404 fails safe`() {
-        every { accountClient.getAccount(accountId) } returns httpFailure(404)
+        every { accountClient.getAccount(accountId) } returns Uni.createFrom().item(notFoundResponse())
 
         val profile = assertDoesNotThrow { provider.resolve(accountId).await().indefinitely() }
 
         assertThat(profile).isEqualTo(TaxProfile.FAIL_SAFE_DEFAULT)
         assertThat(failSafeCount()).isEqualTo(1.0)
+        verify(exactly = 0) { partyClient.getParty(any()) }
+        verify(exactly = 0) { partyClient.getAmlProfile(any()) }
     }
 
     @Test
@@ -222,8 +230,9 @@ class PartyTaxProfileProviderTest {
     // --- Helpers ---------------------------------------------------------------------------------
 
     private fun stubAccount(partyId: UUID?) {
+        val party = partyId?.let { """"partyId":"$it"""" } ?: """"partyId":null"""
         every { accountClient.getAccount(accountId) } returns Uni.createFrom().item(
-            AccountDetailClientResponse(id = accountId, partyId = partyId),
+            okResponse("""{"id":"$accountId",$party,"status":"ACTIVE"}"""),
         )
     }
 
@@ -236,6 +245,24 @@ class PartyTaxProfileProviderTest {
     private fun <T> httpFailure(status: Int): Uni<T> = Uni.createFrom().failure(
         WebApplicationException(Response.status(status).build()),
     )
+
+    /** A 2xx `Response` whose body the ADR-0319 facade reads off the stream. */
+    private fun okResponse(body: String): Response {
+        val response = mockk<Response>()
+        every { response.status } returns 200
+        every { response.hasEntity() } returns true
+        every { response.readEntity(InputStream::class.java) } returns ByteArrayInputStream(body.toByteArray())
+        every { response.close() } returns Unit
+        return response
+    }
+
+    /** A plain 404 `Response` — the facade classifies it as NotFound. */
+    private fun notFoundResponse(): Response {
+        val response = mockk<Response>()
+        every { response.status } returns 404
+        every { response.close() } returns Unit
+        return response
+    }
 
     private fun failSafeCount(): Double =
         registry.find("openbank.interest.tax_profile_resolution.fail_safe.total").counter()?.count() ?: 0.0

@@ -37,7 +37,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "cac6fd0e817f28bf"
+        openbank.tech/policy-checksum: "f8ae2dbb2cb20b25"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -176,6 +176,13 @@ spec:
               value: http://transaction-service.payments.svc:8102
             - name: OPENBANK_WELCOME_BONUS_ENABLED
               value: "true"
+            # Sandbox pilot scope is supplied by the fixture operator before the Account rollout.
+            - name: OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: journey-synthetic-transfer-account-scope
+                  key: party-id
+                  optional: true
             # Digital business onboarding (sandbox only): open the PENDING business CURRENT account on a
             # COMPANY / SOLE_TRADER PARTY_CREATED. Default off — production keeps operator opening.
             - name: OPENBANK_ACCOUNT_ONBOARDING_OPEN_BUSINESS_ACCOUNTS

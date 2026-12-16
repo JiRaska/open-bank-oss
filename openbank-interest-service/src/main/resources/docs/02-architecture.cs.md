@@ -156,3 +156,13 @@ sequenceDiagram
 3. **Netto kredit, zaznamenaná povinnost** — kapitalizace připisuje netto a zaznamenává rozhodnutí o srážce (i nulové zdanění) pro audit.
 4. **Žádná vzdálená volání v zápisové TX** — událost přistává spolu se změnou agregátu přes outbox; downstream propagace je asynchronní přes Kafku.
 5. **Idempotentní odvod** — jedna dávka na `(year, month)`; opakované spuštění vrátí sestavenou dávku a nic znovu neoznačí.
+
+
+## Čtení z account-service jedou přes generovaného klienta (ADR-0319)
+
+Dotazy na účty (`AccountServiceClient` — ACTIVE listing a balance read accrual běhu a přechod
+account→partyId u daňového profilu dle ADR-0339 B) jsou GENEROVÁNY z vlastního
+`openapi.yaml` account-service (`openbank-client-account`). Rozhraní přidává jen to, co je
+specifické pro tohoto konzumenta (config key, synthetic-taint filter, NAMED oidc-client
+`ledger`), a každé volání prochází fasádou `AccountClient` — jediným místem, které
+klasifikuje surové `Response` account-service; konzumenti nikdy HTTP sami neinterpretují.

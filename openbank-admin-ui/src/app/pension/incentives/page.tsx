@@ -27,6 +27,7 @@ import { PartySearch, type PartyHit, partyDisplayName } from '@/components/party
 import { PAGE_SIZE, PensionQueue } from '@/components/pension/PensionQueue'
 import { hasPermission } from '@/lib/auth/roles'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 
 export default function PensionIncentiveBatchesPage() {
   return (
@@ -105,17 +106,17 @@ function Deadlines() {
   useEffect(() => { void load() }, [load])
   if (kind) return <DataUnavailable kind={kind} service={PENSION} feature={t('lhůty státního příspěvku', 'state-contribution deadlines')} lang={language} dense />
   if (!data) return null
-  const tile = (value: number, cs: string, en: string) => (
+  const tile = (value: number, label: Bilingual) => (
     <div className="card" style={{ flex: '1 1 200px', borderColor: value > 0 ? 'var(--danger)' : undefined }}>
       <div style={{ fontSize: 24, fontWeight: 600 }}>{value}</div>
-      <div style={{ fontSize: 12 }}>{t(cs, en)}</div>
+      <div style={{ fontSize: 12 }}>{t(label.cs, label.en)}</div>
     </div>
   )
   return (
     <section aria-label={t('Lhůty', 'Deadlines')} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-      {tile(data.claimsPastFilingDeadline, 'Žádosti po lhůtě podání', 'Claims past the filing deadline')}
-      {tile(data.claimsPastExpectedPayment, 'Žádosti bez očekávané platby', 'Claims past the expected payment')}
-      {tile(data.returnsOverdue, 'Vratky po splatnosti', 'Returns overdue')}
+      {tile(data.claimsPastFilingDeadline, bi('Žádosti po lhůtě podání', 'Claims past the filing deadline'))}
+      {tile(data.claimsPastExpectedPayment, bi('Žádosti bez očekávané platby', 'Claims past the expected payment'))}
+      {tile(data.returnsOverdue, bi('Vratky po splatnosti', 'Returns overdue'))}
     </section>
   )
 }
