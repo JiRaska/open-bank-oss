@@ -114,7 +114,7 @@ export default function NotificationTemplatesPage() {
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="grid-4" style={{ gap: 12 }}>
           <label>{t('Typ', 'Template')}<select value={template} onChange={event => { setTemplate(event.target.value as Template); setPreview(null) }}>{TEMPLATES.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-          <label>{t('Jazyk', 'Language')}<select value={language} onChange={event => { setLanguage(event.target.value as Language); setPreview(null) }}><option value="CS">Čeština</option><option value="EN">English</option></select></label>
+          <label>{t('Jazyk', 'Language')}<select value={language} onChange={event => { setLanguage(event.target.value as Language); setPreview(null) }}><option value="CS">{t('Čeština', 'Czech')}</option><option value="EN">English</option></select></label>
           <label>{t('Kanál', 'Channel')}<select value={channel} onChange={event => { setChannel(event.target.value as Channel); setPreview(null) }}><option value="EMAIL">Email</option><option value="PUSH">Push</option><option value="INBOX">Inbox</option></select></label>
         </div>
         <p className="text-xs text-muted-foreground">{t('Povinné proměnné', 'Required variables')}: {VARIABLES[template].map(variable => `{{${variable}}}`).join(', ')}</p>
