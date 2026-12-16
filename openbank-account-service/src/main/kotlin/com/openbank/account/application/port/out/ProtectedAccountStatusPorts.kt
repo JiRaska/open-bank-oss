@@ -4,6 +4,7 @@
 
 package com.openbank.account.application.port.out
 
+import com.openbank.account.domain.event.ClientDocumentErasedEvent
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import java.time.Instant
 import java.time.LocalDate
@@ -80,8 +81,8 @@ interface ClientDocumentRepository {
     /** The document [documentId] of request [requestId], content excluded; null when absent. */
     suspend fun find(requestId: UUID, documentId: UUID): ClientSuppliedDocument?
 
-    /** Null the content; false when the row was already erased (idempotent) or is absent. */
-    suspend fun erase(documentId: UUID, erasure: ClientDocumentErasure): Boolean
+    /** Erase and durably audit one atomic winner; false for an absent row or an existing tombstone. */
+    suspend fun erase(documentId: UUID, erasure: ClientDocumentErasure, event: ClientDocumentErasedEvent): Boolean
 
     /** Unerased documents whose retention ended before [now], at most [limit]. */
     suspend fun findRetentionExpired(now: Instant, limit: Int): List<UUID>

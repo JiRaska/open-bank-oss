@@ -1481,7 +1481,7 @@ every other column unchanged. A tombstone can never change again.
 |---|---|
 | Client copies are kept forever | `retain_until` defaults to seven years, aligned with `governance.yaml` (2 557 days for new rows; calendar-year backfill). The daily `suspend` scheduler erases expired content. Liveness and failure/erased counters expose the run. |
 | A data-subject or legal erasure cannot be honoured | Human compliance/legal counsel only (`@RolesAllowed`, OPA and machine veto). Reasons are `DATA_SUBJECT_REQUEST` or `LEGAL_ORDER`; `RETENTION_EXPIRED` is sweep-only and the trigger rejects it before expiry even via direct SQL. |
-| Erasure destroys accountability | The row remains as a tombstone; erasure actor/time/reason are stored and an audit event is published. DELETE remains forbidden. |
+| Erasure destroys accountability | The row remains as a tombstone; erasure actor/time/reason are stored and a `ClientDocumentErased` audit event is written to `account_outbox` in the same transaction. A failed audit write rolls back the erasure so the request or sweep can retry; an already-erased replay writes no second event. `ClientDocumentRetentionIT` covers the real HTTP/PostgreSQL rollback, retry and winning-actor cases. DELETE remains forbidden. |
 | The old fixed-window status read loses an established request | The query returns all party requests, newest first, before priority selection; an IT covers 50 newer pending requests. |
 
 **Residual.** Erasure cannot remove bytes from existing backups; their lifecycle remains governed by

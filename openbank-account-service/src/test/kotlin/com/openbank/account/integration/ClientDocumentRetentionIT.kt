@@ -4,29 +4,31 @@
 
 package com.openbank.account.integration
 
-import com.openbank.libs.audit.AuditEvent
-import com.openbank.libs.audit.AuditEventPublisher
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.account.infrastructure.persistence.repository.AccountOutboxRepositoryImpl
+import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
+import io.quarkus.test.junit.mockito.InjectSpy
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
-import jakarta.annotation.Priority
-import jakarta.enterprise.context.ApplicationScoped
-import jakarta.enterprise.inject.Alternative
+import io.smallrye.mutiny.Uni
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.doReturn
+import org.mockito.Mockito.reset
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
-import java.util.concurrent.CopyOnWriteArrayList
 import javax.sql.DataSource
 
 /**
@@ -50,7 +52,6 @@ class ClientDocumentRetentionIT {
         override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(
             StubPartyDirectory::class.java,
             VerifiedCourtNotice::class.java,
-            RecordingAudit::class.java,
         )
 
         override fun testResources() = listOf(
@@ -64,11 +65,16 @@ class ClientDocumentRetentionIT {
     @Inject
     lateinit var dataSource: DataSource
 
+    @InjectSpy
+    lateinit var outbox: AccountOutboxRepositoryImpl
+
     @Inject
-    lateinit var audit: RecordingAudit
+    lateinit var objectMapper: ObjectMapper
 
     @BeforeEach
-    fun resetAudit() = audit.events.clear()
+    fun resetTestDoubles() {
+        reset(outbox)
+    }
 
     private val db get() = ProtectedAccountDb(dataSource)
     private val today = LocalDate.now(ZoneId.of("Europe/Prague"))
@@ -88,10 +94,64 @@ class ClientDocumentRetentionIT {
     private fun col(column: String, id: UUID): String? =
         db.query("SELECT $column FROM protected_account_client_documents WHERE id = ?", id)
 
+    private fun erasureEvents(documentId: UUID): List<JsonNode> = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT payload FROM account_outbox WHERE aggregate_id = ? AND event_type = 'ClientDocumentErased' ORDER BY created_at",
+        ).use { statement ->
+            statement.setObject(1, documentId)
+            statement.executeQuery().use { rows ->
+                generateSequence { rows.takeIf { it.next() }?.getString(1) }
+                    .map(objectMapper::readTree).toList()
+            }
+        }
+    }
+
+    private fun anyOutboxMessage(): OutboxMessage = org.mockito.ArgumentMatchers.any(OutboxMessage::class.java)
+        ?: OutboxMessage(aggregateId = UUID(0, 0), eventType = "matcher", payload = "{}")
+
     private fun erase(request: UUID, doc: UUID, reason: String) =
         given().header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
             .body(mapOf("reason" to reason))
             .post("${ProtectedAccountApiIT.PATH}/$request/client-documents/$doc/erasure")
+
+    @Test
+    @TestSecurity(user = "dpo", roles = ["ROLE_COMPLIANCE"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "dpo"),
+            Claim(key = "sub", value = "dpo"),
+        ],
+    )
+    fun `failed durable audit rolls back erasure and retry records exactly the winner`() {
+        val request = db.seedPending(UUID.randomUUID(), today)
+        val doc = seedDocument(request, "now() + interval '10 years'")
+        doReturn(Uni.createFrom().failure<Void>(IllegalStateException("forced outbox failure")))
+            .`when`(outbox).persistInTransaction(anyOutboxMessage())
+
+        erase(request, doc, "DATA_SUBJECT_REQUEST").then().statusCode(422)
+        assertThat(col("content", doc)).isNotNull()
+        assertThat(col("erased_at", doc)).isNull()
+        assertThat(erasureEvents(doc)).isEmpty()
+
+        reset(outbox)
+        val first = erase(request, doc, "DATA_SUBJECT_REQUEST").then().statusCode(200).extract().jsonPath()
+        assertThat(col("content", doc)).isNull()
+        assertThat(erasureEvents(doc)).singleElement().satisfies({ event ->
+            assertThat(event["aggregateId"].asText()).isEqualTo(doc.toString())
+            assertThat(event["requestId"].asText()).isEqualTo(request.toString())
+            assertThat(event["actorId"].asText()).isEqualTo("dpo")
+            assertThat(event["actorType"].asText()).isEqualTo("HUMAN")
+            assertThat(event["reason"].asText()).isEqualTo("DATA_SUBJECT_REQUEST")
+            assertThat(event["occurredAt"].asText()).isEqualTo(first.getString("erasedAt"))
+            assertThat(event["sourceService"].asText()).isEqualTo("account-service")
+        })
+
+        val replay = erase(request, doc, "LEGAL_ORDER").then().statusCode(200).extract().jsonPath()
+        assertThat(replay.getString("erasedAt")).isEqualTo(first.getString("erasedAt"))
+        assertThat(replay.getString("erasureReason")).isEqualTo("DATA_SUBJECT_REQUEST")
+        assertThat(erasureEvents(doc)).hasSize(1)
+    }
 
     @Test
     @TestSecurity(user = "dpo", roles = ["ROLE_COMPLIANCE"])
@@ -119,9 +179,9 @@ class ClientDocumentRetentionIT {
         val second = erase(request, doc, "LEGAL_ORDER").then().statusCode(200).extract().jsonPath()
         assertThat(second.getString("erasedAt")).isEqualTo(first.getString("erasedAt"))
         assertThat(second.getString("erasureReason")).isEqualTo("DATA_SUBJECT_REQUEST")
-        assertThat(audit.events.filter { it.resourceId == doc.toString() }).singleElement().satisfies({ event ->
-            assertThat(event.actorId).isEqualTo("dpo")
-            assertThat(event.payload).containsEntry("reason", "DATA_SUBJECT_REQUEST")
+        assertThat(erasureEvents(doc)).singleElement().satisfies({ event ->
+            assertThat(event["actorId"].asText()).isEqualTo("dpo")
+            assertThat(event["reason"].asText()).isEqualTo("DATA_SUBJECT_REQUEST")
         })
 
         // the tombstone can neither be rewritten, un-erased nor deleted
@@ -227,29 +287,15 @@ class ClientDocumentRetentionIT {
 
         val storedReason = col("erasure_reason", doc)
         val storedActor = col("erased_by", doc)
-        val events = audit.events.filter { it.resourceId == doc.toString() }
-        if (storedReason == "RETENTION_EXPIRED") {
-            assertThat(storedActor).isEqualTo("system:client-document-retention")
-            assertThat(events).isEmpty()
-        } else {
-            assertThat(storedReason).isEqualTo("LEGAL_ORDER")
-            assertThat(storedActor).isEqualTo("dpo-race")
-            assertThat(events).singleElement().satisfies({ event ->
-                assertThat(event.actorId).isEqualTo(storedActor)
-                assertThat(event.payload).containsEntry("reason", storedReason)
-            })
-        }
-    }
-
-    @Alternative
-    @Priority(100)
-    @ApplicationScoped
-    class RecordingAudit : AuditEventPublisher {
-        val events = CopyOnWriteArrayList<AuditEvent>()
-
-        override suspend fun publish(event: AuditEvent) {
-            events += event
-        }
+        assertThat(erasureEvents(doc)).singleElement().satisfies({ event ->
+            assertThat(event["actorId"].asText()).isEqualTo(storedActor)
+            assertThat(event["reason"].asText()).isEqualTo(storedReason)
+            if (storedReason == "RETENTION_EXPIRED") {
+                assertThat(event["actorType"].asText()).isEqualTo("SYSTEM")
+            } else {
+                assertThat(event["actorType"].asText()).isEqualTo("HUMAN")
+            }
+        })
     }
 
     companion object {

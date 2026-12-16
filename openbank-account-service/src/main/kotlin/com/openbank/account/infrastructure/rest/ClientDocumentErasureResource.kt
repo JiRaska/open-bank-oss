@@ -6,9 +6,6 @@ package com.openbank.account.infrastructure.rest
 
 import com.openbank.account.application.port.out.ErasureReason
 import com.openbank.account.application.usecase.ClientDocumentErasureService
-import com.openbank.libs.audit.AuditChannel
-import com.openbank.libs.audit.AuditEvent
-import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.security.Roles
 import io.quarkus.security.identity.SecurityIdentity
@@ -34,7 +31,6 @@ import java.util.UUID
 class ClientDocumentErasureResource(
     private val service: ClientDocumentErasureService,
     private val identity: SecurityIdentity,
-    private val audit: AuditEventPublisher,
 ) {
     @POST
     @RolesAllowed(Roles.COMPLIANCE, ProtectedAccountResource.LEGAL_COUNSEL)
@@ -55,24 +51,7 @@ class ClientDocumentErasureResource(
         val reason = requireNotNull(PERSON_REASONS.firstOrNull { it.name == raw }) {
             "reason must be one of ${PERSON_REASONS.map { it.name }}"
         }
-        val result = service.erase(requestId, docId, actor, reason)
-        val tombstone = result.document
-        if (result.erased) {
-            // Audit the actor/reason that actually won the atomic erasure, not a replay's request.
-            val stored = checkNotNull(tombstone.erasure)
-            audit.publish(
-                AuditEvent(
-                    actorId = stored.by,
-                    actorType = "HUMAN",
-                    operation = "account.protected.client-document-erase",
-                    resourceType = "protected-account-client-document",
-                    resourceId = docId.toString(),
-                    channel = AuditChannel.API,
-                    payload = mapOf("requestId" to requestId.toString(), "reason" to stored.reason.name),
-                ),
-            )
-        }
-        return tombstone.toResponse()
+        return service.erase(requestId, docId, actor, reason).document.toResponse()
     }
 
     private companion object {

@@ -8,6 +8,7 @@ import com.openbank.account.application.port.out.ClientDocumentErasure
 import com.openbank.account.application.port.out.ClientDocumentRepository
 import com.openbank.account.application.port.out.ClientSuppliedDocument
 import com.openbank.account.application.port.out.ErasureReason
+import com.openbank.account.domain.event.ClientDocumentErasedEvent
 import com.openbank.libs.domain.error.ResourceNotFoundException
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
@@ -43,7 +44,20 @@ class ClientDocumentErasureService(private val documents: ClientDocumentReposito
         val current = documents.find(requestId, documentId)
             ?: throw ResourceNotFoundException("Unknown client document: $documentId")
         if (current.erasure != null) return ClientDocumentErasureResult(current, erased = false)
-        val erased = documents.erase(documentId, ClientDocumentErasure(Instant.now(clock), actor, reason))
+        val at = Instant.now(clock)
+        val erased = documents.erase(
+            documentId,
+            ClientDocumentErasure(at, actor, reason),
+            ClientDocumentErasedEvent(
+                aggregateId = documentId,
+                requestId = requestId,
+                actorId = actor,
+                actorType = "HUMAN",
+                reason = reason.name,
+                occurredAt = at,
+                channel = "API",
+            ),
+        )
         val stored = checkNotNull(documents.find(requestId, documentId))
         return ClientDocumentErasureResult(stored, erased)
     }
@@ -51,10 +65,22 @@ class ClientDocumentErasureService(private val documents: ClientDocumentReposito
     suspend fun retentionExpired(limit: Int): List<UUID> = documents.findRetentionExpired(Instant.now(clock), limit)
 
     /** True when this call erased the content; false when it was already gone. */
-    suspend fun eraseExpired(documentId: UUID): Boolean = documents.erase(
-        documentId,
-        ClientDocumentErasure(Instant.now(clock), RETENTION_ACTOR, ErasureReason.RETENTION_EXPIRED),
-    )
+    suspend fun eraseExpired(documentId: UUID): Boolean {
+        val at = Instant.now(clock)
+        return documents.erase(
+            documentId,
+            ClientDocumentErasure(at, RETENTION_ACTOR, ErasureReason.RETENTION_EXPIRED),
+            ClientDocumentErasedEvent(
+                aggregateId = documentId,
+                requestId = null,
+                actorId = RETENTION_ACTOR,
+                actorType = "SYSTEM",
+                reason = ErasureReason.RETENTION_EXPIRED.name,
+                occurredAt = at,
+                channel = "SCHEDULER",
+            ),
+        )
+    }
 
     companion object {
         const val RETENTION_ACTOR = "system:client-document-retention"

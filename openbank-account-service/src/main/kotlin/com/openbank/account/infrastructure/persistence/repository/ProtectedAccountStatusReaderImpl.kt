@@ -4,6 +4,8 @@
 
 package com.openbank.account.infrastructure.persistence.repository
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.account.application.port.out.AccountOutboxRepository
 import com.openbank.account.application.port.out.ClientDocumentErasure
 import com.openbank.account.application.port.out.ClientDocumentKind
 import com.openbank.account.application.port.out.ClientDocumentRepository
@@ -11,9 +13,12 @@ import com.openbank.account.application.port.out.ClientSuppliedDocument
 import com.openbank.account.application.port.out.ErasureReason
 import com.openbank.account.application.port.out.ProtectedAccountStatusReader
 import com.openbank.account.application.port.out.ProtectionCandidate
+import com.openbank.account.domain.event.ClientDocumentErasedEvent
 import com.openbank.account.infrastructure.persistence.entity.ProtectedAccountClientDocumentEntity
 import com.openbank.account.infrastructure.persistence.entity.ProtectedAccountRequestEntity
+import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.quarkus.hibernate.reactive.panache.Panache
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Instant
@@ -63,7 +68,10 @@ class ProtectedAccountStatusReaderImpl : ProtectedAccountStatusReader {
 }
 
 @ApplicationScoped
-class ClientDocumentRepositoryImpl : ClientDocumentRepository {
+class ClientDocumentRepositoryImpl(
+    private val outboxRepository: AccountOutboxRepository,
+    private val objectMapper: ObjectMapper,
+) : ClientDocumentRepository {
     override suspend fun append(document: ClientSuppliedDocument) {
         Panache.withTransaction {
             Panache.getSession().flatMap { s -> s.persist(ProtectedAccountClientDocumentEntity.from(document)) }
@@ -82,7 +90,11 @@ class ClientDocumentRepositoryImpl : ClientDocumentRepository {
         }
     }.awaitSuspending()?.toDocument()
 
-    override suspend fun erase(documentId: UUID, erasure: ClientDocumentErasure): Boolean = Panache.withTransaction {
+    override suspend fun erase(
+        documentId: UUID,
+        erasure: ClientDocumentErasure,
+        event: ClientDocumentErasedEvent,
+    ): Boolean = Panache.withTransaction {
         Panache.getSession().flatMap { s ->
             s.createNativeQuery<Any>(
                 "UPDATE protected_account_client_documents SET content = NULL, erased_at = :at, erased_by = :by, " +
@@ -93,8 +105,22 @@ class ClientDocumentRepositoryImpl : ClientDocumentRepository {
                 .setParameter("reason", erasure.reason.name)
                 .setParameter("id", documentId)
                 .executeUpdate()
+        }.flatMap { updated ->
+            if (updated == 0) {
+                Uni.createFrom().item(false)
+            } else {
+                outboxRepository.persistInTransaction(
+                    OutboxMessage(
+                        eventId = event.eventId,
+                        aggregateId = event.aggregateId,
+                        eventType = event.eventType,
+                        payload = objectMapper.writeValueAsString(event),
+                        createdAt = erasure.at,
+                    ),
+                ).replaceWith(true)
+            }
         }
-    }.awaitSuspending() == 1
+    }.awaitSuspending()
 
     override suspend fun findRetentionExpired(now: Instant, limit: Int): List<UUID> = Panache.withSession {
         Panache.getSession().flatMap { s ->
