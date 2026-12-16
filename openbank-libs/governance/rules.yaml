@@ -4488,14 +4488,14 @@ product_ir_run_limits:
 product_ir_authoring_parity:
   # ADR-0352 §5/§11: the Kotlin DSL is build-time sugar and the committed ir/<name>.json is the
   # artifact the catalog publishes (§7: the hash on origin/main is the hash that may be published).
-  # Every authoring path must yield the same canonical bytes; today those are the DSL and raw JSON,
-  # MCP/Studio join in phases 5-6 and widen this rule's detect list, not its requirement.
+  # The DSL, CLI, MCP and Studio JSON lint paths must yield the same canonical artifact.
   detect: ["openbank-products/ir/*.json", "openbank-products/src/main/kotlin/com/openbank/products/catalog/ReferenceProducts.kt"]
   require:
     - "every committed ir/<name>.json has a DSL product declared under that name, and every DSL product has a committed IR"
     - "ReferenceProductsTest compiles each DSL product and asserts its canonical JSON equals the committed file byte for byte (JVM half)"
     - "the parity test exists, is not disabled and iterates ReferenceProducts.all"
     - "ProductIrAuthoringParityTest runs one fixture per reference product (keys reverse-ordered) through the obp CLI and the MCP handlers for lint, compile, simulate and explain, including invalid-IR and unknown-rule failures, and asserts identical raw bytes and that MCP isError holds exactly when the CLI exits non-zero (surface half, phase 5a)"
+    - "IrLintContractTest calls the catalog lint endpoint used by the Studio JSON editor for every committed IR and checks both canonical bytes and revision hash"
     - "the Studio form surface is declared PENDING until product-catalog has a draft-from-form path (phase 6)"
   gate: product-ir-authoring-parity
   enforced: advisory
