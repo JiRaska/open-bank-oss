@@ -576,16 +576,17 @@ class ProtectedAccountApiIT {
     }
 
     @Test
-    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
+    @TestSecurity(user = "admin", roles = ["ROLE_ADMIN"])
     @OidcSecurity(
         claims = [
             Claim(
                 key = "azp",
                 value = UI,
-            ), Claim(key = "preferred_username", value = "operator"), Claim(key = "sub", value = "operator"),
+            ), Claim(key = "preferred_username", value = "admin"), Claim(key = "sub", value = "admin"),
         ],
     )
-    fun `a generic operator or admin cannot request, propose, decide or withdraw`() {
+    fun `an admin cannot request, propose, decide or withdraw`() {
+        // Front-line operators may file and withdraw (ProtectedAccountFrontlineIT); admin may not.
         // ...and cannot pre-occupy the protected-account opening key namespace either.
         given().contentType(ContentType.JSON).header("Idempotency-Key", "protected-account:${UUID.randomUUID()}")
             .body(

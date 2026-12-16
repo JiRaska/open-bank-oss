@@ -446,6 +446,26 @@ class AccountingDaySchedulerTest {
     }
 
     @Test
+    fun `CUTOFF day with an empty-account ERROR tie-out stays CUTOFF`(): Unit = runBlocking {
+        val businessDate = today.minusDays(1)
+        coEvery { dayRepository.findLatest() } returns day(today, AccountingDayStatus.OPEN)
+        coEvery { dayRepository.findInStatus(AccountingDayStatus.OPEN) } returns emptyList()
+        coEvery { dayRepository.findInStatus(AccountingDayStatus.CUTOFF) } returns listOf(
+            day(businessDate, AccountingDayStatus.CUTOFF, cutoffAt = Instant.parse("2026-08-06T22:05:00Z")),
+        )
+        coEvery { tieOutRuns.findLatestFor(businessDate) } returns tieOutRun(
+            businessDate,
+            TieOutRunStatus.ERROR,
+            runAt = Instant.parse("2026-08-07T04:00:00Z"),
+        ).copy(accountsChecked = 0, errors = 0)
+
+        scheduler.reconcile()
+
+        coVerify(exactly = 0) { useCase.transition(any()) }
+        coVerify(exactly = 0) { tieOutRunner.runTieOutFor(any()) }
+    }
+
+    @Test
     fun `stuck gauge counts only CUTOFF days over the threshold`(): Unit = runBlocking {
         val registry = SimpleMeterRegistry()
         scheduler.meterRegistry = registry

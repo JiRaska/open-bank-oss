@@ -56,5 +56,6 @@ class SecurityScannerAuthzTest {
     @Test
     fun `every IctIncidentResource endpoint is role-gated`() {
         assertEveryEndpointRoleGatedOrExplicitlyPublic(IctIncidentResource::class.java)
+        assertEveryEndpointRoleGatedOrExplicitlyPublic(IctIncidentResourceV2::class.java)
     }
 }

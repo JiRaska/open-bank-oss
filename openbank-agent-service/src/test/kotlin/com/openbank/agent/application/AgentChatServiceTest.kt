@@ -437,6 +437,52 @@ class AgentChatServiceTest {
     }
 
     @Test
+    fun `machine generated dossier input never reaches the model classifier`(): Unit = runBlocking {
+        val classifier = mockk<AgentContentSafetyGuard>(relaxed = true)
+        coEvery { gateway.complete(any(), any(), any(), any()) } returns
+            ModelResponse(content = "Brief created.", stopReason = StopReason.END, modelId = "mock-echo")
+
+        toolFreeService().apply { contentSafety = classifier }.run(
+            identity = com.openbank.agent.domain.policy.AgentIdentity("ui-assistant", plane = "control"),
+            systemPrompt = "credit officer",
+            history = listOf(ChatMessage(ChatRole.USER, "DOSSIER_BEGIN\nalice@example.test\nDOSSIER_END")),
+            modelId = null,
+            trigger = "credit_officer",
+            offeredToolNames = emptySet(),
+            sensitive = true,
+            modelContentSafetyEnabled = false,
+        )
+
+        coVerify(exactly = 0) { classifier.checkUserInput(any(), any()) }
+        coVerify(exactly = 1) { passThroughGuard.scanUserInput(any(), match { it.contains("alice@example.test") }) }
+    }
+
+    @Test
+    fun `machine generated cited PII output never reaches the model classifier`(): Unit = runBlocking {
+        val classifier = mockk<AgentContentSafetyGuard>(relaxed = true)
+        coEvery { gateway.complete(any(), any(), any(), any()) } returns
+            ModelResponse(
+                content = "Cited applicant email: alice@example.test",
+                stopReason = StopReason.END,
+                modelId = "mock-echo",
+            )
+
+        val result = toolFreeService().apply { contentSafety = classifier }.run(
+            identity = com.openbank.agent.domain.policy.AgentIdentity("ui-assistant", plane = "control"),
+            systemPrompt = "credit officer",
+            history = listOf(ChatMessage(ChatRole.USER, "machine-generated dossier")),
+            modelId = null,
+            trigger = "credit_officer",
+            offeredToolNames = emptySet(),
+            sensitive = true,
+            modelContentSafetyEnabled = false,
+        )
+
+        assertThat(result.reply).contains("alice@example.test")
+        coVerify(exactly = 0) { classifier.checkAssistantOutput(any(), any()) }
+    }
+
+    @Test
     fun `an explanation turn offers no tools and retains the governed run audit`(): Unit = runBlocking {
         coEvery { gateway.complete(any(), any(), any(), any()) } returns
             ModelResponse(content = "The recorded test passed.", stopReason = StopReason.END, modelId = "mock-echo")

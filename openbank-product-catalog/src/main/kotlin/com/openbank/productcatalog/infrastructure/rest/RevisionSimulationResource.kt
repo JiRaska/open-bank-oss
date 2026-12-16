@@ -87,5 +87,6 @@ internal fun verdictBody(v: PublishSimulationVerdict): Map<String, Any?> = mapOf
     "rangeFrom" to v.rangeFrom.toString(),
     "rangeTo" to v.rangeTo.toString(),
     "diffSha256" to v.diffSha256,
+    "reviewSha256" to v.reviewSha256,
     "acknowledgementRequired" to v.acknowledgementRequired,
 )

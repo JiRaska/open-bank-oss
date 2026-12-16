@@ -4,12 +4,11 @@
 import { useState } from 'react'
 import { ContextualInsights, type InsightPanel } from '@/components/insights/ContextualInsights'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi } from '@/lib/i18n/bilingual'
 
 const heading = {
-  titleCs: 'Provoz klientského MCP',
-  titleEn: 'Customer MCP traffic',
-  descriptionCs: 'Volání nástrojů, odezva, odmítnuté požadavky a návrhy plateb.',
-  descriptionEn: 'Tool calls, response times, rejected requests and payment drafts.',
+  title: bi('Provoz klientského MCP', 'Customer MCP traffic'),
+  description: bi('Volání nástrojů, odezva, odmítnuté požadavky a návrhy plateb.', 'Tool calls, response times, rejected requests and payment drafts.'),
 }
 
 const panels: InsightPanel[] = [

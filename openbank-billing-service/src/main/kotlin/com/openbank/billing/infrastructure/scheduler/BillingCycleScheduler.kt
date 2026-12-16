@@ -21,6 +21,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -192,6 +193,8 @@ class BillingCycleScheduler {
         val now = clock.instant().atZone(zone)
         val last = try {
             ExecutionTime.forCron(CRON_PARSER.parse(cron)).lastExecution(now).orElse(null)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             log.warnf("[billing-cycle-scheduler] catch-up skipped: cron not evaluable (%s)", e.javaClass.simpleName)
             null
@@ -201,6 +204,8 @@ class BillingCycleScheduler {
         if (dueDay.year != today.year || dueDay.month != today.month) return null
         val recorded = try {
             closeJobRuns.findBetween(today.withDayOfMonth(1), today).awaitSuspending()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             log.warnf(
                 "[billing-cycle-scheduler] catch-up skipped: run evidence unreadable (%s)",
@@ -240,6 +245,7 @@ class BillingCycleScheduler {
         // A catch-up passes the day the cycle was DUE, so its evidence is filed where the reporter
         // expects it.
         val cycleId = cycleIdFor(businessDate)
+        aborted = false
         processedInSweep = 0
         failedInSweep = 0
         val accountIds = accountIdsCsv.orElse("").split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -264,26 +270,29 @@ class BillingCycleScheduler {
             discoveryEnabled -> runDiscoveredSweep(cycleId)
             else -> log.debug("[billing-cycle-scheduler] No accounts configured, discovery off — skipping sweep")
         }
-        // The cycle completed. runDiscoveredSweep returns early on abort, so an aborted sweep
-        // falls through here — see the guard below.
-        if (!aborted) liveness?.recordSuccess()
-        recordCloseEvidence(businessDate, aborted)
-        aborted = false
+        val closeEvidenceRecorded = recordCloseEvidence(businessDate, aborted)
+        liveness?.recordRun(
+            succeeded = processedInSweep,
+            failedByReason = mapOf(
+                "assessment" to failedInSweep,
+                "discovery" to if (aborted) 1 else 0,
+                "close_evidence" to if (closeEvidenceRecorded) 0 else 1,
+            ),
+        )
     }
 
     /**
-     * Never fails the sweep: a lost record only means the day is not reported, which holds the
-     * ledger's close and pages — the safe direction.
+     * An evidence write failure leaves the day unreported, which holds the ledger's close and pages.
      */
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun recordCloseEvidence(businessDate: LocalDate, aborted: Boolean) {
+    private suspend fun recordCloseEvidence(businessDate: LocalDate, aborted: Boolean): Boolean {
         val refused = (if (aborted) 1 else 0) + failedInSweep
         val reason = when {
             aborted -> BillingCloseJobs.REASON_SWEEP_ABORTED
             failedInSweep > 0 -> BillingCloseJobs.REASON_ACCOUNTS_FAILED
             else -> null
         }
-        try {
+        return try {
             closeJobRuns.record(
                 CloseJobRun(
                     businessDate = businessDate,
@@ -295,8 +304,12 @@ class BillingCycleScheduler {
                     completedAt = clock.instant(),
                 ),
             ).awaitSuspending()
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             log.warnf("[billing-cycle-scheduler] day-close evidence NOT recorded (%s)", e.javaClass.simpleName)
+            false
         }
     }
 
@@ -319,6 +332,8 @@ class BillingCycleScheduler {
                 }
                 cursor = page.nextCursor
             } while (cursor != null)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             // Abort, don't swallow-and-continue: the monthly re-run is idempotent per
             // (cycleId, accountId, currency), so the safe move is to stop and retry whole.

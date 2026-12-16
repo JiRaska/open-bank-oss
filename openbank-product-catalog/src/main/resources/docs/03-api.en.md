@@ -257,13 +257,13 @@ The API contract version is 2.10.0; the change is additive.
 - `NEW_CONTRACTS`: an acknowledgement is required when outcomes differ or any holding crosses materiality (1.00).
 - `REPRICE` (the candidate declares an `onParameterChange` hook): an acknowledgement is required whenever any holding changes.
 
-An acknowledgement is `PublishRequest.simulationAcknowledgement: {"reason"}`, and the acknowledging actor is the authenticated checker. The refusals are:
+Send `simulationAcknowledgement: {"reason"}` and copy the preview's `reviewSha256` to `simulationReviewSha256`. The authenticated checker is the acknowledging actor. The catalog checks the digest against its recomputed verdict before signing.
 
 - 422 `PRODUCT_SIMULATION_INVALID`: money was not conserved. This is refused even when acknowledged.
-- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: the gate required an acknowledgement and the request carried none.
-- 409 `PRODUCT_SIMULATION_STALE`: the effective published revision changed between the simulation and the publishing transaction. Publish again.
+- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: the verdict required an acknowledgement and either the reason or the preview digest was missing.
+- 409 `PRODUCT_SIMULATION_STALE`: the reviewed verdict no longer matches, or the effective published revision changed before the publishing transaction. Run a fresh preview and review it before publishing.
 
-A refusal stores and signs nothing. On success the verdict, the acknowledgement and the sha256 of the canonical diff are stored with the publication (V26). `POST .../publish-simulation` previews the same verdict without storing it (`catalog.author`, verified human staff), and `GET .../simulation-evidence` returns what was recorded.
+A refusal stores no publication or evidence. On success the verdict, the acknowledgement and the sha256 of the canonical diff are stored with the publication (V26). `POST .../publish-simulation` previews the same verdict without storing it (`catalog.author`, verified human staff), and `GET .../simulation-evidence` returns what was recorded.
 
 Catalog request bodies are decoded strictly: a body that repeats a JSON object key is rejected with `400` instead of the last value silently winning. The 1 MiB size and nesting-depth bounds on the IR lint body are unchanged.
 

@@ -7,6 +7,7 @@ package com.openbank.libs.close
 import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
 import org.jboss.logging.Logger
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -19,7 +20,7 @@ fun interface CloseParticipationSink {
 }
 
 /**
- * The participant side of ADR-0342: sends a day's report and NEVER fails the job that calls it.
+ * The participant side of ADR-0342: sends a day's report and isolates ordinary delivery failures.
  *
  * A delivery failure is not retried here. The caller re-assembles and re-sends on its next tick
  * (the report is derived from persisted job runs, so nothing is lost), and while it is missing the
@@ -41,7 +42,7 @@ class CloseParticipationReporter(
         require(participant.isNotBlank()) { "participant name is required" }
     }
 
-    /** True when [report] is (now or already) delivered; false when delivery failed. */
+    /** True when delivered now or earlier, false for a delivery failure. Cancellation and fatal errors propagate. */
     fun report(report: CloseParticipationReport): Uni<Boolean> {
         if (delivered[report.businessDate] == report) return Uni.createFrom().item(true)
         return sink.deliver(participant, report)
@@ -59,7 +60,7 @@ class CloseParticipationReporter(
                 )
                 true
             }
-            .onFailure().recoverWithItem { e ->
+            .onFailure { it !is CancellationException && it !is Error }.recoverWithItem { e ->
                 count(report, false)
                 log.warnf(
                     e,
