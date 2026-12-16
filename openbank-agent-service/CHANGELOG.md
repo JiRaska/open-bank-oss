@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.37.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.36.0...agent-service-v1.37.0) (2026-12-16)
+
+
+### Features
+
+* **agent:** add read-only credit officer copilot ([#19020](https://github.com/JiRaska/open-bank-oss/issues/19020)) ([788a16a](https://github.com/JiRaska/open-bank-oss/commit/788a16a3a3225781e50b11a2541886df29e6fb73))
+
 ## [1.36.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.35.0...agent-service-v1.36.0) (2026-12-12)
 
 
