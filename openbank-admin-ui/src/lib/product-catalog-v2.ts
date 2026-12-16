@@ -42,6 +42,7 @@ type BodyFor<I extends CatalogOperationId> = CatalogOperationRequest<I> extends 
   : { body: CatalogOperationRequest<I>; serializeBody?: (body: CatalogOperationRequest<I>) => string }
 export type CatalogOperationOptions<I extends CatalogOperationId> =
   Omit<RequestInit, 'method' | 'body' | 'headers'> &
+  { parseResponse?: (text: string) => CatalogOperationResponse<I> } &
   RequiredWhenPresent<CatalogOperationPathParameters<I>, 'pathParameters'> &
   RequiredWhenPresent<CatalogOperationQuery<I>, 'query'> &
   RequiredWhenPresent<CatalogOperationHeaders<I>, 'headers'> &
@@ -52,6 +53,7 @@ async function catalogV2Fetch(
   options: RequestInit = {},
   fetcher: typeof fetch = fetch,
   baseUrl?: string,
+  parseResponse?: (text: string) => unknown,
 ): Promise<unknown> {
   const url = baseUrl
     ? `${baseUrl.replace(/\/$/, '')}/api/v2${path}`
@@ -67,7 +69,7 @@ async function catalogV2Fetch(
     const body = await response.json().catch(() => ({})) as { message?: string; error?: string }
     throw new CatalogV2Error(kind, body.message ?? body.error ?? response.statusText, response.status)
   }
-  return response.json() as Promise<unknown>
+  return parseResponse ? parseResponse(await response.text()) : response.json() as Promise<unknown>
 }
 
 export function createCatalogV2Client(transport: CatalogV2Transport) {
@@ -80,7 +82,7 @@ export function catalogV2Operation<I extends CatalogOperationId>(
   options: CatalogOperationOptions<I>,
   transport: CatalogV2Transport = {},
 ): Promise<CatalogOperationResponse<I>> {
-  const { pathParameters, query, body, serializeBody, ...request } = options as CatalogOperationOptions<I> & {
+  const { pathParameters, query, body, serializeBody, parseResponse, ...request } = options as CatalogOperationOptions<I> & {
     pathParameters?: Record<string, string | number>
     query?: Record<string, string | number | undefined>
     body?: CatalogOperationRequest<I>
@@ -93,6 +95,7 @@ export function catalogV2Operation<I extends CatalogOperationId>(
     },
     transport.fetcher ?? fetch,
     transport.baseUrl,
+    parseResponse,
   ) as Promise<CatalogOperationResponse<I>>
 }
 

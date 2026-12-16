@@ -8,6 +8,7 @@
 // never be applied to text the server did not see, and builds the DRAFT write. It never signs or
 // publishes: publication stays the two-approval publish-ir flow (ADR-0352 §7).
 
+import { serializeStudioJson } from '@/lib/product-studio-json'
 import { catalogRevisionEditorDocument } from '@/lib/catalog-structural-diff'
 import type { ProductRevision, RevisionRequest } from '@/lib/product-catalog-v2'
 import type { LintProductIrResponse } from '@/lib/generated/product-catalog-v2'
@@ -33,7 +34,7 @@ export function parseIrText(text: string): IrTextParse {
 /** The editor's starting text: the revision's IR, pretty-printed, or empty when it carries none. */
 export function irEditorText(revision: ProductRevision | undefined): string {
   const behaviour = revision?.content.behaviour
-  return behaviour ? JSON.stringify(behaviour, null, 2) : ''
+  return behaviour ? serializeStudioJson(behaviour, 2) : ''
 }
 
 /** A lint verdict, pinned to the exact text it was computed for. */
