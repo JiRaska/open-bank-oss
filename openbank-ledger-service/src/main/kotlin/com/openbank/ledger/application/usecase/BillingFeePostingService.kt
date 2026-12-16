@@ -10,6 +10,7 @@ import com.openbank.ledger.application.port.`in`.PostJournalCommand
 import com.openbank.ledger.application.port.out.BillingFeeIntent
 import com.openbank.ledger.application.port.out.BillingFeeIntentPort
 import com.openbank.ledger.domain.model.JournalEntry
+import com.openbank.ledger.domain.model.JournalLine
 import com.openbank.ledger.domain.model.JournalOrigin
 import com.openbank.ledger.domain.model.JournalOriginKind
 import com.openbank.ledger.domain.model.JournalSide
@@ -77,15 +78,7 @@ class BillingFeePostingService(
         requireBankAndKey(key, reversal = true)
         checkConflict(intents.ownsCharge(journalId)) { "Original is not a dedicated billing fee" }
         val original = ledger.getJournal(GetJournalQuery(journalId))
-        val origin = original.origin
-        checkConflict(
-            original.status == JournalStatus.POSTED &&
-                original.synthetic == synthetic &&
-                original.branchBookId == null &&
-                origin?.kind == JournalOriginKind.BILLING_FEE &&
-                origin.authenticatedSubmitter == BILLING_PRINCIPAL &&
-                origin.reversalOfTransactionId == null,
-        ) { "Original is not an eligible billing fee" }
+        checkConflict(isDedicatedCharge(original, synthetic)) { "Original is not an eligible billing fee" }
         val pocket = original.lines.singleOrNull { it.side == JournalSide.DEBIT && it.subAccountId != null }
         val income = original.lines.singleOrNull { it.side == JournalSide.CREDIT && it.subAccountId == null }
         checkConflict(
@@ -114,6 +107,16 @@ class BillingFeePostingService(
             line(intent.incomeGlId, JournalSide.DEBIT, amount, currency),
         )
         return post(key, intent, lines, synthetic, original.transactionId)
+    }
+
+    private fun isDedicatedCharge(entry: JournalEntry, synthetic: Boolean): Boolean {
+        val origin = entry.origin ?: return false
+        return entry.status == JournalStatus.POSTED &&
+            entry.synthetic == synthetic &&
+            entry.branchBookId == null &&
+            origin.kind == JournalOriginKind.BILLING_FEE &&
+            origin.authenticatedSubmitter == BILLING_PRINCIPAL &&
+            origin.reversalOfTransactionId == null
     }
 
     private suspend fun post(
@@ -158,13 +161,16 @@ class BillingFeePostingService(
             entry.bookingAttribution == null &&
             entry.lines.size == command.lines.size &&
             entry.lines.zip(command.lines).all { (stored, requested) ->
-                stored.glAccountId == requested.glAccountId &&
-                    stored.side == requested.side &&
-                    stored.amount == Money.of(requested.amount, requested.currencyCode) &&
-                    stored.baseAmount == Money.of(requested.baseAmount, requested.baseCurrencyCode) &&
-                    stored.fxRate == null &&
-                    stored.subAccountId == requested.subAccountId
+                matchesLine(stored, requested)
             }
+
+    private fun matchesLine(stored: JournalLine, requested: JournalLineRequest): Boolean =
+        stored.glAccountId == requested.glAccountId &&
+            stored.side == requested.side &&
+            stored.amount == Money.of(requested.amount, requested.currencyCode) &&
+            stored.baseAmount == Money.of(requested.baseAmount, requested.baseCurrencyCode) &&
+            stored.fxRate == null &&
+            stored.subAccountId == requested.subAccountId
 
     private fun requireBankAndKey(key: String, reversal: Boolean) {
         checkConflict(book.kind == LedgerBookKind.BANK) { "Billing fees require the bank ledger" }

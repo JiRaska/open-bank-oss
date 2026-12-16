@@ -62,13 +62,13 @@ class BillingFeeIntents : BillingFeeIntentPort {
     ).setParameter("key", key).singleResultOrNull
 
     private fun Array<Any?>.toIntent(): BillingFeeIntent {
-        val (fingerprint, date, pocket, income, original) = this
+        val columns = iterator()
         return BillingFeeIntent(
-            fingerprint = fingerprint.toString(),
-            postingDate = LocalDate.parse(date.toString()),
-            pocketGlId = UUID.fromString(pocket.toString()),
-            incomeGlId = UUID.fromString(income.toString()),
-            originalJournalId = original?.let { UUID.fromString(it.toString()) },
+            fingerprint = columns.next().toString(),
+            postingDate = LocalDate.parse(columns.next().toString()),
+            pocketGlId = UUID.fromString(columns.next().toString()),
+            incomeGlId = UUID.fromString(columns.next().toString()),
+            originalJournalId = columns.next()?.let { UUID.fromString(it.toString()) },
         )
     }
 }
