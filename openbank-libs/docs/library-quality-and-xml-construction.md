@@ -161,7 +161,7 @@ path filters trigger all three proof workflows. API unavailability fails closed.
 
 Coverage-guided fuzz failures are no longer advisory. Allocation comparisons use `--enforce`;
 wall-clock timing remains report-only except for explicitly declared product interpreter bounds.
-`check-bench-alloc-baseline.py --ratchet-baseline --results <jmh.json>` lowers only the measured
+`check-bench-alloc-baseline.py --ratchet-baseline --results <jmh.json> --measurement-revision <commit> --measurement-os <os> --measurement-arch <arch>` lowers only the measured
 existing allocation entries, preserves unrelated budgets/latency metadata and rejects increases or
 invalid measurements. Use repeated comparable forks before committing a measured ratchet.
 
