@@ -42,6 +42,7 @@ const verdict = {
   rangeFrom: '2026-04-04',
   rangeTo: '2027-04-03',
   diffSha256: 'c'.repeat(64),
+  reviewSha256: 'd'.repeat(64),
   acknowledgementRequired: true,
 }
 
@@ -56,7 +57,6 @@ afterEach(() => {
 describe('signed Product Studio publication', () => {
   it('previews the saved IR and sends only publish-ir, with the exact revision and explicit acknowledgement', async () => {
     const fetcher = vi.fn()
-      .mockImplementationOnce(() => json(verdict))
       .mockImplementationOnce(() => json(verdict))
       .mockImplementationOnce(() => json({ ...revision, state: 'PUBLISHED' }))
     vi.stubGlobal('fetch', fetcher)
@@ -76,22 +76,35 @@ describe('signed Product Studio publication', () => {
     await waitFor(() => expect(onPublished).toHaveBeenCalledOnce())
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
       '/api/svc/product-catalog/api/v2/offerings/offering-id/revisions/revision-id/publish-simulation',
-      '/api/svc/product-catalog/api/v2/offerings/offering-id/revisions/revision-id/publish-simulation',
       '/api/svc/product-catalog/api/v2/offerings/offering-id/revisions/revision-id/publish-ir',
     ])
-    const options = fetcher.mock.calls[2][1]
+    const options = fetcher.mock.calls[1][1]
     expect(options.method).toBe('POST')
     expect(new Headers(options.headers).get('if-match')).toBe('"3"')
     expect(JSON.parse(options.body)).toEqual({
       reason: 'Checker approval',
+      simulationReviewSha256: verdict.reviewSha256,
       simulationAcknowledgement: { reason: 'Reviewed projected balances' },
     })
+  })
+
+  it('blocks signed publication when the running catalog cannot bind the reviewed verdict', async () => {
+    const fetcher = vi.fn().mockImplementationOnce(() => json({ ...verdict, reviewSha256: undefined }))
+    vi.stubGlobal('fetch', fetcher)
+    render(<SignedPublishPanel revision={revision} canPreview approvalsComplete onPublished={vi.fn()} />)
+    const publish = screen.getByRole<HTMLButtonElement>('button', { name: 'Sign and publish' })
+    fireEvent.change(screen.getByLabelText('Publication reason'), { target: { value: 'Checker approval' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Simulate saved revision' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('valid simulation review digest')
+    expect(publish.disabled).toBe(true)
+    expect(fetcher).toHaveBeenCalledOnce()
   })
 
   it('requires a new acknowledgement if the latest simulation differs from the reviewed one', async () => {
     const fetcher = vi.fn()
       .mockImplementationOnce(() => json(verdict))
-      .mockImplementationOnce(() => json({ ...verdict, baselineRevisionId: 'new-baseline' }))
+      .mockImplementationOnce(() => json({ code: 'PRODUCT_SIMULATION_STALE', message: 'The simulation changed' }, 409))
     vi.stubGlobal('fetch', fetcher)
     render(<SignedPublishPanel revision={revision} canPreview approvalsComplete onPublished={vi.fn()} />)
     const publish = screen.getByRole<HTMLButtonElement>('button', { name: 'Sign and publish' })
@@ -103,7 +116,7 @@ describe('signed Product Studio publication', () => {
     fireEvent.click(publish)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The simulation changed')
-    expect(screen.getByLabelText<HTMLTextAreaElement>('Reason for accepting the simulation result').value).toBe('')
+    expect(screen.queryByLabelText('Reason for accepting the simulation result')).toBeNull()
     expect(publish.disabled).toBe(true)
     expect(fetcher).toHaveBeenCalledTimes(2)
   })

@@ -59,7 +59,31 @@ data class PublishSimulationVerdict(
     val rangeTo: LocalDate,
     val diffSha256: String,
     val acknowledgementRequired: Boolean,
-)
+) {
+    /** Stable token for this exact review, including the canonical behaviour diff's SHA-256. */
+    val reviewSha256: String
+        get() = PublishSimulationGate.sha256Hex(
+            listOf(
+                "openbank.product-publish-review.v1",
+                offeringId,
+                kind,
+                candidateHash,
+                baselineRevisionId,
+                baselineHash,
+                valid,
+                identical,
+                changedAccounts,
+                thresholdCrossed,
+                materialityThreshold.stripTrailingZeros().toPlainString(),
+                portfolioSeed,
+                portfolioSize,
+                rangeFrom,
+                rangeTo,
+                diffSha256,
+                acknowledgementRequired,
+            ).joinToString("|"),
+        )
+}
 
 /** A verdict as recorded in the publishing transaction, with the acknowledgement when one was given. */
 data class PublishSimulationEvidence(
@@ -80,14 +104,14 @@ class PublishSimulationInvalidException :
 /** Outcomes moved (or crossed materiality) and the request carries no acknowledgement. */
 class PublishSimulationAcknowledgementRequiredException(kind: String) :
     RuleViolation(
-        clientMessage = "the publish simulation changed outcomes ($kind); publish requires simulationAcknowledgement",
+        clientMessage = "simulation changed outcomes ($kind); submit acknowledgement and its preview digest",
         errorCode = CatalogErrorCode.PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED,
     )
 
-/** The effective published revision changed between the simulation and the publishing transaction. */
+/** The checked verdict changed since review or its baseline changed during publication. */
 class PublishSimulationStaleException :
     Conflict(
-        clientMessage = "the published baseline changed after the simulation; publish again",
+        clientMessage = "the publish simulation changed; review it again before publishing",
         errorCode = CatalogErrorCode.PRODUCT_SIMULATION_STALE,
     )
 
@@ -182,9 +206,13 @@ class PublishSimulationGate(
     fun admit(
         verdict: PublishSimulationVerdict,
         acknowledgement: SimulationAcknowledgement?,
+        expectedReviewSha256: String? = null,
     ): SimulationAcknowledgement? {
         if (!verdict.valid) throw PublishSimulationInvalidException()
-        if (verdict.acknowledgementRequired && acknowledgement == null) {
+        if (expectedReviewSha256 != null && expectedReviewSha256 != verdict.reviewSha256) {
+            throw PublishSimulationStaleException()
+        }
+        if (verdict.acknowledgementRequired && (acknowledgement == null || expectedReviewSha256 == null)) {
             throw PublishSimulationAcknowledgementRequiredException(verdict.kind)
         }
         return acknowledgement

@@ -53,7 +53,8 @@ export function SignedPublishPanel({
     if (response.ok) {
       void onPublished()
     } else {
-      void response.json().catch(() => null).then((body: { message?: string; error?: string } | null) => {
+      void response.json().catch(() => null).then((body: { message?: string; error?: string; code?: string } | null) => {
+        if (body?.code === 'PRODUCT_SIMULATION_STALE') setSimulation(null)
         setError(body?.message ?? body?.error ?? (response.statusText || String(response.status)))
       })
     }
@@ -68,6 +69,10 @@ export function SignedPublishPanel({
         const verdict = await catalogV2Operation('previewPublishSimulationV2', {
           pathParameters: { offeringId: revision.offeringId, revisionId: revision.id },
         })
+        if (!/^[0-9a-f]{64}$/.test(verdict.reviewSha256)) {
+          setError(t('Katalog nevrátil platný hash náhledu simulace.', 'The catalog did not return a valid simulation review digest.'))
+          return
+        }
         setSimulation({ revisionKey, verdict, acknowledgement: '' })
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : String(failure))
@@ -80,20 +85,14 @@ export function SignedPublishPanel({
         !current?.verdict.valid || (current.verdict.acknowledgementRequired && !current.acknowledgement.trim())) return
     await flight.run('publish', async () => {
       setError('')
-      const pathParameters = { offeringId: revision.offeringId, revisionId: revision.id }
+      const body: PublishRequest = {
+        reason: publicationReason.trim(),
+        simulationReviewSha256: current.verdict.reviewSha256,
+      }
+      if (current.verdict.acknowledgementRequired) {
+        body.simulationAcknowledgement = { reason: current.acknowledgement.trim() }
+      }
       try {
-        const verdict = await catalogV2Operation('previewPublishSimulationV2', { pathParameters })
-        const reviewed = current.verdict
-        if (!verdict.valid || verdict.candidateHash !== reviewed.candidateHash ||
-            verdict.baselineRevisionId !== reviewed.baselineRevisionId || verdict.baselineHash !== reviewed.baselineHash ||
-            verdict.diffSha256 !== reviewed.diffSha256 || verdict.acknowledgementRequired !== reviewed.acknowledgementRequired ||
-            verdict.rangeFrom !== reviewed.rangeFrom || verdict.rangeTo !== reviewed.rangeTo) {
-          setSimulation({ revisionKey, verdict, acknowledgement: '' })
-          setError(t('Výsledek simulace se změnil. Zkontrolujte nový výsledek.', 'The simulation changed. Review the new result.'))
-          return
-        }
-        const body: PublishRequest = { reason: publicationReason.trim() }
-        if (verdict.acknowledgementRequired) body.simulationAcknowledgement = { reason: current.acknowledgement.trim() }
         await stepUp.run({
           url: svcUrl('product-catalog', `/api/v2${catalogPaths.publishIr(revision.offeringId, revision.id)}`),
           method: 'POST',
