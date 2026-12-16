@@ -143,7 +143,7 @@ function SnapshotLiquidityForecast({ id }: { id: string }) {
                 <p data-testid={`survival-${c.currency}`} style={{ fontSize: 13, marginBottom: 4 }}>
                   {survival !== null ? (
                     <>
-                      <strong>{t(`Banka vydrží ${daysBi(survival - 1).cs} při scénáři ${scenario.cs}`, `The bank survives ${survival - 1} day(s) under the ${scenario.en} scenario`)}</strong>
+                      <strong>{t(`Banka vydrží ${daysBi(survival - 1).cs} při scénáři ${scenario.cs}`, `The bank survives ${daysBi(survival - 1).en} under the ${scenario.en} scenario`)}</strong>
                       {t(`: ${survival}. den (${formatDate(c.survivalDate ?? '', 'cs')}) klesne kumulativní likvidní pozice pod nulu. `, `: on day ${survival} (${formatDate(c.survivalDate ?? '', 'en')}) the cumulative liquidity position turns negative. `)}
                       <StatusBadge status="BREACH" tone="danger" label={t('Kumulativní pozice záporná', 'Cumulative position negative')} />
                     </>
