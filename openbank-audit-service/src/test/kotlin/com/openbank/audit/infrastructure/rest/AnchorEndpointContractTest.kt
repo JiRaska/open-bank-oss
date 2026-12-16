@@ -7,6 +7,7 @@ package com.openbank.audit.infrastructure.rest
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.audit.application.AnchorBreak
 import com.openbank.audit.application.AnchorVerification
+import com.openbank.libs.authz.Authorize
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.QueryParam
@@ -61,6 +62,17 @@ class AnchorEndpointContractTest {
                 .describedAs("%s must be @RolesAllowed — an unauthenticated audit endpoint is a finding", m.name)
                 .isNotNull()
             assertThat(roles.value).contains("ROLE_AUDITOR")
+        }
+    }
+
+    @Test
+    fun `only anchor export uses the CI export action`() {
+        assertThat(listAnchors.getAnnotation(Authorize::class.java).action)
+            .isEqualTo("audit.anchors.export")
+        for (method in listOf(verifyAnchors, verificationKey)) {
+            assertThat(method.getAnnotation(Authorize::class.java).action)
+                .describedAs("%s must remain an internal verification operation", method.name)
+                .isEqualTo("audit.verify")
         }
     }
 
