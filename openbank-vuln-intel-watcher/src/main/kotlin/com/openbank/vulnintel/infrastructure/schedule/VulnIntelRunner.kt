@@ -5,8 +5,8 @@
 package com.openbank.vulnintel.infrastructure.schedule
 
 import com.openbank.libs.observability.DomainMetrics
-import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.vulnintel.application.VulnIntelRunService
 import com.openbank.vulnintel.domain.VulnIntelRunResult
 import io.micrometer.core.instrument.MeterRegistry
