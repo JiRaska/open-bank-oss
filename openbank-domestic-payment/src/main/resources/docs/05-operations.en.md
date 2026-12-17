@@ -239,7 +239,13 @@ The funds check for a held payment reads the Account balance pocket for the curr
 
 The deployment default uses Redis for operator approvals. A pilot image can select PostgreSQL at build time with `openbank.approval.store=postgres`. The additive V26 migration also runs with the Redis backend.
 
-Before changing backends, quiesce governed requests and let existing approvals finish or expire. Verify that pending approvals and approved but unclaimed requests have drained. A rollout must use a single approval backend across all replicas. Apply the same drain before rolling back, retain the PostgreSQL table, and preserve consumed decisions to prevent replay.
+Before a backend switch, quiesce governed requests and wait for in-flight claims and payment handlers to finish. Reconcile any unresolved business outcomes and keep writers quiesced until the switch completes. A consumed approval records an authorization claim. Check the associated payment and outbox separately for the business outcome.
+
+Use authorized read-only aggregate evidence from the authoritative source backend showing zero unexpired pending and zero unexpired approved-but-unclaimed approvals for Domestic Payment. Verify the source database, namespace and complete writer coverage independently. The Redis pending inbox shows only pending approvals. A checker decision removes the record from that inbox and sets a fresh 24-hour Redis TTL. Unattributed legacy records, unknown lifetimes, or an incomplete observation prevent a drain verdict.
+
+If a complete aggregate observation is unavailable, the expiration window must cover the longest verified lifetime of every relevant Redis record format, measured from the last creation or checker decision that could leave a live approval. The current Redis pending default and decision TTL are both 24 hours. An older-format record can keep its remaining TTL when migrated to the current Redis layout. Confirm that coverage before relying on time alone to establish expiration. Reconcile claims and payment outcomes independently of this wait.
+
+A rollout must use a single approval backend across all replicas. Apply the same drain and reconciliation before rolling back, retain the PostgreSQL table, and preserve consumed decisions to prevent replay.
 
 The PostgreSQL record retains the original authorization deadline and request binding. Cleanup deletes batches of up to 500 records per minute once they are more than one day past expiry. Before wider rollout, verify restart and failover with a pending approval and one ledger posting when the maker retries the same payment.
 

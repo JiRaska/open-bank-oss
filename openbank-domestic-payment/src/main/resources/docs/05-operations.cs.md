@@ -231,7 +231,13 @@ Kontrola krytí držené platby čte zůstatek kapsy v měně platby ze služby 
 
 Nasazení ve výchozím stavu ukládá schválení operátorů do Redis. Pilotní obraz může při sestavení zvolit PostgreSQL pomocí `openbank.approval.store=postgres`. Aditivní migrace V26 se provede i při použití Redis.
 
-Před přepnutím úložiště pozastavte řízené požadavky a nechte stávající schválení doběhnout nebo vypršet. Ověřte, že nezůstaly čekající ani schválené a dosud nevyužité požadavky. Všechny repliky musí během provozu používat stejné úložiště. Před návratem zopakujte vyprázdnění, zachovejte tabulku PostgreSQL a uchovejte spotřebovaná rozhodnutí, aby nemohla být použita znovu.
+Před přepnutím úložiště pozastavte požadavky podléhající schválení a vyčkejte, až doběhne zpracování rozpracovaných požadavků včetně čerpání schválení. Doložte výsledek všech dosud neuzavřených operací a ponechte zápisy pozastavené až do konce přepnutí. Vyčerpané schválení dokládá čerpání oprávnění. Výsledek operace ověřte samostatně v příslušné platbě a outboxu.
+
+Z autorizovaného souhrnného čtení autoritativního zdrojového úložiště doložte, že Domestic Payment nemá žádné platné čekající ani schválené a dosud nevyčerpané žádosti. Samostatně ověřte zdrojovou databázi, jmenný prostor a pokrytí všech procesů, které mohou zapisovat. Fronta Redis zobrazuje pouze čekající schválení. Rozhodnutí schvalovatele odstraní záznam z této fronty a nastaví novou 24hodinovou platnost v Redis. Záznamy ve starším formátu bez ověřeného přiřazení, neznámá platnost nebo neúplné čtení brání potvrzení vyprázdnění.
+
+Pokud úplný souhrn nelze získat, vyčkejte nejdelší ověřenou dobu platnosti všech relevantních formátů záznamů v Redis. Lhůtu počítejte od posledního založení nebo rozhodnutí schvalovatele, po němž mohlo zůstat platné schválení. Výchozí platnost čekajícího schválení i platnost po rozhodnutí jsou v aktuálním Redis 24 hodin. Záznam ve starším formátu si může při převodu do aktuálního formátu Redis ponechat zbývající platnost. Než se spolehnete na uplynutí lhůty, ověřte, že pokrývá i tyto záznamy. Čerpání schválení a výsledky plateb doložte nezávisle na této lhůtě.
+
+Všechny repliky musí používat stejné úložiště schválení. Před návratem zopakujte vyprázdnění a ověření výsledků, zachovejte tabulku PostgreSQL a uchovejte vyčerpaná rozhodnutí, aby nemohla být použita znovu.
 
 Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek. Úklid maže nejvýše 500 záznamů za minutu, pokud jsou více než den po vypršení platnosti. Před širším nasazením ověřte restart a převzetí provozu s čekajícím schválením a jediný zápis v ledgeru po opakování stejné platby.
 
