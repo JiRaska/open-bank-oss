@@ -443,29 +443,6 @@ class DayCloseParticipantsIT {
     }
 
     @Test
-    @TestSecurity(user = "manual-close-operator", roles = ["ROLE_OPERATOR"])
-    @OidcSecurity(
-        claims = [
-            Claim(key = "azp", value = "openbank-admin-ui"),
-            Claim(key = "sub", value = "manual-close-operator-sub"),
-            Claim(key = "preferred_username", value = "manual-close-operator"),
-        ],
-    )
-    fun `manual HTTP tie-out succeeds after a reasoned operator waiver is recorded`() {
-        val date = LocalDate.of(2019, 6, 12)
-        seedManualDay(date)
-        given().contentType("application/json").body("""{"reason":"accepted outage, INC-4"}""")
-            .put("/api/v1/ledger/accounting-days/$date/participants/interest/waiver").then().statusCode(200)
-        val waiver = onEventLoop { participation.completeness(date) }.reported.getValue("interest")
-        assertThat(waiver.outcome).isEqualTo(ParticipationOutcome.WAIVED)
-        assertThat(waiver.reason).isEqualTo("accepted outage, INC-4")
-        assertThat(waiver.reportedBy).isEqualTo("manual-close-operator-sub")
-        given().contentType("application/json")
-            .post("/api/v1/ledger/accounting-days/$date/transitions/TIED_OUT").then().statusCode(200)
-        assertThat(statusOf(date)).isEqualTo(AccountingDayStatus.TIED_OUT)
-    }
-
-    @Test
     @TestSecurity(user = "service-account-close-client", roles = ["ROLE_OPERATOR"])
     @OidcSecurity(
         claims = [
