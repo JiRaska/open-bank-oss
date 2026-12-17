@@ -122,7 +122,7 @@ ARC_RUNNER_CALLEES = [
 # `redis-sentinel`: the Sentinel control port of a replicated store (mcp-valkey) - it names the
 # primary and accepts SENTINEL commands, so it is a datastore port, never a BFF endpoint.
 # The clamd wire port is also internal and is never discovered by the BFF.
-INTERNAL_ONLY_PORT_NAMES = {"redis", "redis-sentinel", "postgres", "postgresql", "ch-http", "ch-native", "clamav"}
+INTERNAL_ONLY_PORT_NAMES = {"redis", "redis-sentinel", "postgres", "postgresql", "ch-http", "ch-native", "clamav", "clamav-mirror"}
 
 # The kube-prometheus-stack Prometheus pods (same labels networkpolicy-ci-metrics-gateway.yaml uses),
 # the only scraper a `open-bank.tech/metrics-ingress-prometheus-only` workload admits.

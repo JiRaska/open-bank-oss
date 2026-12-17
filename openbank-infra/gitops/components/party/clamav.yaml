@@ -1,4 +1,9 @@
 # ADR-0407: in-boundary KYC malware scanner. No ingress or public Service.
+#
+# Two pods, split by trust: `clamav` parses untrusted KYC uploads and has NO internet
+# egress; `clamav-mirror` fetches public signatures from the ClamAV CDN and serves only
+# the signature files to `clamav`. A parser compromise in `clamav` therefore has no path
+# out of the cluster (networkpolicy-clamav-egress.yaml).
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -6,7 +11,7 @@ metadata:
   name: clamav-signatures
   namespace: party
   labels:
-    app.kubernetes.io/name: clamav
+    app.kubernetes.io/name: clamav-mirror
     app.kubernetes.io/part-of: party
 spec:
   accessModes:
@@ -28,12 +33,13 @@ metadata:
     open-bank.tech/same-namespace-ingress-from: party-service
 spec:
   replicas: 1
-  # RWO single-attach rollout without Recreate's server-side-apply incompatibility.
+  # Signatures are a per-pod emptyDir filled from the in-cluster mirror, so a surge pod
+  # never contends for a volume and the old pod keeps scanning until the new one is Ready.
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 0
-      maxUnavailable: 1
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: clamav
@@ -95,6 +101,11 @@ spec:
             - name: health
               mountPath: /health
               readOnly: true
+            # Points freshclam at the in-cluster mirror only; this pod has no internet egress.
+            - name: freshclam
+              mountPath: /etc/clamav/freshclam.conf
+              subPath: client.conf
+              readOnly: true
           resources:
             requests:
               cpu: 250m
@@ -134,12 +145,15 @@ spec:
               memory: 64Mi
       volumes:
         - name: signatures
-          persistentVolumeClaim:
-            claimName: clamav-signatures
+          emptyDir:
+            sizeLimit: 1Gi
         - name: health
           configMap:
             name: clamav-health
             defaultMode: 0555
+        - name: freshclam
+          configMap:
+            name: clamav-freshclam
         - name: run
           emptyDir: {}
         - name: logs
@@ -163,4 +177,185 @@ spec:
     - name: clamav
       port: 3310
       targetPort: clamav
+      protocol: TCP
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clamav-freshclam
+  namespace: party
+  labels:
+    app.kubernetes.io/name: clamav-mirror
+    app.kubernetes.io/part-of: party
+data:
+  # Mirror side: full CVD files (no scripted .cdiff updates), so a plain static
+  # server can act as a PrivateMirror. Never notifies a clamd: none runs here.
+  mirror.conf: |
+    DatabaseDirectory /var/lib/clamav
+    DatabaseOwner clamav
+    DatabaseMirror database.clamav.net
+    ScriptedUpdates no
+  # Scanner side: the in-cluster mirror is the only source.
+  client.conf: |
+    DatabaseDirectory /var/lib/clamav
+    DatabaseOwner clamav
+    PrivateMirror http://clamav-mirror.party.svc.cluster.local:8080
+    ScriptedUpdates no
+    NotifyClamd /etc/clamav/clamd.conf
+  # Serves only CVD files and their .sign companions, read-only, GET/HEAD; everything else 404.
+  nginx.conf: |
+    worker_processes 1;
+    pid /tmp/nginx.pid;
+    error_log stderr warn;
+    events {}
+    http {
+      access_log off;
+      server_tokens off;
+      client_body_temp_path /tmp/client;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      server {
+        listen 8080;
+        location = /healthz { return 204; }
+        location ~ "^/(main|daily|bytecode)(-[0-9]+)?\.cvd(\.sign)?$" {
+          limit_except GET HEAD { deny all; }
+          root /signatures;
+        }
+        location / { return 404; }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clamav-mirror
+  namespace: party
+  labels:
+    app.kubernetes.io/name: clamav-mirror
+    app.kubernetes.io/part-of: party
+  annotations:
+    open-bank.tech/same-namespace-ingress-from: clamav
+spec:
+  replicas: 1
+  # RWO single-attach rollout without Recreate's server-side-apply incompatibility.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clamav-mirror
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clamav-mirror
+        app.kubernetes.io/part-of: party
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: freshclam
+          image: docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+          imagePullPolicy: IfNotPresent
+          command: ["freshclam", "--daemon", "--foreground", "--stdout", "--checks=12", "--config-file=/config/mirror.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: signatures
+              mountPath: /var/lib/clamav
+            - name: freshclam
+              mountPath: /config
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            # freshclam loads each downloaded database once to test it before publishing it.
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+        - name: http
+          image: docker.io/library/nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+          imagePullPolicy: IfNotPresent
+          command: ["nginx", "-c", "/config/nginx.conf", "-g", "daemon off;"]
+          ports:
+            - name: clamav-mirror
+              containerPort: 8080
+              protocol: TCP
+          # Ready only once a tested daily database has been published.
+          readinessProbe:
+            exec:
+              command: ["test", "-s", "/signatures/daily.cvd"]
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: clamav-mirror
+            periodSeconds: 30
+          securityContext:
+            runAsUser: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: signatures
+              mountPath: /signatures
+              readOnly: true
+            - name: freshclam
+              mountPath: /config
+              readOnly: true
+            - name: nginx-tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+      volumes:
+        - name: signatures
+          persistentVolumeClaim:
+            claimName: clamav-signatures
+        - name: freshclam
+          configMap:
+            name: clamav-freshclam
+        - name: tmp
+          emptyDir: {}
+        - name: nginx-tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clamav-mirror
+  namespace: party
+  labels:
+    app.kubernetes.io/name: clamav-mirror
+    app.kubernetes.io/part-of: party
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: clamav-mirror
+  ports:
+    - name: clamav-mirror
+      port: 8080
+      targetPort: clamav-mirror
       protocol: TCP
