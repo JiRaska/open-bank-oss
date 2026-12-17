@@ -18,11 +18,12 @@ for where the real numbers get recorded once they exist.
 
 ## Pre-conditions
 
-- Sandbox EKS cluster, money-path services deployed (`ledger`, `transaction`, `balance`,
-  `payment`, `clearing` — BCP tier T0, `bcp-policy.md` §T0).
-- A load generator producing a steady stream of postings through the money-path write path —
-  reuse `perf/k6/money-path-write-benchmark.js` (issue #669 scope item 1) at a moderate, not
-  peak, rate so individual failed/retried requests are distinguishable in logs.
+- A dedicated Kubernetes drill environment with synthetic data and money-path services
+  (`ledger`, `transaction`, `balance`, `payment`, `clearing` — BCP tier T0, `bcp-policy.md` §T0).
+- A load generator producing a steady stream of postings through the isolated money path at
+  a moderate rate so individual failed or retried requests are distinguishable in logs.
+  The local `perf/k6/money-path-write-benchmark.js` references the disposable Compose stack
+  and enforces loopback origins. A cluster drill needs an independently approved load target.
 - Baseline captured before either scenario: `GET /api/v1/ledger/close/trial-balance` returns
   `balanced: true`, and the outbox backlog (`openbank_outbox_backlog` metric) is at steady
   state for every money-path service.

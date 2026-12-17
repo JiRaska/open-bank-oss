@@ -1986,10 +1986,13 @@ gates:
     # 2026-09-02) — exactly the wrong way round, since main is the lane that must re-prove the
     # gate unconditionally. `selftest_inputs` below is the same input set (check-loki-rules.py's
     # own RULE_INPUTS) driven by the shared mechanism, which runs off a pull request always.
-    selftest: python3 .github/scripts/check-loki-rules.py --self-test
+    selftest: |
+      python3 -m unittest discover -s .github/scripts/tests -p test_check_loki_rules.py &&
+        python3 .github/scripts/check-loki-rules.py --self-test
     # NARROWED, and measured both ways rather than reasoned about. The self-test's load-test
-    # half builds its OWN synthetic rule files (`good`/`bad` inside self_test()); the only repo
-    # file it reads is apps/loki.yaml, via check_ruler_wiring(). So the rule ConfigMaps under
+    # half builds its OWN synthetic rule files (`good`/`bad` inside self_test()); both suites
+    # use apps/loki.yaml for wiring, and the offline suite also reads the Python test file.
+    # So the rule ConfigMaps under
     # gitops/components are an input to the GATE, not to its falsification, and listing them
     # charged this 101s self-test to the 62% of pull requests that touch that tree for entirely
     # unrelated reasons -- every admin-ui and gitops deploy PR. Proven by experiment: corrupting
@@ -1999,6 +2002,7 @@ gates:
     selftest_inputs:
       - "openbank-infra/gitops/apps/loki.yaml"
       - ".github/scripts/check-loki-rules.py"
+      - ".github/scripts/tests/test_check_loki_rules.py"
     run: |
       # $BASE_REF is exported by the shard in ci.yml. A ${{ }} expression cannot appear in
       # this file: nothing expands it outside the workflow, so bash sees the literal text
@@ -2662,6 +2666,7 @@ gates:
       python3 .github/scripts/test-updater-global-run.py
       python3 .github/scripts/test-updater-global-slot.py
       python3 .github/scripts/test-k6-advisory-baseline.py
+      node --test perf/k6/owned-transaction-read.test.cjs
       COMPARE_K6_BASELINE_SCRIPT=.github/scripts/compare-k6-baseline.py python3 .github/scripts/test_compare_k6_baseline.py
       python3 .github/scripts/test-ui-required-build.py
       python3 .github/scripts/test-dr-network-policy-generation.py
@@ -4203,6 +4208,7 @@ gates:
       python3 .github/scripts/merge-train.py --self-test-shard 0/4
       python3 .github/scripts/test-merge-train-owner-approval.py
       python3 .github/scripts/test-merge-train-close-linked-issues.py
+      python3 .github/scripts/test-merge-train-trusted-source.py
       python3 .github/scripts/e2e/merge-train-gates-yaml.test.py
     selftest_expect: pass
     # The synthetic self-test's own inputs only (#17006). The cases that read the REAL tree (every
@@ -4219,6 +4225,7 @@ gates:
       - .github/scripts/test-merge-train-main-red-freshness.py
       - .github/scripts/test-merge-train-owner-approval.py
       - .github/scripts/test-merge-train-close-linked-issues.py
+      - .github/scripts/test-merge-train-trusted-source.py
       - .github/scripts/e2e/merge-train-gates-yaml.test.py
       - .github/scripts/check-security-checklist.py
       - .github/scripts/regen-derived.sh

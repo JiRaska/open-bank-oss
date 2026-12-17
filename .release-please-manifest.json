@@ -55,7 +55,7 @@
   "openbank-sepa-payment": "0.20.2",
   "openbank-settlement-service": "0.13.1",
   "openbank-standing-order-service": "0.19.2",
-  "openbank-statement-service": "0.12.10",
+  "openbank-statement-service": "0.12.11",
   "openbank-swift-service": "0.14.4",
   "openbank-tpp-registry-service": "0.12.1",
   "openbank-transaction-service": "2.5.2",

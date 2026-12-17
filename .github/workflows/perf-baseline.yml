@@ -18,13 +18,6 @@ on:
   schedule:
     - cron: "0 4 * * 2"   # weekly Tuesday 04:00 UTC (low-traffic window)
   workflow_dispatch:
-    inputs:
-      ledger_url:
-        description: "Ledger base URL (overrides the PERF_LEDGER_URL variable)"
-        required: false
-      txn_url:
-        description: "Transaction base URL (overrides the PERF_TXN_URL variable)"
-        required: false
 
 permissions:
   contents: read
@@ -41,25 +34,19 @@ jobs:
       # never prints it; URL variables alone cannot make an authenticated handler measurable.
       PERF_READ_TOKEN: ${{ secrets.PERF_READ_TOKEN }}
       PERF_ACCOUNT_ID: ${{ vars.PERF_ACCOUNT_ID }}
+      # Bind both scheduled and manual runs to the same approved destinations.
+      LEDGER_URL: ${{ vars.PERF_LEDGER_URL }}
+      TXN_URL: ${{ vars.PERF_TXN_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Resolve target URLs
+      - name: Check approved target configuration
         id: target
-        env:
-          IN_LEDGER: ${{ inputs.ledger_url }}
-          IN_TXN: ${{ inputs.txn_url }}
-          VAR_LEDGER: ${{ vars.PERF_LEDGER_URL }}
-          VAR_TXN: ${{ vars.PERF_TXN_URL }}
         run: |
           set -euo pipefail
-          ledger="${IN_LEDGER:-$VAR_LEDGER}"
-          txn="${IN_TXN:-$VAR_TXN}"
-          LEDGER_URL="$ledger" TXN_URL="$txn" python3 .github/scripts/run-k6-advisory-baseline.py \
+          python3 .github/scripts/run-k6-advisory-baseline.py \
             --check-config --target-env LEDGER_URL --target-env TXN_URL --required-fixtures PERF_ACCOUNT_ID \
             --summary perf-summary.json --definition perf/k6/money-path-smoke.js
-          echo "ledger=$ledger" >> "$GITHUB_OUTPUT"
-          echo "txn=$txn" >> "$GITHUB_OUTPUT"
 
       - name: Resolve pinned k6 runtime
         if: steps.target.outputs.run == 'true'
@@ -70,10 +57,6 @@ jobs:
 
       - name: Run k6 baseline
         if: steps.target.outputs.run == 'true'
-        env:
-          LEDGER_URL: ${{ steps.target.outputs.ledger }}
-          TXN_URL: ${{ steps.target.outputs.txn }}
-          PERF_READ_TOKEN: ${{ env.PERF_READ_TOKEN }}
         run: |
           set -euo pipefail
           python3 .github/scripts/run-k6-advisory-baseline.py \
@@ -83,7 +66,7 @@ jobs:
       - name: Require configured money-path target
         if: steps.target.outputs.run != 'true'
         run: |
-          echo '::error::The scheduled money-path baseline requires authenticated sandbox targets and a seeded account.'
+          echo '::error::The money-path baseline requires configured authenticated sandbox targets and a seeded account.'
           exit 1
 
       - name: Build money-path performance Test Intelligence envelope

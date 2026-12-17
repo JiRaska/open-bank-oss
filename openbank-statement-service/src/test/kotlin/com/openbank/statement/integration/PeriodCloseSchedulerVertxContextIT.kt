@@ -4,35 +4,57 @@
 package com.openbank.statement.integration
 
 import com.openbank.libs.testing.containers.PostgresTestResource
-import com.openbank.statement.application.port.`in`.RunCloseUseCase
-import com.openbank.statement.domain.model.CloseRun
-import com.openbank.statement.domain.model.CloseTrigger
-import io.mockk.mockk
+import com.openbank.statement.e2e.StatementPeriodCloseJourneyE2E.Companion.BROKEN_ACCOUNT
+import com.openbank.statement.e2e.StatementPeriodCloseJourneyE2E.Companion.MAIN_ACCOUNT
+import com.openbank.statement.e2e.UpstreamServicesStubResource
+import io.quarkus.scheduler.Scheduler
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
-import io.smallrye.mutiny.Uni
+import io.quarkus.test.security.TestSecurity
+import io.restassured.RestAssured.config
+import io.restassured.RestAssured.given
+import io.restassured.config.HttpClientConfig.httpClientConfig
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.vertx.mutiny.sqlclient.Pool
+import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
+import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.BeforeEach
+import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.hasSize
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import java.util.concurrent.atomic.AtomicInteger
+import java.math.BigDecimal
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
 
 /**
- * Regression coverage for ADR-0237's statement close adoption: the defect is in scheduler
- * dispatch, so calling `monthlyClose()` directly cannot prove the reactive close use case is
- * reached on the scheduler's Vert.x context. This profile runs the actual cron every two seconds
- * and replaces only the expensive close orchestration with a recording use case.
+ * Runs the actual scheduler and reactive close engine against PostgreSQL. Only the accounting
+ * clock and upstream HTTP services are controlled, and the registry fixture is seeded directly.
  */
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
+@QuarkusTestResource(UpstreamServicesStubResource::class)
 @QuarkusTestResource(PeriodCloseSchedulerVertxContextIT.InMemoryKafkaResource::class)
 @TestProfile(PeriodCloseSchedulerVertxContextIT.FastSchedulerProfile::class)
 class PeriodCloseSchedulerVertxContextIT {
+
+    @Inject
+    lateinit var postgres: Pool
+
+    @Inject
+    lateinit var scheduler: Scheduler
+
+    @AfterEach
+    fun pauseScheduler() {
+        scheduler.pause()
+    }
 
     class FastSchedulerProfile : QuarkusTestProfile {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
@@ -40,9 +62,11 @@ class PeriodCloseSchedulerVertxContextIT {
             "openbank.statement.close-cron" to "*/2 * * * * ?",
             "openbank.statement.scheduled-close.enabled" to "true",
             "openbank.outbox.dispatch-enabled" to "false",
+            "authz.enforce" to "false",
+            "quarkus.oidc-client.enabled" to "false",
         )
 
-        override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(RecordingRunCloseUseCase::class.java)
+        override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(FebruaryClock::class.java)
     }
 
     class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
@@ -55,39 +79,67 @@ class PeriodCloseSchedulerVertxContextIT {
 
     @Alternative
     @ApplicationScoped
-    class RecordingRunCloseUseCase : RunCloseUseCase {
-        override fun runClose(trigger: CloseTrigger): Uni<CloseRun> {
-            if (trigger == CloseTrigger.SCHEDULED) invocations.incrementAndGet()
-            return Uni.createFrom().item(mockk<CloseRun>())
-        }
+    class FebruaryClock : Clock() {
+        private val started = System.nanoTime()
 
-        companion object {
-            val invocations = AtomicInteger(0)
-        }
-    }
+        override fun getZone(): ZoneId = ZoneId.of("Europe/Prague")
 
-    @BeforeEach
-    fun reset() {
-        RecordingRunCloseUseCase.invocations.set(0)
+        override fun withZone(zone: ZoneId): Clock = fixed(instant(), zone)
+
+        override fun instant(): Instant = Instant.parse("2026-02-01T01:30:00Z")
+            .plusNanos(System.nanoTime() - started)
     }
 
     @Test
-    fun `the real scheduler dispatch reaches the close use case`() {
-        val deadline = System.nanoTime() + BUDGET_NANOS
-        while (RecordingRunCloseUseCase.invocations.get() == 0 && System.nanoTime() < deadline) {
-            Thread.sleep(POLL_INTERVAL_MILLIS)
-        }
+    @TestSecurity(user = "e2e-statement-scheduler-viewer", roles = ["ROLE_VIEWER"])
+    fun `the real scheduler commits a reconciled January close and isolates a broken pocket`() {
+        UpstreamServicesStubResource.wireAccount(MAIN_ACCOUNT)
+        postgres.preparedQuery(
+            "INSERT INTO account_registry (account_id, party_id, currency, registered_at) " +
+                "VALUES ($1, $3, 'CZK', now()), ($2, $3, 'CZK', now())",
+        ).execute(Tuple.of(MAIN_ACCOUNT, BROKEN_ACCOUNT, UpstreamServicesStubResource.PARTY_ID))
+            .await().atMost(Duration.ofSeconds(10))
 
-        assertThat(RecordingRunCloseUseCase.invocations.get())
-            .describedAs(
-                "the real cron must reach the reactive close use case; a direct method call cannot " +
-                    "prove scheduler context and would stay green if dispatch aborted before the use case",
-            )
-            .isPositive()
+        val run = awaitCloseRun()
+        assertThat(run["trigger"]).isEqualTo("SCHEDULED")
+        assertThat(run["status"]).isEqualTo("COMPLETED_WITH_FAILURES")
+        assertThat(run["periodFrom"]).isEqualTo("2026-01-01")
+        assertThat(run["periodTo"]).isEqualTo("2026-01-31")
+        assertThat(run["accountsEnumerated"]).isEqualTo(2)
+        assertThat(run["pocketsClosed"]).isEqualTo(1)
+        assertThat(run["pocketsFailed"]).isEqualTo(1)
+
+        given().get("/api/v1/statements/close-runs/${run["id"]}/failures").then()
+            .statusCode(200)
+            .body("size()", equalTo(1))
+            .body("[0].accountId", equalTo(BROKEN_ACCOUNT.toString()))
+            .body("[0].reason", equalTo("RECONCILIATION"))
+        val summary = given().get("/api/v1/statements/$MAIN_ACCOUNT/CZK/1/summary").then()
+            .statusCode(200)
+            .body("periodTo", equalTo("2026-01-31"))
+            .body("entries", hasSize<Any>(2))
+            .extract().jsonPath()
+        assertThat(BigDecimal(summary.getString("openingBalance.amount"))).isEqualByComparingTo("1000.00")
+        assertThat(BigDecimal(summary.getString("closingBalance.amount"))).isEqualByComparingTo("1075.00")
+        given().get("/api/v1/statements/$BROKEN_ACCOUNT").then()
+            .statusCode(200)
+            .body("size()", equalTo(0))
     }
 
-    private companion object {
-        const val BUDGET_NANOS = 60_000_000_000L
-        const val POLL_INTERVAL_MILLIS = 250L
+    private fun awaitCloseRun(): Map<String, Any?> {
+        val deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos()
+        while (System.nanoTime() < deadline) {
+            val runs = given().config(
+                config().httpClient(
+                    httpClientConfig()
+                        .setParam("http.connection.timeout", 5000)
+                        .setParam("http.socket.timeout", 5000),
+                ),
+            ).get("/api/v1/statements/close-runs").then()
+                .statusCode(200).extract().jsonPath().getList<Map<String, Any?>>("")
+            runs.firstOrNull { it["pocketsClosed"] == 1 }?.let { return it }
+            Thread.sleep(250)
+        }
+        error("The scheduled close never persisted a successful pocket")
     }
 }
