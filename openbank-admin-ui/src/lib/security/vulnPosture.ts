@@ -227,16 +227,16 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
     || i.cronJobJobs === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
-  // operatorScrapedAt is the last SUCCESSFUL scrape over a 3h window, so it survives a
-  // restart in which the target briefly disappears. Order matters:
-  //   no successful scrape in 3h            -> unknown (never scraped, or gone for good)
-  //   target present and reporting up == 0  -> stale  (operator down right now)
-  //   last success older than 2h            -> stale
-  //   target absent but success within 2h   -> carry on (restart tolerance)
+  // One state per input (ADR-0408 D3):
+  //   scrape target absent (scaled to 0, removed) -> unknown
+  //   no successful scrape in 3h                  -> unknown
+  //   target present, up == 0                     -> stale
+  //   last successful scrape older than 2h        -> stale
+  if (i.operatorUp.length === 0) return unknown('operator-not-scraped', kevKnown)
   const scrapedAtSec = i.operatorScrapedAt.length ? Math.max(...i.operatorScrapedAt.map(s => s.value)) : NaN
   if (!Number.isFinite(scrapedAtSec)) return unknown('operator-not-scraped', kevKnown)
   const observedAt = new Date(scrapedAtSec * 1000).toISOString()
-  const down = i.operatorUp.length > 0 && !i.operatorUp.some(s => s.value === 1)
+  const down = !i.operatorUp.some(s => s.value === 1)
   const old = i.now - scrapedAtSec * 1000 > STALE_AFTER_MS
   if (down || old) {
     return {
