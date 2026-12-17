@@ -17,6 +17,7 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
+import io.restassured.response.Response
 import io.smallrye.mutiny.coroutines.asUni
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -26,9 +27,13 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.sql.Connection
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import javax.sql.DataSource
 
 @QuarkusTest
 @QuarkusTestResource(PostgresRedpandaTestResource::class)
@@ -153,6 +158,89 @@ class HoldSnapshotConcurrencyIT {
         assertThat(after.bookedAmount).isEqualByComparingTo("900")
         assertThat(after.availableAmount).isEqualByComparingTo("800")
         assertThat(after.reservedAmount).isEqualByComparingTo("100")
+    }
+
+    @Inject lateinit var dataSource: DataSource
+
+    @Test
+    fun `concurrent HTTP holds share fresh cover and keep the natural key on the pocket`() {
+        val account = UUID.randomUUID()
+        initialize(account)
+        val references = List(3) { UUID.randomUUID().toString() }
+        val executor = Executors.newFixedThreadPool(references.size)
+        val responses = try {
+            dataSource.connection.use { connection ->
+                connection.autoCommit = false
+                lockPocket(connection, account)
+                val pending = references.map { reference ->
+                    executor.submit<Response> { reserve(account, reference) }
+                }
+                // Observe at least two overlapping writers while the database row is locked.
+                awaitConcurrentPocketWriters()
+                connection.commit()
+                pending.map { it.get(20, TimeUnit.SECONDS) }
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+        assertThat(responses.map { it.statusCode }).containsExactlyInAnyOrder(201, 201, 422)
+        val successful = responses.first { it.statusCode == 201 }.jsonPath()
+        val acceptedReference = successful.getString("referenceId")
+        val replay = reserve(account, acceptedReference).then().statusCode(201).extract()
+        assertThat(replay.path<String>("id")).isEqualTo(successful.getString("id"))
+        assertThat(readCount("SELECT count(*) FROM balance_holds WHERE account_id = '$account'")).isEqualTo(2)
+        assertThat(
+            readCount(
+                "SELECT count(*) FROM balance_outbox WHERE aggregate_id = '$account' AND event_type = 'HOLD_PLACED'",
+            ),
+        ).isEqualTo(2)
+        val pocket = onContext { requireNotNull(balances.findByAccountIdAndCurrency(account, "CZK")) }
+        assertThat(pocket.bookedAmount).isEqualByComparingTo("200")
+        assertThat(pocket.availableAmount).isEqualByComparingTo("0")
+        assertThat(pocket.reservedAmount).isEqualByComparingTo("200")
+
+        val other = UUID.randomUUID()
+        reserve(other, acceptedReference).then().statusCode(404)
+        initialize(other)
+        val independent = reserve(other, acceptedReference).then().statusCode(201).extract()
+        assertThat(independent.path<String>("id")).isNotEqualTo(successful.getString("id"))
+    }
+
+    private fun lockPocket(connection: Connection, account: UUID) {
+        connection.prepareStatement(
+            "SELECT id FROM balances WHERE account_id = ? AND currency = 'CZK' FOR UPDATE",
+        ).use { statement ->
+            statement.setObject(1, account)
+            statement.executeQuery().use { assertThat(it.next()).isTrue() }
+        }
+    }
+
+    private fun initialize(account: UUID) {
+        given().contentType("application/json").body(mapOf("currency" to "CZK", "initialAmount" to "200"))
+            .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+    }
+
+    private fun reserve(account: UUID, reference: String): Response = given().contentType("application/json").body(
+        mapOf("currency" to "CZK", "amount" to "100", "reason" to "test cover", "referenceId" to reference),
+    ).post("/api/v1/balances/$account/holds")
+
+    private fun readCount(sql: String): Int = dataSource.connection.use { connection ->
+        connection.createStatement().use { statement ->
+            statement.executeQuery(sql).use { rows ->
+                check(rows.next())
+                rows.getInt(1)
+            }
+        }
+    }
+
+    private fun awaitConcurrentPocketWriters() {
+        val sql = "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%balances%'"
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (System.nanoTime() < deadline) {
+            if (readCount(sql) >= 2) return
+            Thread.sleep(25)
+        }
+        error("Concurrent HTTP writers did not reach the locked balance row")
     }
 
     private fun <T> onContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {

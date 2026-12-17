@@ -5,15 +5,22 @@
 package com.openbank.balance.infrastructure.persistence.repository
 
 import com.openbank.balance.application.port.out.*
+import com.openbank.balance.application.usecase.BalanceNotFoundException
 import com.openbank.balance.domain.model.*
-import com.openbank.balance.infrastructure.persistence.entity.*
+import com.openbank.balance.infrastructure.persistence.entity.BalanceEntity
+import com.openbank.balance.infrastructure.persistence.entity.BalanceHoldEntity
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
+import io.smallrye.mutiny.coroutines.asUni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.LockModeType
 import jakarta.persistence.OptimisticLockException
 import jakarta.persistence.Tuple
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.OffsetDateTime
@@ -229,6 +236,25 @@ class HoldRepositoryImpl(
                 }
             }
             .map { entity -> entity?.toDomain() ?: throw IllegalStateException("Hold not found for update") }
+    }.awaitSuspending()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override suspend fun withReservationLock(
+        accountId: UUID,
+        currency: String,
+        reserve: suspend () -> BalanceHold,
+    ): BalanceHold = Panache.withTransaction {
+        balanceRepo.find("accountId = ?1 and currency = ?2", accountId, currency)
+            .withLock(LockModeType.PESSIMISTIC_WRITE)
+            .firstResult()
+            .flatMap { pocket ->
+                if (pocket == null) {
+                    throw BalanceNotFoundException("Balance not found for account=$accountId")
+                }
+                // Resume on the locked session's Vert.x context. Nested repo reads and writes reuse
+                // this transaction until the reservation and its outbox commit.
+                CoroutineScope(Dispatchers.Unconfined).async { reserve() }.asUni()
+            }
     }.awaitSuspending()
 
     // Transactional outbox (#8510): hold insert + balance reservation + HOLD_PLACED outbox row in
