@@ -350,6 +350,12 @@ producer conflict / fact mismatch 409 (terminal, dead-lettered by the producer).
 Residual: the check proves the journal exists and matches, and the type is bound per producer; it cannot prove the customer-facing `description` is right (the text is the producer's). transaction-service is under deploy holds (#13231, #13888), so the code can merge
 while deployment follows the holds' release conditions.
 
+### Versioned Temporal worker synthetic Balance cover (ADR-0355)
+
+The named Transaction M2M client places a synthetic reservation through the scoped Balance route only for persisted synthetic transactions. The worker requires the response to confirm synthetic origin before advancing to Ledger. Balance enforces the approved synthetic source scope and derives origin from the durable reservation when releasing it. The caller retains the established booking-context handling and workflow activity signatures.
+
+A genuine outbound pilot also requires end-to-end proof that the synthetic Ledger posting and Balance booked projection preserve that classification.
+
 ## 5. Residual risks / assumptions
 
 Outbox v2 acknowledges `transaction_outbox` rows only when a dispatcher owns the current claim token. A stale worker may still deliver an event, so downstream deduplication by event ID remains required. The compatibility rollout pauses all v1 dispatchers before v2 claims begin. The existing SENT retention and synthetic origin rules continue to apply.
