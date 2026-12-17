@@ -37,6 +37,11 @@ cases += [('root-scanner-config', ['.gitleaks.toml', '.gitleaksignore'], 'empty'
           ('root-dockerignore', ['.dockerignore'], 'full'), ('build-logic-script', ['build-logic/build.gradle.kts'], 'full'),
           ('verification-metadata-only', ['gradle/verification-metadata.xml'], 'vmeta'),
           ('verification-metadata-and-catalog', ['gradle/verification-metadata.xml', 'gradle/libs.versions.toml'], 'full')]
+# Exact tooling-only PR #19079. The benchmark's Python lint and unittest gates are separate
+# from Services CI; the general unknown-input fallback still covers arbitrary perf files.
+cases += [('governed-benchmark-tooling', ['perf/profiles/adr-0356-soak-schedule.md',
+                                        'perf/scripts/adr_0356_soak_schedule.py',
+                                        'perf/tests/test_adr_0356_soak_schedule.py'], 'empty')]
 # Boot-shape lock (PR #17848): a production change to the shared runtime/domain libraries compiles
 # into EVERY deployable service, including those without quarkus-scheduler or Kafka, so it must
 # select the whole fleet on both events. A narrower (canary) set would never boot the shapes it
