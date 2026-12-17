@@ -3,7 +3,16 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import test from "node:test";
-import { buildFixtureManifest, fixtureHandoffRequest, handoffFixtureManifest, validateFixtureOrigin, validateFixturePoolSizes } from "../k6/fixture-handoff.mjs";
+import { buildFixtureManifest, fixtureHandoffRequest, handoffFixtureManifest, parsePreparedFixtureManifest, validateFixtureOrigin, validateFixturePoolSizes } from "../k6/fixture-handoff.mjs";
+
+const PREPARED_INDEPENDENT = [
+  "22222222-2222-4222-8222-222222222221",
+  "22222222-2222-4222-8222-222222222222",
+];
+const PREPARED_CONTENTION = [
+  "22222222-2222-4222-8222-222222222223",
+  "22222222-2222-4222-8222-222222222224",
+];
 
 test("k6 setup handoff reaches a loopback consumer with synthetic IDs and no credentials", async (t) => {
   let received;
@@ -71,4 +80,21 @@ test("contract builder and consumer reject unsafe or malformed fixture sets", ()
   assert.throws(() => fixtureHandoffRequest("https://127.0.0.1:8080", manifest), /loopback/);
   assert.throws(() => fixtureHandoffRequest("http://user:pass@127.0.0.1:8080", manifest), /loopback/);
   assert.throws(() => fixtureHandoffRequest("http://127.0.0.1:8080", { ...manifest, access_token: "must-not-ship" }), /schema/);
+});
+
+test("prepared manifest mode accepts only exact bounded pre-funded account pools", () => {
+  const manifest = buildFixtureManifest(PREPARED_INDEPENDENT, PREPARED_CONTENTION, "CZK", "1000000.00");
+  assert.deepEqual(parsePreparedFixtureManifest(manifest, 2, 2), manifest);
+  assert.throws(() => parsePreparedFixtureManifest(manifest, 3, 2), /configured bounded sizes/);
+  assert.throws(() => parsePreparedFixtureManifest({ ...manifest, extra: "unexpected" }, 2, 2), /schema version/);
+  assert.throws(() => parsePreparedFixtureManifest({ ...manifest, source: "untrusted" }, 2, 2), /schema version/);
+  assert.throws(() => parsePreparedFixtureManifest({ ...manifest, funding_amount: "0.01" }, 2, 2), /funding metadata/);
+  assert.throws(() => parsePreparedFixtureManifest({
+    ...manifest,
+    contention_account_ids: [PREPARED_INDEPENDENT[0], PREPARED_CONTENTION[1]],
+  }, 2, 2), /unique across both pools/);
+  assert.throws(() => parsePreparedFixtureManifest({
+    ...manifest,
+    independent_account_ids: ["not-a-uuid", PREPARED_INDEPENDENT[1]],
+  }, 2, 2), /canonical UUIDs/);
 });

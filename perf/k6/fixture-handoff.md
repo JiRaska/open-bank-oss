@@ -45,3 +45,11 @@ Set `FIXTURE_OWNER_PREFLIGHT_ONLY=true` to stop after the owner check without ru
 benchmark's transfer scenarios. Setup still creates and funds synthetic accounts, so this
 remains an owned-loopback-only workflow; it is not a capacity run or qualification. Never use
 this flow against shared clusters or real banking endpoints.
+
+To consume an already prepared and funded local fixture, set `FIXTURE_PREPARED_MANIFEST_FILE` to
+its private exact v1 manifest file and keep `FIXTURE_OWNER_PREFLIGHT_ONLY=true`. This mode reads
+the bounded manifest, skips Keycloak token minting and all account/funding calls, binds the same
+manifest to the local run receiver, and requires the existing authenticated Edge owner/funding
+verification before exiting. It still does not dispatch transfer scenarios. The owner plan and
+private Party-token file remain required; the manifest is not treated as proof of ownership or
+funding.

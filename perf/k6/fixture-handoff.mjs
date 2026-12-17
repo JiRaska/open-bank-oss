@@ -3,6 +3,8 @@
 
 const MAX_FIXTURE_IDS = 23;
 const MAX_BODY_BYTES = 16 * 1024;
+const FIXTURE_SOURCE = "open-bank-oss/perf/k6/money-path-write-benchmark";
+const FIXTURE_ACCOUNT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function localEndpoint(origin) {
   const match = /^(http):\/\/(localhost|127\.0\.0\.1|\[::1\])(?::([1-9][0-9]{0,4}))?$/.exec(origin ?? "");
@@ -35,11 +37,50 @@ export function buildFixtureManifest(independentAccounts, contentionAccounts, cu
   }
   return {
     schema_version: 1,
-    source: "open-bank-oss/perf/k6/money-path-write-benchmark",
+    source: FIXTURE_SOURCE,
     currency,
     funding_amount: fundingAmount,
     independent_account_ids: [...independentAccounts],
     contention_account_ids: [...contentionAccounts],
+  };
+}
+
+/**
+ * Validate an immutable manifest from an already prepared local fixture. This path is used
+ * only by the owner-preflight-only mode; the separate Edge observer still proves ownership
+ * and booked/available funding before the setup returns.
+ */
+export function parsePreparedFixtureManifest(manifest, independentCount, contentionCount) {
+  const keys = ["schema_version", "source", "currency", "funding_amount", "independent_account_ids", "contention_account_ids"];
+  if (!manifest || Object.keys(manifest).sort().join(",") !== keys.slice().sort().join(",")
+      || manifest.schema_version !== 1 || manifest.source !== FIXTURE_SOURCE) {
+    throw new Error("prepared fixture manifest does not match schema version 1");
+  }
+  if (manifest.currency !== "CZK" || manifest.funding_amount !== "1000000.00") {
+    throw new Error("prepared fixture funding metadata does not match the local k6 contract");
+  }
+  const independent = manifest.independent_account_ids;
+  const contention = manifest.contention_account_ids;
+  if (!Array.isArray(independent) || !Array.isArray(contention)
+      || independent.length !== independentCount || contention.length !== contentionCount
+      || independent.length < 2 || contention.length < 2
+      || independent.length + contention.length > MAX_FIXTURE_IDS) {
+    throw new Error("prepared fixture account pools do not match the configured bounded sizes");
+  }
+  const ids = [...independent, ...contention];
+  if (ids.some((id) => typeof id !== "string" || !FIXTURE_ACCOUNT_UUID.test(id))) {
+    throw new Error("prepared fixture account IDs must be canonical UUIDs");
+  }
+  if (new Set(ids).size !== ids.length) {
+    throw new Error("prepared fixture account IDs must be unique across both pools");
+  }
+  return {
+    schema_version: 1,
+    source: FIXTURE_SOURCE,
+    currency: manifest.currency,
+    funding_amount: manifest.funding_amount,
+    independent_account_ids: [...independent],
+    contention_account_ids: [...contention],
   };
 }
 

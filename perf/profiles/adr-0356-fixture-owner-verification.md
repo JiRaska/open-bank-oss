@@ -62,7 +62,9 @@ Run the producer with `FIXTURE_HANDOFF_URL=http://127.0.0.1:8765`,
 to schema version 1 with `independent_parties` and `contention_parties` arrays of
 `{party_id, account_count}`. Every Party must have at least two accounts in each pool where it
 appears, and each pool's counts must equal the configured k6 pool size.
-`FIXTURE_OWNER_PREFLIGHT_ONLY=true` performs local account creation/funding and authenticated
-ownership verification, then exits without dispatching the transfer scenarios. The ordinary
-benchmark mode remains available after the same verifier succeeds. This is a bounded fixture
-preparation and read-verification step, not a capacity run or a qualification.
+`FIXTURE_OWNER_PREFLIGHT_ONLY=true` performs authenticated ownership verification, then exits
+without dispatching transfer scenarios. Without `FIXTURE_PREPARED_MANIFEST_FILE`, its existing
+setup path still creates and funds accounts. With that variable set to a private exact v1 manifest
+from an already completed owned fixture run, setup skips token minting, account creation and
+funding; the unchanged owner observer must still confirm each account's owner and funded balance.
+This consumes previously prepared fixtures and is not a capacity run or a qualification.

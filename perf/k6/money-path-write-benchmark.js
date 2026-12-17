@@ -38,7 +38,7 @@
 import http from "k6/http";
 import { check, sleep } from "k6";
 import { Trend, Counter } from "k6/metrics";
-import { buildFixtureManifest, handoffFixtureManifest, validateFixtureOrigin, validateFixturePoolSizes } from "./fixture-handoff.mjs";
+import { buildFixtureManifest, handoffFixtureManifest, parsePreparedFixtureManifest, validateFixtureOrigin, validateFixturePoolSizes } from "./fixture-handoff.mjs";
 import {
   buildFixtureOwnerAssignments,
   handoffFixtureOwnerAssignments,
@@ -76,8 +76,18 @@ const FUNDING_AMOUNT = "1000000.00";
 const TRANSFER_AMOUNT = "10.00";
 const OWNER_VERIFICATION_ENABLED = Boolean(__ENV.FIXTURE_OWNER_VERIFICATION_URL || __ENV.FIXTURE_OWNER_GROUP_PLAN);
 const OWNER_PREFLIGHT_ONLY = __ENV.FIXTURE_OWNER_PREFLIGHT_ONLY === "true";
+const PREPARED_FIXTURE_MANIFEST_CONFIGURED = Boolean(__ENV.FIXTURE_PREPARED_MANIFEST_FILE);
+const PREPARED_FIXTURE_MANIFEST_JSON = PREPARED_FIXTURE_MANIFEST_CONFIGURED
+  ? open(__ENV.FIXTURE_PREPARED_MANIFEST_FILE)
+  : null;
 if (__ENV.FIXTURE_OWNER_PREFLIGHT_ONLY && !["true", "false"].includes(__ENV.FIXTURE_OWNER_PREFLIGHT_ONLY)) {
   throw new Error("FIXTURE_OWNER_PREFLIGHT_ONLY must be 'true' or 'false'");
+}
+if (PREPARED_FIXTURE_MANIFEST_CONFIGURED && !PREPARED_FIXTURE_MANIFEST_JSON.trim()) {
+  throw new Error("FIXTURE_PREPARED_MANIFEST_FILE must contain a prepared manifest");
+}
+if (PREPARED_FIXTURE_MANIFEST_JSON !== null && !OWNER_PREFLIGHT_ONLY) {
+  throw new Error("FIXTURE_PREPARED_MANIFEST_FILE requires FIXTURE_OWNER_PREFLIGHT_ONLY=true");
 }
 
 const postLatency = new Trend("txn_post_ms", true);
@@ -195,38 +205,47 @@ export function setup() {
     );
     validateFixtureOwnerOrigin(ownerUrl);
   }
-  const token = getToken();
-  function fund(id) {
-    if (!postTransaction(token, "CREDIT", null, id, FUNDING_AMOUNT)) {
-      throw new Error("account funding failed; no benchmark scenarios were started");
+  const preparedManifest = PREPARED_FIXTURE_MANIFEST_JSON !== null
+    ? parsePreparedFixtureManifest(
+      JSON.parse(PREPARED_FIXTURE_MANIFEST_JSON),
+      INDEPENDENT_POOL_SIZE,
+      CONTENTION_POOL_SIZE,
+    )
+    : null;
+  const token = preparedManifest ? null : getToken();
+  const independentAccounts = preparedManifest ? [...preparedManifest.independent_account_ids] : [];
+  const contentionAccounts = preparedManifest ? [...preparedManifest.contention_account_ids] : [];
+  if (!preparedManifest) {
+    function fund(id) {
+      if (!postTransaction(token, "CREDIT", null, id, FUNDING_AMOUNT)) {
+        throw new Error("account funding failed; no benchmark scenarios were started");
+      }
     }
-  }
 
-  const independentAccounts = [];
-  const independentPartyIds = ownerPlan
-    ? ownerPlan.independent_parties.flatMap(({ party_id, account_count }) => Array(account_count).fill(party_id))
-    : [];
-  for (let i = 0; i < INDEPENDENT_POOL_SIZE; i++) {
-    const id = openAccount(token, ownerPlan ? independentPartyIds[i] : undefined);
-    fund(id);
-    independentAccounts.push(id);
-  }
+    const independentPartyIds = ownerPlan
+      ? ownerPlan.independent_parties.flatMap(({ party_id, account_count }) => Array(account_count).fill(party_id))
+      : [];
+    for (let i = 0; i < INDEPENDENT_POOL_SIZE; i++) {
+      const id = openAccount(token, ownerPlan ? independentPartyIds[i] : undefined);
+      fund(id);
+      independentAccounts.push(id);
+    }
 
-  const contentionAccounts = [];
-  const contentionPartyIds = ownerPlan
-    ? ownerPlan.contention_parties.flatMap(({ party_id, account_count }) => Array(account_count).fill(party_id))
-    : [];
-  for (let i = 0; i < CONTENTION_POOL_SIZE; i++) {
-    const id = openAccount(token, ownerPlan ? contentionPartyIds[i] : undefined);
-    fund(id);
-    contentionAccounts.push(id);
+    const contentionPartyIds = ownerPlan
+      ? ownerPlan.contention_parties.flatMap(({ party_id, account_count }) => Array(account_count).fill(party_id))
+      : [];
+    for (let i = 0; i < CONTENTION_POOL_SIZE; i++) {
+      const id = openAccount(token, ownerPlan ? contentionPartyIds[i] : undefined);
+      fund(id);
+      contentionAccounts.push(id);
+    }
   }
 
   // Optional fixture bridge for a separately-run local harness. It receives only synthetic
   // account IDs and funding metadata; the Keycloak token and client secret stay inside k6.
   // Leaving FIXTURE_HANDOFF_URL unset preserves the original benchmark behavior.
   if (handoffEnabled) {
-    const manifest = buildFixtureManifest(independentAccounts, contentionAccounts, CURRENCY, FUNDING_AMOUNT);
+    const manifest = preparedManifest ?? buildFixtureManifest(independentAccounts, contentionAccounts, CURRENCY, FUNDING_AMOUNT);
     handoffFixtureManifest((url, body, params) => http.post(url, body, params), __ENV.FIXTURE_HANDOFF_URL, manifest);
   }
   if (ownerPlan) {
@@ -242,12 +261,13 @@ export function setup() {
 }
 
 export const options = {
-  // The opt-in setup performs bounded account creation/funding plus at most 60s of Edge reads.
-  // At the 23-account ceiling, sequential 30s transaction waits still fit within this bound.
+  // Owner verification is bounded by the local observer; setup may create/fund the fixture or
+  // consume an already prepared manifest without business writes. The transfer scenarios remain
+  // unchanged unless the explicit preflight-only mode is selected.
   setupTimeout: OWNER_VERIFICATION_ENABLED ? "15m" : "60s",
   scenarios: OWNER_PREFLIGHT_ONLY ? {
-    // Setup creates and funds the local fixture, then verifies each Party/account through
-    // Customer Edge. This explicit mode stops before any transfer workload is dispatched.
+    // Setup verifies each Party/account through Customer Edge. It may create/fund a fixture or
+    // consume an already prepared manifest; this mode never dispatches transfer workload.
     owner_fixture_preflight: {
       executor: "shared-iterations",
       vus: 1,
