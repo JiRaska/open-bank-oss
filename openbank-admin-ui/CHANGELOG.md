@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.48.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.2...admin-ui-v4.48.0) (2026-12-17)
+
+
+### Features
+
+* **observability:** add engineering pulse and evidence views ([#19161](https://github.com/JiRaska/open-bank-oss/issues/19161)) ([4212375](https://github.com/JiRaska/open-bank-oss/commit/4212375149d13c074605251a213fbbc5e0350522))
+
 ## [4.47.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.1...admin-ui-v4.47.2) (2026-12-16)
 
 
