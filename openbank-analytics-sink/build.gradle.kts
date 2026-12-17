@@ -19,7 +19,7 @@ plugins {
     id("openbank.dependency-vulnerability-pins")
 }
 group = "com.openbank"
-version = "0.1.0-SNAPSHOT"
+version = file("version.txt").readText().trim()
 
 // This service does not apply openbank.quarkus-service because it has no OLTP database.
 // Publish the same exact-source build fact as the convention-managed services.
