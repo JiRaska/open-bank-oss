@@ -252,6 +252,11 @@ DECLARED_EXTERNAL_EGRESS = {
     ("openbank-infra/gitops/components/regulatory-obligations-watcher",
      "regulatory-obligations-watcher", "regulatory-obligations-watcher-egress-github"):
         ("regulatory-obligations-watcher", "openbank-regulatory-obligations-watcher", GITHUB_API_CIDRS),
+    # vuln-intel-watcher (ADR-0408 S4) writes the same way (draft.ticket only), so it gets the same
+    # GitHub-API-only exception; OSV is read through the broker, never directly.
+    ("openbank-infra/gitops/components/vuln-intel-watcher",
+     "vuln-intel-watcher", "vuln-intel-watcher-egress-github"):
+        ("vuln-intel-watcher", "openbank-vuln-intel-watcher", GITHUB_API_CIDRS),
 }
 RULES_YAML = REPO / "openbank-libs" / "governance" / "rules.yaml"
 
@@ -728,7 +733,9 @@ def self_test() -> int:
                          "egress": [{"to": [{"ipBlock": ip}], "ports": [{"protocol": "TCP", "port": port}]}]}}
 
     full = sorted(REQUIRED_EXCEPT)
-    (decl_dir, decl_ns, decl_name), = DECLARED_EXTERNAL_EGRESS
+    # The fixtures below are built around the regulatory-obligations-watcher declaration; pick it
+    # by name so adding a second declared exception does not change what the self-test exercises.
+    (decl_dir, decl_ns, decl_name), = (k for k in DECLARED_EXTERNAL_EGRESS if k[1] == "regulatory-obligations-watcher")
     decl_dir += "/"
 
     def decl(cidrs, port=443, d=decl_dir, ns=decl_ns, sel=None, extra=()):
