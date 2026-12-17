@@ -20,22 +20,30 @@ export type BadgeView =
   | { kind: 'loading' }
   | { kind: 'unknown'; reason: string }
   | { kind: 'stale'; observedAt: string | null; reason: string }
-  | { kind: 'ok'; critical: number; high: number; medium: number; kev: number | null; observedAt: string | null }
+  | (Counted & { kind: 'ok' })
+  | (Counted & { kind: 'partial' })
+
+type Counted = {
+  critical: number; high: number; medium: number; kev: number | null; observedAt: string | null
+  coverage: { running: number; scanned: number } | null
+}
 
 /** Pure mapping from the BFF payload to what the badge may show. Anything unexpected is unknown. */
 export function badgeView(payload: unknown): BadgeView {
   const p = payload as Partial<PostureSummary> | null
   if (!p || typeof p !== 'object') return { kind: 'unknown', reason: 'no-response' }
   if (p.state === 'stale') return { kind: 'stale', observedAt: p.observedAt ?? null, reason: p.reason ?? 'stale' }
-  if (p.state !== 'ok') return { kind: 'unknown', reason: p.reason ?? 'unknown' }
+  if (p.state !== 'ok' && p.state !== 'partial') return { kind: 'unknown', reason: p.reason ?? 'unknown' }
+  const cov = p.coverage
+  if (p.state === 'partial' && !(cov && cov.scanned < cov.running)) return { kind: 'unknown', reason: 'malformed-coverage' }
   const c = p.counts
   if (!c || ![c.critical, c.high, c.medium].every(n => Number.isInteger(n) && n >= 0)) {
     return { kind: 'unknown', reason: 'malformed-counts' }
   }
   return {
-    kind: 'ok', critical: c.critical, high: c.high, medium: c.medium,
+    ...(p.state === 'partial' ? { kind: 'partial' as const } : { kind: 'ok' as const }), critical: c.critical, high: c.high, medium: c.medium,
     kev: p.kev?.state === 'ok' && typeof p.kev.count === 'number' ? p.kev.count : null,
-    observedAt: p.observedAt ?? null,
+    observedAt: p.observedAt ?? null, coverage: cov ?? null,
   }
 }
 
@@ -74,14 +82,16 @@ export function VulnPostureBadge({ canOpenDetail }: { canOpenDetail: boolean }) 
 
   let body: React.ReactNode
   let title: string
-  if (view.kind === 'ok') {
+  if (view.kind === 'ok' || view.kind === 'partial') {
+    // partial: counts are a lower bound, so every number carries a ≥ and the tooltip says why.
+    const ge = view.kind === 'partial' ? '≥' : ''
     const worst = view.critical > 0 ? 'var(--danger, #dc2626)' : view.high > 0 ? 'var(--warning, #d97706)' : 'var(--success, #16a34a)'
     const Icon = view.critical + view.high > 0 ? ShieldAlert : ShieldCheck
     body = <>
       <Icon size={12} color={worst} aria-hidden="true" />
-      <span style={chip('rgba(220,38,38,.12)', 'var(--danger, #dc2626)')}>C {view.critical}</span>
-      <span style={chip('rgba(217,119,6,.12)', 'var(--warning, #d97706)')}>H {view.high}</span>
-      <span style={chip('rgba(100,116,139,.12)', 'var(--text-secondary)')}>M {view.medium}</span>
+      <span style={chip('rgba(220,38,38,.12)', 'var(--danger, #dc2626)')}>C {ge}{view.critical}</span>
+      <span style={chip('rgba(217,119,6,.12)', 'var(--warning, #d97706)')}>H {ge}{view.high}</span>
+      <span style={chip('rgba(100,116,139,.12)', 'var(--text-secondary)')}>M {ge}{view.medium}</span>
       {view.kev !== null && view.kev > 0 && <span style={chip('var(--danger, #dc2626)', '#fff')}>KEV {view.kev}</span>}
     </>
     title = t(
@@ -90,6 +100,9 @@ export function VulnPostureBadge({ canOpenDetail }: { canOpenDetail: boolean }) 
       `Vulnerabilities in running images: ${view.critical} critical, ${view.high} high, ${view.medium} medium`
         + (view.kev === null ? '; KEV catalogue unavailable' : `; ${view.kev} actively exploited (KEV)`),
     ) + (view.observedAt ? `\n${t('Sken', 'Scan')}: ${view.observedAt}` : '')
+      + (view.kind === 'partial' && view.coverage
+        ? `\n${t('Neúplné pokrytí', 'Incomplete coverage')}: ${view.coverage.scanned}/${view.coverage.running} ${t('kontejnerů naskenováno, počty jsou spodní mez', 'containers scanned, counts are a lower bound')}`
+        : '')
   } else if (view.kind === 'stale') {
     body = <><ShieldQuestion size={12} aria-hidden="true" />{t('CVE data zastaralá', 'CVE data stale')}</>
     title = t('Inventář zranitelností není čerstvý', 'Vulnerability inventory is not fresh')

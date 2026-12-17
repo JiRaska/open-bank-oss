@@ -51,7 +51,8 @@ export default function VulnerabilitiesPage() {
   }, [data, query, severity, kevOnly])
 
   const s = data?.summary
-  const counted = s?.state === 'ok' && s.counts
+  const counted = (s?.state === 'ok' || s?.state === 'partial') && s.counts
+  const ge = s?.state === 'partial' ? '≥' : ''
   return <AuthGuard permission="system:view"><div style={{ padding: '28px 32px', maxWidth: 1400 }}>
     <PageHeader
       icon={<ShieldAlert size={20} />}
@@ -61,14 +62,18 @@ export default function VulnerabilitiesPage() {
         'Trivy Operator scans every running image. Each CVE counts once, minus VEX not_affected/fixed verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
     />
     {failure && <DataUnavailable kind={failure} feature={t('Zranitelnosti v clusteru', 'Cluster vulnerabilities')} lang={language} />}
-    {s && s.state !== 'ok' && <p role="alert" data-testid="posture-not-ok">
+    {s?.state === 'partial' && s.coverage && <p role="status" data-testid="posture-partial">
+      {t('Neúplné pokrytí', 'Incomplete coverage')}: {s.coverage.scanned}/{s.coverage.running}{' '}
+      {t('běžících kontejnerů má report. Počty níže jsou spodní mez.', 'running containers have a report. Counts below are a lower bound.')}
+    </p>}
+    {s && s.state !== 'ok' && s.state !== 'partial' && <p role="alert" data-testid="posture-not-ok">
       {s.state === 'stale' ? t('Inventář není čerstvý', 'Inventory is not fresh') : t('Stav není znám', 'Posture unknown')}
       {' '}({s.reason}){s.observedAt ? ` — ${s.observedAt}` : ''}
     </p>}
     {counted && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0,1fr))', gap: 12, margin: '16px 0' }}>
-      <StatCard label={t('Kritické', 'Critical')} value={s.counts!.critical} tone="danger" />
-      <StatCard label={t('Vysoké', 'High')} value={s.counts!.high} tone="warning" />
-      <StatCard label={t('Střední', 'Medium')} value={s.counts!.medium} tone="info" />
+      <StatCard label={t('Kritické', 'Critical')} value={`${ge}${s.counts!.critical}`} tone="danger" />
+      <StatCard label={t('Vysoké', 'High')} value={`${ge}${s.counts!.high}`} tone="warning" />
+      <StatCard label={t('Střední', 'Medium')} value={`${ge}${s.counts!.medium}`} tone="info" />
       <StatCard label="KEV" value={s.kev.state === 'ok' ? s.kev.count : t('neznámé', 'unknown')} tone="danger" />
       <StatCard label={t('Potlačeno VEX', 'Suppressed by VEX')} value={s.suppressedByVex ?? '—'} />
     </div>}

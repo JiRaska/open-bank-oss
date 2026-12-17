@@ -7,7 +7,7 @@
 // non-empty inventory may yield a zero.
 
 import { describe, it, expect } from 'vitest'
-import { summarisePosture, foldFindings, vexComponentsFor, type PostureInputs, type PromSample, type VexIndex } from '@/lib/security/vulnPosture'
+import { summarisePosture, foldFindings, vexComponentsFor, coverageOf, type PostureInputs, type PromSample, type VexIndex } from '@/lib/security/vulnPosture'
 import { badgeView } from '@/components/layout/VulnPostureBadge'
 
 const NOW = Date.parse('2026-12-17T12:00:00Z')
@@ -24,12 +24,21 @@ function row(vuln: string, severity: string, repo = 'openbank-account-service', 
   }
 }
 
+// One running container (accounts/account-service, owned by a ReplicaSet) with its report.
+const RUNNING: PromSample[] = [{ metric: { namespace: 'accounts', pod: 'acc-abc-1', container: 'app' }, value: 1 }]
+const OWNERS: PromSample[] = [{ metric: { namespace: 'accounts', pod: 'acc-abc-1', owner_kind: 'ReplicaSet', owner_name: 'acc-abc', owner_is_controller: 'true' }, value: 1 }]
+const REPORTS: PromSample[] = [{ metric: { namespace: 'accounts', resource_kind: 'ReplicaSet', resource_name: 'acc-abc', container_name: 'app' }, value: 5 }]
+
 function inputs(over: Partial<PostureInputs> = {}): PostureInputs {
   return {
     operatorUp: [{ metric: {}, value: 1 }],
     operatorScrapedAt: [{ metric: {}, value: nowSec - 30 }],
     inventorySize: [{ metric: {}, value: 120 }],
+    severityTotal: [{ metric: {}, value: 0 }],
     vulnerabilityRows: [],
+    reportKeys: REPORTS,
+    runningContainers: RUNNING,
+    podOwners: OWNERS,
     vex: NO_VEX,
     kev: new Set<string>(),
     now: NOW,
@@ -41,6 +50,9 @@ describe('no silent zero (vuln-posture-no-silent-zero)', () => {
   const cases: [string, Partial<PostureInputs>, 'stale' | 'unknown'][] = [
     ['prometheus unreachable', { operatorUp: null, operatorScrapedAt: null, inventorySize: null, vulnerabilityRows: null }, 'unknown'],
     ['one query failed', { vulnerabilityRows: null }, 'unknown'],
+    ['coverage query failed', { runningContainers: null }, 'unknown'],
+    ['per-CVE metric missing while images report findings', { severityTotal: [{ metric: {}, value: 42 }], vulnerabilityRows: [] }, 'unknown'],
+    ['no running inventory to compare against', { runningContainers: [] }, 'unknown'],
     ['operator never scraped', { operatorUp: [], operatorScrapedAt: [] }, 'unknown'],
     ['no image scanned yet', { inventorySize: [] }, 'unknown'],
     ['inventory counted as zero', { inventorySize: [{ metric: {}, value: 0 }] }, 'unknown'],
@@ -62,6 +74,15 @@ describe('no silent zero (vuln-posture-no-silent-zero)', () => {
     expect(s.state).toBe('ok')
     expect(s.counts).toEqual({ critical: 0, high: 0, medium: 0 })
     expect(badgeView(s)).toMatchObject({ kind: 'ok', critical: 0, high: 0, medium: 0 })
+  })
+
+  it('a running container without a report makes counts a labelled lower bound, never ok', () => {
+    const extra: PromSample = { metric: { namespace: 'party', pod: 'clamav-db-0', container: 'clamd' }, value: 1 }
+    const s = summarisePosture(inputs({ runningContainers: [...RUNNING, extra], vulnerabilityRows: [row('CVE-9', 'High')] }))
+    expect(s.state).toBe('partial')
+    expect(s.coverage).toEqual({ running: 2, scanned: 1 })
+    expect(badgeView(s)).toMatchObject({ kind: 'partial', high: 1 })
+    expect(badgeView({ ...s, coverage: { running: 2, scanned: 2 } }).kind).toBe('unknown')
   })
 
   it('the badge refuses anything that is not a well-formed ok payload', () => {
@@ -107,14 +128,41 @@ describe('VEX suppression', () => {
     expect(oneUncovered.findings[0].vex).toBeNull()
   })
 
-  it('applies fleet verdicts to every image and ignores under_investigation', () => {
-    const vex: VexIndex = { fleet: { 'CVE-1': 'fixed', 'CVE-2': 'under_investigation' }, components: {} }
-    const r = foldFindings([row('CVE-1', 'Critical', 'postgres'), row('CVE-2', 'Critical', 'postgres')], vex, null)
-    expect(r.findings.map(f => f.vulnId)).toEqual(['CVE-2'])
+  it('suppresses only not_affected: fixed is release-scoped and an older running build stays vulnerable', () => {
+    const vex: VexIndex = { fleet: {}, components: { 'account-service': { 'CVE-1': 'fixed', 'CVE-2': 'under_investigation' } } }
+    const r = foldFindings([row('CVE-1', 'Critical'), row('CVE-2', 'Critical')], vex, null)
+    expect(r.findings.map(f => f.vulnId).sort()).toEqual(['CVE-1', 'CVE-2'])
+  })
+
+  it('applies fleet verdicts only to openbank images, never to third-party ones', () => {
+    const vex: VexIndex = { fleet: { 'CVE-1': 'not_affected' }, components: {} }
+    const r = foldFindings([row('CVE-1', 'Critical', 'openbank-ledger-service'), row('CVE-1', 'Critical', 'postgres')], vex, null)
+    expect(r.findings.map(f => f.vulnId)).toEqual(['CVE-1'])
+    expect(foldFindings([row('CVE-1', 'High', 'openbank-ledger-service')], vex, null).findings).toHaveLength(0)
   })
 
   it('maps image repositories to VEX component names with and without -service', () => {
     expect(vexComponentsFor('openbank-account-service')).toEqual(['account-service', 'account'])
     expect(vexComponentsFor('ecr/openbank-domestic-payment')).toEqual(['domestic-payment', 'domestic-payment-service'])
+  })
+})
+
+describe('coverage', () => {
+  it('keys a controller-owned pod by its owner and a CNPG pod by itself', () => {
+    const running: PromSample[] = [
+      { metric: { namespace: 'ledger', pod: 'ledger-abc-1', container: 'app' }, value: 1 },
+      { metric: { namespace: 'ledger', pod: 'ledger-db-1', container: 'postgres' }, value: 1 },
+      { metric: { namespace: 'arc-runners', pod: 'runner-1', container: 'runner' }, value: 1 },
+    ]
+    const owners: PromSample[] = [
+      { metric: { namespace: 'ledger', pod: 'ledger-abc-1', owner_kind: 'ReplicaSet', owner_name: 'ledger-abc', owner_is_controller: 'true' }, value: 1 },
+      { metric: { namespace: 'ledger', pod: 'ledger-db-1', owner_kind: 'Cluster', owner_name: 'ledger-db', owner_is_controller: 'true' }, value: 1 },
+    ]
+    const reports: PromSample[] = [
+      { metric: { namespace: 'ledger', resource_kind: 'ReplicaSet', resource_name: 'ledger-abc', container_name: 'app' }, value: 1 },
+      { metric: { namespace: 'ledger', resource_kind: 'Pod', resource_name: 'ledger-db-1', container_name: 'postgres' }, value: 1 },
+    ]
+    expect(coverageOf(running, owners, reports)).toEqual({ running: 2, scanned: 2, missing: [] })
+    expect(coverageOf(running, owners, reports.slice(0, 1)).missing).toEqual(['ledger/Pod/ledger-db-1/postgres'])
   })
 })

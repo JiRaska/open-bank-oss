@@ -10,13 +10,18 @@
 // human VEX verdict (`not_affected` / `fixed`) suppresses for every image it appears in.
 //
 // The badge has three states and the third one is the point of this module (ADR-0253):
-//   ok      counts are backed by a scan inventory that is present and fresh;
+//   ok      counts are backed by a fresh inventory covering every running container;
+//   partial fresh, but some running containers have no report yet: counts are a LOWER
+//           bound and are labelled as such (never shown as the whole truth);
 //   stale   the operator is not being scraped, or its last scrape is too old;
-//   unknown Prometheus is unreachable, or no image has ever been scanned.
-// Only `ok` carries counts. A stale or unknown posture never renders as 0.
+//   unknown Prometheus is unreachable, nothing was scanned, or the inputs disagree.
+// stale and unknown carry no counts. A posture that is not backed by data never renders as 0.
+//
+// VEX: only `not_affected` suppresses. `fixed` is release-scoped (remediated in THAT
+// version); a pod still running an older build is exactly the case this count exists for.
 
 export type Severity = 'critical' | 'high' | 'medium'
-export type PostureState = 'ok' | 'stale' | 'unknown'
+export type PostureState = 'ok' | 'partial' | 'stale' | 'unknown'
 export type VexStatus = 'not_affected' | 'fixed' | 'affected' | 'under_investigation'
 
 export const STALE_AFTER_MS = 2 * 60 * 60 * 1000
@@ -50,7 +55,12 @@ export interface PostureSummary {
   observedAt: string | null
   source: 'trivy-operator'
   reason: string | null
+  /** Running containers (older than the grace period) with and without a report. */
+  coverage: { running: number; scanned: number } | null
 }
+
+/** Pods younger than this are not yet expected to have a report. */
+export const COVERAGE_GRACE_S = 60 * 60
 
 const SEVERITY_RANK: Record<Severity, number> = { medium: 1, high: 2, critical: 3 }
 
@@ -71,11 +81,11 @@ export function vexComponentsFor(imageRepository: string): string[] {
 
 /** A verdict that takes the CVE off the actionable count for this image. */
 function suppressesFor(vex: VexIndex, cve: string, imageRepository: string): VexStatus | null {
-  const fleet = vex.fleet[cve]
-  if (fleet === 'not_affected' || fleet === 'fixed') return fleet
+  const repo = imageRepository.split('/').pop() ?? imageRepository
+  // _fleet.vex.json describes the openbank base layer; third-party images do not inherit it.
+  if (repo.startsWith('openbank-') && vex.fleet[cve] === 'not_affected') return 'not_affected'
   for (const c of vexComponentsFor(imageRepository)) {
-    const s = vex.components[c]?.[cve]
-    if (s === 'not_affected' || s === 'fixed') return s
+    if (vex.components[c]?.[cve] === 'not_affected') return 'not_affected'
   }
   return null
 }
@@ -145,47 +155,99 @@ export interface PostureInputs {
   operatorScrapedAt: PromSample[] | null
   /** `count(trivy_image_vulnerabilities)` — scanned-image inventory size. */
   inventorySize: PromSample[] | null
+  /** `sum(trivy_image_vulnerabilities{severity=~"Critical|High|Medium"})`: the per-image totals. */
+  severityTotal: PromSample[] | null
   /** `trivy_vulnerability_id` samples. */
   vulnerabilityRows: PromSample[] | null
+  /** Report keys: `count by (namespace,resource_kind,resource_name,container_name) (trivy_image_vulnerabilities)`. */
+  reportKeys: PromSample[] | null
+  /** Running, past-grace containers: `kube_pod_container_info` joined to running pods older than the grace. */
+  runningContainers: PromSample[] | null
+  /** `kube_pod_owner` samples (pod -> controlling owner). */
+  podOwners: PromSample[] | null
   vex: VexIndex
   /** KEV catalogue ids; null when the catalogue could not be read. */
   kev: ReadonlySet<string> | null
   now: number
 }
 
-function unknown(reason: string, kevKnown: boolean): PostureSummary {
+/** Namespaces the operator is configured not to scan (gitops/apps/trivy-operator.yaml). */
+export const UNSCANNED_NAMESPACES = new Set(['arc-runners', 'kube-node-lease', 'trivy-system'])
+/** Owner kinds Trivy reports under the owner; any other owner (or none) reports as the Pod. */
+const REPORTED_OWNER_KINDS = new Set(['ReplicaSet', 'DaemonSet', 'StatefulSet', 'Job'])
+
+/**
+ * Running containers that have no vulnerability report. Trivy keys a report by the pod's
+ * controlling owner for ReplicaSet/DaemonSet/StatefulSet/Job and by the Pod itself otherwise
+ * (e.g. CNPG instance pods, owned by a Cluster CR).
+ */
+export function coverageOf(runningContainers: PromSample[], podOwners: PromSample[], reportKeys: PromSample[]): {
+  running: number; scanned: number; missing: string[]
+} {
+  const owner = new Map<string, { kind: string; name: string }>()
+  for (const o of podOwners) {
+    const m = o.metric
+    if (m.owner_is_controller !== 'true' || !REPORTED_OWNER_KINDS.has(m.owner_kind ?? '')) continue
+    owner.set(`${m.namespace}/${m.pod}`, { kind: m.owner_kind, name: m.owner_name })
+  }
+  const reported = new Set(reportKeys.map(r =>
+    `${r.metric.namespace}/${r.metric.resource_kind}/${r.metric.resource_name}/${r.metric.container_name}`))
+  const required = new Set<string>()
+  for (const c of runningContainers) {
+    const m = c.metric
+    if (!m.namespace || !m.pod || !m.container || UNSCANNED_NAMESPACES.has(m.namespace)) continue
+    const o = owner.get(`${m.namespace}/${m.pod}`) ?? { kind: 'Pod', name: m.pod }
+    required.add(`${m.namespace}/${o.kind}/${o.name}/${m.container}`)
+  }
+  const missing = [...required].filter(k => !reported.has(k)).sort()
+  return { running: required.size, scanned: required.size - missing.length, missing }
+}
+
+function unknown(reason: string, kevKnown: boolean, observedAt: string | null = null): PostureSummary {
   return {
     state: 'unknown', counts: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
-    suppressedByVex: null, observedAt: null, source: 'trivy-operator', reason,
+    suppressedByVex: null, observedAt, source: 'trivy-operator', reason, coverage: null,
   }
 }
 
 /** Decide the posture. Pure: every input is passed in, so each state is unit-testable. */
 export function summarisePosture(i: PostureInputs): PostureSummary {
   const kevKnown = i.kev !== null
-  if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null || i.vulnerabilityRows === null) {
+  if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null || i.vulnerabilityRows === null
+    || i.severityTotal === null || i.reportKeys === null || i.runningContainers === null || i.podOwners === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
   if (i.operatorUp.length === 0) return unknown('operator-not-scraped', kevKnown)
   const scrapedAtSec = Math.max(...i.operatorScrapedAt.map(s => s.value))
   const observedAt = Number.isFinite(scrapedAtSec) ? new Date(scrapedAtSec * 1000).toISOString() : null
   const scanned = i.inventorySize.reduce((n, s) => n + s.value, 0)
-  if (scanned <= 0) return { ...unknown('no-image-scanned-yet', kevKnown), observedAt }
+  if (scanned <= 0) return unknown('no-image-scanned-yet', kevKnown, observedAt)
   const up = i.operatorUp.some(s => s.value === 1)
   const fresh = observedAt !== null && i.now - scrapedAtSec * 1000 <= STALE_AFTER_MS
   if (!up || !fresh) {
     return {
       state: 'stale', counts: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
       suppressedByVex: null, observedAt, source: 'trivy-operator',
-      reason: !up ? 'operator-down' : 'scrape-older-than-2h',
+      reason: !up ? 'operator-down' : 'scrape-older-than-2h', coverage: null,
     }
   }
+  // The per-CVE metric is a separate operator switch (metricsVulnIdEnabled). If images report
+  // findings but no per-CVE series exist, counting the rows would read as a clean zero.
+  const totalFindings = i.severityTotal.reduce((n, s) => n + s.value, 0)
+  if (totalFindings > 0 && i.vulnerabilityRows.length === 0) {
+    return unknown('per-cve-metric-missing', kevKnown, observedAt)
+  }
+  const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys)
+  if (cov.running === 0) return unknown('no-running-inventory', kevKnown, observedAt)
   const { findings, suppressed } = foldFindings(i.vulnerabilityRows, i.vex, i.kev)
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0 }
   for (const f of findings) counts[f.severity] += 1
+  const complete = cov.scanned === cov.running
   return {
-    state: 'ok', counts,
+    state: complete ? 'ok' : 'partial', counts,
     kev: kevKnown ? { state: 'ok', count: findings.filter(f => f.kev).length } : { state: 'unknown', count: null },
-    suppressedByVex: suppressed, observedAt, source: 'trivy-operator', reason: null,
+    suppressedByVex: suppressed, observedAt, source: 'trivy-operator',
+    reason: complete ? null : `${cov.running - cov.scanned}-of-${cov.running}-containers-unscanned`,
+    coverage: { running: cov.running, scanned: cov.scanned },
   }
 }
