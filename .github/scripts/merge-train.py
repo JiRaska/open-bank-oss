@@ -3624,14 +3624,17 @@ def rest_pages(runs: list[dict]) -> list[list[dict]]:
 
 
 def paginate(path: str, key: str | None = None) -> list:
+    # Actions job responses include every step. A 100-job page can return
+    # 502 or time out on large workflow runs, even when smaller pages succeed.
+    page_size = 20 if key == "jobs" else 100
     out: list = []
     page = 1
     sep = "&" if "?" in path else "?"
     while True:
-        data = get(f"{path}{sep}per_page=100&page={page}")
+        data = get(f"{path}{sep}per_page={page_size}&page={page}")
         items = data[key] if key else data
         out += items
-        if len(items) < 100:
+        if len(items) < page_size:
             return out
         page += 1
 
@@ -17711,6 +17714,36 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                         check("api: a page-2 failure raises and never returns a partial check-run list",
                               part is None and len([u for u in calls if u.endswith("&page=2")]) == API_RETRY_ATTEMPTS,
                               f"part={part and len(part)} calls={len(calls)}")
+
+                        slept.clear()
+                        _api_slept[0] = 0.0
+                        jobs_path = "/repos/o/r/actions/runs/42/jobs?filter=latest"
+                        jobs = [{"id": n} for n in range(1, 287)]
+
+                        def actions_job_page(n, url):
+                            if not url.endswith(f"&per_page=20&page={n}"):
+                                return 502
+                            return {"total_count": len(jobs), "jobs": jobs[(n - 1) * 20:n * 20]}
+
+                        http, calls = stub_http(actions_job_page)
+                        globals()["_http_open"] = http
+                        result = paginate(jobs_path, "jobs")
+                        check("api: large Actions job lists use small pages and return every job in order",
+                              result == jobs and len(calls) == 15 and not slept,
+                              f"jobs={len(result)} calls={len(calls)}")
+
+                        slept.clear()
+                        _api_slept[0] = 0.0
+                        http, calls = stub_http(lambda n, url: actions_job_page(n, url) if n == 1 else 502)
+                        globals()["_http_open"] = http
+                        try:
+                            paginate(jobs_path, "jobs")
+                            raised = False
+                        except ApiAbort:
+                            raised = True
+                        check("api: Actions job pagination fails closed if a later page is unreadable",
+                              raised and len(calls) == API_RETRY_ATTEMPTS + 1,
+                              f"raised={raised} calls={len(calls)}")
                     finally:
                         globals()["_http_open"] = saved_open
                     reset()
