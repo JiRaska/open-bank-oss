@@ -30,6 +30,18 @@ The receiver gets a version 1 JSON object with exactly these fields:
 The handoff requires at least two IDs in each pool, and is capped at 23 account IDs and 16 KiB. It carries no access token, client ID,
 client secret, authorization header, party ID, or transaction data. The receiver must treat IDs
 as disposable synthetic fixtures and should bind only to loopback. It must not fund accounts or
-re-authenticate on behalf of this setup. A later workload driver must obtain its own local test
-credentials through its existing auth path; this manifest is fixture identity only. Do not use
+re-authenticate on behalf of this setup. This manifest alone does not prove ownership or funding.
+
+For the opt-in owner preflight, set `FIXTURE_OWNER_VERIFICATION_URL` and
+`FIXTURE_OWNER_GROUP_PLAN` as well. The producer uses the prepared Party IDs to open accounts,
+posts the same local setup funding, persists the unchanged manifest, then sends a separate
+Party/account assignment sidecar to the verifier. That sidecar contains no bearer token. The
+verifier must return HTTP 204 after authenticated Customer Edge account, owner-access, and
+Balance reads pass for every account; any other response fails k6 `setup()` before transfer
+scenarios start. The verifier obtains its Party-specific bearers from a separate private local
+token file. See [the full owner-verification contract](../profiles/adr-0356-fixture-owner-verification.md).
+
+Set `FIXTURE_OWNER_PREFLIGHT_ONLY=true` to stop after the owner check without running the
+benchmark's transfer scenarios. Setup still creates and funds synthetic accounts, so this
+remains an owned-loopback-only workflow; it is not a capacity run or qualification. Never use
 this flow against shared clusters or real banking endpoints.

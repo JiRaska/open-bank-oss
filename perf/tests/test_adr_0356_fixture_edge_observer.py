@@ -7,6 +7,7 @@ import http.client
 import json
 import pathlib
 import sys
+import tempfile
 import threading
 import unittest
 from decimal import Decimal
@@ -16,7 +17,8 @@ from types import SimpleNamespace
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "perf/scripts"))
 
-from adr_0356_fixture_edge_observer import FixtureEdgeObserver, FixtureOwnershipServer
+from adr_0356_fixture_edge_observer import FixtureEdgeObserver, FixtureOwnershipServer, load_local_party_tokens
+from adr_0356_fixture_handoff import FixtureManifest, RunFixtureStore, load_fixture_binding
 
 PARTY_A = "11111111-1111-4111-8111-111111111111"
 PARTY_B = "11111111-1111-4111-8111-111111111112"
@@ -189,6 +191,60 @@ class FixtureEdgeObserverTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
+
+    def test_owner_token_map_requires_private_file_and_canonical_party_bindings(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = pathlib.Path(temporary) / "party-tokens.json"
+            path.write_text(json.dumps({"schema_version": 1, "party_tokens": {PARTY_A: "fixture-token-a"}}))
+            path.chmod(0o600)
+            self.assertEqual(load_local_party_tokens(path), {PARTY_A: "fixture-token-a"})
+
+            path.chmod(0o644)
+            with self.assertRaisesRegex(ValueError, "private regular file"):
+                load_local_party_tokens(path)
+
+            path.chmod(0o600)
+            path.write_text(json.dumps({"schema_version": 1, "party_tokens": {"not-a-party": "fixture-token-a"}}))
+            with self.assertRaisesRegex(ValueError, "invalid Party ID"):
+                load_local_party_tokens(path)
+
+    def test_k6_owner_sidecar_binds_to_the_immutable_manifest_before_edge_reads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            artifact_root = pathlib.Path(temporary)
+            artifact_root.chmod(0o700)
+            run_id = binding().run_id
+            manifest = FixtureManifest("CZK", "1000000.00", IDS[:4], IDS[4:])
+            RunFixtureStore(artifact_root, run_id).bind(manifest)
+            observer = FixtureEdgeObserver(
+                self.edge_origin,
+                lambda party_id: f"fixture-token-{party_id[-1]}",
+                "1000000.00",
+            )
+            server = FixtureOwnershipServer(
+                0,
+                lambda: load_fixture_binding(artifact_root, run_id),
+                observer,
+            )
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                body = json.dumps(assignments()).encode()
+                conn.request("POST", "/v1/k6-fixture-owners", body=body,
+                             headers={"Content-Type": "application/json"})
+                response = conn.getresponse()
+                status = response.status
+                response.read()
+                conn.close()
+                self.assertEqual(status, 204)
+                self.assertEqual(server.verified_binding.run_id, run_id)
+                self.assertEqual(server.verified_binding.manifest_sha256, load_fixture_binding(artifact_root, run_id).manifest_sha256)
+                self.assertEqual(len(EdgeStubHandler.seen), len(IDS) * 3)
+                self.assertTrue(all(method == "GET" for method, _path, _authorization in EdgeStubHandler.seen))
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
 
 
 if __name__ == "__main__":

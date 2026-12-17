@@ -39,6 +39,12 @@ import http from "k6/http";
 import { check, sleep } from "k6";
 import { Trend, Counter } from "k6/metrics";
 import { buildFixtureManifest, handoffFixtureManifest, validateFixtureOrigin, validateFixturePoolSizes } from "./fixture-handoff.mjs";
+import {
+  buildFixtureOwnerAssignments,
+  handoffFixtureOwnerAssignments,
+  validateFixtureOwnerPlan,
+  validateFixtureOwnerOrigin,
+} from "./fixture-owner-assignments.mjs";
 
 function loopbackOrigin(variable, fallback) {
   const match = /^(https?):\/\/(localhost|127\.0\.0\.1|\[::1\])(?::([1-9][0-9]{0,4}))?\/?$/
@@ -68,6 +74,11 @@ const CONTENTION_POOL_SIZE = Number(__ENV.CONTENTION_POOL_SIZE || 3);
 const CURRENCY = "CZK";
 const FUNDING_AMOUNT = "1000000.00";
 const TRANSFER_AMOUNT = "10.00";
+const OWNER_VERIFICATION_ENABLED = Boolean(__ENV.FIXTURE_OWNER_VERIFICATION_URL || __ENV.FIXTURE_OWNER_GROUP_PLAN);
+const OWNER_PREFLIGHT_ONLY = __ENV.FIXTURE_OWNER_PREFLIGHT_ONLY === "true";
+if (__ENV.FIXTURE_OWNER_PREFLIGHT_ONLY && !["true", "false"].includes(__ENV.FIXTURE_OWNER_PREFLIGHT_ONLY)) {
+  throw new Error("FIXTURE_OWNER_PREFLIGHT_ONLY must be 'true' or 'false'");
+}
 
 const postLatency = new Trend("txn_post_ms", true);
 const postSuccess = new Counter("txn_post_success");
@@ -93,11 +104,11 @@ function getToken() {
   return res.json("access_token");
 }
 
-function openAccount(token) {
+function openAccount(token, partyId = uuidv4()) {
   const res = http.post(
     `${ACCOUNT_URL}/api/v1/accounts`,
     JSON.stringify({
-      partyId: uuidv4(),
+      partyId,
       // product-catalog is not part of this local subset — account-service's ProductCatalogPort
       // is fail-OPEN (issue #668/PR #727) so an unreachable lookup still allows account
       // creation; an arbitrary UUID here is intentional, not a shortcut around a real check.
@@ -160,11 +171,29 @@ function postTransaction(token, type, sourceAccountId, targetAccountId, amount) 
 
 export function setup() {
   const handoffEnabled = Boolean(__ENV.FIXTURE_HANDOFF_URL);
+  const ownerUrl = __ENV.FIXTURE_OWNER_VERIFICATION_URL;
+  const ownerPlanJson = __ENV.FIXTURE_OWNER_GROUP_PLAN;
+  const ownerEnabled = Boolean(ownerUrl || ownerPlanJson);
+  let ownerPlan = null;
+  if (OWNER_PREFLIGHT_ONLY && !ownerEnabled) {
+    throw new Error("FIXTURE_OWNER_PREFLIGHT_ONLY requires authenticated owner verification");
+  }
   // Fail before requesting a token or creating accounts if the receiver's contract cannot
   // represent this pool. Without handoff, the existing benchmark sizing remains unchanged.
   if (handoffEnabled) {
     validateFixturePoolSizes(INDEPENDENT_POOL_SIZE, CONTENTION_POOL_SIZE);
     validateFixtureOrigin(__ENV.FIXTURE_HANDOFF_URL);
+  }
+  if (ownerEnabled) {
+    if (!ownerUrl || !ownerPlanJson || !handoffEnabled) {
+      throw new Error("owner verification requires FIXTURE_HANDOFF_URL, FIXTURE_OWNER_VERIFICATION_URL and FIXTURE_OWNER_GROUP_PLAN");
+    }
+    ownerPlan = validateFixtureOwnerPlan(
+      JSON.parse(ownerPlanJson),
+      INDEPENDENT_POOL_SIZE,
+      CONTENTION_POOL_SIZE,
+    );
+    validateFixtureOwnerOrigin(ownerUrl);
   }
   const token = getToken();
   function fund(id) {
@@ -174,15 +203,21 @@ export function setup() {
   }
 
   const independentAccounts = [];
+  const independentPartyIds = ownerPlan
+    ? ownerPlan.independent_parties.flatMap(({ party_id, account_count }) => Array(account_count).fill(party_id))
+    : [];
   for (let i = 0; i < INDEPENDENT_POOL_SIZE; i++) {
-    const id = openAccount(token);
+    const id = openAccount(token, ownerPlan ? independentPartyIds[i] : undefined);
     fund(id);
     independentAccounts.push(id);
   }
 
   const contentionAccounts = [];
+  const contentionPartyIds = ownerPlan
+    ? ownerPlan.contention_parties.flatMap(({ party_id, account_count }) => Array(account_count).fill(party_id))
+    : [];
   for (let i = 0; i < CONTENTION_POOL_SIZE; i++) {
-    const id = openAccount(token);
+    const id = openAccount(token, ownerPlan ? contentionPartyIds[i] : undefined);
     fund(id);
     contentionAccounts.push(id);
   }
@@ -194,12 +229,32 @@ export function setup() {
     const manifest = buildFixtureManifest(independentAccounts, contentionAccounts, CURRENCY, FUNDING_AMOUNT);
     handoffFixtureManifest((url, body, params) => http.post(url, body, params), __ENV.FIXTURE_HANDOFF_URL, manifest);
   }
+  if (ownerPlan) {
+    const assignments = buildFixtureOwnerAssignments(independentAccounts, contentionAccounts, ownerPlan);
+    handoffFixtureOwnerAssignments(
+      (url, body, params) => http.post(url, body, params),
+      ownerUrl,
+      assignments,
+    );
+  }
 
   return { token, independentAccounts, contentionAccounts };
 }
 
 export const options = {
-  scenarios: {
+  // The opt-in setup performs bounded account creation/funding plus at most 60s of Edge reads.
+  // At the 23-account ceiling, sequential 30s transaction waits still fit within this bound.
+  setupTimeout: OWNER_VERIFICATION_ENABLED ? "15m" : "60s",
+  scenarios: OWNER_PREFLIGHT_ONLY ? {
+    // Setup creates and funds the local fixture, then verifies each Party/account through
+    // Customer Edge. This explicit mode stops before any transfer workload is dispatched.
+    owner_fixture_preflight: {
+      executor: "shared-iterations",
+      vus: 1,
+      iterations: 1,
+      exec: "ownerFixturePreflight",
+    },
+  } : {
     // Uncontended baseline: each iteration picks a random distinct pair from a pool large
     // enough that two VUs rarely touch the same account at once.
     steady_writes: {
@@ -270,4 +325,8 @@ export function steadyWrites(data) {
 export function contentionWrites(data) {
   const [from, to] = randomDistinctPair(data.contentionAccounts);
   postTransaction(data.token, "TRANSFER", from, to, TRANSFER_AMOUNT);
+}
+
+export function ownerFixturePreflight() {
+  check(true, { "owned fixture verification completed": (verified) => verified === true });
 }
