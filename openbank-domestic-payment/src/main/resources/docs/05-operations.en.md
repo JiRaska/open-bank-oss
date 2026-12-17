@@ -258,6 +258,18 @@ A `NO_GO` or incomplete observation keeps the cutover on hold. `CONVERGENCE_PASS
 
 The PostgreSQL record retains the original authorization deadline and request binding. Cleanup deletes batches of up to 500 records per minute once they are more than one day past expiry. Before wider rollout, verify restart and failover with a pending approval and one ledger posting when the maker retries the same payment.
 
+### Verify the packaged approval backend
+
+Build the candidate from a clean checkout using the same packaging and library SBOM task as the signed image workflow. Use a fresh service build directory for each backend. The example selects PostgreSQL during Quarkus augmentation.
+
+```sh
+OPENBANK_APPROVAL_STORE=postgres ./gradlew :openbank-domestic-payment:clean \
+  :openbank-domestic-payment:verifyPackagedLibrarySbom -Dquarkus.package.jar.type=fast-jar --no-build-cache
+python3 openbank-domestic-payment/src/test/scripts/approval_build_variant.py --expected postgres
+```
+
+With the repository defaults and no build-time override, build again from a fresh service build directory and verify with `--expected redis`. The check reads the generated Arc approval beans, revalidates the library SBOM receipt and emits package file hashes. Record this observation with the exact source and signed image digest when using it as release evidence. Verify running behavior separately using the restart proof.
+
 ### Reproduce the local restart proof
 
 Run from the repository root with a local Unix Docker endpoint, Java, OPA and Python with PyYAML and cryptography. Pull the digest-pinned images once, then build the PostgreSQL pilot artifact and run the test:

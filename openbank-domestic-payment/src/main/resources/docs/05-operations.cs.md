@@ -250,6 +250,18 @@ Výsledek `NO_GO` nebo neúplná pozorování znamenají, že přechod musí zů
 
 Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek. Úklid maže nejvýše 500 záznamů za minutu, pokud jsou více než den po vypršení platnosti. Před širším nasazením ověřte restart a převzetí provozu s čekajícím schválením a jediný zápis v ledgeru po opakování stejné platby.
 
+### Ověření úložiště schválení v sestaveném balíčku
+
+Sestavte kandidáta z čistého checkoutu stejnou úlohou pro balíček a SBOM knihoven jako při vytváření podepsaného obrazu. Pro každou variantu použijte čerstvý adresář buildu služby. Příklad vybírá PostgreSQL při sestavení Quarkus.
+
+```sh
+OPENBANK_APPROVAL_STORE=postgres ./gradlew :openbank-domestic-payment:clean \
+  :openbank-domestic-payment:verifyPackagedLibrarySbom -Dquarkus.package.jar.type=fast-jar --no-build-cache
+python3 openbank-domestic-payment/src/test/scripts/approval_build_variant.py --expected postgres
+```
+
+Pro ověření výchozího Redis buildu sestavte službu znovu bez přepínače úložiště, s čerstvým adresářem buildu, a použijte `--expected redis`. Kontrola přečte vygenerované komponenty Arc pro schvalování, znovu ověří doklad SBOM knihoven a vypíše hashe souborů balíčku. Pro doklad vydání uložte pozorování spolu s přesnou revizí zdroje a digestem podepsaného obrazu. Chování běžící služby ověřte samostatně testem restartu.
+
 ### Zopakování lokálního důkazu restartu
 
 Příkazy spusťte z kořene repozitáře s lokálním Dockerem na unixovém socketu, Javou, OPA a Pythonem s knihovnami PyYAML a cryptography. Nejprve stáhněte obrazy podle digestů, sestavte variantu s PostgreSQL a spusťte test:
