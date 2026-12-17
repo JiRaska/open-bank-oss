@@ -131,6 +131,34 @@ class ParseEvidenceTests(unittest.TestCase):
         self.assertFalse(any(args[:2] == ["docker", "logs"] for args in calls))
 
 
+class ImageAcquisitionTests(unittest.TestCase):
+    def test_exact_cached_image_avoids_pulls(self):
+        image = f"mirror.gcr.io/grafana/loki@{subject.LOKI_DIGEST}"
+        with patch.object(subject.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+            self.assertEqual(subject._acquire_image(), (image, ""))
+        run.assert_called_once_with(["docker", "image", "inspect", image], capture_output=True)
+
+    def test_mirror_rate_limit_retries_same_digest_at_upstream(self):
+        ok = SimpleNamespace(returncode=0, stderr="")
+        miss = SimpleNamespace(returncode=1, stderr="toomanyrequests")
+        with patch.object(subject.subprocess, "run", side_effect=[miss, miss, miss, ok]) as run:
+            self.assertEqual(subject._acquire_image(), (f"docker.io/grafana/loki@{subject.LOKI_DIGEST}", ""))
+        pulls = [args[0] for args, _ in run.call_args_list if args[0][1] == "pull"]
+        self.assertEqual(pulls, [
+            ["docker", "pull", "--quiet", f"mirror.gcr.io/grafana/loki@{subject.LOKI_DIGEST}"],
+            ["docker", "pull", "--quiet", f"docker.io/grafana/loki@{subject.LOKI_DIGEST}"],
+        ])
+
+    def test_both_pulls_failing_never_start_ruler(self):
+        miss = SimpleNamespace(returncode=1, stderr="toomanyrequests")
+        with patch.object(subject.subprocess, "run", return_value=miss) as run:
+            ok, detail = subject.load_into_ruler({"bad": valid_rule()}, quiet=True)
+        self.assertFalse(ok)
+        self.assertIn("could not acquire pinned Loki image", detail)
+        self.assertNotIn(subject.PARSE_REJECTION_MARKER, detail)
+        self.assertEqual([args[0][1] for args, _ in run.call_args_list], ["image", "image", "pull", "pull"])
+
+
 class NegativeSelfTestTests(unittest.TestCase):
     def run_self_test(self, bad_detail):
         output = io.StringIO()

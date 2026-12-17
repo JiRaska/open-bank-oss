@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,12 @@ SPEC = importlib.util.spec_from_file_location("verify_capacity_evidence", SCRIPT
 assert SPEC is not None and SPEC.loader is not None
 CHECKER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECKER)
+
+PREREQUISITES_SCRIPT = SCRIPT.with_name("check-capacity-qualification-prerequisites.py")
+PREREQUISITES_SPEC = importlib.util.spec_from_file_location("capacity_prerequisites", PREREQUISITES_SCRIPT)
+assert PREREQUISITES_SPEC is not None and PREREQUISITES_SPEC.loader is not None
+PREREQUISITES = importlib.util.module_from_spec(PREREQUISITES_SPEC)
+PREREQUISITES_SPEC.loader.exec_module(PREREQUISITES)
 
 
 class CapacityEvidenceTests(unittest.TestCase):
@@ -186,6 +193,49 @@ class CapacityEvidenceTests(unittest.TestCase):
         self.assertEqual(result["profile"]["decision"], "proposed")
         self.assertEqual(result["attestation"]["deny_self_hosted_runners_scope"],
                          "signer only; not workload isolation proof")
+
+    def test_prerequisite_cli_without_evidence_reports_requirements_and_exits_nonzero(self):
+        process = subprocess.run([sys.executable, str(PREREQUISITES_SCRIPT)], capture_output=True, check=False)
+        self.assertEqual(process.returncode, 1)
+        result = json.loads(process.stdout)
+        self.assertEqual(result["evidence_integrity"], "not-supplied")
+        self.assertEqual(result["qualification_disposition"], "blocked")
+        self.assertFalse(result["capacity_qualified"])
+        self.assertEqual(result["verified_qualification_coverage"], [])
+        self.assertIn("hold-release-once", result["required_coverage"]["financial_invariants"])
+        self.assertIn("durability-quorum-loss", result["required_coverage"]["platform_fault_scenarios"])
+        self.assertNotIn("regional-disaster-recovery", result["required_coverage"]["platform_fault_scenarios"])
+        self.assertIn("regional-disaster-recovery", result["required_coverage"]["bank_production_only_fault_scenarios"])
+
+    def test_valid_integrity_bundle_and_submitted_pass_cannot_supply_coverage(self):
+        self.artifact.write_text('{"passed":true,"private-artifact-body":"example"}')
+        for scope in ("bounded-sandbox-observation", "modeled-five-million", "platform-qualification",
+                      "bank-production-qualification"):
+            with self.subTest(scope=scope):
+                self.manifest = self.make_manifest()
+                self.manifest["campaign"]["scope"] = scope
+                self.write_manifest()
+                with patch.object(CHECKER.subprocess, "run", side_effect=self.runner()):
+                    result = PREREQUISITES.evaluate(self.evidence_dir, now=self.now)
+                self.assertEqual(result["evidence_integrity"], "verified")
+                self.assertEqual(result["declared_evidence_scope"], scope)
+                self.assertFalse(result["capacity_qualified"])
+                self.assertEqual(result["verified_qualification_coverage"], [])
+                self.assertIn("typed-qualification-evidence-and-evaluators-unavailable", result["blockers"])
+                self.assertEqual("non-qualification-campaign-scope" in result["blockers"],
+                                 scope in {"bounded-sandbox-observation", "modeled-five-million"})
+                self.assertNotIn("private-artifact-body", json.dumps(result))
+                self.assertNotIn(self.artifact.name, json.dumps(result))
+
+    def test_prerequisites_reject_tampered_bundle_before_provenance(self):
+        self.artifact.write_text('{"passed":true}')
+        with patch.object(CHECKER.subprocess, "run") as run:
+            result = PREREQUISITES.evaluate(self.evidence_dir, now=self.now)
+            run.assert_not_called()
+        self.assertEqual(result["evidence_integrity"], "rejected")
+        self.assertIn("evidence-integrity-not-verified", result["blockers"])
+        self.assertNotIn("declared_evidence_scope", result)
+        self.assertFalse(result["capacity_qualified"])
 
     def test_cli_uses_fixed_crypto_and_exact_attempt_commands(self):
         runner = self.runner()
