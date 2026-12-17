@@ -135,6 +135,78 @@ def parse_sandbox_tag(tag: str):
     return m.group(1) if m else None
 
 
+def domestic_approval_convergence(revision, app, desired, observed):
+    """Return a static refusal reason, or None for snapshot convergence."""
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        return "invalid-source-revision"
+    try:
+        if (app["kind"] != "Application" or
+                app["metadata"]["namespace"] != "argocd" or
+                app["metadata"]["name"] != "payments" or
+                app["spec"]["source"]["path"] != "openbank-infra/gitops/components/payments" or
+                app["spec"]["source"]["targetRevision"] != "main"):
+            return "unexpected-application-source"
+        sync = app["status"]["sync"]
+        if sync["status"] != "Synced" or sync["revision"] != revision:
+            return "application-not-synced-to-source"
+
+        images = []
+        for rollout in (desired, observed):
+            if (rollout["kind"] != "Rollout" or
+                    rollout["metadata"]["namespace"] != "payments" or
+                    rollout["metadata"]["name"] != "domestic-payment"):
+                return "unexpected-rollout"
+            pod = rollout["spec"]["template"]["spec"]
+            containers = [c for c in pod["containers"] if c["name"] == "domestic-payment"]
+            if len(containers) != 1:
+                return "ambiguous-application-container"
+            container = containers[0]
+            if any(e["name"] == "OPENBANK_APPROVAL_STORE" for e in container.get("env", [])):
+                return "runtime-approval-store-setting"
+            image = container["image"]
+            match = IMAGE_RE.fullmatch(f"image: {image}")
+            if (not match or match[1] != "openbank-domestic-payment" or
+                    not parse_sandbox_tag(match[2]) or "@sha256:" not in match[2]):
+                return "invalid-immutable-image"
+            images.append(image)
+        if images[0] != images[1]:
+            return "image-mismatch"
+
+        status = observed["status"]
+        generation = observed["metadata"]["generation"]
+        if type(generation) is not int or generation < 1:
+            return "invalid-rollout-generation"
+        observed_generation = status["observedGeneration"]
+        if (type(observed_generation) not in (int, str) or
+                observed_generation not in (generation, str(generation))):
+            return "stale-rollout-generation"
+        replicas = desired["spec"]["replicas"]
+        counts = [observed["spec"]["replicas"], status["replicas"],
+                  status["updatedReplicas"], status["readyReplicas"], status["availableReplicas"]]
+        if (type(replicas) is not int or replicas < 1 or
+                any(type(count) is not int or count != replicas for count in counts) or
+                status["phase"] != "Healthy" or
+                not status["stableRS"] or status["stableRS"] != status["currentPodHash"]):
+            return "rollout-not-converged"
+    except (AttributeError, KeyError, TypeError):
+        return "invalid-snapshot"
+    return None
+
+
+def run_domestic_approval_convergence(revision, paths):
+    try:
+        app, desired, observed = (json.loads(path.read_text(encoding="utf-8")) for path in paths)
+    except (OSError, UnicodeError, ValueError):
+        print("NO_GO unreadable-or-invalid-json")
+        return 1
+    refusal = domestic_approval_convergence(revision, app, desired, observed)
+    if refusal:
+        print(f"NO_GO {refusal}")
+        return 1
+    print("CONVERGENCE_PASS snapshot only; verify backend, provenance and approval drain separately")
+    return 0
+
+
 def classify_version_drift(deployed_version, main_version, age_days, threshold_days):
     """Pure verdict for a resolved deployment. Self-test drives this both ways."""
     if deployed_version is None or main_version is None:
@@ -312,6 +384,66 @@ def _git_fixture(root: pathlib.Path, date: str, *args: str):
                    capture_output=True, env=_git_env(date))
 
 
+def domestic_approval_convergence_cases():
+    revision = "a" * 40
+    app = {
+        "kind": "Application",
+        "metadata": {"name": "payments", "namespace": "argocd"},
+        "spec": {"source": {"path": "openbank-infra/gitops/components/payments", "targetRevision": "main"}},
+        "status": {"sync": {"revision": revision, "status": "Synced"}},
+    }
+    desired = {
+        "kind": "Rollout",
+        "metadata": {"name": "domestic-payment", "namespace": "payments"},
+        "spec": {"replicas": 1, "template": {"spec": {"containers": [{
+            "name": "domestic-payment",
+            "image": "example.amazonaws.com/openbank-domestic-payment:sandbox-bbbbbbbb@sha256:" + "c" * 64,
+        }]}}},
+    }
+    observed = json.loads(json.dumps(desired))
+    observed["metadata"]["generation"] = 2
+    observed["status"] = {
+        "observedGeneration": "2", "phase": "Healthy", "currentPodHash": "rs", "stableRS": "rs",
+        "replicas": 1, "updatedReplicas": 1, "readyReplicas": 1, "availableReplicas": 1,
+    }
+    yield "approval convergence", domestic_approval_convergence(revision, app, desired, observed) is None
+    cases = (
+        (app["spec"]["source"], "targetRevision", "HEAD", "unexpected-application-source"),
+        (app["status"]["sync"], "status", "OutOfSync", "application-not-synced-to-source"),
+        (app["status"]["sync"], "revision", "b" * 40, "application-not-synced-to-source"),
+        (observed["status"], "observedGeneration", "1", "stale-rollout-generation"),
+        (observed["status"], "updatedReplicas", 0, "rollout-not-converged"),
+        (observed["status"], "stableRS", "old", "rollout-not-converged"),
+        (observed["spec"], "replicas", 0, "rollout-not-converged"),
+    )
+    for record, field, invalid, reason in cases:
+        previous = record[field]
+        record[field] = invalid
+        yield f"approval convergence rejects {field}", (
+            domestic_approval_convergence(revision, app, desired, observed) == reason
+        )
+        record[field] = previous
+
+    container = observed["spec"]["template"]["spec"]["containers"][0]
+    image = container["image"]
+    container["image"] = image.split("@")[0]
+    yield "approval convergence rejects tag-only image", (
+        domestic_approval_convergence(revision, app, desired, observed) == "invalid-immutable-image"
+    )
+    container["image"] = image[:-1] + "d"
+    yield "approval convergence rejects different digest", (
+        domestic_approval_convergence(revision, app, desired, observed) == "image-mismatch"
+    )
+    container["image"] = image
+    container["env"] = [{"name": "OPENBANK_APPROVAL_STORE", "value": "postgres"}]
+    yield "approval convergence rejects runtime approval setting", (
+        domestic_approval_convergence(revision, app, desired, observed) == "runtime-approval-store-setting"
+    )
+    yield "approval convergence rejects missing evidence", (
+        domestic_approval_convergence(revision, app, {}, observed) == "invalid-snapshot"
+    )
+
+
 def self_test() -> int:
     failures = []
 
@@ -321,6 +453,9 @@ def self_test() -> int:
             print(f"SELF-TEST FAIL: {name}")
         else:
             print(f"self-test ok: {name}")
+
+    for label, passed in domestic_approval_convergence_cases():
+        expect(label, passed)
 
     # --- pure functions, both directions ----------------------------------
     expect("parses sandbox-<sha>", parse_sandbox_tag("sandbox-99114189") == "99114189")
@@ -454,7 +589,17 @@ def main() -> int:
                     help="declaration checks only (PR lane; no git queries)")
     ap.add_argument("--self-test", "--selftest", action="store_true",
                     help="falsify this checker's own flagging paths and exit")
+    ap.add_argument("--domestic-approval-rollout", nargs=3, type=pathlib.Path,
+                    metavar=("APP_JSON", "DESIRED_JSON", "OBSERVED_JSON"),
+                    help="offline convergence check using trusted local snapshots")
+    ap.add_argument("--source-revision", help="full GitOps source commit for the desired Rollout")
     args = ap.parse_args()
+    if args.domestic_approval_rollout:
+        if not args.source_revision or args.offline or args.self_test:
+            ap.error("--domestic-approval-rollout requires --source-revision and its own mode")
+        return run_domestic_approval_convergence(args.source_revision, args.domestic_approval_rollout)
+    if args.source_revision:
+        ap.error("--source-revision requires --domestic-approval-rollout")
     if args.self_test:
         return self_test()
     root = pathlib.Path(args.root).resolve()
