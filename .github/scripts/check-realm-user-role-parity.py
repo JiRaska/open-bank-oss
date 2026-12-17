@@ -80,6 +80,7 @@ PUBLISHED_CREDENTIAL_USERS = {"demo@openbank.local"}
 # Keycloak returns service-account principals from /clients/<id>/service-account-user,
 # never from /users — so a snapshot that did not ask for them simply has none.
 SERVICE_ACCOUNT_PREFIX = "service-account-"
+CATALOG_READ_SCOPE = "catalog:read"
 
 # Realm roles that make an M2M identity an operator. `rest.rego`'s `matrix-allows` turns every
 # role_action_matrix entry into a permit for any HUMAN holding the role, and Keycloak
@@ -115,15 +116,15 @@ def keycloak_builtins(realm: str) -> set:
 PROVISIONED_USER_REALMS = {"openbank-customers"}
 
 
-def template_users(root: pathlib.Path) -> tuple:
-    """({realm: {username: {roles}}}, {realms that allow self-registration}).
+def template_assignments(root: pathlib.Path) -> tuple:
+    """Read user roles, self-registration policy and declared Catalog reader clients.
 
     The registration flag matters: in a realm where anyone may sign up, a live user the template
     does not name is the PRODUCT WORKING, not drift. Reporting each retail customer would bury the
     one finding that matters under dozens that never will — the failure the sibling script calls
     out as "a detector that always fires is a detector nobody reads".
     """
-    out, open_registration = {}, set()
+    out, open_registration, catalog_readers = {}, set(), {}
     for p in sorted(root.glob(REALM_GLOB)):
         doc = json.loads(p.read_text())
         realm = doc.get("realm")
@@ -131,6 +132,12 @@ def template_users(root: pathlib.Path) -> tuple:
             raise SystemExit(f"{p}: no `realm` key — cannot tell which realm it describes")
         if doc.get("registrationAllowed") or realm in PROVISIONED_USER_REALMS:
             open_registration.add(realm)
+        catalog_readers.setdefault(realm, set()).update(
+            client["clientId"]
+            for client in doc.get("clients", []) or []
+            if client.get("serviceAccountsEnabled")
+            and CATALOG_READ_SCOPE in (client.get("defaultClientScopes") or [])
+        )
         users = {}
         for u in doc.get("users", []) or []:
             name = u.get("username")
@@ -141,7 +148,7 @@ def template_users(root: pathlib.Path) -> tuple:
                 roles |= {f"{client}{CLIENT_ROLE_SEP}{r}" for r in client_roles or []}
             users[name] = roles
         out.setdefault(realm, {}).update(users)
-    return out, open_registration
+    return out, open_registration, catalog_readers
 
 
 def load_live(spec: str) -> tuple:
@@ -298,25 +305,39 @@ def rego_service_account_clients(root: pathlib.Path) -> set:
     return out
 
 
-def compare_client_scopes(realm: str, referenced: set, live_scopes: dict) -> tuple:
-    """LIVE default client scopes of every rego-referenced client must include `profile`.
+def compare_client_scopes(realm: str, referenced: set, live_scopes: dict,
+                          declared_catalog_readers: set) -> tuple:
+    """Check default scopes the live machine identities need to cross authorization boundaries.
 
     #10486: principal.id reaches the policy from `preferred_username`, which a client_credentials
     token carries only through the `profile` scope. The template is held to this statically
     (check-rego-service-account-profile-scope.py); this is the same rule against the RUNNING
-    realm, which `--import-realm` stopped feeding the day it first came up.
+    realm, which `--import-realm` stopped feeding the day it first came up. Dedicated Catalog
+    readers also need the declared `catalog:read` scope to pass the resource's role gate.
     """
-    findings, missing = [], []
-    for client in sorted(referenced & set(live_scopes)):
+    checked = referenced & set(live_scopes)
+    catalog_checked = checked & declared_catalog_readers
+    findings, missing_profile, missing_catalog = [], [], []
+    for client in sorted(checked):
         if "profile" not in live_scopes[client]:
-            missing.append(client)
+            missing_profile.append(client)
             findings.append(
                 f"::error::[{realm}] client `{client}` has no `profile` default scope in the live "
                 f"realm ({sorted(live_scopes[client])}) — its tokens carry no preferred_username, "
                 f"so every rego rule keyed on `service-account-{client}` never matches",
             )
-    return findings, {"checkedClients": sorted(referenced & set(live_scopes)),
-                      "missingProfileScope": missing}
+        if client in catalog_checked and CATALOG_READ_SCOPE not in live_scopes[client]:
+            missing_catalog.append(client)
+            findings.append(
+                f"::error::[{realm}] client `{client}` has no `{CATALOG_READ_SCOPE}` default scope in the live "
+                "realm. Catalog derives its reader role from this scope.",
+            )
+    return findings, {
+        "checkedClients": sorted(checked),
+        "missingProfileScope": missing_profile,
+        "checkedCatalogReaders": sorted(catalog_checked),
+        "missingCatalogReadScope": missing_catalog,
+    }
 
 
 def self_test() -> int:
@@ -416,7 +437,7 @@ def self_test() -> int:
     # 8. live default scopes: a referenced client without `profile` is an error
     f, r = compare_client_scopes("openbank", {"openbank-edge", "openbank-services"},
                                  {"openbank-edge": ["openid", "roles"],
-                                  "openbank-services": ["openid", "profile", "roles"]})
+                                  "openbank-services": ["openid", "profile", "roles"]}, set())
     check("live client without profile must be an error",
           r["missingProfileScope"] == ["openbank-edge"] and f[0].startswith("::error::"))
 
@@ -470,7 +491,7 @@ def main() -> int:
         return self_test()
 
     root = pathlib.Path(args.root).resolve()
-    declared, open_registration = template_users(root)
+    declared, open_registration, catalog_readers = template_assignments(root)
     if not declared:
         sys.stderr.write(f"::error::no realm template found under {REALM_GLOB} — cannot run blind\n")
         return 1
@@ -494,7 +515,9 @@ def main() -> int:
         referenced = rego_service_account_clients(root)
         for spec in args.live_client_scopes:
             realm, _, path = spec.partition("=")
-            f, r = compare_client_scopes(realm, referenced, json.loads(pathlib.Path(path).read_text()))
+            f, r = compare_client_scopes(
+                realm, referenced, json.loads(pathlib.Path(path).read_text()), catalog_readers.get(realm, set()),
+            )
             findings += f
             report.setdefault("clientScopes", {})[realm] = r
     else:
