@@ -614,6 +614,24 @@ self_test() {
   sg_do add perf/profiles/nested.yaml && sg_do commit -q -m unknown-benchmark-input || return 1
   expect pr-unknown-benchmark-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
   expect push-unknown-benchmark-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-owned-transaction-read-perf || return 1
+  mkdir -p "$repo/perf/k6" "$repo/perf/profiles"
+  for f in perf/k6/owned-transaction-read.js perf/k6/owned-transaction-read.test.cjs \
+    perf/profiles/adr-0356-owned-transaction-read.md; do
+    echo x > "$repo/$f"
+    sg_do add "$f" || return 1
+  done
+  sg_do commit -q -m owned-transaction-read-perf || return 1
+  expect pr-owned-transaction-read-perf-builds-no-gradle-module "" "$(run pull_request)"
+  expect push-owned-transaction-read-perf-builds-no-gradle-module "" "$(run push)"
+  printf '%s\n' 'val perf = java.io.File("../perf/k6/owned-transaction-read.js")' >> "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
+  expect pr-owned-transaction-read-perf-selects-direct-reader "openbank-c-service " "$(run pull_request)"
+  expect push-owned-transaction-read-perf-selects-direct-reader "openbank-c-service " "$(run push)"
+  sg_do restore openbank-c-service/src/test/kotlin/Scan.kt || return 1
+  echo x > "$repo/perf/k6/unknown.cjs"
+  sg_do add perf/k6/unknown.cjs && sg_do commit -q -m unknown-perf-input || return 1
+  expect pr-unknown-perf-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-unknown-perf-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
   # Negative control: .dockerignore is an image input and stays full-fleet.
   pr_from_base pr-dockerignore || return 1
   echo x >> "$repo/.dockerignore"; sg_do commit -q -am di || return 1
@@ -634,7 +652,7 @@ self_test() {
   echo y >> "$repo/.gitleaks.toml"; sg_do commit -q -am glr || return 1
   expect pr-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run pull_request)"
   expect push-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run push)"
-  echo "SUBJECTS=25  # scenarios exercised"
+  echo "SUBJECTS=45  # scenarios exercised"
   return $rc
 }
 

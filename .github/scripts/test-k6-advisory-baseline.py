@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Hermetic workflow/runner contracts; Docker is a local fake, never a workload."""
+import hashlib
 import json
 import os
 import subprocess
@@ -9,6 +10,8 @@ import unittest
 from pathlib import Path
 
 import yaml
+
+from gatelib import hermetic_git_env
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / '.github/workflows/perf-baseline.yml'
@@ -76,6 +79,19 @@ raise SystemExit(int(os.environ.get('FAKE_EXIT', '0')))
         rows = json.loads((self.root / 'run.json').read_text())['specializedEvidence']
         self.assertEqual(next(row['state'] for row in rows if row['kind'] == 'performance'), 'failed')
 
+    def test_money_path_manual_trigger_cannot_select_the_read_token_destinations(self):
+        workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+        self.assertIn('workflow_dispatch', workflow['on'])
+        self.assertFalse(workflow['on']['workflow_dispatch'])
+
+        job = workflow['jobs']['k6']
+        targets = {'LEDGER_URL': '${{ vars.PERF_LEDGER_URL }}', 'TXN_URL': '${{ vars.PERF_TXN_URL }}'}
+        for name, binding in targets.items():
+            self.assertEqual(job['env'][name], binding)
+            for step in job['steps']:
+                self.assertNotIn(name, step.get('env', {}), step.get('name'))
+                self.assertNotIn(f'{name}=', step.get('run', ''), step.get('name'))
+
     def test_money_path_breach_fails_and_retains_summary(self):
         threshold = {'ledger_journals_ms': {'thresholds': {'p(95)<800': True}}}
         self.env.update(FAKE_EXIT='99', FAKE_SUMMARY=json.dumps({'metrics': threshold}))
@@ -89,6 +105,45 @@ raise SystemExit(int(os.environ.get('FAKE_EXIT', '0')))
 
     def run_helper(self, *args):
         return subprocess.run(['python3', str(RUNNER), '--definition', 'fixture.js', '--summary', 'summary.json', *args], cwd=self.root, env=self.env, capture_output=True, text=True, check=False)
+
+    def test_owned_read_workflow_requires_reviewed_target_and_exact_checkout(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/perf-owned-transaction-read.yml').read_text())
+        steps = workflow['jobs']['owned-transaction-read']['steps']
+        self.assertEqual(steps[0]['with'], {'ref': '${{ github.sha }}', 'persist-credentials': False})
+        step = next(item for item in steps if item.get('name') == 'Run the fixed owned transaction read workload')
+        self.assertIn('--target-env OWNED_READ_EDGE_URL', step['run'])
+        self.assertIn('--target-origin-pin perf/profiles/adr-0356-owned-transaction-edge-origin.sha256', step['run'])
+
+    def test_owned_read_refuses_unreviewed_origin_before_starting_k6(self):
+        pin = self.root / 'origin.sha256'
+        target = 'https://reviewed.example.invalid'
+        digest = hashlib.sha256(target.encode()).hexdigest()
+        self.env = hermetic_git_env(self.env)
+        args = ('--target-env', 'BASE_URL', '--target-origin-pin', pin.name)
+        self.env['BASE_URL'] = target
+        pin.write_text(digest + '\n')
+        self.assertNotEqual(self.run_helper(*args).returncode, 0)
+        self.assertFalse((self.root / 'docker-args.json').exists())
+
+        def git(*args):
+            subprocess.run(['git', *args], cwd=self.root, env=self.env, check=True, capture_output=True)
+
+        git('init', '-q')
+        git('add', '--', pin.name)
+        git('commit', '-q', '--no-gpg-sign', '-m', 'fixture origin')
+        self.env['BASE_URL'] = 'https://elsewhere.example.invalid'
+        pin.write_text(hashlib.sha256(self.env['BASE_URL'].encode()).hexdigest() + '\n')
+        result = self.run_helper(*args)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('origin pin', result.stdout)
+        self.assertNotIn(self.env['BASE_URL'], result.stdout + result.stderr)
+        self.assertNotIn(self.env['PERF_READ_TOKEN'], result.stdout + result.stderr)
+        self.assertFalse((self.root / 'docker-args.json').exists())
+
+        self.env['BASE_URL'] = target
+        result = self.run_helper(*args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('PERF_READ_TOKEN', json.loads((self.root / 'docker-args.json').read_text()))
 
     def test_execution_errors_never_become_advisory_success(self):
         for code, summary in [('1', self.env['FAKE_SUMMARY']), ('99', self.env['FAKE_SUMMARY']),
