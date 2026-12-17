@@ -46,7 +46,9 @@ class AgentTokenProvider(private val config: VulnIntelConfig) : AgentTokenSource
         cached?.let { (t, exp) -> if (Instant.now().isBefore(exp)) return t }
         val secret = config.identity().clientSecret().orElse("")
         if (secret.isBlank()) {
-            log.warn("vuln-intel-watcher client secret not seeded — no broker token, every advisory reads as UNVERIFIED")
+            log.warn(
+                "vuln-intel-watcher client secret not seeded — no broker token, every advisory reads as UNVERIFIED",
+            )
             return null
         }
         val form = listOf(

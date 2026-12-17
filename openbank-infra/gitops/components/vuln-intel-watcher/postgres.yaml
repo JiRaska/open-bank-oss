@@ -12,8 +12,8 @@ metadata:
   namespace: vuln-intel-watcher
   annotations:
     open-bank.tech/backup-exempt-reason: >-
-      Re-derivable agent state (per-URL content baselines and finding history; every filed
-      finding is also a GitHub issue). Backup is deferred to the tofu-first two-PR order the
+      Re-derivable agent state (finding history and run starts; every filed finding is also a
+      GitHub issue or comment carrying a per-CVE dedup marker). Backup is deferred to the tofu-first two-PR order the
       db-backup-association-gate requires, not waived.
 spec:
   # DB-layer observability: CNPG's built-in Prometheus exporter on :9187 + a PodMonitor the operator

@@ -36,10 +36,12 @@ class PrometheusInventoryAdapter(private val config: VulnIntelConfig) : Inventor
     @Suppress("TooGenericExceptionCaught", "ReturnCount")
     override suspend fun snapshot(): InventorySnapshot = try {
         withContext(Dispatchers.IO) {
-            val total = query(TOTAL_QUERY) ?: return@withContext InventorySnapshot.Unavailable("prometheus query failed")
+            val total =
+                query(TOTAL_QUERY) ?: return@withContext InventorySnapshot.Unavailable("prometheus query failed")
             val count = total.firstOrNull()?.path("value")?.path(1)?.asText()?.toDoubleOrNull()?.toInt() ?: 0
             if (count == 0) return@withContext InventorySnapshot.Available(0, emptyList())
-            val rows = query(CRITICAL_QUERY) ?: return@withContext InventorySnapshot.Unavailable("prometheus query failed")
+            val rows =
+                query(CRITICAL_QUERY) ?: return@withContext InventorySnapshot.Unavailable("prometheus query failed")
             InventorySnapshot.Available(count, rows.mapNotNull(::entry))
         }
     } catch (ex: Exception) {

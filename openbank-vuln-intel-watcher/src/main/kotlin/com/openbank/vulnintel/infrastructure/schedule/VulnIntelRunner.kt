@@ -5,6 +5,7 @@
 package com.openbank.vulnintel.infrastructure.schedule
 
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.vulnintel.application.VulnIntelRunService
 import com.openbank.vulnintel.domain.VulnIntelRunResult
@@ -97,7 +98,15 @@ class VulnIntelRunner {
             .increment(r.issuesCommented.toDouble())
         registry.counter("openbank_vuln_intel_findings_deferred_total").increment(r.deferred.toDouble())
         registry.counter("openbank_vuln_intel_llm_tokens_total").increment(r.tokensUsed.toDouble())
-        if (r.livenessEarned) liveness?.recordSuccess()
+        // Skipped runs observed nothing and record nothing. A blind run is DEGRADED (never healthy);
+        // only a run that saw the inventory is Succeeded / NothingToDo, which marks liveness.
+        val workflowOutcome = when {
+            r.skippedReason != null -> null
+            !r.livenessEarned -> WorkflowOutcome.Degraded
+            r.candidates == 0 -> WorkflowOutcome.NothingToDo
+            else -> WorkflowOutcome.Succeeded(r.advisoriesFetched)
+        }
+        workflowOutcome?.let { liveness?.recordRun(it) }
     }
 
     companion object {

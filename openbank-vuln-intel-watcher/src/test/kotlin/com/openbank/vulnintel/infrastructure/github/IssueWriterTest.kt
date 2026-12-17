@@ -73,7 +73,12 @@ class IssueWriterTest {
     fun `a triage issue already commented by us is a duplicate`() {
         val gh = FakeGitHub(
             triage = listOf(mapOf("number" to 42, "title" to "VEX triage: CVE-2026-1000")),
-            comments = listOf(mapOf("html_url" to "https://github.test/42#c", "body" to IssueWriter.marker("CVE-2026-1000"))),
+            comments = listOf(
+                mapOf(
+                    "html_url" to "https://github.test/42#c",
+                    "body" to IssueWriter.marker("CVE-2026-1000"),
+                ),
+            ),
         )
         assertThat(writer(gh).fileOrComment(finding, true)).isInstanceOf(IssueResult.Duplicate::class.java)
         assertThat(gh.writes).isEmpty()

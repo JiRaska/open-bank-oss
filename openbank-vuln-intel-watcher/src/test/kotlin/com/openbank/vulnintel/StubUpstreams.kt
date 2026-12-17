@@ -26,17 +26,7 @@ class StubUpstreams : QuarkusTestResourceLifecycleManager {
             ex.sendResponseHeaders(200, body.size.toLong())
             ex.responseBody.use { it.write(body) }
         }
-        s.createContext("/api/v1/query") { ex ->
-            val q = java.net.URLDecoder.decode(ex.requestURI.rawQuery.substringAfter("query="), Charsets.UTF_8)
-            val result: List<Any> = when {
-                !prometheusUp -> emptyList()
-                q.startsWith("count(") -> if (series.isEmpty()) emptyList() else listOf(mapOf("metric" to emptyMap<String, String>(), "value" to listOf(0, series.size.toString())))
-                else -> series.map { mapOf("metric" to it, "value" to listOf(0, "1")) }
-            }
-            val body = mapper.writeValueAsBytes(mapOf("status" to "success", "data" to mapOf("resultType" to "vector", "result" to result)))
-            ex.sendResponseHeaders(if (prometheusUp) 200 else 503, body.size.toLong())
-            ex.responseBody.use { it.write(body) }
-        }
+        s.createContext("/api/v1/query", ::handleQuery)
         s.createContext("/mcp") { ex ->
             val req = mapper.readTree(ex.requestBody.readAllBytes())
             val url = req.path("params").path("arguments").path("url").asText()
@@ -53,7 +43,8 @@ class StubUpstreams : QuarkusTestResourceLifecycleManager {
             val rpc = mapOf(
                 "jsonrpc" to "2.0",
                 "id" to req.path("id"),
-                "result" to mapOf("content" to listOf(mapOf("type" to "text", "text" to mapper.writeValueAsString(envelope)))),
+                "result" to
+                    mapOf("content" to listOf(mapOf("type" to "text", "text" to mapper.writeValueAsString(envelope)))),
             )
             val body = mapper.writeValueAsBytes(rpc)
             ex.sendResponseHeaders(200, body.size.toLong())
@@ -67,6 +58,32 @@ class StubUpstreams : QuarkusTestResourceLifecycleManager {
             "openbank.vuln-intel-watcher.identity.token-url" to "$base/token",
             "openbank.vuln-intel-watcher.inventory.prometheus-url" to base,
         )
+    }
+
+    private fun handleQuery(ex: com.sun.net.httpserver.HttpExchange) {
+        val q = java.net.URLDecoder.decode(ex.requestURI.rawQuery.substringAfter("query="), Charsets.UTF_8)
+        val result: List<Any> = when {
+            !prometheusUp -> emptyList()
+            q.startsWith("count(") -> if (series.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(
+                    mapOf(
+                        "metric" to emptyMap<String, String>(),
+                        "value" to listOf(0, series.size.toString()),
+                    ),
+                )
+            }
+            else -> series.map { mapOf("metric" to it, "value" to listOf(0, "1")) }
+        }
+        val body = mapper.writeValueAsBytes(
+            mapOf(
+                "status" to "success",
+                "data" to mapOf("resultType" to "vector", "result" to result),
+            ),
+        )
+        ex.sendResponseHeaders(if (prometheusUp) 200 else 503, body.size.toLong())
+        ex.responseBody.use { it.write(body) }
     }
 
     override fun stop() {
@@ -83,8 +100,13 @@ class StubUpstreams : QuarkusTestResourceLifecycleManager {
         val fetches = CopyOnWriteArrayList<String>()
 
         fun series(cve: String, pkg: String = "openssl") = mapOf(
-            "vuln_id" to cve, "resource" to pkg, "installed_version" to "3.0.1", "fixed_version" to "3.0.9",
-            "severity" to "Critical", "image_repository" to "openbank-ledger", "namespace" to "ledger",
+            "vuln_id" to cve,
+            "resource" to pkg,
+            "installed_version" to "3.0.1",
+            "fixed_version" to "3.0.9",
+            "severity" to "Critical",
+            "image_repository" to "openbank-ledger",
+            "namespace" to "ledger",
         )
     }
 }

@@ -158,7 +158,13 @@ class VulnIntelRunService(
             is IssueResult.Duplicate -> FindingDisposition.DUPLICATE to r.url
             is IssueResult.NotFiled -> {
                 tally.deferred++
-                val d = if (r.reason == CREATE_DISABLED) FindingDisposition.DEFERRED else FindingDisposition.NOT_FILED_WRITER_UNAVAILABLE
+                val d = if (r.reason ==
+                    CREATE_DISABLED
+                ) {
+                    FindingDisposition.DEFERRED
+                } else {
+                    FindingDisposition.NOT_FILED_WRITER_UNAVAILABLE
+                }
                 d to null
             }
         }

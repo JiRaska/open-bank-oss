@@ -93,7 +93,8 @@ internal class IssueWriter(
         ours.firstOrNull { it.path("body").asText("").contains(marker) }?.let {
             return IssueResult.Duplicate(it.path("html_url").asText())
         }
-        val triage = list("/issues?state=open&labels=$VEX_LABEL") ?: return IssueResult.NotFiled("issue list unreadable")
+        val triage =
+            list("/issues?state=open&labels=$VEX_LABEL") ?: return IssueResult.NotFiled("issue list unreadable")
         triage.firstOrNull { it.path("title").asText("") == "VEX triage: ${finding.vulnId}" }?.let { issue ->
             val number = issue.path("number").asInt()
             val commented = list("/issues/$number/comments")
@@ -110,7 +111,11 @@ internal class IssueWriter(
             mapOf("title" to title(finding), "body" to body(finding), "labels" to LABELS),
         )
         val created = send("POST", "/issues", payload)
-        if (created == null || created.status !in OK) return IssueResult.NotFiled("issue create answered ${created?.status}")
+        if (created == null ||
+            created.status !in OK
+        ) {
+            return IssueResult.NotFiled("issue create answered ${created?.status}")
+        }
         val url = mapper.readTree(created.bodyAsString()).path("html_url").asText("")
         return if (url.isBlank()) IssueResult.NotFiled("issue create returned no url") else IssueResult.Filed(url)
     }
@@ -163,7 +168,9 @@ internal class IssueWriter(
             appendLine("|---|---|")
             appendLine("| CVE | `${f.vulnId}` |")
             appendLine("| Advisory | ${f.advisoryUrl} (sha256 `${f.advisorySha256 ?: "-"}`) |")
-            appendLine("| Why relevant | ${f.matchedOn}; CRITICAL in a running image; published inside the lookback window |")
+            appendLine(
+                "| Why relevant | ${f.matchedOn}; CRITICAL in a running image; published inside the lookback window |",
+            )
             appendLine()
             appendLine("**Running occurrences (trivy-operator inventory):**")
             appendLine()

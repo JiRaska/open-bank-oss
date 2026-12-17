@@ -319,3 +319,11 @@ spec:
             namespace: regulatory-obligations-watcher
             cluster: regwatcher-db
             reason: rebuildable-watcher-state-pending-backup
+        # Same shape for the vuln-intel watcher (ADR-0408 S4): findings live in GitHub, and the
+        # hidden per-CVE marker there still prevents a repeat entry if the database is lost.
+        - record: openbank:cnpg_backup_exempt
+          expr: vector(1)
+          labels:
+            namespace: vuln-intel-watcher
+            cluster: vulnintel-db
+            reason: rebuildable-watcher-state-pending-backup
