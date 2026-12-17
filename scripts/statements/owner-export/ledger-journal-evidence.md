@@ -50,3 +50,32 @@ bounds, FX, date and pocket mismatch, and duplicate partition identities.
 ```sh
 python3 scripts/statements/owner-export/test_ledger_evidence.py
 ```
+
+## Optional partition and retention observation
+
+Use `ledger-partition-observation.sql` as a separate owner read receipt. It
+binds the Ledger parent by namespace and combines native attachment bounds,
+pending detach flags, expected yearly relation names and bounded lifecycle
+history in one read-only snapshot. This avoids comparing a catalog read and an
+audit read taken at different times. Supply `ledger_schema`, `entry_date` and
+the independently selected `reversal_through` using the same private
+parameter-file procedure. Access to the existing catalog and audit columns
+must already be authorized. A missing parent, error or incomplete output
+cannot qualify coverage. The truncation markers require separate review.
+
+An attached DEFAULT partition is a routing fallback. It cannot prove the
+requested range has an explicit attached partition or complete history.
+Observe attachment and the actual date bounds, including across all years
+that the reversal search covers. A relation with the expected name may be
+detached, replaced or unrelated. The lifecycle audit names the relation but
+does not identify its catalog incarnation or archive object. The maintainer
+executes DDL and commits it before recording a non-dry audit row in a
+separate transaction. Manual DDL can also leave no row. A dry-run row proves
+only a proposed action. Even a recorded DETACH or DROP supplies no archive
+locator, digest or coverage. An attached partition recreated under the old
+name can leave the original rows outside the attached view.
+
+Retain the exact observation bytes with the owner materials. Independently
+qualify detached and archived datasets and their immutable evidence across
+the full reversal-search scope. The companion writes nothing, makes no
+archive-absence claim and has no path into the ordinary planner.

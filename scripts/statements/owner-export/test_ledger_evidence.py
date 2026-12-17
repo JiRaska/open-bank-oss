@@ -11,6 +11,7 @@ MIGRATIONS = (
     "V1__init_ledger.sql",
     "V3__ledger_governance.sql",
     "V7__add_sub_account_id_to_journal_lines.sql",
+    "V8__journal_partition_lifecycle.sql",
     "V12__unique_reversal_of.sql",
     "V27__synthetic_journal_dimension.sql",
     "V36__raw_journal_history_snapshots.sql",
@@ -20,6 +21,55 @@ ACCOUNT = "00000000-0000-4000-8000-000000000001"
 JOURNAL = "00000000-0000-4000-8000-000000000002"
 TRANSACTION = "00000000-0000-4000-8000-000000000003"
 ENTRY = "2026-08-31"
+
+
+def check_partition_observation(psql):
+    psql(f"""
+        CREATE ROLE fixture_partition_reader;
+        GRANT SELECT (id,parent_table,partition_name,action,dry_run,executed_at)
+            ON partition_lifecycle_audit TO fixture_partition_reader;
+        INSERT INTO journal_entries(transaction_id,entry_date,value_date,created_by,status)
+        VALUES (gen_random_uuid(),'2028-08-31','2028-08-31','{ACCOUNT}','POSTED'),
+               (gen_random_uuid(),'2029-01-03','2029-01-03','{ACCOUNT}','POSTED');
+    """)
+    assert psql("""SELECT has_table_privilege('fixture_partition_reader','journal_entries','SELECT'),
+                         has_table_privilege('fixture_partition_reader','partition_lifecycle_audit','INSERT');
+                """).stdout.strip() == "f|f"
+    params = (
+        "SET ROLE fixture_partition_reader;\n"
+        "\\set ledger_schema 'public'\n"
+        "\\set entry_date '2028-08-31'\n"
+        "\\set reversal_through '2029-01-03'\n"
+    )
+    query = (HERE / "ledger-partition-observation.sql").read_text()
+    year_bound = "FOR VALUES FROM ('2028-01-01') TO ('2029-01-01')"
+
+    def snapshot():
+        return json.loads(psql(params + query).stdout)
+
+    before = snapshot()
+    assert before["databaseView"] and not before["childrenMayBeTruncated"]
+    assert before["candidateTables"] == [
+        {"year": 2028, "tablePresent": True}, {"year": 2029, "tablePresent": False},
+    ]
+    assert {year_bound, "DEFAULT"} <= {row["bound"] for row in before["children"]}
+    assert psql("SELECT tableoid::regclass FROM journal_entries WHERE entry_date='2029-01-03';").stdout.strip() == (
+        "journal_entries_default"
+    )
+    # The standalone DDL and optional audit insert commit in different transactions.
+    psql("ALTER TABLE journal_entries DETACH PARTITION journal_entries_2028;")
+    detached = snapshot()
+    assert year_bound not in {row["bound"] for row in detached["children"]}
+    assert detached["candidateTables"][0] == {"year": 2028, "tablePresent": True}
+    assert detached["retentionAudit"] == []
+    assert psql("SELECT count(*) FROM journal_entries WHERE entry_date='2028-08-31';").stdout.strip() == "0"
+    assert psql("SELECT count(*) FROM journal_entries_2028;").stdout.strip() == "1"
+    psql("""
+        INSERT INTO partition_lifecycle_audit(parent_table,partition_name,action,reason,dry_run)
+        VALUES ('journal_entries','journal_entries_2028','DETACH','synthetic later audit',false);
+    """)
+    (audit,) = snapshot()["retentionAudit"]
+    assert audit["action"] == "DETACH" and not audit["dryRun"] and audit["year"] == 2028
 
 
 def main():
@@ -170,7 +220,8 @@ def main():
             VALUES ('{JOURNAL}',gen_random_uuid(),'2026-09-01','2026-09-01','POSTED','{ACCOUNT}');
         """)
         assert capture() == {"status": "INCOMPLETE_AMBIGUOUS_JOURNAL"}
-        print("Ledger evidence fixture: bounded full legs, scoped access, FX, reversals and ambiguity passed")
+        check_partition_observation(psql)
+        print("Ledger evidence fixture: full legs, scoped access, FX, reversals, ambiguity and partition observations passed")
     finally:
         docker("rm", "-f", "-v", container)
 
