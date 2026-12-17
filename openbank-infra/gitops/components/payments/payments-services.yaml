@@ -863,7 +863,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-53fdd5d2@sha256:6f14f70e17ab977035b348ac87e472a7f12731058b0277573da16b01aa222abd
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-1a6938bd@sha256:9b82dbbca251270a8e653f97260acdafc3336c5d24ca725073ea077ad3292d7b
 
           imagePullPolicy: IfNotPresent
           ports:

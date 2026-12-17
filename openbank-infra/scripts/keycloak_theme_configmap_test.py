@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Check that Keycloak receives the Admin UI theme exactly as generated."""
+"""Check that Keycloak receives the client login themes exactly as generated."""
 
 from base64 import b64decode
 from hashlib import sha256
@@ -13,37 +13,47 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 COMPONENT = REPO / "openbank-infra/gitops/components/keycloak"
-ADMIN_THEME = "openbank-admin"
-ARTWORK = "explorer-prague-lion.webp"
+THEMES = {
+    "openbank-admin": ("openbank-admin-ui", REPO / "openbank-admin-ui/public/brand/explorer-prague-lion.webp"),
+    "developer-memory": (
+        "developer-memory-console",
+        COMPONENT / "theme/developer-memory/login/resources/img/galaxy-of-memories.webp",
+    ),
+}
 
 
-class AdminLoginThemeTest(unittest.TestCase):
-    def test_admin_client_has_the_only_theme_override(self):
+class ClientLoginThemeTest(unittest.TestCase):
+    def test_client_theme_overrides(self):
         for filename, expected in (
-            ("realm-template.json", ["openbank-admin-ui"]),
-            ("customers-realm-template.json", []),
+            ("realm-template.json", {client: theme for theme, (client, _) in THEMES.items()}),
+            ("customers-realm-template.json", {}),
         ):
             with self.subTest(realm=filename):
                 realm = json.loads((COMPONENT / filename).read_text())
                 self.assertEqual(realm["loginTheme"], "openbank")
-                clients = [
-                    client["clientId"]
-                    for client in realm["clients"]
-                    if client.get("attributes", {}).get("login_theme") == ADMIN_THEME
-                ]
-                self.assertEqual(clients, expected)
+                overrides = {}
+                for client in realm["clients"]:
+                    theme = client.get("attributes", {}).get("login_theme")
+                    if theme in THEMES:
+                        overrides[client["clientId"]] = theme
+                self.assertEqual(overrides, expected)
 
     def test_deployment_mounts_every_generated_theme_resource(self):
-        configmap = COMPONENT / f"keycloak-theme-{ADMIN_THEME}.yaml"
+        for theme, (_, artwork) in THEMES.items():
+            with self.subTest(theme=theme):
+                self.assert_mounted_theme(theme, artwork)
+
+    def assert_mounted_theme(self, theme, artwork):
+        configmap = COMPONENT / f"keycloak-theme-{theme}.yaml"
         document = yaml.safe_load(configmap.read_text())
         deployment = next(yaml.safe_load_all((COMPONENT / "keycloak.yaml").read_text()))
         pod = deployment["spec"]["template"]
-        volume_name = f"theme-{ADMIN_THEME}"
+        volume_name = f"theme-{theme}"
         mount = next(
             mount for mount in pod["spec"]["containers"][0]["volumeMounts"]
             if mount["name"] == volume_name
         )
-        self.assertEqual(mount["mountPath"], f"/opt/keycloak/themes/{ADMIN_THEME}/login")
+        self.assertEqual(mount["mountPath"], f"/opt/keycloak/themes/{theme}/login")
         self.assertTrue(mount["readOnly"])
 
         volumes = {volume["name"]: volume for volume in pod["spec"]["volumes"]}
@@ -52,17 +62,25 @@ class AdminLoginThemeTest(unittest.TestCase):
         paths = {entry["key"]: entry["path"] for entry in volume["items"]}
         self.assertEqual(paths.keys(), document["data"].keys() | document["binaryData"].keys())
 
-        sources = COMPONENT / "theme" / ADMIN_THEME / "login"
+        sources = COMPONENT / "theme" / theme / "login"
         for key, expected in document["data"].items():
             with self.subTest(key=key):
                 self.assertEqual((sources / paths[key]).read_text(), expected)
-        asset = REPO / "openbank-admin-ui/public/brand" / ARTWORK
-        self.assertEqual(paths[ARTWORK], f"resources/img/{ARTWORK}")
-        self.assertEqual(b64decode(document["binaryData"][ARTWORK], validate=True), asset.read_bytes())
+        filename = artwork.name
+        self.assertEqual(paths[filename], f"resources/img/{filename}")
+        self.assertEqual(b64decode(document["binaryData"][filename], validate=True), artwork.read_bytes())
 
-        shared_configmap = COMPONENT / "keycloak-theme-openbank.yaml"
-        checksum = sha256(shared_configmap.read_bytes() + configmap.read_bytes()).hexdigest()[:16]
-        self.assertEqual(pod["metadata"]["annotations"]["openbank.dev/theme-checksum"], checksum)
+    def test_deployment_checksum_tracks_all_login_themes(self):
+        deployment = next(yaml.safe_load_all((COMPONENT / "keycloak.yaml").read_text()))
+        pod = deployment["spec"]["template"]
+        contents = b"".join(
+            (COMPONENT / f"keycloak-theme-{theme}.yaml").read_bytes()
+            for theme in ("openbank", *THEMES)
+        )
+        self.assertEqual(
+            pod["metadata"]["annotations"]["openbank.dev/theme-checksum"],
+            sha256(contents).hexdigest()[:16],
+        )
 
 
 if __name__ == "__main__":
