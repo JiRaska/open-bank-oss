@@ -104,7 +104,7 @@ data:
             "overrides": []
           },
           "options": {
-            "colorMode": "value",
+            "colorMode": "none",
             "graphMode": "none",
             "textMode": "value",
             "reduceOptions": {
@@ -119,7 +119,7 @@ data:
         {
           "id": 3,
           "type": "stat",
-          "title": "Last CI update",
+          "title": "CI update age",
           "description": "Time since the newest GitHub workflow update observed in ClickHouse. Compare with GitHub Actions if the age surprises you.",
           "gridPos": {
             "x": 6,
@@ -155,7 +155,7 @@ data:
             "overrides": []
           },
           "options": {
-            "colorMode": "value",
+            "colorMode": "none",
             "graphMode": "none",
             "textMode": "value",
             "reduceOptions": {
@@ -170,7 +170,7 @@ data:
         {
           "id": 4,
           "type": "stat",
-          "title": "Last GitOps sync",
+          "title": "GitOps sync age",
           "description": "Time since the newest Argo CD sync in ClickHouse across tracked applications. A sync is evidence of GitOps activity.",
           "gridPos": {
             "x": 12,
@@ -206,7 +206,7 @@ data:
             "overrides": []
           },
           "options": {
-            "colorMode": "value",
+            "colorMode": "none",
             "graphMode": "none",
             "textMode": "value",
             "reduceOptions": {
@@ -221,7 +221,7 @@ data:
         {
           "id": 5,
           "type": "stat",
-          "title": "AI calls in the last hour",
+          "title": "AI calls · 1h",
           "description": "Change in the request counter across outcomes, including not_configured. Open the AI dashboard to inspect successful calls and fallbacks.",
           "gridPos": {
             "x": 18,
@@ -257,7 +257,7 @@ data:
             "overrides": []
           },
           "options": {
-            "colorMode": "value",
+            "colorMode": "none",
             "graphMode": "none",
             "textMode": "value",
             "reduceOptions": {
@@ -296,7 +296,7 @@ data:
           },
           "options": {
             "mode": "markdown",
-            "content": "Read runner queue time alongside the sample size. Then use gate timing and test execution to see whether capacity, a slow gate, or a failing test is blocking delivery.\n\n[Delivery flow](/tools/grafana/d/openbank-cid) · [Gate estate](/tools/grafana/d/openbank-cig) · [Test evidence](/tools/grafana/d/openbank-app-ci-quality)"
+            "content": "Check the runner wait estimate, then use gate timing and test execution to see whether capacity, a slow gate, or a failing test is blocking delivery.\n\n[Delivery flow](/tools/grafana/d/openbank-cid) · [Gate estate](/tools/grafana/d/openbank-cig) · [Test evidence](/tools/grafana/d/openbank-app-ci-quality)"
           }
         },
         {
