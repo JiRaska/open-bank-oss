@@ -202,8 +202,40 @@ def issued_periods(read, account):
             "invalid or duplicate retained statement",
         )
         seen.add(identity)
-        periods.append((identity[0], start, end))
+        periods.append((identity[0], start, end, row["status"]))
     return periods
+
+
+def month_index(value):
+    return value.year * 12 + value.month
+
+
+def close_reachability(entry, currency, periods, accounting_day):
+    """Classify a pocket month against the captured CloseCalendar cursor."""
+    if periods is None:
+        return "archive_unverified"
+    matching = [
+        (start, end, status) for code, start, end, status in periods if code == currency
+    ]
+    if any(start <= entry <= end for start, end, _ in matching):
+        return "issued_period_review"
+    month = month_index(entry)
+    through = month_index(accounting_day) - 1
+    if month > through:
+        return "not_in_prior_months"
+    closed = [month_index(end) for _, end, status in matching if status == "CLOSED"]
+    if not closed:
+        return (
+            "next_calendar_batch"
+            if month == through
+            else "older_than_first_close_window_review"
+        )
+    cursor = max(closed)
+    if month <= cursor:
+        return "before_or_at_closed_cursor_review"
+    if month > cursor + 12:
+        return "after_next_calendar_batch"
+    return "next_calendar_batch"
 
 
 def classify(
@@ -253,7 +285,9 @@ def classify(
     periods = statements[owner]
     if periods is None:
         return "statement_history_unverified", None
-    if any(code == currency and start <= entry <= end for code, start, end in periods):
+    if any(
+        code == currency and start <= entry <= end for code, start, end, _ in periods
+    ):
         return "issued_statement_review", None
     origin = journal.get("origin")
     if origin is None:
@@ -400,6 +434,7 @@ def plan(capture, details=False):
         )
     counts = Counter()
     detail = []
+    reachability = {}
     review = set(mismatches)
     for movement in sorted(movements + mismatches):
         entry, journal_id, transaction_id, account, currency, delta = movement
@@ -423,6 +458,11 @@ def plan(capture, details=False):
                 receipts,
             )
         counts[category] += 1
+        reach = None
+        if movement not in review:
+            pocket_month = account, currency, month_index(entry)
+            reach = close_reachability(entry, currency, archive[account], closed_before)
+            reachability.setdefault(pocket_month, set()).add(reach)
         if details:
             detail.append(
                 {
@@ -433,6 +473,7 @@ def plan(capture, details=False):
                     "signedDelta": decimal_json(delta),
                     "descriptionSource": producer,
                     "category": category,
+                    "closeReachability": reach,
                 }
             )
     coverage_complete = all(
@@ -450,6 +491,16 @@ def plan(capture, details=False):
         "movementsChecked": checked,
         "unbackedCandidates": len(movements),
         "counts": dict(sorted(counts.items())),
+        "closeReachability": dict(
+            sorted(
+                Counter(
+                    next(iter(results))
+                    if len(results) == 1
+                    else "mixed_retained_period_review"
+                    for results in reachability.values()
+                ).items()
+            )
+        ),
     }
     if details:
         report["rows"] = detail
