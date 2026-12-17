@@ -121,6 +121,18 @@ def collect_threat_models() -> dict:
             "staleCount": stale, "oldestDays": max((a for _, a in ages), default=0)}
 
 
+def dependency_routing_domains() -> dict[str, str]:
+    """Route manifests only through the canonical module declarations (ADR-0364)."""
+    taxonomy = json.loads(Path("openbank-libs/governance/domain-taxonomy.json").read_text())
+    domains = {entry["id"] for entry in taxonomy["domains"]}
+    routing = {}
+    for governance in Path(".").glob("openbank-*/governance.yaml"):
+        domain = re.search(r"^dataDomain:[ 	]+([a-z0-9-]+)[ 	]*(?:#.*)?$", governance.read_text(), re.M)
+        if domain and domain[1] in domains:
+            routing[governance.parent.name] = domain[1]
+    return routing
+
+
 def collect_mttr() -> dict:
     """Vulnerability remediation time from Dependabot alerts (SLO S1 proxy, ADR-0279 #23).
 
@@ -148,6 +160,8 @@ def collect_mttr() -> dict:
             return {"available": False, "reason": "dependabot_invalid_response"}
         now = dt.datetime.now(dt.timezone.utc)
         fixed_days, open_crit = [], []
+        routing = dependency_routing_domains()
+        queue = {}
         for a in (alert for page in pages for alert in page):
             sev = (a.get("security_advisory") or {}).get("severity", "")
             if sev not in ("critical", "high"):
@@ -157,12 +171,26 @@ def collect_mttr() -> dict:
                 fixed = dt.datetime.fromisoformat(a["fixed_at"].replace("Z", "+00:00"))
                 fixed_days.append((fixed - created).total_seconds() / 86400)
             elif a.get("state") == "open":
-                open_crit.append((now - created).total_seconds() / 86400)
+                age_days = (now - created).total_seconds() / 86400
+                open_crit.append(age_days)
+                assignees = a.get("assignees")
+                owner = "unknown"
+                if isinstance(assignees, list):
+                    owner = "assigned" if assignees else "unassigned"
+                manifest = (a.get("dependency") or {}).get("manifest_path") or ""
+                domain = routing.get(manifest.lstrip("/").split("/", 1)[0], "unclassified")
+                row = queue.setdefault((domain, sev, owner), {"open": 0, "overdue": 0})
+                row["open"] += 1
+                row["overdue"] += age_days > 14
         return {"available": True, "severityScope": "critical+high",
                 "fixedCount": len(fixed_days),
                 "medianFixDays": round(statistics.median(fixed_days), 1) if fixed_days else None,
                 "openCount": len(open_crit),
-                "oldestOpenDays": round(max(open_crit)) if open_crit else 0}
+                "oldestOpenDays": round(max(open_crit)) if open_crit else 0,
+                "queue": [
+                    {"domain": domain, "severity": severity, "ownerState": owner, **row}
+                    for (domain, severity, owner), row in sorted(queue.items())
+                ]}
     except subprocess.CalledProcessError as exc:
         if any(code in (exc.stderr or b"") for code in (b"(HTTP 401)", b"(HTTP 403)")):
             return {"available": False, "reason": "dependabot_access_unavailable"}
