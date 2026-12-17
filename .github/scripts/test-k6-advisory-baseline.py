@@ -92,6 +92,31 @@ raise SystemExit(int(os.environ.get('FAKE_EXIT', '0')))
                 self.assertNotIn(name, step.get('env', {}), step.get('name'))
                 self.assertNotIn(f'{name}=', step.get('run', ''), step.get('name'))
 
+    def test_money_path_evidence_requires_a_successful_authenticated_read(self):
+        job = self.workflow['jobs']['k6']
+        self.assertEqual(job['env']['PERF_READ_TOKEN'], '${{ secrets.PERF_READ_TOKEN }}')
+        step = next(item for item in job['steps'] if item.get('name') == 'Run k6 baseline')
+        self.assertNotIn('PERF_READ_TOKEN', step.get('env', {}))
+        self.assertEqual(step['if'], "steps.target.outputs.run == 'true'")
+        self.assertIn('--definition perf/k6/money-path-smoke.js --fail-thresholds', step['run'])
+
+        smoke = (ROOT / 'perf/k6/money-path-smoke.js').read_text()
+        self.assertIn('http.expectedStatuses(200)', smoke)
+        self.assertNotIn('http.expectedStatuses(200, 401)', smoke)
+        self.assertIn('"checks": ["rate==1.0"]', smoke)
+        self.assertIn('"ledger journals 200"', smoke)
+        self.assertIn('"txn list 200"', smoke)
+        self.assertNotIn('"ledger journals 200|401"', smoke)
+        self.assertNotIn('"txn list 200|401"', smoke)
+        self.assertIn('Authorization: `Bearer ${__ENV.PERF_READ_TOKEN || ""}`', smoke)
+
+        result = self.workflow_run(job='k6')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = json.loads((self.root / 'docker-args.json').read_text())
+        env_names = [name for flag, name in zip(args, args[1:]) if flag == '--env']
+        self.assertIn('PERF_READ_TOKEN', env_names)
+        self.assertNotIn(self.env['PERF_READ_TOKEN'], ' '.join(args) + result.stdout + result.stderr)
+
     def test_money_path_breach_fails_and_retains_summary(self):
         threshold = {'ledger_journals_ms': {'thresholds': {'p(95)<800': True}}}
         self.env.update(FAKE_EXIT='99', FAKE_SUMMARY=json.dumps({'metrics': threshold}))
