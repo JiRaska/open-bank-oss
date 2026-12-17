@@ -39,7 +39,9 @@ Všechny cesty jsou pod `/customer/v1`. Scopy jsou OAuth scopy deklarované v `o
 | `GET /accounts` | `accounts:read` | vypsat účty volajícího; volitelný query parametr `cursor` (beze změny předán account-service). Účty sdílené s volajícím (AKTIVNÍ delegace s právem čtení) se přidají do `data` jen na první stránce (bez `cursor`), mají `sharedWithMe: true` a zvyšují `pagination.totalCount`; jsou mimo kurzorové stránkování |
 | `GET /accounts/{accountId}` | `accounts:read` | 403 pokud není vlastník |
 | `GET /me/protected-account` | `accounts:read` | Vlastní party pochází pouze z tokenu; odpověď má striktní projekci. Upstream 404 se změní na `{"protected":false}`, každá jiná upstream chyba na holé 502 |
-| `GET /me/protected-account/accounts/{accountId}` | `accounts:read` | 200 pouze pro vlastní určený účet volajícího; všechny ostatní výsledky včetně nevalidního UUID vrátí stejné 404 |
+| `GET /me/protected-account/accounts/{accountId}` | `accounts:read` | 200 pouze pro vlastní určený účet volajícího; ostatní ID účtů včetně neplatného UUID vrátí stejné 404 |
+
+Customer Edge vrací ACTIVE pouze tehdy, když služba Account potvrdí stav zřízení, příznak ochrany a platné ID určeného účtu. Nekonzistentní odpověď služby Account vede v obou pohledech k odpovědi 502 bez ukládání do mezipaměti. Pohled na konkrétní účet vrací 404 pro jiný účet než ověřený určený účet.
 | `GET /balances/{accountId}` | `accounts:read` | 403 pokud není vlastník; odpověď je `{"balances": [...]}`, položka za měnu (ne holé pole) |
 | `GET, PUT /balances/{accountId}/{currency}/low-balance-alert` | `accounts:read` / `accounts:write` | Jen vlastník; PUT nastaví `enabled`, `threshold`, `rearmMargin`; GET je 404 do nastavení. Odesílání je ve výchozím stavu vypnuté a používá jen zprávu v aplikaci. |
 | `GET /transactions?accountId=&limit=&cursor=` | `accounts:read` | vlastnictví vynuceno; `cursor` URL-enkódovaný |

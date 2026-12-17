@@ -106,6 +106,7 @@ class CustomerProtectedAccountResourceTest {
     fun `per-account view answers for the caller's own designated account`() {
         stubOwn()
         assertThat(resource().forAccount(ownAccount.toString()).status).isEqualTo(200)
+        assertThat(resource().forAccount(ownAccount.toString().uppercase()).status).isEqualTo(200)
     }
 
     @Test
@@ -113,6 +114,7 @@ class CustomerProtectedAccountResourceTest {
         stubOwn()
         assertThat(resource().forAccount(strangerAccount.toString()).status).isEqualTo(404)
         assertThat(resource().forAccount("not-a-uuid").status).isEqualTo(404)
+        assertThat(resource().forAccount("1-1-1-1-1").status).isEqualTo(404)
         assertThat(resource().forAccount(null).status).isEqualTo(404)
 
         stubOwn(status = 404, body = "{}")
@@ -143,7 +145,10 @@ class CustomerProtectedAccountResourceTest {
         "WITHDRAWN, NONE",
     )
     fun `each account-service status maps to its customer status`(raw: String, expected: String) {
-        stubOwn(body = """{"protected":true,"status":"$raw","designatedAccountId":"$ownAccount"}""")
+        val active = expected == "ACTIVE"
+        val response = mapper.createObjectNode().put("protected", active).put("status", raw)
+        if (active) response.put("designatedAccountId", ownAccount.toString())
+        stubOwn(body = mapper.writeValueAsString(response))
 
         val out = mapper.readTree(resource().status().entity as String)
 
@@ -151,17 +156,34 @@ class CustomerProtectedAccountResourceTest {
     }
 
     @Test
-    fun `a missing status is NONE when not protected and ACTIVE when protected`() {
-        stubOwn(status = 404, body = "{}")
+    fun `a missing status reads as NONE for a party without protection`() {
+        stubOwn(body = """{"protected":false}""")
         assertThat(mapper.readTree(resource().status().entity as String).path("status").asText()).isEqualTo("NONE")
-        stubOwn(body = """{"protected":true}""")
-        assertThat(mapper.readTree(resource().status().entity as String).path("status").asText()).isEqualTo("ACTIVE")
+    }
+
+    @Test
+    fun `inconsistent upstream data never yields an active party or account`() {
+        listOf(
+            """{"protected":true}""",
+            """{"protected":"true","status":"ESTABLISHED","designatedAccountId":"$ownAccount"}""",
+            """{"protected":false,"status":"ESTABLISHED","designatedAccountId":"$ownAccount"}""",
+            """{"protected":true,"status":"OPENING","designatedAccountId":"$ownAccount"}""",
+            """{"protected":true,"status":"ESTABLISHED"}""",
+            """{"protected":true,"status":"ESTABLISHED","designatedAccountId":"1-1-1-1-1"}""",
+            """{"protected":false,"status":"READY","designatedAccountId":"$ownAccount"}""",
+            """{"protected":false,"status":123}""",
+        ).forEach { body ->
+            stubOwn(body = body)
+            val client = resource()
+            assertThat(client.status().status).isEqualTo(502)
+            assertThat(client.forAccount(ownAccount.toString()).status).isEqualTo(502)
+        }
     }
 
     @Test
     fun `an unknown status becomes PENDING and never reaches the client`() {
         listOf("SOME_NEW_INTERNAL_STATE", "free text with $human").forEach { raw ->
-            stubOwn(body = """{"protected":true,"status":"$raw","designatedAccountId":"$ownAccount"}""")
+            stubOwn(body = """{"protected":false,"status":"$raw"}""")
 
             val body = resource().status().entity as String
 

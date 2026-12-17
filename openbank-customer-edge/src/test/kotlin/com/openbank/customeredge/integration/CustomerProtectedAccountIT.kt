@@ -93,6 +93,25 @@ class CustomerProtectedAccountIT {
     }
 
     @Test
+    fun `inconsistent established response is unavailable for both customer views`() {
+        StubUpstreamResource.stub(
+            PA_PATH,
+            body = """{"protected":false,"status":"ESTABLISHED","designatedAccountId":"$PA_OWN_ACCOUNT"}""",
+        )
+
+        listOf("", "/accounts/$PA_OWN_ACCOUNT").forEach { path ->
+            When { get("/customer/v1/me/protected-account$path") } Then {
+                statusCode(502)
+                header("Cache-Control", "no-store")
+                body("error", equalTo("upstream unavailable"))
+                body(not(containsString(PA_OWN_ACCOUNT)))
+            }
+        }
+        assertThat(StubUpstreamResource.requests(PA_PATH)).hasSize(2)
+        assertThat(StubUpstreamResource.requests(PA_OTHER_PATH)).isEmpty()
+    }
+
+    @Test
     fun `upstream failure answers a non-cacheable 502`() {
         StubUpstreamResource.stub(PA_PATH, status = 503, body = """{"error":"unavailable"}""")
 

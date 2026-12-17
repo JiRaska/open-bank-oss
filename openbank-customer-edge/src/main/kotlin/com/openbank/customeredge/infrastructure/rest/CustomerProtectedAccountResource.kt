@@ -77,7 +77,7 @@ class CustomerProtectedAccountResource(
     @Authorize(action = "customer.protectedAccount.read")
     @Blocking
     fun forAccount(@PathParam("accountId") accountId: String?): Response {
-        val wanted = accountId?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return notFound()
+        val wanted = accountId?.let(::parseAccountId) ?: return notFound()
         val status = fetch() ?: return upstreamUnavailable()
         val designated = status.path("designatedAccountId").asText(null)
         if (!status.path("protected").asBoolean(false) || designated != wanted.toString()) return notFound()
@@ -101,15 +101,24 @@ class CustomerProtectedAccountResource(
     private fun parseObject(body: String?): JsonNode? =
         body?.let { runCatching { objectMapper.readTree(it) }.getOrNull() }?.takeIf { it.isObject }
 
-    internal fun projectStatus(upstream: JsonNode): ObjectNode {
+    private fun projectStatus(upstream: JsonNode): ObjectNode? {
+        val protected = upstream.path("protected")
+        val rawStatus = upstream.path("status")
+        if (!protected.isBoolean || (!rawStatus.isNull && !rawStatus.isMissingNode && !rawStatus.isTextual)) return null
+        val status = customerStatus(rawStatus.takeIf { it.isTextual }?.asText())
+        val active = status == CustomerProtectionStatus.ACTIVE
+        if (protected.booleanValue() != active) return null
+
+        val designated = upstream.path("designatedAccountId")
+        val accountId = designated.takeIf { it.isTextual }?.asText()?.let(::parseAccountId)
+        if (active && accountId == null) return null
+        if (!active && !designated.isNull && !designated.isMissingNode) return null
+
         val out = objectMapper.createObjectNode()
-        val isProtected = upstream.path("protected").asBoolean(false)
-        out.put("protected", isProtected)
-        out.put("status", customerStatus(upstream.path("status").takeIf { it.isTextual }?.asText(), isProtected).name)
-        SCALAR_FIELDS.forEach { field ->
-            val value = upstream.path(field)
-            if (value.isTextual) out.put(field, value.asText())
-        }
+            .put("protected", active)
+            .put("status", status.name)
+        accountId?.let { out.put("designatedAccountId", it.toString()) }
+        if (active) upstream.path("designatedAt").takeIf { it.isTextual }?.let { out.put("designatedAt", it.asText()) }
         MONEY_FIELDS.forEach { field ->
             money(upstream.path(field))?.let { out.set<JsonNode>(field, it) }
         }
@@ -125,6 +134,9 @@ class CustomerProtectedAccountResource(
         }.takeIf { it.has("amount") }
         else -> null
     }
+
+    private fun parseAccountId(value: String): UUID? =
+        runCatching { UUID.fromString(value) }.getOrNull()?.takeIf { it.toString().equals(value, ignoreCase = true) }
 
     private fun humanPartyId(): UUID {
         val claim = CustomerEdgeResource.resolvePartyIdClaim(jwt.getClaim<String>("party_id"), jwt.subject)
@@ -146,7 +158,6 @@ class CustomerProtectedAccountResource(
     enum class CustomerProtectionStatus { ACTIVE, PENDING, ENDING, NONE }
 
     internal companion object {
-        private val ACTIVE_STATES = setOf("ESTABLISHED")
         private val PENDING_STATES = setOf(
             "AWAITING_COURT_NOTICE",
             "READY",
@@ -156,16 +167,12 @@ class CustomerProtectedAccountResource(
         private val NONE_STATES = setOf("WITHDRAWN", "NONE")
         private val ENUM_SHAPE = Regex("[A-Z][A-Z0-9_]{0,63}")
 
-        /**
-         * Maps account-service's status to [CustomerProtectionStatus]. No status: ACTIVE if
-         * protected, else NONE. Unknown: PENDING (never claims protection that may not hold), and
-         * the log carries only the raw value when it is enum-shaped — never a party or account id.
-         */
-        fun customerStatus(raw: String?, isProtected: Boolean): CustomerProtectionStatus = when (raw) {
-            null -> if (isProtected) CustomerProtectionStatus.ACTIVE else CustomerProtectionStatus.NONE
-            in ACTIVE_STATES -> CustomerProtectionStatus.ACTIVE
-            in PENDING_STATES -> CustomerProtectionStatus.PENDING
+        /** Unknown internal states stay pending and never reach the client. */
+        private fun customerStatus(raw: String?): CustomerProtectionStatus = when (raw) {
+            null -> CustomerProtectionStatus.NONE
             in NONE_STATES -> CustomerProtectionStatus.NONE
+            "ESTABLISHED" -> CustomerProtectionStatus.ACTIVE
+            in PENDING_STATES -> CustomerProtectionStatus.PENDING
             else -> {
                 val shown = if (ENUM_SHAPE.matches(raw)) raw else "<not-an-enum>"
                 Log.warnf("unknown protected-account status %s mapped to PENDING", shown)
@@ -173,8 +180,7 @@ class CustomerProtectedAccountResource(
             }
         }
 
-        /** The client-visible subset. requestId is deliberately absent: it is a back-office key. */
-        val SCALAR_FIELDS = listOf("designatedAccountId", "designatedAt")
+        /** The client-visible subset omits the back-office request id. */
         val MONEY_FIELDS = listOf("protectedAmount", "remaining")
     }
 }

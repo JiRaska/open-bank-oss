@@ -3055,7 +3055,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProtectedAccountStatus'
         '502':
-          description: account-service unavailable or failed; its body is not passed through
+          description: account-service unavailable or returned invalid protection status; its body is not passed through
   /me/protected-account/accounts/{accountId}:
     get:
       tags: [Profile]
@@ -3083,7 +3083,7 @@ paths:
         '404':
           description: Not the caller's designated protected account
         '502':
-          description: account-service unavailable or failed; its body is not passed through
+          description: account-service unavailable or returned invalid protection status; its body is not passed through
 
   /payees:
     get:
