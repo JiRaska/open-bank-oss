@@ -195,11 +195,11 @@ class PrRunnerPoolRoutingTest(unittest.TestCase):
                     "secrets": {"PACT_BROKER_PASSWORD": "fake-secret-control"},
                 })
 
-                def evaluate(expression):
+                def evaluate(expression, context=ctx):
                     expression = expression.strip()
                     if expression.startswith("${{") and expression.endswith("}}"):
                         expression = expression[3:-2]
-                    return Expr(expression.replace("cancelled()", "test.cancelled"), ctx).evaluate()
+                    return Expr(expression.replace("cancelled()", "test.cancelled"), context).evaluate()
 
                 def resolve(value):
                     return evaluate(value) if value.strip().startswith("${{") else value
