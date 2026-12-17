@@ -416,17 +416,8 @@ class BranchPaymentRecoveryIT {
     @ValueSource(booleans = [false, true])
     fun `worker recovery reuses persisted branch route without another client request`(synthetic: Boolean) {
         val seeded = seedPendingTransfer(synthetic)
-        val ordinaryHold = "/api/v1/balances/${seeded.sourceAccountId}/holds"
-        val syntheticHold = "$ordinaryHold/synthetic"
-        val reference = seeded.id.toString()
-        val coverBody = matchingJsonPath("$.referenceId", equalTo(reference))
-        if (synthetic) {
-            LedgerWireMockResource.server.stubFor(
-                post(urlEqualTo(syntheticHold)).withHeader("Idempotency-Key", equalTo(reference))
-                    .withRequestBody(coverBody)
-                    .willReturn(okJson("""{"id":"${UUID.randomUUID()}","synthetic":true}""").withStatus(201)),
-            )
-        }
+        val source = requireNotNull(seeded.sourceAccountId)
+        if (synthetic) LedgerWireMockResource.stubSyntheticCoverSuccess(source, seeded.id)
         val branchPath = if (synthetic) {
             "/api/v1/journals/branch-payments/synthetic"
         } else {
@@ -443,16 +434,7 @@ class BranchPaymentRecoveryIT {
                 ),
         )
         assertThat(newWorkflow(seeded.id).execute(seeded.id)).isEqualTo(SagaState.COMPLETED)
-        LedgerWireMockResource.server.verify(
-            1,
-            postRequestedFor(urlEqualTo(if (synthetic) syntheticHold else ordinaryHold))
-                .withHeader("Idempotency-Key", if (synthetic) equalTo(reference) else absent())
-                .withRequestBody(coverBody),
-        )
-        LedgerWireMockResource.server.verify(
-            0,
-            postRequestedFor(urlEqualTo(if (synthetic) ordinaryHold else syntheticHold)).withRequestBody(coverBody),
-        )
+        LedgerWireMockResource.verifyScopedCoverRequest(source, seeded.id, synthetic)
         val reloaded = onVertxContext { transactionRepository.findById(seeded.id) }!!
         assertThat(reloaded.status).isEqualTo(TransactionStatus.COMPLETED)
         assertThat(reloaded.sourceBookingContext).isEqualTo(seeded.sourceBookingContext)
