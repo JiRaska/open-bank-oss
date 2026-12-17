@@ -125,12 +125,10 @@ jobs:
       # 10g -> 85% and passed. Raising 6g to 10g does not even clear the 85% line. Raise it when a
       # run actually aborts (`kind=infra` below), not when the occupancy figure is high.
       #
-      # And when that day comes, note this value is not one 6 GB budget. Nothing sets
-      # `kotlin.daemon.jvmargs`, so the Kotlin compile daemon inherits these jvmargs and runs with
-      # the SAME ceiling — both daemons were sampled at 6144 MiB here. On a 16 GB runner already
-      # observed dipping to ~1.3 GB free at its floor, raising this raises two ceilings at once, so
-      # pin the Kotlin daemon separately rather than letting the raise multiply.
-      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8"
+      # The scheduled run 49921205987 exhausted Gradle's 6 GiB heap after reaching 669 tasks.
+      # Keep the Kotlin daemon at its previous 6 GiB ceiling while increasing Gradle to 8 GiB,
+      # so the compiler does not inherit the increase on the 16 GiB runner.
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx8g -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8"
     steps:
       # ADR-0389: expressions have no max()/arithmetic, so the step < job invariant cannot be
       # derived in-expression. Validate it FIRST and fail with a clear message instead of letting
@@ -260,7 +258,7 @@ jobs:
           # shellcheck disable=SC2016  # $1 is the INNER bash's positional, deliberately unexpanded
           .github/scripts/gradle-heap-headroom.sh fleet-lint -- \
             bash -c 'set -o pipefail; ./gradlew testClasses detekt ktlintCheck \
-              --continue --build-cache --console=plain --stacktrace 2>&1 | tee "$1"' _ "$log" || rc=$?
+              -Pkotlin.daemon.jvmargs=-Xmx6g --continue --build-cache --console=plain --stacktrace 2>&1 | tee "$1"' _ "$log" || rc=$?
 
           # "N actionable tasks" is Gradle's own count of what it actually got through, so a
           # number well below the healthy fleet total is itself evidence of an early abort.
