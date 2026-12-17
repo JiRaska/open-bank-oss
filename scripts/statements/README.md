@@ -39,6 +39,16 @@ digest string alone conveys no authority.
 | `statements` | Statement `GET /api/v1/statements/{accountId}` retained period list. Export only the fields listed in the schema. A successfully read empty array is different from an unreadable or missing history. An overlapping CLOSED or SUPERSEDED period goes to separate restatement review. A rendered PDF or a summary replay is not archive evidence. |
 | `producerReceipts` | An authorized local copy of the named producer's persisted capitalization or fee-assessment fields from the schema. Record a digest of the authoritative source record separately from the compact facts. Interest derives the transaction UUID and description from its capitalization identity and period. Billing derives them from the fee idempotency key and fee name and requires a posted, unwaived fee with no reversal. The tool matches the receipt's account, currency, exact amount and journal ID. |
 
+The daily sweep's `unbackedCandidates` count measures missing same-currency
+IDs. The separate `completed_movement_mismatch_review` category in `counts`
+can include a present ID when a single observed movement for that pocket and
+ID differs from the signed amount of its one-sided completed transaction.
+A bounded window may show only one leg of a reversal or split posting, so
+this is a manual review observation. Self-transfers and multiple observed
+movements for that pocket and ID lack an unambiguous per-row comparison.
+A completed ID seen anywhere in the capture vetoes a proposed backfill
+even when the direct lookup returned a contradictory 404.
+
 The report deliberately leaves unknown, foreign, origin-less, mismatched and
 ambiguous findings for review. ADR-0392 requires a separately authorized path for
 historical journals without origin. The operator must not infer ownership from a

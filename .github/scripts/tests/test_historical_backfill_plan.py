@@ -209,6 +209,38 @@ class BackfillPlanTest(unittest.TestCase):
         evidence["pockets"][0]["completedPages"][0]["body"].update(data=[row], count=1)
         self.assertEqual(plan(evidence)["unbackedCandidates"], 0)
 
+    def test_completed_membership_keeps_amount_and_direction_diagnostics_separate(self):
+        for attributes in (
+            {"amount": 13},
+            {"sourceAccountId": ACCOUNT, "targetAccountId": None},
+        ):
+            with self.subTest(attributes=attributes):
+                evidence = fixture()
+                row = transaction()
+                row.update(bookingDate=ENTRY, **attributes)
+                evidence["pockets"][0]["completedPages"][0]["body"].update(
+                    data=[row], count=1
+                )
+                report = self.assert_category(
+                    evidence, "completed_movement_mismatch_review"
+                )
+                self.assertEqual(report["unbackedCandidates"], 0)
+
+    def test_self_transfer_is_not_assumed_to_have_one_statement_side(self):
+        evidence = fixture()
+        row = transaction()
+        row.update(bookingDate=ENTRY, sourceAccountId=ACCOUNT, amount=13)
+        evidence["pockets"][0]["completedPages"][0]["body"].update(data=[row], count=1)
+        self.assertEqual(plan(evidence)["counts"], {})
+
+    def test_completed_search_in_another_currency_vetoes_absent_lookup(self):
+        evidence = fixture()
+        row = transaction(currency="EUR")
+        row.update(bookingDate=ENTRY)
+        evidence["pockets"][0]["completedPages"][0]["body"].update(data=[row], count=1)
+        report = self.assert_category(evidence, "existing_transaction_review")
+        self.assertEqual(report["unbackedCandidates"], 1)
+
     def test_missing_page_duplicate_and_incomplete_inventory_fail_closed(self):
         for mutation in ("duplicate", "missing-page", "inventory"):
             evidence = fixture()

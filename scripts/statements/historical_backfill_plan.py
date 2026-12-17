@@ -336,6 +336,7 @@ def plan(capture, details=False):
         (uuid(row["journalId"]), row) for row in capture["producerReceipts"]
     )
     movements, finding_ids = [], Counter()
+    completed_ids, mismatches = set(), []
     checked = 0
     for (account, currency), bundle in sorted(pockets.items()):
         require(
@@ -344,7 +345,8 @@ def plan(capture, details=False):
         )
         require(day(bundle["completedTo"]) == tx_to, "incorrect sweep transaction end")
         seen_journals = set()
-        backed = set()
+        backed, pocket_movements = {}, Counter()
+        pocket_mismatches = []
         for row in pages(bundle["completedPages"], "data", 200):
             require(
                 row["status"] == "COMPLETED"
@@ -356,12 +358,21 @@ def plan(capture, details=False):
                 ),
                 "transaction search row outside requested scope",
             )
+            identity = uuid(row["id"])
+            completed_ids.add(identity)
             if row["currencyCode"] == currency:
-                identity = uuid(row["id"])
                 require(
                     identity not in backed, "duplicate completed transaction in pocket"
                 )
-                backed.add(identity)
+                source, target = (row["sourceAccountId"], row["targetAccountId"])
+                debit = source is not None and uuid(source) == account
+                credit = target is not None and uuid(target) == account
+                amount = money(row["amount"]).copy_abs()
+                backed[identity] = (
+                    None
+                    if debit == credit or not amount
+                    else (amount.copy_negate() if debit else amount)
+                )
         for row in pages(bundle["movementPages"], "movements", 1000):
             journal_id, transaction_id, entry = (
                 uuid(row["journalEntryId"]),
@@ -374,24 +385,29 @@ def plan(capture, details=False):
             )
             seen_journals.add(journal_id)
             checked += 1
+            delta = money(row["delta"])
+            movement = (entry, journal_id, transaction_id, account, currency, delta)
+            pocket_movements[transaction_id] += 1
             if transaction_id not in backed:
-                movements.append(
-                    (
-                        entry,
-                        journal_id,
-                        transaction_id,
-                        account,
-                        currency,
-                        money(row["delta"]),
-                    )
-                )
+                movements.append(movement)
                 finding_ids[transaction_id] += 1
+            elif delta and backed[transaction_id] not in (None, delta):
+                pocket_mismatches.append(movement)
+        mismatches.extend(
+            movement
+            for movement in pocket_mismatches
+            if pocket_movements[movement[2]] == 1
+        )
     counts = Counter()
     detail = []
-    for entry, journal_id, transaction_id, account, currency, delta in sorted(
-        movements
-    ):
-        if finding_ids[transaction_id] != 1:
+    review = set(mismatches)
+    for movement in sorted(movements + mismatches):
+        entry, journal_id, transaction_id, account, currency, delta = movement
+        if movement in review:
+            category, producer = "completed_movement_mismatch_review", None
+        elif transaction_id in completed_ids:
+            category, producer = "existing_transaction_review", None
+        elif finding_ids[transaction_id] != 1:
             category, producer = "ambiguous_transaction_review", None
         else:
             category, producer = classify(
