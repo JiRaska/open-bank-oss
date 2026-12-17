@@ -10,6 +10,7 @@ import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.audit.AuditResult
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.flags.FeatureClient
 import com.openbank.libs.flags.FeatureFlag
 import com.openbank.libs.flags.enabledSuspending
@@ -623,7 +624,7 @@ class PartyResource {
             val status = Response.Status.UNSUPPORTED_MEDIA_TYPE
             return Response.status(status).entity(
                 ApiError(
-                    UUID.randomUUID().toString(),
+                    Ids.randomId().toString(),
                     status.statusCode,
                     "UNSUPPORTED_DOCUMENT_CONTENT",
                     "Only PDF, JPEG and PNG document content is supported",
