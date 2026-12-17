@@ -113,7 +113,7 @@ raise SystemExit(int(os.environ.get('FAKE_EXIT', '0')))
         result = self.workflow_run(job='k6')
         self.assertEqual(result.returncode, 0, result.stderr)
         args = json.loads((self.root / 'docker-args.json').read_text())
-        env_names = [name for flag, name in zip(args, args[1:]) if flag == '--env']
+        env_names = [args[i + 1] for i, flag in enumerate(args[:-1]) if flag == '--env']
         self.assertIn('PERF_READ_TOKEN', env_names)
         self.assertNotIn(self.env['PERF_READ_TOKEN'], ' '.join(args) + result.stdout + result.stderr)
 
@@ -197,7 +197,16 @@ raise SystemExit(int(os.environ.get('FAKE_EXIT', '0')))
         self.env.pop('PERF_ACCOUNT_ID')
         result = self.run_helper('--check-config', '--required-fixtures', 'PERF_ACCOUNT_ID')
         self.assertEqual(result.returncode, 0, result.stderr)
-        reason = next(line.removeprefix('reason=') for line in (self.root / 'outputs').read_text().splitlines() if line.startswith('reason='))
+        outputs = dict(line.split('=', 1) for line in (self.root / 'outputs').read_text().splitlines())
+        self.assertEqual(outputs['run'], 'false')
+        self.assertFalse((self.root / 'docker-args.json').exists())
+        reject = next(step for step in self.workflow['jobs']['k6']['steps']
+                      if step.get('name') == 'Require configured money-path target')
+        self.assertEqual(reject['if'], "steps.target.outputs.run != 'true'")
+        rejection = subprocess.run(['bash', '-c', reject['run']], cwd=self.root, env=self.env,
+                                   capture_output=True, text=True, check=False)
+        self.assertEqual(rejection.returncode, 1, rejection.stdout + rejection.stderr)
+        reason = outputs['reason']
         result = subprocess.run(['python3', str(ROOT / '.github/scripts/collect-test-run-evidence.py'),
                                  '--service', str(self.root), '--component', 'openbank-account-service',
                                  '--performance-summary', str(self.root / 'summary.json'),
