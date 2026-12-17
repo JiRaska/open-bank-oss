@@ -1713,6 +1713,7 @@ gates:
       - "openbank-infra/gitops/components/argo-rollouts/analysis-template.yaml"
       - "openbank-infra/gitops/components/argo-rollouts/strict-analysis-template.yaml"
       - "openbank-infra/tests/canary/check.py"
+      - "openbank-infra/tests/canary/native_pilot_preflight.py"
       - "openbank-infra/tests/canary/legacy-analysis-baseline.yaml"
       - "openbank-infra/tests/canary/evaluate.go"
       - "openbank-infra/tests/canary/go.mod"
