@@ -57,7 +57,8 @@ module_path_changed() {
 # <module>/<path> line per owner declared in that directory's owners.json (the only
 # ownership source), so the module fan-out and its dependency edges apply unchanged.
 # ORIG_FILES keeps the real paths for literal-path reader derivation. A path the
-# manifest cannot attribute (unknown, symlink, missing owner) sets OWNER_EXPORT_FULL.
+# manifest cannot attribute (unknown, symlink, missing owner), or an edit to the mapper
+# or this selector, sets OWNER_EXPORT_FULL.
 owner_export_map() {
   local mapped rc
   ORIG_FILES="$FILES"
@@ -68,6 +69,13 @@ owner_export_map() {
     3) OWNER_EXPORT_FULL=1 ;;
     *) echo "::error::owner-export ownership mapping failed (exit $rc); build scope is unknown."; return 1 ;;
   esac
+  # The mapper and this selector decide what every owner-export change builds. A PR that
+  # edits either must not be scoped by the code it changes, so it builds the full fleet.
+  if grep -Fxq -e .github/scripts/owner-export-ownership.py \
+       -e .github/scripts/service-ci-select-modules.sh <<< "$ORIG_FILES"; then
+    echo "Decision: owner-export mapper or module selector changed -> full-fleet."
+    OWNER_EXPORT_FULL=1
+  fi
 }
 
 select_modules() {
@@ -731,6 +739,13 @@ self_test() {
   else
     echo "ok: push-unreadable-diff-fails-loud rejected without a build matrix"
   fi
+  # The ownership mapper decides what owner-export changes build, so an edit to it must not
+  # be scoped by itself: it builds the full fleet on both events.
+  pr_from_base pr-owner-export-mapper || return 1
+  echo '# edit' >> "$repo/.github/scripts/owner-export-ownership.py"
+  sg_do commit -q -am mapper || return 1
+  expect pr-owner-export-mapper-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-owner-export-mapper-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
   # Negative control: .dockerignore is an image input and stays full-fleet.
   pr_from_base pr-dockerignore || return 1
   echo x >> "$repo/.dockerignore"; sg_do commit -q -am di || return 1
@@ -751,7 +766,7 @@ self_test() {
   echo y >> "$repo/.gitleaks.toml"; sg_do commit -q -am glr || return 1
   expect pr-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run pull_request)"
   expect push-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run push)"
-  echo "SUBJECTS=66  # scenarios exercised"
+  echo "SUBJECTS=68  # scenarios exercised"
   return $rc
 }
 
