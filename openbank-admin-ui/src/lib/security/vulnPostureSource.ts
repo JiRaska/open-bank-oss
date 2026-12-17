@@ -20,7 +20,8 @@ const KEV_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 export const QUERIES = {
   operatorUp: 'up{job="trivy-operator"}',
-  operatorScrapedAt: 'timestamp(up{job="trivy-operator"})',
+  // Last SUCCESSFUL scrape: a failed scrape writes up=0 and would keep the timestamp advancing.
+  operatorScrapedAt: 'max(timestamp(up{job="trivy-operator"} == 1))',
   inventorySize: 'count(trivy_image_vulnerabilities)',
   vulnerabilityRows: 'trivy_vulnerability_id{severity=~"Critical|High|Medium"}',
   severityTotal: 'sum(trivy_image_vulnerabilities{severity=~"Critical|High|Medium"})',

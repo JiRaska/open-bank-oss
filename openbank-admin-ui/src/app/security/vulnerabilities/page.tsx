@@ -58,8 +58,8 @@ export default function VulnerabilitiesPage() {
       icon={<ShieldAlert size={20} />}
       title={t('Zranitelnosti v běžícím clusteru', 'Vulnerabilities in the running cluster')}
       subtitle={t(
-        'Trivy Operator skenuje každý běžící image. Počítá se každé CVE jednou, bez verdiktů VEX not_affected/fixed. Triage a SLA běží ve vex-triage (ADR-0030).',
-        'Trivy Operator scans every running image. Each CVE counts once, minus VEX not_affected/fixed verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
+        'Trivy Operator skenuje každý běžící image. Počítá se každé CVE jednou, bez verdiktů VEX not_affected. Triage a SLA běží ve vex-triage (ADR-0030).',
+        'Trivy Operator scans every running image. Each CVE counts once, minus VEX not_affected verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
     />
     {failure && <DataUnavailable kind={failure} feature={t('Zranitelnosti v clusteru', 'Cluster vulnerabilities')} lang={language} />}
     {s?.state === 'partial' && s.coverage && <p role="status" data-testid="posture-partial">
