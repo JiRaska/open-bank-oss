@@ -51,6 +51,29 @@ movements for that pocket and ID lack an unambiguous per-row comparison.
 A completed ID seen anywhere in the capture vetoes a proposed backfill
 even when the direct lookup returned a contradictory 404.
 
+### Catch-up reachability
+
+`closeReachability` counts distinct account, currency and entry-month combinations
+among the missing-ID candidates. Private output includes the diagnostic per
+movement. It models what the current close calendar selects as of the captured
+accounting day. A pocket with no CLOSED statement is selected only for the
+previous month. Otherwise selection begins in the month after its latest
+CLOSED period and is limited to the oldest 12 due months per pass. Retained
+SUPERSEDED periods still matter for issued-period review. They do not advance
+the cursor. A later successful close can leave an older missing month behind
+the cursor. Movement dates in one pocket month can straddle a retained period,
+in which case the aggregate reports mixed retained-period review.
+
+This diagnostic is independent of record eligibility. Calendar selection does
+not predict closing success, authorize replay, or prove this archive is
+current. Refresh retained statements before a real close. The explicit-month
+`POST /api/v1/statements/{accountId}/close?from=...&to=...` is available only
+through the authorized human operator flow and applies to all active pockets of
+the account. It assigns legal sequences when it creates periods. Check the
+sequence, archive, and effect on every pocket with the Statement owner before
+using it on an older gap, in chronological order. Issued records stay in the
+separate restatement decision.
+
 The report deliberately leaves unknown, foreign, origin-less, mismatched and
 ambiguous findings for review. ADR-0392 requires a separately authorized path for
 historical journals without origin. The operator must not infer ownership from a
