@@ -123,10 +123,17 @@ def known_unprovisioned(inventory: Path, today) -> dict | None:
     return out
 
 
-def run(names: list[str], warn_days: int, probe_fn=None, inventory: Path | None = None,
-        *, now: datetime | None = None) -> int:
+def run(
+    names: list[str],
+    warn_days: int,
+    probe_fn=None,
+    inventory: Path | None = None,
+    *,
+    now: datetime | None = None,
+) -> int:
     probe_fn = probe_fn or probe
-    now = now if now is not None else datetime.now(timezone.utc)
+    if now is None:
+        now = datetime.now(timezone.utc)
     worst = 0
     deferred = None
     for name in names:
