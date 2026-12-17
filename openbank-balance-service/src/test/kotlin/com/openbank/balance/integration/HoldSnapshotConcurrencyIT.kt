@@ -167,22 +167,7 @@ class HoldSnapshotConcurrencyIT {
         val account = UUID.randomUUID()
         initialize(account)
         val references = List(3) { UUID.randomUUID().toString() }
-        val executor = Executors.newFixedThreadPool(references.size)
-        val responses = try {
-            dataSource.connection.use { connection ->
-                connection.autoCommit = false
-                lockPocket(connection, account)
-                val pending = references.map { reference ->
-                    executor.submit<Response> { reserve(account, reference) }
-                }
-                // Observe at least two overlapping writers while the database row is locked.
-                awaitConcurrentPocketWriters()
-                connection.commit()
-                pending.map { it.get(20, TimeUnit.SECONDS) }
-            }
-        } finally {
-            executor.shutdownNow()
-        }
+        val responses = reserveConcurrently(account, references)
         assertThat(responses.map { it.statusCode }).containsExactlyInAnyOrder(201, 201, 422)
         val successful = responses.first { it.statusCode == 201 }.jsonPath()
         val acceptedReference = successful.getString("referenceId")
@@ -206,12 +191,55 @@ class HoldSnapshotConcurrencyIT {
         assertThat(independent.path<String>("id")).isNotEqualTo(successful.getString("id"))
     }
 
-    private fun lockPocket(connection: Connection, account: UUID) {
-        connection.prepareStatement(
-            "SELECT id FROM balances WHERE account_id = ? AND currency = 'CZK' FOR UPDATE",
-        ).use { statement ->
-            statement.setObject(1, account)
-            statement.executeQuery().use { assertThat(it.next()).isTrue() }
+    @Test
+    fun `concurrent first requests with the same natural key place one hold`() {
+        val account = UUID.randomUUID()
+        initialize(account)
+        val reference = UUID.randomUUID().toString()
+        val responses = reserveConcurrently(account, listOf(reference, reference))
+        val holdsReturned = responses.map { it.then().statusCode(201).extract().jsonPath() }
+        assertThat(holdsReturned.map { it.getString("referenceId") }).containsOnly(reference)
+        val firstId = UUID.fromString(holdsReturned.first().getString("id"))
+        assertThat(holdsReturned.map { UUID.fromString(it.getString("id")) }).containsOnly(firstId)
+        assertThat(readCount("SELECT count(*) FROM balance_holds WHERE account_id = '$account'")).isEqualTo(1)
+        assertThat(onContext { requireNotNull(holds.findById(firstId)).amount }).isEqualByComparingTo("100")
+        assertThat(
+            readCount(
+                "SELECT count(*) FROM balance_outbox WHERE aggregate_id = '$account' AND event_type = 'HOLD_PLACED'",
+            ),
+        ).isEqualTo(1)
+        val pocket = onContext { requireNotNull(balances.findByAccountIdAndCurrency(account, "CZK")) }
+        assertThat(pocket.bookedAmount).isEqualByComparingTo("200")
+        assertThat(pocket.availableAmount).isEqualByComparingTo("100")
+        assertThat(pocket.reservedAmount).isEqualByComparingTo("100")
+    }
+
+    private fun reserveConcurrently(account: UUID, references: List<String>): List<Response> {
+        val executor = Executors.newFixedThreadPool(references.size)
+        return try {
+            dataSource.connection.use { connection ->
+                connection.autoCommit = false
+                val lockOwner = lockPocket(connection, account)
+                val pending = references.map { reference ->
+                    executor.submit<Response> { reserve(account, reference) }
+                }
+                // Follow PostgreSQL's wait chain to the fixture lock. A queued writer can block another.
+                awaitConcurrentPocketWriters(lockOwner)
+                connection.commit()
+                pending.map { it.get(20, TimeUnit.SECONDS) }
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    private fun lockPocket(connection: Connection, account: UUID): Int = connection.prepareStatement(
+        "SELECT pg_backend_pid() FROM balances WHERE account_id = ? AND currency = 'CZK' FOR UPDATE",
+    ).use { statement ->
+        statement.setObject(1, account)
+        statement.executeQuery().use {
+            check(it.next())
+            it.getInt(1)
         }
     }
 
@@ -233,8 +261,18 @@ class HoldSnapshotConcurrencyIT {
         }
     }
 
-    private fun awaitConcurrentPocketWriters() {
-        val sql = "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%balances%'"
+    private fun awaitConcurrentPocketWriters(lockOwner: Int) {
+        val sql = """
+            WITH RECURSIVE blocked(pid) AS (
+                SELECT $lockOwner
+                UNION
+                SELECT activity.pid
+                FROM pg_stat_activity activity JOIN blocked
+                    ON blocked.pid = ANY(pg_blocking_pids(activity.pid))
+                WHERE activity.wait_event_type = 'Lock' AND activity.query ILIKE '%balances%'
+            )
+            SELECT count(*) FROM blocked WHERE pid <> $lockOwner
+        """.trimIndent()
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
         while (System.nanoTime() < deadline) {
             if (readCount(sql) >= 2) return
