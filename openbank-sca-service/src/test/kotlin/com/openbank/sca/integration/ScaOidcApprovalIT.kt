@@ -129,22 +129,7 @@ class ScaOidcApprovalIT {
         given().auth().oauth2(maker).get("/api/v1/sca/challenges/$cancelledChallenge").then().statusCode(200)
             .body("status", equalTo("CANCELLED"))
         signDecision(maker, rejectedAfterRevoke, credentialId, keys, 403)
-        val revokedAt = given().auth().oauth2(maker).get(devicePath).then().statusCode(200)
-            .body("[0].id", equalTo(deviceId))
-            .body("[0].revokedAt", org.hamcrest.Matchers.notNullValue())
-            .extract().path<String>("[0].revokedAt")
-
-        val replayApproval = given().auth().oauth2(maker).header("X-Approval-Id", revokeApproval)
-            .delete(revokePath).then().statusCode(202)
-            .extract().path<String>("approvalId")
-        assertThat(replayApproval).isNotBlank().isNotEqualTo(revokeApproval)
-        given().auth().oauth2(checker).get("/api/v1/sca/approvals/$revokeApproval").then().statusCode(200)
-            .body("status", equalTo("EXECUTED"))
-        given().auth().oauth2(checker).get("/api/v1/sca/approvals/$replayApproval").then().statusCode(200)
-            .body("status", equalTo("PENDING"))
-        given().auth().oauth2(maker).get(devicePath).then().statusCode(200)
-            .body("[0].id", equalTo(deviceId))
-            .body("[0].revokedAt", equalTo(revokedAt))
+        assertConsumedRevocationCannotReplay(maker, checker, devicePath, deviceId, revokeApproval)
 
         assertThat(
             count(
@@ -205,6 +190,31 @@ class ScaOidcApprovalIT {
         assertThat(count("sca_enrolled_devices", "id = '$ownDevice' AND revoked_at IS NOT NULL")).isEqualTo(1)
         assertThat(count("sca_enrolled_devices", "id = '$foreignDevice' AND revoked_at IS NULL")).isEqualTo(1)
         assertThat(count("sca_outbox", "aggregate_id = '$ownDevice' AND event_type = 'DEVICE_REVOKED'")).isEqualTo(1)
+    }
+
+    private fun assertConsumedRevocationCannotReplay(
+        maker: String,
+        checker: String,
+        devicePath: String,
+        deviceId: String,
+        revokeApproval: String,
+    ) {
+        val revokedAt = given().auth().oauth2(maker).get(devicePath).then().statusCode(200)
+            .body("[0].id", equalTo(deviceId))
+            .body("[0].revokedAt", org.hamcrest.Matchers.notNullValue())
+            .extract().path<String>("[0].revokedAt")
+
+        val replayApproval = given().auth().oauth2(maker).header("X-Approval-Id", revokeApproval)
+            .delete("$devicePath/$deviceId").then().statusCode(202)
+            .extract().path<String>("approvalId")
+        assertThat(replayApproval).isNotBlank().isNotEqualTo(revokeApproval)
+        given().auth().oauth2(checker).get("/api/v1/sca/approvals/$revokeApproval").then().statusCode(200)
+            .body("status", equalTo("EXECUTED"))
+        given().auth().oauth2(checker).get("/api/v1/sca/approvals/$replayApproval").then().statusCode(200)
+            .body("status", equalTo("PENDING"))
+        given().auth().oauth2(maker).get(devicePath).then().statusCode(200)
+            .body("[0].id", equalTo(deviceId))
+            .body("[0].revokedAt", equalTo(revokedAt))
     }
 
     private fun enrollFromEdge(edge: String, path: String): String =
