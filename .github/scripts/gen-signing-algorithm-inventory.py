@@ -70,6 +70,8 @@ from urllib.parse import quote
 
 import yaml
 
+from gatelib import loads_all
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT_REL = "openbank-admin-ui/signing-algorithm-inventory.json"
 GITOPS_REL = "openbank-infra/gitops"
@@ -240,7 +242,7 @@ def _containers(node):
 
 
 def _load_docs(text: str) -> list:
-    return list(yaml.safe_load_all(text))
+    return loads_all(text, pure_python=True)
 
 
 def _configmaps(directory: pathlib.Path, cache: dict) -> dict:

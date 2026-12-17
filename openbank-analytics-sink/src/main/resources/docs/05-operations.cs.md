@@ -128,3 +128,7 @@ Plán nemaže tabulky ani obchodní řádky.
 - Zatím žádný verzovaný `openapi.yaml` + contract test (viz [03 — API](./03-api.md)).
 - Žádný `version.txt` — služba **zatím není release component** (není v `release-please-config.json`); `build.gradle.kts` fixuje `0.1.0-SNAPSHOT`.
 - Nesoulad fast-jar vs uber-jar v Dockerfile (výše).
+
+## Důkazy k vydání
+
+Analytics sink načítá verzi sestavení ze souboru `version.txt`. Release Please vytváří značky komponenty ve tvaru `analytics-sink-v<verze>`. Vydávací workflow sestaví CycloneDX SBOM z přesného zdrojového kódu Gradle označeného tagem a u vydání na GitHubu zveřejní podepsaný balíček důkazů a oficiální doklad o původu SBOM. Kontrola celé flotily ověřuje balíček i identitu zdrojové revize. Evidence nasazení dál samostatně sleduje digest běžícího obrazu.
