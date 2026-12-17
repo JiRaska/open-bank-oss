@@ -61,7 +61,7 @@ Trust boundaries:
 
 | ID | Threat | Mitigation | Residual risk |
 |----|--------|-----------|---------------|
-| S-1 | Attacker forges a customer JWT to impersonate another party | Keycloak RS256 JWT validation (OIDC discovery, key rotation). Token short-lived (5 min). `party_id` bound to Keycloak user attribute at user creation time. | Low — requires Keycloak private key compromise |
+| S-1 | Attacker forges or reuses a customer JWT minted for another resource to impersonate a party | Quarkus validates the Keycloak RS256 signature, pinned `iss`, and `aud=openbank-edge` (OIDC discovery, key rotation). The `openbank-app` and `openbank-synthetic-retail` clients receive this audience from the customers realm's existing mappers. Token short-lived (5 min). `party_id` bound to Keycloak user attribute at user creation time. | Low — requires Keycloak private key compromise or a misconfigured realm mapper |
 | S-2 | Attacker replays a captured customer token | Short `accessTokenLifespan: 300s`. Keycloak session binding. Token revocation via `revokeRefreshToken: true`. | Low |
 | S-3 | Attacker presents operator-realm token to customer edge | Quarkus OIDC validates `iss` = `openbank-customers` realm only. Cross-realm token rejected with 401. | Negligible |
 | S-4 | Attacker spoofs `X-Customer-Party-Id` header to upstream | Header is set by the edge from the validated JWT — never from the request. Upstream services never read this header from untrusted clients (only from the M2M token's ROLE_OPERATOR caller). | Low |

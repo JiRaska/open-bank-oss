@@ -195,7 +195,7 @@ Customer Edge načte pravidlo z Party pro aktivní fyzickou osobu. Platné indiv
 
 ## Příchozí OIDC bez client-id
 
-Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny zákazníků jsou podepsané JWT ověřované lokálně proti JWKS a připnutému issueru, identita klienta není potřeba. Proměnná `OIDC_CLIENT_ID` už neexistuje. Kontrola: CI gate `oidc-inbound-introspection-secret`.
+Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny zákazníků jsou podepsané JWT ověřované lokálně proti JWKS a připnutému issueru, identita klienta není potřeba. Tenant navíc vyžaduje `aud=openbank-edge`: klienti `openbank-app` a `openbank-synthetic-retail` dostávají tuto audience z existujících audience mapperů realmu `openbank-customers`. Přihlášení pomocí passkey před vrácením zákaznického tokenu provede výměnu zpět na klienta `openbank-app`. Pokud je platně podepsaný token odmítnut s 401, ověř jeho issuer a audience a zkontroluj odpovídající client scope nebo mapper realmu; kvůli chybějícímu mapperu nerozšiřuj povolené audience. Proměnná `OIDC_CLIENT_ID` už neexistuje. Kontrola: CI gate `oidc-inbound-introspection-secret`.
 
 ## Identita auditní události
 

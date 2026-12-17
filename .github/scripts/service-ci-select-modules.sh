@@ -590,6 +590,34 @@ self_test() {
   sg_do add e2e/mcp-harness/example.unknown && sg_do commit -q -m unknown-harness-input || return 1
   expect pr-unknown-mcp-harness-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
   expect push-unknown-mcp-harness-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-benchmark-tooling || return 1
+  mkdir -p "$repo/perf/"{profiles,scripts,tests}
+  printf '%s\n' '# Soak schedule' > "$repo/perf/profiles/soak.md"
+  printf '%s\n' 'print("schedule")' > "$repo/perf/scripts/soak.py"
+  printf '%s\n' 'import unittest' > "$repo/perf/tests/test_soak.py"
+  sg_do add perf/profiles/soak.md perf/scripts/soak.py perf/tests/test_soak.py &&
+    sg_do commit -q -m benchmark-tooling || return 1
+  expect pr-benchmark-tooling-no-jvm-reader "" "$(run pull_request)"
+  expect push-benchmark-tooling-no-jvm-reader "" "$(run push)"
+  printf '%s\n' 'val fixture = File("../perf/profiles/soak.md").readText()' >> "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
+  printf '%s\n' 'tasks.named("processResources") { from(rootProject.file(".")) { include("perf/scripts/*.py") } }' > "$repo/openbank-b-service/build.gradle.kts"
+  expect pr-benchmark-tooling-preserves-jvm-readers "openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-benchmark-tooling-preserves-jvm-readers "openbank-b-service openbank-c-service " "$(run push)"
+  printf '%s\n' 'tasks.named("processResources") { from(rootProject.file(dynamicPath)) }' > "$repo/openbank-b-service/build.gradle.kts"
+  local benchmark_event
+  for benchmark_event in pull_request push; do
+    if fixture_select "$benchmark_event" || [ -e "$out/changed.txt" ]; then
+      echo "SELF-TEST FAIL: unreadable benchmark resource scope emitted a $benchmark_event matrix"
+      rc=1
+    else
+      echo "ok: unreadable benchmark resource scope rejected on $benchmark_event"
+    fi
+  done
+  sg_do restore openbank-b-service/build.gradle.kts openbank-c-service/src/test/kotlin/Scan.kt || return 1
+  echo 'profile: unknown' > "$repo/perf/profiles/nested.yaml"
+  sg_do add perf/profiles/nested.yaml && sg_do commit -q -m unknown-benchmark-input || return 1
+  expect pr-unknown-benchmark-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-unknown-benchmark-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
   # Negative control: .dockerignore is an image input and stays full-fleet.
   pr_from_base pr-dockerignore || return 1
   echo x >> "$repo/.dockerignore"; sg_do commit -q -am di || return 1

@@ -2,17 +2,33 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
-# Use anonymous registry access even if the runner has a credential helper.
+# Empty auth entries select the file store and suppress Docker's discovery of
+# a platform credential helper. Ignore any environment-provided auth config.
 config_dir="$(mktemp -d)"
 trap 'rm -rf -- "$config_dir"' EXIT
+printf '%s\n' '{"auths":{"https://index.docker.io/v1/":{},"public.ecr.aws":{},"mirror.gcr.io":{}}}' \
+  > "$config_dir/config.json"
+unset DOCKER_AUTH_CONFIG
+
+architecture="$(docker version --format '{{.Server.Arch}}')"
+case "$architecture" in
+  amd64|arm64) platform="linux/$architecture" ;;
+  *) printf 'Unsupported Docker daemon architecture: %s\n' "$architecture" >&2; exit 1 ;;
+esac
 
 prewarm() {
   local mirror="$1" upstream="$2" tag="$3" digest="sha256:$4"
   local source="$mirror@$digest"
-  if ! docker --config "$config_dir" pull "$source"; then
+  if ! docker --config "$config_dir" pull --platform "$platform" "$source"; then
     # Public caches can evict images. The upstream fallback must match the same digest.
     source="$upstream@$digest"
-    docker --config "$config_dir" pull "$source"
+    docker --config "$config_dir" pull --platform "$platform" "$source"
+  fi
+  local actual
+  actual="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$source")"
+  if [[ "$actual" != "$platform" ]]; then
+    printf 'Pinned image %s resolved to %s, expected %s\n' "$source" "$actual" "$platform" >&2
+    return 1
   fi
   # The test resources use these canonical tags and Testcontainers reuses local images.
   docker tag "$source" "$upstream:$tag"
