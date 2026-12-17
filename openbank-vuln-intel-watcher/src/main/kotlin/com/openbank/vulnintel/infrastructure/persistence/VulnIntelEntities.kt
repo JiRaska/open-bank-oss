@@ -70,3 +70,21 @@ class VulnRunEntity {
     @Column(name = "started_at", nullable = false)
     lateinit var startedAt: Instant
 }
+
+/** One row per CVE examined per run — the lookup-rotation record and the audit of what was NOT filed. */
+@Entity
+@Table(name = "vuln_examinations")
+class VulnExaminationEntity {
+    @Id
+    @Column(name = "id", columnDefinition = "uuid")
+    lateinit var id: UUID
+
+    @Column(name = "vuln_id", nullable = false)
+    lateinit var vulnId: String
+
+    @Column(name = "outcome", nullable = false)
+    lateinit var outcome: String
+
+    @Column(name = "examined_at", nullable = false)
+    lateinit var examinedAt: Instant
+}

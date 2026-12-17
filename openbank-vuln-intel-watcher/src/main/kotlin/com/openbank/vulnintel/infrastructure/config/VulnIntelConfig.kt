@@ -22,8 +22,8 @@ interface VulnIntelConfig {
     @WithDefault("vuln-intel-watcher")
     fun agentId(): String
 
-    /** Kill switch (charter `limits.kill_switch`). false = every run is skipped. */
-    @WithDefault("true")
+    /** Kill switch (charter `limits.kill_switch`). false = every run is skipped. Off by default. */
+    @WithDefault("false")
     fun enabled(): Boolean
 
     fun checkCron(): String

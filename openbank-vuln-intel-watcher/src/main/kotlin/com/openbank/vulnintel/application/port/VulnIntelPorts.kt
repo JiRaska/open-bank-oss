@@ -73,5 +73,15 @@ interface VulnIntelStatePort {
 
     suspend fun runsStartedSince(since: Instant): Int
 
+    /**
+     * When each of these CVEs was last examined (looked up, whatever the outcome). Absent = never.
+     * The run orders its lookups by this, oldest first, so a per-run cap rotates through the whole
+     * candidate set instead of re-reading the same first N ids forever.
+     */
+    suspend fun lastExamined(vulnIds: Collection<String>): Map<String, Instant>
+
+    /** Record that [vulnId] was examined at [at] with [outcome] (UNVERIFIED, NOT_RELEVANT, RELEVANT). */
+    suspend fun recordExamined(vulnId: String, outcome: String, at: Instant)
+
     suspend fun recordRunStart(at: Instant)
 }

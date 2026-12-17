@@ -63,6 +63,8 @@ quarkus:
       # A cron that never fires (31 February), NOT quarkus.scheduler.enabled=false: the scheduler
       # wiring is still built and validated at boot (#2148, #2187).
       check-cron: "0 0 5 31 2 ?"
+      # The ITs exercise a live run; production defaults to off.
+      enabled: true
       runs-per-day: 1000
       # broker.mcp-url / identity.token-url / inventory.prometheus-url come from the StubBroker test resource.
       identity:
@@ -76,8 +78,9 @@ openbank:
     version: 1
   vuln-intel-watcher:
     agent-id: vuln-intel-watcher
-    # Kill switch (charter limits.kill_switch): set OPENBANK_VULN_INTEL_WATCHER_ENABLED=false.
-    enabled: ${OPENBANK_VULN_INTEL_WATCHER_ENABLED:true}
+    # Kill switch (charter limits.kill_switch). Off unless an environment turns it on explicitly
+    # (OPENBANK_VULN_INTEL_WATCHER_ENABLED=true): a new agent does not act by default.
+    enabled: ${OPENBANK_VULN_INTEL_WATCHER_ENABLED:false}
     # Charter: daily 06:00 UTC. Quarkus cron is SIX fields (sec min hour dom month dow).
     check-cron: ${VULN_INTEL_WATCHER_CHECK_CRON:0 0 6 * * ?}
     # Charter limits (agents.yaml: vuln-intel-watcher.limits).

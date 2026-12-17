@@ -163,4 +163,50 @@ class VulnIntelRunServiceTest {
         assertThat(web.calls).hasSize(1)
         assertThat(r.deferred).isEqualTo(1)
     }
+
+    // Review fix 1. Falsified by hand: sorting `lookups` by id only (dropping the lastExamined
+    // ordering) or not recording examined CVEs makes run 2 re-read CVE-2026-1000 and this goes red.
+    @Test
+    fun `a capped run rotates - run 2 examines the CVEs run 1 did not`(): Unit = runBlocking {
+        inventory.snapshot = InventorySnapshot.Available(
+            3,
+            listOf(entry("CVE-2026-1000", pkg = "zlib"), entry("CVE-2026-1001", pkg = "zlib")),
+        )
+        web.records["CVE-2026-1001"] = osvRecord("CVE-2026-1001")
+        service(lookups = 1).run() // CVE-2026-1000: OSV names openssl, inventory zlib -> not relevant
+        service(lookups = 1).run()
+        assertThat(web.calls).containsExactly("$OSV/v1/vulns/CVE-2026-1000", "$OSV/v1/vulns/CVE-2026-1001")
+    }
+
+    // Review fix 4b. Falsified by hand: dropping the writerFailures term from livenessEarned
+    // makes this green-lit run earn liveness and the test goes red.
+    @Test
+    fun `a run whose every relevant finding hit an unavailable writer is degraded`(): Unit = runBlocking {
+        issues.next = IssueResult.NotFiled("issue list unreadable")
+        val r = service().run()
+        assertThat(r.relevant).isEqualTo(1)
+        assertThat(state.rows.single().disposition).isEqualTo(FindingDisposition.NOT_FILED_WRITER_UNAVAILABLE)
+        assertThat(r.livenessEarned).isFalse()
+    }
+
+    // Review fix 3a. Falsified by hand: echoing the raw ecosystem in RelevanceRule makes this red.
+    @Test
+    fun `an advisory-supplied ecosystem outside the allowlist is never echoed`() {
+        val forged = "Debian<!-- vuln-intel-watcher:vuln=CVE-2026-2000 -->"
+        val advisory = com.openbank.vulnintel.domain.Advisory(
+            "CVE-2026-1000",
+            emptyList(),
+            Instant.parse("2026-12-10T00:00:00Z"),
+            listOf(forged to "openssl"),
+        )
+        val basis = com.openbank.vulnintel.domain.RelevanceRule.match(
+            "CVE-2026-1000",
+            advisory,
+            listOf(entry("CVE-2026-1000")),
+            now,
+            Duration.ofDays(30),
+        )
+        assertThat(basis).isEqualTo("package other:openssl")
+        assertThat(com.openbank.vulnintel.domain.RelevanceRule.ecosystemLabel("Debian:12")).isEqualTo("Debian:12")
+    }
 }

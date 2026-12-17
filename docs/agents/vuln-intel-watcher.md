@@ -45,9 +45,21 @@ It is never reported as "nothing affects us".
 ## Limits
 
 `runs_per_day: 2` (the daily cron plus one operator retry), `tokens_per_run: 40000`, at most 25
-OSV lookups and 5 writes per run, kill switch.
+OSV lookups and 5 writes per run, kill switch (off by default).
 
 ## Public web
 
 One host: `api.osv.dev` (`GET /v1/vulns/<id>`, JSON, no query string). CISA KEV is not read here:
 its feed exceeds the broker's content cap and KEV escalation already runs in `vex-triage.py`.
+
+GitHub is reached directly, for issues only. The egress policy allows GitHub's `api` CIDRs on 443,
+and because a NetworkPolicy is IP-level those ranges also reach `github.com`, raw and the objects
+hosts; the pod has no path that fetches an advisory-chosen URL except through the broker, and its
+token is scoped to issues on this repository (threat model TB-4).
+
+## Off by default
+
+The kill switch defaults to off (`OPENBANK_VULN_INTEL_WATCHER_ENABLED`, default `false`), and no
+Argo Application points at the component yet. Before enabling: seed the Keycloak client and the
+GitHub token, and land the `vulnintel-db` backup — its deferred, not-filed and examination rows are
+the only record of what the agent decided not to file.

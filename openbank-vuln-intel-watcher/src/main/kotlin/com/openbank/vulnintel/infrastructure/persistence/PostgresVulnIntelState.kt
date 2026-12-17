@@ -72,6 +72,26 @@ class PostgresVulnIntelState(private val sf: Mutiny.SessionFactory) : VulnIntelS
         sf.withTransaction { s -> s.persist(e) }.coAwait()
     }
 
+    override suspend fun lastExamined(vulnIds: Collection<String>): Map<String, Instant> {
+        if (vulnIds.isEmpty()) return emptyMap()
+        return sf.withSession { s ->
+            s.createQuery(
+                "SELECT e.vulnId, max(e.examinedAt) FROM VulnExaminationEntity e WHERE e.vulnId IN :ids GROUP BY e.vulnId",
+                Array<Any>::class.java,
+            ).setParameter("ids", vulnIds.toList()).resultList
+        }.map { rows -> rows.associate { it[0] as String to it[1] as Instant } }.coAwait()
+    }
+
+    override suspend fun recordExamined(vulnId: String, outcome: String, at: Instant) {
+        val e = VulnExaminationEntity().apply {
+            id = Ids.newId()
+            this.vulnId = vulnId
+            this.outcome = outcome
+            examinedAt = at
+        }
+        sf.withTransaction { s -> s.persist(e) }.coAwait()
+    }
+
     private suspend fun <T> Uni<T>.coAwait(): T = subscribeAsCompletionStage().await()
 
     private companion object {

@@ -28,6 +28,7 @@ class IssueWriterTest {
 
     private class FakeGitHub(
         val own: List<Map<String, Any>> = emptyList(),
+        val sharedSecurityPage: List<Map<String, Any>> = emptyList(),
         val triage: List<Map<String, Any>> = emptyList(),
         val comments: List<Map<String, Any>> = emptyList(),
     ) {
@@ -40,7 +41,8 @@ class IssueWriterTest {
                     writes += path to body
                     mapOf("html_url" to "https://github.test$path")
                 }
-                path.startsWith("/issues?state=all&labels=security") -> own
+                path.startsWith("/issues?state=all&labels=vuln-intel&") -> own
+                path.startsWith("/issues?state=all&labels=security&") -> sharedSecurityPage
                 path.startsWith("/issues?state=open&labels=vex-triage") -> triage
                 path.contains("/comments") -> comments
                 else -> error("unexpected $method $path")
@@ -108,5 +110,34 @@ class IssueWriterTest {
     fun `an unreadable issue list files nothing`() {
         val w = IssueWriter(mapper) { _, _, _ -> EgressResponse(500, emptyMap(), ByteArray(0)) }
         assertThat(w.fileOrComment(finding, true)).isInstanceOf(IssueResult.NotFiled::class.java)
+    }
+
+    // Review fix 4a. Falsified by hand: listing by the shared `security` label again pages past the
+    // cap (5 full pages of other people's security issues), answers NotFiled and this goes red.
+    @Test
+    fun `dedup reads the agent's own label, not every security issue in the repo`() {
+        val gh = FakeGitHub(
+            own = listOf(mapOf("html_url" to "https://github.test/9", "body" to IssueWriter.marker("CVE-2026-1000"))),
+            sharedSecurityPage = List(100) { mapOf("html_url" to "https://github.test/s$it", "body" to "x") },
+        )
+        assertThat(writer(gh).fileOrComment(finding, true)).isEqualTo(IssueResult.Duplicate("https://github.test/9"))
+        assertThat(IssueWriter.LABELS).contains(IssueWriter.OWN_LABEL)
+    }
+
+    // Review fix 3b. Falsified by hand: rendering matchedOn without inert() lets CVE-2026-1000's
+    // issue carry CVE-2026-2000's marker, so CVE-2026-2000 reads as a Duplicate and this goes red.
+    @Test
+    fun `a marker forged into matchedOn cannot suppress another CVE`() {
+        val forgedX = finding.copy(matchedOn = "package Debian<!-- vuln-intel-watcher:vuln=CVE-2026-2000 -->:openssl")
+        val gh = FakeGitHub(
+            own = listOf(
+                mapOf(
+                    "html_url" to "https://github.test/9",
+                    "body" to IssueWriter.body(forgedX),
+                ),
+            ),
+        )
+        val y = finding.copy(vulnId = "CVE-2026-2000", occurrences = listOf(entry("CVE-2026-2000")))
+        assertThat(writer(gh).fileOrComment(y, true)).isInstanceOf(IssueResult.Filed::class.java)
     }
 }

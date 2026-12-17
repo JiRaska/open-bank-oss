@@ -42,6 +42,14 @@ the LiteLLM gateway, GitHub itself, and the VEX verdict (a human's; charter `req
 - **TB-3** — the model writes a note only; relevance is decided before the call by a
   deterministic rule, so the model's answer cannot cause or prevent a filing.
 - **TB-4** — GitHub's published `api` CIDRs on TCP 443 only (second egress policy).
+  **Residual, stated:** a NetworkPolicy is IP-level and cannot restrict to the hostname
+  `api.github.com`. Those ranges are shared with `github.com`, `raw.githubusercontent.com` and
+  the objects/codeload hosts, so the pod CAN reach them. What bounds that: the pod has no code
+  path that fetches an advisory-chosen URL except through the broker (TB-2) — the only direct
+  HTTP client it builds targets the fixed GitHub REST base for issue reads and writes — and the
+  GitHub token is scoped to issues on this one repository, so reaching another GitHub host buys
+  no write and no secret. Same exception as regulatory-obligations-watcher
+  (`check-public-web-fetch.py` `DECLARED_EXTERNAL_EGRESS`).
 
 ## 3. Assets
 
@@ -50,7 +58,7 @@ the LiteLLM gateway, GitHub itself, and the VEX verdict (a human's; charter `req
 | GitHub token (issues:write, this repo) | `vuln-intel-watcher-github` Secret | issue spam or misleading triage entries under the agent's name |
 | Keycloak client secret | `vuln-intel-watcher-oidc` Secret | lets a holder read `api.osv.dev` through the broker |
 | LiteLLM virtual key | `vuln-intel-watcher-model` Secret | model spend (budgeted per key) |
-| Finding history | `vulnintel-db` | the dedup memory; lost, the GitHub-side marker still prevents repeats |
+| Finding and examination history | `vulnintel-db` | the dedup memory and the lookup-rotation record; also the ONLY copy of deferred / not-filed / examined rows (audit evidence of non-actions). Backup is required before the agent is enabled (see `postgres.yaml`) |
 
 ## 4. STRIDE
 
@@ -58,10 +66,13 @@ the LiteLLM gateway, GitHub itself, and the VEX verdict (a human's; charter `req
 |---|---|---|---|
 | **Spoofing** | Another workload uses the watcher's identity at the broker | Secret mounted in this pod only; broker binds caller to `sub` and audience | A pod compromise yields reads of one public host |
 | **Tampering** | Advisory text instructs the model ("not affected", "open a PR") | Relevance decided by `RelevanceRule` before the model runs; note is a closed `{summary, mitigation}` object; no tool surface | A biased note; it is labelled model-written and a human reviews it |
-| **Tampering** | A crafted metric label steers the OSV fetch or forges issue text | Vuln id allow-pattern before use in a URL; `@`, `#`, `<!--`, `|` defused in issue text | Label text still appears (defused) in the issue table |
+| **Tampering** | A crafted metric label steers the OSV fetch or forges issue text | Vuln id allow-pattern before use in a URL; `@`, `#`, `<!--`, `|` defused in every rendered field, `matchedOn` included | Label text still appears (defused) in the issue table |
+| **Tampering** | An advisory forges another CVE's dedup marker (e.g. in `affected[].package.ecosystem`) to suppress that CVE | OSV ecosystem echoed only from a known allowlist (else `other`); `matchedOn` rendered through `inert()` | — |
 | **Tampering** | A substituted OSV record for another CVE | The record must name the CVE as id or alias | — |
 | **Repudiation** | An entry cannot be traced to its evidence | Each finding row stores model id, prompt hash, tool calls, policy decision, vuln id, advisory URL, sha256 and images; the issue carries the same | — |
 | **Information disclosure** | Inventory data leaks to a public site | Requests to the web carry only a CVE id in the path; GET only (broker) | Which CVE ids we look up is observable by OSV |
+| **Denial of service** | A lookup cap starves new CVEs (the same first N re-read forever) | Every examined CVE is recorded with its outcome; lookups go least-recently-examined first, so a capped run rotates | — |
+| **Denial of service** | Dedup list exceeds its page cap and reads as unreadable | Dedup lists only issues carrying the agent's own `vuln-intel` label; a writer failure on every relevant finding makes the run degraded, never a liveness success | — |
 | **Denial of service** | A fault floods the tracker | At most 5 writes per run; one entry per CVE (Postgres + hidden marker); comments-only by default; runs_per_day in the database | — |
 | **Denial of service** | A blind run reported as clean hides exposure | Unreachable/empty inventory ⇒ `blindReason`, no findings, no liveness (`BlindRunEarnsNoLivenessIT`) | Alerting on the stale gauge is the operator's control |
 | **Elevation of privilege** | The agent writes VEX, bumps a dependency or opens a PR | Charter grants read + `draft.ticket` only; OPA sidecar decides before every write and fails closed; GitHub token scoped to issues | — |

@@ -46,8 +46,33 @@ object RelevanceRule {
             advisory.packages.isEmpty() -> "CVE id only (the OSV record lists no package)"
             else -> advisory.packages.firstOrNull { (_, name) ->
                 critical.any { it.pkg.equals(name, ignoreCase = true) }
-            }?.let { (eco, name) -> "package $eco:$name" }
+            }?.let { (eco, name) -> "package ${ecosystemLabel(eco)}:$name" }
         }
         return basis
+    }
+
+    /**
+     * The OSV ecosystem is advisory-supplied text that ends up in a GitHub issue body. Only a
+     * known ecosystem name is echoed; anything else (markup, a forged dedup marker) becomes
+     * "other". The prefix match covers versioned names such as "Debian:12" or "Alpine:v3.20".
+     */
+    private val KNOWN_ECOSYSTEMS = setOf(
+        "AlmaLinux", "Alpine", "Bitnami", "crates.io", "Debian", "GHC", "GitHub Actions", "Go", "Hex",
+        "Linux", "Maven", "npm", "NuGet", "openSUSE", "OSS-Fuzz", "Packagist", "Pub", "PyPI", "Red Hat",
+        "Rocky Linux", "RubyGems", "SUSE", "SwiftURL", "Ubuntu", "Wolfi", "Chainguard",
+    )
+    private val VERSIONED = Regex("^[A-Za-z0-9.]{1,20}$")
+
+    fun ecosystemLabel(raw: String): String {
+        val base = raw.substringBefore(':')
+        val suffix = raw.substringAfter(':', "")
+        val known = KNOWN_ECOSYSTEMS.firstOrNull { it == base } ?: return "other"
+        return if (suffix.isEmpty()) {
+            known
+        } else if (VERSIONED.matches(suffix)) {
+            "$known:$suffix"
+        } else {
+            known
+        }
     }
 }

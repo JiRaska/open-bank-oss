@@ -123,9 +123,19 @@ data class VulnIntelRunResult(
     val tokensUsed: Int,
     val skippedReason: String? = null,
     val blindReason: String? = null,
+    /** Relevant findings the issue writer could not deliver (GitHub unreachable, no token, refused). */
+    val writerFailures: Int = 0,
 ) {
+    /**
+     * A run that saw the inventory and read its advisories — and, when it had something to say,
+     * got at least one note out. A run whose every relevant finding hit an unavailable writer is
+     * degraded: it did the reading and delivered nothing.
+     */
     val livenessEarned: Boolean
-        get() = skippedReason == null && blindReason == null && (candidates == 0 || advisoriesFetched > 0)
+        get() = skippedReason == null &&
+            blindReason == null &&
+            (candidates == 0 || advisoriesFetched > 0) &&
+            (writerFailures == 0 || issuesFiled + issuesCommented > 0)
 }
 
 fun sha256Hex(bytes: ByteArray): String =

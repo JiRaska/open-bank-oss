@@ -140,9 +140,15 @@ internal class IssueWriter(
         private const val PAGE_SIZE = 100
         private const val MAX_PAGES = 5
         private const val MAX_ROWS = 20
-        const val OWN_LABEL = "security"
+
+        /**
+         * Carried ONLY by issues this agent creates, so the dedup list is our own issues and not
+         * every security issue in the repo — a shared label would hit the page cap and read as
+         * "unreadable" (NotFiled) long before this agent had filed anything.
+         */
+        const val OWN_LABEL = "vuln-intel"
         const val VEX_LABEL = "vex-triage"
-        val LABELS = listOf("governance", "security", "severity:critical")
+        val LABELS = listOf("governance", "security", "severity:critical", OWN_LABEL)
         private val OK = 200..299
 
         /** Untrusted text must not mention a user, cross-link an issue or forge the dedup marker. */
@@ -169,7 +175,8 @@ internal class IssueWriter(
             appendLine("| CVE | `${f.vulnId}` |")
             appendLine("| Advisory | ${f.advisoryUrl} (sha256 `${f.advisorySha256 ?: "-"}`) |")
             appendLine(
-                "| Why relevant | ${f.matchedOn}; CRITICAL in a running image; published inside the lookback window |",
+                "| Why relevant | ${inert(f.matchedOn)}; CRITICAL in a running image; " +
+                    "published inside the lookback window |",
             )
             appendLine()
             appendLine("**Running occurrences (trivy-operator inventory):**")

@@ -118,6 +118,10 @@ spec:
   egress:
     # GitHub REST API (draft.ticket). IPv4 `api` ranges of https://api.github.com/meta, read
     # 2026-12-01; must stay inside check-public-web-fetch.py GITHUB_API_CIDRS.
+    # RESIDUAL: a NetworkPolicy is IP-level; these ranges also serve github.com, raw and the
+    # objects hosts, which this pod can therefore reach. Bounded by: no fetch path for an
+    # advisory-chosen URL except via the broker, and a GitHub token scoped to issues on this
+    # repo. See docs/threat-models/openbank-vuln-intel-watcher.md TB-4.
     - to:
         - ipBlock: {cidr: 192.30.252.0/22}
         - ipBlock: {cidr: 185.199.108.0/22}

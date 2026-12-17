@@ -253,7 +253,9 @@ DECLARED_EXTERNAL_EGRESS = {
      "regulatory-obligations-watcher", "regulatory-obligations-watcher-egress-github"):
         ("regulatory-obligations-watcher", "openbank-regulatory-obligations-watcher", GITHUB_API_CIDRS),
     # vuln-intel-watcher (ADR-0408 S4) writes the same way (draft.ticket only), so it gets the same
-    # GitHub-API-only exception; OSV is read through the broker, never directly.
+    # GitHub-API exception; OSV is read through the broker, never directly. Residual (both
+    # entries): the CIDRs are shared with github.com / raw / objects, which an IP-level policy
+    # cannot exclude; bounded by an issues-only token and no direct fetch path (threat model TB-4).
     ("openbank-infra/gitops/components/vuln-intel-watcher",
      "vuln-intel-watcher", "vuln-intel-watcher-egress-github"):
         ("vuln-intel-watcher", "openbank-vuln-intel-watcher", GITHUB_API_CIDRS),

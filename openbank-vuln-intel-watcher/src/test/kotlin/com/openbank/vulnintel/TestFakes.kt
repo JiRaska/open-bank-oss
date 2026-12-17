@@ -119,6 +119,15 @@ class MemoryState : VulnIntelStatePort {
     override suspend fun recordRunStart(at: Instant) {
         runs.add(at)
     }
+
+    val examined = CopyOnWriteArrayList<Pair<String, Instant>>()
+
+    override suspend fun lastExamined(vulnIds: Collection<String>): Map<String, Instant> =
+        examined.filter { it.first in vulnIds }.groupBy { it.first }.mapValues { (_, v) -> v.maxOf { it.second } }
+
+    override suspend fun recordExamined(vulnId: String, outcome: String, at: Instant) {
+        examined.add(vulnId to at)
+    }
 }
 
 /** For the Quarkus IT: a model that always answers a valid note. */

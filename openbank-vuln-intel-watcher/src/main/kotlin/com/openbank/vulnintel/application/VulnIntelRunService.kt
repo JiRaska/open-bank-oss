@@ -23,6 +23,7 @@ import com.openbank.vulnintel.domain.VulnIntelAudit
 import com.openbank.vulnintel.domain.VulnIntelRunResult
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.time.ZoneOffset
 
 /** The charter limits and run settings (agents.yaml: vuln-intel-watcher.limits). */
@@ -47,6 +48,7 @@ private class RunTally {
     var filed = 0
     var commented = 0
     var deferred = 0
+    var writerFailures = 0
     var tokens = 0
 }
 
@@ -98,7 +100,12 @@ class VulnIntelRunService(
         val byCve = available.critical.filter { VULN_ID.matches(it.vulnId) }.groupBy { it.vulnId }.toSortedMap()
         val open = byCve.filterKeys { state.issueFor(VulnFinding.fingerprintOf(it)) == null }
         val tally = RunTally()
-        val lookups = open.entries.take(limits.maxLookupsPerRun)
+        // Least-recently-examined first (never-examined before anything), id as the tie-break, so a
+        // capped run rotates: what was looked at last run goes to the back of the queue.
+        val seen = state.lastExamined(open.keys)
+        val lookups = open.entries
+            .sortedWith(compareBy({ seen[it.key] ?: Instant.MIN }, { it.key }))
+            .take(limits.maxLookupsPerRun)
         tally.deferred += open.size - lookups.size
         for ((cve, occurrences) in lookups) {
             if (killed) break
@@ -113,10 +120,13 @@ class VulnIntelRunService(
         val advisory = if (fetch.outcome == SourceOutcome.FETCHED) OsvAdvisoryParser.parse(fetch.content) else null
         if (advisory == null) {
             tally.unverified++
+            state.recordExamined(cve, OUTCOME_UNVERIFIED, clock.instant())
             return
         }
         tally.fetched++
-        val basis = RelevanceRule.match(cve, advisory, occurrences, clock.instant(), limits.lookback) ?: return
+        val basis = RelevanceRule.match(cve, advisory, occurrences, clock.instant(), limits.lookback)
+        state.recordExamined(cve, if (basis == null) OUTCOME_NOT_RELEVANT else OUTCOME_RELEVANT, clock.instant())
+        if (basis == null) return
         tally.relevant++
         val note = draftNote(cve, occurrences, fetch, tally)
         deliver(VulnFinding(cve, url, fetch.sha256, basis, occurrences, note), tally)
@@ -163,6 +173,7 @@ class VulnIntelRunService(
                 ) {
                     FindingDisposition.DEFERRED
                 } else {
+                    tally.writerFailures++
                     FindingDisposition.NOT_FILED_WRITER_UNAVAILABLE
                 }
                 d to null
@@ -195,9 +206,14 @@ class VulnIntelRunService(
             tokensUsed = t.tokens,
             skippedReason = skipped,
             blindReason = blind,
+            writerFailures = t.writerFailures,
         )
 
     companion object {
+        const val OUTCOME_UNVERIFIED = "UNVERIFIED"
+        const val OUTCOME_NOT_RELEVANT = "NOT_RELEVANT"
+        const val OUTCOME_RELEVANT = "RELEVANT"
+
         /** Reason the writer gives when only a comment was allowed and no triage issue exists. */
         const val CREATE_DISABLED = "issue creation disabled (ADR-0408 S4 comments-only phase)"
 
