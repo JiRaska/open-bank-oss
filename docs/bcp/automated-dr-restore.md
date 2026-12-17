@@ -28,6 +28,13 @@ collision must fail without deleting the existing namespace. It stops and reaps 
 port-forward process on success and failure. Namespace deletion has a bounded wait;
 a deletion error fails the run instead of hiding an orphaned restore namespace.
 
+After a verified balance and successful teardown, the workflow uploads
+`dr-restore-receipt-<run-id>-<attempt>`. The JSON records the elapsed check duration,
+whether it met the 30-minute threshold, and the completed checks. It omits ledger
+amounts, account identifiers and credentials. RPO is recorded as unmeasured.
+The workflow requests 90 days of artifact retention. The DR log needs the dated receipt
+before expiration to carry evidence across quarters.
+
 The manifests live in `openbank-infra/gitops/dr-restore-templates/`. The ledger image is
 read from the existing Rollout. The check connects directly to the generated Deployment,
 which has no Service. HTTP connection retries allow the port-forward listener to start;
