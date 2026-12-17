@@ -350,9 +350,8 @@ If a charter later gains that capability, add the upstream read rule in the same
 
 ### Catalog readers (product-catalog would-DENY triage)
 
-The published catalog no longer admits the shared `openbank-services` principal. Four readers move
-to their own identity with the `catalog:read` scope, granted by name in
-`product_catalog_rest_ext.rego` (`service-named-catalog-read`).
+Catalog machine readers use their dedicated identities with the `catalog:read` scope.
+`product_catalog_rest_ext.rego` grants `catalog.read` to those identities.
 
 | Keycloak client | Live change | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
 |---|---|---|---|---|
@@ -360,10 +359,28 @@ to their own identity with the `catalog:read` scope, granted by name in
 | `openbank-document` | add default client scope `catalog:read` | unchanged | unchanged | unchanged |
 | `openbank-billing` | add default client scope `catalog:read` | unchanged | unchanged | unchanged |
 | `openbank-lending` | add default client scope `catalog:read` | unchanged | unchanged | unchanged |
+| `openbank-interest` | verify or reconcile default client scope `catalog:read` on the existing Ledger client | unchanged | unchanged | unchanged |
 
-Order: create the card-issuance client and seed its KV entry BEFORE the gitops change syncs (its env
-ref is `optional: false`); add the three scopes BEFORE the service images that select the named
-client deploy, or their catalog reads lose `CATALOG_SCOPE_READ` and stay denied once enforced.
+Create the card-issuance client and seed its KV entry before GitOps syncs its required
+environment binding. Reconcile each reader's default scope before the service starts using its
+dedicated client to read Catalog.
+
+Interest uses the existing `openbank-interest` client for Catalog and Ledger. Check the persisted
+realm after deploying the Catalog policy. The realm template declares the default scope. An
+existing realm can still require explicit reconciliation. Use the existing read-only admin
+session for this check. The command prints whether all required default scopes are present.
+
+```bash
+interest_client_id=$($KC get clients -r openbank -q clientId=openbank-interest --fields id,clientId |
+  jq -er '[.[] | select(.clientId == "openbank-interest") | .id]
+    | if length == 1 then .[0] else error("Expected one Interest client") end') &&
+$KC get "clients/$interest_client_id/default-client-scopes" -r openbank --fields name |
+  jq -e '(["profile", "roles", "catalog:read"] - map(.name)) == []'
+```
+
+If any scope is missing, the realm owner reconciles the default scope on that client through the
+additive change procedure above. Keep its existing Ledger grants and credential. Then verify that
+the Interest event-cursor poll succeeds and observe comparable signed Product IR inputs separately.
 
 ### Tax reporting — pension read models (#12425)
 
