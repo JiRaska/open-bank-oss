@@ -1,7 +1,7 @@
 locals {
   # EKS control-plane logs exported to CloudWatch. `audit` must stay while the
   # ADR-0361 ServiceAccount tripwire exists (deception.tf precondition).
-  eks_cluster_log_types = ["api", "audit", "authenticator"]
+  eks_cluster_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
 
   # One desired state for both the recorder and its repair automation.
   config_recording_enabled = false
@@ -39,6 +39,7 @@ module "eks" {
   public_subnet_ids  = module.network.public_subnet_ids
 
   admin_access_principal_arns = var.admin_access_principal_arns
+  endpoint_public_access      = !var.eks_private_endpoint_only
 
   # A local, not a literal: deception.tf's honeytoken tripwire asserts `audit` is in it.
   cluster_log_types = local.eks_cluster_log_types
