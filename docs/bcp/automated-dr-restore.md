@@ -40,6 +40,49 @@ outbound clients. Verify actual startup, authorization, network isolation and si
 effects before accepting a live drill. Local orchestration tests exercise shell control
 flow with fake Kubernetes/HTTP boundaries; they neither restore data nor prove isolation.
 
+## Local synthetic recovery
+
+Use a fresh Ledger fast-jar from the checkout being tested. The standalone
+smoke test runs `pg_dump` on a generated fixture and `pg_restore` on a separate
+database. Both PostgreSQL containers have no network. The Ledger JVM joins
+only the target's loopback namespace, with scheduled writes, dispatch and
+startup migrations disabled. The test reuses the temporary viewer credential
+helper and authenticates a trial balance scoped to synthetic postings.
+
+```bash
+./gradlew :openbank-ledger-service:quarkusBuild
+python3 .github/scripts/dr-check-synthetic-local.py
+```
+
+Docker and Python 3 are required. The default pinned PostgreSQL and Java
+references in the script were tested on ARM64. Preload those exact references in
+your Docker daemon before running. For another platform, provide compatible
+digest-qualified references with `--postgres-image` and `--java-image`.
+The script uses `--pull=never`, no cloud credentials or cluster access,
+and cleans up the temporary archive, credential files, containers and volumes.
+
+Run the same check with PostgreSQL point-in-time recovery to verify WAL replay:
+
+```sh
+python3 .github/scripts/dr-check-synthetic-local.py --mode pitr
+```
+
+The PITR drill takes a physical base backup before inserting the 120 fixture
+journals. It archives WAL through a 121st journal, then recovers a separate
+PostgreSQL container to a named restore point between the two commits. The
+target must finish recovery, retain all 120 journals and exclude the later
+journal even though its WAL segment reached the archive. The default logical
+mode continues to verify the dump and restore path.
+
+Both modes capture the source revision, pinned images, exact snapshot-to-restore
+totals and independently measured database and application readiness times.
+Every generated posting must balance in its currency. The posting hash and
+idempotency links must match, and the authenticated synthetic trial balance
+must return the exact restored totals. The local PITR drill uses PostgreSQL
+and a filesystem archive. Operational RPO, CloudNativePG and object-store
+backup access, the scheduled restore and cross-service recovery require their
+own evidence under #8347.
+
 ## Remaining production proof
 
 - Run the restore with verified least-privilege backup access and isolated network paths.
