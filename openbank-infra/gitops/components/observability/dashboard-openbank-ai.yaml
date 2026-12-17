@@ -22,10 +22,10 @@ data:
     {
       "id": null,
       "uid": "openbank-ai",
-      "title": "OpenBank — AI / LLM Cost & Reliability",
-      "description": "Fleet LLM spend, throughput and reliability from client-side token accounting (ADR-0112 / ADR-0174). Cost is derived from a price book, not billed.",
+      "title": "OpenBank — AI Operations & Trust",
+      "description": "Model reliability, estimated spend, and application safety signals. Use evaluation reports to assess output quality.",
       "schemaVersion": 39,
-      "version": 1,
+      "version": 2,
       "refresh": "30s",
       "time": {
         "from": "now-24h",
@@ -75,7 +75,7 @@ data:
           },
           "options": {
             "mode": "markdown",
-            "content": "**What this board can and cannot tell you.**\n\nToken counts are measured **client-side** by `DomainMetrics` on the three code paths that make real `/chat/completions` calls — the shared `LlmGatewayPort` client (devops-agent, control-liveness-sentinel), agent-service and copilot-service. LiteLLM's own Prometheus exporter is an Enterprise feature, so the gateway cannot report this.\n\n**Cost is derived, not billed.** Spend = tokens x the `openbank:llm_price_usd_per_token` price book in `prometheus-rules-ai.yaml`. Rows whose `price_source` is `nearest-sibling` are estimates (DeepInfra publishes no rate for DeepSeek-V3.2; its V3.1 rate is used). The provider invoice is the authority; this is the leading indicator. The **Unpriced models** panel is the check on the check — anything listed there is spend these figures do not include.\n\n`not_configured` is a first-class outcome, not an error: it means a caller skipped the call because no API key was seeded. Six of the eight control-plane agents ship a stub `LlmDiagnosisAdapter` that makes no LLM call at all, so they appear nowhere on this board — absence here is not evidence an agent is healthy."
+            "content": "## AI Operations & Trust\n\n**Start here** · Review gateway reliability, check price coverage, then inspect application outcomes and policy decisions. A missing value means the query has insufficient samples or the source is missing. Confirm scrape health and traffic before drawing conclusions.\n\n**Source** · The shared LLM client, agent-service and copilot-service record gateway calls. Spend is estimated from client-side tokens × the price book. Check unpriced tokens and reconcile estimates with provider billing."
           }
         },
         {
@@ -93,7 +93,9 @@ data:
             {
               "datasource": "${datasource}",
               "expr": "openbank:llm_cost_usd_24h:total",
-              "refId": "A"
+              "refId": "A",
+              "instant": true,
+              "range": false
             }
           ],
           "fieldConfig": {
@@ -111,7 +113,8 @@ data:
                   }
                 ]
               },
-              "decimals": 2
+              "decimals": 2,
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -144,7 +147,9 @@ data:
             {
               "datasource": "${datasource}",
               "expr": "sum(rate(openbank_llm_requests_total{job=\"observability/openbank-services\"}[5m])) * 60",
-              "refId": "A"
+              "refId": "A",
+              "instant": true,
+              "range": false
             }
           ],
           "fieldConfig": {
@@ -162,7 +167,8 @@ data:
                   }
                 ]
               },
-              "decimals": 1
+              "decimals": 1,
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -193,8 +199,10 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "100 * (sum(rate(openbank_llm_requests_total{outcome=~\"http_error|exception\",job=\"observability/openbank-services\"}[15m])) / clamp_min(sum(rate(openbank_llm_requests_total{outcome!=\"not_configured\",job=\"observability/openbank-services\"}[15m])), 0.0000001)) or vector(0)",
-              "refId": "A"
+              "expr": "100 * ((sum(rate(openbank_llm_requests_total{outcome=~\"http_error|exception\",job=\"observability/openbank-services\"}[15m])) or (0 * sum(rate(openbank_llm_requests_total{outcome!=\"not_configured\",job=\"observability/openbank-services\"}[15m])))) / (sum(rate(openbank_llm_requests_total{outcome!=\"not_configured\",job=\"observability/openbank-services\"}[15m])) > 0))",
+              "refId": "A",
+              "instant": true,
+              "range": false
             }
           ],
           "fieldConfig": {
@@ -212,7 +220,8 @@ data:
                   }
                 ]
               },
-              "decimals": 1
+              "decimals": 1,
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -228,7 +237,7 @@ data:
             "colorMode": "value",
             "graphMode": "area"
           },
-          "description": "Excludes not_configured — an unseeded key is a different failure with a different fix."
+          "description": "HTTP errors and exceptions divided by attempted calls during the last 15 minutes. A zero requires positive attempt volume. No value means insufficient samples or no traffic in the window."
         },
         {
           "id": 5,
@@ -244,8 +253,10 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "sum(increase(openbank_llm_requests_total{outcome=\"not_configured\",job=\"observability/openbank-services\"}[1h])) or vector(0)",
-              "refId": "A"
+              "expr": "sum(increase(openbank_llm_requests_total{outcome=\"not_configured\",job=\"observability/openbank-services\"}[1h])) or (0 * sum(increase(openbank_llm_requests_total{job=\"observability/openbank-services\"}[1h])))",
+              "refId": "A",
+              "instant": true,
+              "range": false
             }
           ],
           "fieldConfig": {
@@ -263,7 +274,8 @@ data:
                   }
                 ]
               },
-              "decimals": 0
+              "decimals": 0,
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -295,8 +307,10 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "count(openbank:llm_tokens_unpriced_24h > 0) or vector(0)",
-              "refId": "A"
+              "expr": "(count(openbank:llm_tokens_unpriced_24h > 0) or (0 * (sum(increase(openbank_llm_tokens_total[24h])) > 0))) and (sum(increase(openbank_llm_tokens_total[24h])) > 0) and count(openbank:llm_price_usd_per_token)",
+              "refId": "A",
+              "instant": true,
+              "range": false
             }
           ],
           "fieldConfig": {
@@ -314,7 +328,8 @@ data:
                   }
                 ]
               },
-              "decimals": 0
+              "decimals": 0,
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -361,7 +376,8 @@ data:
                 "lineWidth": 1,
                 "fillOpacity": 10,
                 "spanNulls": false
-              }
+              },
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -405,7 +421,8 @@ data:
                 "lineWidth": 1,
                 "fillOpacity": 10,
                 "spanNulls": false
-              }
+              },
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -449,7 +466,8 @@ data:
                 "lineWidth": 1,
                 "fillOpacity": 10,
                 "spanNulls": false
-              }
+              },
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -504,7 +522,8 @@ data:
                 "lineWidth": 1,
                 "fillOpacity": 10,
                 "spanNulls": false
-              }
+              },
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -533,7 +552,7 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "sum(openbank:llm_tokens_unpriced_24h) or vector(0)",
+              "expr": "(sum(openbank:llm_tokens_unpriced_24h) or (0 * (sum(increase(openbank_llm_tokens_total[24h])) > 0))) and (sum(increase(openbank_llm_tokens_total[24h])) > 0) and count(openbank:llm_price_usd_per_token)",
               "refId": "A",
               "instant": true,
               "format": "time_series"
@@ -554,7 +573,8 @@ data:
                     "value": 1
                   }
                 ]
-              }
+              },
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -596,7 +616,8 @@ data:
           ],
           "fieldConfig": {
             "defaults": {
-              "unit": "short"
+              "unit": "short",
+              "noValue": "No samples"
             },
             "overrides": []
           },
@@ -604,6 +625,124 @@ data:
             "showHeader": true
           },
           "description": "USD per token, by model and kind. price_source=nearest-sibling marks an estimate."
+        },
+        {
+          "id": 20,
+          "type": "row",
+          "title": "Application outcomes & policy decisions",
+          "collapsed": false,
+          "panels": [],
+          "gridPos": {
+            "x": 0,
+            "y": 33,
+            "w": 24,
+            "h": 1
+          }
+        },
+        {
+          "id": 21,
+          "type": "timeseries",
+          "title": "Copilot turn outcomes",
+          "gridPos": {
+            "x": 0,
+            "y": 34,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": "${datasource}",
+          "targets": [
+            {
+              "datasource": "${datasource}",
+              "expr": "sum by (outcome) (rate(openbank_copilot_chat_requests_total[$__rate_interval]))",
+              "legendFormat": "{{outcome}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              },
+              "noValue": "No samples"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "description": "Completed turns by outcome. Replied confirms the application returned a response. Use offline evaluations to assess its quality."
+        },
+        {
+          "id": 22,
+          "type": "timeseries",
+          "title": "Agent policy decisions",
+          "gridPos": {
+            "x": 12,
+            "y": 34,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": "${datasource}",
+          "targets": [
+            {
+              "datasource": "${datasource}",
+              "expr": "sum by (outcome) (rate(openbank_agent_policy_gate_decisions_total[$__rate_interval]))",
+              "legendFormat": "{{outcome}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              },
+              "noValue": "No samples"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "description": "Authorization decisions before tool execution. Inspect deny and policy-engine-unavailable outcomes before widening rollout."
+        },
+        {
+          "id": 23,
+          "type": "text",
+          "title": "Quality and value evidence",
+          "gridPos": {
+            "x": 0,
+            "y": 42,
+            "w": 24,
+            "h": 5
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "**Before promoting a model or prompt:** compare the Copilot proposal and Fraud Review evaluation reports by model, prompt version and scenario. Require review of degraded scenarios.\n\n**Coverage gaps:** evaluation outcomes, human corrections, successful end-to-end tasks and engineering outcomes are not collected on this board. A cost-per-success denominator requires linked task outcomes. Follow the evaluation workflow reports until that data is available."
+          }
         }
       ]
     }

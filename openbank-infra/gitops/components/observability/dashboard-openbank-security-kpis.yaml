@@ -8,9 +8,8 @@
 # openbank-infra/docker/grafana/dashboards/openbank-security-kpis.json for the local
 # docker Grafana; keep the two in sync.
 #
-# "No data" on a panel here means the series is OMITTED, which the emitter does for a
-# degraded collector (never a fake 0) — the Dependabot panel is expected to be empty
-# until a security-scoped METADATA_REFRESH_PAT unblocks the 403.
+# Current posture uses instant queries; the selected range controls trend panels.
+# Missing collector samples remain missing so an outage cannot look like zero findings.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -31,7 +30,7 @@ data:
       ],
       "timezone": "browser",
       "schemaVersion": 39,
-      "version": 1,
+      "version": 2,
       "editable": true,
       "refresh": "5m",
       "time": {
@@ -52,15 +51,43 @@ data:
       "annotations": {
         "list": []
       },
-      "links": [],
+      "links": [
+        {
+          "type": "link",
+          "title": "Security Excellence",
+          "url": "/security/excellence",
+          "targetBlank": true
+        },
+        {
+          "type": "link",
+          "title": "Snapshot workflow",
+          "url": "https://github.com/JiRaska/open-bank-oss/actions/workflows/security-kpis.yml",
+          "targetBlank": true
+        }
+      ],
       "panels": [
+        {
+          "id": 100,
+          "type": "text",
+          "title": "Where to start",
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 24,
+            "h": 5
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "**1. Check the snapshot.** Green means the weekly snapshot is within cadence. Red starts at eight days. Check the publisher and the Admin UI rollout before acting on the KPIs.\n\n**2. Triage the findings.** Review Critical/High alerts against the 14-day threshold in [Dependabot](https://github.com/JiRaska/open-bank-oss/security/dependabot?q=is%3Aopen). Open [Security Excellence](/security/excellence) for collector status and the evidence behind coverage and rotation.\n\n**3. Read missing data as unknown.** Each posture card reads the current sample. Use the date picker for history on trend panels."
+          }
+        },
         {
           "id": 1,
           "type": "row",
           "title": "Snapshot",
           "gridPos": {
             "x": 0,
-            "y": 0,
+            "y": 5,
             "w": 24,
             "h": 1
           },
@@ -73,7 +100,7 @@ data:
           "type": "stat",
           "gridPos": {
             "x": 0,
-            "y": 1,
+            "y": 6,
             "w": 8,
             "h": 5
           },
@@ -100,7 +127,8 @@ data:
                     "value": 691200
                   }
                 ]
-              }
+              },
+              "noValue": "No current sample"
             },
             "overrides": []
           },
@@ -117,9 +145,12 @@ data:
             {
               "expr": "time() - openbank_security_kpi_generated_timestamp_seconds",
               "refId": "A",
-              "legendFormat": "age"
+              "legendFormat": "age",
+              "instant": true,
+              "range": false
             }
-          ]
+          ],
+          "description": "The publisher runs weekly. After 8 days, check the workflow and whether the admin UI has rolled out with the new snapshot."
         },
         {
           "id": 3,
@@ -127,7 +158,7 @@ data:
           "type": "stat",
           "gridPos": {
             "x": 8,
-            "y": 1,
+            "y": 6,
             "w": 8,
             "h": 5
           },
@@ -137,7 +168,7 @@ data:
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "dateTimeFromNow",
+              "unit": "dateTimeAsIso",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
@@ -146,7 +177,8 @@ data:
                     "value": null
                   }
                 ]
-              }
+              },
+              "noValue": "No current sample"
             },
             "overrides": []
           },
@@ -156,16 +188,19 @@ data:
                 "lastNotNull"
               ]
             },
-            "colorMode": "background",
+            "colorMode": "none",
             "graphMode": "none"
           },
           "targets": [
             {
-              "expr": "openbank_security_kpi_generated_timestamp_seconds",
+              "expr": "1000 * openbank_security_kpi_generated_timestamp_seconds",
               "refId": "A",
-              "legendFormat": "generated"
+              "legendFormat": "generated",
+              "instant": true,
+              "range": false
             }
-          ]
+          ],
+          "description": "Generation time of the snapshot currently exported by Admin UI."
         },
         {
           "id": 4,
@@ -173,7 +208,7 @@ data:
           "title": "Coverage KPIs",
           "gridPos": {
             "x": 0,
-            "y": 6,
+            "y": 11,
             "w": 24,
             "h": 1
           },
@@ -186,7 +221,7 @@ data:
           "type": "gauge",
           "gridPos": {
             "x": 0,
-            "y": 7,
+            "y": 12,
             "w": 8,
             "h": 7
           },
@@ -241,7 +276,7 @@ data:
           "type": "gauge",
           "gridPos": {
             "x": 8,
-            "y": 7,
+            "y": 12,
             "w": 8,
             "h": 7
           },
@@ -296,7 +331,7 @@ data:
           "type": "gauge",
           "gridPos": {
             "x": 16,
-            "y": 7,
+            "y": 12,
             "w": 8,
             "h": 7
           },
@@ -351,7 +386,7 @@ data:
           "type": "stat",
           "gridPos": {
             "x": 0,
-            "y": 14,
+            "y": 19,
             "w": 8,
             "h": 5
           },
@@ -370,7 +405,8 @@ data:
                     "value": null
                   }
                 ]
-              }
+              },
+              "noValue": "No current sample"
             },
             "overrides": []
           },
@@ -387,12 +423,16 @@ data:
             {
               "expr": "openbank_security_kpi_fuzz_tested_operations",
               "refId": "A",
-              "legendFormat": "tested"
+              "legendFormat": "tested",
+              "instant": true,
+              "range": false
             },
             {
               "expr": "openbank_security_kpi_fuzz_in_scope_operations",
               "refId": "B",
-              "legendFormat": "in scope"
+              "legendFormat": "in scope",
+              "instant": true,
+              "range": false
             }
           ]
         },
@@ -402,7 +442,7 @@ data:
           "title": "Rotation & remediation KPIs",
           "gridPos": {
             "x": 0,
-            "y": 19,
+            "y": 24,
             "w": 24,
             "h": 1
           },
@@ -415,7 +455,7 @@ data:
           "type": "stat",
           "gridPos": {
             "x": 0,
-            "y": 20,
+            "y": 25,
             "w": 8,
             "h": 6
           },
@@ -438,7 +478,8 @@ data:
                     "value": 1
                   }
                 ]
-              }
+              },
+              "noValue": "No current sample"
             },
             "overrides": []
           },
@@ -455,7 +496,9 @@ data:
             {
               "expr": "openbank_security_kpi_credentials_overdue",
               "refId": "A",
-              "legendFormat": "overdue"
+              "legendFormat": "overdue",
+              "instant": true,
+              "range": false
             }
           ]
         },
@@ -465,7 +508,7 @@ data:
           "type": "stat",
           "gridPos": {
             "x": 8,
-            "y": 20,
+            "y": 25,
             "w": 8,
             "h": 6
           },
@@ -484,7 +527,8 @@ data:
                     "value": null
                   }
                 ]
-              }
+              },
+              "noValue": "No current sample"
             },
             "overrides": []
           },
@@ -501,7 +545,9 @@ data:
             {
               "expr": "openbank_security_kpi_credentials_undeclared",
               "refId": "A",
-              "legendFormat": "undeclared"
+              "legendFormat": "undeclared",
+              "instant": true,
+              "range": false
             }
           ]
         },
@@ -511,7 +557,7 @@ data:
           "type": "stat",
           "gridPos": {
             "x": 16,
-            "y": 20,
+            "y": 25,
             "w": 8,
             "h": 6
           },
@@ -534,7 +580,8 @@ data:
                     "value": 1
                   }
                 ]
-              }
+              },
+              "noValue": "No current sample"
             },
             "overrides": []
           },
@@ -551,7 +598,9 @@ data:
             {
               "expr": "openbank_security_kpi_threat_models_stale",
               "refId": "A",
-              "legendFormat": "stale"
+              "legendFormat": "stale",
+              "instant": true,
+              "range": false
             }
           ]
         },
@@ -561,7 +610,7 @@ data:
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 26,
+            "y": 31,
             "w": 24,
             "h": 8
           },
@@ -614,7 +663,16 @@ data:
               "refId": "A",
               "legendFormat": "oldest open alert (days)"
             }
+          ],
+          "description": "Compare the oldest open Critical/High alert with the 14-day remediation threshold. A gap means no sample was published for that period. Check Security Excellence for the collector status and use the alert list for triage.",
+          "links": [
+            {
+              "title": "Open Dependabot alerts",
+              "url": "https://github.com/JiRaska/open-bank-oss/security/dependabot?q=is%3Aopen",
+              "targetBlank": true
+            }
           ]
         }
-      ]
+      ],
+      "description": "Weekly security posture, source freshness and links to the findings that need action."
     }

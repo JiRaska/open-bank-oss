@@ -209,9 +209,9 @@ spec:
               increase(openbank_llm_tokens_total[24h])
               * on (model, kind) group_left () openbank:llm_price_usd_per_token
             )
-        # Tokens seen for a model with NO price-book entry. This is the metric that makes the price
+        # Tokens seen for a model and token kind with no price-book entry. This is the metric that makes the price
         # book falsifiable: add a model to the gateway and forget this file, and the spend figures
-        # stay quietly and wrongly low. `unless on (model)` is the whole point — a plain sum would
+        # stay quietly and wrongly low. `unless on (model, kind)` is the whole point — a plain sum would
         # not notice.
         #
         # No `group_left` here: `unless` is a set operator, not a join, and Prometheus rejects a
@@ -222,7 +222,7 @@ spec:
           expr: |
             sum by (model) (
               increase(openbank_llm_tokens_total[24h])
-              unless on (model) openbank:llm_price_usd_per_token
+              unless on (model, kind) openbank:llm_price_usd_per_token
             )
 
     # ── Alerts ────────────────────────────────────────────────────────────────

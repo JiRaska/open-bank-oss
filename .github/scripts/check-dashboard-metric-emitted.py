@@ -67,6 +67,8 @@ GITOPS = REPO / "openbank-infra" / "gitops"
 # read-only Actions credential unblocks the Dependabot alerts query -- the
 # emitter OMITS the series rather than faking a 0.
 KNOWN_UNEMITTED: dict[str, str] = {
+    "OpenBank — Engineering Pulse#Security snapshot age#openbank_security_kpi_generated_timestamp_seconds":
+        "admin-ui TS emitter, invisible to the Kotlin scan; #8590",
     "OpenBank — Security KPIs#Snapshot age (weekly publisher)#openbank_security_kpi_generated_timestamp_seconds":
         "admin-ui TS emitter, invisible to the Kotlin scan; #8590",
     "OpenBank — Security KPIs#Snapshot generated at#openbank_security_kpi_generated_timestamp_seconds":

@@ -20,9 +20,9 @@ data:
     {
       "id": null,
       "uid": "openbank-cid",
-      "title": "OpenBank — CI/CD Delivery",
+      "title": "OpenBank — Delivery Flow & preDORA",
       "schemaVersion": 39,
-      "version": 1,
+      "version": 2,
       "refresh": "5m",
       "tags": [
         "ci",
@@ -67,20 +67,20 @@ data:
             "x": 0,
             "y": 0,
             "w": 24,
-            "h": 2
+            "h": 4
           },
           "options": {
             "mode": "markdown",
-            "content": "Every workflow, not only ci.yml: `ci_workflow_runs` / `ci_workflow_jobs` (gate-health-puller, every 30 min) and `deploy_events` (deploy-event-puller, Argo CD sync history, every 15 min). ADR-0255 Tier 2 extension, ADR-0061 Phase 2 deploy-event log. A deploy is a distinct (Application, revision): a self-heal re-sync of the same revision is a sync, not a deploy. Runs count the latest attempt only. Rows start on the day this deployed: no backfill."
+            "content": "### Where is a change waiting?\nRead this board in delivery order: GitHub workflow waiting → execution signals → Argo CD sync. Open the [CI gate detail](./openbank-cig) for gate timing and pass rates. GitHub rows start at collection; Argo history is bounded per Application.\n\n**Evidence:** Latest stored event timestamps show activity. A quiet source and a failed poll can both leave them unchanged. Empty duration percentiles mean no qualifying sample."
           }
         },
         {
           "id": 2,
           "type": "stat",
-          "title": "Completed runs (range)",
+          "title": "Completed workflows created in range",
           "gridPos": {
             "x": 0,
-            "y": 2,
+            "y": 4,
             "w": 6,
             "h": 4
           },
@@ -97,7 +97,7 @@ data:
               "refId": "A",
               "editorType": "sql",
               "format": 2,
-              "rawSql": "SELECT count() AS value FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at)"
+              "rawSql": "SELECT count() AS value FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at) AND status = 'completed'"
             }
           ],
           "fieldConfig": {
@@ -115,7 +115,7 @@ data:
           "title": "Cancelled share (range)",
           "gridPos": {
             "x": 6,
-            "y": 2,
+            "y": 4,
             "w": 6,
             "h": 4
           },
@@ -132,7 +132,7 @@ data:
               "refId": "A",
               "editorType": "sql",
               "format": 2,
-              "rawSql": "SELECT countIf(conclusion = 'cancelled') / count() AS value FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at)"
+              "rawSql": "SELECT countIf(conclusion = 'cancelled') / nullIf(count(), 0) AS value FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at) AND status = 'completed'"
             }
           ],
           "fieldConfig": {
@@ -140,7 +140,8 @@ data:
               "color": {
                 "mode": "palette-classic"
               },
-              "unit": "percentunit"
+              "unit": "percentunit",
+              "noValue": "No qualifying runs"
             },
             "overrides": []
           }
@@ -151,7 +152,7 @@ data:
           "title": "Failure share, push to main",
           "gridPos": {
             "x": 12,
-            "y": 2,
+            "y": 4,
             "w": 6,
             "h": 4
           },
@@ -168,7 +169,7 @@ data:
               "refId": "A",
               "editorType": "sql",
               "format": 2,
-              "rawSql": "SELECT countIf(conclusion = 'failure') / count() AS value FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at) AND event = 'push' AND head_branch = 'main'"
+              "rawSql": "SELECT countIf(conclusion = 'failure') / nullIf(count(), 0) AS value FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at) AND status = 'completed' AND event = 'push' AND head_branch = 'main'"
             }
           ],
           "fieldConfig": {
@@ -176,7 +177,8 @@ data:
               "color": {
                 "mode": "palette-classic"
               },
-              "unit": "percentunit"
+              "unit": "percentunit",
+              "noValue": "No qualifying runs"
             },
             "overrides": []
           }
@@ -184,10 +186,10 @@ data:
         {
           "id": 5,
           "type": "stat",
-          "title": "Job queue p95 (range)",
+          "title": "Recorded job wait p95 (estimate)",
           "gridPos": {
             "x": 18,
-            "y": 2,
+            "y": 4,
             "w": 6,
             "h": 4
           },
@@ -204,7 +206,7 @@ data:
               "refId": "A",
               "editorType": "sql",
               "format": 2,
-              "rawSql": "SELECT quantile(0.95)(dateDiff('second', created_at, started_at)) AS value FROM openbank_analytics.ci_workflow_jobs FINAL WHERE $__timeFilter(created_at) AND started_at IS NOT NULL AND conclusion != 'skipped'"
+              "rawSql": "SELECT quantileOrNull(0.95)(dateDiff('second', created_at, started_at)) AS value FROM openbank_analytics.ci_workflow_jobs FINAL WHERE $__timeFilter(created_at) AND started_at IS NOT NULL AND started_at >= created_at AND conclusion != 'skipped'"
             }
           ],
           "fieldConfig": {
@@ -215,15 +217,16 @@ data:
               "unit": "s"
             },
             "overrides": []
-          }
+          },
+          "description": "Seconds from recorded job creation to start. Collection falls back to workflow creation if GitHub omits job creation, so this can include prerequisite waiting. Skipped and unstarted jobs are excluded."
         },
         {
           "id": 6,
           "type": "timeseries",
-          "title": "Runs per hour by conclusion",
+          "title": "Completed workflows by creation hour and outcome",
           "gridPos": {
             "x": 0,
-            "y": 6,
+            "y": 8,
             "w": 24,
             "h": 8
           },
@@ -240,7 +243,7 @@ data:
               "refId": "A",
               "editorType": "sql",
               "format": 1,
-              "rawSql": "SELECT toStartOfHour(created_at) AS time, conclusion, count() AS runs FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at) GROUP BY time, conclusion ORDER BY time"
+              "rawSql": "SELECT toStartOfHour(created_at) AS time, conclusion, count() AS runs FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at) AND status = 'completed' GROUP BY time, conclusion ORDER BY time"
             }
           ],
           "fieldConfig": {
@@ -263,7 +266,7 @@ data:
           "title": "Workflows by wasted runs (failed + cancelled)",
           "gridPos": {
             "x": 0,
-            "y": 14,
+            "y": 16,
             "w": 12,
             "h": 10
           },
@@ -280,7 +283,7 @@ data:
               "refId": "A",
               "editorType": "sql",
               "format": 2,
-              "rawSql": "SELECT workflow, count() AS runs, countIf(conclusion = 'failure') AS failed, countIf(conclusion = 'cancelled') AS cancelled, round((failed + cancelled) / runs, 3) AS waste_share FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at) GROUP BY workflow ORDER BY failed + cancelled DESC LIMIT 25"
+              "rawSql": "SELECT workflow, count() AS runs, countIf(conclusion = 'failure') AS failed, countIf(conclusion = 'cancelled') AS cancelled, round((failed + cancelled) / runs, 3) AS waste_share FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at) AND status = 'completed' GROUP BY workflow ORDER BY failed + cancelled DESC LIMIT 25"
             }
           ],
           "fieldConfig": {
@@ -298,7 +301,7 @@ data:
           "title": "Top failing steps",
           "gridPos": {
             "x": 12,
-            "y": 14,
+            "y": 16,
             "w": 12,
             "h": 10
           },
@@ -330,10 +333,10 @@ data:
         {
           "id": 9,
           "type": "timeseries",
-          "title": "Job queue time p95 by runner label",
+          "title": "Recorded job wait p95 by runner label (estimate)",
           "gridPos": {
             "x": 0,
-            "y": 24,
+            "y": 26,
             "w": 24,
             "h": 8
           },
@@ -350,7 +353,7 @@ data:
               "refId": "A",
               "editorType": "sql",
               "format": 1,
-              "rawSql": "SELECT toStartOfHour(created_at) AS time, arrayStringConcat(runner_labels, ',') AS label, quantile(0.95)(dateDiff('second', created_at, started_at)) AS p95 FROM openbank_analytics.ci_workflow_jobs FINAL WHERE $__timeFilter(created_at) AND started_at IS NOT NULL AND conclusion != 'skipped' GROUP BY time, label ORDER BY time"
+              "rawSql": "SELECT toStartOfHour(created_at) AS time, arrayStringConcat(runner_labels, ',') AS label, quantileOrNull(0.95)(dateDiff('second', created_at, started_at)) AS p95 FROM openbank_analytics.ci_workflow_jobs FINAL WHERE $__timeFilter(created_at) AND started_at IS NOT NULL AND started_at >= created_at AND conclusion != 'skipped' GROUP BY time, label ORDER BY time"
             }
           ],
           "fieldConfig": {
@@ -366,15 +369,16 @@ data:
               }
             },
             "overrides": []
-          }
+          },
+          "description": "Seconds from recorded job creation to start. Collection falls back to workflow creation if GitHub omits job creation, so this can include prerequisite waiting. Skipped and unstarted jobs are excluded."
         },
         {
           "id": 10,
           "type": "timeseries",
-          "title": "Deploys per day (DORA deployment frequency)",
+          "title": "Distinct Argo CD app revisions synced per day",
           "gridPos": {
             "x": 0,
-            "y": 32,
+            "y": 34,
             "w": 12,
             "h": 8
           },
@@ -391,7 +395,7 @@ data:
               "refId": "A",
               "editorType": "sql",
               "format": 1,
-              "rawSql": "SELECT toStartOfDay(deployed_at) AS time, uniqExact(app, revision) AS deploys FROM openbank_analytics.deploy_events FINAL WHERE $__timeFilter(deployed_at) GROUP BY time ORDER BY time"
+              "rawSql": "SELECT toStartOfDay(deployed_at) AS time, uniqExact(app, revision) AS app_revisions FROM openbank_analytics.deploy_events FINAL WHERE $__timeFilter(deployed_at) AND revision != '' GROUP BY time ORDER BY time"
             }
           ],
           "fieldConfig": {
@@ -406,15 +410,16 @@ data:
               }
             },
             "overrides": []
-          }
+          },
+          "description": "Distinct application and GitOps revision pairs per day. Covers Applications visible to the collector. Successful sync history alone does not establish a healthy customer-facing production rollout."
         },
         {
           "id": 11,
           "type": "table",
-          "title": "Deploys per Application",
+          "title": "Argo CD syncs by application",
           "gridPos": {
             "x": 12,
-            "y": 32,
+            "y": 34,
             "w": 12,
             "h": 8
           },
@@ -431,7 +436,7 @@ data:
               "refId": "A",
               "editorType": "sql",
               "format": 2,
-              "rawSql": "SELECT app, uniqExact(revision) AS deploys, count() AS syncs, max(deployed_at) AS last_deploy, quantile(0.5)(dateDiff('second', deploy_started_at, deployed_at)) AS median_sync_seconds FROM openbank_analytics.deploy_events FINAL WHERE $__timeFilter(deployed_at) GROUP BY app ORDER BY deploys DESC LIMIT 40"
+              "rawSql": "SELECT app, uniqExactIf(revision, revision != '') AS distinct_revisions, count() AS syncs, max(deployed_at) AS last_sync, quantileOrNullIf(0.5)(dateDiff('second', deploy_started_at, deployed_at), deploy_started_at <= deployed_at) AS median_sync_seconds FROM openbank_analytics.deploy_events FINAL WHERE $__timeFilter(deployed_at) GROUP BY app ORDER BY distinct_revisions DESC LIMIT 40"
             }
           ],
           "fieldConfig": {
@@ -441,6 +446,101 @@ data:
               }
             },
             "overrides": []
+          },
+          "description": "Median synchronization duration, measured from Argo sync start to completion."
+        },
+        {
+          "id": 12,
+          "type": "table",
+          "title": "Latest observed source activity",
+          "gridPos": {
+            "x": 0,
+            "y": 42,
+            "w": 24,
+            "h": 5
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "refId": "A",
+              "editorType": "sql",
+              "format": 2,
+              "rawSql": "SELECT 'GitHub Actions' AS source, maxOrNull(updated_at) AS latest_event FROM openbank_analytics.ci_workflow_runs UNION ALL SELECT 'Argo CD' AS source, maxOrNull(deployed_at) AS latest_event FROM openbank_analytics.deploy_events"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "noValue": "No events recorded"
+            },
+            "overrides": []
+          },
+          "description": "Times of the latest stored events across all time. ClickHouse queries return an empty timestamp if the source table is empty."
+        },
+        {
+          "id": 13,
+          "type": "timeseries",
+          "title": "Workflow start wait by trigger (p50 / p95)",
+          "gridPos": {
+            "x": 0,
+            "y": 47,
+            "w": 24,
+            "h": 8
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "refId": "A",
+              "editorType": "sql",
+              "format": 1,
+              "rawSql": "SELECT toStartOfDay(created_at) AS time, event, quantileOrNull(0.50)(dateDiff('second', created_at, run_started_at)) AS p50, quantileOrNull(0.95)(dateDiff('second', created_at, run_started_at)) AS p95 FROM openbank_analytics.ci_workflow_runs FINAL WHERE $__timeFilter(created_at) AND run_attempt = 1 AND run_started_at IS NOT NULL AND run_started_at >= created_at GROUP BY time, event ORDER BY time"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "unit": "s",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              }
+            },
+            "overrides": []
+          },
+          "description": "Seconds from creation of the first workflow attempt to its start. PR review and merge-train wait are outside this interval. Unstarted attempts are excluded."
+        },
+        {
+          "id": 14,
+          "type": "text",
+          "title": "",
+          "gridPos": {
+            "x": 0,
+            "y": 55,
+            "w": 24,
+            "h": 8
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "### How much of the delivery path can we measure?\n\n| Phase | Evidence on this dashboard |\n| --- | --- |\n| PR review / merge train | Unmeasured here; requires PR review and train admission timestamps. |\n| Workflow and runner start | GitHub Actions attempt and job timestamps. |\n| Gate execution | [CI Gate Estate](./openbank-cig) shows shard and gate duration. |\n| GitOps sync | Argo CD history records sync start, end and applied revision. |\n| Healthy production rollout | Unmeasured here; requires environment and deployed artifact linked to a confirmed healthy rollout. |\n\n**DORA status:** Deployment frequency and change lead time require healthy production rollout events and commit attribution. Change fail rate, failed deployment recovery time and deployment rework rate also require incident, intervention and recovery events linked to the rollout. [DORA metric definitions](https://dora.dev/guides/dora-metrics/)."
           }
         }
       ]
