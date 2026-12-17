@@ -110,6 +110,7 @@ RUN set -e; \
     test -s /governance-src/openbank-libs/governance/rules.yaml; \
     test -s /governance-src/openbank-libs/governance/card-capabilities.yaml; \
     test -s /governance-src/openbank-libs/governance/regulatory-obligations.yaml; \
+    test -s /governance-src/openbank-libs/governance/vex/_fleet.vex.json; \
     cp -R /repo/openbank-libs/governance/prompts/. /governance-bundle/prompts/ 2>/dev/null || true; \
     echo "── governance bundle: $(ls /governance-bundle/adr | wc -l) ADR(s), $(ls /governance-bundle/threat-models | wc -l) threat model(s), $(ls /governance-bundle/agents | wc -l) agent charter(s), $(find /governance-bundle/prompts -name '*.md' | wc -l) prompt(s) ──"; \
     find /governance-bundle -name '*.md' | sort
@@ -362,6 +363,9 @@ COPY --from=build /app/regulatory-obligations.json ./regulatory-obligations.json
 COPY --from=build /app/markets.json ./markets.json
 # Ask-the-guide corpus (generate-markets-grounding.mjs); read by src/lib/docs/marketsGroundingServer.ts.
 COPY --from=build /app/markets-grounding.json ./markets-grounding.json
+# ADR-0408: human VEX verdicts (generate-vex-index.mjs); read from cwd by
+# src/lib/security/vulnPostureSource.ts. Without it the vulnerability count is an upper bound.
+COPY --from=build /app/vex-index.json ./vex-index.json
 # OpenTelemetry preload. Both files sit at the package root rather than inside the standalone
 # bundle because Next.js only emits application code there; a --require preload is invisible to
 # its file tracing. See otel-bootstrap.cjs for why the SDK cannot be started from

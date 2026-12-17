@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+'use client'
+
+// ADR-0408 D3: open critical / high / medium vulnerabilities running in the cluster, in the
+// top bar. Three states, and only `ok` shows numbers: a stale or missing scan inventory says
+// so in words. Rendering 0 for "we do not know" is the defect this badge exists to avoid.
+
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
+import type { PostureSummary } from '@/lib/security/vulnPosture'
+
+const REFRESH_MS = 5 * 60 * 1000
+
+export type BadgeView =
+  | { kind: 'loading' }
+  | { kind: 'unknown'; reason: string }
+  | { kind: 'stale'; observedAt: string | null; reason: string }
+  | { kind: 'ok'; critical: number; high: number; medium: number; kev: number | null; observedAt: string | null }
+
+/** Pure mapping from the BFF payload to what the badge may show. Anything unexpected is unknown. */
+export function badgeView(payload: unknown): BadgeView {
+  const p = payload as Partial<PostureSummary> | null
+  if (!p || typeof p !== 'object') return { kind: 'unknown', reason: 'no-response' }
+  if (p.state === 'stale') return { kind: 'stale', observedAt: p.observedAt ?? null, reason: p.reason ?? 'stale' }
+  if (p.state !== 'ok') return { kind: 'unknown', reason: p.reason ?? 'unknown' }
+  const c = p.counts
+  if (!c || ![c.critical, c.high, c.medium].every(n => Number.isInteger(n) && n >= 0)) {
+    return { kind: 'unknown', reason: 'malformed-counts' }
+  }
+  return {
+    kind: 'ok', critical: c.critical, high: c.high, medium: c.medium,
+    kev: p.kev?.state === 'ok' && typeof p.kev.count === 'number' ? p.kev.count : null,
+    observedAt: p.observedAt ?? null,
+  }
+}
+
+const chip = (bg: string, fg: string): React.CSSProperties => ({
+  padding: '1px 6px', borderRadius: 8, background: bg, color: fg, fontWeight: 600,
+})
+
+export function VulnPostureBadge({ canOpenDetail }: { canOpenDetail: boolean }) {
+  const { t } = useLanguage()
+  const [view, setView] = useState<BadgeView>({ kind: 'loading' })
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      try {
+        const res = await fetch('/api/security/vulns/summary', { cache: 'no-store' })
+        const next = res.ok ? badgeView(await res.json()) : { kind: 'unknown' as const, reason: `http-${res.status}` }
+        if (!cancelled) setView(next)
+      } catch {
+        if (!cancelled) setView({ kind: 'unknown', reason: 'network' })
+      }
+    }
+    void load()
+    const timer = setInterval(load, REFRESH_MS)
+    return () => { cancelled = true; clearInterval(timer) }
+  }, [])
+
+  if (view.kind === 'loading') return null
+
+  const base: React.CSSProperties = {
+    display: 'inline-flex', alignItems: 'center', gap: 4, marginRight: 6,
+    fontFamily: 'JetBrains Mono, ui-monospace, monospace', fontSize: 10,
+    padding: '2px 6px', borderRadius: 10, border: '1px solid var(--border)',
+    background: 'var(--surface-3)', color: 'var(--text-secondary)', textDecoration: 'none',
+  }
+
+  let body: React.ReactNode
+  let title: string
+  if (view.kind === 'ok') {
+    const worst = view.critical > 0 ? 'var(--danger, #dc2626)' : view.high > 0 ? 'var(--warning, #d97706)' : 'var(--success, #16a34a)'
+    const Icon = view.critical + view.high > 0 ? ShieldAlert : ShieldCheck
+    body = <>
+      <Icon size={12} color={worst} aria-hidden="true" />
+      <span style={chip('rgba(220,38,38,.12)', 'var(--danger, #dc2626)')}>C {view.critical}</span>
+      <span style={chip('rgba(217,119,6,.12)', 'var(--warning, #d97706)')}>H {view.high}</span>
+      <span style={chip('rgba(100,116,139,.12)', 'var(--text-secondary)')}>M {view.medium}</span>
+      {view.kev !== null && view.kev > 0 && <span style={chip('var(--danger, #dc2626)', '#fff')}>KEV {view.kev}</span>}
+    </>
+    title = t(
+      `Zranitelnosti v běžících image: ${view.critical} kritických, ${view.high} vysokých, ${view.medium} středních`
+        + (view.kev === null ? '; katalog KEV nedostupný' : `; ${view.kev} aktivně zneužívaných (KEV)`),
+      `Vulnerabilities in running images: ${view.critical} critical, ${view.high} high, ${view.medium} medium`
+        + (view.kev === null ? '; KEV catalogue unavailable' : `; ${view.kev} actively exploited (KEV)`),
+    ) + (view.observedAt ? `\n${t('Sken', 'Scan')}: ${view.observedAt}` : '')
+  } else if (view.kind === 'stale') {
+    body = <><ShieldQuestion size={12} aria-hidden="true" />{t('CVE data zastaralá', 'CVE data stale')}</>
+    title = t('Inventář zranitelností není čerstvý', 'Vulnerability inventory is not fresh')
+      + ` (${view.reason})` + (view.observedAt ? `\n${t('Poslední sken', 'Last scan')}: ${view.observedAt}` : '')
+  } else {
+    body = <><ShieldQuestion size={12} aria-hidden="true" />{t('CVE neznámé', 'CVEs unknown')}</>
+    title = t('Stav zranitelností není k dispozici', 'Vulnerability posture unavailable') + ` (${view.reason})`
+  }
+
+  const common = { 'data-testid': 'vuln-posture-badge', 'data-state': view.kind, title, 'aria-label': title, style: base }
+  return canOpenDetail
+    ? <Link href="/security/vulnerabilities" {...common}>{body}</Link>
+    : <span role="status" {...common}>{body}</span>
+}
