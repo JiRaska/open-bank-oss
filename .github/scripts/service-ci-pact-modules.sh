@@ -89,18 +89,14 @@ is_inert_service_path() {
   if [[ ! -L "$1" ]] && [[ "$1" =~ ^perf/(scripts/[^/]+\.py|tests/test_[^/]+\.py|profiles/[^/]+\.md)$ ]]; then
     return 0
   fi
-  # Historical Statement planning and owner exports are standalone tools. The
-  # planner tests run in governance CI. Keep original paths for Gradle resources
+  # Historical Statement planning is a standalone tool; its tests run in governance
+  # CI. Owner-export paths never reach here: owner_export_map attributes them first. Keep original paths for Gradle resources
   # and literal JVM readers, and keep unrecognized tool paths on the fallback.
   if [[ ! -L "$1" ]]; then
     case "$1" in
       scripts/statements/README.md|\
       scripts/statements/historical-backfill-capture.schema.json|\
-      scripts/statements/historical_backfill_plan.py|\
-      scripts/statements/owner-export/README.md|\
-      scripts/statements/owner-export/billing-assessed-receipt.sql|\
-      scripts/statements/owner-export/statement-registry.sql|\
-      scripts/statements/owner-export/test_fixture.py)
+      scripts/statements/historical_backfill_plan.py)
         return 0 ;;
     esac
   fi

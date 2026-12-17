@@ -53,6 +53,23 @@ module_path_changed() {
   fi
 }
 
+# Replace each scripts/statements/owner-export/ path in FILES by one synthetic
+# <module>/<path> line per owner declared in that directory's owners.json (the only
+# ownership source), so the module fan-out and its dependency edges apply unchanged.
+# ORIG_FILES keeps the real paths for literal-path reader derivation. A path the
+# manifest cannot attribute (unknown, symlink, missing owner) sets OWNER_EXPORT_FULL.
+owner_export_map() {
+  local mapped rc
+  ORIG_FILES="$FILES"
+  OWNER_EXPORT_FULL=0
+  mapped=$(python3 .github/scripts/owner-export-ownership.py --map <<< "$FILES") && rc=0 || rc=$?
+  case "$rc" in
+    0) FILES="$mapped" ;;
+    3) OWNER_EXPORT_FULL=1 ;;
+    *) echo "::error::owner-export ownership mapping failed (exit $rc); build scope is unknown."; return 1 ;;
+  esac
+}
+
 select_modules() {
   # Canonical Gradle module list — DISCOVERED from the tree exactly like
   # settings.gradle.kts (every `openbank-*` dir with a build.gradle.kts), NOT hardcoded.
@@ -64,7 +81,7 @@ select_modules() {
   # and builds a new service on its introducing PR. `openbank-admin-ui` (Next.js) and
   # `openbank-infra` (OpenTofu) have no build.gradle.kts, so neither is picked up.
   ALL=$(for d in openbank-*/; do if [ -f "${d}build.gradle.kts" ]; then printf '%s ' "${d%/}"; fi; done)
-  local requested_module valid_requested candidate_module PR_BASE_SHA=""
+  local requested_module valid_requested candidate_module PR_BASE_SHA="" ORIG_FILES="" OWNER_EXPORT_FULL=0
   requested_module="${REQUESTED_SERVICE:-}"
   if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$requested_module" ]; then
     # A release-only push may not select this service, while deployment still needs its
@@ -90,6 +107,7 @@ select_modules() {
   if [ "${1:-}" != fixture-preflight-passed ]; then
     pact_build_modules_self_test
     python3 .github/scripts/coverage-floor-only-diff.py --self-test
+    python3 .github/scripts/owner-export-ownership.py --self-test >/dev/null
   fi
 
   if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$requested_module" ]; then
@@ -106,6 +124,7 @@ select_modules() {
     # HEAD~1 available on main (squash-merged pushes are single commits).
     DIFF_BASE=HEAD~1
     FILES=$(git diff --no-renames --name-only "$DIFF_BASE" HEAD 2>/dev/null || true)
+    owner_export_map || return 1
     if admin_ui_pact_changed "$FILES"; then
       echo "admin-ui-pact-changed=true" >> "$GITHUB_OUTPUT"
     fi
@@ -128,7 +147,7 @@ select_modules() {
     if [ "${RELEVANT_COUNT:-0}" -eq 0 ]; then
       # Inert for the fleet, but a test may still read one of these files by literal path
       # (docs-truth-agent reads README.md and docs/adr): build exactly those readers.
-      CHANGED="$(python3 .github/scripts/derive-fleet-scanning-test-modules.py --expand "" --input-paths-stdin <<< "$FILES" | tr '\n' ' ')"
+      CHANGED="$(python3 .github/scripts/derive-fleet-scanning-test-modules.py --expand "" --input-paths-stdin <<< "$ORIG_FILES" | tr '\n' ' ')"
       echo "Decision: push changed only inert paths (release/docs/admin-ui/infra/external workflows) -> build only their derived readers: ${CHANGED:-<none>}"
     else
       # Scope the main-push build instead of always full-fleeting (#1208/#2039). Full-fleet
@@ -212,7 +231,7 @@ select_modules() {
           fi
           # Preserve readers of filtered cross-module fixtures on main as well as PRs.
         CHANGED="$CHANGED $(python3 .github/scripts/derive-fleet-scanning-test-modules.py \
-          --expand "$CHANGED" --input-paths-stdin --filter-lib-test-only <<< "$FILES")"
+          --expand "$CHANGED" --input-paths-stdin --filter-lib-test-only <<< "$ORIG_FILES")"
         # Recipe-only change -> one canary (same as the PR path).
           if [ -z "${CHANGED// /}" ] && recipe_path_changed "$FILES"; then
             CHANGED="openbank-libs"
@@ -241,6 +260,7 @@ select_modules() {
     MB=$(git merge-base "$PR_BASE_SHA" HEAD 2>/dev/null) || { echo "::error::Cannot find merge-base with ${BASE}; build scope is unknown."; exit 1; }
     DIFF_BASE="$MB"
     FILES=$(git diff --no-renames --name-only "$MB" HEAD)
+    owner_export_map || return 1
     echo "Detect: base=$BASE merge-base=$MB changed-files=$(echo "$FILES" | grep -c . || true)"
     echo "Changed files:"; echo "$FILES" | sed 's/^/  /'
 
@@ -369,7 +389,7 @@ select_modules() {
       # Tests reading OTHER modules' trees escape the fan-out above (#10010 -> #11513).
       # Derived from test sources; rationale in the script header.
       CHANGED="$CHANGED $(python3 .github/scripts/derive-fleet-scanning-test-modules.py \
-        --expand "$CHANGED" --input-paths-stdin --filter-lib-test-only <<< "$FILES")"
+        --expand "$CHANGED" --input-paths-stdin --filter-lib-test-only <<< "$ORIG_FILES")"
       # A change to the CI recipe itself (services-ci / _service-ci) can NOT
       # alter any service's compile/test inputs, so it does NOT warrant a
       # 28-module fan-out -- that is what turned the trivial #547 cache-flag
@@ -419,9 +439,13 @@ select_modules() {
     done <<< "$FILES"
   fi
 
+  if [ "${OWNER_EXPORT_FULL:-0}" = 1 ]; then
+    echo "Decision: owner-export path not attributable by owners.json -> full-fleet."
+    CHANGED="$ALL"
+  fi
   mkdir -p "$SELECT_OUT"
   printf '%s' "$CHANGED" > "$SELECT_OUT/changed.txt"
-  printf '%s' "${FILES:-}" > "$SELECT_OUT/files.txt"
+  printf '%s' "${ORIG_FILES:-${FILES:-}}" > "$SELECT_OUT/files.txt"
   if [ -n "${PR_BASE_SHA:-}" ]; then
     printf '%s\n' "$PR_BASE_SHA" > "$SELECT_OUT/pr-base-sha.txt"
   fi
@@ -478,6 +502,7 @@ self_test() {
   (cd "$root/.github/scripts" && cp coverage-floor-only-diff.py derive-fleet-scanning-test-modules.py \
     filter-lib-test-only-paths.py gitops-image-pin-only.py library_dependency_graph.py \
     runtime_resource_inputs.py service-ci-library-dependents.py service-ci-pact-modules.sh \
+    owner-export-ownership.py \
     "$repo/.github/scripts/") || return 1
   : > "$repo/openbank-a-service/build.gradle.kts"; : > "$repo/openbank-b-service/build.gradle.kts"
   : > "$repo/openbank-a-service/src/A.kt"; : > "$repo/openbank-b-service/src/B.kt"; : > "$repo/docs/x.md"
@@ -486,6 +511,11 @@ self_test() {
   printf '%s\n' 'val r = File("..").listFiles()!!.filter { it.name.startsWith("openbank-") }' > "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
   mkdir -p "$repo/gradle"; : > "$repo/gradle/verification-metadata.xml"; : > "$repo/gradle/libs.versions.toml"
   : > "$repo/.gitleaks.toml"; : > "$repo/.dockerignore"
+  # The owner-export manifest lives on the base: a branch that edits it is unattributable.
+  mkdir -p "$repo/scripts/statements/owner-export"
+  printf '%s\n' '{"consumers": ["openbank-a-service"], "paths": {"README.md": {"producers": []},' \
+    '"statement-registry.sql": {"producers": ["openbank-a-service"]}, "unowned.sql": {}}}' \
+    > "$repo/scripts/statements/owner-export/owners.json"
   sg_do add -A && sg_do commit -q -m base &&
   sg_do remote add origin "$repo" && sg_do fetch -q origin main &&
   sg_do checkout -q -b pr || return 1
@@ -495,6 +525,7 @@ self_test() {
       source .github/scripts/service-ci-pact-modules.sh
       pact_build_modules_self_test
       python3 .github/scripts/coverage-floor-only-diff.py --self-test
+      python3 .github/scripts/owner-export-ownership.py --self-test >/dev/null
     ' ) || return 1
   local base_sha; base_sha=$(sg rev-parse HEAD)
   echo a >> "$repo/openbank-a-service/src/A.kt"
@@ -637,29 +668,56 @@ self_test() {
   expect pr-unknown-perf-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
   expect push-unknown-perf-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
   pr_from_base pr-historical-statement-tools || return 1
-  mkdir -p "$repo/scripts/statements/owner-export"
-  printf '%s\n' 'SELECT 1;' > "$repo/scripts/statements/owner-export/statement-registry.sql"
   printf '%s\n' '# Standalone planner' > "$repo/scripts/statements/historical_backfill_plan.py"
-  sg_do add scripts/statements/historical_backfill_plan.py scripts/statements/owner-export/statement-registry.sql &&
-    sg_do commit -q -m historical-tools || return 1
+  sg_do add scripts/statements/historical_backfill_plan.py && sg_do commit -q -m historical-tools || return 1
   expect pr-historical-tools-no-jvm-reader "" "$(run pull_request)"
   expect push-historical-tools-no-jvm-reader "" "$(run push)"
   printf '%s\n' 'val fixture = File("../scripts/statements/historical_backfill_plan.py").readText()' >> "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
-  printf '%s\n' 'tasks.named("processResources") { from(rootProject.file(".")) { include("scripts/statements/owner-export/*.sql") } }' > "$repo/openbank-b-service/build.gradle.kts"
-  expect pr-historical-tools-preserve-readers "openbank-b-service openbank-c-service " "$(run pull_request)"
-  expect push-historical-tools-preserve-readers "openbank-b-service openbank-c-service " "$(run push)"
-  sg_do restore openbank-b-service/build.gradle.kts openbank-c-service/src/test/kotlin/Scan.kt || return 1
+  expect pr-historical-tools-preserve-readers "openbank-c-service " "$(run pull_request)"
+  expect push-historical-tools-preserve-readers "openbank-c-service " "$(run push)"
+  sg_do restore openbank-c-service/src/test/kotlin/Scan.kt || return 1
   rm "$repo/scripts/statements/historical_backfill_plan.py"
-  ln -s owner-export/statement-registry.sql "$repo/scripts/statements/historical_backfill_plan.py"
+  ln -s owner-export/owners.json "$repo/scripts/statements/historical_backfill_plan.py"
   sg_do add scripts/statements/historical_backfill_plan.py && sg_do commit -q -m historical-tool-symlink || return 1
   expect pr-historical-tool-symlink-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
   expect push-historical-tool-symlink-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
-  pr_from_base pr-unknown-historical-statement-tool || return 1
-  mkdir -p "$repo/scripts/statements/owner-export"
+  # Owner-export: owners.json is the only ownership source. An owned SQL file builds only its
+  # owner, never the fleet; prose builds only its literal readers.
+  pr_from_base pr-owner-export-sql || return 1
+  printf '%s\n' 'SELECT 1;' > "$repo/scripts/statements/owner-export/statement-registry.sql"
+  sg_do add scripts/statements/owner-export/statement-registry.sql && sg_do commit -q -m owner-sql || return 1
+  expect pr-owner-export-sql-builds-its-owner "openbank-a-service " "$(run pull_request)"
+  expect push-owner-export-sql-builds-its-owner "openbank-a-service " "$(run push)"
+  pr_from_base pr-owner-export-prose || return 1
+  echo x > "$repo/scripts/statements/owner-export/README.md"
+  sg_do add scripts/statements/owner-export/README.md && sg_do commit -q -m owner-prose || return 1
+  expect pr-owner-export-prose-builds-nothing "" "$(run pull_request)"
+  expect push-owner-export-prose-builds-nothing "" "$(run push)"
+  printf '%s\n' 'tasks.named("processResources") { from(rootProject.file(".")) { include("scripts/statements/owner-export/*.md") } }' > "$repo/openbank-b-service/build.gradle.kts"
+  expect pr-owner-export-prose-preserves-original-path-readers "openbank-b-service " "$(run pull_request)"
+  expect push-owner-export-prose-preserves-original-path-readers "openbank-b-service " "$(run push)"
+  sg_do restore openbank-b-service/build.gradle.kts || return 1
+  pr_from_base pr-unknown-owner-export || return 1
   printf '%s\n' 'SELECT 1;' > "$repo/scripts/statements/owner-export/unknown.sql"
-  sg_do add scripts/statements/owner-export/unknown.sql && sg_do commit -q -m unknown-historical-tool || return 1
-  expect pr-unknown-historical-tool-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
-  expect push-unknown-historical-tool-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  sg_do add scripts/statements/owner-export/unknown.sql && sg_do commit -q -m unknown-owner-export || return 1
+  expect pr-unknown-owner-export-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-unknown-owner-export-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-owner-export-missing-owner || return 1
+  printf '%s\n' 'SELECT 1;' > "$repo/scripts/statements/owner-export/unowned.sql"
+  sg_do add scripts/statements/owner-export/unowned.sql && sg_do commit -q -m missing-owner || return 1
+  expect pr-owner-export-missing-owner-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-owner-export-missing-owner-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-owner-export-symlink || return 1
+  ln -s ../../../docs/x.md "$repo/scripts/statements/owner-export/statement-registry.sql"
+  sg_do add scripts/statements/owner-export/statement-registry.sql && sg_do commit -q -m owner-symlink || return 1
+  expect pr-owner-export-symlink-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-owner-export-symlink-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-owner-export-mixed || return 1
+  printf '%s\n' 'SELECT 1;' > "$repo/scripts/statements/owner-export/statement-registry.sql"
+  echo x > "$repo/scripts/statements/owner-export/test_new.py"
+  sg_do add scripts/statements/owner-export && sg_do commit -q -m owner-mixed || return 1
+  expect pr-owner-export-mixed-with-unknown-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-owner-export-mixed-with-unknown-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
   # Negative control: .dockerignore is an image input and stays full-fleet.
   pr_from_base pr-dockerignore || return 1
   echo x >> "$repo/.dockerignore"; sg_do commit -q -am di || return 1
@@ -680,7 +738,7 @@ self_test() {
   echo y >> "$repo/.gitleaks.toml"; sg_do commit -q -am glr || return 1
   expect pr-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run pull_request)"
   expect push-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run push)"
-  echo "SUBJECTS=53  # scenarios exercised"
+  echo "SUBJECTS=65  # scenarios exercised"
   return $rc
 }
 
