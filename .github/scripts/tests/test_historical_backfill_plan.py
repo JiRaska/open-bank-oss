@@ -254,6 +254,57 @@ class BackfillPlanTest(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(InvalidCapture):
                 plan(evidence)
 
+    def test_close_reachability_does_not_change_record_eligibility(self):
+        def retained(start, end, status="CLOSED"):
+            return {
+                "accountId": ACCOUNT,
+                "pocketCurrency": "CZK",
+                "periodFrom": start,
+                "periodTo": end,
+                "legalSequenceNumber": 1,
+                "status": status,
+            }
+
+        cases = (
+            ("2026-09-05", [], "next_calendar_batch"),
+            ("2026-10-05", [], "older_than_first_close_window_review"),
+            (
+                "2026-10-05",
+                [retained("2026-09-01", "2026-09-30")],
+                "before_or_at_closed_cursor_review",
+            ),
+            (
+                "2026-10-05",
+                [retained("2026-09-01", "2026-09-30", "SUPERSEDED")],
+                "older_than_first_close_window_review",
+            ),
+            (
+                "2026-10-05",
+                [retained("2026-07-01", "2026-07-31")],
+                "next_calendar_batch",
+            ),
+            (
+                "2026-10-05",
+                [retained("2025-08-01", "2025-08-31")],
+                "next_calendar_batch",
+            ),
+            (
+                "2026-10-05",
+                [retained("2025-07-01", "2025-07-31")],
+                "after_next_calendar_batch",
+            ),
+        )
+        for accounting_day, archive, category in cases:
+            with self.subTest(category=category, archive=archive):
+                evidence = fixture()
+                evidence["scope"]["accountingDay"] = accounting_day
+                evidence["statements"][0]["body"] = archive
+                report = plan(evidence, details=True)
+                self.assertEqual(report["counts"], {"ready_for_owner_review": 1})
+                self.assertFalse(report["applyAuthorized"])
+                self.assertEqual(report["closeReachability"], {category: 1})
+                self.assertEqual(report["rows"][0]["closeReachability"], category)
+
     def test_retained_or_superseded_period_goes_to_restatement_review(self):
         for status in ("CLOSED", "SUPERSEDED"):
             evidence = fixture()
