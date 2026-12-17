@@ -18,7 +18,6 @@ import com.openbank.ledger.domain.model.TieOutRunStatus
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresTestResource
-import io.quarkus.scheduler.Scheduler
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -30,7 +29,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.Duration
@@ -84,12 +82,6 @@ class DayCloseParticipantsIT {
 
     @Inject
     lateinit var participantsConfig: CloseParticipantsConfig
-
-    @Inject
-    lateinit var scheduler: Scheduler
-
-    @AfterEach
-    fun resumeScheduler() = scheduler.resume()
 
     private fun recordFreshTieOut(date: LocalDate) {
         onEventLoop {

@@ -50,7 +50,7 @@ import java.util.UUID
  * and the HTTP call ("changed concurrently"). Every test that drives a transition by hand lives here.
  */
 @QuarkusTest
-@QuarkusTestResource(PostgresTestResource::class)
+@QuarkusTestResource(value = PostgresTestResource::class, restrictToAnnotatedClass = true)
 @TestProfile(DayCloseManualWaiverIT.ManualProfile::class)
 class DayCloseManualWaiverIT {
 
