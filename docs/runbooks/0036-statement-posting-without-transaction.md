@@ -41,7 +41,9 @@ the sweep only matches completed transactions from that pocket and currency with
 An existing FX conversion belongs in the FX representation repair. Other existing or ambiguous
 transaction IDs require review.
 
-An eligible fee or interest candidate needs a posted Ledger journal with matching identifiers, entry
+Exclude Ledger journals marked `synthetic=true`: that trusted canary taint is outside the real-customer
+historical population. A missing synthetic flag makes the evidence incomplete. An eligible fee or
+interest candidate needs a posted Ledger journal with matching identifiers, entry
 date, customer pocket, currency, direction and absolute amount. Its authenticated journal origin must
 match the named owner. Origin-less journals and possible billing reversals without a verified original
 journal link stay with the owner for review. The owner also supplies the customer-facing description.

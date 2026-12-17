@@ -30,6 +30,8 @@ def classify(finding, journal, lookup):
         or journal["entryDate"] != p["entryDate"]
     ):
         return "JOURNAL_MISMATCH"
+    if journal["synthetic"]:
+        return "SYNTHETIC_CANARY_EXCLUDED"
     delta = Decimal(p["delta"])
     side = "DEBIT" if delta < 0 else "CREDIT"
     if (
@@ -125,7 +127,7 @@ def fixture():
                 }
             ],
             "origin": {"kind": origin[0], "submitter": origin[1]} if origin else None,
-            "synthetic": True,
+            "synthetic": False,
         }
         lookups[tid] = lookup
     return (
@@ -152,11 +154,17 @@ if __name__ == "__main__":
     }
     assert not check["fixtureReadsComplete"]
     lookups[sweep["unbacked"][-2]["posting"]["transactionId"]] = "EXISTING"
+    first = ledger[sweep["unbacked"][0]["posting"]["journalEntryId"]]
+    first["synthetic"] = True
+    canary = report(sweep, ledger, lookups, start, end)
+    assert canary["counts"]["SYNTHETIC_CANARY_EXCLUDED"] == 1
+    assert canary["fixtureReadsComplete"]
+    first["synthetic"] = False
     assert report(sweep, ledger, lookups, start, end)["fixtureReadsComplete"]
     first = ledger[sweep["unbacked"][0]["posting"]["journalEntryId"]]
     del first["synthetic"]
     assert not report(sweep, ledger, lookups, start, end)["fixtureReadsComplete"]
-    first["synthetic"] = True
+    first["synthetic"] = False
     sweep["pocketErrors"] = 1
     assert not report(sweep, ledger, lookups, start, end)["fixtureReadsComplete"]
     sweep["unbacked"].append(sweep["unbacked"][0])
