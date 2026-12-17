@@ -1,15 +1,6 @@
 quarkus:
   application:
     name: openbank-analytics-sink
-    # PRE-EXISTING ISSUE, out of scope for this fix (Refs #686): this repo's convention is to
-    # NEVER set quarkus.application.version explicitly — it should derive from version.txt at
-    # build time via the Quarkus Gradle plugin (enforced fleet-wide for released components by
-    # check-app-version-override.sh). This service has no version.txt yet (not a released
-    # component — see build.gradle.kts `version = "0.1.0-SNAPSHOT"`), so there is nothing to
-    # derive from; deleting this line now would leave the value undefined rather than fix
-    # anything. Resolve this when the service is registered as a released component
-    # (release-please-config.json + .release-please-manifest.json) by deleting this key.
-    version: 0.1.0
   http:
     port: 8134
     cors:
@@ -169,8 +160,6 @@ mp:
         # Same ConfigMap/mount/env-var structure as onboarding-service
         # (openbank-infra/gitops/components/onboarding/onboarding-service-msg-override.yaml)
         # and the other services in the #686 sweep. Change either value THERE, not here.
-        # (Separately: this service still has no version.txt and is absent from
-        # release-please-config.json — it is deployed, but not a released component.)
         # Do NOT set these via
         # MP_MESSAGING_INCOMING_ANALYTICS_EVENTS_IN_* env vars — SmallRye's env-var
         # reverse-mapping is ambiguous for hyphenated channel names like

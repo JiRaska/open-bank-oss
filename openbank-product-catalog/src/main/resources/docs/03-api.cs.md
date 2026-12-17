@@ -196,13 +196,13 @@ jako chyba.
 - `NEW_CONTRACTS`: potvrzení je nutné, když se výsledky liší nebo některý účet překročí materialitu.
 - `REPRICE` (kandidát má hook `onParameterChange`): potvrzení je nutné, kdykoli se změní jakýkoli účet.
 
-Potvrzení se posílá jako `simulationAcknowledgement: {"reason"}` a potvrzující osobou je přihlášený checker. Odmítnutí:
+Pošlete `simulationAcknowledgement: {"reason"}` a přeneste hodnotu `reviewSha256` z náhledu do `simulationReviewSha256`. Potvrzující osobou je přihlášený checker. Katalog před podpisem ověří hash proti nově spočítanému verdiktu.
 
 - 422 `PRODUCT_SIMULATION_INVALID`: nezachovaly se peníze. Odmítá se i s potvrzením.
-- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: brána potvrzení vyžadovala a požadavek ho neobsahoval.
-- 409 `PRODUCT_SIMULATION_STALE`: platná publikovaná revize se změnila mezi simulací a publikační transakcí.
+- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: verdikt vyžadoval potvrzení a chyběl jeho důvod nebo hash náhledu.
+- 409 `PRODUCT_SIMULATION_STALE`: potvrzený verdikt už nesouhlasí nebo se před publikační transakcí změnila platná publikovaná revize. Před publikací zkontrolujte nový náhled.
 
-Odmítnutí nic neuloží ani nepodepíše. Verdikt a potvrzení se ukládají s publikací (V26). `POST .../publish-simulation` verdikt ukáže bez uložení a `GET .../simulation-evidence` vrátí uložený záznam.
+Při odmítnutí se neuloží publikace ani její verdikt. Při úspěchu se verdikt a potvrzení ukládají s publikací (V26). `POST .../publish-simulation` verdikt ukáže bez uložení a `GET .../simulation-evidence` vrátí uložený záznam.
 
 Podepisovatel se volí přes `openbank.catalog.ir-signing.mode`: `disabled` (výchozí; `publish-ir`
 vrací 409 a nic se nepodepisuje), `openbao` (OpenBao Transit `sign` na vyhrazeném klíči; jediná

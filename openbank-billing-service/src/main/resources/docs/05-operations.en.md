@@ -104,6 +104,10 @@ Keycloak `openbank-billing`), authorized by the ledger as `ledger.close.particip
 | cycle ran, every fee booked | RAN (journals = POSTED/reversed fees) |
 | accounts failed to assess, sweep aborted, or a fee ended FAILED | REFUSED with a fixed category |
 
+A billing cycle records successful assessments and failed accounts separately.
+An account-discovery failure records a failed unit. Partial or complete failure
+leaves workflow liveness unchanged.
+
 **Missed cycle.** The cron fires once a month in Europe/Prague. `BillingCycleScheduler.catchUp`
 (every `openbank.billing.scheduler.catch-up-every`, default 15m, first 2m after boot) runs the sweep
 for the due day when the cron has already fired this month and no cycle run is recorded. It is
@@ -144,3 +148,8 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+## Billing close participation
+
+The scheduler counts reports confirmed by Ledger, including previously
+confirmed reports with unchanged evidence. Reports that Ledger does not
+confirm count as failures and leave workflow liveness unchanged.

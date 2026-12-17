@@ -217,7 +217,7 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 
 ## Inbound OIDC has no client-id
 
-The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names no `client-id`. A client-id makes Quarkus introspect any token it cannot verify against the JWKS as that client, and without a `credentials.secret` Keycloak answers `401 invalid_client`. Customer tokens are signed JWTs validated locally against the JWKS and the pinned issuer, so no client identity is needed. The `OIDC_CLIENT_ID` variable no longer exists. Guard: CI gate `oidc-inbound-introspection-secret`.
+The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names no `client-id`. A client-id makes Quarkus introspect any token it cannot verify against the JWKS as that client, and without a `credentials.secret` Keycloak answers `401 invalid_client`. Customer tokens are signed JWTs validated locally against the JWKS and the pinned issuer, so no client identity is needed. The tenant also requires `aud=openbank-edge`: the `openbank-app` and `openbank-synthetic-retail` clients receive that audience from the `openbank-customers` realm's existing audience mappers. Passkey sign-in exchanges back into the `openbank-app` client before returning the customer token. If a validly signed token is rejected with 401, check its issuer and audience and verify the corresponding realm client scope or mapper; do not broaden the accepted audience to work around a missing mapper. The `OIDC_CLIENT_ID` variable no longer exists. Guard: CI gate `oidc-inbound-introspection-secret`.
 
 ## Audit event identity
 

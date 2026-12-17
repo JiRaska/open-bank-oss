@@ -230,6 +230,52 @@ resource "aws_iam_role_policy" "db_backups" {
   policy = data.aws_iam_policy_document.db_backups.json
 }
 
+# The separately deployed developer-memory restore drill reads its own database's
+# archive. Keep the cross-prefix grant read-only and bound to its exact Pod Identity.
+data "aws_iam_policy_document" "developer_memory_restore_read" {
+  statement {
+    sid       = "DeveloperMemoryRestoreListsSourceArchive"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+    resources = [aws_s3_bucket.db_backups.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalTag/kubernetes-service-account"
+      values   = ["developer-memory-restore-test"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalTag/kubernetes-namespace"
+      values   = ["developer-memory"]
+    }
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["developer-memory-db", "developer-memory-db/*"]
+    }
+  }
+  statement {
+    sid       = "DeveloperMemoryRestoreReadsSourceArchive"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.db_backups.arn}/developer-memory-db/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalTag/kubernetes-service-account"
+      values   = ["developer-memory-restore-test"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalTag/kubernetes-namespace"
+      values   = ["developer-memory"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "developer_memory_restore_read" {
+  name   = "developer-memory-restore-read"
+  role   = aws_iam_role.db_backups.id
+  policy = data.aws_iam_policy_document.developer_memory_restore_read.json
+}
+
 # CNPG runs the instance pods under a ServiceAccount named after the Cluster
 # (statements-db). One association per backed-up cluster; add more as the
 # pattern rolls out fleet-wide.
@@ -252,13 +298,16 @@ locals {
     # Restore-drill slot: permanent SA for point-in-time restore tests (runbook-0003).
     # Named "ledger-db-drill" so it never conflicts with the live cluster SA.
     ledger-drill = { namespace = "ledger", sa = "ledger-db-drill" }
-    balances     = { namespace = "balances", sa = "balances-db" }
-    accounts     = { namespace = "accounts", sa = "accounts-db" }
-    kyc          = { namespace = "kyc", sa = "kyc-db" }
-    consent      = { namespace = "consent", sa = "consent-db" }
-    sca          = { namespace = "sca", sa = "sca-db" }
-    audit        = { namespace = "audit", sa = "audit-db" }
-    sanctions    = { namespace = "sanctions", sa = "sanctions-db" }
+    # Live backup and restore-drill identities for the separately deployed memory service.
+    developer-memory         = { namespace = "developer-memory", sa = "developer-memory-db" }
+    developer-memory-restore = { namespace = "developer-memory", sa = "developer-memory-restore-test" }
+    balances                 = { namespace = "balances", sa = "balances-db" }
+    accounts                 = { namespace = "accounts", sa = "accounts-db" }
+    kyc                      = { namespace = "kyc", sa = "kyc-db" }
+    consent                  = { namespace = "consent", sa = "consent-db" }
+    sca                      = { namespace = "sca", sa = "sca-db" }
+    audit                    = { namespace = "audit", sa = "audit-db" }
+    sanctions                = { namespace = "sanctions", sa = "sanctions-db" }
     # Extended fleet — all remaining clusters with barmanObjectStore to openbank-sandbox-db-backups
     aml           = { namespace = "aml", sa = "aml-db" }
     dispute       = { namespace = "dispute", sa = "dispute-db" }

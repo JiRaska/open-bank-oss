@@ -141,6 +141,8 @@ mp:
         key.serializer: org.apache.kafka.common.serialization.StringSerializer
 
 openbank:
+  api:
+    version: 2
   outbox:
     # Outbox delivery is part of the service contract. The GitOps manifest also sets it true
     # (#4942); IctIncidentRelayDeployedConfigTest pins both.

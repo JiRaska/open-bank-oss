@@ -1401,6 +1401,7 @@ public final class com/openbank/libs/observability/ResilientCallMetrics$Companio
 
 public final class com/openbank/libs/observability/WorkflowLivenessRecorder {
 	public final fun recordRun (ILjava/util/Map;Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;)Z
+	public final fun recordRun (Lcom/openbank/libs/observability/WorkflowOutcome;)Z
 	public static synthetic fun recordRun$default (Lcom/openbank/libs/observability/WorkflowLivenessRecorder;ILjava/util/Map;Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;ILjava/lang/Object;)Z
 	public final fun recordSuccess ()V
 }
