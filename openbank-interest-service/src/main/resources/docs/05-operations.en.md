@@ -54,6 +54,19 @@ The placeholder secrets are dev-only; production must inject real values via Vau
 
 Outbound service-to-service calls (ledger, transaction-service, account-service, party-service and, since #8481, the product-catalog read) authenticate through the named `ledger` oidc-client: Keycloak client `openbank-interest` with its own secret `OIDC_LEDGER_CLIENT_SECRET`, never the shared `openbank-services` principal. The product-catalog read is granted `catalog.read` (published read only) for `service-account-openbank-interest` by `account_rest_ext.rego`; the shared `OIDC_CLIENT_SECRET` client stays configured as the default but no rest-client selects it.
 
+### Catalog cursor authentication responses
+
+Interest exposes `openbank_interest_catalog_cursor_auth_responses_total` on its management
+`/q/metrics` endpoint (port 8085). The counter records received HTTP `401` and `403` responses
+to `GET /api/v2/events` with the fixed label `status="401"` or `status="403"`.
+Use the Interest scrape target and compare the increase by status over the same interval as
+the catalog snapshot scheduler's failures. Check scrape availability before interpreting an
+absent series.
+
+Failures before dispatch, such as token acquisition errors, do not increment the counter.
+A received status identifies the response to that request. It does not identify the IAM cause
+or establish that catalog synchronization succeeded.
+
 ## Health checks
 
 - **Liveness:** `/q/health/live` (port 8085) — JVM + ArC running.
