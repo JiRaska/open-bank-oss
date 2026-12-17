@@ -129,9 +129,22 @@ class ScaOidcApprovalIT {
         given().auth().oauth2(maker).get("/api/v1/sca/challenges/$cancelledChallenge").then().statusCode(200)
             .body("status", equalTo("CANCELLED"))
         signDecision(maker, rejectedAfterRevoke, credentialId, keys, 403)
-        given().auth().oauth2(maker).get("$devicePath").then().statusCode(200)
+        val revokedAt = given().auth().oauth2(maker).get(devicePath).then().statusCode(200)
             .body("[0].id", equalTo(deviceId))
             .body("[0].revokedAt", org.hamcrest.Matchers.notNullValue())
+            .extract().path<String>("[0].revokedAt")
+
+        val replayApproval = given().auth().oauth2(maker).header("X-Approval-Id", revokeApproval)
+            .delete(revokePath).then().statusCode(202)
+            .extract().path<String>("approvalId")
+        assertThat(replayApproval).isNotBlank().isNotEqualTo(revokeApproval)
+        given().auth().oauth2(checker).get("/api/v1/sca/approvals/$revokeApproval").then().statusCode(200)
+            .body("status", equalTo("EXECUTED"))
+        given().auth().oauth2(checker).get("/api/v1/sca/approvals/$replayApproval").then().statusCode(200)
+            .body("status", equalTo("PENDING"))
+        given().auth().oauth2(maker).get(devicePath).then().statusCode(200)
+            .body("[0].id", equalTo(deviceId))
+            .body("[0].revokedAt", equalTo(revokedAt))
 
         assertThat(
             count(
