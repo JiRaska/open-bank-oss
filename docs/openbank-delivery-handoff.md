@@ -37,11 +37,14 @@ evidence as distinct scopes.
   owners preserve the full-fleet fallback. The candidate is in the local
   `codex/ci-owner-export-selector` worktree. The SQL fixtures remain opt-in.
 - [Interest service job](https://github.com/JiRaska/open-bank-oss/actions/runs/50142424385/job/154622494726)
-  completed on `85753c121d` with 304 tests passing and zero skips. Review and
-  deployed catalog access remain separate acceptance steps.
+  completed on `85753c121d` with 304 tests passing and zero skips. The full
+  Services workflow passed. Review and deployed catalog access remain separate
+  acceptance steps.
 - [Ledger repair job](https://github.com/JiRaska/open-bank-oss/actions/runs/50146368182/job/154641191059)
-  was queued after successful service selection. Consult the live jobs before
-  retrying the original workflow.
+  passed on `317d67e765`. The hosted JUnit report contains 798 passing tests
+  and six skips. The manual waiver case and 15 scheduler cases all ran and
+  passed. The original owner-export workflow is separate. Consult its live
+  state before deciding whether to retry its Ledger job.
 
 ## Ten acceptance conditions
 
