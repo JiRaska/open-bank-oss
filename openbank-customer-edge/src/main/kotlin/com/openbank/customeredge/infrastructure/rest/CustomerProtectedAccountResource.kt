@@ -101,14 +101,9 @@ class CustomerProtectedAccountResource(
     private fun parseObject(body: String?): JsonNode? =
         body?.let { runCatching { objectMapper.readTree(it) }.getOrNull() }?.takeIf { it.isObject }
 
-    private fun projectStatus(upstream: JsonNode): ObjectNode? {
-        val protected = upstream.path("protected")
-        val rawStatus = upstream.path("status")
-        if (!protected.isBoolean || (!rawStatus.isNull && !rawStatus.isMissingNode && !rawStatus.isTextual)) return null
-        val status = customerStatus(rawStatus.takeIf { it.isTextual }?.asText())
+    internal fun projectStatus(upstream: JsonNode): ObjectNode? {
+        val status = parseStatus(upstream) ?: return null
         val active = status == CustomerProtectionStatus.ACTIVE
-        if (protected.booleanValue() != active) return null
-
         val designated = upstream.path("designatedAccountId")
         val accountId = designated.takeIf { it.isTextual }?.asText()?.let(::parseAccountId)
         if (active && accountId == null) return null
@@ -167,9 +162,20 @@ class CustomerProtectedAccountResource(
         private val NONE_STATES = setOf("WITHDRAWN", "NONE")
         private val ENUM_SHAPE = Regex("[A-Z][A-Z0-9_]{0,63}")
 
+        private fun parseStatus(upstream: JsonNode): CustomerProtectionStatus? {
+            val protected = upstream.path("protected")
+            if (!protected.isBoolean) return null
+            val rawStatus = upstream.path("status")
+            val status = when {
+                rawStatus.isNull || rawStatus.isMissingNode -> CustomerProtectionStatus.NONE
+                rawStatus.isTextual -> customerStatus(rawStatus.asText())
+                else -> return null
+            }
+            return status.takeIf { protected.booleanValue() == (it == CustomerProtectionStatus.ACTIVE) }
+        }
+
         /** Unknown internal states stay pending and never reach the client. */
-        private fun customerStatus(raw: String?): CustomerProtectionStatus = when (raw) {
-            null -> CustomerProtectionStatus.NONE
+        private fun customerStatus(raw: String): CustomerProtectionStatus = when (raw) {
             in NONE_STATES -> CustomerProtectionStatus.NONE
             "ESTABLISHED" -> CustomerProtectionStatus.ACTIVE
             in PENDING_STATES -> CustomerProtectionStatus.PENDING
