@@ -172,6 +172,24 @@ class FixtureEdgeObserverTest(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_refuses_party_group_without_its_own_customer_token(self):
+        issued_for = []
+
+        def token_for_party(party_id):
+            issued_for.append(party_id)
+            return "local-token" if party_id == PARTY_A else None
+
+        observer = FixtureEdgeObserver(self.edge_origin, token_for_party, "1000000.00")
+        server, thread, status = self._post_sidecar(observer)
+        try:
+            self.assertEqual(status, 422)
+            self.assertIsNone(server.verified_binding)
+            self.assertIn(PARTY_B, issued_for)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()

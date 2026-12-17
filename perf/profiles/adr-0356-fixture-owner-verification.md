@@ -13,6 +13,13 @@ customer token for each declared Party; tokens and account observations are neve
 The observer targets explicit loopback HTTP only, does not follow redirects, and has bounded
 response and observation sizes.
 
+`fixture-owner-assignments.mjs` deterministically maps account IDs into independent and
+contention Party groups from a strict group-count plan. It rejects missing, duplicate, or
+under-sized assignments and is covered for multiple Parties in each pool. This is a shape and
+coverage check only: callers must obtain the Party plan from the supported local Party/KYC
+fixture path, and the Edge observer remains the authority for actual account ownership and
+funding.
+
 This helper is not wired into `money-path-write-benchmark.js` or the current `/v1/k6-fixtures`
 receiver. That producer currently chooses unrelated random Party IDs while opening accounts, and
 the repo has no supported multi-Party fixture-preparation/token-provider handoff. A future
