@@ -636,6 +636,30 @@ self_test() {
   sg_do add perf/k6/unknown.cjs && sg_do commit -q -m unknown-perf-input || return 1
   expect pr-unknown-perf-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
   expect push-unknown-perf-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-historical-statement-tools || return 1
+  mkdir -p "$repo/scripts/statements/owner-export"
+  printf '%s\n' 'SELECT 1;' > "$repo/scripts/statements/owner-export/statement-registry.sql"
+  printf '%s\n' '# Standalone planner' > "$repo/scripts/statements/historical_backfill_plan.py"
+  sg_do add scripts/statements/historical_backfill_plan.py scripts/statements/owner-export/statement-registry.sql &&
+    sg_do commit -q -m historical-tools || return 1
+  expect pr-historical-tools-no-jvm-reader "" "$(run pull_request)"
+  expect push-historical-tools-no-jvm-reader "" "$(run push)"
+  printf '%s\n' 'val fixture = File("../scripts/statements/historical_backfill_plan.py").readText()' >> "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
+  printf '%s\n' 'tasks.named("processResources") { from(rootProject.file(".")) { include("scripts/statements/owner-export/*.sql") } }' > "$repo/openbank-b-service/build.gradle.kts"
+  expect pr-historical-tools-preserve-readers "openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-historical-tools-preserve-readers "openbank-b-service openbank-c-service " "$(run push)"
+  sg_do restore openbank-b-service/build.gradle.kts openbank-c-service/src/test/kotlin/Scan.kt || return 1
+  rm "$repo/scripts/statements/historical_backfill_plan.py"
+  ln -s owner-export/statement-registry.sql "$repo/scripts/statements/historical_backfill_plan.py"
+  sg_do add scripts/statements/historical_backfill_plan.py && sg_do commit -q -m historical-tool-symlink || return 1
+  expect pr-historical-tool-symlink-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-historical-tool-symlink-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-unknown-historical-statement-tool || return 1
+  mkdir -p "$repo/scripts/statements/owner-export"
+  printf '%s\n' 'SELECT 1;' > "$repo/scripts/statements/owner-export/unknown.sql"
+  sg_do add scripts/statements/owner-export/unknown.sql && sg_do commit -q -m unknown-historical-tool || return 1
+  expect pr-unknown-historical-tool-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-unknown-historical-tool-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
   # Negative control: .dockerignore is an image input and stays full-fleet.
   pr_from_base pr-dockerignore || return 1
   echo x >> "$repo/.dockerignore"; sg_do commit -q -am di || return 1
@@ -656,7 +680,7 @@ self_test() {
   echo y >> "$repo/.gitleaks.toml"; sg_do commit -q -am glr || return 1
   expect pr-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run pull_request)"
   expect push-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run push)"
-  echo "SUBJECTS=45  # scenarios exercised"
+  echo "SUBJECTS=53  # scenarios exercised"
   return $rc
 }
 

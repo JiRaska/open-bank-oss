@@ -48,6 +48,16 @@ cases += [('root-scanner-config', ['.gitleaks.toml', '.gitleaksignore'], 'empty'
 cases += [('governed-benchmark-tooling', ['perf/profiles/adr-0356-soak-schedule.md',
                                         'perf/scripts/adr_0356_soak_schedule.py',
                                         'perf/tests/test_adr_0356_soak_schedule.py'], 'empty')]
+cases += [('historical-statement-tools', [
+    '.github/scripts/tests/test_historical_backfill_plan.py',
+    'scripts/statements/README.md',
+    'scripts/statements/historical-backfill-capture.schema.json',
+    'scripts/statements/historical_backfill_plan.py',
+    'scripts/statements/owner-export/README.md',
+    'scripts/statements/owner-export/billing-assessed-receipt.sql',
+    'scripts/statements/owner-export/statement-registry.sql',
+    'scripts/statements/owner-export/test_fixture.py',
+], 'empty')]
 # Boot-shape lock (PR #17848): a production change to the shared runtime/domain libraries compiles
 # into EVERY deployable service, including those without quarkus-scheduler or Kafka, so it must
 # select the whole fleet on both events. A narrower (canary) set would never boot the shapes it
