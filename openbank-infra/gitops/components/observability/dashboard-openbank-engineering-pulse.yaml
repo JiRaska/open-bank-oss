@@ -311,7 +311,7 @@ data:
           },
           "options": {
             "mode": "markdown",
-            "content": "**Review → Merge → Build → GitOps sync → Healthy production → Recovery**\n\nUse measured phases to locate delay. For production DORA, tie each service release to its artifact, healthy rollout, customer impact and any incident or rework.\n\n[CI and GitOps evidence](/tools/grafana/d/openbank-cid) · [Money-path impact](/tools/grafana/d/openbank-slo) · [DORA metric definitions](https://dora.dev/guides/dora-metrics/)"
+            "content": "**Review → Merge → Build → GitOps sync → Healthy production → Recovery**\n\nUse measured phases to locate delay. For production DORA, tie each service release to its artifact, healthy rollout, customer impact and any incident or rework.\n\n[CI and GitOps evidence](/tools/grafana/d/openbank-cid) · [Production DORA](/tools/grafana/d/openbank-production-dora) · [Money-path impact](/tools/grafana/d/openbank-slo) · [DORA metric definitions](https://dora.dev/guides/dora-metrics/)"
           }
         },
         {

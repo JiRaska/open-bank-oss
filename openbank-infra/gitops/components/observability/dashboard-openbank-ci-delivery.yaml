@@ -71,7 +71,7 @@ data:
           },
           "options": {
             "mode": "markdown",
-            "content": "### Where is a change waiting?\nRead this board in delivery order: GitHub workflow waiting → execution signals → Argo CD sync. Open the [CI gate detail](./openbank-cig) for gate timing and pass rates. GitHub rows start at collection; Argo history is bounded per Application.\n\n**Evidence:** Latest stored event timestamps show activity. A quiet source and a failed poll can both leave them unchanged. Empty duration percentiles mean no qualifying sample."
+            "content": "### Where is a change waiting?\nRead this board in delivery order: GitHub workflow waiting → execution signals → Argo CD sync. Open the [CI gate detail](/tools/grafana/d/openbank-cig) for gate timing and pass rates. GitHub rows start at collection; Argo history is bounded per Application.\n\n**Evidence:** Latest stored event timestamps show activity. A quiet source and a failed poll can both leave them unchanged. Empty duration percentiles mean no qualifying sample."
           }
         },
         {
@@ -540,7 +540,7 @@ data:
           },
           "options": {
             "mode": "markdown",
-            "content": "### How much of the delivery path can we measure?\n\n| Phase | Evidence on this dashboard |\n| --- | --- |\n| PR review / merge train | Unmeasured here; requires PR review and train admission timestamps. |\n| Workflow and runner start | GitHub Actions attempt and job timestamps. |\n| Gate execution | [CI Gate Estate](./openbank-cig) shows shard and gate duration. |\n| GitOps sync | Argo CD history records sync start, end and applied revision. |\n| Healthy production rollout | Unmeasured here; requires environment and deployed artifact linked to a confirmed healthy rollout. |\n\n**DORA status:** Deployment frequency and change lead time require healthy production rollout events and commit attribution. Change fail rate, failed deployment recovery time and deployment rework rate also require incident, intervention and recovery events linked to the rollout. [DORA metric definitions](https://dora.dev/guides/dora-metrics/)."
+            "content": "### How much of the delivery path can we measure?\n\n| Phase | Evidence on this dashboard |\n| --- | --- |\n| PR review / merge train | Unmeasured here; requires PR review and train admission timestamps. |\n| Workflow and runner start | GitHub Actions attempt and job timestamps. |\n| Gate execution | [CI Gate Estate](/tools/grafana/d/openbank-cig) shows shard and gate duration. |\n| GitOps sync | Argo CD history records sync start, end and applied revision. |\n| Healthy production rollout | Unmeasured here; requires environment and deployed artifact linked to a confirmed healthy rollout. |\n\n**DORA status:** Deployment frequency and change lead time require healthy production rollout events and commit attribution. Change fail rate, failed deployment recovery time and deployment rework rate also require incident, intervention and recovery events linked to the rollout. [DORA metric definitions](https://dora.dev/guides/dora-metrics/).\n\n[Open the production DORA dashboard](/tools/grafana/d/openbank-production-dora) to check which metrics have linked rollout evidence."
           }
         }
       ]

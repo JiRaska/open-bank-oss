@@ -30,7 +30,7 @@ data:
       ],
       "timezone": "browser",
       "schemaVersion": 39,
-      "version": 2,
+      "version": 3,
       "editable": true,
       "refresh": "5m",
       "time": {
@@ -203,12 +203,177 @@ data:
           "description": "Generation time of the snapshot currently exported by Admin UI."
         },
         {
+          "id": 103,
+          "type": "stat",
+          "title": "Dependency queue total",
+          "description": "Open Critical/High alerts including a confirmed zero. No sample means the queue collector is missing or the snapshot is at least eight days old.",
+          "gridPos": {
+            "x": 16,
+            "y": 6,
+            "w": 8,
+            "h": 5
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "expr": "max(openbank_security_kpi_dependabot_queue_total and (time() - openbank_security_kpi_generated_timestamp_seconds < 691200))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "Missing or stale snapshot",
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "none"
+          }
+        },
+        {
+          "id": 101,
+          "type": "table",
+          "title": "Open dependency findings",
+          "description": "Business routing follows the manifest module’s declared data domain. Unclassified means the manifest has no declared domain. Assignment state comes from Dependabot. Open GitHub to confirm individual owners. Rows are suppressed after eight days or when this collector is unavailable.",
+          "gridPos": {
+            "x": 0,
+            "y": 11,
+            "w": 12,
+            "h": 9
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "links": [
+            {
+              "title": "Review alerts and owners in Dependabot",
+              "url": "https://github.com/JiRaska/open-bank-oss/security/dependabot?q=is%3Aopen",
+              "targetBlank": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "Missing or stale snapshot",
+              "unit": "short",
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "sortBy": [
+              {
+                "displayName": "Findings",
+                "desc": true
+              }
+            ]
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "expr": "max by (domain, severity, owner_state) (openbank_security_kpi_dependabot_queue_open and ignoring (domain, severity, owner_state) (time() - openbank_security_kpi_generated_timestamp_seconds < 691200))",
+              "format": "table"
+            }
+          ],
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "domain": "Routing domain",
+                  "severity": "Severity",
+                  "owner_state": "Assignment",
+                  "Value": "Findings"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 102,
+          "type": "table",
+          "title": "Dependency findings past 14 days",
+          "description": "Business routing follows the manifest module’s declared data domain. Unclassified means the manifest has no declared domain. Assignment state comes from Dependabot. Open GitHub to confirm individual owners. Rows are suppressed after eight days or when this collector is unavailable.",
+          "gridPos": {
+            "x": 12,
+            "y": 11,
+            "w": 12,
+            "h": 9
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "links": [
+            {
+              "title": "Review alerts and owners in Dependabot",
+              "url": "https://github.com/JiRaska/open-bank-oss/security/dependabot?q=is%3Aopen",
+              "targetBlank": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "Missing or stale snapshot",
+              "unit": "short",
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "sortBy": [
+              {
+                "displayName": "Findings",
+                "desc": true
+              }
+            ]
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "expr": "max by (domain, severity, owner_state) (openbank_security_kpi_dependabot_queue_overdue and ignoring (domain, severity, owner_state) (time() - openbank_security_kpi_generated_timestamp_seconds < 691200))",
+              "format": "table"
+            }
+          ],
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "domain": "Routing domain",
+                  "severity": "Severity",
+                  "owner_state": "Assignment",
+                  "Value": "Findings"
+                }
+              }
+            }
+          ]
+        },
+        {
           "id": 4,
           "type": "row",
           "title": "Coverage KPIs",
           "gridPos": {
             "x": 0,
-            "y": 11,
+            "y": 20,
             "w": 24,
             "h": 1
           },
@@ -221,7 +386,7 @@ data:
           "type": "gauge",
           "gridPos": {
             "x": 0,
-            "y": 12,
+            "y": 21,
             "w": 8,
             "h": 7
           },
@@ -276,7 +441,7 @@ data:
           "type": "gauge",
           "gridPos": {
             "x": 8,
-            "y": 12,
+            "y": 21,
             "w": 8,
             "h": 7
           },
@@ -331,7 +496,7 @@ data:
           "type": "gauge",
           "gridPos": {
             "x": 16,
-            "y": 12,
+            "y": 21,
             "w": 8,
             "h": 7
           },
@@ -386,7 +551,7 @@ data:
           "type": "stat",
           "gridPos": {
             "x": 0,
-            "y": 19,
+            "y": 28,
             "w": 8,
             "h": 5
           },
@@ -442,7 +607,7 @@ data:
           "title": "Rotation & remediation KPIs",
           "gridPos": {
             "x": 0,
-            "y": 24,
+            "y": 33,
             "w": 24,
             "h": 1
           },
@@ -455,7 +620,7 @@ data:
           "type": "stat",
           "gridPos": {
             "x": 0,
-            "y": 25,
+            "y": 34,
             "w": 8,
             "h": 6
           },
@@ -508,7 +673,7 @@ data:
           "type": "stat",
           "gridPos": {
             "x": 8,
-            "y": 25,
+            "y": 34,
             "w": 8,
             "h": 6
           },
@@ -557,7 +722,7 @@ data:
           "type": "stat",
           "gridPos": {
             "x": 16,
-            "y": 25,
+            "y": 34,
             "w": 8,
             "h": 6
           },
@@ -610,7 +775,7 @@ data:
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 31,
+            "y": 40,
             "w": 24,
             "h": 8
           },

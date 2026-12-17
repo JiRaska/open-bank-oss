@@ -25,7 +25,7 @@ data:
       "title": "OpenBank — AI Operations & Trust",
       "description": "Model reliability, estimated spend, and application safety signals. Use evaluation reports to assess output quality.",
       "schemaVersion": 39,
-      "version": 2,
+      "version": 3,
       "refresh": "30s",
       "time": {
         "from": "now-24h",
@@ -732,7 +732,7 @@ data:
         {
           "id": 23,
           "type": "text",
-          "title": "Quality and value evidence",
+          "title": "Offline benchmark evidence",
           "gridPos": {
             "x": 0,
             "y": 42,
@@ -741,7 +741,198 @@ data:
           },
           "options": {
             "mode": "markdown",
-            "content": "**Before promoting a model or prompt:** compare the Copilot proposal and Fraud Review evaluation reports by model, prompt version and scenario. Require review of degraded scenarios.\n\n**Coverage gaps:** evaluation outcomes, human corrections, successful end-to-end tasks and engineering outcomes are not collected on this board. A cost-per-success denominator requires linked task outcomes. Follow the evaluation workflow reports until that data is available."
+            "content": "The Copilot proposal and Fraud Review suites run deterministic checks against versioned scenario packs. These reports measure benchmark behavior. Production task success, model and prompt quality, human corrections, and engineering impact need dedicated evidence. Use the workflow run artifacts for scenario details.\n\n[Copilot proposal evaluations](https://github.com/JiRaska/open-bank-oss/actions/workflows/evals-copilot-proposal.yml) · [Fraud Review evaluations](https://github.com/JiRaska/open-bank-oss/actions/workflows/evals-fraud-review.yml)"
+          }
+        },
+        {
+          "id": 24,
+          "type": "stat",
+          "title": "Benchmark pass rate",
+          "description": "Passed divided by scored. No value when the report has no scored scenarios.",
+          "gridPos": {
+            "x": 0,
+            "y": 47,
+            "w": 8,
+            "h": 5
+          },
+          "datasource": "${datasource}",
+          "targets": [
+            {
+              "datasource": "${datasource}",
+              "expr": "100 * last_over_time(ci_ai_eval_evidence{metric=\"passed\"}[30d]) / on (suite, suite_version, rule_version) (last_over_time(ci_ai_eval_evidence{metric=\"scored\"}[30d]) > 0)",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{suite}} {{suite_version}} / {{rule_version}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "noValue": "No benchmark evidence",
+              "mappings": [],
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "value",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          }
+        },
+        {
+          "id": 25,
+          "type": "stat",
+          "title": "Scored / eligible coverage",
+          "description": "A high pass rate can coexist with missing scenarios. Check the actual counts.",
+          "gridPos": {
+            "x": 8,
+            "y": 47,
+            "w": 8,
+            "h": 5
+          },
+          "datasource": "${datasource}",
+          "targets": [
+            {
+              "datasource": "${datasource}",
+              "expr": "100 * last_over_time(ci_ai_eval_evidence{metric=\"scored\"}[30d]) / on (suite, suite_version, rule_version) (last_over_time(ci_ai_eval_evidence{metric=\"eligible\"}[30d]) > 0)",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{suite}} {{suite_version}} / {{rule_version}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "noValue": "No benchmark evidence",
+              "mappings": [],
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "value",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          }
+        },
+        {
+          "id": 26,
+          "type": "stat",
+          "title": "Benchmark report age",
+          "description": "Time since the evaluation completed. Data older than 30 days expires from this view.",
+          "gridPos": {
+            "x": 16,
+            "y": 47,
+            "w": 8,
+            "h": 5
+          },
+          "datasource": "${datasource}",
+          "targets": [
+            {
+              "datasource": "${datasource}",
+              "expr": "time() - last_over_time(ci_ai_eval_evidence{metric=\"reportTimestamp\"}[30d])",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{suite}} {{suite_version}} / {{rule_version}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "No benchmark evidence",
+              "mappings": [],
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "value",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          }
+        },
+        {
+          "id": 27,
+          "type": "table",
+          "title": "Benchmark scenario counts",
+          "description": "Eligible scenarios, unavailable scenarios, scored scenarios and passes. Grouped by suite and version.",
+          "gridPos": {
+            "x": 0,
+            "y": 52,
+            "w": 24,
+            "h": 7
+          },
+          "datasource": "${datasource}",
+          "targets": [
+            {
+              "datasource": "${datasource}",
+              "expr": "last_over_time(ci_ai_eval_evidence{metric!=\"reportTimestamp\"}[30d])",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true,
+                  "__name__": true,
+                  "instance": true,
+                  "job": true,
+                  "service_name": true
+                },
+                "renameByName": {
+                  "suite": "Suite",
+                  "suite_version": "Suite version",
+                  "rule_version": "Rule version",
+                  "metric": "Measure",
+                  "Value": "Scenarios"
+                }
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "No benchmark evidence"
+            },
+            "overrides": []
           }
         }
       ]
