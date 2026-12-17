@@ -22,6 +22,7 @@ service_ci_recipe_paths() {
       .github/scripts/service-ci-pact-modules.sh .github/scripts/service-ci-select-modules.sh \
       .github/scripts/service-ci-library-dependents.py .github/scripts/derive-fleet-scanning-test-modules.py \
       .github/scripts/filter-lib-test-only-paths.py .github/scripts/coverage-floor-only-diff.py \
+      .github/scripts/owner-export-ownership.py \
       .github/scripts/heal-gradle-verification-failure.sh .github/scripts/retry-testcontainers-ebusy.sh \
       .github/scripts/retry-gradle-verification-cache.sh .github/scripts/service-ci-steps/
     grep -ohE '\.github/[A-Za-z0-9_./*-]+' "${workflows[@]}" 2>/dev/null \

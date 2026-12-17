@@ -123,7 +123,10 @@ select_modules() {
     # Unknown build inputs fall back to the full fleet below. Full history makes
     # HEAD~1 available on main (squash-merged pushes are single commits).
     DIFF_BASE=HEAD~1
-    FILES=$(git diff --no-renames --name-only "$DIFF_BASE" HEAD 2>/dev/null || true)
+    # An unreadable diff is an unknown build scope, never "nothing changed": fail loud,
+    # exactly like the PR lane below, instead of emitting an empty (green) matrix.
+    FILES=$(git diff --no-renames --name-only "$DIFF_BASE" HEAD) \
+      || { echo "::error::Cannot diff ${DIFF_BASE}..HEAD on push; build scope is unknown."; exit 1; }
     owner_export_map || return 1
     if admin_ui_pact_changed "$FILES"; then
       echo "admin-ui-pact-changed=true" >> "$GITHUB_OUTPUT"
@@ -718,6 +721,16 @@ self_test() {
   sg_do add scripts/statements/owner-export && sg_do commit -q -m owner-mixed || return 1
   expect pr-owner-export-mixed-with-unknown-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
   expect push-owner-export-mixed-with-unknown-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  # A push whose diff cannot be computed (no HEAD~1 here) must fail loud, never emit an
+  # empty matrix: an empty FILES list reads as "nothing changed" and the push goes green.
+  sg_do checkout -q --orphan push-no-parent && sg_do commit -q -m root || return 1
+  if fixture_select push; then
+    echo "SELF-TEST FAIL: push-unreadable-diff-fails-loud exited zero"; rc=1
+  elif [ -e "$out/changed.txt" ]; then
+    echo "SELF-TEST FAIL: push-unreadable-diff-fails-loud emitted a build matrix"; rc=1
+  else
+    echo "ok: push-unreadable-diff-fails-loud rejected without a build matrix"
+  fi
   # Negative control: .dockerignore is an image input and stays full-fleet.
   pr_from_base pr-dockerignore || return 1
   echo x >> "$repo/.dockerignore"; sg_do commit -q -am di || return 1
@@ -738,7 +751,7 @@ self_test() {
   echo y >> "$repo/.gitleaks.toml"; sg_do commit -q -am glr || return 1
   expect pr-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run pull_request)"
   expect push-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run push)"
-  echo "SUBJECTS=65  # scenarios exercised"
+  echo "SUBJECTS=66  # scenarios exercised"
   return $rc
 }
 

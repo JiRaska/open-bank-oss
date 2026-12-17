@@ -7,12 +7,12 @@ script keeps no second list. `--map` reads changed paths on stdin and writes the
 back with every owner-export path replaced by one synthetic `<module>/<path>` line
 per producer and consumer module, so the Services CI selector attributes them like
 ordinary module changes (and keeps its dependency edges). Files declared with no
-producers (prose, PostgreSQL fixtures) are dropped: the fixtures run in their own
-job, never in a Gradle build.
+producers (prose, PostgreSQL fixtures) are dropped: the fixtures run as the
+`owner-export-postgres-fixtures` gate, never in a Gradle build.
 
 Exit 3 means "cannot attribute": an owner-export path absent from the manifest, a
 symlink, a .sql with no producers, an entry without a producers list, a module that
-does not exist, or an unreadable manifest. The selector then builds the full fleet.
+does not exist, or an unreadable manifest (including a repeated JSON key). The selector then builds the full fleet.
 """
 import json
 import sys
@@ -26,9 +26,19 @@ class Unattributable(Exception):
     pass
 
 
+def _reject_duplicates(pairs):
+    # json.loads silently keeps the last of a repeated key, dropping an owner unseen.
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise Unattributable(f'{MANIFEST} repeats key {key!r}')
+        seen[key] = value
+    return seen
+
+
 def load(root):
     try:
-        data = json.loads((root / MANIFEST).read_text())
+        data = json.loads((root / MANIFEST).read_text(), object_pairs_hook=_reject_duplicates)
     except (OSError, ValueError) as exc:
         raise Unattributable(f'{MANIFEST} unreadable: {exc}') from exc
     paths = data.get('paths') if isinstance(data, dict) else None
@@ -95,9 +105,8 @@ def self_test():
             manifest = {'consumers': ['openbank-c-service'], 'paths': {
                 'a.sql': {'producers': ['openbank-a-service']},
                 'README.md': {'producers': []}}}
-            setup(root, manifest)
-            if manifest is not None:
-                (root / MANIFEST).write_text(json.dumps(manifest))
+            raw = setup(root, manifest)
+            (root / MANIFEST).write_text(raw if raw is not None else json.dumps(manifest))
             try:
                 got = map_paths(root, changed)
             except Unattributable:
@@ -127,6 +136,12 @@ def self_test():
         manifest.clear()
         manifest.update({'paths': None})
 
+    def duplicate_key(root, manifest):
+        # json.loads keeps only the LAST of a repeated key, so the first owner would vanish.
+        return ('{"consumers": ["openbank-c-service"], "paths": {'
+                '"a.sql": {"producers": ["openbank-a-service"]},'
+                '"a.sql": {"producers": ["openbank-b-service"]}}}')
+
     sql = PREFIX + 'a.sql'
     # Known positive: an owned SQL file maps to exactly its producer plus the consumer.
     case('owned-sql-maps-to-owners', nothing, [sql],
@@ -143,6 +158,7 @@ def self_test():
     case('nonexistent-module-full-fleet', ghost, [sql], 'FULL')
     case('malformed-manifest-full-fleet', no_manifest, [sql], 'FULL')
     case('manifest-change-full-fleet', nothing, [MANIFEST], 'FULL')
+    case('duplicate-key-full-fleet', duplicate_key, [sql], 'FULL')
     for failure in failures:
         print('SELF-TEST FAIL:', failure)
     print(f'SUBJECTS={subjects}')
