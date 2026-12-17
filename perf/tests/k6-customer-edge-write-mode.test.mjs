@@ -18,8 +18,8 @@ const ACCOUNTS_TWO = [
   "44444444-4444-4444-8444-444444444441",
   "44444444-4444-4444-8444-444444444442",
 ];
-const TOKEN_ONE = "local.synthetic.customer.one.signed";
-const TOKEN_TWO = "local.synthetic.customer.two.signed";
+const TOKEN_ONE = "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiIxIn0.dGVzdHNpZw";
+const TOKEN_TWO = "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiIyIn0.dGVzdHNpZw";
 
 const assignments = {
   schema_version: 1,
@@ -52,6 +52,28 @@ test("customer token map must cover exactly the verified Party groups", () => {
   assert.throws(() => parseCustomerPartyTokens({ schema_version: 1, party_tokens: { [PARTY_ONE]: TOKEN_ONE, [PARTY_TWO]: TOKEN_TWO, ["55555555-5555-4555-8555-555555555555"]: "extra" } }, assignments), /match the verified Party groups/);
   assert.throws(() => parseCustomerPartyTokens({ schema_version: 1, party_tokens: { [PARTY_ONE]: "not a token", [PARTY_TWO]: TOKEN_TWO } }, assignments), /invalid Party bearer/);
   assert.throws(() => parseCustomerPartyTokens("", assignments), /invalid JSON/);
+});
+
+test("malformed bearers are rejected before a customer request can be constructed", () => {
+  const pair = buildSamePartyTransferPairs(assignments.independent_groups)[0].pairs[0];
+  const malformed = [
+    "arbitrary-input",
+    "one.two",
+    "one.two.three.four",
+    "one..three",
+    "one.two.",
+    "one.two.bad$",
+  ];
+  for (const token of malformed) {
+    assert.throws(() => parseCustomerPartyTokens({
+      schema_version: 1,
+      party_tokens: { [PARTY_ONE]: token, [PARTY_TWO]: TOKEN_TWO },
+    }, assignments), /invalid Party bearer/);
+    assert.throws(() => customerTransferRequest(
+      "http://127.0.0.1:8123", PARTY_ONE, token, pair,
+      "66666666-6666-4666-8666-666666666661", "10.00",
+    ), /request is invalid/);
+  }
 });
 
 test("customer transfer requests are explicit loopback Edge calls with per-operation idempotency", () => {

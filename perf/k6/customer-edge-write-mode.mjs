@@ -3,7 +3,9 @@
 
 const PARTY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ACCOUNT_UUID = PARTY_UUID;
-const JWT = /^[A-Za-z0-9._~+/-]+=*$/;
+// Validate the compact signed-JWT wire shape before k6 sends any setup requests. Signature,
+// issuer and audience verification remain the Customer Edge's responsibility.
+const COMPACT_SIGNED_JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
 export function validateCustomerEdgeOrigin(origin) {
   const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(origin ?? "");
@@ -34,7 +36,7 @@ export function parseCustomerPartyTokens(raw, assignments) {
     throw new Error("customer token file must match the verified Party groups exactly");
   }
   for (const [partyId, token] of Object.entries(tokens)) {
-    if (!PARTY_UUID.test(partyId) || typeof token !== "string" || JWT.test(token) === false) {
+    if (!PARTY_UUID.test(partyId) || typeof token !== "string" || !COMPACT_SIGNED_JWT.test(token)) {
       throw new Error("customer token file contains an invalid Party bearer");
     }
   }
@@ -70,7 +72,7 @@ export function buildSamePartyTransferPairs(groups) {
 
 export function customerTransferRequest(origin, partyId, token, pair, idempotencyKey, amount) {
   validateCustomerEdgeOrigin(origin);
-  if (!PARTY_UUID.test(partyId) || typeof token !== "string" || !JWT.test(token)
+  if (!PARTY_UUID.test(partyId) || typeof token !== "string" || !COMPACT_SIGNED_JWT.test(token)
       || !pair || !ACCOUNT_UUID.test(pair.source_account_id) || !ACCOUNT_UUID.test(pair.target_account_id)
       || pair.source_account_id === pair.target_account_id
       || typeof idempotencyKey !== "string" || !PARTY_UUID.test(idempotencyKey)
