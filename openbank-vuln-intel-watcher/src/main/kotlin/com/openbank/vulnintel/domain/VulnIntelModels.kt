@@ -125,17 +125,23 @@ data class VulnIntelRunResult(
     val blindReason: String? = null,
     /** Relevant findings the issue writer could not deliver (GitHub unreachable, no token, refused). */
     val writerFailures: Int = 0,
+    /** Relevant findings already on record in GitHub (our marker found) — delivered by an earlier run. */
+    val duplicates: Int = 0,
 ) {
+    /** Relevant findings that are on GitHub after this run: filed, commented, or already there. */
+    val delivered: Int get() = issuesFiled + issuesCommented + duplicates
+
     /**
-     * A run that saw the inventory and read its advisories — and, when it had something to say,
-     * got at least one note out. A run whose every relevant finding hit an unavailable writer is
-     * degraded: it did the reading and delivered nothing.
+     * A run that saw the inventory and read its advisories — and, when it found something
+     * relevant, got at least one of those findings onto GitHub. A run whose every relevant
+     * finding was policy-denied (OPA fail-closed), writer-failed or deferred (comments-only phase
+     * with no triage issue to comment on) delivered nothing and is degraded, never a success.
      */
     val livenessEarned: Boolean
         get() = skippedReason == null &&
             blindReason == null &&
             (candidates == 0 || advisoriesFetched > 0) &&
-            (writerFailures == 0 || issuesFiled + issuesCommented > 0)
+            (relevant == 0 || delivered > 0)
 }
 
 fun sha256Hex(bytes: ByteArray): String =

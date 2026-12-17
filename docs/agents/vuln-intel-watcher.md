@@ -61,5 +61,19 @@ token is scoped to issues on this repository (threat model TB-4).
 
 The kill switch defaults to off (`OPENBANK_VULN_INTEL_WATCHER_ENABLED`, default `false`), and no
 Argo Application points at the component yet. Before enabling: seed the Keycloak client and the
-GitHub token, and land the `vulnintel-db` backup — its deferred, not-filed and examination rows are
+GitHub token, confirm the `vuln-intel` label exists, and land the `vulnintel-db` backup — its deferred, not-filed and examination rows are
 the only record of what the agent decided not to file.
+
+## Before enabling: the `vuln-intel` label
+
+Dedup lists only issues carrying the agent's own `vuln-intel` label, so the label must exist
+before the first write. It is declared in `.github/labels.yml` and created by the Label-sync
+workflow (`.github/workflows/labels.yml`), which runs on the push to `main` that merges a
+`labels.yml` change (or by `workflow_dispatch`). Check with `gh label list --search vuln-intel`
+before turning the kill switch on. If an issue create or comment is refused (a 422, for example),
+the adapter returns a writer failure, the finding is recorded `NOT_FILED_WRITER_UNAVAILABLE` and
+retried, and a run that delivered nothing is degraded. It is never a silent drop.
+
+Enforcement: `check-cnpg-backup-declared.py` fails if this Deployment's
+`OPENBANK_VULN_INTEL_WATCHER_ENABLED` is anything but `"false"` while `vulnintel-db` is still
+backup-exempt.

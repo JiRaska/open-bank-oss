@@ -209,4 +209,29 @@ class VulnIntelRunServiceTest {
         assertThat(basis).isEqualTo("package other:openssl")
         assertThat(com.openbank.vulnintel.domain.RelevanceRule.ecosystemLabel("Debian:12")).isEqualTo("Debian:12")
     }
+
+    // Re-review fix 1. Falsified by hand: restoring the writer-failures-only liveness term lets
+    // the first two runs earn liveness and they go red.
+    @Test
+    fun `a run whose every relevant finding was policy-denied is degraded`(): Unit = runBlocking {
+        policy.allow = false
+        val r = service().run()
+        assertThat(r.relevant).isEqualTo(1)
+        assertThat(state.rows.single().disposition).isEqualTo(FindingDisposition.NOT_FILED_POLICY_DENIED)
+        assertThat(r.livenessEarned).isFalse()
+    }
+
+    @Test
+    fun `a comments-only run that deferred every finding and delivered nothing is degraded`(): Unit = runBlocking {
+        issues.next = IssueResult.NotFiled(VulnIntelRunService.CREATE_DISABLED)
+        val r = service(createIssues = false).run()
+        assertThat(state.rows.single().disposition).isEqualTo(FindingDisposition.DEFERRED)
+        assertThat(r.livenessEarned).isFalse()
+    }
+
+    @Test
+    fun `a comments-only run that delivered a comment is healthy`(): Unit = runBlocking {
+        issues.next = IssueResult.Commented("https://issues.test/vex#c1")
+        assertThat(service(createIssues = false).run().livenessEarned).isTrue()
+    }
 }

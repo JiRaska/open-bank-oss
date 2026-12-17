@@ -49,6 +49,7 @@ private class RunTally {
     var commented = 0
     var deferred = 0
     var writerFailures = 0
+    var duplicates = 0
     var tokens = 0
 }
 
@@ -165,7 +166,7 @@ class VulnIntelRunService(
         val (disposition, url) = when (val r = issues.fileOrComment(finding, limits.createIssues)) {
             is IssueResult.Filed -> FindingDisposition.FILED.also { tally.filed++ } to r.url
             is IssueResult.Commented -> FindingDisposition.COMMENTED.also { tally.commented++ } to r.url
-            is IssueResult.Duplicate -> FindingDisposition.DUPLICATE to r.url
+            is IssueResult.Duplicate -> FindingDisposition.DUPLICATE.also { tally.duplicates++ } to r.url
             is IssueResult.NotFiled -> {
                 tally.deferred++
                 val d = if (r.reason ==
@@ -207,6 +208,7 @@ class VulnIntelRunService(
             skippedReason = skipped,
             blindReason = blind,
             writerFailures = t.writerFailures,
+            duplicates = t.duplicates,
         )
 
     companion object {

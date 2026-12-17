@@ -29,6 +29,7 @@ class IssueWriterTest {
     private class FakeGitHub(
         val own: List<Map<String, Any>> = emptyList(),
         val sharedSecurityPage: List<Map<String, Any>> = emptyList(),
+        val createStatus: Int = 200,
         val triage: List<Map<String, Any>> = emptyList(),
         val comments: List<Map<String, Any>> = emptyList(),
     ) {
@@ -36,6 +37,10 @@ class IssueWriterTest {
         private val mapper = ObjectMapper()
 
         fun send(method: String, path: String, body: String?): EgressResponse {
+            if (method == "POST" && path == "/issues" && createStatus != 200) {
+                writes += path to body
+                return EgressResponse(createStatus, emptyMap(), "{\"message\":\"Validation Failed\"}".toByteArray())
+            }
             val json = when {
                 method == "POST" -> {
                     writes += path to body
@@ -139,5 +144,14 @@ class IssueWriterTest {
         )
         val y = finding.copy(vulnId = "CVE-2026-2000", occurrences = listOf(entry("CVE-2026-2000")))
         assertThat(writer(gh).fileOrComment(y, true)).isInstanceOf(IssueResult.Filed::class.java)
+    }
+
+    // Re-review fix 3. Falsified by hand: treating any create response as Filed makes this red.
+    // A 422 (e.g. a label GitHub refuses) is a writer failure, so the run reports it as degraded.
+    @Test
+    fun `a 422 on issue create is a writer failure, not a silent drop`() {
+        val gh = FakeGitHub(createStatus = 422)
+        val r = writer(gh).fileOrComment(finding, createAllowed = true)
+        assertThat(r).isEqualTo(IssueResult.NotFiled("issue create answered 422"))
     }
 }
