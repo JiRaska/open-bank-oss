@@ -33,5 +33,6 @@ spec:
             severity: warning
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/adr/0408-live-vulnerability-posture.md
+            absence: "covered-by:VulnPostureStale"
             summary: "Trivy Operator is up but has produced no vulnerability report for 2h"
             description: "Scan jobs are failing. Check `kubectl -n trivy-system get pods` for ErrImageNeverPull or OOMKilled scan jobs. A Kyverno mutation that rewrites a scan pod's image ref breaks filesystem-mode scans."
