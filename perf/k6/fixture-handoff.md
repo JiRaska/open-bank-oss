@@ -7,10 +7,22 @@ credentials, query, or fragment. The script posts to `/v1/k6-fixtures`, refuses 
 fails setup unless the receiver returns HTTP 201 or 204. Without the variable, setup behavior is
 unchanged.
 
-Example for a receiver listening on a local port:
+Before running the export, prepare the requested number of distinct synthetic parties
+and an active local CZK current-account product with an effective published domestic
+revision. Set `FIXTURE_PRODUCT_ID` to that product's UUID. Account resolves the
+revision through the usual opening path. Set `FIXTURE_PARTIES_JSON` to a JSON array
+containing one object with `id` and `legalName` per account, using each synthetic party's
+actual local fixture UUID and name. The first entries fill the independent pool, followed
+by the contention pool. Setup validates the input shape and counts before it makes an
+HTTP request. Party names, party IDs and the product ID stay out of the handoff.
+
+Example with four local synthetic parties and a receiver on port 8765:
 
 ```sh
 FIXTURE_HANDOFF_URL=http://127.0.0.1:8765 \
+  FIXTURE_PRODUCT_ID="$LOCAL_FIXTURE_PRODUCT_ID" \
+  FIXTURE_PARTIES_JSON="$LOCAL_FIXTURE_PARTIES_JSON" \
+  INDEPENDENT_POOL_SIZE=2 CONTENTION_POOL_SIZE=2 \
   k6 run perf/k6/money-path-write-benchmark.js
 ```
 
@@ -27,7 +39,14 @@ The receiver gets a version 1 JSON object with exactly these fields:
 }
 ```
 
-The handoff is capped at 23 account IDs and 16 KiB. It carries no access token, client ID,
+The handoff needs at least two distinct IDs in each pool and is capped at 23 account IDs and
+16 KiB. Setup validates the counts before requesting a token. Each local funding transaction
+must return HTTP 201 with `status: COMPLETED` before setup can publish a manifest. Use an owned
+local stack with synchronous funding, including a working Transaction worker and Ledger.
+Asynchronous branch funding can return `PENDING` and aborts setup. The benchmark does not poll
+it or retry a funding request. A completed funding response does not itself verify Balance
+projection or available cover. An eventual workload should verify both through its local
+authentication path before dispatch. It carries no access token, client ID,
 client secret, authorization header, party ID, or transaction data. The receiver must treat IDs
 as disposable synthetic fixtures and should bind only to loopback. It must not fund accounts or
 re-authenticate on behalf of this setup. A later workload driver must obtain its own local test

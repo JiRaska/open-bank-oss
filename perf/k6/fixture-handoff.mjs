@@ -17,15 +17,40 @@ export function validateFixtureOrigin(origin) {
 }
 
 export function validateFixturePoolSizes(independentCount, contentionCount) {
-  if (!Number.isInteger(independentCount) || !Number.isInteger(contentionCount) || independentCount < 0 || contentionCount < 0 || independentCount + contentionCount === 0 || independentCount + contentionCount > MAX_FIXTURE_IDS) {
-    throw new Error(`fixture handoff requires 1-${MAX_FIXTURE_IDS} bounded account IDs`);
+  if (!Number.isInteger(independentCount) || !Number.isInteger(contentionCount) || independentCount < 2 || contentionCount < 2 || independentCount + contentionCount > MAX_FIXTURE_IDS) {
+    throw new Error(`fixture handoff requires at least two IDs per pool and at most ${MAX_FIXTURE_IDS} IDs in total`);
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function readFixtureOpeningInputs(productId, partiesJson, accountCount) {
+  if (typeof productId !== "string" || productId.length !== 36 || !UUID.test(productId)) {
+    throw new Error("fixture handoff requires a local product UUID");
+  }
+  let parties;
+  try {
+    parties = JSON.parse(partiesJson);
+  } catch {
+    throw new Error("fixture handoff requires a JSON array of synthetic parties");
+  }
+  if (!Array.isArray(parties) || parties.length !== accountCount ||
+    parties.some((party) => !party || Object.keys(party).length !== 2 ||
+      typeof party.id !== "string" || party.id.length !== 36 || !UUID.test(party.id) ||
+      typeof party.legalName !== "string" || !party.legalName.trim() || party.legalName.length > 200)) {
+    throw new Error("fixture handoff requires one synthetic party UUID and legal name per account");
+  }
+  if (new Set(parties.map((party) => party.id)).size !== parties.length) {
+    throw new Error("fixture handoff requires distinct synthetic party UUIDs");
+  }
+  return { productId, parties };
+}
+
 export function buildFixtureManifest(independentAccounts, contentionAccounts, currency, fundingAmount) {
+  validateFixturePoolSizes(independentAccounts.length, contentionAccounts.length);
   const ids = [...independentAccounts, ...contentionAccounts];
-  if (ids.length === 0 || ids.length > MAX_FIXTURE_IDS || ids.some((id) => typeof id !== "string" || id.length < 1 || id.length > 128)) {
-    throw new Error(`fixture handoff requires 1-${MAX_FIXTURE_IDS} bounded account IDs`);
+  if (ids.some((id) => typeof id !== "string" || id.length < 1 || id.length > 128)) {
+    throw new Error("fixture handoff account IDs must be bounded non-empty strings");
   }
   if (new Set(ids).size !== ids.length) {
     throw new Error("fixture handoff account IDs must be unique");

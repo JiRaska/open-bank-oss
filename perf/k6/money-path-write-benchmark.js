@@ -38,7 +38,7 @@
 import http from "k6/http";
 import { check, sleep } from "k6";
 import { Trend, Counter } from "k6/metrics";
-import { buildFixtureManifest, handoffFixtureManifest, validateFixtureOrigin, validateFixturePoolSizes } from "./fixture-handoff.mjs";
+import { buildFixtureManifest, handoffFixtureManifest, readFixtureOpeningInputs, validateFixtureOrigin, validateFixturePoolSizes } from "./fixture-handoff.mjs";
 
 function loopbackOrigin(variable, fallback) {
   const match = /^(https?):\/\/(localhost|127\.0\.0\.1|\[::1\])(?::([1-9][0-9]{0,4}))?\/?$/
@@ -93,15 +93,12 @@ function getToken() {
   return res.json("access_token");
 }
 
-function openAccount(token) {
+function openAccount(token, productId, party) {
   const res = http.post(
     `${ACCOUNT_URL}/api/v1/accounts`,
     JSON.stringify({
-      partyId: uuidv4(),
-      // product-catalog is not part of this local subset — account-service's ProductCatalogPort
-      // is fail-OPEN (issue #668/PR #727) so an unreachable lookup still allows account
-      // creation; an arbitrary UUID here is intentional, not a shortcut around a real check.
-      productId: uuidv4(),
+      partyId: party?.id ?? uuidv4(),
+      productId: productId ?? uuidv4(),
       accountType: "CURRENT",
       // CZK, not EUR: PaymentJournalFactory's cash-clearing leg for a one-sided (non-
       // internal-transfer) payment is hardcoded to a CZK-only GL account regardless of the
@@ -110,7 +107,7 @@ function openAccount(token) {
       // CREDIT gets a 422 from ledger-service and the transaction ends FAILED. CZK is the
       // only currency the seeded GL chart of accounts actually supports end-to-end today.
       currencyCode: CURRENCY,
-      legalName: "K6 Benchmark Account",
+      legalName: party?.legalName ?? "K6 Benchmark Account",
     }),
     {
       redirects: 0,
@@ -127,7 +124,7 @@ function openAccount(token) {
   return res.json("id");
 }
 
-function postTransaction(token, type, sourceAccountId, targetAccountId, amount) {
+function postTransaction(token, type, sourceAccountId, targetAccountId, amount, requireCompleted = false) {
   const start = Date.now();
   const res = http.post(
     `${TXN_URL}/api/v1/transactions`,
@@ -152,9 +149,10 @@ function postTransaction(token, type, sourceAccountId, targetAccountId, amount) 
     },
   );
   postLatency.add(Date.now() - start);
-  const ok = res.status === 201;
+  const ok = res.status === 201 && (!requireCompleted || res.json("status") === "COMPLETED");
   ok ? postSuccess.add(1) : postFailure.add(1);
-  check(res, { "transaction 201": () => ok });
+  const expected = requireCompleted ? "funding 201 COMPLETED" : "transaction 201";
+  check(res, { [expected]: () => ok });
   return ok;
 }
 
@@ -162,27 +160,31 @@ export function setup() {
   const handoffEnabled = Boolean(__ENV.FIXTURE_HANDOFF_URL);
   // Fail before requesting a token or creating accounts if the receiver's contract cannot
   // represent this pool. Without handoff, the existing benchmark sizing remains unchanged.
+  let fixture;
   if (handoffEnabled) {
     validateFixturePoolSizes(INDEPENDENT_POOL_SIZE, CONTENTION_POOL_SIZE);
     validateFixtureOrigin(__ENV.FIXTURE_HANDOFF_URL);
+    fixture = readFixtureOpeningInputs(__ENV.FIXTURE_PRODUCT_ID, __ENV.FIXTURE_PARTIES_JSON, INDEPENDENT_POOL_SIZE + CONTENTION_POOL_SIZE);
   }
   const token = getToken();
   function fund(id) {
-    if (!postTransaction(token, "CREDIT", null, id, FUNDING_AMOUNT)) {
-      throw new Error("account funding failed; no benchmark scenarios were started");
+    if (!postTransaction(token, "CREDIT", null, id, FUNDING_AMOUNT, handoffEnabled)) {
+      throw new Error(handoffEnabled
+        ? "benchmark fixture funding must return HTTP 201 with status COMPLETED"
+        : "account funding failed; no benchmark scenarios were started");
     }
   }
 
   const independentAccounts = [];
   for (let i = 0; i < INDEPENDENT_POOL_SIZE; i++) {
-    const id = openAccount(token);
+    const id = openAccount(token, fixture?.productId, fixture?.parties[i]);
     fund(id);
     independentAccounts.push(id);
   }
 
   const contentionAccounts = [];
   for (let i = 0; i < CONTENTION_POOL_SIZE; i++) {
-    const id = openAccount(token);
+    const id = openAccount(token, fixture?.productId, fixture?.parties[INDEPENDENT_POOL_SIZE + i]);
     fund(id);
     contentionAccounts.push(id);
   }
