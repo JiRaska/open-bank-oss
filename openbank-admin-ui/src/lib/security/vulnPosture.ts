@@ -227,24 +227,21 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
     || i.cronJobJobs === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
-  // One state per input (ADR-0408 D3):
-  //   scrape target absent (scaled to 0, removed) -> unknown
-  //   no successful scrape in 3h                  -> unknown
-  //   target present, up == 0                     -> stale
-  //   last successful scrape older than 2h        -> stale
+  // One state per input (ADR-0408 D3), first match wins:
+  //   1. scrape target absent (scaled to 0, removed)   -> unknown
+  //   2. target present, no up == 1 sample (failing)   -> stale, whatever the window holds
+  //   3. no successful scrape in the 3h window         -> unknown
+  //   4. last successful scrape older than 2h          -> stale
   if (i.operatorUp.length === 0) return unknown('operator-not-scraped', kevKnown)
   const scrapedAtSec = i.operatorScrapedAt.length ? Math.max(...i.operatorScrapedAt.map(s => s.value)) : NaN
-  if (!Number.isFinite(scrapedAtSec)) return unknown('operator-not-scraped', kevKnown)
-  const observedAt = new Date(scrapedAtSec * 1000).toISOString()
-  const down = !i.operatorUp.some(s => s.value === 1)
-  const old = i.now - scrapedAtSec * 1000 > STALE_AFTER_MS
-  if (down || old) {
-    return {
-      state: 'stale', counts: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
-      suppressedByVex: null, observedAt, source: 'trivy-operator',
-      reason: down ? 'operator-down' : 'scrape-older-than-2h', coverage: null,
-    }
-  }
+  const observedAt = Number.isFinite(scrapedAtSec) ? new Date(scrapedAtSec * 1000).toISOString() : null
+  const stale = (reason: string): PostureSummary => ({
+    state: 'stale', counts: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
+    suppressedByVex: null, observedAt, source: 'trivy-operator', reason, coverage: null,
+  })
+  if (!i.operatorUp.some(s => s.value === 1)) return stale('operator-down')
+  if (observedAt === null) return unknown('operator-not-scraped', kevKnown)
+  if (i.now - scrapedAtSec * 1000 > STALE_AFTER_MS) return stale('scrape-older-than-2h')
   const scanned = i.inventorySize.reduce((n, s) => n + s.value, 0)
   if (scanned <= 0) return unknown('no-image-scanned-yet', kevKnown, observedAt)
   // The per-CVE metric is a separate operator switch (metricsVulnIdEnabled). If images report

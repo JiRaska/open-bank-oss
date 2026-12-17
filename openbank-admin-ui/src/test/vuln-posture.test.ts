@@ -56,6 +56,7 @@ describe('no silent zero (vuln-posture-no-silent-zero)', () => {
     ['per-CVE metric missing while images report findings', { severityTotal: [{ metric: {}, value: 42 }], vulnerabilityRows: [] }, 'unknown'],
     ['no running inventory to compare against', { runningContainers: [] }, 'unknown'],
     ['operator never scraped', { operatorUp: [], operatorScrapedAt: [] }, 'unknown'],
+    ['target present, failing for longer than the 3h window', { operatorUp: [{ metric: {}, value: 0 }], operatorScrapedAt: [] }, 'stale'],
     ['target absent despite a recent success (scaled to 0)', { operatorUp: [], operatorScrapedAt: [{ metric: {}, value: nowSec - 600 }] }, 'unknown'],
     ['no image scanned yet', { inventorySize: [] }, 'unknown'],
     ['inventory counted as zero', { inventorySize: [{ metric: {}, value: 0 }] }, 'unknown'],
