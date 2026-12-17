@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -156,6 +158,84 @@ class PrRunnerPoolRoutingTest(unittest.TestCase):
             for name, kwargs in cases.items():
                 with self.subTest(path=path, case=name):
                     self.assertNotEqual(self.route(path, **kwargs), POOL)
+
+    def test_external_fork_selects_hosted_prewarm_without_privilege(self):
+        caller_file = ROOT / ".github/workflows/services-ci-pr.yml"
+        callee_path = ".github/workflows/_service-ci-pr.yml"
+        caller = yaml.load(caller_file.read_text(), Loader=yaml.BaseLoader)
+        callee_text = (ROOT / callee_path).read_text()
+        callee = yaml.load(callee_text, Loader=yaml.BaseLoader)
+        build = callee["jobs"]["build"]
+        prewarm = next(step for step in build["steps"] if step.get("name") == "Pre-warm pinned public images for hosted PR builds")
+        self.assertEqual(prewarm["run"], 'bash -e "$SERVICE_CI_HELPERS/prewarm-public-images.sh"')
+        self.assertEqual(prewarm["env"], {"SERVICE": "${{ inputs.service }}"})
+        self.assertEqual(set(caller["on"]), {"pull_request"})
+        self.assertEqual(build["permissions"], {"contents": "read", "actions": "read"})
+        self.assertEqual(set(callee["on"]["workflow_call"]["secrets"]), {"PACT_BROKER_PASSWORD"})
+        expressions = re.findall(r"\$\{\{\s*(.*?)\s*\}\}", callee_text, re.DOTALL)
+        self.assertEqual([value for value in expressions if re.search(r"\bsecrets\b", value)],
+                         ["secrets.GRADLE_CACHE_WRITE_PASSWORD"])
+
+        services = ("openbank-statement-service", "openbank-lending-service",
+                    "openbank-customer-edge", "openbank-kyb-service")
+        for service in services:
+            with self.subTest(service=service):
+                caller_job = caller["jobs"]["build_pr_" + service.replace("-", "_")]
+                self.assertEqual(caller_job["uses"], "./" + callee_path)
+                self.assertEqual(caller_job["with"], {"service": service})
+                ctx = context(service, {"PR_RUNNER_POOL": POOL, "PR_RUNNER_SERVICES": json.dumps(services)},
+                              head_repo="fixture-owner/fixture-fork")
+                ctx.update({
+                    "runner": {"environment": "github-hosted"},
+                    "needs": {
+                        "changes": {"result": "success", "outputs": {"any": "true", "services": json.dumps([service])}},
+                        "publication-ready": {"result": "skipped"},
+                    },
+                    "test": {"cancelled": False},
+                    "secrets": {"PACT_BROKER_PASSWORD": "fake-secret-control"},
+                })
+
+                def evaluate(expression):
+                    expression = expression.strip()
+                    if expression.startswith("${{") and expression.endswith("}}"):
+                        expression = expression[3:-2]
+                    return Expr(expression.replace("cancelled()", "test.cancelled"), ctx).evaluate()
+
+                def resolve(value):
+                    return evaluate(value) if value.strip().startswith("${{") else value
+
+                self.assertTrue(evaluate(caller_job["if"]))
+                self.assertEqual(evaluate(runs_on(callee_path)), "ubuntu-latest")
+                self.assertTrue(evaluate(prewarm["if"]))
+                self.assertEqual(resolve(build.get("environment", "")), "")
+                self.assertEqual(set(caller_job["secrets"]), {"PACT_BROKER_PASSWORD"})
+                self.assertEqual(resolve(caller_job["secrets"]["PACT_BROKER_PASSWORD"]), "")
+
+                ctx["needs"]["changes"]["outputs"]["services"] = "[]"
+                self.assertFalse(evaluate(caller_job["if"]))
+                ctx["needs"]["changes"]["outputs"]["services"] = json.dumps([service])
+                ctx["needs"]["publication-ready"]["result"] = "failure"
+                self.assertFalse(evaluate(caller_job["if"]))
+                ctx["needs"]["publication-ready"]["result"] = "skipped"
+                ctx["test"]["cancelled"] = True
+                self.assertFalse(evaluate(caller_job["if"]))
+                ctx["runner"]["environment"] = "self-hosted"
+                self.assertFalse(evaluate(prewarm["if"]))
+
+    def test_fork_cache_step_refuses_write_even_with_an_injected_fixture_value(self):
+        helper = ROOT / ".github/scripts/service-ci-steps/remote-build-cache.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / "github-env"
+            subprocess.run(
+                ["bash", "-e", str(helper)],
+                env={"GITHUB_ENV": str(env_file), "GITHUB_EVENT_NAME": "pull_request",
+                     "GITHUB_REF": "refs/pull/42/merge", "W": "fake-write-control"},
+                capture_output=True, text=True, check=True,
+            )
+            state = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
+            self.assertEqual(state["GRADLE_REMOTE_CACHE_PUSH"], "false")
+            self.assertEqual(state["GRADLE_REMOTE_CACHE_USER"], "ci-read")
+            self.assertEqual(state["GRADLE_REMOTE_CACHE_PASSWORD"], "")
 
     def test_unrelated_routes_unchanged(self):
         for path in WORKFLOWS:
