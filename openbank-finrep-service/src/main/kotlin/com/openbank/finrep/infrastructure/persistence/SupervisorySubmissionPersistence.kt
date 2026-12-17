@@ -4,9 +4,12 @@
 
 package com.openbank.finrep.infrastructure.persistence
 
+import com.openbank.finrep.application.port.out.SupervisorySubmissionHistoryRepository
 import com.openbank.finrep.application.port.out.SupervisorySubmissionRepository
 import com.openbank.finrep.domain.model.SubmissionAcknowledgement
 import com.openbank.finrep.domain.model.SubmissionAttempt
+import com.openbank.finrep.domain.model.SubmissionHistoryCursor
+import com.openbank.finrep.domain.model.SubmissionHistoryFilter
 import com.openbank.finrep.domain.model.SubmissionKey
 import com.openbank.finrep.domain.model.SubmissionState
 import com.openbank.finrep.domain.model.SupervisorySubmission
@@ -65,6 +68,15 @@ class SubmissionEntity : PanacheEntityBase {
 
     @Column(name = "packaged_at")
     var packagedAt: Instant? = null
+
+    @Column(name = "package_content")
+    var packageContent: String? = null
+
+    @Column(name = "approved_by")
+    var approvedBy: String? = null
+
+    @Column(name = "approved_at")
+    var approvedAt: Instant? = null
 
     @Column(name = "submitted_at")
     var submittedAt: Instant? = null
@@ -165,13 +177,24 @@ class PanacheSupervisorySubmissionRepository(
         }
     }.awaitSuspending().map { it.toDomain() }
 
+    override suspend fun approve(next: SupervisorySubmission): Boolean = Panache.withTransaction {
+        submissions.update(
+            "state = 'APPROVED', approvedBy = ?2, approvedAt = ?3 where id = ?1 and state = 'PACKAGED' " +
+                "and packageHash = ?4",
+            next.id,
+            requireNotNull(next.approvedBy),
+            requireNotNull(next.approvedAt),
+            requireNotNull(next.packageHash),
+        )
+    }.awaitSuspending() == 1
+
     override suspend fun save(submission: SupervisorySubmission): SupervisorySubmission = Panache.withTransaction {
         Panache.getSession().flatMap { it.merge(submission.toEntity()) }
     }.awaitSuspending().toDomain()
 
     override suspend fun claimForSubmission(id: UUID, at: Instant, claimId: UUID): Boolean = Panache.withTransaction {
         submissions.update(
-            "state = 'SUBMITTING', claimedAt = ?2, claimId = ?3 where id = ?1 and state = 'PACKAGED'",
+            "state = 'SUBMITTING', claimedAt = ?2, claimId = ?3 where id = ?1 and state = 'APPROVED'",
             id,
             at,
             claimId,
@@ -249,23 +272,63 @@ class PanacheSupervisorySubmissionRepository(
      * attempt from the table itself, so the number is decided by whoever holds the lock — never by
      * a count read outside the transaction that a concurrent writer can invalidate.
      */
-    private fun insertAttempt(attempt: SubmissionAttempt): Uni<SubmissionAttemptEntity> =
-        Panache.getSession().flatMap { session ->
-            session.find(SubmissionEntity::class.java, attempt.submissionId, LockMode.PESSIMISTIC_WRITE)
-                .flatMap {
-                    session.createSelectionQuery(
-                        "select coalesce(max(a.attemptNo), 0) + 1 from SubmissionAttemptEntity a " +
-                            "where a.submissionId = :id",
-                        Int::class.javaObjectType,
-                    ).setParameter("id", attempt.submissionId).singleResult
-                }
-                .flatMap { next -> session.merge(attempt.copy(attemptNo = next).toEntity()) }
-        }
-
     override suspend fun attempts(submissionId: UUID): List<SubmissionAttempt> = Panache.withSession {
         attemptRepository.find("submissionId = ?1 order by attemptNo", submissionId).list()
     }.awaitSuspending().map { it.toDomain() }
 }
+
+/** The register's keyset read, newest first; separate from the lifecycle repository above. */
+@ApplicationScoped
+class PanacheSupervisorySubmissionHistoryRepository(private val submissions: SubmissionPanacheRepository) :
+    SupervisorySubmissionHistoryRepository {
+    override suspend fun history(
+        filter: SubmissionHistoryFilter,
+        after: SubmissionHistoryCursor?,
+        limit: Int,
+    ): List<SupervisorySubmission> {
+        val clauses = mutableListOf<String>()
+        val params = mutableMapOf<String, Any>()
+        filter.templateId?.let {
+            clauses += "templateId = :templateId"
+            params["templateId"] = it
+        }
+        if (filter.states.isNotEmpty()) {
+            clauses += "state in :states"
+            params["states"] = filter.states.map { it.name }
+        }
+        filter.periodFrom?.let {
+            clauses += "referencePeriod >= :periodFrom"
+            params["periodFrom"] = it
+        }
+        filter.periodTo?.let {
+            clauses += "referencePeriod <= :periodTo"
+            params["periodTo"] = it
+        }
+        after?.let {
+            clauses += "(createdAt < :afterAt or (createdAt = :afterAt and id < :afterId))"
+            params["afterAt"] = it.createdAt
+            params["afterId"] = it.id
+        }
+        val where = clauses.joinToString(" and ")
+        return Panache.withSession {
+            submissions.find("$where order by createdAt desc, id desc".trim(), params).page(0, limit).list()
+        }.awaitSuspending().map { it.toDomain() }
+    }
+}
+
+/** Appends with the next attempt number, under a row lock on the parent submission. */
+private fun insertAttempt(attempt: SubmissionAttempt): Uni<SubmissionAttemptEntity> =
+    Panache.getSession().flatMap { session ->
+        session.find(SubmissionEntity::class.java, attempt.submissionId, LockMode.PESSIMISTIC_WRITE)
+            .flatMap {
+                session.createSelectionQuery(
+                    "select coalesce(max(a.attemptNo), 0) + 1 from SubmissionAttemptEntity a " +
+                        "where a.submissionId = :id",
+                    Int::class.javaObjectType,
+                ).setParameter("id", attempt.submissionId).singleResult
+            }
+            .flatMap { next -> session.merge(attempt.copy(attemptNo = next).toEntity()) }
+    }
 
 private fun SupervisorySubmission.toEntity() = SubmissionEntity().also {
     it.id = id
@@ -280,6 +343,9 @@ private fun SupervisorySubmission.toEntity() = SubmissionEntity().also {
     it.packageHash = packageHash
     it.packagedBy = packagedBy
     it.packagedAt = packagedAt
+    it.packageContent = packageContent
+    it.approvedBy = approvedBy
+    it.approvedAt = approvedAt
     it.submittedAt = submittedAt
     it.transportReference = transportReference
     it.ackAccepted = acknowledgement?.accepted
@@ -302,6 +368,9 @@ private fun SubmissionEntity.toDomain() = SupervisorySubmission(
     packageHash = packageHash,
     packagedBy = packagedBy,
     packagedAt = packagedAt,
+    packageContent = packageContent,
+    approvedBy = approvedBy,
+    approvedAt = approvedAt,
     submittedAt = submittedAt,
     transportReference = transportReference,
     claimedAt = claimedAt,

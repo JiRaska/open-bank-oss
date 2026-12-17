@@ -4,10 +4,6 @@
 
 package com.openbank.finrep.integration
 
-import com.openbank.finrep.application.port.inbound.GetXbrlCsvPreflightQuery
-import com.openbank.finrep.application.usecase.XbrlCsvPreflightService
-import com.openbank.finrep.domain.model.XbrlCsvPreflight
-import com.openbank.finrep.domain.model.XbrlCsvPreflightState
 import com.openbank.finrep.infrastructure.transport.DryRunSupervisoryReturnTransport
 import io.mockk.coEvery
 import io.mockk.every
@@ -39,20 +35,7 @@ class SupervisorySubmissionRecoveryIT {
 
     @BeforeEach
     fun mocks() {
-        val preflight = mockk<XbrlCsvPreflightService>()
-        coEvery { preflight.getPreflight(any()) } answers {
-            val q = firstArg<GetXbrlCsvPreflightQuery>()
-            XbrlCsvPreflight(
-                q.templateId,
-                q.asOf,
-                "4.2",
-                "4.2.1",
-                "4.2.0.0",
-                XbrlCsvPreflightState.READY_FOR_RENDERING,
-                emptyList(),
-            )
-        }
-        QuarkusMock.installMockForType(preflight, XbrlCsvPreflightService::class.java)
+        SubmissionDoubles.install()
 
         val transport = mockk<DryRunSupervisoryReturnTransport>()
         every { transport.name } returns "throwing-test"
@@ -140,6 +123,7 @@ class SupervisorySubmissionRecoveryIT {
             body("""{"templateId":"F02.00","referencePeriod":"$period","revision":$revision}""")
         } When { post(path) } Then { statusCode(201) } Extract { path("id") }
         Given { this } When { post("$path/$id/package") } Then { statusCode(200) }
+        SecondPersonApproval.approve(id)
         return id
     }
 

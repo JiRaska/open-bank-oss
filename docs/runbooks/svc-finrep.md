@@ -41,6 +41,21 @@ triaging an incident that starts on `finrep`.
 - **Scale:** `kubectl scale deploy/finrep-service -n finrep --replicas=<n>` (or edit the GitOps manifest — GitOps is source of truth, a later ArgoCD sync reconciles manual changes).
 - **Config/secret change:** edit the GitOps manifest; ArgoCD syncs. Never `kubectl edit` in place.
 
+## Supervisory submissions
+
+- **Supervisory submissions (FINREP/COREP) — lifecycle:** `DRAFT` → `PACKAGED` → `APPROVED` →
+  `SUBMITTING` → `SUBMITTED` → `ACKNOWLEDGED`/`REJECTED`. `package` renders the template once,
+  runs the preflight and **freezes** the figures in `package_content`; `package_hash` is the
+  SHA-256 of exactly those bytes. A second person (never the packager — enforced in the domain
+  and by `ck_finrep_submission_four_eyes`) approves that hash; only an `APPROVED` return can be
+  submitted (`409 NOT_APPROVED` otherwise). A row packaged before V2 has no frozen content:
+  package it again before approval.
+- **Reviewing history:** `GET /api/v1/finrep/submissions/history` (keyset paging, filters
+  `templateId`, `state`, `periodFrom`, `periodTo`), `/{id}/timeline` (who did what, every
+  transport attempt) and `GET /{id}/package` (the frozen document; its SHA-256 must equal
+  `X-Content-SHA256`). Readable by ADMIN, OPERATOR, AUDITOR, VIEWER and COMPLIANCE. In the
+  admin UI: Regulatory → Submission Register.
+
 ## Common failure modes
 
 - **Pod CrashLoopBackOff at boot:** usually a missing/invalid config or secret

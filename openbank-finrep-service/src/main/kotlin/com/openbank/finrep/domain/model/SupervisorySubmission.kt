@@ -4,25 +4,30 @@
 
 package com.openbank.finrep.domain.model
 
+import com.openbank.libs.approval.SelfApprovalNotAllowedException
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
 /**
  * Lifecycle of one supervisory return revision:
- * DRAFT -> PACKAGED -> SUBMITTING -> SUBMITTED -> ACKNOWLEDGED | REJECTED.
+ * DRAFT -> PACKAGED -> APPROVED -> SUBMITTING -> SUBMITTED -> ACKNOWLEDGED | REJECTED.
+ *
+ * PACKAGED freezes the rendered figures ([packageContent]) and hashes them; APPROVED is the
+ * four-eyes step — a second person, never the packager, attests that exact content hash. Only an
+ * APPROVED return can be claimed for transmission, so nothing unattested ever reaches ČNB.
  *
  * A transport outcome other than [TransportOutcome.SUBMITTED] never moves the return to SUBMITTED:
- * a dry run or a failed transmission releases it to PACKAGED, so "nothing was sent" never reads as sent.
+ * a dry run or a failed transmission releases it to APPROVED, so "nothing was sent" never reads as sent.
  *
  * OUTCOME_UNKNOWN means the transport MAY have delivered (it threw, the request was cancelled
  * mid-call, or the claim's lease expired). It is never resubmitted automatically: only an
- * operator reconcile, after checking with the supervisor, moves it to SUBMITTED or back to PACKAGED.
+ * operator reconcile, after checking with the supervisor, moves it to SUBMITTED or back to APPROVED.
  *
  * SUBMITTING is the claim held while the transport is called: only one caller can move a return
- * PACKAGED -> SUBMITTING (a conditional UPDATE), so two concurrent submits never both transmit.
+ * APPROVED -> SUBMITTING (a conditional UPDATE), so two concurrent submits never both transmit.
  */
-enum class SubmissionState { DRAFT, PACKAGED, SUBMITTING, OUTCOME_UNKNOWN, SUBMITTED, ACKNOWLEDGED, REJECTED }
+enum class SubmissionState { DRAFT, PACKAGED, APPROVED, SUBMITTING, OUTCOME_UNKNOWN, SUBMITTED, ACKNOWLEDGED, REJECTED }
 
 /**
  * What a [com.openbank.finrep.application.port.out.SupervisoryReturnTransport] did with a package.
@@ -79,6 +84,10 @@ data class SupervisorySubmission(
     val packageHash: String? = null,
     val packagedBy: String? = null,
     val packagedAt: Instant? = null,
+    /** The frozen package document (manifest + figures) this revision files; [packageHash] is its SHA-256. */
+    val packageContent: String? = null,
+    val approvedBy: String? = null,
+    val approvedAt: Instant? = null,
     val submittedAt: Instant? = null,
     val transportReference: String? = null,
     val acknowledgement: SubmissionAcknowledgement? = null,
@@ -94,11 +103,21 @@ data class SupervisorySubmission(
         frameworkVersion: String,
         taxonomy: String,
         hash: String,
+        content: String,
         by: String,
         at: Instant,
     ): SupervisorySubmission {
-        requireState(SubmissionState.DRAFT, "package")
+        // A legacy PACKAGED row (packaged before the content was frozen) may be packaged again:
+        // it carries no attestable content, so it can never be approved as it stands.
+        if (!(state == SubmissionState.PACKAGED && packageContent == null)) {
+            requireState(
+                SubmissionState.DRAFT,
+                "package",
+            )
+        }
+        require(content.isNotBlank()) { "a package must carry its figures" }
         return copy(
+            packageContent = content,
             state = SubmissionState.PACKAGED,
             reportingFrameworkVersion = frameworkVersion,
             taxonomyVersion = taxonomy,
@@ -109,8 +128,24 @@ data class SupervisorySubmission(
     }
 
     /** The in-memory image of the claim the repository takes with a conditional UPDATE. */
+    /**
+     * Four-eyes approval of the frozen package. The approver must not be the packager — the person
+     * who decided which figures to file cannot also be the one who signs them off.
+     */
+    fun approved(by: String, at: Instant): SupervisorySubmission {
+        requireState(SubmissionState.PACKAGED, "approve")
+        require(by.isNotBlank()) { "approval requires an actor" }
+        if (packageContent == null) {
+            throw SubmissionStateException("package was frozen before content attestation existed; package it again")
+        }
+        if (by == packagedBy) {
+            throw SelfApprovalNotAllowedException(by)
+        }
+        return copy(state = SubmissionState.APPROVED, approvedBy = by, approvedAt = at)
+    }
+
     fun claimed(at: Instant, token: UUID): SupervisorySubmission {
-        requireState(SubmissionState.PACKAGED, "submit")
+        requireState(SubmissionState.APPROVED, "submit")
         return copy(state = SubmissionState.SUBMITTING, claimedAt = at, claimId = token)
     }
 
@@ -130,11 +165,11 @@ data class SupervisorySubmission(
         return if (sent) {
             copy(state = SubmissionState.SUBMITTED, submittedAt = at, transportReference = reference, claimId = null)
         } else {
-            copy(state = SubmissionState.PACKAGED, claimId = null)
+            copy(state = SubmissionState.APPROVED, claimId = null)
         }
     }
 
-    /** Applies a transport outcome to a claimed return. DRY_RUN and FAILED release it to PACKAGED. */
+    /** Applies a transport outcome to a claimed return. DRY_RUN and FAILED release it to APPROVED. */
     fun afterTransport(outcome: TransportOutcome, reference: String?, at: Instant): SupervisorySubmission {
         requireState(SubmissionState.SUBMITTING, "record a transport outcome for")
         val released = copy(claimedAt = null, claimId = null)
@@ -147,7 +182,7 @@ data class SupervisorySubmission(
 
             TransportOutcome.REJECTED -> released.copy(state = SubmissionState.REJECTED, transportReference = reference)
 
-            TransportOutcome.DRY_RUN, TransportOutcome.FAILED -> released.copy(state = SubmissionState.PACKAGED)
+            TransportOutcome.DRY_RUN, TransportOutcome.FAILED -> released.copy(state = SubmissionState.APPROVED)
 
             TransportOutcome.UNKNOWN -> released.copy(state = SubmissionState.OUTCOME_UNKNOWN, claimId = claimId)
         }
