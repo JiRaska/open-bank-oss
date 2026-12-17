@@ -89,6 +89,21 @@ is_inert_service_path() {
   if [[ ! -L "$1" ]] && [[ "$1" =~ ^perf/(scripts/[^/]+\.py|tests/test_[^/]+\.py|profiles/[^/]+\.md)$ ]]; then
     return 0
   fi
+  # Historical Statement planning and owner exports are standalone tools. The
+  # planner tests run in governance CI. Keep original paths for Gradle resources
+  # and literal JVM readers, and keep unrecognized tool paths on the fallback.
+  if [[ ! -L "$1" ]]; then
+    case "$1" in
+      scripts/statements/README.md|\
+      scripts/statements/historical-backfill-capture.schema.json|\
+      scripts/statements/historical_backfill_plan.py|\
+      scripts/statements/owner-export/README.md|\
+      scripts/statements/owner-export/billing-assessed-receipt.sql|\
+      scripts/statements/owner-export/statement-registry.sql|\
+      scripts/statements/owner-export/test_fixture.py)
+        return 0 ;;
+    esac
+  fi
   # Shared umbrella docs are consumed by the Admin UI image bundle, not by any
   # Gradle module. Keep this exact root-level Markdown set out of JVM builds;
   # nested docs and other shared-library files retain the conservative path.
