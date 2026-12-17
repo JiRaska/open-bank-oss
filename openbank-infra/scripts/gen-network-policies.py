@@ -121,7 +121,8 @@ ARC_RUNNER_CALLEES = [
 # here too.
 # `redis-sentinel`: the Sentinel control port of a replicated store (mcp-valkey) - it names the
 # primary and accepts SENTINEL commands, so it is a datastore port, never a BFF endpoint.
-INTERNAL_ONLY_PORT_NAMES = {"redis", "redis-sentinel", "postgres", "postgresql", "ch-http", "ch-native"}
+# The clamd wire port is also internal and is never discovered by the BFF.
+INTERNAL_ONLY_PORT_NAMES = {"redis", "redis-sentinel", "postgres", "postgresql", "ch-http", "ch-native", "clamav"}
 
 # The kube-prometheus-stack Prometheus pods (same labels networkpolicy-ci-metrics-gateway.yaml uses),
 # the only scraper a `open-bank.tech/metrics-ingress-prometheus-only` workload admits.
@@ -581,7 +582,7 @@ spec:
           ports: [{name: redis, containerPort: 6379}]
 """, encoding="utf-8")
 
-        def same_ns_from():
+        def store_ingress():
             previous_components, previous_argv = COMPONENTS, sys.argv
             try:
                 globals()["COMPONENTS"] = temp_dir
@@ -592,13 +593,23 @@ spec:
                 sys.argv = previous_argv
             docs = yaml.safe_load_all((component / "network-policies.yaml").read_text(encoding="utf-8"))
             pol = next(d for d in docs if d["metadata"]["name"] == "fixture-store-ingress-allow-list")
+            return pol["spec"]["ingress"]
+
+        def same_ns_from():
             return [(peer.get("podSelector"), sorted(p["port"] for p in rule.get("ports", [])))
-                    for rule in pol["spec"]["ingress"] for peer in rule["from"]
+                    for rule in store_ingress() for peer in rule["from"]
                     if "podSelector" in peer and "namespaceSelector" not in peer]
 
         case("annotated store admits only its named same-namespace client, on its datastore port only",
              same_ns_from(), [({"matchLabels": {"app.kubernetes.io/name": "fixture-owner"}}, [6379])])
-        source.write_text(source.read_text(encoding="utf-8").replace(
+        store_manifest = source.read_text(encoding="utf-8")
+        source.write_text(store_manifest.replace("name: redis, containerPort: 6379", "name: clamav, containerPort: 3310"),
+                          encoding="utf-8")
+        case("clamd wire ingress admits only the named client, never Admin UI", store_ingress(), [{
+            "from": [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": "fixture-owner"}}}],
+            "ports": [{"protocol": "TCP", "port": 3310}],
+        }])
+        source.write_text(store_manifest.replace(
             "  annotations: {open-bank.tech/same-namespace-ingress-from: fixture-owner}\n", ""), encoding="utf-8")
         case("unannotated store keeps the open same-namespace rule", same_ns_from(), [({}, [])])
         text = source.read_text(encoding="utf-8")

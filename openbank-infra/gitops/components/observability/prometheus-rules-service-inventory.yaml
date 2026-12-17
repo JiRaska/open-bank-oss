@@ -219,6 +219,11 @@ spec:
           expr: vector(1)
           labels:
             namespace: party
+            workload: clamav
+        - record: openbank:expected_service:info
+          expr: vector(1)
+          labels:
+            namespace: party
             workload: party-service
         - record: openbank:expected_service:info
           expr: vector(1)
