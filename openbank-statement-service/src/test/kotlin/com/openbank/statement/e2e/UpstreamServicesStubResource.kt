@@ -99,6 +99,8 @@ class UpstreamServicesStubResource : QuarkusTestResourceLifecycleManager {
     }
 
     private fun closingBalanceFor(account: String, asOf: String?): String = when {
+        account == strandedAccount.toString() && asOf == "2026-01-31" && !strandedBalanceRepaired -> "1100.00"
+        account == strandedAccount.toString() -> "1000.00"
         account != reconcilingAccount.toString() || asOf != "2026-01-31" -> "1000.00"
         restateCorrectionApplied -> "1085.00"
         else -> "1075.00"
@@ -106,6 +108,7 @@ class UpstreamServicesStubResource : QuarkusTestResourceLifecycleManager {
 
     private fun transactionsRoute(query: String?): Pair<Int, String> {
         val account = queryParam(query, "accountId")
+        if (account == strandedAccount.toString()) return 200 to """{"data":[],"count":0,"limit":200,"offset":0}"""
         val corrected = restateCorrectionApplied && account == reconcilingAccount.toString()
         val extra = if (corrected) ",${lateCorrectionJson(account)}" else ""
         val count = if (corrected) 3 else 2
@@ -186,6 +189,15 @@ class UpstreamServicesStubResource : QuarkusTestResourceLifecycleManager {
         private var restateCorrectionApplied: Boolean = false
 
         val outboundCalls = AtomicInteger()
+
+        @Volatile
+        private var strandedBalanceRepaired = false
+
+        private val strandedAccount = UUID.fromString("9639ab2a-0cf6-4bfc-a76b-578526fd88bf")
+
+        fun repairStrandedBalance() {
+            strandedBalanceRepaired = true
+        }
 
         /** Wire the reconciling account for the current journey run. */
         fun wireAccount(accountId: UUID) {
