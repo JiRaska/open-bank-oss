@@ -8,7 +8,9 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: clamav-signatures
+  # A new claim, not the scanner's former one: the old scanner pod keeps that RWO volume
+  # until its replacement is Ready, and the replacement needs this mirror Ready first.
+  name: clamav-mirror-signatures
   namespace: party
   labels:
     app.kubernetes.io/name: clamav-mirror
@@ -333,7 +335,7 @@ spec:
       volumes:
         - name: signatures
           persistentVolumeClaim:
-            claimName: clamav-signatures
+            claimName: clamav-mirror-signatures
         - name: freshclam
           configMap:
             name: clamav-freshclam
