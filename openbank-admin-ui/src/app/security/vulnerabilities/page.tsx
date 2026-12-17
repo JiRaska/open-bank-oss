@@ -74,8 +74,8 @@ export default function VulnerabilitiesPage() {
       <StatCard label={t('Kritické', 'Critical')} value={`${ge}${s.counts!.critical}`} tone="danger" />
       <StatCard label={t('Vysoké', 'High')} value={`${ge}${s.counts!.high}`} tone="warning" />
       <StatCard label={t('Střední', 'Medium')} value={`${ge}${s.counts!.medium}`} tone="info" />
-      <StatCard label="KEV" value={s.kev.state === 'ok' ? s.kev.count : t('neznámé', 'unknown')} tone="danger" />
-      <StatCard label={t('Potlačeno VEX', 'Suppressed by VEX')} value={s.suppressedByVex ?? '—'} />
+      <StatCard label="KEV" value={s.kev.state === 'ok' ? `${ge}${s.kev.count}` : t('neznámé', 'unknown')} tone="danger" />
+      <StatCard label={t('Potlačeno VEX', 'Suppressed by VEX')} value={s.suppressedByVex === null ? '—' : `${ge}${s.suppressedByVex}`} />
     </div>}
     {counted && <>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>

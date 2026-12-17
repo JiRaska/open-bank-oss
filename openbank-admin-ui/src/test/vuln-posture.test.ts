@@ -165,4 +165,31 @@ describe('coverage', () => {
     expect(coverageOf(running, owners, reports)).toEqual({ running: 2, scanned: 2, missing: [] })
     expect(coverageOf(running, owners, reports.slice(0, 1)).missing).toEqual(['ledger/Pod/ledger-db-1/postgres'])
   })
+
+  it('does not require Job-owned pods and keys ReplicationController pods by the controller', () => {
+    const running: PromSample[] = [
+      { metric: { namespace: 'ops', pod: 'cron-123-x', container: 'job' }, value: 1 },
+      { metric: { namespace: 'ops', pod: 'rc-a-1', container: 'app' }, value: 1 },
+    ]
+    const owners: PromSample[] = [
+      { metric: { namespace: 'ops', pod: 'cron-123-x', owner_kind: 'Job', owner_name: 'cron-123', owner_is_controller: 'true' }, value: 1 },
+      { metric: { namespace: 'ops', pod: 'rc-a-1', owner_kind: 'ReplicationController', owner_name: 'rc-a', owner_is_controller: 'true' }, value: 1 },
+    ]
+    const reports: PromSample[] = [{ metric: { namespace: 'ops', resource_kind: 'ReplicationController', resource_name: 'rc-a', container_name: 'app' }, value: 1 }]
+    expect(coverageOf(running, owners, reports)).toEqual({ running: 1, scanned: 1, missing: [] })
+  })
+})
+
+describe('lower-bound marker', () => {
+  // A partial posture's numbers are all lower bounds. Source-level guard: every count the badge
+  // and the page render must carry the `ge` (≥) prefix, so a new bare number fails here.
+  it('prefixes every rendered count with ge', async () => {
+    const { readFileSync } = await import('node:fs')
+    const badge = readFileSync('src/components/layout/VulnPostureBadge.tsx', 'utf8')
+    const page = readFileSync('src/app/security/vulnerabilities/page.tsx', 'utf8')
+    const bareBadge = [...badge.matchAll(/(.{0,6})\{?view\.(critical|high|medium|kev)\}/g)].filter(m => !m[1].endsWith('ge}') && !m[1].endsWith('${ge}$') && !m[1].includes('ge}'))
+    const barePage = [...page.matchAll(/(.{0,6})\{?s(?:\.counts!)?\.(critical|high|medium|suppressedByVex|kev\.count)\}/g)].filter(m => !m[1].includes('ge}'))
+    expect(bareBadge.map(m => m[0])).toEqual([])
+    expect(barePage.map(m => m[0])).toEqual([])
+  })
 })

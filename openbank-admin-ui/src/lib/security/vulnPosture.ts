@@ -171,10 +171,15 @@ export interface PostureInputs {
   now: number
 }
 
-/** Namespaces the operator is configured not to scan (gitops/apps/trivy-operator.yaml). */
-export const UNSCANNED_NAMESPACES = new Set(['arc-runners', 'kube-node-lease', 'trivy-system'])
+/** Namespaces the operator is configured not to scan (excludeNamespaces in gitops/apps/trivy-operator.yaml). */
+export const UNSCANNED_NAMESPACES = new Set(['arc-runners', 'kube-node-lease'])
 /** Owner kinds Trivy reports under the owner; any other owner (or none) reports as the Pod. */
-const REPORTED_OWNER_KINDS = new Set(['ReplicaSet', 'DaemonSet', 'StatefulSet', 'Job'])
+const REPORTED_OWNER_KINDS = new Set(['ReplicaSet', 'ReplicationController', 'DaemonSet', 'StatefulSet'])
+/**
+ * Job-owned pods are not required: Trivy skips Jobs a CronJob owns, and a Job is short-lived,
+ * so it would either never be reported or hold the posture in `partial` for no real gap.
+ */
+const UNREQUIRED_OWNER_KINDS = new Set(['Job'])
 
 /**
  * Running containers that have no vulnerability report. Trivy keys a report by the pod's
@@ -184,10 +189,12 @@ const REPORTED_OWNER_KINDS = new Set(['ReplicaSet', 'DaemonSet', 'StatefulSet', 
 export function coverageOf(runningContainers: PromSample[], podOwners: PromSample[], reportKeys: PromSample[]): {
   running: number; scanned: number; missing: string[]
 } {
-  const owner = new Map<string, { kind: string; name: string }>()
+  const owner = new Map<string, { kind: string; name: string } | null>()
   for (const o of podOwners) {
     const m = o.metric
-    if (m.owner_is_controller !== 'true' || !REPORTED_OWNER_KINDS.has(m.owner_kind ?? '')) continue
+    if (m.owner_is_controller !== 'true') continue
+    if (UNREQUIRED_OWNER_KINDS.has(m.owner_kind ?? '')) { owner.set(`${m.namespace}/${m.pod}`, null); continue }
+    if (!REPORTED_OWNER_KINDS.has(m.owner_kind ?? '')) continue
     owner.set(`${m.namespace}/${m.pod}`, { kind: m.owner_kind, name: m.owner_name })
   }
   const reported = new Set(reportKeys.map(r =>
@@ -196,7 +203,9 @@ export function coverageOf(runningContainers: PromSample[], podOwners: PromSampl
   for (const c of runningContainers) {
     const m = c.metric
     if (!m.namespace || !m.pod || !m.container || UNSCANNED_NAMESPACES.has(m.namespace)) continue
-    const o = owner.get(`${m.namespace}/${m.pod}`) ?? { kind: 'Pod', name: m.pod }
+    const key = `${m.namespace}/${m.pod}`
+    if (owner.get(key) === null) continue
+    const o = owner.get(key) ?? { kind: 'Pod', name: m.pod }
     required.add(`${m.namespace}/${o.kind}/${o.name}/${m.container}`)
   }
   const missing = [...required].filter(k => !reported.has(k)).sort()

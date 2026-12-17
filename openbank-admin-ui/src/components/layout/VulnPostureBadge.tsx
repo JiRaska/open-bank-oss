@@ -92,13 +92,13 @@ export function VulnPostureBadge({ canOpenDetail }: { canOpenDetail: boolean }) 
       <span style={chip('rgba(220,38,38,.12)', 'var(--danger, #dc2626)')}>C {ge}{view.critical}</span>
       <span style={chip('rgba(217,119,6,.12)', 'var(--warning, #d97706)')}>H {ge}{view.high}</span>
       <span style={chip('rgba(100,116,139,.12)', 'var(--text-secondary)')}>M {ge}{view.medium}</span>
-      {view.kev !== null && view.kev > 0 && <span style={chip('var(--danger, #dc2626)', '#fff')}>KEV {view.kev}</span>}
+      {view.kev !== null && view.kev > 0 && <span style={chip('var(--danger, #dc2626)', '#fff')}>KEV {ge}{view.kev}</span>}
     </>
     title = t(
-      `Zranitelnosti v běžících image: ${view.critical} kritických, ${view.high} vysokých, ${view.medium} středních`
-        + (view.kev === null ? '; katalog KEV nedostupný' : `; ${view.kev} aktivně zneužívaných (KEV)`),
-      `Vulnerabilities in running images: ${view.critical} critical, ${view.high} high, ${view.medium} medium`
-        + (view.kev === null ? '; KEV catalogue unavailable' : `; ${view.kev} actively exploited (KEV)`),
+      `Zranitelnosti v běžících image: ${ge}${view.critical} kritických, ${ge}${view.high} vysokých, ${ge}${view.medium} středních`
+        + (view.kev === null ? '; katalog KEV nedostupný' : `; ${ge}${view.kev} aktivně zneužívaných (KEV)`),
+      `Vulnerabilities in running images: ${ge}${view.critical} critical, ${ge}${view.high} high, ${ge}${view.medium} medium`
+        + (view.kev === null ? '; KEV catalogue unavailable' : `; ${ge}${view.kev} actively exploited (KEV)`),
     ) + (view.observedAt ? `\n${t('Sken', 'Scan')}: ${view.observedAt}` : '')
       + (view.kind === 'partial' && view.coverage
         ? `\n${t('Neúplné pokrytí', 'Incomplete coverage')}: ${view.coverage.scanned}/${view.coverage.running} ${t('kontejnerů naskenováno, počty jsou spodní mez', 'containers scanned, counts are a lower bound')}`
