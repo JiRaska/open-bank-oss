@@ -770,9 +770,10 @@ class PartyService : PartyUseCase {
             val result = malwareScanner.scan(content)
             metrics.malwareScan(source, result.status.name.lowercase(), Duration.ofNanos(System.nanoTime() - started))
             return result
-        } catch (failure: MalwareScanUnavailableException) {
+        } catch (_: MalwareScanUnavailableException) {
             metrics.malwareScan(source, "error", Duration.ofNanos(System.nanoTime() - started))
-            throw failure
+            // The shared mapper logs the exception; keep scanner-protocol and socket detail out.
+            throw DocumentScanUnavailableException()
         }
     }
 

@@ -4,6 +4,11 @@
 
 package com.openbank.party.application.usecase
 
+import com.openbank.libs.domain.error.ErrorCategory
+import com.openbank.libs.domain.error.ErrorCode
+import com.openbank.libs.domain.error.RuleViolation
+import com.openbank.libs.domain.error.Unavailable
+
 /** Minimal bounded format checks; malware scanning does not make active content safe to render. */
 @Suppress("MagicNumber") // Byte-level file signatures are protocol constants, not business numbers.
 object DocumentContentPolicy {
@@ -34,5 +39,23 @@ object DocumentContentPolicy {
         size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 }
 
-class MalwareDetectedException : RuntimeException("Document rejected")
+private enum class DocumentScanError(override val category: ErrorCategory, override val title: String) : ErrorCode {
+    MALWARE_DETECTED(ErrorCategory.RULE_VIOLATION, "Document rejected by malware scanning"),
+    MALWARE_SCAN_UNAVAILABLE(ErrorCategory.UNAVAILABLE, "Document malware scanning is temporarily unavailable"),
+    ;
+
+    override val code: String get() = name
+}
+
+class MalwareDetectedException :
+    RuleViolation(
+        DocumentScanError.MALWARE_DETECTED.title,
+        errorCode = DocumentScanError.MALWARE_DETECTED,
+    )
+
+class DocumentScanUnavailableException :
+    Unavailable(
+        DocumentScanError.MALWARE_SCAN_UNAVAILABLE.title,
+        errorCode = DocumentScanError.MALWARE_SCAN_UNAVAILABLE,
+    )
 class UnsupportedDocumentContentException : RuntimeException("Unsupported document content")

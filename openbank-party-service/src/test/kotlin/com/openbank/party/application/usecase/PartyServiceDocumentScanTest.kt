@@ -78,7 +78,7 @@ class PartyServiceDocumentScanTest {
         coEvery { service.malwareScanner.scan(pdf) } throws MalwareScanUnavailableException("down")
 
         assertThatThrownBy { runBlocking { service.uploadDocument(command()) } }
-            .isInstanceOf(MalwareScanUnavailableException::class.java)
+            .isInstanceOf(DocumentScanUnavailableException::class.java)
         coVerify(exactly = 0) { service.documentFileRepo.save(any()) }
         coVerify { service.metrics.malwareScan("upload", "error", any()) }
     }
@@ -146,7 +146,7 @@ class PartyServiceDocumentScanTest {
         coEvery { service.malwareScanner.scan(file.content) } throws MalwareScanUnavailableException("timeout")
 
         assertThatThrownBy { runBlocking { service.getDocumentContent(partyId, file.id) } }
-            .isInstanceOf(MalwareScanUnavailableException::class.java)
+            .isInstanceOf(DocumentScanUnavailableException::class.java)
         coVerify(exactly = 0) { service.documentFileRepo.updateScanEvidence(any()) }
     }
 

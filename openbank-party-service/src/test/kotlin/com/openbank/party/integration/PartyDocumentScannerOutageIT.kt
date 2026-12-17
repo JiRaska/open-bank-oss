@@ -68,6 +68,15 @@ class PartyDocumentScannerOutageIT {
             }
         }
 
+        val unsupported = given()
+            .multiPart("type", "PASSPORT")
+            .multiPart("file", "not-a-document.txt", "ordinary text".toByteArray(), "text/plain")
+            .multiPart("filename", "not-a-document.txt")
+            .multiPart("mimeType", "text/plain")
+            .`when`().post("/api/v1/parties/$partyId/documents/upload")
+            .then().statusCode(415).extract().body().jsonPath()
+        assertThat(unsupported.getString("code")).isEqualTo("UNSUPPORTED_DOCUMENT_CONTENT")
+
         val response = given()
             .multiPart("type", "PASSPORT")
             .multiPart("file", "clean.pdf", "%PDF-1.4\nordinary document".toByteArray(), "application/pdf")
