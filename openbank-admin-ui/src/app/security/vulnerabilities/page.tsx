@@ -11,6 +11,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ShieldAlert, Search } from 'lucide-react'
 import { AuthGuard } from '@/components/auth/AuthGuard'
+import { DataUnavailable } from '@/components/feedback/DataUnavailable'
+import { classifyBffFailure, type BffFailure } from '@/lib/services/bff'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatCard } from '@/components/ui/StatCard'
 import { StatusBadge } from '@/components/ui/StatusBadge'
@@ -23,17 +25,20 @@ const SEVERITY_TONE: Record<Severity, Tone> = { critical: 'danger', high: 'warni
 const ALL = '__ALL__'
 
 export default function VulnerabilitiesPage() {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const [data, setData] = useState<Payload | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<BffFailure | null>(null)
   const [query, setQuery] = useState('')
   const [severity, setSeverity] = useState<string>(ALL)
   const [kevOnly, setKevOnly] = useState(false)
 
   useEffect(() => {
     fetch('/api/security/vulns/findings', { cache: 'no-store' })
-      .then(async r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); setData(await r.json() as Payload) })
-      .catch(e => setError(String(e instanceof Error ? e.message : e)))
+      .then(async r => {
+        if (!r.ok) { setFailure(await classifyBffFailure(r) as BffFailure); return }
+        setData(await r.json() as Payload)
+      })
+      .catch(() => setFailure('unreachable'))
   }, [])
 
   const rows = useMemo(() => {
@@ -55,7 +60,7 @@ export default function VulnerabilitiesPage() {
         'Trivy Operator skenuje každý běžící image. Počítá se každé CVE jednou, bez verdiktů VEX not_affected/fixed. Triage a SLA běží ve vex-triage (ADR-0030).',
         'Trivy Operator scans every running image. Each CVE counts once, minus VEX not_affected/fixed verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
     />
-    {error && <p role="alert">{t('Data nejsou dostupná', 'Data unavailable')}: {error}</p>}
+    {failure && <DataUnavailable kind={failure} feature={t('Zranitelnosti v clusteru', 'Cluster vulnerabilities')} lang={language} />}
     {s && s.state !== 'ok' && <p role="alert" data-testid="posture-not-ok">
       {s.state === 'stale' ? t('Inventář není čerstvý', 'Inventory is not fresh') : t('Stav není znám', 'Posture unknown')}
       {' '}({s.reason}){s.observedAt ? ` — ${s.observedAt}` : ''}
