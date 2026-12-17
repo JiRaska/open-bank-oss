@@ -88,10 +88,6 @@ jobs:
           }
           trap cleanup EXIT
 
-          kubectl create namespace "$NS"
-          NS_CREATED=true
-          RESTORE_START=$(date -u +%s)
-
           # Manifest templates: openbank-infra/gitops/dr-restore-templates/ (#4757).
           # The runner wiring that this comment used to name as the remaining item
           # landed in #8388 (ADR-0277): this job runs on openbank-dr, and the gate
@@ -100,6 +96,12 @@ jobs:
           IMAGE="$(kubectl get rollout ledger-service -n ledger \
             -o jsonpath='{.spec.template.spec.containers[0].image}')"
           [ -n "$IMAGE" ] || { echo "::error::could not read the live ledger-service image — refusing to restore an unspecified build."; exit 1; }
+          IMAGE_DIGEST="$(python3 .github/scripts/dr-check-runtime-image.py validate-image "$IMAGE")"
+          export IMAGE_DIGEST
+
+          kubectl create namespace "$NS"
+          NS_CREATED=true
+          RESTORE_START=$(date -u +%s)
 
           # Namespace bootstrap owns the policy. The runner has read-only access;
           # never grant it network writes just to make this prerequisite pass.
@@ -123,13 +125,31 @@ jobs:
 
           kubectl -n "$NS" wait --for=condition=Ready cluster/ledger-db-restored --timeout=30m
           kubectl -n "$NS" rollout status deploy/ledger-service-dr-check --timeout=10m
-          # The template creates a Deployment, not a Service. Forward directly to its pod.
-          kubectl -n "$NS" port-forward deployment/ledger-service-dr-check 18101:8101 &
+          # The template creates a Deployment, not a Service. Select the single Ready,
+          # non-terminating pod matching its exact selector. Kubernetes RBAC cannot
+          # read ReplicaSets here, so record only that the selected pod is
+          # ReplicaSet-controller-owned in this fresh namespace; do not claim a
+          # complete Deployment owner chain. Preserve the requested and runtime
+          # repository digests separately.
+          POD_INFO="$(kubectl -n "$NS" get pods \
+            --selector=app.kubernetes.io/name=ledger-service-dr-check -o json | \
+            python3 .github/scripts/dr-check-runtime-image.py select "$NS" "$IMAGE")"
+          IFS=$'\t' read -r POD_NAME POD_UID CONTAINER_ID RUNTIME_IMAGE_DIGEST <<< "$POD_INFO"
+          [ -n "$POD_NAME" ] && [ -n "$POD_UID" ] && [ -n "$CONTAINER_ID" ] \
+            && [[ "$RUNTIME_IMAGE_DIGEST" =~ ^[a-f0-9]{64}$ ]] \
+            || { echo "::error::could not identify the verified ledger check pod."; exit 1; }
+          export RUNTIME_IMAGE_DIGEST
+          kubectl -n "$NS" port-forward "pod/$POD_NAME" 18101:8101 &
           PF=$!
           BODY="$(curl -sf --header @"$AUTH_DIR/authorization-header" --retry 20 --retry-connrefused --retry-delay 1 --max-time 10 \
             "http://localhost:18101/api/v1/ledger/close/trial-balance?fiscalYear=${FY}")"
           printf '%s' "$BODY" | python3 .github/scripts/dr-check-trial-balance.py "$FY"
           RESTORE_END=$(date -u +%s); RTO=$(( RESTORE_END - RESTORE_START ))
+          # Confirm that the response came from the same Ready process whose
+          # repository digest was captured above, not a replaced Pod/container.
+          kubectl -n "$NS" get pod "$POD_NAME" -o json | \
+            python3 .github/scripts/dr-check-runtime-image.py verify "$NS" "$POD_NAME" "$POD_UID" \
+              "$CONTAINER_ID" "$RUNTIME_IMAGE_DIGEST" "$IMAGE"
 
           # A verified balance alone cannot attest that teardown succeeded.
           cleanup
@@ -146,16 +166,25 @@ jobs:
               raise SystemExit("restore duration cannot be negative")
           receipt = {
               "schema_version": 1,
+              "workflow_path": ".github/workflows/dr-restore-verify.yml",
+              "workflow_event": os.environ["GITHUB_EVENT_NAME"],
               "run_id": os.environ["GITHUB_RUN_ID"],
               "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
               "source_commit": os.environ["GITHUB_SHA"],
+              # This is the digest requested by the live Rollout spec. It may be
+              # an OCI index digest; it is not a claim about a platform child imageID.
+              "requested_image_digest": os.environ["IMAGE_DIGEST"],
+              "runtime_image_digest": os.environ["RUNTIME_IMAGE_DIGEST"],
               "recorded_at": datetime.now(timezone.utc).isoformat(),
               "fiscal_year": int(sys.argv[1]),
+              "result": "verified-ledger-restore" if seconds <= 1800 else "verified-ledger-restore-target-missed",
+              "restore_verified": True,
               "restore_check_seconds": seconds,
               "rto_target_seconds": 1800,
               "rto_target_met": seconds <= 1800,
               "rpo_seconds": None,
               "checks": ["restored_database_ready", "ledger_ready", "trial_balance_verified", "namespace_deleted"],
+              "namespace_deleted": True,
           }
           path = Path(os.environ["RUNNER_TEMP"]) / "dr-restore-receipt.json"
           path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")

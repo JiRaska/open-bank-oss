@@ -45,7 +45,56 @@ if len(args) > 3 and args[2:4] == ['get', 'networkpolicy']:
 if args[:2] == ['delete', 'namespace'] and os.environ['DR_TEST_CASE'] == 'delete-failure':
     sys.exit(1)
 if args[:2] == ['get', 'rollout']:
-    print('registry.invalid/ledger:fixture')
+    if os.environ['DR_TEST_CASE'] == 'unqualified-image':
+        print('registry.invalid/ledger:fixture')
+    elif os.environ['DR_TEST_CASE'] == 'malformed-image-reference':
+        print('registry.invalid/ledger#bad@sha256:' + 'a' * 64)
+    else:
+        print('registry.invalid/ledger:fixture@sha256:' + 'a' * 64)
+elif len(args) > 3 and args[2:4] == ['get', 'pods']:
+    case = os.environ['DR_TEST_CASE']
+    image_id = ('containerd://sha256:' + 'c' * 64
+                if case == 'runtime-config-digest' else
+                'docker-pullable://registry.invalid/other-ledger@sha256:' + 'c' * 64
+                if case == 'runtime-repository-mismatch' else
+                'docker-pullable://registry.invalid/ledger@sha256:' + 'b' * 64)
+    pod = {
+        'metadata': {'name': 'ledger-service-dr-check-abc123', 'namespace': 'dr-verify-987654-2',
+                     'uid': 'fixture-pod-uid',
+                     'labels': {'app.kubernetes.io/name': 'ledger-service-dr-check'},
+                     'ownerReferences': [{'kind': 'ReplicaSet', 'name': 'ledger-service-dr-check-abc123',
+                                          'uid': 'fixture-rs', 'controller': True}]},
+        'spec': {'containers': [{'name': 'ledger-service',
+                                 'image': 'registry.invalid/ledger:fixture@sha256:' + 'a' * 64}]},
+        'status': {'conditions': [{'type': 'Ready', 'status': 'True'}],
+                   'containerStatuses': [{'name': 'ledger-service', 'ready': True,
+                                          'containerID': 'containerd://fixture-container-id', 'image': image_id,
+                                          'imageID': image_id}]},
+    }
+    if case == 'ambiguous-ready-pods':
+        duplicate = json.loads(json.dumps(pod))
+        duplicate['metadata']['name'] += '-duplicate'
+        print(json.dumps({'items': [pod, duplicate]}))
+    else:
+        print(json.dumps({'items': [pod]}))
+elif len(args) > 3 and args[2:4] == ['get', 'pod']:
+    case = os.environ['DR_TEST_CASE']
+    pod = {
+        'metadata': {'name': 'ledger-service-dr-check-abc123', 'namespace': 'dr-verify-987654-2',
+                     'uid': 'fixture-replaced-uid' if case == 'pod-replaced-after-read' else 'fixture-pod-uid',
+                     'labels': {'app.kubernetes.io/name': 'ledger-service-dr-check'},
+                     'ownerReferences': [{'kind': 'ReplicaSet', 'name': 'ledger-service-dr-check-abc123',
+                                          'uid': 'fixture-rs', 'controller': True}]},
+        'spec': {'containers': [{'name': 'ledger-service',
+                                 'image': 'registry.invalid/ledger:fixture@sha256:' + 'a' * 64}]},
+        'status': {'conditions': [{'type': 'Ready', 'status': 'True'}],
+                   'containerStatuses': [{'name': 'ledger-service', 'ready': True,
+                                          'containerID': 'containerd://replacement-container-id'
+                                          if case == 'pod-replaced-after-read'
+                                          else 'containerd://fixture-container-id',
+                                          'imageID': 'docker-pullable://registry.invalid/ledger@sha256:' + 'b' * 64}]},
+    }
+    print(json.dumps(pod))
 elif args[:2] == ['apply', '-f']:
     import yaml
     path = root / 'resources'
@@ -60,7 +109,9 @@ elif 'port-forward' in args:
     target = args[args.index('port-forward') + 1]
     kind, name = target.split('/', 1)
     kind = {'svc': 'service', 'deploy': 'deployment'}.get(kind, kind)
-    if [kind, name] not in json.loads((root / 'resources').read_text()):
+    if kind == 'pod':
+        assert name == 'ledger-service-dr-check-abc123'
+    elif [kind, name] not in json.loads((root / 'resources').read_text()):
         sys.exit(1)
     (root / 'forward-ready').touch()
     def stop(*_):
@@ -103,6 +154,25 @@ print(json.dumps(body))
 
 
 class DrRestoreWorkflowTest(unittest.TestCase):
+    def test_receipt_is_uploaded_only_after_cleanup_and_bound_to_run_attempt(self):
+        workflow = yaml.safe_load(WORKFLOW.read_text())
+        steps = workflow['jobs']['restore-verify']['steps']
+        restore_index = next(i for i, step in enumerate(steps)
+                             if step.get('name') == 'Restore, verify, teardown')
+        retain_index = next(i for i, step in enumerate(steps)
+                            if step.get('name') == 'Retain verified restore receipt')
+        self.assertLess(restore_index, retain_index)
+        restore = steps[restore_index]['run']
+        self.assertLess(restore.rindex('\ncleanup\n'), restore.index('path.write_text('))
+        self.assertIn('"workflow_event": os.environ["GITHUB_EVENT_NAME"]', restore)
+        self.assertIn('"requested_image_digest": os.environ["IMAGE_DIGEST"]', restore)
+        self.assertIn('"runtime_image_digest": os.environ["RUNTIME_IMAGE_DIGEST"]', restore)
+        self.assertIn('"namespace_deleted": True', restore)
+        retain = steps[retain_index]
+        self.assertEqual(retain['with']['retention-days'], 90)
+        self.assertEqual(retain['with']['if-no-files-found'], 'error')
+        self.assertIn('${{ github.run_id }}-${{ github.run_attempt }}', retain['with']['name'])
+
     def run_step(self, case):
         doc = yaml.safe_load(WORKFLOW.read_text())
         step = next(s for s in doc['jobs']['restore-verify']['steps']
@@ -117,7 +187,8 @@ class DrRestoreWorkflowTest(unittest.TestCase):
             env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
                        DR_TEST_STATE=tmp, DR_TEST_CASE=case, GITHUB_RUN_ID='987654',
                        GITHUB_RUN_ATTEMPT='2', GITHUB_STEP_SUMMARY=str(root / 'summary'),
-                       FISCAL_YEAR='2026', RUNNER_TEMP=tmp, GITHUB_SHA='b' * 40)
+                       FISCAL_YEAR='2026', RUNNER_TEMP=tmp, GITHUB_SHA='b' * 40,
+                       GITHUB_EVENT_NAME='schedule')
             result = subprocess.run(['bash', '-c', step['run']], cwd=ROOT, env=env,
                                     capture_output=True, text=True, timeout=30)
             calls = [json.loads(s) for s in (root / 'calls').read_text().splitlines()]
@@ -129,11 +200,18 @@ class DrRestoreWorkflowTest(unittest.TestCase):
                 self.assertFalse(receipt_path.exists(), 'failed restore or teardown must not emit a receipt')
             else:
                 receipt = json.loads(receipt_path.read_text())
+                self.assertEqual(receipt['workflow_path'], '.github/workflows/dr-restore-verify.yml')
                 self.assertEqual(receipt['run_id'], '987654')
+                self.assertEqual(receipt['workflow_event'], 'schedule')
                 self.assertEqual(receipt['run_attempt'], 2)
                 self.assertEqual(receipt['source_commit'], 'b' * 40)
+                self.assertEqual(receipt['requested_image_digest'], 'a' * 64)
+                self.assertEqual(receipt['runtime_image_digest'], 'b' * 64)
+                self.assertIs(receipt['restore_verified'], True)
+                self.assertIs(receipt['namespace_deleted'], True)
                 self.assertEqual(receipt['fiscal_year'], 2026)
                 self.assertEqual(receipt['rto_target_seconds'], 1800)
+                self.assertEqual(receipt['result'], 'verified-ledger-restore')
                 self.assertGreaterEqual(receipt['restore_check_seconds'], 0)
                 self.assertIs(receipt['rto_target_met'], True)
                 self.assertIsNone(receipt['rpo_seconds'])
@@ -142,6 +220,7 @@ class DrRestoreWorkflowTest(unittest.TestCase):
                 ])
                 self.assertNotIn('totalDebit', receipt_path.read_text())
                 self.assertNotIn('Bearer', receipt_path.read_text())
+                self.assertNotIn('registry.invalid', receipt_path.read_text())
             return result, calls, (root / 'forward-stopped').exists()
 
     def test_restore_check_reaches_the_workload_created_by_templates(self):
@@ -149,6 +228,53 @@ class DrRestoreWorkflowTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(any(c[:2] == ['delete', 'namespace'] for c in calls))
         self.assertTrue(stopped, 'port-forward must be reaped during cleanup')
+        self.assertTrue(any('port-forward' in c and c[c.index('port-forward') + 1] ==
+                            'pod/ledger-service-dr-check-abc123' for c in calls))
+
+    def test_unqualified_rollout_image_fails_before_restore_workload(self):
+        result, calls, stopped = self.run_step('unqualified-image')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any(c[:2] == ['create', 'namespace'] for c in calls))
+        self.assertFalse(any(c[:2] == ['delete', 'namespace'] for c in calls))
+        self.assertFalse(any(c[:2] == ['apply', '-f'] for c in calls))
+        self.assertFalse(any('port-forward' in c for c in calls))
+        self.assertFalse(stopped)
+
+    def test_malformed_image_reference_fails_before_namespace_creation(self):
+        result, calls, stopped = self.run_step('malformed-image-reference')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any(c[:2] == ['create', 'namespace'] for c in calls))
+        self.assertFalse(any(c[:2] == ['apply', '-f'] for c in calls))
+        self.assertFalse(any('port-forward' in c for c in calls))
+        self.assertFalse(stopped)
+
+    def test_runtime_config_digest_is_not_misreported_as_repository_digest(self):
+        result, calls, stopped = self.run_step('runtime-config-digest')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any('port-forward' in c for c in calls))
+        self.assertTrue(any(c[:2] == ['delete', 'namespace'] for c in calls))
+        self.assertFalse(stopped)
+
+    def test_runtime_digest_from_another_repository_is_rejected(self):
+        result, calls, stopped = self.run_step('runtime-repository-mismatch')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any('port-forward' in c for c in calls))
+        self.assertTrue(any(c[:2] == ['delete', 'namespace'] for c in calls))
+        self.assertFalse(stopped)
+
+    def test_ambiguous_ready_pods_fail_closed(self):
+        result, calls, stopped = self.run_step('ambiguous-ready-pods')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any('port-forward' in c for c in calls))
+        self.assertTrue(any(c[:2] == ['delete', 'namespace'] for c in calls))
+        self.assertFalse(stopped)
+
+    def test_pod_replacement_between_digest_sample_and_response_fails_closed(self):
+        result, calls, stopped = self.run_step('pod-replaced-after-read')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(any('port-forward' in c for c in calls))
+        self.assertTrue(any(c[:2] == ['delete', 'namespace'] for c in calls))
+        self.assertTrue(stopped)
 
     def test_policy_failure_aborts_before_restoring_or_starting_workloads(self):
         result, calls, stopped = self.run_step('policy-failure')
