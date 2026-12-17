@@ -413,6 +413,28 @@ additive change procedure above. Keep its existing Ledger grants and credential.
 configuration check establishes what is persisted. Then verify that the Interest event-cursor poll
 succeeds and observe comparable signed Product IR inputs separately.
 
+
+Use the same bounded time window for the Interest cursor outcome and Catalog's route/status
+counts for `GET /api/v2/events`. Those Catalog counts include all callers. Use an existing
+approved trace correlation when attributing a status to Interest, and leave the caller unknown
+when only aggregates are available.
+
+- **401 from Catalog.** Start with authentication. Check the effective Interest Catalog client
+  and target route, then the effective Catalog listener and issuer settings. Ask the owner to
+  check the existing sanitized authentication outcome for that request.
+- **403 from Catalog.** Check both authorization layers. The resource requires
+  `CATALOG_SCOPE_READ` for the Interest service account. Catalog derives it from `catalog:read`
+  in the configured token scope claim. The OPA rule for `catalog.read` also requires the
+  named Interest service principal and `ROLE_API`. Check the effective enforcement mode.
+  The Catalog component declares advisory mode (`AUTHZ_ENFORCE=false`), so a policy denial
+  in that mode cannot explain a 403. Catalog's `openbank_authz_decisions_total` with
+  `action="catalog.read"` and `outcome="deny"` distinguishes observed policy denials by the
+  `enforced` label. Several routes share this action. Absence of the series alone leaves the
+  layer unconfirmed, including when a request stops at the resource role check.
+
+Record only outcome classes, timestamps and counts. Keep tokens, identity claims and raw
+decision inputs out of the report.
+
 ### Tax reporting — pension read models (#12425)
 
 Same recipe, same script, one client. tax-reporting-service is not yet deployed by gitops, so no
