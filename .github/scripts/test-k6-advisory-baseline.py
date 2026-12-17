@@ -79,6 +79,19 @@ raise SystemExit(int(os.environ.get('FAKE_EXIT', '0')))
         rows = json.loads((self.root / 'run.json').read_text())['specializedEvidence']
         self.assertEqual(next(row['state'] for row in rows if row['kind'] == 'performance'), 'failed')
 
+    def test_money_path_runs_nightly_without_rescheduling_advisory_module_reads(self):
+        workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+        self.assertCountEqual(workflow['on']['schedule'], [
+            {'cron': '0 4 * * 2'},
+            {'cron': '0 4 * * 0,1,3,4,5,6'},
+        ])
+        self.assertFalse(workflow['on']['workflow_dispatch'])
+        self.assertNotIn('if', workflow['jobs']['k6'])
+        self.assertEqual(
+            workflow['jobs']['module-read-baselines']['if'],
+            "github.event_name == 'workflow_dispatch' || github.event.schedule == '0 4 * * 2'",
+        )
+
     def test_money_path_manual_trigger_cannot_select_the_read_token_destinations(self):
         workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
         self.assertIn('workflow_dispatch', workflow['on'])
