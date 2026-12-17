@@ -24,7 +24,7 @@ import java.net.http.HttpResponse
 import java.util.UUID
 import javax.sql.DataSource
 
-/** Rejects oversized framing before RESTEasy materializes DocumentUploadForm. */
+/** Exercises both transport framing and decoded-file size limits. */
 @QuarkusTest
 @QuarkusTestResource(
     value = PostgresRedpandaTestResource::class,
@@ -49,7 +49,7 @@ class PartyOversizedMultipartIT {
             Claim(key = "preferred_username", value = "00000000-0000-0000-0000-000000000099"),
         ],
     )
-    fun `oversized multipart is rejected by HTTP framing before application parsing`() {
+    fun `oversized multipart is rejected by both transport and decoded file limits`() {
         val headers = (
             "--oversized\r\n" +
                 "Content-Disposition: form-data; name=\"file\"; filename=\"oversize.pdf\"\r\n" +
@@ -59,6 +59,18 @@ class PartyOversizedMultipartIT {
         val partyId = createPartyOwnedBy("test-sub")
         oversizedRequest(partyId, "content-length", HttpRequest.BodyPublishers.ofByteArray(body))
         oversizedRequest(partyId, "chunked", HttpRequest.BodyPublishers.ofInputStream { ByteArrayInputStream(body) })
+        assertThat(documentCount(partyId)).isZero()
+
+        val response = given()
+            .multiPart("type", "PASSPORT")
+            .multiPart("file", "oversize.pdf", ByteArray(MAX_FILE_BYTES + 1), "application/pdf")
+            .`when`().post("/api/v1/parties/$partyId/documents/upload")
+            .then().statusCode(HTTP_REQUEST_ENTITY_TOO_LARGE)
+            .contentType("application/json")
+            .extract().jsonPath()
+
+        assertThat(response.getString("code")).isEqualTo("FILE_TOO_LARGE")
+        assertThat(response.getInt("maxBytes")).isEqualTo(MAX_FILE_BYTES)
         assertThat(documentCount(partyId)).isZero()
     }
 
@@ -108,6 +120,7 @@ class PartyOversizedMultipartIT {
     }
 
     private companion object {
+        const val MAX_FILE_BYTES = 10 * 1024 * 1024
         const val HTTP_CREATED = 201
         const val HTTP_REQUEST_ENTITY_TOO_LARGE = 413
     }

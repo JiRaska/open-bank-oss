@@ -21,7 +21,8 @@ info:
   # service-account-openbank-tax-reporting alone, audit-logged without TINs).
   # 1.30.0 -> 1.31.0: additive — verified statutory representation publication and inspection.
   # 1.33.0 -> 1.34.0 (ADR-0407): additive malware/content errors on KYC binary upload/download.
-  version: 1.34.0
+  # 1.34.0 -> 1.35.0: document the existing binary upload size-limit response.
+  version: 1.35.0
   description: Legal entity and individual party management with document storage.
   license:
     name: Apache-2.0
@@ -865,6 +866,12 @@ paths:
       responses:
         '201':
           description: Document uploaded after clean malware scan
+        '413':
+          description: >-
+            The multipart HTTP request exceeds the transport limit, or the decoded file exceeds
+            10 MiB. The decoded-file guard returns FILE_TOO_LARGE with maxBytes in JSON. The
+            transport can reject the request before application parsing and does not guarantee
+            that response body.
         '415':
           description: Only PDF, JPEG and PNG content is accepted, detected from bytes
         '422':
