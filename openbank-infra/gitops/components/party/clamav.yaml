@@ -55,14 +55,15 @@ spec:
           # Official multi-architecture Debian image: amd64, arm64 and ppc64le in this digest.
           image: docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
           imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/health/scanner-start.sh"]
           ports:
             - name: clamav
               containerPort: 3310
               protocol: TCP
-          # Initial population can require downloading several GiB. Readiness also rejects stale databases.
+          # Only readiness checks freshness. A delayed or stale database must not restart FreshClam.
           startupProbe:
             exec:
-              command: ["/bin/sh", "/health/signature-health.sh"]
+              command: ["/bin/sh", "-c", "test \"$(printf 'PING\\n' | nc -w 3 localhost 3310)\" = PONG"]
             periodSeconds: 5
             failureThreshold: 180
           readinessProbe:
@@ -86,6 +87,7 @@ spec:
           volumeMounts:
             - name: signatures
               mountPath: /var/lib/clamav
+              readOnly: true
             - name: run
               mountPath: /run/clamav
             - name: logs
@@ -99,6 +101,33 @@ spec:
             requests:
               cpu: 250m
               memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+        - name: signature-updater
+          image: docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+          imagePullPolicy: IfNotPresent
+          # FreshClam owns this process and its cooldown state. This skips the stock root-only /init.
+          command: ["freshclam", "--daemon", "--foreground", "--stdout", "--checks=1"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: signatures
+              mountPath: /var/lib/clamav
+            - name: run
+              mountPath: /run/clamav
+            - name: logs
+              mountPath: /var/log/clamav
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
             limits:
               cpu: "1"
               memory: 2Gi
