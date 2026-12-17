@@ -27,7 +27,7 @@
     "integrity-hash": {
       "compliant": 0,
       "interim-ok": 0,
-      "gap": 51,
+      "gap": 52,
       "unknown-default": 0
     }
   },
@@ -4772,6 +4772,17 @@
       "file": "openbank-vop-service",
       "subject": "SHA-256",
       "algorithm": "SHA-256 in 1 file(s)",
+      "cnsaStatus": "gap",
+      "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
+      "acknowledged": null
+    },
+    {
+      "id": "hash-usage:openbank-vuln-intel-watcher:SHA-256",
+      "category": "integrity-hash",
+      "kind": "hash-usage",
+      "file": "openbank-vuln-intel-watcher",
+      "subject": "SHA-256",
+      "algorithm": "SHA-256 in 2 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

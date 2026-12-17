@@ -25,11 +25,12 @@ fun interface AgentTokenSource {
 }
 
 /**
- * client_credentials against the watcher's OWN Keycloak client (`openbank-vuln-intel-watcher`).
- * That client's mappers set `sub = agent:vuln-intel-watcher` and add
- * `openbank-fetch-broker` to `aud` (realm-template.json), which is exactly what the broker's
- * AgentCaller requires; the client holds no realm role, so the token opens nothing else. The
- * secret is never logged. An absent secret answers null, and the broker call is then not made.
+ * client_credentials against the watcher's OWN Keycloak client (`openbank-vuln-intel-watcher`),
+ * whose mappers must set `sub = agent:vuln-intel-watcher` and add `openbank-fetch-broker` to `aud`
+ * — the shape the broker's AgentCaller requires, with no realm role. That realm client is NOT in
+ * realm-template.json yet (a follow-up before the first deploy); until it exists the token call
+ * fails, every advisory reads as UNVERIFIED and the run earns no liveness. The secret is never
+ * logged. An absent secret answers null, and the broker call is then not made.
  */
 @ApplicationScoped
 class AgentTokenProvider(private val config: VulnIntelConfig) : AgentTokenSource {

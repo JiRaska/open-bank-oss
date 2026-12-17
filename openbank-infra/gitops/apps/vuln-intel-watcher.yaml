@@ -1,0 +1,29 @@
+# vuln-intel-watcher: ADR-0408 D4 daily advisory-to-inventory triage agent (S4). Namespace: vuln-intel-watcher.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vuln-intel-watcher
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:JiRaska/open-bank-oss.git
+    targetRevision: main
+    path: openbank-infra/gitops/components/vuln-intel-watcher
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vuln-intel-watcher
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 5m
+    syncOptions:
+      - CreateNamespace=false
