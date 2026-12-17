@@ -12,7 +12,7 @@ services:
   # copilot is not in this compose file.
   # ─────────────────────────────────────────────
   postgres:
-    image: ${POSTGRES_IMAGE:-postgres:18.6-alpine}
+    image: ${POSTGRES_IMAGE:-postgres:18.7-alpine}
     container_name: openbank-postgres
     restart: unless-stopped
     command: >
