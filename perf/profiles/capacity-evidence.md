@@ -68,3 +68,24 @@ qualification. Bounded sandbox observations, five-million models, platform
 qualification, and bank production qualification remain distinct declared scopes.
 The separate CZK ledger oracle is a pilot check and does not establish all profile
 financial invariants. No CI gate invokes this verifier yet.
+
+## Qualification prerequisite report
+
+Run this from the trusted checkout to see the profile's required scenarios, fault
+scope, financial checks, evidence outputs and owner decisions:
+
+```sh
+python3 .github/scripts/check-capacity-qualification-prerequisites.py
+```
+
+This offline command always exits nonzero. Add `--evidence-dir /path/to/evidence`
+to invoke the same direct manifest and attestation verifier described above. That
+option can establish v1 evidence integrity, subject to the verifier's signer and run
+policy. The prerequisite summary omits raw artifact paths and contents.
+
+A v1 manifest inventories artifact bytes without tying typed scenario outcomes,
+financial checks, latency and queue observations, recovery, cost, or approvals to
+that inventory. A successful integrity check therefore has zero verified qualification
+coverage, even when the manifest declares a qualification campaign. Pilot and modeled
+observations are outside that campaign scope. The full qualification checker, trusted
+issuer and release gate remain separate deliverables.

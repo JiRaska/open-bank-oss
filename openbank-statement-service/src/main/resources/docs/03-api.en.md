@@ -59,7 +59,7 @@ Ad-hoc, **non-sequenced informational** export for an arbitrary date range (lega
 Recent scheduled/manual close runs, newest first. Query `limit` (default 20). `200` → array of `CloseRun`.
 
 ### `POST /api/v1/statements/close-runs`
-Trigger a manual catch-up close pass now (operator retry). Runs a full self-healing pass; per-pocket failures are isolated, recorded, and emitted as `period.close_failed`. `202` → the `CloseRun` that was executed.
+Trigger a manual catch-up close pass now (operator retry). Runs a full self-healing pass; per-pocket failures are isolated, recorded, and emitted as `period.close_failed`. `202` → the `CloseRun` that was executed. If a month fails to close, later months for that currency pocket wait for a subsequent run. Other pockets continue.
 
 ### `GET /api/v1/statements/close-runs/latest`
 The most recent close run. `200` → `CloseRun`; `204` → the cadence has never run.
