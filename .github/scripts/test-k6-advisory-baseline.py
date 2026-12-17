@@ -117,6 +117,48 @@ raise SystemExit(int(os.environ.get('FAKE_EXIT', '0')))
         self.assertIn('PERF_READ_TOKEN', env_names)
         self.assertNotIn(self.env['PERF_READ_TOKEN'], ' '.join(args) + result.stdout + result.stderr)
 
+    def test_workflow_fails_on_measured_p95_regression_and_links_revision_range(self):
+        definition = 'perf/k6/money-path-smoke.js'
+        baseline = self.root / 'perf/baselines/k6-read-baseline.json'
+        baseline.parent.mkdir(parents=True)
+        baseline.write_text(json.dumps({'scenarios': {definition: {
+            'declared_intent_p95_ms': {'ledger_journals_ms': 800},
+            'measured_p95_ms': {'ledger_journals_ms': 100},
+        }}}))
+        env = {**hermetic_git_env(), 'GITHUB_SERVER_URL': 'https://github.example',
+               'GITHUB_REPOSITORY': 'test/project'}
+
+        def git(*args):
+            return subprocess.check_output(
+                ['git', *args], cwd=self.root, env=env, text=True, stderr=subprocess.PIPE,
+            ).strip()
+
+        git('init')
+        git('add', str(baseline))
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+            'commit', '-m', 'Commit baseline')
+        base = git('rev-parse', 'HEAD')
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+            'commit', '--allow-empty', '-m', 'Change under test')
+
+        step = next(item for item in self.workflow['jobs']['k6']['steps']
+                    if item.get('name') == 'Enforce committed p95 baseline')
+        self.assertIn("steps.baseline.outcome == 'failure'", step['if'])
+        command = step['run'].replace('.github/scripts/compare-k6-baseline.py',
+                                      str(ROOT / '.github/scripts/compare-k6-baseline.py'))
+
+        for p95, expected in ((110, 0), (111, 1)):
+            with self.subTest(p95=p95):
+                (self.root / 'perf-summary.json').write_text(json.dumps({
+                    'metrics': {'ledger_journals_ms': {'p(95)': p95}},
+                }))
+                result = subprocess.run(['bash', '-c', command], cwd=self.root, env=env,
+                                        capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                if expected:
+                    self.assertIn(f'https://github.example/test/project/compare/{base}...{git("rev-parse", "HEAD")}',
+                                  result.stdout)
+
     def test_money_path_breach_fails_and_retains_summary(self):
         threshold = {'ledger_journals_ms': {'thresholds': {'p(95)<800': True}}}
         self.env.update(FAKE_EXIT='99', FAKE_SUMMARY=json.dumps({'metrics': threshold}))

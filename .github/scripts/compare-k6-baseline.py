@@ -73,9 +73,10 @@ def main():
     rows = []
     invalid = []
     for name, threshold in declared.items():
-        metric = metrics.get(name)
-        values = (metric or {}).get("values") or {}
-        p95 = values.get("p(95)")
+        metric = metrics.get(name) or {}
+        # The CLI summary export uses flat metrics; handleSummary uses a values object.
+        values = metric.get("values", metric) if isinstance(metric, dict) else {}
+        p95 = values.get("p(95)") if isinstance(values, dict) else None
         if isinstance(p95, bool) or not isinstance(p95, (int, float)) or not math.isfinite(p95) or p95 < 0:
             invalid.append(name)
             rows.append((name, threshold, None, None, None, "not-measured"))
