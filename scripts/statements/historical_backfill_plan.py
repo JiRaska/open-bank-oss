@@ -392,6 +392,8 @@ def plan(capture, details=False):
                 ),
                 "transaction search row outside requested scope",
             )
+            require("amount" in row, "completed transaction amount missing")
+            amount = money(row["amount"]).copy_abs()
             identity = uuid(row["id"])
             completed_ids.add(identity)
             if row["currencyCode"] == currency:
@@ -401,7 +403,6 @@ def plan(capture, details=False):
                 source, target = (row["sourceAccountId"], row["targetAccountId"])
                 debit = source is not None and uuid(source) == account
                 credit = target is not None and uuid(target) == account
-                amount = money(row["amount"]).copy_abs()
                 backed[identity] = (
                     None
                     if debit == credit or not amount
