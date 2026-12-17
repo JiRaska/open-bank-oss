@@ -13,7 +13,6 @@
 1 openbank-infra/gitops/apps/kube-prometheus-stack.yaml|quay/prometheus/node-exporter
 1 openbank-infra/gitops/apps/loki.yaml|helm:spec.source.helm.valuesObject.loki.image
 1 openbank-infra/gitops/apps/loki.yaml|kiwigrid/k8s-sidecar
-1 openbank-infra/gitops/apps/openbao.yaml|openbao/openbao
 1 openbank-infra/gitops/apps/otel-collector.yaml|otel/opentelemetry-collector-contrib
 1 openbank-infra/gitops/apps/rum-gateway.yaml|otel/opentelemetry-collector-contrib
 1 openbank-infra/gitops/components/accounts/account-service.yaml|openpolicyagent/opa
@@ -139,9 +138,6 @@
 1 openbank-infra/gitops/components/onboarding/onboarding-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/onboarding/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/openbank-fetch-broker/fetch-broker.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/openbao/db-rotation-job.yaml|openbao/openbao
-1 openbank-infra/gitops/components/openbao/openbao-agent-identity.yaml|openbao/openbao
-1 openbank-infra/gitops/components/openbao/openbao-document-signing-pki.yaml|openbao/openbao
 1 openbank-infra/gitops/components/pact-broker/pact-broker.yaml|pactfoundation/pact-broker
 1 openbank-infra/gitops/components/pact-broker/postgres.yaml|ghcr/cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/party/namespace.yaml|cloudnative-pg/postgresql
