@@ -187,8 +187,9 @@ class UpstreamServicesStubResource : QuarkusTestResourceLifecycleManager {
 
         val outboundCalls = AtomicInteger()
 
-        /** Wire the reconciling account for the current journey run. */
+        /** Reset booked data and wire the reconciling account for the current journey. */
         fun wireAccount(accountId: UUID) {
+            restateCorrectionApplied = false
             reconcilingAccount = accountId
         }
 

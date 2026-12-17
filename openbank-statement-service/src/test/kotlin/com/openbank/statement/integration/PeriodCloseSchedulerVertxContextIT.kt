@@ -14,7 +14,9 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.restassured.RestAssured.config
 import io.restassured.RestAssured.given
+import io.restassured.config.HttpClientConfig.httpClientConfig
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
@@ -127,7 +129,13 @@ class PeriodCloseSchedulerVertxContextIT {
     private fun awaitCloseRun(): Map<String, Any?> {
         val deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos()
         while (System.nanoTime() < deadline) {
-            val runs = given().get("/api/v1/statements/close-runs").then()
+            val runs = given().config(
+                config().httpClient(
+                    httpClientConfig()
+                        .setParam("http.connection.timeout", 5000)
+                        .setParam("http.socket.timeout", 5000),
+                ),
+            ).get("/api/v1/statements/close-runs").then()
                 .statusCode(200).extract().jsonPath().getList<Map<String, Any?>>("")
             runs.firstOrNull { it["pocketsClosed"] == 1 }?.let { return it }
             Thread.sleep(250)
