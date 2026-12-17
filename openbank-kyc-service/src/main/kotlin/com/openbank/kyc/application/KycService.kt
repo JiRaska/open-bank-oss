@@ -12,6 +12,7 @@ import com.openbank.kyc.domain.model.CheckType
 import com.openbank.kyc.domain.model.KycCase
 import com.openbank.kyc.domain.model.KycCaseStatus
 import com.openbank.kyc.domain.model.KycCheck
+import com.openbank.kyc.domain.model.KycDecisionOrigin
 import com.openbank.kyc.domain.model.KycEvents
 import com.openbank.kyc.domain.model.RiskLevel
 import com.openbank.kyc.domain.model.SubjectType
@@ -208,7 +209,8 @@ class KycService {
             reviewedAt = Instant.now(clock),
             updatedAt = Instant.now(clock),
         )
-        val saved = repo.update(cleared, KycEvents.caseApproved(cleared, Instant.now(clock))) ?: case
+        val event = KycEvents.caseApproved(cleared, Instant.now(clock), KycDecisionOrigin.SANDBOX_AUTOMATION)
+        val saved = repo.update(cleared, event) ?: case
         return saved
     }
 
@@ -455,7 +457,8 @@ class KycService {
             notes = reason,
             updatedAt = Instant.now(clock),
         )
-        val saved = repo.update(updated, KycEvents.caseApproved(updated, Instant.now(clock))) ?: case
+        val event = KycEvents.caseApproved(updated, Instant.now(clock), KycDecisionOrigin.AUTHENTICATED_REVIEWER)
+        val saved = repo.update(updated, event) ?: case
         metrics.kycVerdict(caseType(case.subjectType), "approved")
         return saved
     }
@@ -488,7 +491,8 @@ class KycService {
             notes = reason,
             updatedAt = Instant.now(clock),
         )
-        val saved = repo.update(updated, KycEvents.caseRejected(updated, Instant.now(clock))) ?: case
+        val event = KycEvents.caseRejected(updated, Instant.now(clock), KycDecisionOrigin.AUTHENTICATED_REVIEWER)
+        val saved = repo.update(updated, event) ?: case
         metrics.kycVerdict(caseType(case.subjectType), "rejected")
         return saved
     }

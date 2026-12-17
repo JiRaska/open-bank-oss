@@ -92,4 +92,20 @@ class KycEventsTest {
         assertThat(node.get("eventType").asText()).isEqualTo("KYC_CASE_REJECTED")
         assertThat(node.get("sourceService").asText()).isEqualTo("kyc-service")
     }
+
+    @Test
+    fun `decision origin is optional and is never inferred from the reviewer string`() {
+        val subject = case(reviewedBy = "sandbox-auto-approval")
+
+        val legacy = KycEvents.caseApproved(subject, at)
+        val authenticated = KycEvents.caseApproved(subject, at, KycDecisionOrigin.AUTHENTICATED_REVIEWER)
+        val automation = KycEvents.caseApproved(subject, at, KycDecisionOrigin.SANDBOX_AUTOMATION)
+        val node = objectMapper.readTree(objectMapper.writeValueAsString(automation.envelope))
+
+        assertThat(legacy.envelope).doesNotContainKey("decisionOrigin")
+        assertThat(KycEvents.caseStatusChanged(subject, at).envelope).doesNotContainKey("decisionOrigin")
+        assertThat(authenticated.envelope["decisionOrigin"]).isEqualTo("AUTHENTICATED_REVIEWER")
+        assertThat(node.get("decisionOrigin").asText()).isEqualTo("SANDBOX_AUTOMATION")
+        assertThat(automation.envelope.filterKeys { it != "decisionOrigin" }).isEqualTo(legacy.envelope)
+    }
 }

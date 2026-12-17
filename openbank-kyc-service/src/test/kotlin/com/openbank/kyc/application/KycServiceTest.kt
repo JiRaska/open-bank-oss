@@ -306,7 +306,14 @@ class KycServiceTest {
                 any(),
             )
         }
-        coVerify(exactly = 1) { repo.update(any<KycCase>(), match<KycEvent> { it.eventType == "KYC_CASE_APPROVED" }) }
+        coVerify(exactly = 1) {
+            repo.update(
+                any<KycCase>(),
+                match<KycEvent> {
+                    it.eventType == "KYC_CASE_APPROVED" && it.envelope["decisionOrigin"] == "AUTHENTICATED_REVIEWER"
+                },
+            )
+        }
         verify(exactly = 1) { metrics.kycVerdict("individual", "approved") }
     }
 
@@ -356,7 +363,14 @@ class KycServiceTest {
                 any(),
             )
         }
-        coVerify(exactly = 1) { repo.update(any<KycCase>(), match<KycEvent> { it.eventType == "KYC_CASE_REJECTED" }) }
+        coVerify(exactly = 1) {
+            repo.update(
+                any<KycCase>(),
+                match<KycEvent> {
+                    it.eventType == "KYC_CASE_REJECTED" && it.envelope["decisionOrigin"] == "AUTHENTICATED_REVIEWER"
+                },
+            )
+        }
         verify(exactly = 1) { metrics.kycVerdict("individual", "rejected") }
     }
 

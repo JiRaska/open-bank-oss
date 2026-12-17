@@ -24,6 +24,12 @@ data class KycEvent(
     val envelope: Map<String, Any?>,
 )
 
+/** Which KYC decision path produced the event, independent of the reviewer identity string. */
+enum class KycDecisionOrigin {
+    AUTHENTICATED_REVIEWER,
+    SANDBOX_AUTOMATION,
+}
+
 /**
  * Builds the KYC case lifecycle events.
  *
@@ -40,35 +46,38 @@ object KycEvents {
 
     fun caseStatusChanged(case: KycCase, at: Instant): KycEvent = lifecycle("KYC_CASE_STATUS_CHANGED", case, at)
 
-    fun caseApproved(case: KycCase, at: Instant): KycEvent = lifecycle("KYC_CASE_APPROVED", case, at)
+    fun caseApproved(case: KycCase, at: Instant, origin: KycDecisionOrigin? = null): KycEvent =
+        lifecycle("KYC_CASE_APPROVED", case, at, origin)
 
-    fun caseRejected(case: KycCase, at: Instant): KycEvent = lifecycle("KYC_CASE_REJECTED", case, at)
+    fun caseRejected(case: KycCase, at: Instant, origin: KycDecisionOrigin? = null): KycEvent =
+        lifecycle("KYC_CASE_REJECTED", case, at, origin)
 
-    private fun lifecycle(eventType: String, case: KycCase, at: Instant): KycEvent = KycEvent(
-        eventType = eventType,
-        aggregateId = case.id,
-        occurredAt = at,
-        envelope = linkedMapOf(
-            "eventType" to eventType,
-            "kycCaseId" to case.id,
-            "partyId" to case.partyId,
-            "status" to case.status,
-            "riskLevel" to case.riskLevel,
-            "occurredAt" to at,
-            EventActor.FIELD_ACTOR_ID to actorId(case),
-            EventActor.FIELD_ACTOR_TYPE to actorType(case),
-            // Producing service, read by `AuditConsumer.resolveSourceService` as the strongest
-            // (EVENT-sourced) attribution — issue #3994/#5256. `eventType` here is already
-            // SCREAMING_SNAKE_CASE (KYC_CASE_OPENED etc.) and load-bearing for
-            // onboarding-service's `OnboardingEventConsumer` and party-service's
-            // `KycAmlEventConsumer`, so it is unchanged. `sourceService` has no such consumer,
-            // so it is safe to add net-new. Value matches the fleet's audit convention: the
-            // module directory without the `openbank-` prefix, the same spelling
-            // `TopicAttribution` already maps `openbank.kyc.events` to and this file's own
-            // `actorId`/`SERVICE` constant already uses for the SYSTEM actor id.
-            "sourceService" to SERVICE,
-        ),
-    )
+    private fun lifecycle(eventType: String, case: KycCase, at: Instant, origin: KycDecisionOrigin? = null): KycEvent =
+        KycEvent(
+            eventType = eventType,
+            aggregateId = case.id,
+            occurredAt = at,
+            envelope = linkedMapOf(
+                "eventType" to eventType,
+                "kycCaseId" to case.id,
+                "partyId" to case.partyId,
+                "status" to case.status,
+                "riskLevel" to case.riskLevel,
+                "occurredAt" to at,
+                EventActor.FIELD_ACTOR_ID to actorId(case),
+                EventActor.FIELD_ACTOR_TYPE to actorType(case),
+                // Producing service, read by `AuditConsumer.resolveSourceService` as the strongest
+                // (EVENT-sourced) attribution — issue #3994/#5256. `eventType` here is already
+                // SCREAMING_SNAKE_CASE (KYC_CASE_OPENED etc.) and load-bearing for
+                // onboarding-service's `OnboardingEventConsumer` and party-service's
+                // `KycAmlEventConsumer`, so it is unchanged. `sourceService` has no such consumer,
+                // so it is safe to add net-new. Value matches the fleet's audit convention: the
+                // module directory without the `openbank-` prefix, the same spelling
+                // `TopicAttribution` already maps `openbank.kyc.events` to and this file's own
+                // `actorId`/`SERVICE` constant already uses for the SYSTEM actor id.
+                "sourceService" to SERVICE,
+            ).apply { origin?.let { put("decisionOrigin", it.name) } },
+        )
 
     /**
      * Who caused this transition (#3994).
