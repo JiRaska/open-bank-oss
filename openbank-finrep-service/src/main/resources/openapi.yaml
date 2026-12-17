@@ -432,7 +432,9 @@ paths:
         '401':
           description: Missing or invalid access token
         '403':
-          description: Token lacks a read role (ADMIN, OPERATOR, AUDITOR, VIEWER, COMPLIANCE)
+          description: >-
+            Token lacks ADMIN, OPERATOR, AUDITOR or COMPLIANCE. VIEWER reads the register and the
+            hash but not the figures.
 
     post:
       tags: [Submissions]

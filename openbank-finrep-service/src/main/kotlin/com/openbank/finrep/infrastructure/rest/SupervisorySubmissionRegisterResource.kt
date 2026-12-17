@@ -76,7 +76,9 @@ class SupervisorySubmissionRegisterResource(private val useCase: SupervisorySubm
     @GET
     @Path("/{id}/package")
     @Produces(MediaType.TEXT_PLAIN)
-    @RolesAllowed(Roles.ADMIN, Roles.OPERATOR, Roles.AUDITOR, Roles.VIEWER, Roles.COMPLIANCE)
+    // The figures themselves: the same audience as the FINREP/COREP renders plus the auditor and
+    // the reporting officer, never VIEWER, which sees the register's metadata and hash only.
+    @RolesAllowed(Roles.ADMIN, Roles.OPERATOR, Roles.AUDITOR, Roles.COMPLIANCE)
     suspend fun packageDocument(@PathParam("id") id: UUID): Response {
         val submission = useCase.get(id)
         val content = submission.packageContent

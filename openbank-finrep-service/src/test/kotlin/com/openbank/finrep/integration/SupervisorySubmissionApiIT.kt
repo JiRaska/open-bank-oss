@@ -47,11 +47,14 @@ class SupervisorySubmissionApiIT {
 
     @Test
     @TestSecurity(user = "viewer", roles = ["ROLE_VIEWER"])
-    fun `viewer cannot open a submission`() {
+    fun `viewer reads the register but cannot open a submission or read the figures`() {
         Given {
             contentType("application/json")
             body("""{"templateId":"F01.01","referencePeriod":"2026-03-31","revision":1}""")
         } When { post(path) } Then { statusCode(403) }
+        Given { this } When { get("$path/history") } Then { statusCode(200) }
+        // Authorization runs before the lookup, so an unknown id still answers 403, not 404.
+        Given { this } When { get("$path/00000000-0000-0000-0000-000000000099/package") } Then { statusCode(403) }
     }
 
     @Test
@@ -205,7 +208,7 @@ class SupervisorySubmissionApiIT {
                 }
             }
             conn.prepareStatement(
-                "select count(*) from finrep_submission where template_id = 'F01.01' and reference_period = ?",
+                "select count(*) from finrep_submission where template_id = 'F01.01' and reference_period = ? and revision = 1",
             ).use { st ->
                 st.setObject(1, LocalDate.parse("2026-06-30"))
                 st.executeQuery().use { rs ->
