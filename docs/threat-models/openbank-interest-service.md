@@ -85,6 +85,15 @@ feature setting.
 
 ## 6. Change log
 
+- **2026-12-17** — **Received Catalog cursor responses are counted (#8481).**
+  The existing authenticated read of `GET /api/v2/events` adds a response observer. It counts
+  HTTP `401` and `403` on Interest's existing management metrics endpoint with two fixed
+  status values. No bearer, identity, headers, query, response body or document data enters
+  the metric. It does not read or change the OIDC client, transport, authorization or cursor
+  behavior. Use it as evidence of a received response. Pre-dispatch failures and successful
+  synchronization require their own evidence. Roll back by removing the observer and its
+  registration.
+
 - **2026-12-17** — **ACTIVE account discovery uses the published cursor fields (#18989).**
   The generated Account client reads `hasNextPage` directly. `AccountDirectoryAdapter` follows
   `nextCursor` when another page is indicated, preventing an accrual sweep from silently stopping
