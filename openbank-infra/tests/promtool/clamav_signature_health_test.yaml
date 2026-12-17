@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 rule_files:
-  - prometheus-rules-clamav.yaml
+  - party-prometheus-rules-clamav.yaml
 
 evaluation_interval: 1m
 
@@ -35,6 +35,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, team: platform, namespace: party, pod: clamav-a}
             exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0043-clamav-signatures.md
+              absence: covered-by:ClamAVSignatureMetricsAbsent
               summary: "ClamAV cannot provide fresh signatures"
               description: "Clamd is unavailable, its database is more than 48 hours old, or its build time is implausibly in the future. Check freshclam, the PVC and docs/runbooks/0043-clamav-signatures.md."
   - interval: 1m
@@ -44,9 +46,13 @@ tests:
         values: "1x20"
     alert_rule_test:
       - eval_time: 15m
+        alertname: ClamAVSignaturesStale
+        exp_alerts: []
+      - eval_time: 15m
         alertname: ClamAVSignatureMetricsAbsent
         exp_alerts:
           - exp_labels: {severity: warning, team: platform, namespace: party}
             exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0043-clamav-signatures.md
               summary: "ClamAV signature health is unobserved"
               description: "No freshness metric exists. Check the signature-metrics container, PodMonitor target and party NetworkPolicy before treating ClamAV as healthy."
