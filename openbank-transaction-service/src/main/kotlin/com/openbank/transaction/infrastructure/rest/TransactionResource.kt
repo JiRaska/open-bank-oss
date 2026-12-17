@@ -16,6 +16,7 @@ import com.openbank.libs.spend.SpendCategory
 import com.openbank.libs.synthetic.SyntheticTransferDirection
 import com.openbank.libs.web.SYNTHETIC_TAINT_PROPERTY
 import com.openbank.libs.web.SyntheticTaintContext
+import com.openbank.libs.web.SyntheticTaintRelay
 import com.openbank.transaction.application.port.`in`.GetTransactionQuery
 import com.openbank.transaction.application.port.`in`.InitiateTransactionCommand
 import com.openbank.transaction.application.port.`in`.ListTransactionsQuery
@@ -188,6 +189,7 @@ class TransactionResource(
 
     @POST
     @Path("/synthetic-transfer")
+    @SyntheticTaintRelay("openbank-edge", enabledProperty = "openbank.synthetic-transfer.relay-enabled")
     @RolesAllowed(Roles.API, Roles.OPERATOR)
     @Authorize(action = "transaction.create", resource = "")
     @Operation(summary = "Initiate the customer-edge synthetic own-account transfer")

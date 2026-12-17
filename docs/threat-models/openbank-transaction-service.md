@@ -434,6 +434,12 @@ Outbox v2 acknowledges `transaction_outbox` rows only when a dispatcher owns the
   rows default to ordinary origin. Trust-list activation and canary scheduling require review after
   the transaction workers and ledger route are deployed.
 
+- **2026-12-17** — The `/api/v1/transactions/synthetic-transfer` method may accept taint only from
+  the verified `openbank-edge` client when `openbank.synthetic-transfer.relay-enabled` is explicitly
+  true. The flag is off when absent or false. This is a method-scoped relay; it does not add Edge to
+  Transaction's service-wide synthetic trust list, and ordinary transaction initiation remains
+  untainted by an Edge-supplied marker.
+
 - **2026-08-24** — Synthetic-journey taint now propagates over this service's existing internal balance, FX and ledger REST clients through `SyntheticTaintClientFilter` (ADR-0252, #4348). This adds no caller, endpoint, network-policy edge, privilege or transaction-control bypass. It preserves the marker before a downstream persistence/event boundary; a fleet gate requires every new client to choose propagation or a reasoned external boundary.
 
 - **2026-08-19** — `ApprovalResource` served only `PATCH /{id}` (decide), so a
