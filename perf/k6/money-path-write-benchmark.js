@@ -10,6 +10,7 @@
 // journals) — it must never run against a shared cluster where other work depends on that
 // data. Target the docker-compose stack (openbank-infra/docker-compose.yml), never the
 // sandbox EKS PERF_LEDGER_URL/PERF_TXN_URL used by money-path-smoke.js's perf-baseline.yml.
+// Origins are restricted to loopback and HTTP redirects are refused before following them.
 //
 // Prerequisites (see perf/reports/ for the exact command + versions used for the committed
 // baseline numbers, and the real gaps this run surfaced):
@@ -38,9 +39,20 @@ import http from "k6/http";
 import { check, sleep } from "k6";
 import { Trend, Counter } from "k6/metrics";
 
-const ACCOUNT_URL = __ENV.ACCOUNT_URL || "http://localhost:8100";
-const TXN_URL = __ENV.TXN_URL || "http://localhost:8102";
-const KEYCLOAK_URL = __ENV.KEYCLOAK_URL || "http://localhost:8080";
+function loopbackOrigin(variable, fallback) {
+  const match = /^(https?):\/\/(localhost|127\.0\.0\.1|\[::1\])(?::([1-9][0-9]{0,4}))?\/?$/
+    .exec(__ENV[variable] ?? fallback);
+  if (!match || (match[3] && Number(match[3]) > 65535)) {
+    throw new Error(`${variable} must be a loopback HTTP(S) origin with no path, credentials or query`);
+  }
+  const [, scheme, hostname, port] = match;
+  const address = hostname === "localhost" ? "127.0.0.1" : hostname;
+  return `${scheme}://${address}${port ? `:${port}` : ""}`;
+}
+
+const ACCOUNT_URL = loopbackOrigin("ACCOUNT_URL", "http://localhost:8100");
+const TXN_URL = loopbackOrigin("TXN_URL", "http://localhost:8102");
+const KEYCLOAK_URL = loopbackOrigin("KEYCLOAK_URL", "http://localhost:8080");
 // Dev-only confidential client, service-account role ROLE_OPERATOR (openbank-realm.json).
 // NEVER a real credential — same value as openbank-infra/docker/keycloak/realm/openbank-realm.json.
 const CLIENT_ID = __ENV.CLIENT_ID || "openbank-services";
@@ -71,10 +83,10 @@ function getToken() {
   const res = http.post(
     `${KEYCLOAK_URL}/realms/openbank/protocol/openid-connect/token`,
     { grant_type: "client_credentials", client_id: CLIENT_ID, client_secret: CLIENT_SECRET },
-    { headers: { "Content-Type": "application/x-www-form-urlencoded" } },
+    { headers: { "Content-Type": "application/x-www-form-urlencoded" }, redirects: 0 },
   );
   if (res.status !== 200) {
-    throw new Error(`token request failed: ${res.status} ${res.body}`);
+    throw new Error(`token request failed: HTTP ${res.status}`);
   }
   return res.json("access_token");
 }
@@ -99,6 +111,7 @@ function openAccount(token) {
       legalName: "K6 Benchmark Account",
     }),
     {
+      redirects: 0,
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
@@ -107,7 +120,7 @@ function openAccount(token) {
     },
   );
   if (res.status !== 201) {
-    throw new Error(`account creation failed: ${res.status} ${res.body}`);
+    throw new Error(`account creation failed: HTTP ${res.status}`);
   }
   return res.json("id");
 }
@@ -127,6 +140,7 @@ function postTransaction(token, type, sourceAccountId, targetAccountId, amount) 
       description: "k6 money-path write benchmark",
     }),
     {
+      redirects: 0,
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
@@ -144,7 +158,11 @@ function postTransaction(token, type, sourceAccountId, targetAccountId, amount) 
 
 export function setup() {
   const token = getToken();
-  const fund = (id) => postTransaction(token, "CREDIT", null, id, FUNDING_AMOUNT);
+  function fund(id) {
+    if (!postTransaction(token, "CREDIT", null, id, FUNDING_AMOUNT)) {
+      throw new Error("account funding failed; no benchmark scenarios were started");
+    }
+  }
 
   const independentAccounts = [];
   for (let i = 0; i < INDEPENDENT_POOL_SIZE; i++) {
