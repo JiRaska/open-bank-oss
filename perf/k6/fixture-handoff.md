@@ -53,3 +53,30 @@ manifest to the local run receiver, and requires the existing authenticated Edge
 verification before exiting. It still does not dispatch transfer scenarios. The owner plan and
 private Party-token file remain required; the manifest is not treated as proof of ownership or
 funding.
+
+For a single normal-route write smoke, additionally set:
+
+- `FIXTURE_CUSTOMER_EDGE_WRITE_MODE=true`
+- `FIXTURE_CUSTOMER_EDGE_WRITE_SMOKE=true`
+- `FIXTURE_CUSTOMER_EDGE_URL=http://127.0.0.1:<port>`
+- `FIXTURE_CUSTOMER_TOKENS_FILE` to a private local JSON file
+
+This mode requires the prepared manifest, owner plan, fixture handoff, and successful read-only
+owner/funding verification. It sends exactly one `POST /customer/v1/transfers` through the
+Customer Edge using a per-Party bearer and a fresh `Idempotency-Key`; each selected source and
+target comes from the same verified Party group. The private token file has this shape and must
+contain exactly one locally issued customer token for each Party in the owner plan:
+
+```json
+{
+  "schema_version": 1,
+  "party_tokens": {
+    "<party UUID>": "<locally issued customer bearer>"
+  }
+}
+```
+
+The bearer file must stay outside the repository and fixture handoff. Customer Edge still
+enforces its normal `ROLE_CUSTOMER`, OPA, party ownership, and Transaction path; setup does not
+mint, copy, or forward these credentials. The origin must be literal `http://127.0.0.1:<port>`
+and redirects are refused. This one-request smoke is not a capacity measurement or qualification.

@@ -45,6 +45,12 @@ import {
   validateFixtureOwnerPlan,
   validateFixtureOwnerOrigin,
 } from "./fixture-owner-assignments.mjs";
+import {
+  buildSamePartyTransferPairs,
+  customerTransferRequest,
+  parseCustomerPartyTokens,
+  validateCustomerEdgeOrigin,
+} from "./customer-edge-write-mode.mjs";
 
 function loopbackOrigin(variable, fallback) {
   const match = /^(https?):\/\/(localhost|127\.0\.0\.1|\[::1\])(?::([1-9][0-9]{0,4}))?\/?$/
@@ -80,19 +86,48 @@ const PREPARED_FIXTURE_MANIFEST_CONFIGURED = Boolean(__ENV.FIXTURE_PREPARED_MANI
 const PREPARED_FIXTURE_MANIFEST_JSON = PREPARED_FIXTURE_MANIFEST_CONFIGURED
   ? open(__ENV.FIXTURE_PREPARED_MANIFEST_FILE)
   : null;
+const CUSTOMER_EDGE_WRITE_ENABLED = __ENV.FIXTURE_CUSTOMER_EDGE_WRITE_MODE === "true";
+const CUSTOMER_EDGE_WRITE_SMOKE = __ENV.FIXTURE_CUSTOMER_EDGE_WRITE_SMOKE === "true";
+const CUSTOMER_TOKENS_JSON = CUSTOMER_EDGE_WRITE_ENABLED && __ENV.FIXTURE_CUSTOMER_TOKENS_FILE
+  ? open(__ENV.FIXTURE_CUSTOMER_TOKENS_FILE)
+  : null;
+if (__ENV.FIXTURE_CUSTOMER_EDGE_WRITE_MODE && !["true", "false"].includes(__ENV.FIXTURE_CUSTOMER_EDGE_WRITE_MODE)) {
+  throw new Error("FIXTURE_CUSTOMER_EDGE_WRITE_MODE must be 'true' or 'false'");
+}
+if (__ENV.FIXTURE_CUSTOMER_EDGE_WRITE_SMOKE && !["true", "false"].includes(__ENV.FIXTURE_CUSTOMER_EDGE_WRITE_SMOKE)) {
+  throw new Error("FIXTURE_CUSTOMER_EDGE_WRITE_SMOKE must be 'true' or 'false'");
+}
+if (CUSTOMER_EDGE_WRITE_SMOKE && !CUSTOMER_EDGE_WRITE_ENABLED) {
+  throw new Error("FIXTURE_CUSTOMER_EDGE_WRITE_SMOKE requires FIXTURE_CUSTOMER_EDGE_WRITE_MODE=true");
+}
+if (CUSTOMER_EDGE_WRITE_ENABLED && !CUSTOMER_EDGE_WRITE_SMOKE) {
+  throw new Error("customer Edge write mode currently requires the bounded one-iteration smoke");
+}
+if (CUSTOMER_EDGE_WRITE_ENABLED) {
+  if (!PREPARED_FIXTURE_MANIFEST_CONFIGURED || !__ENV.FIXTURE_CUSTOMER_TOKENS_FILE
+      || CUSTOMER_TOKENS_JSON === null || !__ENV.FIXTURE_CUSTOMER_EDGE_URL
+      || !OWNER_VERIFICATION_ENABLED || !__ENV.FIXTURE_HANDOFF_URL
+      || OWNER_PREFLIGHT_ONLY) {
+    throw new Error("customer Edge write mode requires a prepared manifest, Party tokens, owner verification, handoff, and write-mode execution");
+  }
+  validateCustomerEdgeOrigin(__ENV.FIXTURE_CUSTOMER_EDGE_URL);
+}
 if (__ENV.FIXTURE_OWNER_PREFLIGHT_ONLY && !["true", "false"].includes(__ENV.FIXTURE_OWNER_PREFLIGHT_ONLY)) {
   throw new Error("FIXTURE_OWNER_PREFLIGHT_ONLY must be 'true' or 'false'");
 }
 if (PREPARED_FIXTURE_MANIFEST_CONFIGURED && !PREPARED_FIXTURE_MANIFEST_JSON.trim()) {
   throw new Error("FIXTURE_PREPARED_MANIFEST_FILE must contain a prepared manifest");
 }
-if (PREPARED_FIXTURE_MANIFEST_JSON !== null && !OWNER_PREFLIGHT_ONLY) {
+if (PREPARED_FIXTURE_MANIFEST_JSON !== null && !OWNER_PREFLIGHT_ONLY && !CUSTOMER_EDGE_WRITE_ENABLED) {
   throw new Error("FIXTURE_PREPARED_MANIFEST_FILE requires FIXTURE_OWNER_PREFLIGHT_ONLY=true");
 }
 
 const postLatency = new Trend("txn_post_ms", true);
 const postSuccess = new Counter("txn_post_success");
 const postFailure = new Counter("txn_post_failure");
+const customerEdgePostLatency = new Trend("customer_edge_transfer_ms", true);
+const customerEdgePostSuccess = new Counter("customer_edge_transfer_success");
+const customerEdgePostFailure = new Counter("customer_edge_transfer_failure");
 
 // k6 v0.53+ exposes the WebCrypto API as a global (no import) — no remote jslib dependency,
 // no hand-rolled Math.random() UUID (CodeQL correctly flags Math.random() feeding anything
@@ -179,6 +214,28 @@ function postTransaction(token, type, sourceAccountId, targetAccountId, amount) 
   return ok;
 }
 
+function postCustomerEdgeTransfer(group, pair) {
+  const token = group.token;
+  const request = customerTransferRequest(
+    __ENV.FIXTURE_CUSTOMER_EDGE_URL,
+    group.party_id,
+    token,
+    pair,
+    uuidv4(),
+    TRANSFER_AMOUNT,
+  );
+  const start = Date.now();
+  const response = http.post(request.url, request.body, {
+    ...request.params,
+    tags: { name: "customer_edge_transfer" },
+  });
+  customerEdgePostLatency.add(Date.now() - start);
+  const ok = response.status === 201;
+  ok ? customerEdgePostSuccess.add(1) : customerEdgePostFailure.add(1);
+  check(response, { "customer Edge transfer 201": () => ok });
+  return ok;
+}
+
 export function setup() {
   const handoffEnabled = Boolean(__ENV.FIXTURE_HANDOFF_URL);
   const ownerUrl = __ENV.FIXTURE_OWNER_VERIFICATION_URL;
@@ -241,6 +298,21 @@ export function setup() {
     }
   }
 
+  const assignments = ownerPlan
+    ? buildFixtureOwnerAssignments(independentAccounts, contentionAccounts, ownerPlan)
+    : null;
+  let customerEdgeGroups = null;
+  if (CUSTOMER_EDGE_WRITE_ENABLED) {
+    const tokens = parseCustomerPartyTokens(CUSTOMER_TOKENS_JSON, assignments);
+    customerEdgeGroups = buildSamePartyTransferPairs([
+      ...assignments.independent_groups,
+      ...assignments.contention_groups,
+    ]).map((group) => ({
+      ...group,
+      token: tokens[group.party_id],
+    }));
+  }
+
   // Optional fixture bridge for a separately-run local harness. It receives only synthetic
   // account IDs and funding metadata; the Keycloak token and client secret stay inside k6.
   // Leaving FIXTURE_HANDOFF_URL unset preserves the original benchmark behavior.
@@ -249,7 +321,6 @@ export function setup() {
     handoffFixtureManifest((url, body, params) => http.post(url, body, params), __ENV.FIXTURE_HANDOFF_URL, manifest);
   }
   if (ownerPlan) {
-    const assignments = buildFixtureOwnerAssignments(independentAccounts, contentionAccounts, ownerPlan);
     handoffFixtureOwnerAssignments(
       (url, body, params) => http.post(url, body, params),
       ownerUrl,
@@ -257,14 +328,13 @@ export function setup() {
     );
   }
 
-  return { token, independentAccounts, contentionAccounts };
+  return { token, independentAccounts, contentionAccounts, customerEdgeGroups };
 }
 
 export const options = {
-  // Owner verification is bounded by the local observer; setup may create/fund the fixture or
-  // consume an already prepared manifest without business writes. The transfer scenarios remain
-  // unchanged unless the explicit preflight-only mode is selected.
-  setupTimeout: OWNER_VERIFICATION_ENABLED ? "15m" : "60s",
+  // Owner verification is bounded by the local observer. Customer Edge writes are a separate,
+  // explicit one-iteration smoke; they consume a prepared fixture and never create or fund data.
+  setupTimeout: CUSTOMER_EDGE_WRITE_ENABLED ? "120s" : OWNER_VERIFICATION_ENABLED ? "15m" : "60s",
   scenarios: OWNER_PREFLIGHT_ONLY ? {
     // Setup verifies each Party/account through Customer Edge. It may create/fund a fixture or
     // consume an already prepared manifest; this mode never dispatches transfer workload.
@@ -273,6 +343,14 @@ export const options = {
       vus: 1,
       iterations: 1,
       exec: "ownerFixturePreflight",
+    },
+  } : CUSTOMER_EDGE_WRITE_SMOKE ? {
+    customer_edge_write_smoke: {
+      executor: "shared-iterations",
+      vus: 1,
+      iterations: 1,
+      maxDuration: "60s",
+      exec: "customerEdgeWriteSmoke",
     },
   } : {
     // Uncontended baseline: each iteration picks a random distinct pair from a pool large
@@ -349,4 +427,15 @@ export function contentionWrites(data) {
 
 export function ownerFixturePreflight() {
   check(true, { "owned fixture verification completed": (verified) => verified === true });
+}
+
+export function customerEdgeWriteSmoke(data) {
+  if (!data.customerEdgeGroups || data.customerEdgeGroups.length === 0) {
+    throw new Error("customer Edge write smoke requires verified Party account groups");
+  }
+  const group = data.customerEdgeGroups[0];
+  const pair = group.pairs[0];
+  if (!postCustomerEdgeTransfer(group, pair)) {
+    throw new Error("customer Edge write smoke did not receive HTTP 201");
+  }
 }
