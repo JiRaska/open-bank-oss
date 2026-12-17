@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: product-catalog
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "12fbf35bad19e7ad"
+    openbank.tech/policy-checksum: "d4f4b88bae9f38fc"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1132,6 +1132,17 @@ data:
     	"service-account-openbank-document",
     	"service-account-openbank-billing",
     	"service-account-openbank-lending",
+    }
+
+    # ADR-0341: Interest polls Catalog events and rereads the published revision and its offering.
+    # Keep the existing named Interest grant on catalog.read alone; it has no passport or write use.
+    allowed_reasons contains "service-interest-catalog-read" if {
+        input.principal.type == "HUMAN"
+        input.principal.service_account == true
+        machine_named("service-account-openbank-interest")
+        "ROLE_API" in input.principal.roles
+        "CATALOG_SCOPE_READ" in input.principal.roles
+        input.action == "catalog.read"
     }
 
     # ADR-0383 U7 markets.* MCP read tools. mcp-service reads passport grants (list, get) and dry-runs

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.4](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.20.3...customer-edge-v1.20.4) (2026-12-16)
+
+
+### Security
+
+* **customer-edge:** require inbound token audience ([#19056](https://github.com/JiRaska/open-bank-oss/issues/19056)) ([1873216](https://github.com/JiRaska/open-bank-oss/commit/1873216b3fe20d461543fef0dd7fbab08ea43acb))
+
 ## [1.20.3](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.20.2...customer-edge-v1.20.3) (2026-12-13)
 
 
