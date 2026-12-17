@@ -20,8 +20,10 @@ const KEV_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 export const QUERIES = {
   operatorUp: 'up{job="trivy-operator"}',
-  // Last SUCCESSFUL scrape: a failed scrape writes up=0 and would keep the timestamp advancing.
-  operatorScrapedAt: 'max(timestamp(up{job="trivy-operator"} == 1))',
+  // Last SUCCESSFUL scrape within 3h. A failed scrape writes up=0 with a fresh timestamp, so
+  // filter up == 1; and an instant query only looks back ~5m, so a subquery is what lets the
+  // 2h staleness threshold actually be reached instead of collapsing to "not scraped".
+  operatorScrapedAt: 'max(max_over_time(timestamp(up{job="trivy-operator"} == 1)[3h:1m]))',
   inventorySize: 'count(trivy_image_vulnerabilities)',
   vulnerabilityRows: 'trivy_vulnerability_id{severity=~"Critical|High|Medium"}',
   severityTotal: 'sum(trivy_image_vulnerabilities{severity=~"Critical|High|Medium"})',

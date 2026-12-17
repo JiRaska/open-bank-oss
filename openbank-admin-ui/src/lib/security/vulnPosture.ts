@@ -227,20 +227,26 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
     || i.cronJobJobs === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
-  if (i.operatorUp.length === 0) return unknown('operator-not-scraped', kevKnown)
-  const scrapedAtSec = Math.max(...i.operatorScrapedAt.map(s => s.value))
-  const observedAt = Number.isFinite(scrapedAtSec) ? new Date(scrapedAtSec * 1000).toISOString() : null
-  const scanned = i.inventorySize.reduce((n, s) => n + s.value, 0)
-  if (scanned <= 0) return unknown('no-image-scanned-yet', kevKnown, observedAt)
-  const up = i.operatorUp.some(s => s.value === 1)
-  const fresh = observedAt !== null && i.now - scrapedAtSec * 1000 <= STALE_AFTER_MS
-  if (!up || !fresh) {
+  // operatorScrapedAt is the last SUCCESSFUL scrape over a 3h window, so it survives a
+  // restart in which the target briefly disappears. Order matters:
+  //   no successful scrape in 3h            -> unknown (never scraped, or gone for good)
+  //   target present and reporting up == 0  -> stale  (operator down right now)
+  //   last success older than 2h            -> stale
+  //   target absent but success within 2h   -> carry on (restart tolerance)
+  const scrapedAtSec = i.operatorScrapedAt.length ? Math.max(...i.operatorScrapedAt.map(s => s.value)) : NaN
+  if (!Number.isFinite(scrapedAtSec)) return unknown('operator-not-scraped', kevKnown)
+  const observedAt = new Date(scrapedAtSec * 1000).toISOString()
+  const down = i.operatorUp.length > 0 && !i.operatorUp.some(s => s.value === 1)
+  const old = i.now - scrapedAtSec * 1000 > STALE_AFTER_MS
+  if (down || old) {
     return {
       state: 'stale', counts: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
       suppressedByVex: null, observedAt, source: 'trivy-operator',
-      reason: !up ? 'operator-down' : 'scrape-older-than-2h', coverage: null,
+      reason: down ? 'operator-down' : 'scrape-older-than-2h', coverage: null,
     }
   }
+  const scanned = i.inventorySize.reduce((n, s) => n + s.value, 0)
+  if (scanned <= 0) return unknown('no-image-scanned-yet', kevKnown, observedAt)
   // The per-CVE metric is a separate operator switch (metricsVulnIdEnabled). If images report
   // findings but no per-CVE series exist, counting the rows would read as a clean zero.
   const totalFindings = i.severityTotal.reduce((n, s) => n + s.value, 0)
