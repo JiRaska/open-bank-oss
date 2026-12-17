@@ -114,8 +114,8 @@ Soubor `build.gradle.kts` této služby neuvádí závislosti, které sdílí ka
 
 `POST /api/v1/transactions/synthetic-transfer` vyžaduje ověřenou službu `openbank-edge` a
 potvrzení syntetického původu filtrem požadavků. Relay na této metodě je vypnutý, pokud není
-nastaveno `openbank.synthetic-transfer.relay-enabled=true`; nepřidává důvěryhodný principal
-na úrovni celé služby. Z podkladů testovací sady vytvoří převod
+nastaveno `openbank.synthetic-transfer.relay-enabled=true`; endpoint toto nastavení vyžaduje bez ohledu na seznam
+důvěryhodných identit služby. Z podkladů testovací sady vytvoří převod
 0,01 CZK s výjimkou pro vlastní účty. Subjekt, aktuální datum účtování v zóně Europe/Prague a směr
 tvoří denní idempotentní klíč. Edge ho posílá v hlavičce `Idempotency-Key` a služba Transaction
 odmítne jinou hodnotu. Nový odchozí převod se uzavírá 305 sekund před bankovní půlnocí.
