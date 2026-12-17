@@ -4208,6 +4208,7 @@ gates:
       python3 .github/scripts/merge-train.py --self-test-shard 0/4
       python3 .github/scripts/test-merge-train-owner-approval.py
       python3 .github/scripts/test-merge-train-close-linked-issues.py
+      python3 .github/scripts/test-merge-train-trusted-source.py
       python3 .github/scripts/e2e/merge-train-gates-yaml.test.py
     selftest_expect: pass
     # The synthetic self-test's own inputs only (#17006). The cases that read the REAL tree (every
@@ -4224,6 +4225,7 @@ gates:
       - .github/scripts/test-merge-train-main-red-freshness.py
       - .github/scripts/test-merge-train-owner-approval.py
       - .github/scripts/test-merge-train-close-linked-issues.py
+      - .github/scripts/test-merge-train-trusted-source.py
       - .github/scripts/e2e/merge-train-gates-yaml.test.py
       - .github/scripts/check-security-checklist.py
       - .github/scripts/regen-derived.sh

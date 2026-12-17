@@ -83,6 +83,9 @@ def main():
         execute_file("statement", "V2__account_registry.sql")
         execute_file("billing", "V1__init_billing.sql")
         execute_file("billing", "V4__add_fee_reversal.sql")
+        execute_file("interest", "V1__init_interest.sql")
+        execute_file("interest", "V3__withholding_tax.sql")
+        execute_file("interest", "V6__one_capitalization_per_period.sql")
         psql(f"""
             CREATE ROLE fixture_reader;
             GRANT SELECT (account_id) ON account_registry TO fixture_reader;
@@ -220,6 +223,43 @@ def main():
                 FROM assessed_fee;
         """)
         assert assessed() == {"status": "INCOMPLETE_AMBIGUOUS"}
+        interest_sql = (HERE / "interest-capitalization-receipt.sql").read_text()
+
+        def capitalization(**overrides):
+            params = "".join(
+                f"\\set {key} '{value}'\n"
+                for key, value in (PARAMETERS | overrides).items()
+            )
+            return json.loads(psql(role + params + interest_sql), parse_float=Decimal)
+
+        psql(f"""
+            GRANT SELECT (id, account_id, currency, ledger_entry_id, product_id,
+                          period_from, period_to, capitalized_amount)
+                ON interest_capitalizations TO fixture_reader;
+            INSERT INTO interest_capitalizations (
+                id, account_id, product_id, period_from, period_to, total_accrued,
+                capitalized_amount, currency, ledger_entry_id
+            ) VALUES ('{FIXTURES["RECEIPT"]}', '{ACCOUNT}', 'fixture-product',
+                      '2026-08-01', '2026-08-31', 14.500000, 12.0000, 'CZK', '{JOURNAL}');
+        """)
+        extracted = capitalization()
+        assert extracted["status"] == "RECEIPT_EXTRACTED"
+        (receipt,) = extracted["producerReceipts"]
+        assert str(receipt["facts"]["netAmount"]) == "12.0000"
+        assert "totalAccrued" not in receipt["facts"]
+        capture = FIXTURES["fixture"]()
+        capture["producerReceipts"] = [receipt]
+        assert FIXTURES["plan"](capture)["counts"] == {"ready_for_owner_review": 1}
+        assert capitalization(window_to="2026-08-30") == {"status": "INCOMPLETE_WINDOW"}
+        assert capitalization(currency="EUR") == {"status": "INCOMPLETE_MISSING"}
+        psql("""
+            INSERT INTO interest_capitalizations (
+                account_id, product_id, period_from, period_to, total_accrued,
+                capitalized_amount, currency, ledger_entry_id
+            ) SELECT account_id, 'other-product', period_from, period_to, total_accrued,
+                     capitalized_amount, currency, ledger_entry_id FROM interest_capitalizations;
+        """)
+        assert capitalization() == {"status": "INCOMPLETE_AMBIGUOUS"}
         print(
             "Owner-export fixture: read-only pages, column scope, digest, validator, reversal and refusal checks passed"
         )
