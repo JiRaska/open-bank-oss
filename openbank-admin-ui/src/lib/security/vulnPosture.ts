@@ -165,6 +165,8 @@ export interface PostureInputs {
   runningContainers: PromSample[] | null
   /** `kube_pod_owner` samples (pod -> controlling owner). */
   podOwners: PromSample[] | null
+  /** `kube_job_owner{owner_kind="CronJob"}`: Jobs a CronJob owns (Trivy does not scan these). */
+  cronJobJobs: PromSample[] | null
   vex: VexIndex
   /** KEV catalogue ids; null when the catalogue could not be read. */
   kev: ReadonlySet<string> | null
@@ -174,26 +176,24 @@ export interface PostureInputs {
 /** Namespaces the operator is configured not to scan (excludeNamespaces in gitops/apps/trivy-operator.yaml). */
 export const UNSCANNED_NAMESPACES = new Set(['arc-runners', 'kube-node-lease'])
 /** Owner kinds Trivy reports under the owner; any other owner (or none) reports as the Pod. */
-const REPORTED_OWNER_KINDS = new Set(['ReplicaSet', 'ReplicationController', 'DaemonSet', 'StatefulSet'])
-/**
- * Job-owned pods are not required: Trivy skips Jobs a CronJob owns, and a Job is short-lived,
- * so it would either never be reported or hold the posture in `partial` for no real gap.
- */
-const UNREQUIRED_OWNER_KINDS = new Set(['Job'])
+const REPORTED_OWNER_KINDS = new Set(['ReplicaSet', 'ReplicationController', 'DaemonSet', 'StatefulSet', 'Job'])
 
 /**
  * Running containers that have no vulnerability report. Trivy keys a report by the pod's
  * controlling owner for ReplicaSet/DaemonSet/StatefulSet/Job and by the Pod itself otherwise
  * (e.g. CNPG instance pods, owned by a Cluster CR).
  */
-export function coverageOf(runningContainers: PromSample[], podOwners: PromSample[], reportKeys: PromSample[]): {
+export function coverageOf(runningContainers: PromSample[], podOwners: PromSample[], reportKeys: PromSample[],
+  cronJobJobs: PromSample[] = []): {
   running: number; scanned: number; missing: string[]
 } {
   const owner = new Map<string, { kind: string; name: string } | null>()
+  const cronOwned = new Set(cronJobJobs.filter(j => j.metric.owner_kind === 'CronJob').map(j => `${j.metric.namespace}/${j.metric.job_name}`))
   for (const o of podOwners) {
     const m = o.metric
     if (m.owner_is_controller !== 'true') continue
-    if (UNREQUIRED_OWNER_KINDS.has(m.owner_kind ?? '')) { owner.set(`${m.namespace}/${m.pod}`, null); continue }
+    // Trivy skips Jobs a CronJob owns (and only those): their pods are not required.
+    if (m.owner_kind === 'Job' && cronOwned.has(`${m.namespace}/${m.owner_name}`)) { owner.set(`${m.namespace}/${m.pod}`, null); continue }
     if (!REPORTED_OWNER_KINDS.has(m.owner_kind ?? '')) continue
     owner.set(`${m.namespace}/${m.pod}`, { kind: m.owner_kind, name: m.owner_name })
   }
@@ -223,7 +223,8 @@ function unknown(reason: string, kevKnown: boolean, observedAt: string | null = 
 export function summarisePosture(i: PostureInputs): PostureSummary {
   const kevKnown = i.kev !== null
   if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null || i.vulnerabilityRows === null
-    || i.severityTotal === null || i.reportKeys === null || i.runningContainers === null || i.podOwners === null) {
+    || i.severityTotal === null || i.reportKeys === null || i.runningContainers === null || i.podOwners === null
+    || i.cronJobJobs === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
   if (i.operatorUp.length === 0) return unknown('operator-not-scraped', kevKnown)
@@ -246,7 +247,7 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   if (totalFindings > 0 && i.vulnerabilityRows.length === 0) {
     return unknown('per-cve-metric-missing', kevKnown, observedAt)
   }
-  const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys)
+  const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs)
   if (cov.running === 0) return unknown('no-running-inventory', kevKnown, observedAt)
   const { findings, suppressed } = foldFindings(i.vulnerabilityRows, i.vex, i.kev)
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0 }

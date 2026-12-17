@@ -39,6 +39,7 @@ function inputs(over: Partial<PostureInputs> = {}): PostureInputs {
     reportKeys: REPORTS,
     runningContainers: RUNNING,
     podOwners: OWNERS,
+    cronJobJobs: [],
     vex: NO_VEX,
     kev: new Set<string>(),
     now: NOW,
@@ -51,6 +52,7 @@ describe('no silent zero (vuln-posture-no-silent-zero)', () => {
     ['prometheus unreachable', { operatorUp: null, operatorScrapedAt: null, inventorySize: null, vulnerabilityRows: null }, 'unknown'],
     ['one query failed', { vulnerabilityRows: null }, 'unknown'],
     ['coverage query failed', { runningContainers: null }, 'unknown'],
+    ['cronjob ownership query failed', { cronJobJobs: null }, 'unknown'],
     ['per-CVE metric missing while images report findings', { severityTotal: [{ metric: {}, value: 42 }], vulnerabilityRows: [] }, 'unknown'],
     ['no running inventory to compare against', { runningContainers: [] }, 'unknown'],
     ['operator never scraped', { operatorUp: [], operatorScrapedAt: [] }, 'unknown'],
@@ -166,17 +168,20 @@ describe('coverage', () => {
     expect(coverageOf(running, owners, reports.slice(0, 1)).missing).toEqual(['ledger/Pod/ledger-db-1/postgres'])
   })
 
-  it('does not require Job-owned pods and keys ReplicationController pods by the controller', () => {
+  it('exempts only CronJob-owned Jobs; a standalone Job stays required; RC pods key by controller', () => {
     const running: PromSample[] = [
       { metric: { namespace: 'ops', pod: 'cron-123-x', container: 'job' }, value: 1 },
+      { metric: { namespace: 'ops', pod: 'batch-1-y', container: 'job' }, value: 1 },
       { metric: { namespace: 'ops', pod: 'rc-a-1', container: 'app' }, value: 1 },
     ]
     const owners: PromSample[] = [
       { metric: { namespace: 'ops', pod: 'cron-123-x', owner_kind: 'Job', owner_name: 'cron-123', owner_is_controller: 'true' }, value: 1 },
+      { metric: { namespace: 'ops', pod: 'batch-1-y', owner_kind: 'Job', owner_name: 'batch-1', owner_is_controller: 'true' }, value: 1 },
       { metric: { namespace: 'ops', pod: 'rc-a-1', owner_kind: 'ReplicationController', owner_name: 'rc-a', owner_is_controller: 'true' }, value: 1 },
     ]
+    const cron: PromSample[] = [{ metric: { namespace: 'ops', job_name: 'cron-123', owner_kind: 'CronJob', owner_name: 'cron' }, value: 1 }]
     const reports: PromSample[] = [{ metric: { namespace: 'ops', resource_kind: 'ReplicationController', resource_name: 'rc-a', container_name: 'app' }, value: 1 }]
-    expect(coverageOf(running, owners, reports)).toEqual({ running: 1, scanned: 1, missing: [] })
+    expect(coverageOf(running, owners, reports, cron)).toEqual({ running: 2, scanned: 1, missing: ['ops/Job/batch-1/job'] })
   })
 })
 
