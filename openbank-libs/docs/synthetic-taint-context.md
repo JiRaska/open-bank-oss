@@ -47,6 +47,14 @@ annotation on the matched method. A missing annotation, unavailable method
 metadata or different client ID contributes no relay grant. The method still
 runs its normal application authorization checks.
 
+The optional `enabledProperty` annotation member adds a configuration gate for
+relays that must remain off until a dedicated fixture is configured. The
+property must resolve to `true`; missing, false or unreadable values grant no
+relay. Leaving `enabledProperty` empty preserves the original annotation
+behavior for existing callers. The gate only controls taint classification
+for the matched method: it does not bypass route roles, OPA, workload identity
+checks or any request-specific fixture validation.
+
 Ledger uses this scope for Transaction on the dedicated synthetic branch
 payment method. The handler requires a positive decision from either request
 carrier before it writes a journal. The Ledger fixture seed uses its existing
