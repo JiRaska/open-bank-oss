@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.47.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.1...admin-ui-v4.47.2) (2026-12-16)
+
+
+### Security
+
+* **admin-ui:** update Vite to the patched release ([#19071](https://github.com/JiRaska/open-bank-oss/issues/19071)) ([09f79c3](https://github.com/JiRaska/open-bank-oss/commit/09f79c3c39c9b056df77fd196bf8eae90f99977f))
+
 ## [4.47.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.0...admin-ui-v4.47.1) (2026-12-16)
 
 

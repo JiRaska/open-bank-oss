@@ -207,6 +207,18 @@ client attributes. An existing realm skips startup import, so apply the same att
 the disaster-recovery import through [runbook 0009](../../../../docs/runbooks/0009-keycloak-realm-import-reconcile.md).
 To roll back the running client, remove the attribute so it inherits the realm theme.
 
+## Developer Memory login theme
+
+The `developer-memory-console` client selects `developer-memory`, which shows the
+Galaxy of Memories artwork and uses Keycloak's standard login templates. Run
+`bash gen-theme-configmap.sh` after updating the theme sources.
+
+After the reviewed GitOps change syncs and Keycloak is ready, set
+`attributes.login_theme=developer-memory` on the existing console client in the
+staff realm, preserving its other attributes. Reconcile the disaster-recovery
+import using [runbook 0009](../../../../docs/runbooks/0009-keycloak-realm-import-reconcile.md).
+Remove the client attribute to restore the shared realm theme.
+
 ## Relocated prose
 
 The five comments removed from `customers-realm-template.json`, by path.

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "issue": 16630,
+  "stage": "capacity",
+  "review": {
+    "status": "approved",
+    "reviewer": "synthetic-fixture",
+    "evidence_ref": "synthetic-only:capacity-review"
+  },
+  "rollout": {
+    "replicas": 10,
+    "max_surge": 1,
+    "steps": [
+      { "weight": 10, "maximum_canary_endpoint_fraction": 0.1 },
+      { "weight": 30, "maximum_canary_endpoint_fraction": 0.3 },
+      { "weight": 100, "maximum_canary_endpoint_fraction": 1.0 }
+    ]
+  },
+  "database": {
+    "max_connections": 100,
+    "non_pilot_reserve": 20,
+    "reactive_max_per_pod": 4,
+    "jdbc_max_per_pod": 2,
+    "caps_explicit_in_service_config": true,
+    "caps_reviewed": true,
+    "reserve_reviewed": true,
+    "cap_config_evidence": "synthetic-only:explicit-service-pool-caps",
+    "capacity_evidence": "synthetic-only:database-capacity-review"
+  }
+}

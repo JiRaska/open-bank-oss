@@ -1,6 +1,6 @@
 {
   "openbank-account-service": "0.45.0",
-  "openbank-admin-ui": "4.47.1",
+  "openbank-admin-ui": "4.47.2",
   "openbank-agent-service": "1.37.0",
   "openbank-aml-service": "0.22.0",
   "openbank-anacredit-service": "0.11.2",
@@ -16,7 +16,7 @@
   "openbank-consent-service": "0.27.1",
   "openbank-control-liveness-sentinel": "0.9.3",
   "openbank-copilot-service": "0.18.4",
-  "openbank-customer-edge": "1.20.3",
+  "openbank-customer-edge": "1.20.4",
   "openbank-devops-agent": "0.12.1",
   "openbank-dispute-service": "0.11.5",
   "openbank-docs-truth-agent": "0.6.4",
@@ -74,5 +74,6 @@
   "openbank-products": "0.8.0",
   "openbank-markets": "0.3.1",
   "openbank-regulatory-obligations-watcher": "0.2.0",
-  "openbank-document-renderer": "0.1.1"
+  "openbank-document-renderer": "0.1.1",
+  "openbank-analytics-sink": "0.2.0"
 }

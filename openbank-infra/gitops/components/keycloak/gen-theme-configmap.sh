@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generates both login-theme ConfigMaps from ./theme and the Admin UI brand asset.
+# Generates login-theme ConfigMaps from ./theme and the Admin UI brand asset.
 #
 # ArgoCD applies YAML files. keycloak.yaml maps flat ConfigMap keys back to the
 # theme paths. Re-run this script and commit the output after a source change.
@@ -37,8 +37,11 @@ write_theme openbank theme/openbank/login/resources/img/openbank-vault.png \
 write_theme openbank-admin ../../../../openbank-admin-ui/public/brand/explorer-prague-lion.webp \
   resources/css/openbank-admin.css messages/messages_en.properties messages/messages_cs.properties
 
-# Roll the pod after either theme changes so Keycloak drops cached resources.
-SUM=$(cat keycloak-theme-openbank.yaml keycloak-theme-openbank-admin.yaml | shasum -a 256 | cut -c1-16)
+write_theme developer-memory theme/developer-memory/login/resources/img/galaxy-of-memories.webp \
+  resources/css/developer-memory.css messages/messages_en.properties messages/messages_cs.properties
+
+# Roll the pod after a theme changes so Keycloak drops cached resources.
+SUM=$(cat keycloak-theme-openbank.yaml keycloak-theme-openbank-admin.yaml keycloak-theme-developer-memory.yaml | shasum -a 256 | cut -c1-16)
 sed -E "s|(openbank\.dev/theme-checksum: )\".*\"|\1\"$SUM\"|" keycloak.yaml > keycloak.yaml.tmp
 mv keycloak.yaml.tmp keycloak.yaml
 echo "stamped theme-checksum=$SUM into keycloak.yaml"
