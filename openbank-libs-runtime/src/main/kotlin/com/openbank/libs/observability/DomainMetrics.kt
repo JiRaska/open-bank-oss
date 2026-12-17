@@ -295,6 +295,14 @@ class DomainMetrics {
         counter("openbank.sanctions.list.imports", "list_type", listType, "outcome", outcome)
     }
 
+    /** One completed or failed malware scan attempt; labels are closed sets from ADR-0407. */
+    fun malwareScan(source: String, outcome: String, duration: Duration) {
+        require(source in setOf("upload", "legacy_download"))
+        require(outcome in setOf("clean", "infected", "error"))
+        counter("openbank.malware.scans", "source", source, "outcome", outcome)
+        timer("openbank.malware.scan.duration", "source", source, "outcome", outcome)?.record(duration)
+    }
+
     // ── Authorization (ADR-0034 D5) ───────────────────────────────────────────
 
     /**
