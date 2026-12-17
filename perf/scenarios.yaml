@@ -17,7 +17,7 @@ scenarios:
   - id: money-path-write-benchmark
     definition: perf/k6/money-path-write-benchmark.js
     execution_mode: manual-local-isolated
-    safety_boundary: Mutates accounts and ledger journals; run only against an isolated disposable docker-compose stack, never the shared sandbox.
+    safety_boundary: Mutates accounts and ledger journals. The script accepts loopback origins only and refuses HTTP redirects. Use the disposable local stack.
     baseline_report: perf/reports/2026-07-10-money-path-write-benchmark.md
     blocker: "Not scheduled in CI — this is a mutation lane. Every run creates accounts and posts real ledger journals through account-service → transaction-service → Temporal PaymentWorkflow → balance-service (hold) + ledger-service (journal), which requires an isolated multi-service target: postgres, kafka with kafka-init topic ordering BEFORE any account creation (balance-service learns accounts only via its account.opened consumer), keycloak, opa, temporal, sanctions-service (its screening adapter fails CLOSED, and it needs AUTHZ_ENFORCE=false), plus the four application services — an 11-service compose stack. The perf-gate throwaway lane boots ONE service in dev mode against disposable sidecars and is deliberately GET-only (workflow header, issue #3348); standing up this stack, with a Temporal frontend and four JVM services, on a 4-core GitHub-hosted runner is not that pattern and has never been verified end to end. What is missing: an automatable isolated write harness (dedicated runner budget, synthetic-data teardown, topic init ordering) before this can become a scheduled run. The committed baseline (baseline_report) remains the reference."
 
