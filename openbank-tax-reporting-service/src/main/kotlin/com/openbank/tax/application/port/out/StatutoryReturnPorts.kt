@@ -9,6 +9,8 @@ import com.openbank.tax.domain.returns.ObservedIncomeCredit
 import com.openbank.tax.domain.returns.ReportingPeriod
 import com.openbank.tax.domain.returns.ReturnCatalogue
 import com.openbank.tax.domain.returns.ReturnDefinition
+import com.openbank.tax.domain.returns.ReturnHistoryCursor
+import com.openbank.tax.domain.returns.ReturnHistoryFilter
 import com.openbank.tax.domain.returns.ReturnLine
 import com.openbank.tax.domain.returns.StatutoryReturn
 import java.math.BigDecimal
@@ -96,6 +98,28 @@ interface StatutoryReturnRepository {
  * The observed interest credits the CRS/FATCA assembly aggregates per account and period
  * (ADR-0340 B). A read that cannot run fails the assembly, never returns zeroes.
  */
+/**
+ * The register read side (reporting officer history). Separate from [StatutoryReturnRepository]:
+ * the lifecycle writes through one port, the officer reads through this one, and neither grows
+ * the other.
+ */
+interface StatutoryReturnHistoryRepository {
+    /**
+     * One page of the register, newest assembly first, strictly after [after] when given.
+     * HEADERS ONLY: lines are NOT loaded, so a row from here must never be hashed, approved or
+     * submitted — it exists to be listed. Load the revision with [findReturn] to act on it.
+     */
+    suspend fun history(filter: ReturnHistoryFilter, after: ReturnHistoryCursor?, limit: Int): List<StatutoryReturn>
+
+    /** Every revision of one return for one entity and period, oldest first. Headers only, as [history]. */
+    suspend fun revisions(
+        catalogueId: String,
+        returnCode: String,
+        entityId: String,
+        period: ReportingPeriod,
+    ): List<StatutoryReturn>
+}
+
 interface IncomeCreditRepository {
     /** @return true when newly recorded, false when [credit] was already observed (redelivery). */
     suspend fun record(credit: ObservedIncomeCredit): Boolean
