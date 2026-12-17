@@ -247,14 +247,14 @@ If a complete aggregate observation is unavailable, the expiration window must c
 
 A rollout must use a single approval backend across all replicas. Apply the same drain and reconciliation before rolling back, retain the PostgreSQL table, and preserve consumed decisions to prevent replay.
 
-Keep writers quiesced until the sandbox rollout has converged. From the repository root, run the offline drift check below. Use a freshly exported Payments Argo Application and observed Domestic Payment Rollout from the same authorized sandbox, and the desired Domestic Payment Rollout rendered from the independently established full GitOps source commit. Keep these snapshots outside the repository.
+Keep writers quiesced until the sandbox rollout has converged. From the repository root, run the offline drift check below. Use a freshly exported Payments Argo Application and observed Domestic Payment Rollout from the same authorized sandbox, and the desired Domestic Payment Rollout rendered from the independently established full GitOps source commit. Render the declared Payments Application as `source-app.json` from the same authoritative checkout. Keep these snapshots outside the repository.
 
 ```sh
 python3 .github/scripts/check-deploy-drift.py --source-revision "$GITOPS_COMMIT" \
-  --domestic-approval-rollout app.json desired-rollout.json observed-rollout.json
+  --domestic-approval-rollout source-app.json observed-app.json desired-rollout.json observed-rollout.json
 ```
 
-A `NO_GO` or incomplete observation keeps the cutover on hold. `CONVERGENCE_PASS` checks the source revision, rollout generation, ready replicas and immutable image reference in the supplied snapshots. Independently verify the running image and signed PostgreSQL build evidence, and retain the drain and outcome reconciliation before resuming writers.
+A `NO_GO` or incomplete observation keeps the cutover on hold. `CONVERGENCE_PASS` checks the source repository and revision, rollout generation, ready replicas and immutable image reference in the supplied snapshots. It refuses explicit approval-store environment entries, environment imports and container command or argument overrides. Inspect other runtime configuration sources, including mounted configuration and the image defaults, as part of separate backend verification. Independently verify the running image and signed PostgreSQL build evidence, and retain the drain and outcome reconciliation before resuming writers.
 
 The PostgreSQL record retains the original authorization deadline and request binding. Cleanup deletes batches of up to 500 records per minute once they are more than one day past expiry. Before wider rollout, verify restart and failover with a pending approval and one ledger posting when the maker retries the same payment.
 

@@ -239,14 +239,14 @@ Pokud úplný souhrn nelze získat, vyčkejte nejdelší ověřenou dobu platnos
 
 Všechny repliky musí používat stejné úložiště schválení. Před návratem zopakujte vyprázdnění a ověření výsledků, zachovejte tabulku PostgreSQL a uchovejte vyčerpaná rozhodnutí, aby nemohla být použita znovu.
 
-Zápisy ponechte pozastavené, dokud se nasazení v sandboxu neustálí. Z kořene repozitáře spusťte následující offline kontrolu. Použijte čerstvý export aplikace Payments z Argo CD a pozorovaného objektu Rollout služby Domestic Payment ze stejného autorizovaného sandboxu. Požadovaný objekt Rollout vyrenderujte z nezávisle ověřeného plného commitu GitOps. Exporty uchovávejte mimo repozitář.
+Zápisy ponechte pozastavené, dokud se nasazení v sandboxu neustálí. Z kořene repozitáře spusťte následující offline kontrolu. Použijte čerstvý export aplikace Payments z Argo CD a pozorovaného objektu Rollout služby Domestic Payment ze stejného autorizovaného sandboxu. Požadovaný objekt Rollout vyrenderujte z nezávisle ověřeného plného commitu GitOps. Deklaraci aplikace Payments vyrenderujte ze stejného ověřeného checkoutu jako `source-app.json`. Exporty uchovávejte mimo repozitář.
 
 ```sh
 python3 .github/scripts/check-deploy-drift.py --source-revision "$GITOPS_COMMIT" \
-  --domestic-approval-rollout app.json desired-rollout.json observed-rollout.json
+  --domestic-approval-rollout source-app.json observed-app.json desired-rollout.json observed-rollout.json
 ```
 
-Výsledek `NO_GO` nebo neúplná pozorování znamenají, že přechod musí zůstat pozastavený. `CONVERGENCE_PASS` kontroluje revizi zdroje, generaci nasazení, počet připravených replik a neměnnou referenci obrazu v dodaných exportech. Před obnovením zápisů samostatně ověřte běžící obraz a podepsaný důkaz varianty sestavené pro PostgreSQL. Uchovejte také důkaz vyprázdnění schválení a ověření výsledků plateb.
+Výsledek `NO_GO` nebo neúplná pozorování znamenají, že přechod musí zůstat pozastavený. `CONVERGENCE_PASS` kontroluje zdrojový repozitář a jeho revizi, generaci nasazení, počet připravených replik a neměnnou referenci obrazu v dodaných exportech. Odmítá výslovné nastavení úložiště v proměnné prostředí, importy proměnných a přepsání příkazu či argumentů kontejneru. V rámci samostatného ověření úložiště zkontrolujte také ostatní zdroje konfigurace včetně připojených souborů a výchozího nastavení obrazu. Před obnovením zápisů samostatně ověřte běžící obraz a podepsaný důkaz varianty sestavené pro PostgreSQL. Uchovejte také důkaz vyprázdnění schválení a ověření výsledků plateb.
 
 Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek. Úklid maže nejvýše 500 záznamů za minutu, pokud jsou více než den po vypršení platnosti. Před širším nasazením ověřte restart a převzetí provozu s čekajícím schválením a jediný zápis v ledgeru po opakování stejné platby.
 
