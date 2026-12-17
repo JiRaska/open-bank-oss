@@ -89,7 +89,6 @@
 1 openbank-infra/gitops/components/finrep/finrep-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/finrep/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/flaky-test-hunter/flaky-test-hunter.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/flaky-test-hunter/postgres.yaml|ghcr/cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/fraud-service/fraud-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/fraud-service/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/fraud-service/redis.yaml|valkey/valkey
