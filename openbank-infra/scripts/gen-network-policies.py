@@ -110,8 +110,8 @@ ARC_RUNNER_CALLEES = [
 # pod port, why). It is admitted as that caller's pods on that one port. The drift
 # gate then holds the result like every derived edge. An entry is temporary: main() refuses it once
 # the caller namespace has a workload in the tree, because its env then declares the edge itself.
-# A callee listed in HAND_KEPT_CALLEES gets no generated rule; its hand-kept policy, which admits whole
-# namespaces, is checked instead.
+# A callee listed in HAND_KEPT_CALLEES gets no generated rule; its hand-kept policy must admit the same
+# pods on the same port, which check_hand_kept_callers() holds.
 OUT_OF_TREE_CALLERS = [
     ("factoring", "factoring-service", "iam", "keycloak", 8080, "factoring mints its client_credentials token"),
     ("factoring", "factoring-service", "ledger", "ledger-service", 8101, "factoring posts and reads its own journals"),
@@ -306,8 +306,8 @@ def securitypolicy_extauth_backends(doc: dict) -> list[tuple[str, str, int | Non
 def check_hand_kept_callers(workload_namespaces):
     """A hand-kept caller list holds exactly: callers deployed from this tree, and declared others.
 
-    Fails when a declared out-of-tree caller is missing from the list, and when the list keeps a
-    namespace that neither has a workload in the tree nor a declaration. The file is read here because
+    Fails when a declared out-of-tree caller is not admitted as its own pods, and when the list keeps a
+    peer whose namespace neither has a workload in the tree nor a declaration for exactly those pods. The file is read here because
     load_docs() skips every *network-policies.yaml. A tree without the component (a self-test fixture)
     has nothing to check; a component without the policy is an error.
     """
@@ -323,19 +323,23 @@ def check_hand_kept_callers(workload_namespaces):
         if len(found) != 1:
             raise ValueError(f"{policy} not found in {relative}: update HAND_KEPT_CALLEES")
         doc = found[0]
-        admitted = {(value, port.get("port"))
-                    for rule in doc["spec"].get("ingress") or []
-                    for peer in rule.get("from") or []
-                    for expr in (peer.get("namespaceSelector") or {}).get("matchExpressions") or []
-                    if expr.get("key") == "kubernetes.io/metadata.name" and expr.get("operator") == "In"
-                    for value in expr.get("values") or []
-                    for port in rule.get("ports") or []}
-        declared = {(c[0], c[4]) for c in OUT_OF_TREE_CALLERS if (c[2], c[3]) == (callee_ns, service)}
-        for caller, port in sorted(declared - admitted):
-            raise ValueError(f"{policy} does not admit declared out-of-tree caller {caller} on {port}")
-        for caller, port in sorted(admitted - declared):
+        admitted = set()  # (namespace, pod app.kubernetes.io/name or None for the whole namespace, port)
+        for rule in doc["spec"].get("ingress") or []:
+            for peer in rule.get("from") or []:
+                selector = peer.get("namespaceSelector") or {}
+                names = {value for expr in selector.get("matchExpressions") or []
+                         if expr.get("key") == "kubernetes.io/metadata.name" and expr.get("operator") == "In"
+                         for value in expr.get("values") or []}
+                if name := (selector.get("matchLabels") or {}).get("kubernetes.io/metadata.name"):
+                    names.add(name)
+                pods = ((peer.get("podSelector") or {}).get("matchLabels") or {}).get("app.kubernetes.io/name")
+                admitted |= {(name, pods, port.get("port")) for name in names for port in rule.get("ports") or []}
+        declared = {(c[0], c[1], c[4]) for c in OUT_OF_TREE_CALLERS if (c[2], c[3]) == (callee_ns, service)}
+        for caller, pods, port in sorted(declared - admitted):
+            raise ValueError(f"{policy} does not admit declared out-of-tree caller {caller}/{pods} on {port}")
+        for caller, pods, port in sorted(admitted - declared, key=str):
             if caller not in workload_namespaces:
-                raise ValueError(f"{policy} admits {caller}, which has no workload in this tree and no "
+                raise ValueError(f"{policy} admits {caller}/{pods or '*'}, which has no workload in this tree and no "
                                  f"OUT_OF_TREE_CALLERS entry for {service}:{port}")
 
 
@@ -822,10 +826,15 @@ spec:
                                "spec: {template: {spec: {containers: [{name: c}]}}}\n"),
          "OUT_OF_TREE_CALLERS names outside")
 
-    def hand_kept(values, callers):
+    def hand_kept(values, callers, pods="caller"):
         doc = {"kind": "NetworkPolicy", "metadata": {"name": "temporal-platform-ingress", "namespace": "temporal"},
                "spec": {"ingress": [{"ports": [{"port": 7233}], "from": [{"namespaceSelector": {"matchExpressions": [
-                   {"key": "kubernetes.io/metadata.name", "operator": "In", "values": values}]}}]}]}}
+                   {"key": "kubernetes.io/metadata.name", "operator": "In",
+                    "values": [v for v in values or [] if v != "outside"]}]}}]}]}}
+        if "outside" in (values or []):
+            doc["spec"]["ingress"][0]["from"].append(
+                {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "outside"}}}
+                | ({"podSelector": {"matchLabels": {"app.kubernetes.io/name": pods}}} if pods else {}))
         saved = COMPONENTS
         with tempfile.TemporaryDirectory() as temp_dir:
             (pathlib.Path(temp_dir) / "temporal").mkdir()
@@ -844,7 +853,11 @@ spec:
     edge = [("outside", "caller", "temporal", "temporal-frontend", 7233, "fixture")]
     case("a hand-kept list with in-tree and declared callers passes", hand_kept(["intree", "outside"], edge), "ok")
     case("a hand-kept caller whose declaration was removed is refused", hand_kept(["intree", "outside"], []),
-         "admits outside, which")
+         "admits outside/caller, which")
+    case("a declared caller admitted as a whole namespace is refused", hand_kept(["intree", "outside"], edge, None),
+         "does not admit")
+    case("a declared caller admitted under another pod name is refused",
+         hand_kept(["intree", "outside"], edge, "other"), "does not admit")
     case("a component whose hand-kept policy is gone is refused", hand_kept(None, edge), "not found in")
     case("a declared caller missing from the hand-kept list is refused", hand_kept(["intree"], edge),
          "does not admit")
