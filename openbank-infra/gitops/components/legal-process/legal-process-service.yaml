@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "a1df885bf38c474b"
+        openbank.tech/policy-checksum: "82298e35c0e2626a"
       labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
     spec:
       securityContext:
@@ -64,6 +64,8 @@ spec:
             - {name: AUTHZ_ENFORCE, value: "true"}
             # ADR-0406: sandbox only. Single-admin sandbox, so no second-person approval here.
             - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED, value: "true"}
+            # The service refuses to boot with elevation on unless this says sandbox.
+            - {name: OPENBANK_DEPLOYMENT_ENVIRONMENT, value: sandbox}
             - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_REQUIRE_APPROVAL, value: "false"}
             # ISDS intake / reply switches: all OFF, flipped per environment in isds-switches.yaml.
             - name: LEGAL_ISDS_ENVIRONMENT

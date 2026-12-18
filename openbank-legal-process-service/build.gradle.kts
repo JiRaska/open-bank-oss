@@ -20,6 +20,9 @@ dependencies {
     implementation(libs.quarkus.flyway)
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation(libs.quarkus.scheduler)
+    // Trace contracts (*TraceContractIT) and platform observability: the OTel extension produces
+    // the HTTP/JDBC spans the evidence matrix records per ADR-0273.
+    implementation(libs.quarkus.opentelemetry)
     // §304c(1) court notifications: consumes account-service protected-account events (#18099).
     implementation(libs.quarkus.smallrye.kafka)
     // CMS (CAdES) signature + RFC 3161 timestamp verification of ISDS signed originals.

@@ -4,15 +4,29 @@
 
 package com.openbank.account.integration
 
+import com.openbank.account.application.port.out.CatalogProduct
+import com.openbank.account.application.port.out.CatalogRevisionIrPort
+import com.openbank.account.application.port.out.CatalogRevisionNotFoundException
+import com.openbank.account.application.port.out.ProductCatalogPort
+import com.openbank.account.application.port.out.ProductLookupResult
+import com.openbank.account.application.port.out.PublishedRevision
+import com.openbank.account.application.port.out.RevisionResolution
+import com.openbank.account.application.port.out.StoredRevisionIr
+import com.openbank.account.shadow.ShadowFixtures
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
+import io.quarkus.test.security.TestSecurity
+import io.restassured.RestAssured.given
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Alternative
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
 import java.sql.Connection
 import java.sql.DriverManager
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -45,8 +59,43 @@ class ProductShadowSchedulerVertxContextIT {
             "quarkus.scheduler.enabled" to "true",
             "openbank.account.product-shadow.enabled" to "true",
             "openbank.account.product-shadow.every" to "2s",
+            "openbank.account.product-shadow.verification.mode" to "hmac",
+            "openbank.account.product-shadow.verification.hmac-secret" to ShadowFixtures.SECRET,
             "openbank.outbox.dispatch-enabled" to "false",
         )
+
+        override fun getEnabledAlternatives(): Set<Class<*>> = setOf(SignedOpeningCatalog::class.java)
+    }
+
+    @Alternative
+    @ApplicationScoped
+    class SignedOpeningCatalog :
+        ProductCatalogPort,
+        CatalogRevisionIrPort {
+        override suspend fun findById(productId: UUID): ProductLookupResult = ProductLookupResult.Found(
+            CatalogProduct(productId, "CURRENT-ACCOUNT", "ACTIVE", "EUR"),
+        )
+
+        override suspend fun resolvePublishedRevision(productId: UUID, effectiveAt: Instant): RevisionResolution =
+            RevisionResolution.Published(
+                PublishedRevision(
+                    revisionId = if (productId == TAMPERED_PRODUCT_ID) TAMPERED_REVISION_ID else REVISION_ID,
+                    offeringId = productId,
+                    number = 1,
+                    contentHash = ShadowFixtures.CONTENT_HASH,
+                    irRevisionHash = ShadowFixtures.parse().revisionHash,
+                    irVersion = 1,
+                ),
+            )
+
+        override suspend fun fetch(revisionId: String): StoredRevisionIr = when (revisionId) {
+            REVISION_ID.toString() -> ShadowFixtures.signed(revisionId)
+            TAMPERED_REVISION_ID.toString() -> {
+                val signed = ShadowFixtures.signed(revisionId)
+                signed.copy(signature = checkNotNull(signed.signature).copy(signature = "AAAA"))
+            }
+            else -> throw CatalogRevisionNotFoundException("synthetic revision not found")
+        }
     }
 
     private fun connection(): Connection {
@@ -98,7 +147,89 @@ class ProductShadowSchedulerVertxContextIT {
             .isEqualTo("DONE" to "SOURCE_MISSING")
     }
 
+    @Test
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
+    fun `a real opening is compared by the scheduler against its verified signed revision`() {
+        val accountId = openAccount(UUID.randomUUID())
+        assertThat(awaitOpeningOutcome(accountId)).isEqualTo("AGREED")
+        connection().use { c ->
+            c.prepareStatement(
+                """
+                SELECT a.product_revision_id, ir.revision_hash, ir.signature
+                FROM accounts a JOIN account_product_revision_ir ir ON ir.revision_id = a.product_revision_id
+                WHERE a.id = ?::uuid
+                """.trimIndent(),
+            ).use { st ->
+                st.setString(1, accountId)
+                st.executeQuery().use { rs ->
+                    assertThat(rs.next()).isTrue()
+                    val fixture = ShadowFixtures.signed(REVISION_ID.toString())
+                    assertThat(rs.getObject(1)).isEqualTo(REVISION_ID)
+                    assertThat(rs.getString(2)).isEqualTo(fixture.revisionHash)
+                    assertThat(rs.getString(3)).isEqualTo(fixture.signature?.signature)
+                }
+            }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
+    fun `a real opening with a tampered signature is never compared or cached`() {
+        val accountId = openAccount(TAMPERED_PRODUCT_ID)
+
+        assertThat(awaitOpeningOutcome(accountId)).isEqualTo("VERIFICATION_FAILED")
+        connection().use { c ->
+            c.prepareStatement(
+                "SELECT EXISTS (SELECT 1 FROM account_product_revision_ir WHERE revision_id = ?)",
+            ).use { st ->
+                st.setObject(1, TAMPERED_REVISION_ID)
+                st.executeQuery().use { rs ->
+                    check(rs.next())
+                    assertThat(rs.getBoolean(1)).isFalse()
+                }
+            }
+        }
+    }
+
+    private fun openAccount(product: UUID): String {
+        val party = UUID.randomUUID()
+        return given().contentType("application/json").header("Idempotency-Key", UUID.randomUUID().toString())
+            .body(
+                """{"partyId":"$party","productId":"$product","accountType":"CURRENT","currencyCode":"EUR",
+                    "legalName":"Synthetic opening shadow"}""",
+            )
+            .post("/api/v1/accounts").then().statusCode(201).extract().path<String>("id")
+    }
+
+    private fun awaitOpeningOutcome(accountId: String): String? {
+        val deadline = System.nanoTime() + BUDGET_NANOS
+        var outcome = openingOutcome(accountId)
+        while (outcome == null && System.nanoTime() < deadline) {
+            Thread.sleep(POLL_INTERVAL_MILLIS)
+            outcome = openingOutcome(accountId)
+        }
+
+        return outcome
+    }
+
+    private fun openingOutcome(accountId: String): String? = connection().use { c ->
+        c.prepareStatement(
+            "SELECT (SELECT outcome FROM account_product_shadow_input WHERE account_id = ?::uuid AND status = 'DONE')",
+        ).use { st ->
+            st.setString(1, accountId)
+            st.executeQuery().use { rs ->
+                check(rs.next())
+                rs.getString(1)
+            }
+        }
+    }
+
     private companion object {
+        val REVISION_ID: UUID = UUID.fromString("00000000-2222-4000-8000-000000000123")
+
+        val TAMPERED_PRODUCT_ID: UUID = UUID.fromString("00000000-2222-4000-8000-000000000124")
+        val TAMPERED_REVISION_ID: UUID = UUID.fromString("00000000-2222-4000-8000-000000000125")
+
         /** Generous vs the 2 s cadence so a slow CI runner cannot flake the wait. */
         const val BUDGET_NANOS = 60_000_000_000L
         const val POLL_INTERVAL_MILLIS = 250L

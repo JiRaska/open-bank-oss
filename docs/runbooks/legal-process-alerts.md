@@ -232,7 +232,7 @@ by hand or bypass the strict consumer.
 
 ## LegalAdminElevationAnchorMetricsAbsent
 
-A running legal-process pod no longer exposes at least one boot-registered admin-elevation evidence
+A running legal-process pod no longer exposes at least one boot-registered admin elevation evidence
 series. Check `AdminElevationAnchorEvidenceMetrics` registration and the service scrape. Until the
 series return, verification, outbox, relay-failure and watermark-lag alerts may be blind. An
 undeployed service is intentionally not gated by this companion; total scrape loss belongs to the

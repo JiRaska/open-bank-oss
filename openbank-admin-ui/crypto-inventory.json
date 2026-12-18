@@ -289,6 +289,22 @@
       }
     },
     {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fbilling%2Fbilling-transaction-client-tls.yaml:billing%2Fbilling-transaction-client-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/billing/billing-transaction-client-tls.yaml",
+      "subject": "billing/billing-transaction-client-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
       "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fcampaign%2Fcampaign-service-internal-tls.yaml:campaign%2Fcampaign-service-internal-tls",
       "category": "key-exchange",
       "kind": "cert-manager-certificate",
@@ -4523,7 +4539,7 @@
       "kind": "hash-usage",
       "file": "openbank-ledger-service",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 8 file(s)",
+      "algorithm": "SHA-256 in 9 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

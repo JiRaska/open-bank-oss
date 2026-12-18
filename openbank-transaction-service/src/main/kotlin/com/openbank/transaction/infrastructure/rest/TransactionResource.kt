@@ -444,7 +444,11 @@ data class TransactionResponse(
     val sourceBookingContext: com.openbank.libs.market.BookingContext? = null,
     @field:JsonInclude(JsonInclude.Include.NON_NULL)
     val targetBookingContext: com.openbank.libs.market.BookingContext? = null,
+    @field:JsonInclude(JsonInclude.Include.NON_NULL)
+    val exchangeLegs: List<ExchangeLegResponse>? = null,
 )
+
+data class ExchangeLegResponse(val currencyCode: String, val amount: BigDecimal, val direction: String)
 
 /**
  * Public identity of the merchant behind a card transaction.
@@ -556,6 +560,7 @@ private fun Transaction.toResponse(
         ?.let { overrides[it] }
         ?.takeIf { SpendCategory.isKnown(it) }
     val resolved = mine ?: merchantCategory ?: catalogue?.category
+    val sameAccount = sourceAccountId != null && sourceAccountId == targetAccountId
     return TransactionResponse(
         id = id,
         referenceNumber = referenceNumber,
@@ -582,6 +587,16 @@ private fun Transaction.toResponse(
         },
         sourceBookingContext = sourceBookingContext,
         targetBookingContext = targetBookingContext,
+        // A pocket exchange has one IBAN for both deposit-control legs. The transaction's
+        // top-level amount is the buy leg; the ledger debits the separately stored sell amount.
+        exchangeLegs = if (type == TransactionType.TRANSFER && sameAccount && baseAmount.currency != amount.currency) {
+            listOf(
+                ExchangeLegResponse(baseAmount.currency.code, baseAmount.amount, "DBIT"),
+                ExchangeLegResponse(amount.currency.code, amount.amount, "CRDT"),
+            )
+        } else {
+            null
+        },
         merchant = catalogue?.toResponse(
             location = parsed?.cityToken?.let { locations["${parsed.key}|$it"] },
         ),

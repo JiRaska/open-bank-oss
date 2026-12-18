@@ -715,12 +715,20 @@ entry is seeded never crash-loops balance. Without the credential `LedgerRestric
 = 0, and refuses every restriction inspect/permit/revoke call before it leaves the process (fail
 closed: no permit, hold kept); every other Balance path is unaffected.
 
+## 2026-12-17 — Retire the redundant NGINX public API ingress path
+
+The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `balance-service`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
+
+Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
 ## 2026-12-18 — Admin JIT elevation verified against legal-process (ADR-0406 slice 2)
 
 An ADMIN may request and approve the release of an unbooked legal debit only while legal-process holds a live elevation for
-the admin's verified token `sub`. Sandbox only (`OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED`, held to the
-declared sandbox manifests by `admin-elevation-prod-disabled`, which now also requires this service
-to declare the flag defaulting to false).
+the admin's verified token `sub`. Sandbox only: the switch is off
+by default and the service refuses to start with it on unless the deployment label is exactly
+`sandbox` (`AdminElevationSettings`, `@Startup`); the `admin-elevation-prod-disabled` gate makes any
+change to either setting visible in review. Residual risk: it does not stop someone who deliberately
+labels a production deployment `sandbox`.
 
 | Threat | Control | Evidence |
 | --- | --- | --- |

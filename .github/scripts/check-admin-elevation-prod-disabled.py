@@ -1,30 +1,32 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
-"""JIT admin elevation into the legal roles is OFF everywhere except the declared sandbox manifests.
+"""The admin-elevation switch and the sandbox label appear only in explicitly listed files.
 
-WHY (ADR-0406 D5)
+DEFENCE IN DEPTH (ADR-0406 D5). The authoritative control is at runtime: a service refuses to boot
+with elevation on unless `openbank.deployment-environment` is exactly `sandbox`
+(AdminElevationSettings, @Startup). This gate makes a change to either setting visible in review.
 
-`openbank.authz.admin-elevation.enabled` lets an ADMIN take over the ADR-0397 legal roles for a
-fixed TTL. It is ON in the sandbox and must never be on in production. Three ways that breaks with
-no test going red:
+It checks PRESENCE, NOT VALUE. Earlier versions interpreted the value in each syntax and every
+review found another syntax. Now a file whose raw bytes mention either setting is a finding unless
+its exact path is in ALLOW, with a reason. Comments, test trees and file types get no exemption.
+Configuration files are also PINNED: the listed text must occur exactly once and nothing outside it
+may mention a setting, so a changed, added, duplicated or profile-scoped line fails. An entry that
+no longer matches is stale and fails. Every symlink, and every index-addressed env patch under
+openbank-infra/ (it can flip a setting without naming it), is a finding unless listed.
 
-  1. A service's application.yaml defaults the flag to true (or a `%prod` profile sets it), so
-     every deployment that does not override it is elevated-capable.
-  2. A gitops manifest that is NOT a declared sandbox manifest sets the env var
-     OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED (or the property) to true.
-  3. A declared sandbox manifest is renamed or deleted, so the allow-list names nothing and a new
-     copy of the deployment enables it unseen.
+NOT COVERED, by this gate or by the runtime check: someone deliberately labelling production as
+`sandbox` and enabling the flag there. Not covered by this gate alone: names assembled at run time
+or hidden in compressed content, and configuration that lives outside this repository. The runtime
+check still applies to those.
 
-A run that finds no application.yaml declaring the flag fails: it would be green about nothing.
-
-Usage:
-  check-admin-elevation-prod-disabled.py [--root .]
-  check-admin-elevation-prod-disabled.py --self-test
+Usage: check-admin-elevation-prod-disabled.py [--root .] | --self-test
 """
 from __future__ import annotations
 
 import argparse
+import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -36,267 +38,263 @@ from gatelib import subjects
 RULES = "openbank-libs/governance/rules.yaml"
 ENV = "OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED"
 PROP = "openbank.authz.admin-elevation.enabled"
-# Every spelling SmallRye Config converts to boolean true (case-insensitive).
-TRUE = {"true", "yes", "y", "on", "1"}
+LABEL_ENV = "OPENBANK_DEPLOYMENT_ENVIRONMENT"
+LABEL = "openbank.deployment-environment"
+# Bytes patterns, so re.I folds ASCII only. `legal.admin-elevation` is the audit topic and action
+# namespace, not the `authz` property; a longer token (admin-elevation-audit) is another name.
+MENTION = re.compile(
+    rb"""admin[-_.]elevation[-_."'\s]*enabled"""
+    rb"""|(?<![\w/-])(?<!legal\.)admin-elevation(?![\w/-])"""
+    rb"""|openbank[-_.]deployment[-_.]environment|deployment-environment""", re.I)
+ENV_PATCH = re.compile(rb"/env/(\d+|-)")
+ESCAPE = re.compile(rb"\\(?:u00|x)([0-9a-f]{2})", re.I)
 
-DEFAULT_PREFIX = "${"
-# Only a guard against pathological self-referencing nesting; hitting it is a FINDING (fail closed),
-# never a silent "off". A real Deployment's env sits ~8 levels deep.
-MAX_DEPTH = 64
+MANIFEST = "openbank-infra/gitops/components/legal-process/legal-process-service.yaml"
+SERVICE = "openbank-legal-process-service/src/main"
+KOTLIN = f"{SERVICE}/kotlin/com/openbank/legalprocess/elevation/AdminElevationSettings.kt"
+ACCOUNT_MANIFEST = "openbank-infra/gitops/components/accounts/account-service.yaml"
+BALANCE_MANIFEST = "openbank-infra/gitops/components/balances/balance-service.yaml"
+ACCOUNT = "openbank-account-service/src"
+BALANCE = "openbank-balance-service/src"
+ACCOUNT_KOTLIN = f"{ACCOUNT}/main/kotlin/com/openbank/account/infrastructure/elevation/AdminElevationSettings.kt"
+BALANCE_KOTLIN = f"{BALANCE}/main/kotlin/com/openbank/balance/infrastructure/elevation/AdminElevationSettings.kt"
+MANIFEST_PINS = (
+    f'            - {{name: {ENV}, value: "true"}}\n',
+    f"            - {{name: {LABEL_ENV}, value: sandbox}}\n",
+)
+KOTLIN_PINS = (
+    f'    @ConfigProperty(name = "{PROP}", defaultValue = "false")\n    val enabled: Boolean,\n',
+    f'    @ConfigProperty(name = "{LABEL}")\n    deploymentEnvironment: Optional<String>,\n',
+)
+# path -> (reason, pinned texts). No pins: the file cannot configure a deployment.
+ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
+    MANIFEST: ("the sandbox deployment, the only one that may enable elevation", (
+        f'            - {{name: {ENV}, value: "true"}}\n',
+        f"            - {{name: {LABEL_ENV}, value: sandbox}}\n",
+    )),
+    f"{SERVICE}/resources/application.yaml": ("declares the switch, off by default", (
+        "    admin-elevation:\n"
+        f"      enabled: ${{{ENV}:false}}\n"
+        "      require-approval: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_REQUIRE_APPROVAL:true}\n"
+        "      ttl: PT60M\n"
+        "\n"
+        '"%test":\n',
+        "\n  admin-elevation:\n    relay:\n      enabled: ${LEGAL_ADMIN_ELEVATION_RELAY_ENABLED:true}\n",
+    )),
+    KOTLIN: ("reads both settings; the runtime control", (
+        f'    @ConfigProperty(name = "{PROP}", defaultValue = "false")\n    val enabled: Boolean,\n',
+        '    @ConfigProperty(name = "openbank.authz.admin-elevation.require-approval", defaultValue = "true")\n',
+        '    @ConfigProperty(name = "openbank.authz.admin-elevation.ttl", defaultValue = "PT60M")\n',
+        f'    @ConfigProperty(name = "{LABEL}")\n    deploymentEnvironment: Optional<String>,\n',
+        '            "openbank.authz.admin-elevation.ttl must be in (0, $MAX_TTL]"\n',
+    )),
+    # ADR-0406 slice 2: account and balance verify an elevation against legal-process's record.
+    ACCOUNT_MANIFEST: ("the sandbox deployment of protected-account actions", MANIFEST_PINS),
+    BALANCE_MANIFEST: ("the sandbox deployment of legal funds release", MANIFEST_PINS),
+    # The line after the block is pinned too, so a duplicate `enabled:` key cannot follow it.
+    f"{ACCOUNT}/main/resources/application.yaml": ("declares account's switch, off by default", (
+        f"    admin-elevation:\n      enabled: ${{{ENV}:false}}\n  account:\n",
+    )),
+    f"{BALANCE}/main/resources/application.yaml": ("declares balance's switch, off by default", (
+        f"    admin-elevation:\n      enabled: ${{{ENV}:false}}\n  balance:\n",
+    )),
+    ACCOUNT_KOTLIN: ("reads both settings; account's runtime control", KOTLIN_PINS),
+    BALANCE_KOTLIN: ("reads both settings; balance's runtime control", KOTLIN_PINS),
+    f"{ACCOUNT}/test/kotlin/com/openbank/account/infrastructure/elevation/AdminElevationHttpIT.kt":
+        ("test profile with elevation on", ()),
+    f"{BALANCE}/test/kotlin/com/openbank/balance/infrastructure/elevation/AdminElevationHttpIT.kt":
+        ("test profile with elevation on", ()),
+    "openbank-legal-process-service/src/test/kotlin/com/openbank/legalprocess/elevation/"
+    "AdminElevationApprovalHttpTest.kt": ("test profile with elevation and approval on", ()),
+    "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/RemoteAdminElevation.kt":
+        ("name of an identity attribute", ()),
+    f"{SERVICE}/kotlin/com/openbank/legalprocess/elevation/AdminElevationAugmentor.kt":
+        ("name of an identity attribute", ()),
+    "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/AuthorizeInterceptor.kt":
+        ("name of an identity attribute", ()),
+    ".github/scripts/check-admin-elevation-prod-disabled.py": ("this gate and its fixtures", ()),
+    "docs/adr/0406-just-in-time-admin-elevation-into-legal-roles.md": ("the decision record", ()),
+    f"{SERVICE}/resources/db/migration/V12__admin_legal_elevation.sql": ("rollback comment", ()),
+    f"{SERVICE}/resources/openapi.yaml": ("endpoint description", ()),
+    "openbank-legal-process-service/src/test/kotlin/com/openbank/legalprocess/elevation/"
+    "AdminElevationHttpTest.kt": ("test profile with elevation on", ()),
+}
+SYMLINKS = {"AGENTS.md": "alias of CLAUDE.md"}
 
 
-def truthy(value) -> bool:
-    """SmallRye semantics: any non-null, non-false scalar, rendered as text, in TRUE."""
-    if value is None or value is False:
-        return False
-    if value is True:
+def tracked_files(root: Path) -> list[Path]:
+    """Tracked plus new unignored files; everything on disk when root is not a git checkout."""
+    done = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "-z"],
+                          capture_output=True, check=False)
+    if done.returncode == 0:
+        return [root / name for name in sorted(set(done.stdout.decode().split("\0")) - {""})]
+    return sorted(p for p in root.rglob("*") if p.is_symlink() or not p.is_dir())
+
+
+def mentions(data: bytes) -> bool:
+    """Raw match, then again with escapes, line continuations and NUL bytes (UTF-16) undone."""
+    def found(text: bytes) -> bool:
+        low = text.lower()  # cheap necessary condition first; the pattern alone is slow on a whole tree
+        return (b"elevation" in low or (b"deployment" in low and b"environment" in low)) and bool(MENTION.search(text))
+
+    if found(data):
         return True
-    if isinstance(value, (dict, list)):
+    if b"\\" not in data and b"\0" not in data:
         return False
-    return str(value).strip().strip("\"'").lower() in TRUE
+    plain = data.replace(b"\0", b"")
+    plain = ESCAPE.sub(lambda m: bytes([int(m[1], 16)]), plain)
+    plain = re.sub(rb"\\\r?\n[ \t]*", b"", plain).replace(b"\\n", b"\n").replace(b"\\", b"")
+    return found(plain)
 
 
-def parse_documents(text: str) -> list | None:
-    """Every YAML document in text, or None when it is not YAML at all."""
-    try:
-        return [d for d in yaml.safe_load_all(text) if d is not None]
-    except yaml.YAMLError:
-        return None
-
-
-def parse_properties(text: str) -> dict[str, str]:
-    """`key=value` / `key: value` lines (Java properties / dotenv), comments skipped."""
-    out: dict[str, str] = {}
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith(("#", "!")):
+def check(root: Path, allow=None, symlinks=None) -> tuple[list[str], int]:
+    allow = ALLOW if allow is None else allow
+    symlinks = SYMLINKS if symlinks is None else symlinks
+    findings, used = [], set()
+    for path in tracked_files(root):
+        rel = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            used.add(rel)
+            if rel not in symlinks:
+                findings.append(f"{rel}: symlink is not in SYMLINKS")
             continue
-        for sep in ("=", ":"):
-            if sep in line:
-                key, _, value = line.partition(sep)
-                out[key.strip()] = value.strip()
-                break
-    return out
+        try:
+            data = path.read_bytes()
+        except OSError as e:
+            findings.append(f"{rel}: cannot be read ({type(e).__name__}), so it cannot be cleared")
+            continue
+        if rel.startswith("openbank-infra/") and b"/env/" in data and ENV_PATCH.search(data):
+            findings.append(f"{rel}: patches an env entry by index, which can flip a setting unnamed")
+        if not mentions(data):
+            continue
+        if rel not in allow:
+            findings.append(f"{rel}: mentions {PROP} or {LABEL} but is not in ALLOW")
+            continue
+        used.add(rel)
+        pins = [p.encode() for p in allow[rel][1]]
+        if rel.startswith("openbank-infra/") and not pins:
+            findings.append(f"{rel}: an allowlisted deployable file must be pinned")
+        rest = data
+        for pin in pins:
+            if data.count(pin) != 1:
+                findings.append(f"{rel}: expected exactly once: {pin.decode().strip()!r}")
+            rest = rest.replace(pin, b"\n")
+        if pins and mentions(rest):
+            findings.append(f"{rel}: mentions a setting outside its pinned text")
+    findings += [f"{rel}: stale allowlist entry" for rel in sorted({*allow, *symlinks} - used)]
 
-
-def enables(node, depth: int = 0) -> bool:
-    """True if this parsed structure turns elevation on by any route the platform would honour:
-    an env entry {name: ENV, value: true}; a map key ENV (ConfigMap data consumed via envFrom,
-    dotenv); the flat property key; the nested openbank.authz.admin-elevation.enabled path; or any
-    string value that is itself a YAML or properties document doing one of those (an embedded
-    application.yaml / application.properties in a ConfigMap)."""
-    if depth > MAX_DEPTH:
-        return True  # fail closed: too deep to decide is treated as enabling
-    if isinstance(node, dict):
-        if node.get("name") == ENV and truthy(node.get("value")):
-            return True
-        if truthy(flag_value(node)):
-            return True
-        for key, value in node.items():
-            if key in (ENV, PROP) and truthy(value):
-                return True
-            if enables(value, depth + 1):
-                return True
-        return False
-    if isinstance(node, list):
-        return any(enables(item, depth + 1) for item in node)
-    if isinstance(node, str) and ("\n" in node or "=" in node or ":" in node):
-        if ENV not in node and PROP not in node and "admin-elevation" not in node:
-            return False
-        docs = parse_documents(node)
-        if docs and any(enables(d, depth + 1) for d in docs if not isinstance(d, str)):
-            return True
-        props = parse_properties(node)
-        return any(truthy(props.get(k)) for k in (ENV, PROP))
-    return False
-
-
-def flag_value(node) -> object:
-    try:
-        return node["openbank"]["authz"]["admin-elevation"]["enabled"]
-    except (KeyError, TypeError):
-        return None
-
-
-def effective_default(value) -> str:
-    """The value a `${VAR:default}` expression resolves to when VAR is unset; literals as-is."""
-    text = str(value).strip()
-    if value is True or value is False:
-        return str(value).lower()
-    if text.startswith(DEFAULT_PREFIX) and text.endswith("}"):
-        _, sep, default = text[2:-1].partition(":")
-        return default.strip().lower() if sep else ""  # no default: resolves to nothing, not true
-    return text.lower()
-
-
-def check(root: Path) -> tuple[list[str], int]:
-    findings: list[str] = []
     rules = yaml.safe_load((root / RULES).read_text())
-    block = rules.get("admin_elevation") or {}
-    sandbox = set(block.get("sandbox_manifests") or [])
-    if not sandbox:
-        findings.append(f"{RULES}: admin_elevation.sandbox_manifests is empty")
-    for path in sorted(sandbox):
-        if not (root / path).is_file():
-            findings.append(f"{path}: declared sandbox manifest does not exist")
-
-    declared = 0
-    for app in sorted(root.glob("openbank-*/src/main/resources/application.yaml")):
-        doc = yaml.safe_load(app.read_text()) or {}
-        rel = app.relative_to(root).as_posix()
-        value = flag_value(doc)
-        if value is not None:
-            declared += 1
-            if truthy(effective_default(value)):
-                findings.append(f"{rel}: {PROP} defaults to true (must default to false)")
-        for profile, body in doc.items():
-            if isinstance(profile, str) and profile.startswith("%") and "prod" in profile:
-                pv = flag_value(body)
-                if pv is not None and truthy(effective_default(pv)):
-                    findings.append(f"{rel}: profile {profile} enables {PROP}")
-    if declared == 0:
-        findings.append(f"no application.yaml declares {PROP}: the gate would check nothing")
-    # ADR-0406 slice 2: every service that honours the flag must declare it (defaulting false) in
-    # its own application.yaml, so the default check above actually covers it.
-    for service in block.get("services") or []:
-        app = root / service / "src/main/resources/application.yaml"
-        if not app.is_file():
-            findings.append(f"{service}: listed in admin_elevation.services but has no application.yaml")
-            continue
-        if flag_value(yaml.safe_load(app.read_text()) or {}) is None:
-            findings.append(f"{service}: listed in admin_elevation.services but does not declare {PROP}")
-
-    for manifest in sorted(root.glob("openbank-infra/**/*")):
-        if not manifest.is_file() or manifest.suffix not in {".yaml", ".yml", ".properties", ".env", ".json"}:
-            continue
-        rel = manifest.relative_to(root).as_posix()
-        text = manifest.read_text(errors="replace")
-        if ENV not in text and PROP not in text and "admin-elevation" not in text:
-            continue  # cheap pre-filter only; the decision below is made on parsed content
-        docs = parse_documents(text) if manifest.suffix in {".yaml", ".yml", ".json"} else None
-        if docs is None:
-            # Not YAML (properties/dotenv), or YAML that does not parse: never assume "off".
-            on = enables(text) if manifest.suffix in {".properties", ".env"} else True
-        else:
-            on = any(enables(d) for d in docs)
-        if on and rel not in sandbox:
-            findings.append(f"{rel}: enables admin elevation (or cannot be parsed) but is not in admin_elevation.sandbox_manifests")
-    return findings, declared
+    declared = (rules.get("admin_elevation") or {}).get("sandbox_manifests") or []
+    enabling = [rel for rel, (_, pins) in allow.items() if any(f'{ENV}, value: "true"' in p for p in pins)]
+    if sorted(declared) != sorted(enabling):
+        findings.append(f"{RULES}: sandbox_manifests {declared} differ from the enabling entries {enabling}")
+    return findings, len(used & set(allow))
 
 
-DEPLOYMENT = f"""apiVersion: apps/v1
-kind: Deployment
-metadata: {{name: x}}
-spec:
-  template:
-    spec:
-      containers:
-        - name: app
-          image: x
-          env:
-            - {{name: OTHER, value: "a"}}
-            - name: {ENV}
-              value: "true"
-"""
-
-REAL_SANDBOX_PATH = "openbank-infra/gitops/components/legal-process/legal-process-service.yaml"
+class Link(str):
+    """A self-test fixture that is a symlink to this target."""
 
 
 def self_test() -> int:
-    global REAL_SANDBOX
-    real = Path(__file__).resolve().parents[2] / REAL_SANDBOX_PATH
-    REAL_SANDBOX = real.read_text() if real.is_file() else DEPLOYMENT
-    rules = {"admin_elevation": {"sandbox_manifests": ["openbank-infra/gitops/sandbox.yaml"]}}
-    app_ok = {"openbank": {"authz": {"admin-elevation": {"enabled": "${OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED:false}"}}}}
-    sandbox = f'env:\n  - {{name: {ENV}, value: "true"}}\n'
-    cases = [
-        ("clean tree passes", rules, app_ok, {"openbank-infra/gitops/sandbox.yaml": sandbox}, 0),
-        ("default true fails", rules,
-         {"openbank": {"authz": {"admin-elevation": {"enabled": "${X:true}"}}}},
-         {"openbank-infra/gitops/sandbox.yaml": sandbox}, 1),
-        ("%prod profile enabling fails", rules,
-         {**app_ok, "%prod": {"openbank": {"authz": {"admin-elevation": {"enabled": True}}}}},
-         {"openbank-infra/gitops/sandbox.yaml": sandbox}, 1),
-        ("undeclared prod manifest enabling (flow style) fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox, "openbank-infra/gitops/prod.yaml": sandbox}, 1),
-        ("undeclared manifest enabling (block style) fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/prod.yaml": f"env:\n  - name: {ENV}\n    value: 'true'\n"}, 1),
-        ("undeclared manifest with false passes", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/prod.yaml": f'env:\n  - {{name: {ENV}, value: "false"}}\n'}, 0),
-        ("ConfigMap data consumed via envFrom fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/cm.yaml": f'apiVersion: v1\nkind: ConfigMap\ndata:\n  {ENV}: "true"\n'}, 1),
-        ("env name, comment line, then value fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/prod.yaml": f'env:\n  - name: {ENV}\n    # flip for debugging\n    value: "true"\n'}, 1),
-        ("embedded application.yaml with the nested key fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/cfg.yaml":
-          "kind: ConfigMap\ndata:\n  application.yaml: |\n    openbank:\n      authz:\n        admin-elevation:\n          enabled: true\n"}, 1),
-        ("embedded application.properties fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/cfg.yaml": f"kind: ConfigMap\ndata:\n  application.properties: |\n    {PROP}=true\n"}, 1),
-        ("second YAML document enabling fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/multi.yaml": f"kind: A\n---\nenv:\n  - {{name: {ENV}, value: true}}\n"}, 1),
-        ("unparseable file naming the flag fails closed", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/bad.yaml": f"env: [{{name: {ENV}\n"}, 1),
-        ("application.yaml default `enabled: 1` fails", rules,
-         {"openbank": {"authz": {"admin-elevation": {"enabled": 1}}}},
-         {"openbank-infra/gitops/sandbox.yaml": sandbox}, 1),
-        ("env value: 1 (int) fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/prod.yaml": f"env:\n  - name: {ENV}\n    value: 1\n"}, 1),
-        ("env value: \"Y\" fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/prod.yaml": f'env:\n  - name: {ENV}\n    value: "Y"\n'}, 1),
-        ("full Deployment with env deep in the pod template fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/deploy.yaml": DEPLOYMENT}, 1),
-        ("copy of the real sandbox manifest at a non-allowlisted path fails", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/prod/legal-process-service.yaml": REAL_SANDBOX}, 1),
-        ("absurdly deep nesting fails closed", rules, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-infra/gitops/deep.yaml": "a:\n" + "".join("  " * (i + 1) + "a:\n" for i in range(70))
-          + "  " * 72 + f"{ENV}: \"false\"\n"}, 1),
-        ("missing declared sandbox manifest fails", rules, app_ok, {}, 1),
-        ("no application.yaml declares the flag fails", rules, {"quarkus": {}},
-         {"openbank-infra/gitops/sandbox.yaml": sandbox}, 1),
-        ("listed elevating service declaring the flag passes",
-         {"admin_elevation": {**rules["admin_elevation"], "services": ["openbank-x-service"]}}, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox}, 0),
-        ("listed elevating service NOT declaring the flag fails",
-         {"admin_elevation": {**rules["admin_elevation"], "services": ["openbank-x-service", "openbank-y-service"]}},
-         app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox,
-          "openbank-y-service/src/main/resources/application.yaml": "quarkus: {}\n"}, 1),
-        ("listed elevating service with no application.yaml fails",
-         {"admin_elevation": {**rules["admin_elevation"], "services": ["openbank-z-service"]}}, app_ok,
-         {"openbank-infra/gitops/sandbox.yaml": sandbox}, 1),
-    ]
+    repo = Path(__file__).resolve().parents[2]
+    pinned = {rel: entry for rel, entry in ALLOW.items() if entry[1]}
+    clean = {rel: (repo / rel).read_text() for rel in pinned}
+    clean[RULES] = yaml.safe_dump({"admin_elevation": {"sandbox_manifests": [MANIFEST, ACCOUNT_MANIFEST, BALANCE_MANIFEST]}})
+    app = f"{SERVICE}/resources/application.yaml"
+    account_app, balance_app = f"{ACCOUNT}/main/resources/application.yaml", f"{BALANCE}/main/resources/application.yaml"
+    infra, new = "openbank-infra/gitops/", "openbank-x-service/src/main/resources/application"
+    on, label = f'env:\n  - {{name: {ENV}, value: "true"}}\n', f"env:\n  - {{name: {LABEL_ENV}, value: sandbox}}\n"
+    nested = "openbank:\n  authz:\n    admin-elevation:\n      enabled: true\n"
+    patch = "- op: replace\n  path: /spec/template/spec/containers/0/env/12/value\n  value: 'true'\n"
+    flip = lambda rel, old, to: {rel: clean[rel].replace(old, to)}  # noqa: E731
+    bad = {
+        # Every bypass found in review, in the order it was found.
+        "nested key in another service": {f"{new}.yaml": nested},
+        "default changed to true": flip(app, f"{ENV}:false", f"{ENV}:true"),
+        "default replaced by a literal": flip(app, f"${{{ENV}:false}}", "1"),
+        "%prod nested profile": flip(app, '"%test":\n', f'"%test":\n  a: 1\n"%prod":\n  {nested}'),
+        "%prod. flat key": {app: clean[app] + f'"%prod.{PROP}": true\n'},
+        "flat key under %prod": {app: clean[app] + f'"%prod":\n  {PROP}: true\n'},
+        "top-level flat key": {app: clean[app] + f"{PROP}: true\n"},
+        "duplicate key after the pinned one": flip(app, "      ttl: PT60M\n", "      ttl: PT60M\n      enabled: true\n"),
+        "partially nested key": {f"{new}.yaml": "openbank.authz:\n  admin-elevation.enabled: yes\n"},
+        "flow env entry": {f"{infra}p.yaml": on},
+        "block env entry, value first": {f"{infra}p.yaml": f'env:\n  - value: "on"\n    name: {ENV}\n'},
+        "env entry from a ConfigMap": {f"{infra}p.yaml": f"- name: {ENV}\n  valueFrom: {{configMapKeyRef: {{}}}}\n"},
+        "ConfigMap data": {f"{infra}p.yaml": f'data:\n  {ENV}: "true"\n'},
+        "embedded application.yaml": {f"{infra}p.yaml": "data:\n  a.yaml: |\n    " + nested.replace("\n", "\n    ")},
+        "second YAML document": {f"{infra}p.yaml": f"kind: A\n---\n{on}"},
+        "copy of the sandbox manifest": {f"{infra}prod/p.yaml": clean[MANIFEST]},
+        "application.properties": {f"{new}.properties": f"{PROP}=true\n"},
+        "whitespace-separated property": {f"{new}.properties": f"{PROP} true\n"},
+        "_PROD_ env var": {f"{infra}p.yaml": on.replace(ENV, f"_PROD_{ENV}")},
+        "-D in JAVA_TOOL_OPTIONS": {f"{infra}p.yaml": f"- {{name: JAVA_TOOL_OPTIONS, value: -D{PROP}=true}}\n"},
+        "-D in a Dockerfile": {"openbank-x-service/Dockerfile": f'ENV JAVA_OPTS="-D{PROP}=true"\n'},
+        "JSON6902 patch by index": {f"{infra}prod/kustomization.yaml": patch},
+        "JSON6902 patch file": {f"{infra}prod/p.json": '[{"op":"add","path":"/spec/containers/0/env/-"}]'},
+        "template extension": {f"{infra}p.yaml.tpl": on},
+        "src/test path in infra": {"openbank-infra/src/test/p.yaml": on},
+        "src/test path in a module": {"openbank-x-service/src/test/resources/a.properties": f"{PROP}=true\n"},
+        "symlink to the sandbox manifest": {f"{infra}p.yaml": Link("components/legal-process/legal-process-service.yaml")},
+        "symlink to a directory": {"openbank-infra/prod": Link("gitops")},
+        "broken symlink": {f"{infra}p.yaml": Link("nowhere")},
+        "file over 5 MB": {f"{infra}p.yaml": "# pad\n" * 900_000 + on},
+        "NUL byte": {f"{new}.properties": f"a=\0\n{PROP}=true\n"},
+        "UTF-16": {f"{new}.properties": f"{PROP}=true\n".encode("utf-16")},
+        "symlink into a test tree": {f"{infra}p.yaml": Link("../../openbank-x-service/src/test/p.yaml"),
+                                     "openbank-x-service/src/test/p.yaml": "a: 1\n"},
+        "sandbox label in unparseable YAML": {f"{infra}p.yaml": label + "  - {{ .Values.x }\n"},
+        "non-ASCII lookalike label": {f"{infra}p.yaml": label.replace("sandbox", "s\u0430ndbox")},
+        "YAML tag before the key": {f"{infra}p.yaml": f"!!str {ENV}: true\n"},
+        "YAML alias and explicit key": {f"{infra}p.yaml": f"? {PROP}\n: true\n*a : {ENV}\n"},
+        # The inverted rule itself.
+        "comment or literal false is still a mention": {f"{infra}p.yaml": f"# {ENV}\n"},
+        "\\u escape": {f"{new}.properties": PROP.replace("-", "\\u002d") + "=true\n"},
+        "sandbox label elsewhere": {f"{infra}p.yaml": label},
+        "nested sandbox label": {f"{new}.yaml": "openbank:\n  deployment-environment: sandbox\n"},
+        "changed label in the sandbox manifest": flip(MANIFEST, f"{LABEL_ENV}, value: sandbox", f"{LABEL_ENV}, value: prod"),
+        "second env entry in the sandbox manifest": {MANIFEST: clean[MANIFEST] + on},
+        "code default changed to true": flip(KOTLIN, 'enabled", defaultValue = "false"', 'enabled", defaultValue = "true"'),
+        "pinned line removed": flip(MANIFEST, f"            - {{name: {LABEL_ENV}, value: sandbox}}\n", ""),
+        "pinned line repeated": {MANIFEST: clean[MANIFEST] + ALLOW[MANIFEST][1][0]},
+        # Slice 2: the same holes in the two services that verify an elevation remotely.
+        "account default changed to true": flip(account_app, f"{ENV}:false", f"{ENV}:true"),
+        "balance duplicate key after the pinned one": flip(
+            balance_app, f"{ENV}:false}}\n", f"{ENV}:false}}\n      enabled: true\n"),
+        "account label removed": flip(ACCOUNT_MANIFEST, MANIFEST_PINS[1], ""),
+        "balance label changed": flip(BALANCE_MANIFEST, "value: sandbox}", "value: production}"),
+        "account code default changed to true": flip(
+            ACCOUNT_KOTLIN, 'enabled", defaultValue = "false"', 'enabled", defaultValue = "true"'),
+        "balance stops reading the label": flip(BALANCE_KOTLIN, KOTLIN_PINS[1], ""),
+        "rules.yaml omits a slice 2 manifest": {
+            RULES: f"admin_elevation: {{sandbox_manifests: [{MANIFEST}, {ACCOUNT_MANIFEST}]}}\n"},
+        "stale entry: file gone": {app: None},
+        "stale entry: no mention left": {app: "a: 1\n"},
+        "unpinned allowlist entry in infra": {f"{infra}p.yaml": on},
+        "rules.yaml lists another manifest": {RULES: "admin_elevation: {sandbox_manifests: [x.yaml]}\n"},
+    }
+    good = {
+        "pinned files as committed": {},
+        "related names": {f"{infra}p.yaml": "topic: openbank.legal.admin-elevation.audit-chain\n"
+                                            "channel: admin-elevation-audit-in\nadmin_elevation: {ttl_minutes: 60}\n"},
+        "unrelated binary and large files": {"openbank-infra/x.bin": b"\0\1\\", f"{infra}big.yaml": "# pad\n" * 900_000},
+    }
     failed = 0
-    for name, r, app, files, expect in cases:
+    for name, files, expect in [(n, f, True) for n, f in bad.items()] + [(n, f, False) for n, f in good.items()]:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / RULES).parent.mkdir(parents=True)
-            (root / RULES).write_text(yaml.safe_dump(r))
-            app_path = root / "openbank-x-service/src/main/resources/application.yaml"
-            app_path.parent.mkdir(parents=True)
-            app_path.write_text(yaml.safe_dump(app))
-            for rel, content in files.items():
-                (root / rel).parent.mkdir(parents=True, exist_ok=True)
-                (root / rel).write_text(content)
-            findings, declared = check(root)
-            got = 1 if findings else 0
-            expected_declared = int(flag_value(app) is not None)
-            ok = got == expect and declared == expected_declared
-            failed += 0 if ok else 1
-            print(f"{'ok  ' if ok else 'FAIL'} {name} (expected {'findings' if expect else 'clean'})")
-    print(f"self-test: {len(cases) - failed}/{len(cases)} passed")
+            for rel, content in {**clean, **files}.items():
+                target = Path(tmp, rel)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if isinstance(content, Link):
+                    target.symlink_to(content)
+                elif content is not None:
+                    target.write_bytes(content if isinstance(content, bytes) else content.encode())
+            allow = {**pinned, f"{infra}p.yaml": ("x", ())} if name.startswith("unpinned") else pinned
+            findings, _ = check(Path(tmp), allow, {})
+        ok = bool(findings) == expect
+        failed += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} {'must flag' if expect else 'must pass'}: {name}", *([] if ok else findings))
+    print(f"self-test: {len(bad) + len(good) - failed}/{len(bad) + len(good)} passed")
     return 1 if failed else 0
 
 
@@ -307,14 +305,13 @@ def main() -> int:
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    findings, declared = check(Path(args.root))
-    subjects(declared, "application.yaml files declaring the elevation flag")
-    for f in findings:
-        print(f"FAIL {f}")
-    if findings:
-        return 1
-    print("admin elevation: off by default everywhere; enabled only in the declared sandbox manifests")
-    return 0
+    findings, count = check(Path(args.root))
+    subjects(count, "allowlisted files mentioning admin elevation or the sandbox label")
+    for finding in findings:
+        print(f"FAIL {finding}")
+    if not findings:
+        print("admin elevation: mentioned only in allowlisted files, enabled only in the sandbox manifest")
+    return 1 if findings else 0
 
 
 if __name__ == "__main__":

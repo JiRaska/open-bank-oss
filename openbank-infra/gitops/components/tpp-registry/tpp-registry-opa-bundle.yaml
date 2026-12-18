@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: tpp-registry-service
     app.kubernetes.io/part-of: tpp-registry
   annotations:
-    openbank.tech/policy-checksum: "4440fd5a07ef2eed"
+    openbank.tech/policy-checksum: "78543b1956b5108c"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2340,20 +2340,12 @@ data:
     admin_elevation:
       gate: admin-elevation-prod-disabled
       ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
-      flag: openbank.authz.admin-elevation.enabled
       ttl_minutes: 60
       # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
       sandbox_manifests:
         - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
         - openbank-infra/gitops/components/accounts/account-service.yaml
         - openbank-infra/gitops/components/balances/balance-service.yaml
-      # Every service that honours the flag (slice 2: account + balance verify against legal-process).
-      # Each must declare it in application.yaml defaulting to false, or the gate fails: a service that
-      # elevates without declaring the flag would be invisible to the default check above.
-      services:
-        - openbank-legal-process-service
-        - openbank-account-service
-        - openbank-balance-service
       # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
       # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
       elevatable_roles:

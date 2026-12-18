@@ -5,6 +5,7 @@
 package com.openbank.anacredit.infrastructure.persistence.repository
 
 import com.openbank.anacredit.domain.model.LoanStageProjection
+import com.openbank.anacredit.infrastructure.kafka.LoanStageEventConsumer
 import com.openbank.anacredit.it.PostgresRedpandaTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -16,7 +17,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Clock
+import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -34,6 +38,9 @@ class LoanStageProjectionRepositoryIT {
 
     @Inject
     lateinit var repository: LoanStageProjectionRepositoryImpl
+
+    @Inject
+    lateinit var consumer: LoanStageEventConsumer
 
     private fun <T> onVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
         CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
@@ -114,6 +121,28 @@ class LoanStageProjectionRepositoryIT {
         val stored = repository.findByLoanId(loanId)
         assertThat(stored?.stage).isEqualTo("STAGE_2")
         assertThat(stored?.daysPastDue).isEqualTo(40)
+    }
+
+    @Test
+    fun `the real consumer rejects a delayed older business date`(): Unit = onVertxContext {
+        val loanId = UUID.randomUUID()
+        consumer.clock = Clock.fixed(Instant.parse("2026-07-03T12:00:00Z"), ZoneOffset.UTC)
+        consumer.consume(
+            """{"eventType":"loan.stage_changed","loanId":"$loanId","newStage":"STAGE_3",""" +
+                """"daysPastDue":90,"asOf":"2026-07-02"}""",
+        )
+
+        // Delivery occurs later, but the business transition is older and must remain stale.
+        consumer.clock = Clock.fixed(Instant.parse("2026-07-03T13:00:00Z"), ZoneOffset.UTC)
+        consumer.consume(
+            """{"eventType":"loan.stage_changed","loanId":"$loanId","newStage":"STAGE_2",""" +
+                """"daysPastDue":40,"asOf":"2026-07-01"}""",
+        )
+
+        val stored = repository.findByLoanId(loanId)
+        assertThat(stored?.stage).isEqualTo("STAGE_3")
+        assertThat(stored?.daysPastDue).isEqualTo(90)
+        assertThat(stored?.eventTimestamp).isEqualTo(OffsetDateTime.parse("2026-07-02T00:00:00Z"))
     }
 
     @Test

@@ -270,6 +270,9 @@ openbank-admin-ui/service-graph.json
 # (scripts/generate-security-graph.mjs — derived from istio/network/kyverno
 # manifests, ADR-0029 governance-as-code). Derived — never committed.
 openbank-admin-ui/security-graph.json
+# ADR-0408: human VEX verdicts baked for the vulnerability count
+# (scripts/generate-vex-index.mjs). Derived - never committed, never hand-edited.
+openbank-admin-ui/vex-index.json
 # Generated per-service resource footprints baked at build time
 # (scripts/collect-cost-footprints.mjs, ADR-0062). Derived — never committed.
 openbank-admin-ui/cost-footprints.json

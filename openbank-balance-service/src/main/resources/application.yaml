@@ -90,7 +90,7 @@ quarkus:
     hosts: redis://localhost:6379
 
   rest-client:
-    # ADR-0406 slice 2: admin-elevation verification (LegalProcessElevationClient). Short timeouts:
+    # ADR-0406 slice 2: admin elevation verification (LegalProcessElevationClient). Short timeouts:
     # it runs on every request by an elevation-eligible admin, and a timeout is a refusal.
     legal-process-service:
       url: ${LEGAL_PROCESS_SERVICE_URL:http://localhost:8191}
@@ -281,10 +281,11 @@ openbank:
   authz:
     opa-pdp-producer:
       enabled: true
-    # ADR-0406 slice 2: JIT admin elevation into the legal roles for legal funds release. OFF
-    # unless the deployment sets OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED=true (sandbox gitops only;
-    # the admin-elevation-prod-disabled gate refuses it elsewhere). Every elevation is verified
-    # against legal-process's record over the `legal-elevation` client; unreachable = no elevation.
+    # ADR-0406 slice 2: JIT admin elevation into the legal roles for legal funds release. OFF unless
+    # the deployment turns it on, and the service then refuses to start outside the sandbox
+    # (AdminElevationSettings). The deployment label it checks is deliberately not declared in this
+    # file. Every elevation is verified against legal-process's record over the `legal-elevation` client;
+    # unreachable = no elevation. The block below is pinned by the admin-elevation-prod-disabled gate.
     admin-elevation:
       enabled: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED:false}
   balance:
@@ -364,7 +365,7 @@ authz:
 
 "%prod":
   quarkus:
-    # ADR-0406 slice 2: admin-elevation verification reaches legal-process-service over its
+    # ADR-0406 slice 2: admin elevation verification reaches legal-process-service over its
     # private-CA mTLS listener (8443, client auth REQUIRED). Local/test fixtures speak plain HTTP,
     # so this stays under %prod: the client certificate only exists in the cluster.
     tls:

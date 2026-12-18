@@ -2739,6 +2739,7 @@ gates:
       python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py' -v
       python3 -m unittest discover -s perf/tests -p 'test_*.py' -v
       node --test perf/tests/k6-fixture-handoff.test.mjs
+      node --test perf/tests/k6-customer-edge-write-mode.test.mjs
       bash .github/scripts/tests/test-resolve-historical-service-ref.sh
       bash .github/scripts/tests/test-checkout-provider-ref-shallow.sh
       python3 .github/scripts/test-admin-ui-delivery-baseline.py
@@ -4728,22 +4729,23 @@ gates:
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-step-up-actions.py"]
 
-  # JIT admin elevation into the legal roles (ADR-0406 D5). The flag is ON only in the declared
-  # sandbox manifests: a service default of true, a %prod profile enabling it, or any other gitops
-  # file enabling it fails. The service also refuses to start with it on against production ISDS.
+  # JIT admin elevation into the legal roles (ADR-0406 D5). Defence in depth: any file mentioning
+  # the flag or the sandbox label must be on the gate's allowlist, and configuration files are
+  # pinned to exact text. The authoritative control is the service's refusal to boot outside the
+  # sandbox.
   - id: admin-elevation-prod-disabled
     name: "admin legal elevation is off outside the declared sandbox manifests (ADR-0406, enforced)"
     group: registry
     mode: enforced
-    rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the flag is the only thing keeping that a sandbox-only debugging aid."
+    rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the runtime refusal to boot is the control, and this gate makes any change to the flag or label visible in review."
     review_after: "2027-06-30"
     verified: >-
-      The repository and 20 self-test cases passed on 2026-12-13. Cases cover the default,
-      production profiles, direct and indirect sandbox configuration, multiple documents,
-      malformed and over-deep input, and missing declarations. Setting the service default
-      to true makes the repository check fail.
+      The repository and 60 self-test cases passed on 2026-12-18. Every bypass found in review is a
+      must-flag case. Removing the allowlist check, the pins, the outside-the-pin check, the
+      symlink check, the env patch check, the escape and NUL handling, the stale-entry check, the
+      infra pin requirement or the sandbox manifest cross-check turns the matching cases red.
     budget_seconds: 20
-    min_subjects: 1                      # application.yaml files declaring the flag, 1 at introduction (legal-process)
+    min_subjects: 20                     # allowlisted files mentioning the flag or the label
     run: |
       python3 .github/scripts/check-admin-elevation-prod-disabled.py
     selftest: python3 .github/scripts/check-admin-elevation-prod-disabled.py --self-test
@@ -4751,6 +4753,14 @@ gates:
     selftest_inputs:
       - ".github/scripts/check-admin-elevation-prod-disabled.py"
       - "openbank-infra/gitops/components/legal-process/legal-process-service.yaml"
+      - "openbank-infra/gitops/components/accounts/account-service.yaml"
+      - "openbank-infra/gitops/components/balances/balance-service.yaml"
+      - "openbank-legal-process-service/src/main/resources/application.yaml"
+      - "openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/elevation/AdminElevationSettings.kt"
+      - "openbank-account-service/src/main/resources/application.yaml"
+      - "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/elevation/AdminElevationSettings.kt"
+      - "openbank-balance-service/src/main/resources/application.yaml"
+      - "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/elevation/AdminElevationSettings.kt"
 
   # Admin-ui IAOps governance snapshot drift (ADR-0029 D3 / ADR-0031).
   # openbank-admin-ui/ai-governance-snapshot.json is DERIVED from curated rollout prose
@@ -6519,6 +6529,54 @@ gates:
     min_subjects: 40
     run: |
       python3 .github/scripts/test-service-ci-path-selection.py
+
+  - id: owner-export-manifest-coverage
+    name: "Owner-export: every tracked file is attributable by owners.json (enforced)"
+    group: gitops
+    mode: enforced
+    rationale: "owners.json is the only source Services CI uses to map owner-export paths to their producer and consumer modules; a tracked file it cannot attribute would make every PR touching it build the full fleet, and a duplicated key would silently drop an owner."
+    review_after: "2027-06-18"
+    budget_seconds: 10
+    min_subjects: 5
+    selftest_inputs: [".github/scripts/owner-export-ownership.py"]
+    selftest: python3 .github/scripts/owner-export-ownership.py --self-test
+    selftest_expect: pass
+    run: |
+      files=$(git ls-files scripts/statements/owner-export | grep -vx 'scripts/statements/owner-export/owners.json')
+      python3 .github/scripts/owner-export-ownership.py --map <<< "$files" >/dev/null
+      echo "SUBJECTS=$(grep -c . <<< "$files")"
+
+  - id: owner-export-postgres-fixtures
+    name: "Owner-export PostgreSQL fixtures run against the real migrations (enforced)"
+    group: gitops
+    mode: enforced
+    selftest_exempt: >-
+      is-a-test-suite — each test_*.py IS the test. It executes the tracked read-only extracts in
+      a network-less PostgreSQL container over the billing, interest and statement migrations and
+      the historical backfill planner; falsified by breaking an extract's column scope or digest,
+      which its own refusal checks assert.
+    rationale: "The fixtures read migrations under three services, the historical planner and its tests; a path-filtered workflow missed those inputs and could not be required, so it runs here on every PR."
+    review_after: "2027-06-18"
+    budget_seconds: 120   # 13 s measured locally 2026-12-18, plus one pinned image pull
+    min_subjects: 1
+    run: |
+      # The fixtures run with --pull=never, so pull the pinned images they name themselves.
+      images=$(grep -ohE 'postgres@sha256:[0-9a-f]{64}' scripts/statements/owner-export/test_*.py | sort -u)
+      [ -n "$images" ] || { echo "no pinned PostgreSQL image found in the fixtures" >&2; exit 1; }
+      for image in $images; do
+        for attempt in 1 2 3; do
+          docker pull --quiet "$image" >/dev/null && break
+          [ "$attempt" = 3 ] && { echo "cannot pull $image" >&2; exit 1; }
+          sleep $((attempt * 15))
+        done
+      done
+      count=0
+      for fixture in scripts/statements/owner-export/test_*.py; do
+        [ -e "$fixture" ] || continue
+        python3 -I "$fixture"
+        count=$((count + 1))
+      done
+      echo "SUBJECTS=$count"
 
   - id: gitops-image-pin-only
     name: "Services CI: image-pin-only GitOps diffs are inert, everything else relevant (enforced)"

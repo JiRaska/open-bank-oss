@@ -44,7 +44,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 @QuarkusTestResource(AdminElevationHttpIT.LegalProcessStub::class, restrictToAnnotatedClass = true)
 class AdminElevationHttpIT {
     class ElevationOn : QuarkusTestProfile {
-        override fun getConfigOverrides() = mapOf("openbank.authz.admin-elevation.enabled" to "true")
+        override fun getConfigOverrides() = mapOf(
+            "openbank.authz.admin-elevation.enabled" to "true",
+            "openbank.deployment-environment" to "sandbox",
+        )
     }
 
     @BeforeEach

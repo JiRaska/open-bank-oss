@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: ledger-service
     app.kubernetes.io/part-of: ledger-pension-co
   annotations:
-    openbank.tech/policy-checksum: "bf1780608d43c93d"
+    openbank.tech/policy-checksum: "22ff999c88820ecd"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1243,6 +1243,24 @@ data:
     	input.action == "ledger.create"
     }
 
+    # Dedicated fee posting never grants the generic journal actions.
+    billing_fee_machine if {
+    	input.principal.type == "HUMAN"
+    	input.principal.service_account == true
+    	machine_named("service-account-openbank-billing")
+    	"ROLE_API" in input.principal.roles
+    }
+
+    allowed_reasons contains "service-ledger-billing-fee" if {
+    	input.action == "ledger.billing.fee"
+    	billing_fee_machine
+    }
+
+    prohibited if {
+    	input.action == "ledger.billing.fee"
+    	not billing_fee_machine
+    }
+
     # ── ledger.close.participate: day-close participation reports (ADR-0342 D2, #13167) ─────────
     # PUT /api/v1/ledger/accounting-days/{date}/participants/{participant} authorizes as its OWN
     # action, never ledger.create, so reporting a day does not need (or grant) a journal-create grant.
@@ -1253,8 +1271,8 @@ data:
     close_participant_accounts := {
     	"service-account-openbank-interest": "interest",
     	"service-account-openbank-lending": "lending",
-    	# billing holds NO ledger.create on its own identity: its journals ride the shared
-    	# openbank-services principal. This is its only ledger grant (#13709 review).
+    	# Billing's close report remains separate from its dedicated fee action. It holds
+    	# no generic ledger.create on its own identity (#13709 review).
     	"service-account-openbank-billing": "billing",
     	# treasury reports on the same identity it posts journals with (service-treasury-ledger-post);
     	# this entry adds only the report for its own participant (#13167).
@@ -2783,20 +2801,12 @@ data:
     admin_elevation:
       gate: admin-elevation-prod-disabled
       ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
-      flag: openbank.authz.admin-elevation.enabled
       ttl_minutes: 60
       # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
       sandbox_manifests:
         - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
         - openbank-infra/gitops/components/accounts/account-service.yaml
         - openbank-infra/gitops/components/balances/balance-service.yaml
-      # Every service that honours the flag (slice 2: account + balance verify against legal-process).
-      # Each must declare it in application.yaml defaulting to false, or the gate fails: a service that
-      # elevates without declaring the flag would be invisible to the default check above.
-      services:
-        - openbank-legal-process-service
-        - openbank-account-service
-        - openbank-balance-service
       # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
       # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
       elevatable_roles:

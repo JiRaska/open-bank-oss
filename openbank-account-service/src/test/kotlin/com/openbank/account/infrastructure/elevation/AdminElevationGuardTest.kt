@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Optional
 
 /**
  * ADR-0406 slice 2 guards in this service: each negative case the ADR names is denied (the
@@ -38,7 +39,7 @@ class AdminElevationGuardTest {
     private val context = mockk<AuthenticationRequestContext>(relaxed = true)
 
     private fun augmentor(enabled: Boolean = true) =
-        AdminElevationAugmentor(AdminElevationSettings(enabled), verifier).also {
+        AdminElevationAugmentor(AdminElevationSettings(enabled, Optional.of("sandbox")), verifier).also {
             it.clock =
                 Clock.fixed(now, ZoneOffset.UTC)
         }
