@@ -82,7 +82,7 @@ internal class AdminElevationResource(
     @Authorize(action = "legal.admin-elevation.config.inspect")
     fun config(): Response {
         human()
-        return private(
+        return noStore(
             Response.ok(
                 ElevationConfig(
                     settings.enabled,
@@ -99,7 +99,7 @@ internal class AdminElevationResource(
     @Authorize(action = "legal.admin-elevation.current.inspect")
     fun current(): Response {
         val subject = admin()
-        return private(store.current(subject)?.let { Response.ok(it) } ?: Response.noContent())
+        return noStore(store.current(subject)?.let { Response.ok(it) } ?: Response.noContent())
     }
 
     @POST
@@ -124,7 +124,7 @@ internal class AdminElevationResource(
     @Authorize(action = "legal.admin-elevation.end")
     fun end(): Response {
         val subject = admin()
-        return private(Response.ok(store.end(subject) ?: throw NotFoundException()))
+        return noStore(Response.ok(store.end(subject) ?: throw NotFoundException()))
     }
 
     @POST
@@ -152,8 +152,8 @@ internal class AdminElevationResource(
     @Authorize(action = "legal.admin-elevation.pending.browse")
     fun pending(): Response {
         val caller = admin()
-        if (!settings.requireApproval) return private(Response.ok(emptyList<PendingElevation>()))
-        return private(Response.ok(store.pending().map { PendingElevation.of(it, caller) }))
+        if (!settings.requireApproval) return noStore(Response.ok(emptyList<PendingElevation>()))
+        return noStore(Response.ok(store.pending().map { PendingElevation.of(it, caller) }))
     }
 
     @POST
@@ -182,11 +182,11 @@ internal class AdminElevationResource(
     }
 
     private fun conflictAware(run: () -> Response.ResponseBuilder): Response = try {
-        private(run())
+        noStore(run())
     } catch (e: ElevationConflictException) {
-        private(Response.status(Response.Status.CONFLICT).entity(mapOf("error" to e.message)))
+        noStore(Response.status(Response.Status.CONFLICT).entity(mapOf("error" to e.message)))
     }
-
-    private fun private(builder: Response.ResponseBuilder): Response =
-        builder.header("Cache-Control", "no-store").build()
 }
+
+private fun noStore(builder: Response.ResponseBuilder): Response =
+    builder.header("Cache-Control", "no-store").build()
