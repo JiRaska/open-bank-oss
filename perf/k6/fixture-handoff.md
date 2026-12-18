@@ -76,7 +76,12 @@ contain exactly one locally issued customer token for each Party in the owner pl
 }
 ```
 
-The bearer file must stay outside the repository and fixture handoff. Customer Edge still
+The bearer file must stay outside the repository and fixture handoff; the script refuses a
+relative path. Never run this mode with `--http-debug`, which prints request headers and so the
+bearer. CLI execution overrides (`--iterations`, `--vus`, `--duration`) are refused in setup.
+A loopback origin does not prove the stack is disposable: a port-forward to a shared environment
+is also loopback. What stops a write there is owner verification, which must find the prepared
+fixture's synthetic Party accounts through that same Edge before anything is posted. Customer Edge still
 enforces its normal `ROLE_CUSTOMER`, OPA, party ownership, and Transaction path; setup does not
 mint, copy, or forward these credentials. The origin must be literal `http://127.0.0.1:<port>`
 and redirects are refused. This one-request smoke is not a capacity measurement or qualification.

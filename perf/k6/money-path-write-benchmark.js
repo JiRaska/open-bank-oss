@@ -36,6 +36,7 @@
 // Thresholds are ADVISORY, same convention as money-path-smoke.js (issue #334) — a breach is
 // the tripwire to investigate, not a build failure; run with --no-thresholds-fail in CI.
 import http from "k6/http";
+import execution from "k6/execution";
 import { check, sleep } from "k6";
 import { Trend, Counter } from "k6/metrics";
 import { buildFixtureManifest, handoffFixtureManifest, parsePreparedFixtureManifest, validateFixtureOrigin, validateFixturePoolSizes } from "./fixture-handoff.mjs";
@@ -88,6 +89,11 @@ const PREPARED_FIXTURE_MANIFEST_JSON = PREPARED_FIXTURE_MANIFEST_CONFIGURED
   : null;
 const CUSTOMER_EDGE_WRITE_ENABLED = __ENV.FIXTURE_CUSTOMER_EDGE_WRITE_MODE === "true";
 const CUSTOMER_EDGE_WRITE_SMOKE = __ENV.FIXTURE_CUSTOMER_EDGE_WRITE_SMOKE === "true";
+if (CUSTOMER_EDGE_WRITE_ENABLED && __ENV.FIXTURE_CUSTOMER_TOKENS_FILE
+    && !__ENV.FIXTURE_CUSTOMER_TOKENS_FILE.startsWith("/")) {
+  // A relative path resolves against this script, i.e. inside the public repository.
+  throw new Error("FIXTURE_CUSTOMER_TOKENS_FILE must be an absolute path outside the repository");
+}
 const CUSTOMER_TOKENS_JSON = CUSTOMER_EDGE_WRITE_ENABLED && __ENV.FIXTURE_CUSTOMER_TOKENS_FILE
   ? open(__ENV.FIXTURE_CUSTOMER_TOKENS_FILE)
   : null;
@@ -237,6 +243,17 @@ function postCustomerEdgeTransfer(group, pair) {
 }
 
 export function setup() {
+  if (CUSTOMER_EDGE_WRITE_ENABLED) {
+    // CLI shortcuts such as --iterations, --vus or --duration replace the scenarios declared below.
+    // Refuse to run the write path under anything but the declared one-iteration smoke.
+    const scenarios = execution.test.options.scenarios || {};
+    const names = Object.keys(scenarios);
+    const smoke = scenarios.customer_edge_write_smoke;
+    if (names.length !== 1 || !smoke || smoke.executor !== "shared-iterations"
+        || smoke.iterations !== 1 || smoke.vus !== 1 || smoke.exec !== "customerEdgeWriteSmoke") {
+      throw new Error("customer Edge write mode runs only as the declared one-iteration smoke; drop CLI execution overrides");
+    }
+  }
   const handoffEnabled = Boolean(__ENV.FIXTURE_HANDOFF_URL);
   const ownerUrl = __ENV.FIXTURE_OWNER_VERIFICATION_URL;
   const ownerPlanJson = __ENV.FIXTURE_OWNER_GROUP_PLAN;

@@ -35,12 +35,20 @@ test("customer write mode pairs only accounts within the same verified Party gro
   assert.equal(contention.length, 1);
   assert.equal(independent[0].party_id, PARTY_ONE);
   assert.equal(contention[0].party_id, PARTY_TWO);
-  for (const [partyId, groups] of [[PARTY_ONE, independent], [PARTY_TWO, contention]]) {
-    for (const pair of groups.flatMap((group) => group.pairs)) {
-      assert.equal(groups[0].party_id, partyId);
-      assert.ok(groups[0].pairs.some((candidate) =>
-        candidate.source_account_id === pair.source_account_id
-        && candidate.target_account_id === pair.target_account_id));
+  for (const [partyId, own, other, groups] of [
+    [PARTY_ONE, ACCOUNTS_ONE, ACCOUNTS_TWO, independent],
+    [PARTY_TWO, ACCOUNTS_TWO, ACCOUNTS_ONE, contention],
+  ]) {
+    for (const group of groups) {
+      assert.equal(group.party_id, partyId);
+      assert.ok(group.pairs.length > 0);
+      for (const pair of group.pairs) {
+        // Both legs belong to this Party's own verified accounts, never another Party's.
+        assert.ok(own.includes(pair.source_account_id), `foreign source ${pair.source_account_id}`);
+        assert.ok(own.includes(pair.target_account_id), `foreign target ${pair.target_account_id}`);
+        assert.ok(!other.includes(pair.source_account_id) && !other.includes(pair.target_account_id));
+        assert.notEqual(pair.source_account_id, pair.target_account_id);
+      }
     }
   }
 });
