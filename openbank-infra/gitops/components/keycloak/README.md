@@ -379,6 +379,20 @@ both clients have `fullScopeAllowed: false`). Without either half a cold-started
 answers 403 on every Admin REST call. `check-realm-user-role-parity.py` fails the drift job
 when an account of a declared client holds a role live and the template omits the account.
 
+### `clients[realm-management]` (customers realm)
+
+Keycloak creates this client itself and adds its built-in roles on import. The template
+declares it only to carry the permissions behind the passkey token exchange. Keycloak checks
+two, and either one alone answers `Client not allowed to exchange`:
+
+- `admin-impersonating.permission.users`: who may act for a customer;
+- `token-exchange.permission.client.<id>`: who may request a token for `openbank-app`.
+
+Both name one policy, `edge-webauthn-tx`, which admits `openbank-edge-webauthn` only. Keycloak
+looks the permissions up by these exact names, and `<id>` is the `id` of `openbank-app`, which is
+why that client has a fixed one in the template. The id differs from an already running realm's;
+nothing outside the realm refers to it.
+
 ## MCP connect (ADR-0385 D3, #16672) — REQUIRED owner apply step
 
 Nothing in this section is live until an owner does it: realm import runs on cold start
