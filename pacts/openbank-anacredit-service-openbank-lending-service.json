@@ -1,0 +1,81 @@
+{
+  "consumer": {
+    "name": "openbank-anacredit-service"
+  },
+  "messages": [
+    {
+      "contents": {
+        "asOf": "2026-07-01",
+        "daysPastDue": 40,
+        "eventType": "loan.stage_changed",
+        "loanId": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
+        "newStage": "STAGE_2"
+      },
+      "description": "a loan.stage_changed event",
+      "generators": {
+        "body": {
+          "$.loanId": {
+            "type": "Uuid"
+          }
+        }
+      },
+      "matchingRules": {
+        "body": {
+          "$.asOf": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d{2}-\\d{2}"
+              }
+            ]
+          },
+          "$.daysPastDue": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.loanId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.newStage": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        }
+      },
+      "metaData": {
+        "contentType": "application/json"
+      },
+      "providerStates": [
+        {
+          "name": "a loan has transitioned to a new IFRS 9 stage"
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-lending-service"
+  }
+}

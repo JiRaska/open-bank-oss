@@ -4,13 +4,19 @@
 
 package com.openbank.billing.infrastructure.persistence.repository
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.billing.application.port.out.BillingAssessmentRepository
+import com.openbank.billing.application.port.out.BillingPocketPostingReceipt
 import com.openbank.billing.domain.AnnualFeeSummary
 import com.openbank.billing.domain.AssessedFee
 import com.openbank.billing.domain.BillingAssessment
+import com.openbank.billing.domain.FeeLedgerProtocol
 import com.openbank.billing.domain.PostingStatus
+import com.openbank.billing.infrastructure.client.BillingJournalFactory
+import com.openbank.billing.infrastructure.client.RecordOnlyTransactionRequest
 import com.openbank.billing.infrastructure.outbox.AnnualFeeSummaryOutboxPayloads
 import com.openbank.billing.infrastructure.outbox.AssessedFeeOutboxPayloads
+import com.openbank.billing.infrastructure.outbox.BillingRecordOnlyOutbox
 import com.openbank.billing.infrastructure.persistence.entity.AssessedFeeEntity
 import com.openbank.billing.infrastructure.persistence.entity.BillingCycleAssessmentEntity
 import com.openbank.billing.infrastructure.persistence.entity.BillingOutboxEntity
@@ -25,7 +31,9 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.pgclient.PgException
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.persistence.LockModeType
 import jakarta.persistence.PersistenceException
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
 import java.nio.charset.StandardCharsets
 import java.time.Clock
@@ -49,6 +57,9 @@ class BillingAssessmentRepositoryImpl(
     private val sf: Mutiny.SessionFactory,
     private val clock: Clock,
     meters: MeterRegistry,
+    private val objectMapper: ObjectMapper,
+    @ConfigProperty(name = "openbank.billing.record-only-enabled", defaultValue = "false")
+    private val typedChargesEnabled: Boolean,
 ) : BillingAssessmentRepository {
 
     override suspend fun findExisting(cycleId: String, accountId: String, currency: String): BillingAssessment? {
@@ -137,7 +148,7 @@ class BillingAssessmentRepositoryImpl(
                 synthetic = false
                 aggregateId = fee.id
                 eventType = "billing.fee.post-intent.v1"
-                payload = AssessedFeeOutboxPayloads.postIntent(fee)
+                payload = AssessedFeeOutboxPayloads.postIntent(fee, typedChargesEnabled)
                 status = OutboxStatus.PENDING.name
                 attemptCount = 0
                 createdAt = now
@@ -199,14 +210,78 @@ class BillingAssessmentRepositoryImpl(
         sf.withTransaction { s, _ ->
             s.createMutationQuery(
                 "UPDATE AssessedFeeEntity SET postingStatus = :st, journalId = :j, postedAt = :p, updatedAt = :u " +
-                    "WHERE idempotencyKey = :k",
+                    "WHERE idempotencyKey = :k AND ledgerProtocol = :protocol",
             ).setParameter("st", PostingStatus.POSTED)
                 .setParameter("j", journalId)
                 .setParameter("p", now)
                 .setParameter("u", now)
                 .setParameter("k", idempotencyKey)
+                .setParameter("protocol", FeeLedgerProtocol.LEGACY)
                 .executeUpdate()
+                .invoke { updated -> check(updated == 1) { "Legacy receipt cannot replace a typed charge" } }
         }.awaitSuspending()
+    }
+
+    override suspend fun savePocketPostingReceipt(receipt: BillingPocketPostingReceipt) {
+        val now = clock.instant()
+        sf.withTransaction { session, _ ->
+            session.createQuery(
+                "FROM AssessedFeeEntity WHERE idempotencyKey = :key",
+                AssessedFeeEntity::class.java,
+            ).setParameter("key", receipt.feeIdempotencyKey)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .singleResult
+                .chain { fee ->
+                    val recorded = if (receipt.reversal) fee.reversalJournalId else fee.journalId
+                    if (receipt.reversal || recorded != null) {
+                        check(fee.ledgerProtocol == FeeLedgerProtocol.TYPED) { "Fee receipt protocol is legacy" }
+                        check(fee.ledgerSynthetic == receipt.synthetic) { "Fee receipt synthetic provenance differs" }
+                    }
+                    if (recorded == receipt.journalId) return@chain Uni.createFrom().voidItem()
+                    check(recorded == null) { "a different journal receipt is already stored for this fee" }
+                    if (receipt.reversal) {
+                        fee.reversalJournalId = receipt.journalId
+                        fee.reversedAt = now
+                        fee.postingStatus = PostingStatus.REVERSED
+                    } else {
+                        fee.journalId = receipt.journalId
+                        fee.ledgerProtocol = FeeLedgerProtocol.TYPED
+                        fee.ledgerSynthetic = receipt.synthetic
+                        fee.postedAt = now
+                        fee.postingStatus = PostingStatus.POSTED
+                    }
+                    fee.updatedAt = now
+                    session.persist(pocketPostingCommand(fee, receipt, now))
+                }
+        }.awaitSuspending()
+    }
+
+    private fun pocketPostingCommand(
+        fee: AssessedFeeEntity,
+        receipt: BillingPocketPostingReceipt,
+        now: Instant,
+    ): BillingOutboxEntity {
+        val request = RecordOnlyTransactionRequest(
+            transactionId = receipt.ledgerTransactionId,
+            journalId = receipt.journalId,
+            accountId = BillingJournalFactory.customerPocketId(fee.accountId),
+            amount = fee.chargedAmount,
+            currencyCode = fee.currency,
+            description = if (receipt.reversal) "Reversal of ${fee.feeName}" else fee.feeName,
+            side = if (receipt.reversal) "CREDIT" else "DEBIT",
+            type = if (receipt.reversal) "REVERSAL" else "FEE",
+        )
+        return BillingOutboxEntity().apply {
+            eventId = Ids.newId()
+            synthetic = receipt.synthetic
+            aggregateId = fee.id
+            eventType = BillingRecordOnlyOutbox.EVENT_TYPE
+            payload = objectMapper.writeValueAsString(request)
+            status = OutboxStatus.PENDING.name
+            attemptCount = 0
+            createdAt = now
+            updatedAt = now
+        }
     }
 
     override suspend fun markFailed(idempotencyKey: String) {
@@ -266,7 +341,7 @@ class BillingAssessmentRepositoryImpl(
                 fee.updatedAt = now
                 val outboxEntity = BillingOutboxEntity().apply {
                     eventId = Ids.newId()
-                    synthetic = false
+                    synthetic = fee.ledgerSynthetic
                     aggregateId = fee.id
                     eventType = "billing.fee.reversal-intent.v1"
                     payload = AssessedFeeOutboxPayloads.reversalIntent(fee, reason)
@@ -286,13 +361,15 @@ class BillingAssessmentRepositoryImpl(
         sf.withTransaction { s, _ ->
             s.createMutationQuery(
                 "UPDATE AssessedFeeEntity SET postingStatus = :st, reversalJournalId = :j, reversedAt = :p, " +
-                    "updatedAt = :u WHERE idempotencyKey = :k",
+                    "updatedAt = :u WHERE idempotencyKey = :k AND ledgerProtocol = :protocol",
             ).setParameter("st", PostingStatus.REVERSED)
                 .setParameter("j", reversalJournalId)
                 .setParameter("p", now)
                 .setParameter("u", now)
                 .setParameter("k", idempotencyKey)
+                .setParameter("protocol", FeeLedgerProtocol.LEGACY)
                 .executeUpdate()
+                .invoke { updated -> check(updated == 1) { "Legacy receipt cannot replace a typed reversal" } }
         }.awaitSuspending()
     }
 

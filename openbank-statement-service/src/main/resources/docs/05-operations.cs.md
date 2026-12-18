@@ -100,3 +100,9 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Rekonsiliace měnových směn
+
+Při směně v rámci jednoho účtu výpis použije zaúčtovanou částku a směr strany odpovídající měně kapsy. Nejdřív nasaďte transaction-service s volitelným polem `exchangeLegs` a potom statement-service. Při ověření opravné uzávěrky porovnejte výpisy obou kapes s nezávisle hlášenými účetními zůstatky.
+
+Denní kontrola zápisů bez klientské transakce také hledá transakci podle strany směny odpovídající měně účetního zápisu.

@@ -3,7 +3,9 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.lending.contract
 
+import au.com.dius.pact.provider.PactVerifyProvider
 import au.com.dius.pact.provider.junit5.HttpTestTarget
+import au.com.dius.pact.provider.junit5.MessageTestTarget
 import au.com.dius.pact.provider.junit5.PactVerificationContext
 import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider
 import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
@@ -39,6 +41,17 @@ import java.sql.DriverManager
  * This is the git-pact half of the sanctioned pair; [LendingLoanBookPactBrokerProviderVerificationTest] is the
  * broker half (main-push only), which publishes the verification `can-i-deploy` reads. Both use
  * [LoanBookPactState], so an added `@State` cannot land in one and not the other.
+ *
+ * ## Both interaction kinds, one class (party-service precedent)
+ *
+ * Since anacredit-service's `loan.stage_changed` message pact landed, this provider holds HTTP
+ * interactions (risk-engine loan-book) AND an asynchronous message interaction. They are verified by
+ * THIS one class, not split: two `@Provider("openbank-lending-service")` classes each load every pact
+ * for the provider from their source, so a message-only sibling would still try to replay the HTTP
+ * interactions (and this class would fail the message one with no producer). Instead the target is
+ * chosen per interaction in [configureTarget] — `HttpTestTarget` for requests, package-scoped
+ * `MessageTestTarget` for asynchronous messages (the classpath-wide ClassGraph scan throws on the JDK
+ * 25 toolchain). The message producer is [LoanStageChangedPactState], shared with the broker twin.
  */
 @QuarkusTest
 @QuarkusTestResource(LendingLoanBookPactProviderVerificationTest.InMemoryKafkaResource::class)
@@ -68,8 +81,14 @@ class LendingLoanBookPactProviderVerificationTest {
 
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
-        context?.target = HttpTestTarget("localhost", testPort.toInt())
-        context?.addStateChangeHandlers(this)
+        if (context == null) return
+        // Package-scoped scan: the default classpath-wide ClassGraph scan throws on the JDK 25 toolchain.
+        context.target = if (context.interaction.isAsynchronousMessage()) {
+            MessageTestTarget(listOf("com.openbank.lending.contract"))
+        } else {
+            HttpTestTarget("localhost", testPort.toInt())
+        }
+        context.addStateChangeHandlers(this)
     }
 
     @Inject
@@ -97,6 +116,14 @@ class LendingLoanBookPactProviderVerificationTest {
     fun noIdentity() {
         // Intentionally empty: the state IS the absence of an identity (see verifyPacts).
     }
+
+    @State(LoanStageChangedPactState.NAME)
+    fun loanStageChanged() {
+        // No setup: the message is produced deterministically by the @PactVerifyProvider method below.
+    }
+
+    @PactVerifyProvider(LoanStageChangedPactState.DESCRIPTION)
+    fun produceLoanStageChangedEvent(): String = LoanStageChangedPactState.payload()
 }
 
 /**
