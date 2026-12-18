@@ -589,10 +589,10 @@ loan's remaining schedule, so the engine pulls it at snapshot time.
 
 ## 9g. Customer-requested human review of an engine decline — STRIDE supplement
 
-A decision-engine decline is terminal (`DECLINED`, ADR-0211 D1). GDPR Art. 22(3), EU AI Act Art. 86
-and EBA/GL/2020/06 par. 54 require a route to a human, so the applicant can request one
-(`POST /api/v1/lending/intake/applications/{id}/decline-review`, customer-edge principal only) and
-staff decide it (`/api/v1/lending/decline-reviews`). The declined application never leaves its
+A decision-engine decline is terminal (`DECLINED`, ADR-0211 D1). The applicant can request review by a
+person (`POST /api/v1/lending/intake/applications/{id}/decline-review`, customer-edge principal only) and
+staff decide it (`/api/v1/lending/decline-reviews`). The request carries no customer statement and the
+customer gets no reason for the outcome. The declined application never leaves its
 terminal state and the shared origination graph is untouched: the review is its own record
 (`loan_decline_review`), and an overturn opens a *successor* application in `FOUR_EYES`, so the
 credit decision itself is still the existing four-eyes decision.
@@ -613,7 +613,7 @@ disbursement controls (§7) are passed.
 | **I**nformation disclosure | The customer reads an officer's note or the reviewer's reason | The customer DTO carries status and timestamps only; the engine's own reason codes are already on the journey projection. Events carry no free-text personal data. |
 | **D**oS | Review requests flood the staff queue | Bounded by construction to one review per application and by the window (`lending.decline-review.window-days`, default 30); a request needs an engine-declined application of the caller. The edge's rate limiting sits in front. |
 | **E**oP | A reviewer approves the credit they overturned | The successor's proposer is the reviewer, and the existing four-eyes `decide` refuses an approver equal to the proposer (`SEGREGATION_OF_DUTIES`). |
-| **E**oP | A member of staff reviews their own decline | **Only partly mitigated.** `SELF_REVIEW` refuses a reviewer whose principal name equals the applicant's party id, and nothing more: staff principals are not party ids, and the platform has no staff-to-party identity mapping (the `party_id` claim exists only in the customers realm), so an employee reviewing their own decline is not detected. The four-eyes approval by a second person is the remaining control. |
+| **E**oP | A member of staff reviews their own decline | **Only partly mitigated.** `SELF_REVIEW` refuses a reviewer whose principal name equals the applicant's party id, and nothing more: staff principals are not party ids, and the platform has no staff-to-party identity mapping (the `party_id` claim exists only in the customers realm), so an employee reviewing their own decline is not detected. The four-eyes approval by a second person is the remaining control, and only for an overturn: a confirmed decline has one decider. |
 
 **Residual risks / gaps:**
 

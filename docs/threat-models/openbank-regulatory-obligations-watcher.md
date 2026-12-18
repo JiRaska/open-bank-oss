@@ -41,7 +41,18 @@ legal correctness of any finding (a human decides; charter `requires_human`).
 - **TB-4** — GitHub is reached directly through the watcher's second egress NetworkPolicy, which
   permits only GitHub's published `api` CIDRs on TCP 443. The first policy permits DNS, the
   watcher's own Postgres, Keycloak, the fetch broker, LiteLLM and Tempo. Public-web reads still go
-  only through the broker, and the public-web gate constrains the GitHub exception.
+  only through the broker, and the public-web gate constrains the GitHub exception: every ipBlock
+  must be a member of the pinned allowlist `openbank-libs/governance/egress-allowlists/github-api-cidrs.yaml`
+  (generated from `https://api.github.com/meta` by `gen-github-api-cidrs.py`), on TCP 443 only.
+  A weekly drift watch (`github-api-cidrs-drift.yml`) compares the pin to live `/meta` and opens
+  an issue on drift; an unreadable `/meta` is a red run, never a clean one. Residuals: the
+  allowance is IP-level, not host-level — TCP 443 to those ranges reaches any host served from
+  these addresses (not enumerated here) and any repository or account behind them, so the network
+  layer bounds the pod to those addresses, not to this repository's issues. On the PR lane the
+  allowlist's provenance is self-consistency only: a PR rewriting `source_api`, `cidrs` and
+  `fetched` consistently passes the gate; CODEOWNERS review and the weekly live `--check` are the
+  controls. The GitHub token's scope (issues, this repo) is configured outside this repository
+  (OpenBao / GitHub) and is not verified by anything here.
 
 ## 3. Assets
 
