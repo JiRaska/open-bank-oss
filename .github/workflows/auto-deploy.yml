@@ -1050,10 +1050,12 @@ jobs:
         with: *build-aws-credentials
 
       - name: Attest image SBOMs + SLSA provenance (cosign + KMS)
-        # A full-fleet docs rebuild attests every pushed image in sequence. The
-        # previous 15-minute cap stopped after successful image pushes, leaving
-        # the remaining images unattested and preventing the GitOps rollout.
-        timeout-minutes: 30
+        # A full-fleet rebuild attests every pushed image in sequence. A cap that is too
+        # short discards the whole run: images are pushed, but no GitOps PR is opened.
+        # Since the inventory export (#17547) an image takes 25-29 s, so ~73 images need up
+        # to ~35 min. Keep this plus the fleet gate below within the 60-minute AWS session
+        # refreshed just above, and within the 120-minute job cap.
+        timeout-minutes: 45
         env:
           STEP_SCAN_DEPLOYABLE: ${{ steps.scan.outputs.deployable }}
           STEP_PUSH_DIGESTS: ${{ steps.push.outputs.digests }}
