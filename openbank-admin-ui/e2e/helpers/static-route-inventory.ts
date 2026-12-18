@@ -143,6 +143,7 @@ export const STATIC_ROUTE_INVENTORY: Record<string, { disposition: StaticRouteDi
   "/regulatory": { disposition: "sidebar-navigation-smoke", path: "/regulatory" },
   "/regulatory/obligations": { disposition: "static-direct-load-smoke", path: "/regulatory/obligations" },
   "/regulatory/statutory-returns": { disposition: "sidebar-navigation-smoke", path: "/regulatory/statutory-returns" },
+  "/regulatory/submissions": { disposition: "sidebar-navigation-smoke", path: "/regulatory/submissions" },
   "/reporting": { disposition: "sidebar-navigation-smoke", path: "/reporting" },
   "/sanctions": { disposition: "sidebar-navigation-smoke", path: "/sanctions" },
   "/sdd": { disposition: "sidebar-navigation-smoke", path: "/sdd" },
