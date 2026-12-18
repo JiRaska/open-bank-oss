@@ -21,6 +21,19 @@ Synthetic factoring facilities, debtor limits, receivables, cash allocations and
 - The AI intake endpoint returns an offline abstention. It neither reads documents nor changes domain state; a future model output is untrusted input requiring provenance, malware scanning and human acceptance.
 - Kubernetes uses non-root containers, read-only root filesystems, explicit resources, health probes and a ClusterIP without public Ingress. NetworkPolicy allows only same-namespace application traffic and management scraping.
 
+## STRIDE
+
+| Category | Threat | Control |
+|---|---|---|
+| Spoofing | A machine or another client acts as staff | Verified bearer token, staff roles, OPA denies machine identities on writes |
+| Tampering | Two attempts or a changed amount alter the books | Row locks, request fingerprint per key, stable journal identity |
+| Repudiation | Someone denies an approval or recourse | Append-only events with the authenticated person |
+| Information disclosure | Receivable data leaks | Staff roles, no public ingress, synthetic data only |
+| Denial of service | Failing postings fill the dispatcher | Final refusals leave the queue; 20 stuck retries can still delay others |
+| Elevation of privilege | One person funds their own invoice | A different person must approve than verified |
+
+Open: tokens are not yet checked for an audience, because the realm issues none for this service.
+
 ## Residual risks / non-production limits
 
 Temporal workflow changes require replay/versioning review and long histories require a continue-as-new strategy. Signals are not atomically committed with domain rows; retries and the dispatcher provide eventual delivery instead. No real invoice verification, payout, bank-statement ingestion, sanctions/KYB integration, persistent AI proposal store, admin UI, legal/accounting approval, multi-currency support or calibrated credit policy. Ledger receivable account 1200 is a sandbox proxy, not an approved factoring chart of accounts. Closed accounting dates require an explicit operator retry after the business calendar is corrected; this PoC never silently changes the accounting date. Receivables settled before this version never had their reserve released and get no backfill; their synthetic reserve stays in deposit control. A refused operation blocks its receivable until an operator resolves it; there is no cancel. Failed allocations conservatively retain their cash reservation. Sandbox CNPG is a single instance and has no claimed backup until IAM and an actual S3 object are verified. Deployment is out-of-band, not yet reconciled by ArgoCD.

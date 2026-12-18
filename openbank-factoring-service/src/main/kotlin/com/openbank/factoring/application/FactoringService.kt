@@ -18,18 +18,19 @@ import com.openbank.factoring.domain.service.Availability
 import com.openbank.factoring.domain.service.BorrowingBaseCalculator
 import com.openbank.factoring.domain.service.FactoringCalculator
 import com.openbank.factoring.domain.service.ReceivableLifecycle
+import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
+import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.transaction.Transactional
-import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.math.BigDecimal
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.LocalDate
-import java.time.ZoneId
 import java.util.UUID
+import org.eclipse.microprofile.config.inject.ConfigProperty
 
 data class AgingBucket(val bucket: String, val count: Int, val outstanding: Money)
 
@@ -50,7 +51,6 @@ private val COMPLETED_FUNDING = setOf(
     ReceivableStatus.RECOURSED,
     ReceivableStatus.SETTLED,
 )
-private val BUSINESS_ZONE: ZoneId = ZoneId.of("Europe/Prague")
 
 @Suppress("TooManyFunctions") // Single application boundary for the compact factoring PoC workflow.
 @ApplicationScoped
@@ -398,7 +398,7 @@ class FactoringService @Inject constructor(
         )
     }
 
-    fun businessDate(): LocalDate = LocalDate.ofInstant(clock.instant(), BUSINESS_ZONE)
+    fun businessDate(): LocalDate = AccountingClock.bank(clock).today()
 
     @Transactional
     fun receivable(id: String): Receivable = getReceivable(id)
@@ -511,7 +511,7 @@ class FactoringService @Inject constructor(
     }
     private fun record(aggregateId: String, type: String, actor: String, details: String) =
         store.appendEvent(FactoringEvent(id(), aggregateId, type, actor, details, clock.instant()))
-    private fun id() = UUID.randomUUID().toString()
+    private fun id() = Ids.newId().toString()
     private fun hash(vararg values: Any): String {
         val canonical = values.joinToString("") { value -> value.toString().let { "${it.length}:$it" } }
         return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray()).joinToString("") {

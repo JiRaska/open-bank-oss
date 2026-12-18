@@ -26,6 +26,8 @@ quarkus:
       strategy: none
   oidc:
     enabled: false
+    token:
+      signature-algorithm: ES256
   oidc-client:
     m2m:
       auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
@@ -61,8 +63,12 @@ quarkus:
     rest-client:
       ledger-service:
         url: http://localhost:8101
+        connect-timeout: 2000
+        read-timeout: 5000
       transaction-service:
         url: http://localhost:8102
+        connect-timeout: 2000
+        read-timeout: 5000
   authz:
     enforce: false
   openbank:
@@ -82,8 +88,6 @@ quarkus:
       client-id: openbank-factoring
       credentials:
         secret: ${OIDC_M2M_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
-      token:
-        signature-algorithm: ES256
   authz:
     enforce: true
     opa-url: ${OPA_URL:http://127.0.0.1:8181}
