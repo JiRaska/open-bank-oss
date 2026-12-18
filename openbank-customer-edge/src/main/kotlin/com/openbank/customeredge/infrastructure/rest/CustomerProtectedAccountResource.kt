@@ -35,10 +35,14 @@ import java.util.UUID
  * `party_id` claim, never `sub` and never client-supplied: a protected account belongs to a
  * natural-person debtor.
  *
- * Never a false "none": the customer is told NONE only when account-service said so about the
+ * An unknown status is never reported as "none": the customer is told NONE only when account-service said so about the
  * customer's surviving party. A merge that cannot be verified
  * ([PartyMergeResolver.resolveVerified]), a 404 without account-service's own unknown-party code (a
  * missing route during a rollout or rollback) and an unusable answer are all 502.
+ *
+ * NONE can still be wrong in two known cases. A request in progress on a party that was later
+ * merged stays with the retired party, so the survivor reads NONE (#19284). And a verified "not
+ * merged" answer may be up to 300 seconds old, so a merge within that window is not seen yet.
  *
  * What: a strict PROJECTION of account-service's `GET /api/v1/parties/{partyId}/protection`.
  * Only the fields named in [projectStatus] leave the edge; everything else account-service may
