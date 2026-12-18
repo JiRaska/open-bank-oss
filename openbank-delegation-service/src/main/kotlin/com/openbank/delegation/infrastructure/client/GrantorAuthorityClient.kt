@@ -77,6 +77,11 @@ class RestGrantorAuthorityClient @Inject constructor(@RestClient private val cli
         )
     } catch (e: Exception) {
         if (e.isDownstreamNotFound()) {
+            Log.warnf(
+                "grantor authority lookup: party-service answered 404 for principal %s (%s)",
+                principalPartyId,
+                e.message,
+            )
             GrantorAuthority(GrantorAuthorityVerdict.DENIED)
         } else {
             Log.errorf(e, "grantor authority lookup for principal %s failed — refusing", principalPartyId)

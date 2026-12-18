@@ -346,6 +346,16 @@ class BusinessSigningApiIT {
         assertThat(members.statusCode).isEqualTo(HTTP_BAD_REQUEST)
     }
 
+    @Test
+    fun `a null account in a new portfolio is a 400`() {
+        val response = RestAssured.given().contentType(ContentType.JSON)
+            .header("X-Customer-Party-Id", alice.toString())
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .body("""{"ownerPartyId":"$alice","name":"Portfolio","accountIds":[null]}""")
+            .post("/api/v1/delegation-portfolios")
+        assertThat(response.statusCode).describedAs(response.body.asString()).isEqualTo(HTTP_BAD_REQUEST)
+    }
+
     // ------------------------------------------------------------------ guard: no notification before the initiator signs
 
     @Test
