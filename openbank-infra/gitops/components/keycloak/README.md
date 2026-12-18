@@ -373,6 +373,12 @@ audience (impersonation + a token-exchange fine-grained-authz permission on
 `openbank-app`). Kept separate from `customer-edge-admin`, whose blast radius is
 deliberately narrower (`party_id` attribute writes only).
 
+Both accounts' `realm-management` roles are declared twice on purpose: under `users`
+(what the account holds) and under `clientScopeMappings` (what its token may carry, since
+both clients have `fullScopeAllowed: false`). Without either half a cold-started realm
+answers 403 on every Admin REST call. `check-realm-user-role-parity.py` fails the drift job
+when an account of a declared client holds a role live and the template omits the account.
+
 ## MCP connect (ADR-0385 D3, #16672) — REQUIRED owner apply step
 
 Nothing in this section is live until an owner does it: realm import runs on cold start
