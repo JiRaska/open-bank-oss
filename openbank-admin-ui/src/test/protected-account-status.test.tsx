@@ -171,6 +171,32 @@ describe('ClientDocumentHandOver', () => {
     expect(assigned).toEqual([''])
   })
 
+  it('sends no file with a second hand-over when none was chosen after the first one succeeded', async () => {
+    session.roles = ['ROLE_OPERATOR']
+    const bodies: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(init?.body as string))
+      return json({ id: 'x' }, 201)
+    }))
+    wrap(<ClientDocumentHandOver requestId={REQUEST} />)
+    const handOver = async (reference: string, count: number) => {
+      fireEvent.change(screen.getByLabelText(/Hand-over reference|Reference předání/), { target: { value: reference } })
+      fireEvent.submit(screen.getByTestId('client-document-hand-over'))
+      await waitFor(() => expect(bodies).toHaveLength(count))
+      await waitFor(() => expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false))
+    }
+    const letter = new File(['x'], 'letter.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText(/^(Soubor|File)/), { target: { files: [letter] } })
+    await handOver('branch-1', 1)
+    // The first one must really have carried the file, or the second assertion proves nothing.
+    expect(bodies[0]).toEqual({
+      kind: 'COURT_LETTER_COPY', reference: 'branch-1',
+      fileName: 'letter.pdf', contentType: 'application/pdf', contentBase64: btoa('x'),
+    })
+    await handOver('branch-2', 2)
+    expect(bodies[1]).toEqual({ kind: 'COURT_LETTER_COPY', reference: 'branch-2' })
+  })
+
   it('sends one hand-over for a double click', async () => {
     session.roles = ['ROLE_OPERATOR']
     let answer!: (r: Response) => void
