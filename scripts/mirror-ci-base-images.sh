@@ -37,7 +37,7 @@ DST_REGISTRY="public.ecr.aws/d7v4f3x6"   # our ECR Public registry alias
 MIRRORS=(
   "apache/kafka:3.7.0                       kafka:3.7.0"
   "grafana/alloy:v1.20.1                    alloy:v1.20.1"
-  "grafana/grafana:13.2.3                   grafana:13.2.3"
+  "grafana/grafana:13.2.8                   grafana:13.2.8"
   "falcosecurity/falco:0.45.2               falco:0.45.2"
   "falcosecurity/falcoctl:0.14.3            falcoctl:0.14.3"
 )
