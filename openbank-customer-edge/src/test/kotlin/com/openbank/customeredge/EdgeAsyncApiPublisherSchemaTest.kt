@@ -270,9 +270,12 @@ class EdgeAsyncApiPublisherSchemaTest {
         // `AuditEvent` must get an entry here that mirrors what its call site really passes.
         val AUDIT_CASES: Map<String, Map<String, String?>> = mapOf(
             "CUSTOMER_PAYMENT_INITIATED" to mapOf(
-                "resourceType" to "PAYMENT",
                 "amount" to "100.00",
                 "currency" to "EUR",
+                "creditor" to "synthetic-creditor",
+                "scaChallengeId" to "synthetic-challenge",
+                "onBehalfOf" to null,
+                "delegationId" to null,
             ),
         )
     }
