@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transaction-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-84726881@sha256:d680b9109c9de1dbb223702f6b34faf358d720164c474b8c948f76cdb2e263cb
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-833a661d@sha256:92e2b59fd013bc34a99617e56b3087eee4d2672130457a56a3128d2216c08657
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
