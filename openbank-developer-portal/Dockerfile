@@ -5,6 +5,8 @@ FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c68
 
 # The pinned base trails Alpine's security repository: take the released fixes for OpenSSL,
 # libxml2, expat, brotli and the rest at build time, then drop back to the unprivileged user.
+# Build steps only; the image ends as the unprivileged user below.
+# nosemgrep: dockerfile-root-user
 USER root
 RUN apk upgrade --no-cache
 USER 101
