@@ -41,41 +41,40 @@ internal class PostgresAdminElevationStore(
         requireApproval: Boolean,
         ttl: Duration,
         username: String? = null,
-    ): AdminElevation =
-        transaction { db ->
-            if (open(db, subject) != null) throw ElevationConflictException("an elevation is already open")
-            val now = Instant.now(clock)
-            val id = Ids.newId()
-            val granted = if (requireApproval) null else now
-            db.prepareStatement(
-                """
+    ): AdminElevation = transaction { db ->
+        if (open(db, subject) != null) throw ElevationConflictException("an elevation is already open")
+        val now = Instant.now(clock)
+        val id = Ids.newId()
+        val granted = if (requireApproval) null else now
+        db.prepareStatement(
+            """
                 INSERT INTO legal_admin_elevation
                   (elevation_id, subject, roles, access, reason, ticket_ref, status, requested_at, granted_at, expires_at,
                    requester_username)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """.trimIndent(),
-            ).use {
-                it.setObject(1, id)
-                it.setString(2, subject)
-                it.setArray(3, db.createArrayOf("text", request.roles.toTypedArray()))
-                it.setString(4, request.access.name)
-                it.setString(5, request.reason)
-                it.setString(6, request.ticketRef)
-                it.setString(
-                    7,
-                    if (requireApproval) ElevationStatus.PENDING_APPROVAL.name else ElevationStatus.ACTIVE.name,
-                )
-                it.setTimestamp(8, Timestamp.from(now))
-                it.setTimestamp(9, granted?.let(Timestamp::from))
-                it.setTimestamp(10, granted?.plus(ttl)?.let(Timestamp::from))
-                it.setString(11, username)
-                it.executeUpdate()
-            }
-            val created = byId(db, id)!!
-            append(db, created, "REQUESTED", subject)
-            if (!requireApproval) append(db, created, "GRANTED", subject)
-            created
+            """.trimIndent(),
+        ).use {
+            it.setObject(1, id)
+            it.setString(2, subject)
+            it.setArray(3, db.createArrayOf("text", request.roles.toTypedArray()))
+            it.setString(4, request.access.name)
+            it.setString(5, request.reason)
+            it.setString(6, request.ticketRef)
+            it.setString(
+                7,
+                if (requireApproval) ElevationStatus.PENDING_APPROVAL.name else ElevationStatus.ACTIVE.name,
+            )
+            it.setTimestamp(8, Timestamp.from(now))
+            it.setTimestamp(9, granted?.let(Timestamp::from))
+            it.setTimestamp(10, granted?.plus(ttl)?.let(Timestamp::from))
+            it.setString(11, username)
+            it.executeUpdate()
         }
+        val created = byId(db, id)!!
+        append(db, created, "REQUESTED", subject)
+        if (!requireApproval) append(db, created, "GRANTED", subject)
+        created
+    }
 
     fun approve(id: UUID, approver: String, ttl: Duration): AdminElevation = decide(id, approver) { db, _, now ->
         db.prepareStatement(

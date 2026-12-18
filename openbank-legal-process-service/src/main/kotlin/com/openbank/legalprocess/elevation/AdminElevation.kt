@@ -58,7 +58,7 @@ internal data class AdminElevation(
 }
 
 /** ADR-0406 D2: how long a request waits for a second admin before it expires. */
-internal val PENDING_TTL: Duration = Duration.ofMinutes(60)
+internal val PENDING_TTL: Duration = Duration.ofHours(1)
 
 /** A request validated against ADR-0406 D1/D2; every failure is a 400 with this message. */
 internal data class ElevationRequest(
