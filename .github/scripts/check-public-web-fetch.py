@@ -67,6 +67,11 @@
 #     metadata.namespace to the exempt namespace (or the watcher's label) is NOT visible to this
 #     gate. The control for that is an Argo AppProject `destinations` allowlist, which does not
 #     exist today (#19244);
+#   - files read: *.yaml, *.yml, Kustomization, and Kubernetes objects in *.json. Every Application
+#     source is a plain directory under openbank-infra/gitops/ on main, the admin-ui pin copy
+#     (APP_SOURCE_EXCEPTIONS) or a remote Helm chart; jsonnet, local charts, symlinks, submodules,
+#     .argocd-source overrides and kustomize inputs this gate does not read are findings. Objects
+#     made by in-cluster controllers (operators, Kyverno) are out of scope;
 #   - namespaces are resolved from the nearest ancestor kustomization.yaml `namespace:` (which
 #     overrides metadata.namespace), else metadata.namespace; an agent-plane workload or a
 #     NetworkPolicy with neither is a finding — never assumed `default`;
@@ -685,7 +690,7 @@ def load_baseline(path: pathlib.Path) -> tuple[dict[str, str], list[str]]:
 
 def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[str],
                      baseline: dict[str, str] | None = None,
-                     allowlist_loader=load_allowlist, read_text=None) -> list[str]:
+                     allowlist_loader=load_allowlist, read_text=None, tree=()) -> list[str]:
     findings: list[str] = []
     baseline = baseline or {}
     for path, docs in sorted(docs_by_path.items()):
@@ -891,6 +896,9 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
     findings += _remote_kustomize_findings(docs_by_path)
     findings += _argo_kind_findings(docs_by_path)
     findings += _unmodelled_key_findings(docs_by_path)
+    findings += _source_findings(docs_by_path)
+    findings += _kustomize_input_findings(docs_by_path)
+    findings += _tree_findings(tree)
     findings += _kustomize_exempt_name_findings(docs_by_path, read_text)
     findings += _exemption_namespace_findings(docs_by_path, kns)
     return findings
@@ -956,6 +964,8 @@ def _exemption_structure_findings(docs_by_path: dict[str, list[dict] | None]) ->
                 findings.append(f"{p}: (a) exemption component {d_dir} must hold only plain manifests — no kustomization")
             elif posixpath.dirname(p) != d_dir:
                 findings.append(f"{p}: (a) exemption component {d_dir} must not have manifests in subdirectories")
+            if any(not isinstance(doc, dict) for doc in docs_by_path[p] or []):
+                findings.append(f"{p}: (a) exemption component {d_dir} holds a document that is not a mapping")
         # (b) + (c) + (d)
         bound = []
         for path, a in apps:
@@ -1065,9 +1075,123 @@ def _argo_kind_findings(docs_by_path: dict[str, list[dict] | None]) -> list[str]
 # so an unknown KEY is a finding rather than one more deny case. Extend only together with code
 # that judges the new key.
 KUSTOMIZATION_KEYS = {"apiVersion", "kind", "resources", "components", "namespace", "patches", "openapi"}
+APP_KEYS = {"apiVersion", "kind", "metadata", "spec"}  # not `operation`: it can sync another source
 APP_SPEC_KEYS = {"project", "source", "sources", "destination", "syncPolicy", "ignoreDifferences"}
 # `helm` is the accepted residual described in the header (#19244).
 APP_SOURCE_KEYS = {"repoURL", "targetRevision", "path", "directory", "chart", "helm"}
+APP_DIRECTORY_KEYS = {"recurse", "include", "exclude"}  # not `jsonnet`: it evaluates code
+JSON_PATCH_OPS = {"add", "replace", "remove", "test"}  # not copy/move: they take a value from the object
+GITOPS_DIR = "openbank-infra/gitops"
+# The one this-repo source that is not gitops/ on main: (name, path, targetRevision, namespace).
+# ADR-0358: pins/admin-ui is a verbatim copy of components/admin-ui at a main commit (judged here)
+# plus an image pin; check-deploy-pin-branch.py holds the branch to that.
+APP_SOURCE_EXCEPTIONS = {("admin-ui", "pins/admin-ui", "deploy/sandbox", "admin-ui")}
+# Non-manifests an exemption component may hold: exact paths. Argo's directory source applies only
+# yaml/yml/json/jsonnet, and the OPA bundle generator must live beside the bundle it writes.
+EXEMPTION_DIR_NON_MANIFESTS = {
+    "openbank-infra/gitops/components/regulatory-obligations-watcher/gen-regulatory-obligations-watcher-opa-bundle.sh",
+}
+
+
+def _source_findings(docs_by_path: dict[str, list[dict] | None]) -> list[str]:
+    """Every Application source is either a directory this gate reads (this repository, main,
+    under gitops) or a remote Helm chart (the residual, #19244). A remote plain-git directory,
+    another revision or another directory of this repository would be applied unjudged."""
+    findings = []
+    for path, docs in sorted(docs_by_path.items()):
+        for doc in docs or []:
+            if not (isinstance(doc, dict) and doc.get("kind") == "Application"
+                    and str(doc.get("apiVersion", "")).startswith("argoproj.io/")):
+                continue
+            name = doc["metadata"].get("name") if isinstance(doc.get("metadata"), dict) else None
+            for src in _app_sources(doc):
+                if any(n in x for x in _strings(src.get("helm")) for n in _exempt_names()):
+                    findings.append(f"{path}: Application {name} helm block names an exemption — chart values "
+                                    f"could place an object there")
+                directory = src.get("directory")
+                if directory is not None and not isinstance(directory, dict):
+                    findings.append(f"{path}: Application {name} source directory is not a mapping")
+                for k in sorted(set(map(str, directory)) - APP_DIRECTORY_KEYS if isinstance(directory, dict) else ()):
+                    findings.append(f"{path}: Application {name} directory key `{k}` is not in APP_DIRECTORY_KEYS")
+                if not _is_this_repo(src.get("repoURL")):
+                    if not src.get("chart") or "path" in src:
+                        findings.append(f"{path}: Application {name} sources {src.get('repoURL')!r} without being a "
+                                        f"Helm chart (`chart`, no `path`) — a remote directory is unjudged")
+                    continue
+                sp, rev = src.get("path"), src.get("targetRevision")
+                if (name, sp, rev, _app_dest_ns(doc)) in APP_SOURCE_EXCEPTIONS and not {"chart", "helm"} & set(src):
+                    continue
+                if (not isinstance(sp, str) or not posixpath.normpath(sp.strip("/")).startswith(GITOPS_DIR + "/")
+                        or rev != "main" or {"chart", "helm"} & set(src)):
+                    findings.append(f"{path}: Application {name} sources this repository at path {sp!r}, revision "
+                                    f"{rev!r} — only a plain directory under {GITOPS_DIR}/ on main is judged here")
+    return findings
+
+
+def _kustomize_input_findings(docs_by_path: dict[str, list[dict] | None]) -> list[str]:
+    """Every local resource/component must be a document set this gate read, whatever the file is
+    called (kustomize loads any extension and any directory of the repository). A kustomization with
+    `patches` must not reach an Application, directly or through a base: the patch could re-source
+    it after _source_findings judged it."""
+    def target(path: str, ref: str) -> tuple[str, str | None]:
+        tgt = posixpath.normpath(posixpath.join(posixpath.dirname(path), ref))
+        return tgt, next((posixpath.join(tgt, k) for k in sorted(KUSTOMIZATION_FILES)
+                          if posixpath.join(tgt, k) in docs_by_path), None)
+
+    def closure(path: str, seen: set[str]) -> tuple[bool, bool]:
+        """(some kustomization in the build has patches, the build contains an Application). Both are
+        transitive: a Component's patches apply to the resources of whoever includes it."""
+        if path in seen:
+            return False, False
+        seen.add(path)
+        patched = has_app = False
+        for doc in docs_by_path.get(path) or []:
+            patched |= isinstance(doc, dict) and bool(doc.get("patches"))
+            for ref in _kustomization_refs(doc, keys=("resources", "components")):
+                tgt, nested = target(path, ref)
+                if nested:
+                    sub = closure(nested, seen)
+                    patched, has_app = patched or sub[0], has_app or sub[1]
+                else:
+                    has_app |= any(isinstance(d, dict) and d.get("kind") == "Application"
+                                   for d in docs_by_path.get(tgt) or [])
+        return patched, has_app
+
+    findings = []
+    for path, docs in sorted(docs_by_path.items()):
+        if posixpath.basename(path) not in KUSTOMIZATION_FILES:
+            continue
+        for doc in docs or []:
+            for ref in _kustomization_refs(doc, keys=("resources", "components")):
+                tgt, nested = target(path, ref)
+                if nested is None and docs_by_path.get(tgt) is None:
+                    findings.append(f"{path}: kustomize input {ref} is not a manifest this gate reads")
+        if all(closure(path, set())):
+            findings.append(f"{path}: patches a set that contains an Argo Application — the patch could "
+                            f"change its source unseen")
+    return findings
+
+
+def _tree_findings(tree) -> list[str]:
+    """What the file NAMES alone decide. `tree` is (path, "file" | "dir" | "symlink")."""
+    findings = []
+    for p, typ in sorted(tree):
+        base = posixpath.basename(p)
+        if p == ".gitmodules":
+            findings.append(f"{p}: Argo checks out submodules, whose manifests this gate cannot read")
+        elif typ == "symlink":
+            findings.append(f"{p}: symlinks are not allowed under gitops — a symlinked directory is not read here")
+        elif typ == "file" and base.endswith((".jsonnet", ".libsonnet")):
+            findings.append(f"{p}: jsonnet is evaluated by Argo, not by this gate")
+        elif typ == "file" and base in ("Chart.yaml", "Chart.yml"):
+            findings.append(f"{p}: a local Helm chart is rendered by Argo, not by this gate")
+        elif typ == "file" and base.startswith(".argocd-source"):
+            findings.append(f"{p}: {base} overrides an Application's source parameters from the repository")
+        for d_dir, _ns, _name in DECLARED_EXTERNAL_EGRESS:
+            if p.startswith(d_dir + "/") and p not in EXEMPTION_DIR_NON_MANIFESTS and (
+                    typ != "file" or not base.endswith((".yaml", ".yml"))):
+                findings.append(f"{p}: (a) exemption component {d_dir} may hold only regular .yaml/.yml files")
+    return findings
 
 
 def _unmodelled_key_findings(docs_by_path: dict[str, list[dict] | None]) -> list[str]:
@@ -1083,6 +1207,8 @@ def _unmodelled_key_findings(docs_by_path: dict[str, list[dict] | None]) -> list
             elif doc.get("kind") == "Application" and str(doc.get("apiVersion", "")).startswith("argoproj.io/"):
                 name = doc["metadata"].get("name") if isinstance(doc.get("metadata"), dict) else None
                 spec = doc.get("spec") if isinstance(doc.get("spec"), dict) else {}
+                for k in sorted(set(map(str, doc)) - APP_KEYS):
+                    findings.append(f"{path}: Application {name} top-level key `{k}` is not in APP_KEYS")
                 for k in sorted(set(map(str, spec)) - APP_SPEC_KEYS):
                     findings.append(f"{path}: Application {name} spec key `{k}` is not in APP_SPEC_KEYS")
                 for src in _app_sources(doc):
@@ -1113,13 +1239,20 @@ def _strings(obj):
                 yield from _strings(d)
 
 
+def _bad_patch_ops(objs) -> list[str]:
+    """JSON 6902 ops outside JSON_PATCH_OPS. `copy`/`move` would lift the exempt name out of an
+    annotation or ConfigMap value that is harmless where it stands."""
+    ops = [x.get("op") for o in objs if isinstance(o, list) for x in o if isinstance(x, dict)]
+    return sorted({str(o) for o in ops} - JSON_PATCH_OPS)
+
+
 def _kustomize_exempt_name_findings(docs_by_path: dict[str, list[dict] | None], read_text) -> list[str]:
     """No kustomization, inline patch or file referenced by `patches` may name an exempt
     namespace or workload: it could move or relabel a pod into the exemption after rendering.
     `resources` are excluded — they are manifests, judged as such (the fetch broker's own ingress
     policy names the watcher as a peer). read_text(path) supplies files that are not mappings
     (a JSON 6902 patch is a list, dropped by _gitops_docs); an unreadable one is a finding."""
-    names = {n for (_d, ns, _p), (wl_, _m, _f) in DECLARED_EXTERNAL_EGRESS.items() for n in (ns, wl_)}
+    names = _exempt_names()
 
     def hits(objs) -> list[str]:
         return sorted({n for x in _strings(objs) for n in names if n in x})
@@ -1132,6 +1265,16 @@ def _kustomize_exempt_name_findings(docs_by_path: dict[str, list[dict] | None], 
             if hits(doc):
                 findings.append(f"{path}: kustomization names the exempt {hits(doc)} — it could patch a "
                                 f"workload into the exemption")
+            for entry in doc.get("patches") or [] if isinstance(doc, dict) else []:
+                if not isinstance(entry, dict) or "patch" not in entry:
+                    continue
+                try:
+                    inline = list(gatelib.loads_all(str(entry["patch"])))
+                except Exception:  # noqa: BLE001
+                    findings.append(f"{path}: an inline patch cannot be parsed — cannot be cleared")
+                    continue
+                if _bad_patch_ops(inline):
+                    findings.append(f"{path}: inline patch uses JSON patch op {_bad_patch_ops(inline)}, not in JSON_PATCH_OPS")
             for ref in _kustomization_refs(doc, keys=("patches",)):
                 tgt = posixpath.normpath(posixpath.join(posixpath.dirname(path), ref))
                 if tgt.startswith("/") or tgt == ".." or tgt.startswith("../"):
@@ -1145,6 +1288,9 @@ def _kustomize_exempt_name_findings(docs_by_path: dict[str, list[dict] | None], 
                         objs = None
                 if objs is None:
                     findings.append(f"{path}: referenced patch file {tgt} cannot be read — cannot be cleared")
+                elif _bad_patch_ops(objs):
+                    findings.append(f"{path}: referenced patch file {tgt} uses JSON patch op {_bad_patch_ops(objs)}, "
+                                    f"not in JSON_PATCH_OPS")
                 elif hits(objs):
                     findings.append(f"{path}: referenced patch file {tgt} names the exempt {hits(objs)} — it "
                                     f"could patch a workload into the exemption")
@@ -1195,7 +1341,9 @@ def _exemption_namespace_findings(docs_by_path: dict[str, list[dict] | None], kn
                         findings.append(f"{path}: {kind or '?'}/{name} carries the exempt label {match} and its "
                                         f"namespace cannot be resolved — it might land in {d_ns}")
                     continue
-                if rns != d_ns:
+                # An explicit metadata.namespace counts even under a kustomization that would override
+                # it: an Application may source this directory without that kustomization.
+                if d_ns not in (rns, meta.get("namespace")):
                     continue
                 kind, name = str(doc.get("kind") or ""), meta.get("name")
                 gk = (_group(doc.get("apiVersion")), kind)
@@ -1215,19 +1363,61 @@ def _exemption_namespace_findings(docs_by_path: dict[str, list[dict] | None], kn
     return findings
 
 
+def _exempt_names() -> set[str]:
+    return {n for (_d, ns, _p), (wl_, _m, _f) in DECLARED_EXTERNAL_EGRESS.items() for n in (ns, wl_)}
+
+
+def _json_docs(text: str) -> list | None:
+    """Kubernetes objects in a .json file. Argo applies *.json from a directory source and kustomize
+    takes it as a resource. A file that is no Kubernetes object (a realm template, an OpenAPI
+    schema) yields []; one that does not parse yields None (a finding) only when it names an
+    exemption — it cannot be applied, but it cannot be cleared either."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        try:
+            docs = gatelib.loads_all(text)  # kustomize reads .json with its YAML parser
+        except Exception:  # noqa: BLE001
+            return None if any(n in text for n in _exempt_names()) else []
+    else:
+        docs = doc if isinstance(doc, list) else [doc]
+    return [d for d in docs if isinstance(d, dict) and "apiVersion" in d and "kind" in d]
+
+
+def _yaml_docs(rel: str, text: str) -> list | None:
+    """Mappings only, except in an exemption component, where any other non-empty document is kept
+    so that _exemption_structure_findings can reject it."""
+    try:
+        docs = gatelib.loads_all(text)
+    except Exception:  # noqa: BLE001 — reported by evaluate_network
+        return None
+    keep = any(rel.startswith(d + "/") for d, _ns, _p in DECLARED_EXTERNAL_EGRESS)
+    return [d for d in docs if isinstance(d, dict) or (keep and d is not None)]
+
+
 def _gitops_docs() -> dict[str, list[dict] | None]:
     """path -> documents, or None when the file does not parse (a finding, fail closed)."""
     out: dict[str, list[dict] | None] = {}
     if not GITOPS.is_dir():
         return out
-    for p in (*gatelib.rglob(GITOPS, "*.yaml"), *gatelib.rglob(GITOPS, "*.yml")):
-        rel = str(p.relative_to(REPO))
-        try:
-            docs = gatelib.loads_all(gatelib.read_text(p, errors="replace"))
-        except Exception:  # noqa: BLE001 — reported by evaluate_network
-            out[rel] = None
-            continue
-        out[rel] = [d for d in docs if isinstance(d, dict)]
+    for pattern in ("*.yaml", "*.yml", "Kustomization"):
+        for p in gatelib.rglob(GITOPS, pattern):
+            if p.is_file():
+                rel = str(p.relative_to(REPO))
+                out[rel] = _yaml_docs(rel, gatelib.read_text(p, errors="replace"))
+    for p in gatelib.rglob(GITOPS, "*.json"):
+        docs = _json_docs(gatelib.read_text(p, errors="replace"))
+        if docs is None or docs:
+            out[str(p.relative_to(REPO))] = docs
+    return out
+
+
+def _gitops_tree() -> list[tuple[str, str]]:
+    """(path, "file" | "dir" | "symlink") of everything under gitops, plus the repo's .gitmodules."""
+    out = [(str(p.relative_to(REPO)), "symlink" if p.is_symlink() else "dir" if p.is_dir() else "file")
+           for p in gatelib.rglob(GITOPS, "*")]
+    if (REPO / ".gitmodules").exists():
+        out.append((".gitmodules", "file"))
     return out
 
 
@@ -1340,7 +1530,8 @@ def self_test() -> int:
                       "egress": [{"to": [{"ipBlock": {"cidr": c}} for c in cidrs], "ports": [{"protocol": "TCP", "port": port}]}]}}
         app = {"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
                "metadata": {"name": "regulatory-obligations-watcher", "namespace": "argocd"},
-               "spec": {"source": {"repoURL": "git@github.com:JiRaska/open-bank-oss.git", "path": decl_dir.rstrip("/")},
+               "spec": {"source": {"repoURL": "git@github.com:JiRaska/open-bank-oss.git", "path": decl_dir.rstrip("/"),
+                                   "targetRevision": "main"},
                         "destination": {"namespace": decl_ns}}}
         return {d + "w.yaml": [w, *extra], d + "np.yaml": [p], "openbank-infra/gitops/apps/rw-bound.yaml": [app]}
 
@@ -1656,7 +1847,7 @@ def self_test() -> int:
     ddir = decl_dir.rstrip("/")
 
     def argo_app(path, recurse=False, ns=decl_ns):
-        src = {"repoURL": "x", "path": path}
+        src = {"repoURL": "git@github.com:JiRaska/open-bank-oss.git", "targetRevision": "main", "path": path}
         if recurse:
             src["directory"] = {"recurse": True}
         return {"apiVersion": "argoproj.io/v1alpha1", "kind": "Application", "metadata": {"name": "a", "namespace": "argocd"},
@@ -1746,6 +1937,56 @@ def self_test() -> int:
         ("ancestor kustomization namespace does not move the component's documents", {**decl(FIX_CIDRS[:1]),
             posixpath.dirname(ddir) + "/kustomization.yaml": [{"namespace": "elsewhere"}], decl_dir + "kafka.yaml": [kafka]},
          "not an allowed kind in " + decl_ns),
+        ("directory.jsonnet on an unrelated Application", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            (lambda a: (a["spec"]["source"].update({"directory": {"jsonnet": {"tlas": []}}}), a)[1])(argo_app("openbank-infra/gitops/components/other", ns="other"))]},
+         "directory key `jsonnet`"),
+        ("(b) include on the bound Application", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
+            .__setitem__("directory", {"include": "*.yaml"}), d)[1])(decl(FIX_CIDRS[:1])), "directory options"),
+        ("remote plain-git directory source", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            (lambda a: (a["spec"]["source"].update({"repoURL": "https://github.com/someone/else"}), a)[1])(argo_app("openbank-infra/gitops/components/other", ns="other"))]}, "without being a Helm chart"),
+        ("remote chart source that also has a path", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            (lambda a: (a["spec"]["source"].update({"repoURL": "https://charts.example", "chart": "c"}), a)[1])(argo_app("openbank-infra/gitops/components/other", ns="other"))]}, "without being a Helm chart"),
+        ("this repository at another revision", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            (lambda a: (a["spec"]["source"].update({"targetRevision": "feature"}), a)[1])(argo_app("openbank-infra/gitops/components/other", ns="other"))]}, "only a plain directory under"),
+        ("this repository outside gitops", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            (lambda a: (a["spec"]["source"].update({"path": "docs"}), a)[1])(argo_app("openbank-infra/gitops/components/other", ns="other"))]}, "only a plain directory under"),
+        ("the whole repository, recursively", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            (lambda a: (a["spec"]["source"].update({"path": ".", "directory": {"recurse": True}}), a)[1])(argo_app("openbank-infra/gitops/components/other", ns="other"))]}, "only a plain directory under"),
+        ("the admin-ui exception is bound to its namespace", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            (lambda a: (a["metadata"].__setitem__("name", "admin-ui"), a["spec"]["source"].update(
+                {"path": "pins/admin-ui", "targetRevision": "deploy/sandbox"}), a)[2])(argo_app("x", ns="other"))]},
+         "only a plain directory under"),
+        ("a remote Helm chart (the stated residual) and gitops sources pass", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            argo_app("openbank-infra/gitops/components/other", recurse=True, ns="other"),
+            {"apiVersion": "argoproj.io/v1alpha1", "kind": "Application", "metadata": {"name": "h", "namespace": "argocd"},
+             "spec": {"source": {"repoURL": "https://charts.example", "chart": "c", "targetRevision": "1", "helm": {"values": "a: 1"}},
+                      "destination": {"namespace": "other"}}}]}, None),
+        ("kustomize resource with an unread extension", {**decl(FIX_CIDRS[:1]),
+            "o/kustomization.yaml": [{"resources": ["pod.txt"]}]}, "is not a manifest this gate reads"),
+        ("patches over a base that contains an Application", {**decl(FIX_CIDRS[:1]), "b/app.yaml": [
+            argo_app("openbank-infra/gitops/components/other", ns="other")], "b/kustomization.yaml": [{"resources": ["app.yaml"]}],
+            "o/kustomization.yaml": [{"resources": ["../b"], "patches": [{"patch": "spec: {}"}]}]}, "contains an Argo Application"),
+        ("a Component's patches over the includer's Application", {**decl(FIX_CIDRS[:1]), "b/app.yaml": [
+            argo_app("openbank-infra/gitops/components/other", ns="other")],
+            "b/kustomization.yaml": [{"resources": ["app.yaml"], "components": ["../c"]}],
+            "c/kustomization.yaml": [{"kind": "Component", "patches": [{"patch": "spec: {}"}]}]}, "contains an Argo Application"),
+        ("Application with an operation syncing another source", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            {**argo_app("openbank-infra/gitops/components/other", ns="other"), "operation": {"sync": {"source": {"path": "x"}}}}]},
+         "top-level key `operation`"),
+        ("Helm values placing an object in the exempt namespace", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            {"apiVersion": "argoproj.io/v1alpha1", "kind": "Application", "metadata": {"name": "h", "namespace": "argocd"},
+             "spec": {"source": {"repoURL": "https://charts.example", "chart": "c", "helm": {
+                 "values": "extraObjects: [{kind: Pod, metadata: {namespace: " + decl_ns + "}}]"}},
+                      "destination": {"namespace": "other"}}}]}, "helm block names an exemption"),
+        ("an unpatched kustomization may hold an Application", {**decl(FIX_CIDRS[:1]), "b/app.yaml": [
+            argo_app("openbank-infra/gitops/components/other", ns="other")], "b/kustomization.yaml": [{"resources": ["app.yaml"]}]}, None),
+        ("JSON patch copy lifting a name from the object", {**decl(FIX_CIDRS[:1]), "o/kustomization.yaml": [{"patches": [
+            {"patch": "- {op: copy, from: /metadata/annotations/x, path: /metadata/namespace}"}]}]}, "JSON patch op ['copy']"),
+        ("(a) a non-mapping document in the component", {**decl(FIX_CIDRS[:1]), decl_dir + "x.yaml": [["a"]]}, "not a mapping"),
+        ("explicit exempt namespace under an overriding kustomization", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/components/k/kustomization.yaml": [{"namespace": "other"}],
+            "openbank-infra/gitops/components/k/sub/x.yaml": [{**kafka, "metadata": {"name": "k", "namespace": decl_ns}}]},
+         "not an allowed kind in " + decl_ns),
         ("(b) bound Application from a look-alike repoURL", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
             .__setitem__("repoURL", "https://evil.example/x/jiraska/open-bank-oss.git"), d)[1])(decl(FIX_CIDRS[:1])), "not this repository"),
         ("(b) bound Application, canonical https form accepted", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
@@ -1790,6 +2031,57 @@ def self_test() -> int:
         ok = any("outside the repository" in x for x in _f)
         failed += not ok
         print(f"  {'ok ' if ok else 'BAD'} argo/patch path {ref} escaping the repository: findings={len(_f)}")
+    # File names and loaders.
+    gen_sh = next(iter(EXEMPTION_DIR_NON_MANIFESTS))
+    tcases = [
+        ("the component's generator and manifests", [(gen_sh, "file"), (decl_dir + "a.yaml", "file")], 0),
+        ("a .json in the component", [(decl_dir + "p.json", "file")], 1),
+        ("another .sh in the component", [(decl_dir + "x.sh", "file")], 1),
+        ("an extensionless file in the component", [(decl_dir + "Kustomization", "file")], 1),
+        ("a subdirectory of the component", [(decl_dir + "sub", "dir")], 1),
+        ("a symlink in the component", [(decl_dir + "a.yaml", "symlink")], 1),
+        ("a symlink elsewhere under gitops", [("openbank-infra/gitops/components/o/l", "symlink")], 1),
+        ("jsonnet elsewhere", [("openbank-infra/gitops/components/o/x.jsonnet", "file")], 1),
+        ("a local Helm chart", [("openbank-infra/gitops/components/o/Chart.yaml", "file")], 1),
+        ("an .argocd-source override", [("openbank-infra/gitops/components/o/.argocd-source-x.yaml", "file")], 1),
+        ("submodules", [(".gitmodules", "file")], 1),
+        ("ordinary files elsewhere", [("openbank-infra/gitops/components/o/realm.json", "file"),
+                                      ("openbank-infra/gitops/components/o", "dir")], 0),
+    ]
+    for name, tree, want in tcases:
+        _f = evaluate_network(decl(FIX_CIDRS[:1]), mods, allowlist_loader=fix_loader, tree=tree)
+        ok = bool(_f) == bool(want)
+        failed += not ok
+        print(f"  {'ok ' if ok else 'BAD'} tree/{name}: findings={len(_f)}")
+    pod = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "p", "namespace": decl_ns, "labels": WLAB}}
+    lcases = [
+        ("json: a Kubernetes object is judged", _json_docs(json.dumps(pod)) == [pod]),
+        ("json: a list of objects is judged", _json_docs(json.dumps([pod])) == [pod]),
+        ("json: a realm template is ignored", _json_docs('{"realm": "x"}') == []),
+        ("json: unparseable naming the exemption", _json_docs('{"a": __X__ "' + decl_ns) is None),
+        ("json: unparseable and unrelated", _json_docs('{"a": __X__ "b') == []),
+        ("yaml: a list is kept in the component", _yaml_docs(decl_dir + "x.yaml", "- a\n---\n") == [["a"]]),
+        ("yaml: a list elsewhere is dropped", _yaml_docs("o/x.yaml", "- a\n") == []),
+    ]
+    _f = evaluate_network({**decl(FIX_CIDRS[:1]), "o/p.json": _json_docs(json.dumps(pod))}, mods, allowlist_loader=fix_loader)
+    lcases.append(("json: a watcher-labelled Pod in the exempt namespace is a finding", bool(_f)))
+    # The real loader on a scratch tree: which files it opens is itself part of the rule.
+    global REPO, GITOPS
+    saved = REPO, GITOPS
+    with tempfile.TemporaryDirectory() as td:
+        REPO, GITOPS = pathlib.Path(td), pathlib.Path(td) / "openbank-infra" / "gitops"
+        GITOPS.mkdir(parents=True)
+        (GITOPS / "p.json").write_text(json.dumps(pod))
+        (GITOPS / "Kustomization").write_text("vars: []\n")
+        (GITOPS / "l").symlink_to("p.json")
+        loaded, seen = _gitops_docs(), dict(_gitops_tree())
+        REPO, GITOPS = saved
+    lcases += [("loader opens *.json", "openbank-infra/gitops/p.json" in loaded),
+               ("loader opens an extensionless Kustomization", "openbank-infra/gitops/Kustomization" in loaded),
+               ("tree reports a symlink", seen.get("openbank-infra/gitops/l") == "symlink")]
+    for name, ok in lcases:
+        failed += not ok
+        print(f"  {'ok ' if ok else 'BAD'} loader/{name}")
     # The Argo layer itself: own dir always, subdirs only with directory.recurse; meta wins.
     lay = _kustomize_namespaces({"apps/a.yaml": [argo_app("c/x")], "apps/b.yaml": [argo_app("c/y", recurse=True, ns="ry")]})
     rcases = [
@@ -1825,9 +2117,9 @@ def main() -> int:
     baseline, berr = load_baseline(BASELINE)
     findings += berr
     findings += evaluate_network(docs, modules, baseline,
-                                 read_text=lambda p: (REPO / p).read_text(encoding="utf-8"))
+                                 read_text=lambda p: (REPO / p).read_text(encoding="utf-8"), tree=_gitops_tree())
     print(f"network: {len(baseline)} baselined agent-plane workload(s) without an Egress NetworkPolicy")
-    pods = agent_plane_pods([d for ds in docs.values() if ds for d in ds], modules)
+    pods = agent_plane_pods([d for ds in docs.values() if ds for d in ds if isinstance(d, dict)], modules)
     print(f"network: {len(pods)} agent-plane workloads derived from {len(modules)} agent modules")
     gatelib.subjects(count, "agent charters examined for public-web access")
     for f in findings:
