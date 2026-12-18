@@ -942,6 +942,20 @@ Evidence requires exactly one posted synthetic journal with two legs matching th
 accounts and amount. The response carries the scoped posting evidence. Unknown, ordinary or
 ambiguous journals produce the same absence response.
 
+Sandbox GitOps projects the two account IDs from the same fixture-owned identity
+entry used by Customer Edge. The references are optional and expose only those two
+identifiers. The evidence resource produces no proof while either ID is absent.
+The scoped reader credential and its authorization remain separate.
+
+The suspended sandbox journey adds a Ledger ingress rule on TCP 8443 for the labeled
+runner pods in the observability namespace. This narrows the new network path to that workload.
+The runner's loopback proxy verifies the Ledger hostname and CA, and only the proxy mounts
+its client certificate. It forwards the bearer for the scoped journal proof GET. Ledger still
+checks the proof identity and the exact synthetic journal scope. Namespace egress is unchanged
+by these policies. The local disposable mTLS test covers successful GET and denied missing
+bearer, write method and unscoped path. Shared-cluster execution still needs verification.
+Rollback suspends the runner and removes this ingress rule and the dedicated certificate.
+
 ### Period freeze lock enforced in sandbox (#15760 item 6)
 - **Threat:** back-dating a journal into an already reported (FROZEN) month changes the live ledger
   without changing the reported figures (tampering, repudiation of reported numbers).
@@ -1166,3 +1180,22 @@ action, because Balance revokes only inside its own maker/checker release
 at the ledger would park every approved release. The client is dedicated (no human-reachable flow),
 the exemption is action-specific, and every other caller of revoke stays four-eyes-flagged (rego
 tests both directions).
+
+## 2026-12-12 — legal-process granted `ledger.restriction.apply` (ADR-0397 D5, #16324)
+
+**What changed.** `ledger_rest_ext.rego` gains `service-legal-process-restriction-apply`, admitting
+`ledger.restriction.apply` for one principal: `service-account-openbank-legal-process` (Keycloak
+client `openbank-legal-process`, ROLE_API only, `SA_SCOPED_M2M_CLIENTS`), bound through
+`machine_named`. This is the single machine exception ADR-0397 D5 records; before it no principal
+was admitted and the rego test asserted that.
+
+**Spoofing / elevation.** Rego tests assert the rule fires for that principal (removing it reddens
+the suite), and deny the shared client, Balance, other service accounts, staff, an anonymous
+caller, a human token named like the account, and the legal-process id under another client id
+(empty, `openbank-services`, `openbank-balance`). The identity reaches no other ledger action
+(permit, inspect, revoke, journal, close). `apply` is not a four-eyes verb, so no exemption is
+added: the four eyes happen in legal-process before the call.
+
+**Effect today.** `openbank.ledger.restriction.legal-enforcement-enabled` stays `false`, so an
+enrolled LEGAL restriction blocks nothing at the ledger until S2b; the projection exercises the
+path and the revision fence only.

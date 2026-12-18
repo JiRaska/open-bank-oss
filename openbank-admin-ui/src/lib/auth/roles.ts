@@ -285,10 +285,14 @@ export const PERMISSIONS = {
   // Replies (ReplyHttp REPLY_READ / REPLY_DRAFT) and receipt triage (RECEIPT_CLASSIFY).
   "legal:replies":          [ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
   "legal:reply-draft":      [ROLES.LEGAL_OFFICER, ROLES.LEGAL_SUPERVISOR],
+  "legal:reply-requeue":    [ROLES.LEGAL_SUPERVISOR],
   "legal:classify":         [ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL],
-  // Protected-account requests (account-service ProtectedAccountResource).
-  "legal:protected-read":   [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL],
-  "legal:protected-record": [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER],
+  // Protected-account requests (account-service ProtectedAccountResource). Front-line staff
+  // (operator, supervisor) serve the debtor who asked for the account: they read requests, file them
+  // and record the client's withdrawal. Recording the court notice (evidence) and every decision
+  // stay legal-only.
+  "legal:protected-read":   [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.OPERATOR, ROLES.SUPERVISOR],
+  "legal:protected-record": [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.OPERATOR, ROLES.SUPERVISOR],
   "legal:court-notice":     [ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL],
   "legal:propose":          [ROLES.LEGAL_OFFICER],
   // Release of a permitted legal debit that never booked (balance-service void-requests).
@@ -477,7 +481,9 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ]],
   ['interest:view', ['/interest']],
   // Each BFF additionally requires the exact action permission (legal:evidence, legal:intake, legal:approve, …).
-  ['legal:view', ['/legal-process', '/api/legal-inbox', '/api/legal-process', '/api/legal-protected-accounts', '/api/legal-funds']],
+  // '/api/legal-protected-accounts' is gated below: legal staff OR front-line protected-read.
+  ['legal:view', ['/legal-process', '/api/legal-inbox', '/api/legal-process', '/api/legal-funds']],
+  [['legal:view', 'legal:protected-read'], ['/api/legal-protected-accounts']],
   // Longest prefix wins: each legal screen is gated by the permission of the API it reads.
   ['legal:cases', ['/legal-process/cases']],
   ['legal:replies', ['/legal-process/replies']],

@@ -1,12 +1,12 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-12T23:17:06.000Z",
-  "inputFingerprint": "sha256:4dc6bb02a2a0882714efa9793a09e70f3f75ee72f71618103087def26aeac5a9",
+  "generatedAt": "2026-12-14T23:37:55.000Z",
+  "inputFingerprint": "sha256:613472e6f061fa2c71514866d4551e7716faebb0f469937d8030b3cff41e15a8",
   "counts": {
     "namespaces": 90,
-    "networkPolicies": 176,
-    "externalSecrets": 285,
+    "networkPolicies": 178,
+    "externalSecrets": 291,
     "clusterPolicies": 0
   },
   "groups": [
@@ -907,11 +907,11 @@
         "en": "Locked doors between floors — without a pass you cannot move between departments."
       },
       "summary": {
-        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 176 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
-        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 176 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
+        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 178 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
+        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 178 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
       },
       "controls": [
-        "NetworkPolicy manifests (176)",
+        "NetworkPolicy manifests (178)",
         "per-namespace deny-by-default (target)"
       ],
       "adr": [
@@ -1013,12 +1013,12 @@
         "en": "A time-locked vault — passwords never sit in the code."
       },
       "summary": {
-        "cs": "OpenBao drží tajemství; 285 ExternalSecret je sype do k8s. Žádný secret v gitu.",
-        "en": "OpenBao holds the secrets; 285 ExternalSecrets feed them into k8s. No secret in git."
+        "cs": "OpenBao drží tajemství; 291 ExternalSecret je sype do k8s. Žádný secret v gitu.",
+        "en": "OpenBao holds the secrets; 291 ExternalSecrets feed them into k8s. No secret in git."
       },
       "controls": [
         "OpenBao",
-        "External Secrets (285)",
+        "External Secrets (291)",
         "KMS unseal"
       ],
       "adr": [
@@ -1175,8 +1175,8 @@
         "en": "deny-by-default in every ns"
       },
       "reality": {
-        "cs": "176 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
-        "en": "176 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
+        "cs": "178 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
+        "en": "178 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
       },
       "status": "partial"
     },
@@ -1205,8 +1205,8 @@
         "en": "OpenBao + ESO, nothing in git"
       },
       "reality": {
-        "cs": "285 ExternalSecret",
-        "en": "285 ExternalSecrets"
+        "cs": "291 ExternalSecret",
+        "en": "291 ExternalSecrets"
       },
       "status": "live"
     },

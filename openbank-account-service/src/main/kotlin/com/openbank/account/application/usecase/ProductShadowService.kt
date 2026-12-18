@@ -260,7 +260,7 @@ class ProductShadowService(
 }
 
 /** The verified-to-be copy, only when it is exactly the revision the ACCOUNT is pinned to. */
-private fun pinFor(
+internal fun pinFor(
     stored: StoredRevisionIr,
     accountPin: ProductRevisionPin,
 ): Pair<RevisionIdentity, SignedRevisionCopy>? {
@@ -282,7 +282,7 @@ private fun pinFor(
  * The pure, blocking loader call, off the event loop. The unverified copy is visible to the loader only for
  * this call ([inFlight] is the loader's source): a body that fails verification is never left behind.
  */
-private suspend fun loadVerified(
+internal suspend fun loadVerified(
     loader: PinnedRevisionLoader,
     inFlight: ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>,
     pin: RevisionIdentity,

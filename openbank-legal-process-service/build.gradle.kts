@@ -6,6 +6,12 @@ plugins {
     id("openbank.quarkus-service")
 }
 
+// ADR-0388: the trace-contract IT boots a second Quarkus app in the test fork; on the Gradle
+// default ~512 MiB heap that OOMed fleet-wide (2026-11-18). Statement-service convention (#16805).
+tasks.test {
+    maxHeapSize = "2g"
+}
+
 dependencies {
     // Blocking JDBC on purpose: the importer stores signed originals of up to 25 MiB as BYTEA and
     // never holds a connection across an ISDS HTTP call (each store step opens its own).
@@ -24,6 +30,13 @@ dependencies {
     // Shared PDP (@Authorize, ADR-0034) and DomainMetrics workflow liveness (ADR-0237).
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
+    // ADR-0397 D2: the shared Restriction type + RevisionGuard; Kafka snapshot producer and the
+    // ledger fence client under the service's own Keycloak identity (#16324).
+    implementation(project(":openbank-libs-restriction"))
+    implementation(libs.quarkus.smallrye.kafka)
+    implementation(libs.quarkus.rest.client.reactive)
+    implementation(libs.quarkus.rest.client.reactive.jackson)
+    implementation(libs.quarkus.oidc.client.reactive.filter)
 
     testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.quarkus.test.security)
@@ -33,6 +46,7 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.smallrye.reactive.messaging.inmemory)
+    testImplementation(libs.wiremock.standalone)
 }
 
 // providerPactTest recompiles classes from src/test/kotlin as a separate compilation. Match the
@@ -49,6 +63,9 @@ tasks.withType<Test>().configureEach {
     systemProperty("openbank.test.keycloak-dockerfile", keycloakDockerfile.absolutePath)
     systemProperty("openbank.test.opa-bundle", opaBundle.absolutePath)
     systemProperty("openbank.test.legal-deployment", legalDeployment.absolutePath)
+    val ledgerConfig = rootProject.file("openbank-ledger-service/src/main/resources/application.yaml")
+    inputs.files(ledgerConfig).withPropertyName("ledgerRestrictionConfig")
+    systemProperty("openbank.test.ledger-config", ledgerConfig.absolutePath)
 }
 
 kover {

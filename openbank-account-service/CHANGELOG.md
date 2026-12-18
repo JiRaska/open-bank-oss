@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.45.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.45.0...account-service-v0.45.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **account:** align cursor pagination with the served contract ([#19163](https://github.com/JiRaska/open-bank-oss/issues/19163)) ([2e606fd](https://github.com/JiRaska/open-bank-oss/commit/2e606fdce6b580aed58b8501899fe0a7202fbf89))
+
+## [0.45.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.44.0...account-service-v0.45.0) (2026-12-16)
+
+
+### Features
+
+* **account:** let front-line staff file and read protected-account requests ([#18793](https://github.com/JiRaska/open-bank-oss/issues/18793)) ([605785d](https://github.com/JiRaska/open-bank-oss/commit/605785dc92080ad94adc1a1309d30222f955b931))
+
+## [0.44.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.2...account-service-v0.44.0) (2026-12-15)
+
+
+### Features
+
+* **account:** protected-account re-designation and request queue ([#18774](https://github.com/JiRaska/open-bank-oss/issues/18774)) ([4bae258](https://github.com/JiRaska/open-bank-oss/commit/4bae258ef5255a986020d26a4a31914a1ddc4ef7))
+
+## [0.43.2](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.1...account-service-v0.43.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **account:** select a currency pocket for balance reads ([#18917](https://github.com/JiRaska/open-bank-oss/issues/18917)) ([56bcd9b](https://github.com/JiRaska/open-bank-oss/commit/56bcd9b735c078d48cf585cd3ef502aadc9b652b))
+
+## [0.43.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.0...account-service-v0.43.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **account:** exclude the sandbox transfer fixture from the welcome bonus ([#18888](https://github.com/JiRaska/open-bank-oss/issues/18888)) ([5ef6162](https://github.com/JiRaska/open-bank-oss/commit/5ef6162545ac14308736410e5333dd6e4d84b258))
+
+## [0.43.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.42.0...account-service-v0.43.0) (2026-12-13)
+
+
+### Features
+
+* **account:** product-IR onOpen decision-mode ir (off by default) ([#18742](https://github.com/JiRaska/open-bank-oss/issues/18742)) ([9cffdc2](https://github.com/JiRaska/open-bank-oss/commit/9cffdc29235097099bb864440a640ebac265546d))
+
 ## [0.42.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.5...account-service-v0.42.0) (2026-12-13)
 
 

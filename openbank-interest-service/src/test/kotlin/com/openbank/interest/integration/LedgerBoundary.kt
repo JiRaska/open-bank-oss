@@ -4,6 +4,7 @@
 package com.openbank.interest.integration
 
 import com.openbank.interest.application.port.out.CapitalizationPosting
+import com.openbank.interest.application.port.out.CapitalizationReceipt
 import com.openbank.interest.application.port.out.LedgerPostingPort
 import com.openbank.interest.application.port.out.LedgerPostingRejectedException
 import com.openbank.interest.infrastructure.client.CapitalizationJournalFactory
@@ -28,6 +29,7 @@ data class BookedJournal(
     val lines: List<BookedLine>,
     val entryDate: LocalDate,
     val valueDate: LocalDate,
+    val receipt: CapitalizationReceipt,
 ) {
     fun debits(): List<BookedLine> = lines.filter { it.side == "DEBIT" }
     fun credits(): List<BookedLine> = lines.filter { it.side == "CREDIT" }
@@ -71,6 +73,10 @@ class LedgerBoundary : LedgerPostingPort {
 
     private val journals = LinkedHashMap<String, BookedJournal>()
 
+    private var attempts = 0
+
+    val postingAttempts: Int get() = attempts
+
     /** Set to fail the post AFTER the journal is booked — the crash window this PR argues about. */
     private val crashAfterBooking = AtomicReference<String?>(null)
 
@@ -105,12 +111,16 @@ class LedgerBoundary : LedgerPostingPort {
 
     fun reset() {
         journals.clear()
+        attempts = 0
         crashAfterBooking.set(null)
         failBeforeBooking.set(null)
         closedThrough.set(null)
     }
 
-    override fun post(posting: CapitalizationPosting): Uni<Unit> {
+    override fun post(posting: CapitalizationPosting): Uni<Unit> = postWithReceipt(posting).replaceWith(Unit)
+
+    override fun postWithReceipt(posting: CapitalizationPosting): Uni<CapitalizationReceipt?> {
+        attempts++
         failBeforeBooking.getAndSet(null)?.let { return Uni.createFrom().failure(IllegalStateException(it)) }
         return runCatching {
             book(
@@ -119,14 +129,15 @@ class LedgerBoundary : LedgerPostingPort {
                     TestInterestLedgerConfig,
                     LocalDate.now(CapitalizationJournalFactory.LEDGER_ZONE),
                 ),
+                posting.synthetic,
             )
         }.fold(
-            onSuccess = {
+            onSuccess = { journal ->
                 val crash = crashAfterBooking.getAndSet(null)
                 if (crash != null) {
                     Uni.createFrom().failure(IllegalStateException(crash))
                 } else {
-                    Uni.createFrom().item(Unit)
+                    Uni.createFrom().item(journal.receipt)
                 }
             },
             onFailure = { Uni.createFrom().failure(it) },
@@ -140,8 +151,11 @@ class LedgerBoundary : LedgerPostingPort {
      * then the `JournalEntry` init rules: at least two lines, `amount > 0` per line, and debits ==
      * credits per currency.
      */
-    private fun book(request: PostJournalRequest): BookedJournal {
-        journals[request.idempotencyKey]?.let { return it }
+    private fun book(request: PostJournalRequest, synthetic: Boolean): BookedJournal {
+        journals[request.idempotencyKey]?.let { journal ->
+            check(journal.receipt.synthetic == synthetic) { "Idempotency key is bound to another classification" }
+            return journal
+        }
 
         val entryDate = LocalDate.parse(request.entryDate)
         closedThrough.get()?.let { closed ->
@@ -173,6 +187,7 @@ class LedgerBoundary : LedgerPostingPort {
             lines,
             entryDate,
             LocalDate.parse(request.valueDate),
+            CapitalizationReceipt(UUID.randomUUID(), synthetic),
         )
         journals[request.idempotencyKey] = journal
         return journal

@@ -343,6 +343,8 @@ class GenericCatalogResource(
             requiredRevision(ifMatch),
             revisionActor(draft.schemaRef),
             request.reason,
+            request.simulationAcknowledgement?.reason,
+            request.simulationReviewSha256,
         )
         return Response.ok(revisionResponse(published)).tag(EntityTag(published.revision.toString())).build()
     }

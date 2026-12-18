@@ -70,7 +70,41 @@ money-path service, not adjacent.
 - **The product-IR shadow is evidence, not authority (ADR-0352 phase 3).** Withholding tax, VARIABLE (index + spread) rates, multi-band tiers (the legacy path applies one rate to the whole balance) and operator overrides are not expressed in IR v1 or not compared; the switch to IR is out of scope until zero divergence across a full monthly cadence at the scale-6 accrual and the currency-scale capitalisation, and until withholding has an IR construct or stays outside the IR by decision.
 - **Settlement ack consumer** (`WithholdingRemittanceSettlementConsumer`) trusts the Kafka topic's mTLS/ACL boundary as its authentication; no additional payload-level signature.
 
+### Synthetic capitalization recovery (ADR-0392)
+
+Interest persists the verified synthetic classification on a capitalization claim at creation.
+The recovery scheduler uses that persisted classification when it has no originating request
+context. A retry with a conflicting classification fails before posting. Legacy claims with
+unknown classification require reconciliation before automatic recovery.
+
+A synthetic claim uses the named Ledger synthetic write route and requires an explicit synthetic
+acknowledgement. Roll out claim persistence and recovery to all Interest replicas before allowing
+the scoped synthetic Ledger writer. Quiesce and reconcile unresolved claims before changing
+either trust or recovery configuration. The record-only function remains gated by its existing
+feature setting.
+
 ## 6. Change log
+
+- **2026-12-17** — **ACTIVE account discovery uses the published cursor fields (#18989).**
+  The generated Account client reads `hasNextPage` directly. `AccountDirectoryAdapter` follows
+  `nextCursor` when another page is indicated, preventing an accrual sweep from silently stopping
+  at the first page. The caller still uses the read-only Account edge and the same machine identity,
+  authorization scopes and transport. A failed page read still propagates to the accrual run.
+
+- **2026-12-15** — **Account leg rides the generated account-service client (ADR-0319, #13169).**
+  The outbound edges to account-service — `AccountServiceClient` (account detail for tax-profile
+  resolution) and `AccountDirectoryAdapter` (ACTIVE listing and balances used by the accrual run) —
+  now call through the generated `openbank-client-account` facade instead of hand-written
+  DTO-bound clients. The separate party-scoped page belongs to document-service, not this adapter.
+  **No new trust boundary:** same account-service base URL, same named oidc-client `ledger`
+  (Keycloak `openbank-interest`), same mTLS bucket, same read-only scopes; no new endpoint,
+  credential, caller or data category crosses the edge. The provider serialises pagination as
+  `hasNextPage`, which the facade maps to the generated/OpenAPI property `hasMore`;
+  classification of raw Responses (404-as-answer for the single account read, body-truncation as
+  `AccountBodyException`) moved into the shared facade. Failure semantics are unchanged: a balance
+  failure still degrades to `null` (counted), a listing failure still propagates, and an unknown
+  account still resolves the tax profile to the fail-safe default (ADR-0033 §C). Rollback: revert;
+  no schema, ACL or config change.
 
 - **2026-10-24** — **ADR-0352 phase 3, product-IR shadow (shadow only).** New read-only path: a
   scheduler enqueues committed accruals and capitalisations after their transaction and re-decides
@@ -448,3 +482,22 @@ unchanged (`shadow`); `ir` per environment is a separate gitops change gated on 
 V23, nullable, additive) and replayed on retry, so a mode change or refusal between a crashed attempt and
 its retry can neither change the amount the ledger idempotently replays nor stall the recovery. Rollback:
 set `decision-mode` back to `shadow`; V23 can stay (rollback note in the migration).
+
+## ADR-0392 — Record-only interest transactions
+
+The capitalization commit queues the customer credit together with the ledger receipt. A separate
+dispatcher calls transaction-service using the same named OIDC identity as the ledger post.
+Transaction-service checks the authenticated producer, original journal, account, side, currency
+and net amount before recording a completed transaction. Replays use the journal's deterministic
+transaction ID. The endpoint records an existing credit and has no ledger write path.
+
+Timeouts and transient refusals leave the command retryable with bounded backoff. Conflicting
+facts reach the outbox DEAD state without retry. A dispatcher outage can delay statement
+reconciliation after the ledger has already booked the credit. The outbox failure alert and the
+unbacked-postings sweep surface this gap.
+
+Enable `OPENBANK_INTEREST_RECORD_ONLY_ENABLED` only after every
+interest dispatcher runs a version that handles this internal command and transaction-service
+serves the record-only API with the authenticated synthetic classification preserved from the
+ledger read to the transaction and its event. Stop enqueueing and drain outstanding commands
+before rolling back to a version that routes all outbox rows to Kafka.

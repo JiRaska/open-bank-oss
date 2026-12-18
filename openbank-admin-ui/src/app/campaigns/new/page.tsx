@@ -9,6 +9,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, BellRing, Clock3, Mail, Megaphone, PanelsTopLeft, Send, Sparkles, Users } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, pick, type Bilingual } from '@/lib/i18n/bilingual'
 import { PageHeader } from '@/components/ui'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import {
@@ -146,7 +147,7 @@ const newStep = (choice: CampaignTemplate): EditorStep => ({
 })
 
 export default function NewCampaignPage() {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const router = useRouter()
   const searchParams = useSearchParams()
   const requestedAudience = searchParams.get('audience')
@@ -545,27 +546,25 @@ export default function NewCampaignPage() {
   // overview next to the canvas so a marketer can scan the whole customer footprint without
   // opening every node. It is derived solely from the steps that will be sent to campaign-service.
   const surfaceLabel = (surface: EditorInAppSurface) => {
-    const labels: Record<EditorInAppSurface, [string, string]> = {
-      HOME_BANNER: ['Banner na domovské obrazovce', 'Home banner'],
-      HOME_CAROUSEL: ['Carousel na domovské obrazovce', 'Home carousel'],
-      STORIES: ['Příběh v aplikaci', 'In-app story'],
-      PRODUCT_FEED: ['Feed produktů', 'Product feed'],
-      REWARDS_HUB: ['Centrum odměn', 'Rewards hub'],
+    const labels: Record<EditorInAppSurface, Bilingual> = {
+      HOME_BANNER: bi('Banner na domovské obrazovce', 'Home banner'),
+      HOME_CAROUSEL: bi('Carousel na domovské obrazovce', 'Home carousel'),
+      STORIES: bi('Příběh v aplikaci', 'In-app story'),
+      PRODUCT_FEED: bi('Feed produktů', 'Product feed'),
+      REWARDS_HUB: bi('Centrum odměn', 'Rewards hub'),
     }
-    const [cs, en] = labels[surface]
-    return t(cs, en)
+    return pick(labels[surface], language)
   }
 
   const destinationLabel = (destination: NonNullable<EditorStep['mobileDestination']>) => {
-    const labels: Record<NonNullable<EditorStep['mobileDestination']>, [string, string]> = {
-      HOME: ['Domov', 'Home'],
-      SAVINGS: ['Spoření', 'Savings'],
-      CARDS: ['Karty', 'Cards'],
-      PAYMENTS: ['Platby', 'Payments'],
-      PRODUCT_HUB: ['Produkty', 'Products'],
+    const labels: Record<NonNullable<EditorStep['mobileDestination']>, Bilingual> = {
+      HOME: bi('Domov', 'Home'),
+      SAVINGS: bi('Spoření', 'Savings'),
+      CARDS: bi('Karty', 'Cards'),
+      PAYMENTS: bi('Platby', 'Payments'),
+      PRODUCT_HUB: bi('Produkty', 'Products'),
     }
-    const [cs, en] = labels[destination]
-    return t(cs, en)
+    return pick(labels[destination], language)
   }
 
   const setContentExperimentEnabled = (enabled: boolean) => {

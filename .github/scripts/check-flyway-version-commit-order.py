@@ -235,6 +235,8 @@ def first_commit_order(paths: list[pathlib.Path]) -> tuple[dict[pathlib.Path, in
 
     # The depth guard. A history with fewer commits than there are migrations cannot have
     # introduced them one at a time, so it is truncated whatever it claims to be.
+    if not paths:
+        return order, provenance
     if len(revs) < len(paths):
         return {}, f"{provenance} — TOO SHALLOW for {len(paths)} migrations"
 
@@ -247,7 +249,8 @@ def first_commit_order(paths: list[pathlib.Path]) -> tuple[dict[pathlib.Path, in
         # 1-then-2 order. A plain add-commit lookup is exact for the case this gate cares about
         # (two files landing as siblings in one PR resolve to the identical commit, which the
         # stable sort in find_violations then orders by filename -- V1 before V2).
-        # Traverse the SAME ref the positions came from, never implicit HEAD. On a PR run
+        # Traverse the same commit the positions came from. A concurrent fetch can change
+        # FETCH_HEAD or origin/main after rev-list. On a PR run
         # actions/checkout puts HEAD on the merge commit, so a HEAD traversal walks both parents
         # and can attribute a file's "add" to a commit that is not on the mainline at all --
         # while the positions are mainline-only. The two disagreed silently: CI found the order
@@ -258,12 +261,12 @@ def first_commit_order(paths: list[pathlib.Path]) -> tuple[dict[pathlib.Path, in
         log = subprocess.run(
             [
                 "git", "log", "--name-status", "--diff-filter=A", "--format=commit %H",
-                mainline, "--", "**/db/migration/V*.sql",
+                revs[-1], "--", "**/db/migration/V*.sql",
             ],
             cwd=REPO, capture_output=True, text=True, check=True,
         ).stdout.splitlines()
-    except subprocess.CalledProcessError:
-        return order, provenance
+    except subprocess.CalledProcessError as error:
+        return order, f"{provenance} — migration history scan exited {error.returncode}"
 
     # Newest-first traversal: the LAST (oldest) commit that added a given path wins, so a later
     # match for the same path must not overwrite an earlier one already recorded.
@@ -544,6 +547,47 @@ def run_pre_merge(root: pathlib.Path, base: str, enforce: bool) -> int:
     return 1 if findings and enforce else 0
 
 
+def selftest_mainline_snapshot() -> int:
+    from unittest.mock import patch
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        env = gatelib.hermetic_git_env()
+        run = subprocess.run
+
+        def git(*args: str) -> str:
+            return run(
+                ["git", *args], cwd=root, env=env, capture_output=True, text=True, check=True,
+            ).stdout.strip()
+
+        git("init", "-q", "--initial-branch=main")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        base = git("rev-parse", "HEAD")
+        migration = root / "openbank-example/src/main/resources/db/migration/V1__init.sql"
+        migration.parent.mkdir(parents=True)
+        migration.write_text("-- fixture\n")
+        git("add", str(migration))
+        git("commit", "-q", "-m", "add migration")
+        tip = git("rev-parse", "HEAD")
+        git("remote", "add", "origin", ".")
+
+        def move_fetch_head(command, **kwargs):
+            if command[:2] == ["git", "log"]:
+                (root / ".git" / "FETCH_HEAD").write_text(base + "\n")
+            return run(command, env=env, **kwargs)
+
+        with patch.object(sys.modules[__name__], "REPO", root), patch.object(
+            subprocess, "run", side_effect=move_fetch_head
+        ):
+            order, provenance = first_commit_order([migration])
+
+    if order != {migration: 1} or not provenance.startswith(f"FETCH_HEAD@{tip[:9]}"):
+        print(f"selftest FAIL (mainline snapshot): expected the migration from {tip[:9]}, got {order} ({provenance})")
+        return 1
+    print("selftest OK (mainline snapshot): changing FETCH_HEAD after rev-list preserves migration order.")
+    return 0
+
+
 def selftest_pre_merge() -> int:
     """Real git repo, real diff: every verdict is reached through added_migrations /
     base_max_versions / out_of_order_services, not by handing the comparator a fixture."""
@@ -719,7 +763,7 @@ def main() -> int:
                     help="pre-merge mode: repository whose HEAD is judged (default: this repo)")
     args = ap.parse_args()
     if args.selftest:
-        return selftest() or selftest_pre_merge()
+        return selftest() or selftest_mainline_snapshot() or selftest_pre_merge()
     if args.base is not None:
         return run_pre_merge(pathlib.Path(args.root).resolve(), args.base.strip(), args.enforce)
 
@@ -736,10 +780,7 @@ def main() -> int:
         # Never report "clean" from a scan that resolved nothing. A gate that cannot see its
         # corpus must say so, not agree with it.
         print("::error::could not obtain a usable history for main, so no migration could be "
-              "ordered. Either the fetch failed, or the repository is shallow and could not be "
-              "deepened — a history shorter than the migration corpus reports every file as "
-              "added at the shallow boundary, which makes every service look monotonic and the "
-              "gate green about work it did not do. See the resolved-mainline line above.")
+              "ordered. Check the resolved-mainline line above for the history depth or scan failure.")
         gatelib.subjects(0, "migrations ordered")
         return 1
 

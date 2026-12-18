@@ -41,6 +41,8 @@ Internal clients that retain an injected JDK `HttpClient` (the LLM gateway, cont
 
 ### HTTP response lifecycle
 
+Service clients reach in-cluster OpenBao over TLS on port 8203 (`https://openbao.vault.svc:8203`), and `EgressPolicy` entries for it use the default `https` scheme. The server still keeps its plaintext listener for the remaining secret-sync and rotation paths until that listener is retired.
+
 The internal HTTP adapters and OpenBao transport bound the complete response body by the configured request deadline. A shorter request or transport deadline wins; the response-size limits remain unchanged. Expiry or thread interruption requests cancellation of the original JDK exchange.
 
 The suspending OPA and LLM adapters also propagate caller coroutine cancellation to the blocking exchange. Cancellation propagates to the caller instead of becoming a policy outage or a fallback value. This uses the existing coroutine IO dispatcher; no separate executor or timer pool is created. Ordinary transport failures retain each adapter's existing error policy.

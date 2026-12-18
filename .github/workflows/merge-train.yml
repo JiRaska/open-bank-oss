@@ -52,11 +52,8 @@ on:
     # (`train/<run>-<attempt>`, whose CI settle judges) and main (main-red freshness; the owner
     # approval dispatch also runs on main). `branches:` matches the TRIGGERING run's head branch and
     # is applied before anything is queued, so an ordinary PR's CI finishing costs no run and no
-    # runner slot. A member PR turning green is picked up by the cron heartbeat, or at once when armed.
+    # runner slot. A member PR turning green is picked up by the cron heartbeat.
     branches: [main, "train/**"]
-  pull_request_target:
-    # Runs in the BASE context; nothing here checks out or executes the PR (all jobs use ref: main).
-    types: [auto_merge_enabled]
   workflow_dispatch:
     inputs:
       batch_size:
@@ -177,6 +174,7 @@ jobs:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           UPDATE_BRANCH_TOKEN: ${{ steps.branch_updater_token.outputs.token }}
           GITOPS_APP_ID: ${{ secrets.GITOPS_APP_ID }}  # an id, not a credential; the guard pins the ruleset to it
+          APP_REPO: ${{ vars.APP_REPO }}  # consumed only by the default-branch source-tree scan
           MERGE_TRAIN_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHADOW: ${{ env.MERGE_TRAIN_SHADOW == 'true' && '--shadow' || '' }}
           # Strict carrier: settle builds it with execution-free git (merge-tree, commit-tree) and pushes its

@@ -81,6 +81,12 @@ GitOps přes ArgoCD (manifesty v `gitops/`). Při merge-konfliktu image tagů be
 
 Auditní konzument odebírá `openbank.fx.cnb-policy-rate.published` spolu s ostatními FX topicy. Při úpravách odběru ponechte tento topic v konfiguraci `audit-events-in`: nově publikovaná i opravená sazba pak prochází stejnou archivovanou auditní cestou jako ostatní obchodní události. Pokud záznamy chybí, před opakováním odběru zkontrolujte lag skupiny auditního konzumenta a retenci topicu.
 
+## Nezávislá atestace kotev
+
+Týdenní/manuální workflow exportuje nejvýše 200 posledních kotev přes mTLS listener pomocí dedikovaného klienta `github-audit-anchor-attestation` a akce `audit.anchors.export`; potom je ověří veřejnými klíči získanými přímo z AWS KMS. Úplný postup provisioning a evidence je v runbooku [Independent audit-anchor verification](../../../../docs/runbooks/0014-independent-audit-anchor-verification.md#8-ci-attestation--the-verifier-against-a-live-export).
+
+**Live stav: neověřeno.** AWS OIDC/IAM, provisioning Keycloaku a certifikátů, kontroly nasazené autorizace a sítě, počáteční běh na přesném commitu ani post-rotační/revokační důkazy nebyly dokončeny. Offline testy, security schválení a samotná existence workflow neprokazují live ověření, nasazení ani regulatorní assurance.
+
 ## Identita volajícího na mTLS listeneru
 
 Auditní API v produkci používá bearer autentizaci na HTTP i mTLS listeneru. Důvěryhodný klientský certifikát je podmínkou TLS spojení, ale nenahrazuje bearer token volajícího. Bez bearer přihlašovacích údajů API vrací HTTP 401; role endpointu a OPA nadále rozhodují, co smí přihlášený volající číst. Test parity listenerů načítá produkční konfiguraci a přes skutečné HTTP ověřuje přístup bez certifikátu, pouze s certifikátem i s platným bearer tokenem.

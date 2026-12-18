@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Transaction worker compatibility native provider results
+run-name: Transaction Pact provider results ${{ inputs.handoff_run }}/${{ inputs.replay_run }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      handoff_run:
+        description: Successful two-lane Pact evidence run ID from protected main
+        required: true
+        type: string
+      replay_run:
+        description: Successful four-pair native replay run ID from the same protected-main SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: transaction-worker-compatibility-provider-writer
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'JiRaska/open-bank-oss' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: transaction-compat-provider-result-write
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate all four hosted replays and publish exact native verification results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_RUN_ID: ${{ inputs.handoff_run }}
+          REPLAY_RUN_ID: ${{ inputs.replay_run }}
+          TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_URL: ${{ vars.TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_URL }}
+          TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_USERNAME: ${{ vars.TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_USERNAME }}
+          TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_PASSWORD: ${{ secrets.TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_PASSWORD }}
+        run: |
+          python3 .github/scripts/transaction-compat-provider-pipeline.py publish "$HANDOFF_RUN_ID" "$REPLAY_RUN_ID" \
+            > "$RUNNER_TEMP/transaction-compat-provider-results.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.0
+        with:
+          name: transaction-compat-provider-results-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transaction-compat-provider-results.json
+          if-no-files-found: error

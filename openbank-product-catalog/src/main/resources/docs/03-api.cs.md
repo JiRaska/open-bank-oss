@@ -188,6 +188,22 @@ nabídka bez publikované revize 404. Současně běží nejvýše dva zpětné 
 už nejde načíst, je 409. Diff s `valid` = `false` je chyba interpretu a musí se zobrazit
 jako chyba.
 
+`POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/explain` vysvětlí, proč revize vydala pro jeden účet dané instrukce. Tělo je `{"portfolio": {...}, "accountId", "from", "to"}` se stejnou gramatikou a limity jako backtest. Služba přehraje jeden účet stejným čistým interpretem a vrátí kanonický dokument `openbank.product-explain.v1`: pro každý den s výstupem každou instrukci s jejím `ruleId` a `irPath` (JSON pointer pravidla v kanonickém IR) a `rules`, mapu všech použitých pravidel. Studio dokument jen zobrazuje, IR samo nevyhodnocuje. Oprávnění, kódy chyb a limit dvou souběžných běhů jsou stejné jako u backtestu; `accountId`, které v portfoliu není, je `400`.
+
+**Simulační brána na `publish-ir` (ADR-0352 §11.4).** Před podpisem publish-ir přehraje syntetické portfolio pod platnou publikovanou revizí (baseline) a pod kandidátem. Portfolio generuje katalog sám a volající ho nemůže zvolit ani zmenšit: má 250 účtů na jeden rok od dneška (UTC) a seed je odvozený z offeringu a obou hashů, takže stejné vstupy dají vždy stejný verdikt. Druhy verdiktu:
+
+- `FIRST_PUBLISH` (bez IR baseline): simulace musí být jen platná.
+- `NEW_CONTRACTS`: potvrzení je nutné, když se výsledky liší nebo některý účet překročí materialitu.
+- `REPRICE` (kandidát má hook `onParameterChange`): potvrzení je nutné, kdykoli se změní jakýkoli účet.
+
+Pošlete `simulationAcknowledgement: {"reason"}` a přeneste hodnotu `reviewSha256` z náhledu do `simulationReviewSha256`. Potvrzující osobou je přihlášený checker. Katalog před podpisem ověří hash proti nově spočítanému verdiktu.
+
+- 422 `PRODUCT_SIMULATION_INVALID`: nezachovaly se peníze. Odmítá se i s potvrzením.
+- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: verdikt vyžadoval potvrzení a chyběl jeho důvod nebo hash náhledu.
+- 409 `PRODUCT_SIMULATION_STALE`: potvrzený verdikt už nesouhlasí nebo se před publikační transakcí změnila platná publikovaná revize. Před publikací zkontrolujte nový náhled.
+
+Při odmítnutí se neuloží publikace ani její verdikt. Při úspěchu se verdikt a potvrzení ukládají s publikací (V26). `POST .../publish-simulation` verdikt ukáže bez uložení a `GET .../simulation-evidence` vrátí uložený záznam.
+
 Podepisovatel se volí přes `openbank.catalog.ir-signing.mode`: `disabled` (výchozí; `publish-ir`
 vrací 409 a nic se nepodepisuje), `openbao` (OpenBao Transit `sign` na vyhrazeném klíči; jediná
 nasazovaná podoba) nebo `hmac` (adaptér se sdíleným tajemstvím přijímaný jen v režimech dev a

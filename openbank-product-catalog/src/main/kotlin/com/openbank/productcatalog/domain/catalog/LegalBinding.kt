@@ -128,7 +128,7 @@ private const val LEGAL_CAPABILITY_PREFIX = "legal."
  * `legal.*` capability is a violation. A revision on a renamed, retired or unknown schema id would
  * otherwise skip every fee, credit and market check.
  */
-fun unboundStatutoryViolations(schemaRef: SchemaRef, attributes: CatalogValue.ObjectValue): List<SchemaViolation> {
+fun unboundCapabilityViolations(schemaRef: SchemaRef, attributes: CatalogValue.ObjectValue): List<SchemaViolation> {
     val capability = (attributes.values[CAPABILITY_ATTRIBUTE] as? CatalogValue.TextValue)?.value ?: return emptyList()
     if (!capability.startsWith(LEGAL_CAPABILITY_PREFIX)) return emptyList()
     return listOf(

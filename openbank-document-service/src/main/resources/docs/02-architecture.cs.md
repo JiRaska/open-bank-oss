@@ -58,6 +58,14 @@ být uložen jako `COMPLETED`. Teprve poté se vydá outbox událost `SignatureC
 `SignatureCeremonyEntity` nese sloupec `@Version` (optimistické zamykání), takže dvě souběžná rozhodnutí
 nad stejnou ceremonií nahlas kolidují (422) místo tichého přepsání.
 
+## Transport k OpenBao pro klientské podpisy
+
+`OpenBaoClientSignatureAdapter` získává jednorázový certifikát pro klientský podpis z PKI enginu
+`pki-document-signing` v OpenBao výhradně přes TLS (#18710): `openbank.signature.client-pki.bao-addr`
+má výchozí hodnotu `https://openbao.vault.svc:8203` a `openbank.signature.client-pki.bao-ca-file`
+určuje PEM CA, kterému se věří jen pro toto spojení (nasazení ukazuje na `ca.crt` z openbank-ca, který
+už má připojený). Nastavený, ale chybějící soubor CA shodí podpisové volání, ne start služby.
+
 ## Perzistence
 
 Repository používají Hibernate Reactive. JDBC datasource zůstává dostupný pro startovní migrace Flyway,
@@ -114,3 +122,13 @@ zachází stejně a jejich rozlišení by někomu, kdo zkouší id, prozradilo, 
 Co to odblokovalo: do té doby delegation-service odpovídal `UNVERIFIABLE` pro každý objektový typ
 zdroje, jeho offer cesta na tom odmítá, a tak se nedal nasdílet žádný dokument — přitom čtecí cesta
 pro nasdílený dokument už byla v customer-edge nasazená.
+
+
+## Čtení z account-service jedou přes generovaného klienta (ADR-0319)
+
+Dotaz na účty pro rámcovou smlouvu (`AccountServiceClient`, `GET /api/v1/accounts?partyId=…`)
+je GENEROVÁN z vlastního `openapi.yaml` account-service (`openbank-client-account`). Rozhraní
+přidává jen to, co je specifické pro tohoto konzumenta (config key `account-service-api`,
+synthetic-taint filter, NAMED oidc-client `m2m`), a každé volání prochází fasádou
+`AccountClient` — jediným místem, které klasifikuje surové `Response` account-service;
+adapter zůstává fail-open stejně jako dřív (ADR-0162 D7).

@@ -29,6 +29,7 @@ data class LedgerJournalView(
     val lines: List<LedgerJournalLineView>,
     /** The authenticated principal the ledger stamped at posting time; null when the poster sent no origin. */
     val originSubmitter: String? = null,
+    val synthetic: Boolean = false,
 )
 
 data class LedgerJournalLineView(

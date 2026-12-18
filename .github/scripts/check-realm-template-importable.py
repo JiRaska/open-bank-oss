@@ -165,7 +165,7 @@ LEGAL_ROLE_CLIENTS = {"openbank-admin-ui"}
 # human's roles on a login client; a service account logs nobody in, so mapping roles it does not
 # hold only widens what the client's tokens could carry if the account were ever granted more.
 # A role added to the service account without the mapping (or the reverse) is flagged.
-SA_SCOPED_M2M_CLIENTS = {"openbank-balance"}
+SA_SCOPED_M2M_CLIENTS = {"openbank-balance", "openbank-legal-process", "openbank-synthetic-transfer-verifier"}
 # Least privilege for a login client whose backend reads a FIXED set of realm roles: its scope
 # mapping must equal exactly that set. developer-memory's console authorizes on ROLE_VIEWER,
 # ROLE_OPERATOR, ROLE_AUDITOR and ROLE_ADMIN only (plus its own memory:* client roles), so every
@@ -687,19 +687,20 @@ def self_test():
     d["scopeMappings"] = [{"client": "conf", "roles": ["offline_access"]}]
     f, _ = check_realm("t", d)
     cases.append(("R11 MCP client mapped to exactly offline_access passes", f == [], f))
-    sa = copy.deepcopy(sm)
-    sa["clients"][1]["clientId"] = "openbank-balance"
-    sa["users"] = [{"username": "service-account-openbank-balance", "serviceAccountClientId": "openbank-balance", "realmRoles": ["A"]}]
-    sa["scopeMappings"] = [{"client": "openbank-balance", "roles": ["A"]}]
-    f, _ = check_realm("t", sa)
-    cases.append(("R11 dedicated M2M client mapped to exactly its SA roles passes", not any("dedicated M2M" in x for x in f), f))
-    sa["scopeMappings"] = [{"client": "openbank-balance", "roles": ["A", "B"]}]
-    f, _ = check_realm("t", sa)
-    cases.append(("R11 dedicated M2M client mapping a role its SA lacks flagged", any("dedicated M2M" in x for x in f), f))
-    sa["scopeMappings"] = [{"client": "openbank-balance", "roles": ["A"]}]
-    sa["users"] = []
-    f, _ = check_realm("t", sa)
-    cases.append(("R11 dedicated M2M client without a service-account user flagged", any("dedicated M2M" in x for x in f), f))
+    for cid in ("openbank-balance", "openbank-synthetic-transfer-verifier"):
+        sa = copy.deepcopy(sm)
+        sa["clients"][1]["clientId"] = cid
+        sa["users"] = [{"username": f"service-account-{cid}", "serviceAccountClientId": cid, "realmRoles": ["A"]}]
+        sa["scopeMappings"] = [{"client": cid, "roles": ["A"]}]
+        f, _ = check_realm("t", sa)
+        cases.append((f"R11 {cid} mapped to exactly its SA roles passes", f == [], f))
+        sa["scopeMappings"] = [{"client": cid, "roles": ["A", "B"]}]
+        f, _ = check_realm("t", sa)
+        cases.append((f"R11 {cid} mapping a role its SA lacks flagged", any("dedicated M2M" in x for x in f), f))
+        sa["scopeMappings"] = [{"client": cid, "roles": ["A"]}]
+        sa["users"] = []
+        f, _ = check_realm("t", sa)
+        cases.append((f"R11 {cid} without a service-account user flagged", any("dedicated M2M" in x for x in f), f))
     d["scopeMappings"] = [{"client": "conf", "roles": ["offline_access", "A"]}]
     f, _ = check_realm("t", d)
     cases.append(("R11 MCP client mapped to a realm role flagged", any("(R11" in x and "MCP client" in x for x in f), f))

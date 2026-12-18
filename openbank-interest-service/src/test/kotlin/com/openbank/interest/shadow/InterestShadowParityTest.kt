@@ -5,6 +5,7 @@
 package com.openbank.interest.shadow
 
 import com.openbank.interest.application.port.out.AccountDirectoryPort
+import com.openbank.interest.application.port.out.CapitalizationReceipt
 import com.openbank.interest.application.port.out.InterestAccrualRepository
 import com.openbank.interest.application.port.out.InterestAccrualTransaction
 import com.openbank.interest.application.port.out.InterestCapitalizationRepository
@@ -179,7 +180,7 @@ class InterestShadowParityTest {
             every { it.save(any()) } answers { Uni.createFrom().item(firstArg<InterestAccrual>().also(accruals::add)) }
             every { it.findClaimedForCapitalization(any(), any()) } returns Uni.createFrom().item(emptyList())
             every { it.findPendingCapitalization(any(), any(), any()) } answers { Uni.createFrom().item(pending) }
-            every { it.claimForCapitalization(any(), any(), any(), any()) } returns Uni.createFrom().item(Unit)
+            every { it.claimForCapitalization(any(), any(), any(), any(), any()) } returns Uni.createFrom().item(Unit)
         }
         private val capRepo = mockk<InterestCapitalizationRepository>().also {
             every { it.saveWithOutbox(any(), any(), any(), any(), any()) } answers {
@@ -191,7 +192,8 @@ class InterestShadowParityTest {
         }
         private val ledger = mockk<LedgerPostingPort>().also {
             every { it.post(any()) } returns Uni.createFrom().item(Unit)
-            every { it.postWithReceipt(any()) } returns Uni.createFrom().item(UUID.randomUUID())
+            every { it.postWithReceipt(any()) } returns
+                Uni.createFrom().item(CapitalizationReceipt(UUID.randomUUID(), synthetic = false))
         }
         private val service = InterestService(
             configRepo, accrualRepo, capRepo, taxes, ledger, mockk<AccountDirectoryPort>(), "ACT_365", "SAVINGS",

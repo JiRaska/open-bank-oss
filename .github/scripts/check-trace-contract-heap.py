@@ -47,11 +47,6 @@ import gatelib
 # (the #3928 lesson from check-kafka-dotted-keys.py). Remove an entry in the same PR that adds
 # the declaration; the gate fails until you do.
 BASELINE = {
-    "openbank-anacredit-service": "#16805",
-    "openbank-incentive-service": "#16805",
-    "openbank-onboarding-service": "#16805",
-    "openbank-security-scanner": "#16805",
-    "openbank-vop-service": "#16805",
 }
 
 QUARKUS_SERVICE = 'id("openbank.quarkus-service")'

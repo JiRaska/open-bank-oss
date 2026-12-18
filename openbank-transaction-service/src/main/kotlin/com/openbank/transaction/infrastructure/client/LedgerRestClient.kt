@@ -125,6 +125,7 @@ data class JournalEntryView(
     val valueDate: String,
     val lines: List<JournalLineView> = emptyList(),
     val origin: JournalOriginView? = null,
+    val synthetic: Boolean? = null,
 )
 
 /** ADR-0392: ledger API 1.36.0 `origin`; `submitter` is the authenticated poster. */

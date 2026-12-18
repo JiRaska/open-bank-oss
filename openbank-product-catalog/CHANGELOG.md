@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.21.1](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.21.0...product-catalog-v1.21.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **admin-ui:** publish signed revisions from Product Studio ([#19029](https://github.com/JiRaska/open-bank-oss/issues/19029)) ([14c541c](https://github.com/JiRaska/open-bank-oss/commit/14c541cc45d0b91fd56a4984106d2f8503cce58b))
+
+## [1.21.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.20.0...product-catalog-v1.21.0) (2026-12-14)
+
+
+### Features
+
+* **product-catalog:** protected account as a pack-bound catalog product (ADR-0405 slice 1) ([#18792](https://github.com/JiRaska/open-bank-oss/issues/18792)) ([4056ca9](https://github.com/JiRaska/open-bank-oss/commit/4056ca9c12b8770eec6af69a7e9ce73161a7fe15))
+
+## [1.20.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.19.0...product-catalog-v1.20.0) (2026-12-13)
+
+
+### Features
+
+* **product-catalog:** gate publish-ir on a server-side simulation ([#18794](https://github.com/JiRaska/open-bank-oss/issues/18794)) ([b6b6fe0](https://github.com/JiRaska/open-bank-oss/commit/b6b6fe06abd412a8ccabd4de4c4349f5de8067d1))
+
+## [1.19.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.18.0...product-catalog-v1.19.0) (2026-12-13)
+
+
+### Features
+
+* **product-catalog:** explain a revision's rule trace for one account ([#18786](https://github.com/JiRaska/open-bank-oss/issues/18786)) ([8867104](https://github.com/JiRaska/open-bank-oss/commit/8867104a8f71da567e6c604060329b764ec6747a))
+
 ## [1.18.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.17.0...product-catalog-v1.18.0) (2026-12-13)
 
 

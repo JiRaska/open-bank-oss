@@ -18,6 +18,15 @@ openbank-infra/scripts/build-push-service.sh ledger-service
 
 Build používá convention plugin `openbank.quarkus-service` (ADR-0049 D1). Kover floor je vynucen na **40 %** řádků (`koverVerify` napojeno na `check`); money-path cíl je 70 %. Provider-side Pact verifikace běží proti sdílenému adresáři `pacts/` (ADR-0063).
 
+Pro přehrání dvou přesných interakcí zápisu žurnálu ze služby Transaction spusťte
+`:openbank-ledger-service:transactionSyntheticProviderPactTest` s parametry
+`-Dtransaction.synthetic.pact.file=/absolutni/cesta/k/pact.json` a
+`-Dtransaction.synthetic.pact.sha256=<sha256>`. Test spusťte samostatně pro každý schválený
+snapshot Pactu workeru. Test používá dočasné instance PostgreSQL, Redpanda a Valkey, ověřuje
+obě cesty zápisu a jejich uloženou syntetickou klasifikaci a kontroluje odmítnutí
+neověřeného požadavku na syntetický žurnál. Identita Transaction platí pouze v testovací
+fixture. Úloha nezveřejňuje výsledky ověření do Pact Brokeru.
+
 ## Endpointy
 
 | Cesta | Port | Účel |

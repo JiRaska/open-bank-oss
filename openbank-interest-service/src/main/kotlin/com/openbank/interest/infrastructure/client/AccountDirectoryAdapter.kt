@@ -4,6 +4,7 @@
 
 package com.openbank.interest.infrastructure.client
 
+import com.openbank.clients.account.AccountClient
 import com.openbank.interest.application.port.out.AccountDirectoryPort
 import com.openbank.interest.application.port.out.AccountPage
 import com.openbank.interest.application.port.out.AccountSnapshot
@@ -19,6 +20,9 @@ import java.util.UUID
  * [AccountDirectoryPort] adapter over [AccountServiceClient]. A balance failure degrades to null
  * (counted per account as unavailable by the accrual run); a listing failure is PROPAGATED, because
  * an empty or truncated account list is otherwise indistinguishable from "nothing to accrue".
+ *
+ * The generated client returns raw JAX-RS Responses; every call goes through the `AccountClient`
+ * facade, the one place that classifies account-service's answers (ADR-0319).
  */
 @ApplicationScoped
 class AccountDirectoryAdapter : AccountDirectoryPort {
@@ -27,37 +31,46 @@ class AccountDirectoryAdapter : AccountDirectoryPort {
     @RestClient
     lateinit var client: AccountServiceClient
 
+    private val accounts: AccountClient by lazy { AccountClient(client) }
+
     private val log = Logger.getLogger(AccountDirectoryAdapter::class.java)
 
-    override fun listActiveAccounts(cursor: String?, limit: Int): Uni<AccountPage> = client.listActive(limit, cursor)
-        .map { resp ->
+    override fun listActiveAccounts(cursor: String?, limit: Int): Uni<AccountPage> =
+        accounts.listActiveAccounts(limit, cursor).map { page ->
             AccountPage(
-                items = resp.data.map {
+                // `data` absent entirely binds as no rows, exactly like the hand-written DTO's
+                // empty-list default did; a row that IS present but misses a field the accrual
+                // formula needs is a truncated page, not a partial answer — the contract test
+                // pins every one of these keys non-null.
+                items = page.data.orEmpty().map { row ->
                     AccountSnapshot(
-                        id = it.id,
-                        productId = it.productId.toString(),
-                        accountType = it.accountType,
-                        currency = it.currencyCode,
+                        id = row.id ?: missingField("id"),
+                        productId = row.productId ?: missingField("productId"),
+                        accountType = row.accountType ?: missingField("accountType"),
+                        currency = row.currencyCode ?: missingField("currencyCode"),
                     )
                 },
-                nextCursor = resp.pagination.nextCursor.takeIf { resp.pagination.hasNextPage },
+                nextCursor = page.pagination?.nextCursor?.takeIf { page.pagination?.hasNextPage == true },
             )
         }
-        // NOT fail-open: an empty page is only a valid answer to a SUCCESSFUL call. Swallowing the
-        // error here shortened the account list silently, and a run over a truncated list (or an
-        // empty one) is indistinguishable from a run with nothing to do - it was reported as RAN.
-        // The caller turns the failure into an "unavailable" outcome.
-        .onFailure().invoke { e ->
-            log.warnf("account-service /active unavailable (cursor=%s): %s", cursor, e.message)
-        }
+            // NOT fail-open: an empty page is only a valid answer to a SUCCESSFUL call. Swallowing
+            // the error here shortened the account list silently, and a run over a truncated list
+            // (or an empty one) is indistinguishable from a run with nothing to do - it was
+            // reported as RAN. The caller turns the failure into an "unavailable" outcome.
+            .onFailure().invoke { e ->
+                log.warnf("account-service /active unavailable (cursor=%s): %s", cursor, e.message)
+            }
 
-    override fun bookedBalance(accountId: UUID): Uni<BalanceSnapshot?> = client.getBalance(accountId)
-        .map { resp ->
-            val booked = resp.currentBalance
-            if (booked == null) null else BalanceSnapshot(booked, resp.currencyCode ?: "CZK")
+    override fun bookedBalance(accountId: UUID): Uni<BalanceSnapshot?> = accounts.getAccountBalance(accountId)
+        .map { balance ->
+            val booked = balance.currentBalance
+            if (booked == null) null else BalanceSnapshot(booked, balance.currencyCode ?: "CZK")
         }
         .onFailure().recoverWithItem { e ->
             log.warnf("account-service balance unavailable for %s; skipping its accrual: %s", accountId, e.message)
             null
         }
+
+    private fun missingField(field: String): Nothing =
+        error("account-service /active row carries no '$field' - the page is not a usable accrual input")
 }

@@ -108,6 +108,13 @@ jobs:
       run: bash -e "$SERVICE_CI_HELPERS/remote-build-cache.sh"
     - name: Normalize DOCKER_HOST for Testcontainers (#873)
       run: bash -e "$SERVICE_CI_HELPERS/normalize-docker-host.sh"
+    - name: Pre-warm pinned public images for hosted PR builds
+      if: github.event_name == 'pull_request' && runner.environment == 'github-hosted' && contains(fromJSON('["openbank-statement-service","openbank-lending-service","openbank-customer-edge","openbank-kyb-service"]'),
+        inputs.service)
+      timeout-minutes: 8
+      env:
+        SERVICE: ${{ inputs.service }}
+      run: bash -e "$SERVICE_CI_HELPERS/prewarm-public-images.sh"
     - name: Raise fs.aio-max-nr for Testcontainers (best-effort, Linux)
       continue-on-error: true
       timeout-minutes: 1
@@ -121,8 +128,8 @@ jobs:
 
           '
     - name: Validate Gradle wrapper
-      uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c
-    - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       with:
         cache-disabled: false
         cache-read-only: true

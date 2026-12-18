@@ -155,7 +155,9 @@ parameters by owner.
 - Until the CZ pack leaves `design` AND a human publishes the seeded draft, slice 2 resolution
   finds zero products and keeps failing closed, which is the same deployed behaviour as today,
   now with a visible reason.
-- The catalog's release axis now includes the pack JSON: a pack edit rebuilds the catalog.
+- The catalog's build inputs include the pack JSON, so a pack edit can trigger a rebuild and
+  deployment. Catalog releases still follow the release-please path scope under
+  `openbank-product-catalog/`.
 - The catalog cannot enforce "usage fees no worse than the source account": that comparison is
   per debtor, so it moves to opening (slice 2 and billing), and until then it is a pack rule with
   no runtime enforcement.

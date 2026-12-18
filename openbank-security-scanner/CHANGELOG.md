@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.11.0](https://github.com/JiRaska/open-bank-oss/compare/security-scanner-v0.10.3...security-scanner-v0.11.0) (2026-12-16)
+
+
+### Features
+
+* **security-scanner:** DORA ICT-incident classification criteria and deterministic classifier ([#18973](https://github.com/JiRaska/open-bank-oss/issues/18973)) ([c9697e4](https://github.com/JiRaska/open-bank-oss/commit/c9697e492bee968598c424b20712ad61919dd4cb))
+
+## [0.10.3](https://github.com/JiRaska/open-bank-oss/compare/security-scanner-v0.10.2...security-scanner-v0.10.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **build:** cap test heap at 2g for five modules ([#18936](https://github.com/JiRaska/open-bank-oss/issues/18936)) ([34ee5d3](https://github.com/JiRaska/open-bank-oss/commit/34ee5d3a522e7634f01dc620f4e58a97c0901d05))
+
 ## [0.10.2](https://github.com/JiRaska/open-bank-oss/compare/security-scanner-v0.10.1...security-scanner-v0.10.2) (2026-10-30)
 
 

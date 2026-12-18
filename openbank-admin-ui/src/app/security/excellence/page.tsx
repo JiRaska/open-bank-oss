@@ -29,6 +29,7 @@ import {
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi } from '@/lib/i18n/bilingual'
 import { classifyBffFailure, svcUrl } from '@/lib/services/bff'
 import { parseIctIncidentEnvelope, summarizeIctIncidents } from '@/lib/security/ictIncidentContract'
 import { parseSecurityEnvelope, summarizeReachable } from '@/lib/security/summary'
@@ -378,6 +379,8 @@ async function fetchThreatModels(snap: KpisSnapshot | null): Promise<Patch> {
   }
 }
 
+const MTTR_NO_HISTORY = bi('zatím bez fix dat', 'no fix history yet')
+
 async function fetchMttr(snap: KpisSnapshot | null): Promise<Patch> {
   // CVE remediation (SLO S1 proxy přes Dependabot alerts, critical+high): otevřená
   // kritická zranitelnost > 14 dní je critical postoj; median fix čas se ukáže,
@@ -391,8 +394,8 @@ async function fetchMttr(snap: KpisSnapshot | null): Promise<Patch> {
   }
   const open = v.openCount ?? 0
   const oldest = v.oldestOpenDays ?? 0
-  const median = v.medianFixDays != null ? `median fix ${v.medianFixDays} d` : 'zatím bez fix dat'
-  const medianEn = v.medianFixDays != null ? `median fix ${v.medianFixDays}d` : 'no fix history yet'
+  const median = v.medianFixDays != null ? `median fix ${v.medianFixDays} d` : MTTR_NO_HISTORY.cs
+  const medianEn = v.medianFixDays != null ? `median fix ${v.medianFixDays}d` : MTTR_NO_HISTORY.en
   return {
     status: open > 0 ? (oldest > 14 ? 'critical' : 'degraded') : 'ok',
     score: open > 0 ? Math.max(0, 100 - oldest) : 100,

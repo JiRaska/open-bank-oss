@@ -50,6 +50,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -103,7 +104,7 @@ class AccountServiceLifecycleTest {
                     coEvery { passport.openingFor(any()) } returns null
                 },
                 mockk(),
-            )
+            ).also { it.irOpening = ProductIrOpeningDecision.LegacyDecides }
     }
 
     @Test
@@ -459,6 +460,37 @@ class AccountServiceLifecycleTest {
         coEvery { balancePort.getByAccountAndCurrency(acc.id, "CZK") } returns view
 
         assertThat(service.getBalance(acc.id)).isEqualTo(view)
+    }
+
+    @Test
+    fun `getBalance selects the requested active secondary pocket`(): Unit = runBlocking {
+        val acc = account().copy(currency = CurrencyCode.EUR)
+        val view = balanceView(acc.id, "CZK")
+        coEvery { accountRepository.findById(acc.id) } returns acc
+        coEvery { pocketRepository.findByAccountIdAndCurrency(acc.id, "CZK") } returns pocket(acc.id, CurrencyCode.CZK)
+        coEvery { balancePort.getByAccountAndCurrency(acc.id, "CZK") } returns view
+
+        assertThat(service.getBalance(acc.id, CurrencyCode.CZK)).isEqualTo(view)
+    }
+
+    @Test
+    fun `getBalance does not read a missing pocket balance`() {
+        val acc = account().also { coEvery { accountRepository.findById(it.id) } returns it }
+        coEvery { pocketRepository.findByAccountIdAndCurrency(acc.id, "EUR") } returns null
+        assertThrows<AccountNotFoundException> { runBlocking { service.getBalance(acc.id, CurrencyCode.EUR) } }
+        coVerify(exactly = 0) { balancePort.getByAccountAndCurrency(acc.id, any()) }
+    }
+
+    @Test
+    fun `getBalance does not read a closed pocket balance`() {
+        val acc = account().copy(currency = CurrencyCode.EUR)
+        coEvery { accountRepository.findById(acc.id) } returns acc
+        coEvery { pocketRepository.findByAccountIdAndCurrency(acc.id, "CZK") } returns
+            pocket(acc.id, CurrencyCode.CZK).copy(status = PocketStatus.CLOSED)
+
+        assertThatThrownBy { runBlocking { service.getBalance(acc.id, CurrencyCode.CZK) } }
+            .isInstanceOf(AccountNotFoundException::class.java)
+        coVerify(exactly = 0) { balancePort.getByAccountAndCurrency(acc.id, any()) }
     }
 
     @Test

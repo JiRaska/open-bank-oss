@@ -5,6 +5,8 @@
 package com.openbank.treasury.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.treasury.application.port.`in`.AccrualRun
 import com.openbank.treasury.application.port.`in`.TreasuryDealUseCase
 import com.openbank.treasury.application.port.out.AccountingDayClosedException
@@ -14,13 +16,20 @@ import com.openbank.treasury.domain.model.DayStepRecord
 import com.openbank.treasury.domain.model.DayStepStatus
 import com.openbank.treasury.infrastructure.close.RecordingCloseEvidence
 import com.openbank.treasury.infrastructure.close.TreasuryCloseJobs
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import jakarta.enterprise.inject.Instance
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Duration
@@ -36,6 +45,121 @@ class InterestAccrualSchedulerTest {
 
     private fun scheduler(clock: Clock) =
         InterestAccrualScheduler(deals, DomainMetrics(), clock, true, evidence, budget, 3)
+
+    private fun metrics(registry: MeterRegistry) = DomainMetrics().apply {
+        registryInstance = mockk<Instance<MeterRegistry>>().also { instance ->
+            every { instance.isResolvable } returns true
+            every { instance.get() } returns registry
+        }
+    }
+
+    private fun assertNoOutcomeOrSuccess(registry: MeterRegistry) {
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.OUTCOMES)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .counters(),
+        ).isEmpty()
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .gauge()?.value(),
+        ).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `an assessed deal and an exhausted budget produce degraded liveness`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val metrics = DomainMetrics().apply {
+            registryInstance = mockk<Instance<MeterRegistry>>().also { instance ->
+                every { instance.isResolvable } returns true
+                every { instance.get() } returns registry
+            }
+        }
+        val job = InterestAccrualScheduler(deals, metrics, CLOCK, true, evidence, budget, 3)
+        job.registerLiveness(mockk())
+        coEvery { deals.accrueInterest(any(), any()) } returns AccrualRun(0, emptyList(), deals = 1, unassessed = 2)
+
+        job.run()
+
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.OUTCOMES)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, "degraded")
+                .counter()?.count(),
+        ).isEqualTo(1.0)
+        assertThat(evidence.runs.getValue(DAY to TreasuryCloseJobs.ACCRUAL).refused).isEqualTo(2)
+    }
+
+    @Test
+    fun `day completion evidence failure is failed work and does not refresh liveness`() {
+        assertEvidenceFailure(
+            AccrualRun(0, emptyList()),
+            WorkflowOutcome.Failed,
+            closeEvidenceDown = false,
+            "day_completion",
+        )
+    }
+
+    @Test
+    fun `both evidence failures with assessed deals are degraded and do not refresh liveness`() {
+        assertEvidenceFailure(
+            AccrualRun(1, emptyList(), deals = 1),
+            WorkflowOutcome.Degraded,
+            closeEvidenceDown = true,
+            "day_completion",
+            "close_evidence",
+        )
+    }
+
+    private fun assertEvidenceFailure(
+        run: AccrualRun,
+        expected: WorkflowOutcome,
+        closeEvidenceDown: Boolean,
+        vararg reasons: String,
+    ) {
+        val registry = SimpleMeterRegistry()
+        val metrics = DomainMetrics().apply {
+            registryInstance = mockk<Instance<MeterRegistry>>().also { instance ->
+                every { instance.isResolvable } returns true
+                every { instance.get() } returns registry
+            }
+        }
+        val recorder = Recorder().apply { fail = true }
+        evidence.recordDown = closeEvidenceDown
+        val job = InterestAccrualScheduler(deals, metrics, CLOCK, true, evidence, budget, 3, recorder)
+        job.registerLiveness(mockk())
+        coEvery { deals.accrueInterest(any(), any()) } returns run
+        Thread.sleep(1_100)
+        val ageBefore = lastSuccessAge(registry)
+
+        runBlocking { job.run() }
+
+        val outcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+            .counters().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(expected.metricValue)
+        assertThat(outcome.count()).isEqualTo(1.0)
+        reasons.forEach { reason ->
+            assertThat(
+                registry.find(WorkflowLivenessMetrics.UNITS)
+                    .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                    .tag(WorkflowLivenessMetrics.OUTCOME_TAG, WorkflowOutcome.Failed.metricValue)
+                    .tag(WorkflowLivenessMetrics.REASON_TAG, reason)
+                    .counter()?.count(),
+            ).isEqualTo(1.0)
+        }
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .gauge()?.value(),
+        ).isEqualTo(0.0)
+        assertThat(lastSuccessAge(registry)).isGreaterThanOrEqualTo(ageBefore)
+    }
+
+    private fun lastSuccessAge(registry: MeterRegistry): Double = registry
+        .find(WorkflowLivenessMetrics.LAST_SUCCESS_AGE_SECONDS)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+        .gauge()!!.value()
 
     private fun accruesThrough(at: String, expected: String): Unit = runBlocking {
         coEvery { deals.accrueInterest(any(), any()) } returns AccrualRun(0, emptyList())
@@ -58,8 +182,10 @@ class InterestAccrualSchedulerTest {
 
     private class Recorder : DayCompletionRepository {
         val records = mutableListOf<DayStepRecord>()
+        var fail = false
 
         override suspend fun record(r: DayStepRecord) {
+            if (fail) error("day completion store down")
             records += r
         }
 
@@ -154,6 +280,182 @@ class InterestAccrualSchedulerTest {
         scheduler(CLOCK).run()
         assertThat(evidence.runs.getValue(DAY to TreasuryCloseJobs.ACCRUAL).refusalReason)
             .isEqualTo(TreasuryCloseJobs.REASON_PASS_FAILED)
+    }
+
+    @Test
+    fun `a fatal pass error escapes without failed outcome or close evidence`() {
+        val registry = SimpleMeterRegistry()
+        val metrics = DomainMetrics().apply {
+            registryInstance = mockk<Instance<MeterRegistry>>().also { instance ->
+                every { instance.isResolvable } returns true
+                every { instance.get() } returns registry
+            }
+        }
+        val job = InterestAccrualScheduler(deals, metrics, CLOCK, true, evidence, budget, 3)
+        job.registerLiveness(mockk())
+        val fatal = AssertionError("fatal pass failure")
+        coEvery { deals.accrueInterest(any(), any()) } throws fatal
+
+        assertThatThrownBy { runBlocking { job.run() } }.isSameAs(fatal)
+        assertThat(evidence.runs).isEmpty()
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.OUTCOMES)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .counters(),
+        ).isEmpty()
+    }
+
+    @Test
+    fun `whole-pass evidence write propagates cancellation and fatal errors`() {
+        listOf<Throwable>(CancellationException("cancel evidence"), AssertionError("fatal evidence")).forEach { fatal ->
+            val evidence = RecordingCloseEvidence().apply { recordFailure = { fatal } }
+            val job = InterestAccrualScheduler(deals, DomainMetrics(), CLOCK, true, evidence, budget, 3)
+            coEvery { deals.accrueInterest(any(), any()) } throws IllegalStateException("pass failed")
+
+            assertPropagated(fatal) { job.run() }
+            assertThat(evidence.runs).isEmpty()
+        }
+    }
+
+    @Test
+    fun `fatal earlier-day evidence write escapes before any outcome or liveness refresh`() {
+        listOf<Throwable>(CancellationException("cancel healing"), AssertionError("fatal healing")).forEach { fatal ->
+            assertFatalHealingFailure(AccrualRun(0, emptyList()), fatal) { evidence ->
+                evidence.recordFailure = { run -> if (run.businessDate < DAY) fatal else null }
+            }
+        }
+    }
+
+    @Test
+    fun `fatal completed-run healing read escapes before any outcome or liveness refresh`() {
+        listOf<Throwable>(
+            CancellationException("cancel healing read"),
+            AssertionError("fatal healing read"),
+        ).forEach { fatal ->
+            assertFatalHealingFailure(AccrualRun(0, emptyList()), fatal) { evidence ->
+                evidence.findBetweenFailure = fatal
+            }
+        }
+    }
+
+    @Test
+    fun `fatal in-flight healing read escapes before any outcome or liveness refresh`() {
+        listOf<Throwable>(
+            CancellationException("cancel in-flight read"),
+            AssertionError("fatal in-flight read"),
+        ).forEach { fatal ->
+            assertFatalHealingFailure(AccrualRun(0, emptyList()), fatal) { evidence ->
+                evidence.inFlightBetweenFailure = fatal
+            }
+        }
+    }
+
+    @Test
+    fun `fatal healing read does not publish succeeded for a non-empty clean pass`() {
+        val fatal = AssertionError("fatal non-empty healing read")
+        assertFatalHealingFailure(AccrualRun(1, emptyList(), deals = 1), fatal) { evidence ->
+            evidence.findBetweenFailure = fatal
+        }
+    }
+
+    private fun assertFatalHealingFailure(
+        accrual: AccrualRun,
+        fatal: Throwable,
+        inject: (RecordingCloseEvidence) -> Unit,
+    ) {
+        val registry = SimpleMeterRegistry()
+        val evidence = RecordingCloseEvidence().also(inject)
+        val job = InterestAccrualScheduler(deals, metrics(registry), CLOCK, true, evidence, budget, 3)
+        job.registerLiveness(mockk())
+        coEvery { deals.accrueInterest(any(), any()) } returns accrual
+
+        assertPropagated(fatal) { job.run() }
+        assertNoOutcomeOrSuccess(registry)
+    }
+
+    private fun assertPropagated(fatal: Throwable, call: suspend () -> Unit) {
+        val thrown = catchThrowable { runBlocking { call() } }
+        // Coroutine stack-trace recovery may copy the failure and retain the original as its cause.
+        assertThat(if (thrown === fatal) thrown else thrown?.cause).isSameAs(fatal)
+    }
+
+    @Test
+    fun `ordinary earlier-day evidence write failure fails an empty clean pass without refreshing liveness`() {
+        assertOrdinaryHealingWriteFailure(AccrualRun(0, emptyList()), WorkflowOutcome.Failed)
+    }
+
+    @Test
+    fun `ordinary earlier-day evidence write failure degrades a non-empty clean pass without refreshing liveness`() {
+        assertOrdinaryHealingWriteFailure(AccrualRun(1, emptyList(), deals = 1), WorkflowOutcome.Degraded)
+    }
+
+    private fun assertOrdinaryHealingWriteFailure(accrual: AccrualRun, expected: WorkflowOutcome) {
+        refused(DAY.minusDays(1))
+        val registry = SimpleMeterRegistry()
+        evidence.recordFailure = { run ->
+            if (run.businessDate < DAY) IllegalStateException("healing write down") else null
+        }
+        val job = InterestAccrualScheduler(deals, metrics(registry), CLOCK, true, evidence, budget, 3)
+        job.registerLiveness(mockk())
+        coEvery { deals.accrueInterest(any(), any()) } returns accrual
+
+        runBlocking { job.run() }
+
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.OUTCOMES)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, expected.metricValue)
+                .counter()?.count(),
+        ).isEqualTo(1.0)
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.UNITS)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, WorkflowOutcome.Failed.metricValue)
+                .tag(WorkflowLivenessMetrics.REASON_TAG, "healing")
+                .counter()?.count(),
+        ).isEqualTo(1.0)
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .gauge()?.value(),
+        ).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `ordinary healing read failure is classified without refreshing liveness`() {
+        listOf(
+            AccrualRun(0, emptyList()) to WorkflowOutcome.Failed,
+            AccrualRun(1, emptyList(), deals = 1) to WorkflowOutcome.Degraded,
+        ).forEach { (accrual, expected) ->
+            val registry = SimpleMeterRegistry()
+            val evidence = RecordingCloseEvidence().apply {
+                findBetweenFailure = IllegalStateException("healing store down")
+            }
+            val job = InterestAccrualScheduler(deals, metrics(registry), CLOCK, true, evidence, budget, 3)
+            job.registerLiveness(mockk())
+            coEvery { deals.accrueInterest(any(), any()) } returns accrual
+
+            runBlocking { job.run() }
+
+            assertThat(
+                registry.find(WorkflowLivenessMetrics.OUTCOMES)
+                    .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                    .tag(WorkflowLivenessMetrics.OUTCOME_TAG, expected.metricValue)
+                    .counter()?.count(),
+            ).isEqualTo(1.0)
+            assertThat(
+                registry.find(WorkflowLivenessMetrics.UNITS)
+                    .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                    .tag(WorkflowLivenessMetrics.OUTCOME_TAG, WorkflowOutcome.Failed.metricValue)
+                    .tag(WorkflowLivenessMetrics.REASON_TAG, "healing")
+                    .counter()?.count(),
+            ).isEqualTo(1.0)
+            assertThat(
+                registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+                    .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                    .gauge()?.value(),
+            ).isEqualTo(0.0)
+        }
     }
 
     @Test

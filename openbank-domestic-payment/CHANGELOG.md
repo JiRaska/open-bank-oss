@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.9.4](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.9.3...domestic-payment-v1.9.4) (2026-12-15)
+
+
+### Bug Fixes
+
+* **domestic-payment:** recheck held funds in the payment currency ([#18943](https://github.com/JiRaska/open-bank-oss/issues/18943)) ([6ca52c3](https://github.com/JiRaska/open-bank-oss/commit/6ca52c3c9d3591fc296d1f4ffd5e30ad7ab4fa35))
+
+## [1.9.3](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.9.2...domestic-payment-v1.9.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **domestic-payment:** recheck funds when releasing held payments ([#18773](https://github.com/JiRaska/open-bank-oss/issues/18773)) ([77fcaf1](https://github.com/JiRaska/open-bank-oss/commit/77fcaf14501cfc2adade421a281f6ba1f3cd850d))
+
 ## [1.9.2](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.9.1...domestic-payment-v1.9.2) (2026-12-05)
 
 

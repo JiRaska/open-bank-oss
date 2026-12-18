@@ -12,7 +12,8 @@ import org.junit.jupiter.api.Test
 
 class LegalCaseOpenApiTest {
     private val contract = requireNotNull(javaClass.getResource("/openapi.yaml")).readText()
-    private val snapshotSchema = ObjectMapper(YAMLFactory()).readTree(contract)
+    private val document = ObjectMapper(YAMLFactory()).readTree(contract)
+    private val snapshotSchema = document
         .path("components").path("schemas").path("LegalInstrumentSnapshotRequest")
 
     @Test
@@ -28,7 +29,7 @@ class LegalCaseOpenApiTest {
             assertTrue(contract.contains(route), route)
             operations.forEach { operation -> assertTrue(contract.contains("operationId: $operation"), operation) }
         }
-        assertTrue(contract.contains("version: 1.7.0"))
+        assertTrue(contract.contains("version: 1.10.0"))
         listOf("\"200\"", "\"201\"", "\"400\"", "\"401\"", "\"403\"", "\"404\"", "\"409\"").forEach {
             assertTrue(contract.contains(it), it)
         }
@@ -59,16 +60,29 @@ class LegalCaseOpenApiTest {
                 "triggerAt",
                 "knownAt",
                 "authorityReference",
-                "evidenceReference",
-                "evidenceDigest",
                 "packRevision",
                 "reviewData",
             ),
             snapshotSchema.required("required").map { it.asText() },
         )
+        val evidenceSources = snapshotSchema.required("oneOf")
+        assertEquals(
+            listOf(listOf("evidenceReceiptId"), listOf("evidenceReference", "evidenceDigest")),
+            evidenceSources.map { source -> source.required("required").map { it.asText() } },
+        )
+        assertTrue(evidenceSources.all { it.has("not") })
+        assertEquals("uuid", snapshotSchema.at("/properties/evidenceReceiptId/format").asText())
         assertTrue(contract.contains("enum: [ENFORCEMENT, INFO_REQUEST, INSOLVENCY]"))
         assertTrue(contract.contains("const: REVIEW_REQUIRED"))
         assertFalse(contract.contains("appliedAt"))
+    }
+
+    @Test
+    fun `stored snapshots always contain resolved evidence`() {
+        val storedSnapshot = document
+            .path("components").path("schemas").path("LegalInstrumentSnapshot")
+        val required = storedSnapshot.path("required").map { it.asText() }
+        assertTrue(required.containsAll(listOf("evidenceReference", "evidenceDigest")))
     }
 
     @Test

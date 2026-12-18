@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -98,6 +98,21 @@ describe('ProductIrEditor', () => {
     expect(calls.some(c => /publish|approv|sign/.test(c.url))).toBe(false)
   })
 
+  it('forwards duplicate keys and high-precision numeric tokens to the server unchanged', async () => {
+    const text = '{"productCode":"A","productCode":"B","amount":9007199254740993.0001}'
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
+      message: 'duplicate JSON key',
+    }, { status: 400 }))
+    vi.stubGlobal('fetch', fetcher)
+    render(<ProductIrEditor revision={revision()} t={t} onSaved={vi.fn()} />)
+
+    fireEvent.change(screen.getByLabelText('IR document'), { target: { value: text } })
+    fireEvent.click(screen.getByRole('button', { name: /Lint IR/ }))
+    expect(await screen.findByRole('status')).toHaveTextContent('duplicate JSON key')
+    expect(fetcher.mock.calls[0][1].body).toBe(`{"ir":${text}}`)
+    expect(screen.getByRole('button', { name: /Save IR to draft/ })).toBeDisabled()
+  })
+
   it('shows the server problems for an invalid IR and keeps Save disabled', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
       valid: false, problems: [{ path: '/bogus', message: 'unknown key' }],
@@ -117,10 +132,27 @@ describe('ProductIrEditor', () => {
 
 // The committed reference IR is what Studio edits: keep the fixture honest about the real shape.
 describe('reference IR', () => {
-  it('every committed openbank-products IR is a JSON object the editor accepts', () => {
-    const dir = path.join(__dirname, '../../../openbank-products/ir')
-    for (const name of ['current-account', 'savings-fixed', 'term-deposit']) {
-      expect(parseIrText(readFileSync(path.join(dir, `${name}.json`), 'utf8')).ok).toBe(true)
-    }
+  const dir = path.join(__dirname, '../../../openbank-products/ir')
+  const fixtures = readdirSync(dir).filter(name => name.endsWith('.json')).sort()
+  expect(fixtures.length).toBeGreaterThan(0)
+
+  it.each(fixtures)('sends %s unchanged for lint and draft save', async name => {
+    const text = readFileSync(path.join(dir, name), 'utf8')
+    const requests: RequestInit[] = []
+    const onSaved = vi.fn()
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      requests.push(init)
+      return Response.json(init.method === 'POST' ? valid : revision())
+    }))
+
+    render(<ProductIrEditor revision={revision()} t={t} onSaved={onSaved} />)
+    fireEvent.change(screen.getByLabelText('IR document'), { target: { value: text } })
+    fireEvent.click(screen.getByRole('button', { name: /Lint IR/ }))
+    await screen.findByTestId('ir-lint-valid')
+    fireEvent.click(screen.getByRole('button', { name: /Save IR to draft/ }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+
+    expect(requests[0].body).toBe(`{"ir":${text}}`)
+    expect(requests[1].body).toContain(`"behaviour":${text}`)
   })
 })

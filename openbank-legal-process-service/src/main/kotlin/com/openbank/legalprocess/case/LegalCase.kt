@@ -27,7 +27,17 @@ internal enum class VerificationStatus { REVIEW_REQUIRED }
 
 internal enum class LegalCaseOperation { CREATE, LIST, READ_DETAIL, ASSIGN, REVISE_INSTRUMENT, READ_TIMELINE }
 
-internal enum class LegalCaseAuditAction { CREATE, LIST, READ_DETAIL, ASSIGN, REVISE_INSTRUMENT, READ_TIMELINE }
+internal enum class LegalCaseAuditAction {
+    CREATE,
+    LIST,
+    READ_DETAIL,
+    ASSIGN,
+    REVISE_INSTRUMENT,
+    READ_TIMELINE,
+    PROPOSE_RESTRICTION,
+    CONFIRM_RESTRICTION,
+    READ_RESTRICTIONS,
+}
 
 /** A complete, unverified extraction. No field in this model asserts a legal effect or application time. */
 @Suppress("LongParameterList")
@@ -111,7 +121,11 @@ internal data class CreateLegalCase(
     val instrument: LegalInstrumentSnapshot,
 )
 
-internal data class LegalCaseActor(val subject: String, val restrictedClearance: Boolean)
+internal data class LegalCaseActor(
+    val subject: String,
+    val restrictedClearance: Boolean,
+    val mailboxNamespaces: List<String> = emptyList(),
+)
 
 internal data class LegalVerificationReview(
     val status: VerificationStatus,

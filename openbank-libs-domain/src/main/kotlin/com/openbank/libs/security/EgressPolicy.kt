@@ -123,7 +123,7 @@ class EgressPolicy(rules: Map<String, EgressHostRule>) {
 
         /**
          * Builds a policy from config entries of the form `host[:port|port...][;http][;private]`,
-         * e.g. `api.example.com`, `openbao.vault.svc:8200;http;private`. Services read the list
+         * e.g. `api.example.com`, `openbao.vault.svc:8203;private` (https, the default). Services read the list
          * with their own `@ConfigProperty(name = "openbank.egress.allowed-hosts")`.
          */
         fun fromConfig(entries: List<String>): EgressPolicy {

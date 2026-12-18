@@ -1008,6 +1008,24 @@ gates:
       # 8 self-test cases, both directions, including prose-in-a-comment near-misses.
       python3 .github/scripts/check-untrusted-pg-extension.py --enforce
 
+  - id: openbao-tls-only
+    name: "OpenBao is reached over TLS only — no http:// in-cluster client, no TLS-disabled listener (#18710)"
+    group: gitops
+    budget_seconds: 30
+    mode: enforced
+    min_subjects: 1000   # 9791 in-scope tracked files measured 2026-12-12
+    rationale: "A plaintext OpenBao leg carries Kubernetes-auth JWTs, client tokens and every secret it returns. The ASVS V9.1 gate only reads Deployment env values, so a ClusterSecretStore server:, a CronJob shell default or a Kotlin @ConfigProperty default could reintroduce http:// with every other gate green; and nothing at all looked at the server listener's tls_disable."
+    review_after: "2027-06-12"
+    selftest: python3 .github/scripts/check-openbao-tls-only.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-openbao-tls-only.py"]
+    run: |
+      # Falsified: 16 client findings / exit 1 on origin/main before #18710 phase 1, 0 after.
+      # Scope: openbank-infra/ (k8s/, scripts/, *.tf), .github/, scripts/, every src/main, admin-ui src/.
+      # Also a scheme-less vault-namespace host on port 8200, and a NetworkPolicy admitting 8200 to vault/openbao pods.
+      # Declared debt (8200 listener; legacy k8s/base netpol) is checked both ways. 26 self-test cases.
+      python3 .github/scripts/check-openbao-tls-only.py --enforce
+
   - id: tofu-image-pull-through
     name: "a tofu-managed image ref is already the ECR pull-through path (else Kyverno makes it a perpetual plan diff)"
     group: gitops
@@ -1365,7 +1383,95 @@ gates:
       (no python3 in the admin-ui build image); they had already drifted to 20 of 44 services
       scored differently, so their equivalence is enforced rather than hand-audited.
     review_after: 2027-02-19
-    selftest_inputs: [".github/scripts/check-readiness-collectors-agree.py"]
+    # The self-test copies these trees into a throwaway fixture repo and runs both collectors
+    # against the copy (since #13479 that is every governed module, not just the services): a
+    # change under them can move a scorer, so the self-test must run on that PR, not first on
+    # main (#16599's blind spot; #16680 triage). A newly added governed module is covered only
+    # once it is listed here — the tracer cannot glob, and run-gates validates every path.
+    selftest_inputs:
+      - ".github/scripts/check-readiness-collectors-agree.py"
+      - "docs/runbooks/"
+      - "docs/threat-models/"
+      - "openbank-account-service/"
+      - "openbank-admin-ui/"
+      - "openbank-agent-service/"
+      - "openbank-aml-service/"
+      - "openbank-anacredit-service/"
+      - "openbank-analytics-sink/"
+      - "openbank-ap2-service/"
+      - "openbank-audit-service/"
+      - "openbank-authz-policy-auditor/"
+      - "openbank-balance-service/"
+      - "openbank-billing-service/"
+      - "openbank-campaign-service/"
+      - "openbank-card-issuance-service/"
+      - "openbank-card-processing-service/"
+      - "openbank-case-coordinator-agent/"
+      - "openbank-clearing-service/"
+      - "openbank-clearing-simulator/"
+      - "openbank-communication-service/"
+      - "openbank-consent-service/"
+      - "openbank-context-service/"
+      - "openbank-control-liveness-sentinel/"
+      - "openbank-copilot-service/"
+      - "openbank-customer-edge/"
+      - "openbank-delegation-service/"
+      - "openbank-devops-agent/"
+      - "openbank-dispute-service/"
+      - "openbank-docs-truth-agent/"
+      - "openbank-document-renderer/"
+      - "openbank-document-service/"
+      - "openbank-domestic-payment/"
+      - "openbank-engagement-service/"
+      - "openbank-fetch-broker/"
+      - "openbank-finops-agent/"
+      - "openbank-finrep-service/"
+      - "openbank-flaky-test-hunter/"
+      - "openbank-fraud-service/"
+      - "openbank-fx-service/"
+      - "openbank-governance-auditor/"
+      - "openbank-incentive-service/"
+      - "openbank-infra/gitops/"
+      - "openbank-infra/scripts/"
+      - "openbank-interest-service/"
+      - "openbank-kyb-service/"
+      - "openbank-kyc-service/"
+      - "openbank-ledger-service/"
+      - "openbank-legal-process-service/"
+      - "openbank-lending-service/"
+      - "openbank-libs/governance/"
+      - "openbank-loyalty-service/"
+      - "openbank-markets/"
+      - "openbank-mcp-service/"
+      - "openbank-notification-service/"
+      - "openbank-onboarding-service/"
+      - "openbank-party-service/"
+      - "openbank-pension-fund-service/"
+      - "openbank-pension-service/"
+      - "openbank-pid-service/"
+      - "openbank-product-catalog/"
+      - "openbank-products/"
+      - "openbank-psd2-service/"
+      - "openbank-referral-service/"
+      - "openbank-regulatory-obligations-watcher/"
+      - "openbank-release-steward/"
+      - "openbank-risk-engine/"
+      - "openbank-sanctions-service/"
+      - "openbank-sca-service/"
+      - "openbank-sdd-service/"
+      - "openbank-security-scanner/"
+      - "openbank-sepa-instant/"
+      - "openbank-sepa-payment/"
+      - "openbank-settlement-service/"
+      - "openbank-standing-order-service/"
+      - "openbank-statement-service/"
+      - "openbank-swift-service/"
+      - "openbank-tax-reporting-service/"
+      - "openbank-tpp-registry-service/"
+      - "openbank-transaction-service/"
+      - "openbank-treasury-service/"
+      - "openbank-vop-service/"
+      - "openbank-wealth-service/"
     selftest: |
       python3 .github/scripts/check-readiness-collectors-agree.py --self-test
     min_subjects: 40   # 44 services scored today (2026-08-19)
@@ -1607,6 +1713,7 @@ gates:
       - "openbank-infra/gitops/components/argo-rollouts/analysis-template.yaml"
       - "openbank-infra/gitops/components/argo-rollouts/strict-analysis-template.yaml"
       - "openbank-infra/tests/canary/check.py"
+      - "openbank-infra/tests/canary/native_pilot_preflight.py"
       - "openbank-infra/tests/canary/legacy-analysis-baseline.yaml"
       - "openbank-infra/tests/canary/evaluate.go"
       - "openbank-infra/tests/canary/go.mod"
@@ -1824,6 +1931,7 @@ gates:
       - ".github/scripts/check-edge-decoy-rule-parity.py"
       - "openbank-infra/gitops/components/observability/httproute-edge-decoys.yaml"
       - "openbank-infra/gitops/components/observability/loki-rules-edge-deception.yaml"
+      - "openbank-infra/gitops/components/"  # selftest scans (and copytrees) the whole components tree, not just the two files above
     selftest: |
       python3 .github/scripts/check-edge-decoy-rule-parity.py --selftest
     run: |
@@ -1860,6 +1968,8 @@ gates:
       - ".github/workflows/deception-drill.yml"
       - "openbank-infra/scripts/deception-drill.sh"
       - "openbank-infra/scripts/deception-drill-selftest.sh"
+      - "openbank-infra/gitops/"  # scan() byte-opens every *.yaml here (candidates for SA / bindings / env)
+      - "openbank-infra/aws/envs/sandbox-substrate/"  # scan() reads every *.tf; the selftest copytrees the whole env dir
     selftest: |
       python3 .github/scripts/check-honeytoken-wiring.py --selftest
       bash openbank-infra/scripts/deception-drill-selftest.sh
@@ -1876,10 +1986,13 @@ gates:
     # 2026-09-02) — exactly the wrong way round, since main is the lane that must re-prove the
     # gate unconditionally. `selftest_inputs` below is the same input set (check-loki-rules.py's
     # own RULE_INPUTS) driven by the shared mechanism, which runs off a pull request always.
-    selftest: python3 .github/scripts/check-loki-rules.py --self-test
+    selftest: |
+      python3 -m unittest discover -s .github/scripts/tests -p test_check_loki_rules.py &&
+        python3 .github/scripts/check-loki-rules.py --self-test
     # NARROWED, and measured both ways rather than reasoned about. The self-test's load-test
-    # half builds its OWN synthetic rule files (`good`/`bad` inside self_test()); the only repo
-    # file it reads is apps/loki.yaml, via check_ruler_wiring(). So the rule ConfigMaps under
+    # half builds its OWN synthetic rule files (`good`/`bad` inside self_test()); both suites
+    # use apps/loki.yaml for wiring, and the offline suite also reads the Python test file.
+    # So the rule ConfigMaps under
     # gitops/components are an input to the GATE, not to its falsification, and listing them
     # charged this 101s self-test to the 62% of pull requests that touch that tree for entirely
     # unrelated reasons -- every admin-ui and gitops deploy PR. Proven by experiment: corrupting
@@ -1889,6 +2002,7 @@ gates:
     selftest_inputs:
       - "openbank-infra/gitops/apps/loki.yaml"
       - ".github/scripts/check-loki-rules.py"
+      - ".github/scripts/tests/test_check_loki_rules.py"
     run: |
       # $BASE_REF is exported by the shard in ci.yml. A ${{ }} expression cannot appear in
       # this file: nothing expands it outside the workflow, so bash sees the literal text
@@ -2081,6 +2195,10 @@ gates:
     selftest_expect: pass
     needs_base: optional
     run: |
+      # Restore-only identities have no CNPG barmanObjectStore, so the association checker below
+      # cannot see them. Exercise their IAM and Pod Identity declarations in this enforced gate.
+      python3 -m unittest openbank-infra/scripts/check_developer_memory_backup_declarations_test.py -v
+
       # --base adds the SAME-DIFF rule: a PR may not add a cluster's barmanObjectStore AND its
       # pod-identity association together. GitOps deploys the Cluster minutes after merge, the
       # association exists only after `tofu apply`, and Pod Identity injects credentials at pod
@@ -2548,6 +2666,8 @@ gates:
       python3 .github/scripts/test-updater-global-run.py
       python3 .github/scripts/test-updater-global-slot.py
       python3 .github/scripts/test-k6-advisory-baseline.py
+      node --test perf/k6/owned-transaction-read.test.cjs
+      COMPARE_K6_BASELINE_SCRIPT=.github/scripts/compare-k6-baseline.py python3 .github/scripts/test_compare_k6_baseline.py
       python3 .github/scripts/test-ui-required-build.py
       python3 .github/scripts/test-dr-network-policy-generation.py
       python3 .github/scripts/test-historical-admin-ui-pact.py
@@ -2575,6 +2695,36 @@ gates:
     run: |
       python3 .github/scripts/check-git-fixture-hermetic.py --root .
 
+  - id: transaction-compatibility-handoff-unit-tests
+    selftest_exempt: "is-a-test-suite — signed source and no-write Pact handoff fixtures"
+    name: "Transaction compatibility handoff fixtures"
+    group: supplychain
+    mode: enforced
+    budget_seconds: 120
+    rationale: "Exercise the signed source, immutable Pact selection and no-write handoff controls with local fixtures before they can qualify worker images."
+    review_after: "2027-03-01"
+    min_subjects: 40
+    run: |
+      command -v gpg >/dev/null
+      python3 -c 'import yaml'
+      python3 - <<'PYTHON'
+      import runpy
+      import types
+      import unittest
+
+      suite = unittest.TestSuite()
+      for path in (
+          '.github/scripts/tests/test-validate-transaction-compat-source.py',
+          '.github/scripts/tests/test-transaction-compat-hosted-handoff.py',
+          '.github/scripts/tests/test-transaction-compat-provider-pact.py',
+      ):
+          module = types.SimpleNamespace(**runpy.run_path(path))
+          suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(module))
+      result = unittest.TextTestRunner(verbosity=2).run(suite)
+      print(f'SUBJECTS={result.testsRun - len(result.skipped)}')
+      raise SystemExit(0 if result.wasSuccessful() else 1)
+      PYTHON
+
   - id: governance-script-unit-tests
     selftest_exempt: "is-a-test-suite — pytest over the governance scripts"
     name: "governance-script unit tests"
@@ -2588,6 +2738,7 @@ gates:
       python3 -m unittest discover -s .github/scripts -p '*_test.py' -v
       python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py' -v
       python3 -m unittest discover -s perf/tests -p 'test_*.py' -v
+      node --test perf/tests/k6-fixture-handoff.test.mjs
       bash .github/scripts/tests/test-resolve-historical-service-ref.sh
       bash .github/scripts/tests/test-checkout-provider-ref-shallow.sh
       python3 .github/scripts/test-admin-ui-delivery-baseline.py
@@ -2751,11 +2902,18 @@ gates:
     name: "offline audit-anchor verifier self-test (ADR-0031 D5)"
     group: security
     mode: enforced
-    min_subjects: 13   # 2 acceptances + 7 rejections + 4 distinct UNVERIFIABLE outcomes
+    min_subjects: 31   # 13 verifier cases + 18 live-wrapper/deployment regression tests
     rationale: "The offline anchor verifier is the only D5 control an auditor can run without trusting the bank, and nothing in CI can exercise it against production data; its rejection paths would otherwise be code that has never run, so a tool whose only observed behaviour is VERIFIED would read as tamper-evidence while being decoration — and the party it misleads is a regulator rather than a developer."
     review_after: "2027-02-21"
     run: |
-      python3 .github/scripts/verify-audit-anchors.py --self-test
+      offline="$(python3 .github/scripts/verify-audit-anchors.py --self-test)"
+      printf '%s\n' "$offline"
+      live="$(python3 .github/scripts/test-audit-anchor-attestation.py)"
+      printf '%s\n' "$live"
+      offline_n="$(printf '%s\n' "$offline" | sed -n 's/^SUBJECTS=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+      live_n="$(printf '%s\n' "$live" | sed -n 's/^SUBJECTS=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+      [ -n "$offline_n" ] && [ -n "$live_n" ] || { echo "missing test subject count"; exit 1; }
+      echo "SUBJECTS=$((offline_n + live_n))  # offline verifier + live-path regressions"
 
   # Offline approval-receipt verifier self-test (ADR-0401 D1/D2). Like the anchor verifier above,
   # this is the tool a THIRD PARTY runs on their own machine — a customer, a proposing MCP client or
@@ -4051,6 +4209,7 @@ gates:
       python3 .github/scripts/merge-train.py --self-test-shard 0/4
       python3 .github/scripts/test-merge-train-owner-approval.py
       python3 .github/scripts/test-merge-train-close-linked-issues.py
+      python3 .github/scripts/test-merge-train-trusted-source.py
       python3 .github/scripts/e2e/merge-train-gates-yaml.test.py
     selftest_expect: pass
     # The synthetic self-test's own inputs only (#17006). The cases that read the REAL tree (every
@@ -4067,6 +4226,7 @@ gates:
       - .github/scripts/test-merge-train-main-red-freshness.py
       - .github/scripts/test-merge-train-owner-approval.py
       - .github/scripts/test-merge-train-close-linked-issues.py
+      - .github/scripts/test-merge-train-trusted-source.py
       - .github/scripts/e2e/merge-train-gates-yaml.test.py
       - .github/scripts/check-security-checklist.py
       - .github/scripts/regen-derived.sh
@@ -4785,7 +4945,7 @@ gates:
       is-a-test-suite — offline adversarial tests exercise the real policy reader, CLI
       capability preflight, committed read-back, canonical parent/tree/blob identity and
       PR timeline. Unknown policy source, codex downgrade and revoked intent fail closed.
-    budget_seconds: 60
+    budget_seconds: 90   # 2026-12-14: the same 111 tests measured 37.7s on main c6982849 and 62.5s on PR #18911; allow for runner variance.
     min_subjects: 38
     rationale: >-
       PR intent under a reviewed pre-merge prefix rule is distinct from exact-head approval
@@ -4969,7 +5129,8 @@ gates:
     mode: enforced
     rationale: >-
       A second local mapper fragments the kernel-owned error contract and can race shared mapping;
-      counting named and anonymous declarations against exact identities stops new debt immediately.
+      counting named and anonymous declarations and RESTEasy Reactive @ServerExceptionMapper
+      functions against exact identities stops new debt immediately.
     review_after: 2027-05-28
     budget_seconds: 30
     min_subjects: 1000   # 3468 service Kotlin src/main files measured 2026-11-28
@@ -5050,6 +5211,20 @@ gates:
     selftest_inputs: [".github/scripts/check-rest-client-async-return-type.py"]
     run: |
       python3 .github/scripts/check-rest-client-async-return-type.py --root .
+
+  - id: unconfined-in-subscribe-and-await
+    name: "No Dispatchers.Unconfined inside subscribeAndAwait, baseline-ratcheted (issue #18759, enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: "Unconfined starts on the safe Vert.x context subscribeAndAwait provides but resumes after an await on the completing thread, so a later Hibernate Reactive call refuses with 'requires a safe (isolated) Vert.x sub-context' (control-liveness-sentinel Diagnose, 2026-12-13). runOnSafeVertxContext keeps every continuation on the captured context; 32 existing bridges are baselined (#18759). The baseline is shrink-only for existing keys; it may grow ONLY when detection scope widens, and each such key carries an inline comment naming its issue (the self-test fails a key with no issue reference)."
+    review_after: "2027-06-13"
+    budget_seconds: 30
+    min_subjects: 2000   # same walk as rest-client-async-return-type (4093 measured 2026-12-11); half
+    selftest: python3 .github/scripts/check-unconfined-in-subscribe-and-await.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-unconfined-in-subscribe-and-await.py"]
+    run: |
+      python3 .github/scripts/check-unconfined-in-subscribe-and-await.py --root .
 
   - id: customer-party-header-reads
     name: "X-Customer-Party-Id read only via CustomerContext ratchet (issue #17843, enforced)"
@@ -5457,6 +5632,22 @@ gates:
     selftest_expect: pass
     run: |
       python3 .github/scripts/check-close-participants.py
+
+  - id: ledger-journal-rewrite-declared
+    name: "ledger journal rewrites declare a repair (ADR-0372, enforced)"
+    group: kotlin
+    mode: enforced
+    budget_seconds: 10
+    min_subjects: 5
+    rationale: >-
+      Ledger migrations that rewrite journal rows must declare the repair before
+      the rewrite so the storage guard can audit it in the same transaction.
+    review_after: '2027-04-10'
+    selftest: python3 .github/scripts/check-ledger-journal-rewrite.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-ledger-journal-rewrite.py"]
+    run: |
+      python3 .github/scripts/check-ledger-journal-rewrite.py
 
   # ADR-0392 / #17826: a module that posts ledger journals declares whether they touch a customer
   # pocket; a `true` module must call the record-only client, a `false` one is cross-checked for
@@ -9114,15 +9305,15 @@ gates:
 
   # ADR-0352 §5, §11, §12: the DSL is sugar and the committed IR JSON is the artifact. Every
   # authoring path must yield the same canonical bytes: the static half here holds that each
-  # committed ir/<name>.json has a DSL product of that name and that both JVM halves exist, are not
-  # disabled and cover their set — ReferenceProductsTest (DSL == committed IR) and, since phase 5a,
-  # ProductIrAuthoringParityTest (obp CLI == MCP product_compile, byte for byte). The Studio form
-  # surface (phase 6) is not on main and is printed PENDING on every run.
+  # committed ir/<name>.json has a DSL product of that name and that the three JVM suites exist, stay
+  # enabled and cover the reference set — ReferenceProductsTest (DSL == committed IR),
+  # ProductIrAuthoringParityTest (obp CLI == MCP), and IrLintContractTest (Studio JSON editor's
+  # catalog lint endpoint == committed IR). Draft-from-form authoring is reported as pending.
   - id: product-ir-authoring-parity
-    name: "committed product IR equals the DSL, and the CLI and MCP surfaces compile it to the same bytes (ADR-0352, advisory)"
+    name: "product IR canonical parity across DSL, CLI, MCP and Studio JSON lint (ADR-0352, advisory)"
     group: kotlin
     mode: advisory
-    rationale: "A hash on origin/main is what the catalog may publish (ADR-0352 §7); if two authoring surfaces yield two hashes for one product, the review approved neither. The JVM halves are tests; this half keeps their scope equal to the committed files and the registered surfaces."
+    rationale: "A hash on origin/main is what the catalog may publish (ADR-0352 §7); if two authoring surfaces yield two hashes for one product, the review approved neither. The JVM tests assert runtime parity. This check keeps their scope equal to the committed files and registered surfaces."
     review_after: "2027-03-31"
     verified: "2026-10-29 — 3 committed reference IRs each have a DSL product and both parity tests. STATIC half: 23 --self-test cases (a missing, disabled, one-sided, comment-only or status-blind surface test each red). Surface half covers lint/compile/simulate/explain plus invalid-IR and unknown-rule failures on RAW bytes and isError==non-zero exit; proven red by perturbing the MCP handler in place (EUR->CZK bytes: 3/3 red; failures not flagged isError: 3/3 red), green on revert. Studio form surface PENDING (no draft-from-form path on main)"
     budget_seconds: 10

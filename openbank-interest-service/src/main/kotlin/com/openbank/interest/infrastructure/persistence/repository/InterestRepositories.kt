@@ -8,6 +8,7 @@ import com.openbank.interest.application.port.out.*
 import com.openbank.interest.domain.model.*
 import com.openbank.interest.domain.tax.TaxProfile
 import com.openbank.interest.domain.tax.WithholdingTax
+import com.openbank.interest.infrastructure.outbox.InterestRecordOnlyOutbox
 import com.openbank.interest.infrastructure.persistence.entity.InterestAccrualEntity
 import com.openbank.interest.infrastructure.persistence.entity.InterestCapitalizationEntity
 import com.openbank.interest.infrastructure.persistence.entity.InterestOutboxEntity
@@ -21,6 +22,7 @@ import io.quarkus.hibernate.reactive.panache.common.WithTransaction
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
 import java.math.BigDecimal
 import java.time.Clock
@@ -248,14 +250,16 @@ class InterestAccrualRepositoryImpl @Inject constructor(
         periodTo: LocalDate,
         profile: TaxProfile,
         gross: BigDecimal,
+        synthetic: Boolean,
     ): Uni<Unit> = sf.withTransaction { s ->
         s.createMutationQuery(
             "UPDATE InterestAccrualEntity SET status = 'CAPITALIZING', claimedPeriodTo = :t, " +
                 "claimedTaxpayerType = :tt, claimedResidency = :res, claimedTreatyRate = :tr, " +
-                "claimedNonCooperatingState = :ncs, claimedExemptCode = :ec, claimedGrossAmount = :g " +
-                "WHERE id IN :ids AND status = 'ACCRUING'",
+                "claimedNonCooperatingState = :ncs, claimedExemptCode = :ec, claimedGrossAmount = :g, " +
+                "claimedSynthetic = :synthetic WHERE id IN :ids AND status = 'ACCRUING'",
         ).setParameter("t", periodTo)
             .setParameter("g", gross)
+            .setParameter("synthetic", synthetic)
             .setParameter("tt", profile.taxpayerType)
             .setParameter("res", profile.residency)
             .setParameter("tr", profile.treatyRate)
@@ -291,6 +295,9 @@ class InterestCapitalizationRepositoryImpl @Inject constructor(
     private val sf: Mutiny.SessionFactory,
     private val mapper: InterestMapper,
     private val clock: Clock,
+    private val recordOnly: InterestRecordOnlyOutbox,
+    @ConfigProperty(name = "openbank.interest.record-only-enabled", defaultValue = "false")
+    private val recordOnlyEnabled: Boolean,
 ) : InterestCapitalizationRepository {
     @WithTransaction override fun save(cap: InterestCapitalization): Uni<InterestCapitalization> {
         val e = mapper.toEntity(cap)
@@ -321,21 +328,18 @@ class InterestCapitalizationRepositoryImpl @Inject constructor(
     ): Uni<InterestCapitalization> {
         val capEntity = mapper.toEntity(cap)
         val whtEntity = mapper.toEntity(withholding)
-        val outboxEntity = InterestOutboxEntity().apply {
-            eventId = event.eventId
-            synthetic = event.synthetic
-            aggregateId = event.aggregateId
-            eventType = event.eventType
-            payload = event.payload
-            status = OutboxStatus.PENDING.name
-            attemptCount = 0
-            createdAt = event.createdAt
-            updatedAt = clock.instant()
+        val updatedAt = clock.instant()
+        val outboxEntity = event.toOutboxEntity(updatedAt)
+        val commandEntity = if (recordOnlyEnabled) {
+            recordOnly.command(cap, event.synthetic)?.toOutboxEntity(updatedAt)
+        } else {
+            null
         }
         return sf.withTransaction { s ->
             s.persist(capEntity)
                 .chain { _ -> s.persist(whtEntity) }
                 .chain { _ -> s.persist(outboxEntity) }
+                .chain { _ -> commandEntity?.let { s.persist(it) } ?: Uni.createFrom().voidItem() }
                 .chain { _ ->
                     // Status guard: only rows still CAPITALIZING — i.e. the exact set THIS attempt
                     // claimed before it posted — flip. A count mismatch means another writer

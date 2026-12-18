@@ -14,6 +14,26 @@ BIAN-aligned account lifecycle: open / query / freeze / unfreeze / close, IBAN a
 multi-currency pockets. Source of truth for account *identity and state* (not balances —
 that is balance-service).
 
+### Sandbox transfer fixture onboarding (ADR-0252)
+
+The sandbox Account Rollout imports an optional fixture party UUID from the GitOps-managed
+`journey-synthetic-transfer-account-scope` ExternalSecret in the Accounts namespace. It projects
+`party_id` from the independently owner-provisioned OpenBao `synthetic-transfer/service-binding`
+entry. A trusted sandbox fixture operator assigns the UUID before Party creation or activation
+and verifies that the ready Account replica uses the same value. The comparison only suppresses
+the onboarding bonus and its notification for that party. Account creation, activation and
+authorization follow the existing paths. An absent value preserves the existing bonus behavior,
+so a missing or stale binding must stop fixture provisioning. To remove the fixture, consume its
+onboarding events before removing the binding.
+
+### Currency-specific balance reads (ADR-0374)
+
+The existing Account read permission and customer ownership check run before a requested
+currency can select an active pocket on the same account. The query accepts an ISO currency,
+not a pocket or owner identifier. Missing pockets fail closed and the response identifies the
+same account and selected currency. A caller that omits the query retains the primary balance
+behavior.
+
 ## 2. Data flow (DFD)
 
 ```
@@ -28,7 +48,7 @@ that is balance-service).
 [Kafka party events] --in--> [account-service PartyEventConsumer] --activate--> [account-service]
                                                                 |
                                                                 +--M2M client_credentials (ROLE_OPERATOR)--> [transaction-service POST /api/v1/transactions]   (welcome bonus, sandbox-only)
-[Legal operations] --publish--> [Kafka openbank.restriction.snapshots]
+[legal-process-service (four-eyes confirmed, outbox relay)] --publish--> [Kafka openbank.restriction.snapshots]
                                                                 |
                                                                 v
                                       [account-service AccountRestrictionConsumer]
@@ -618,6 +638,9 @@ not change any existing request's outcome until explicitly flipped.
   active book — acceptable because the roles are staff/M2M only and the same information is
   already reachable via repeated `/search` paging; gateway rate limits apply. No DB change, no
   new index (status + PK keyset uses the existing primary key). Rollback: revert the commit.
+  The published pagination contract (#18989) describes the existing response keys: effective
+  `limit`, `hasNextPage` and an opaque `nextCursor` when more rows exist. This correction preserves
+  the existing role checks, page-size caps and cursor query.
 - **2026-07-17** — Fixed `AccountAuthorizationRepositoryImpl`: every method ran without a reactive
   session/transaction, and `save` mapped the domain to a fresh entity and `persist`ed it. Against a
   real DB the whole authorization feature was non-functional — grant returned 422 (`No current
@@ -1378,7 +1401,7 @@ one breaches the bank's duty to the debtor.
 | The wrong or a substituted catalog product is used (ADR-0405 D6) | No config names the product. The opener requires EXACTLY one qualifying offering: zero or several answer 409 and open nothing (`ProtectedAccountApiIT`, two-offerings case); an unreachable catalog answers 503. The adapter re-checks every entry (PUBLISHED, market includes CZ, capability matches, valid currency and hashes) and treats any malformed entry as an outage, never a shortened list that could turn two into one. Currency comes from the pinned revision. |
 | A caller supplies its own pin to skip the catalog | `OpenAccountCommand.pinnedRevision` is never mapped from a request body; `AccountService` accepts it only without a passport grant and only when `productId` equals the pinned offering, so the account and its pin cannot name different products. |
 | A public caller pre-occupies the opening key | Openings use the reserved `protected-account:` key namespace; the public `POST /api/v1/accounts` refuses any Idempotency-Key with that prefix (400). |
-| Shielding the wrong source account (§304c(4)) | The debtor-named enforced account must be the debtor's own account at this bank (another party's answers 404); a debtor with several open accounts here must name one (400). Re-designation within 14 days is follow-up #18098. |
+| Shielding the wrong source account (§304c(4)) | The debtor-named enforced account must be the debtor's own account at this bank (another party's answers 404); a debtor with several open accounts here must name one (400). Re-designation is modelled since #18098 (section below). |
 | Screening a name the requester typed | The debtor is looked up in the party directory and must match the keyed name; screening runs on the directory's legal name. |
 | Replaying one court message onto another debtor | The verification port must confirm the message names this debtor; a unique index binds one inbound message to one request (422 on reuse). |
 | Unilateral withdrawal to kill a request | Withdrawal needs the debtor's signed document reference, is recorded by one identity and confirmed or declined by another, neither the proposer nor the notice recorder (domain + V39 CHECK); while pending the request cannot progress and is still escalated. |
@@ -1413,12 +1436,20 @@ Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker an
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
 
+## 2026-12-12 — in-tree producer for `openbank.restriction.snapshots` (ADR-0397 D2, #16324)
+
+The topic's publisher is now legal-process-service (KafkaUser `legal-process-service`, Write +
+Describe only), relaying four-eyes confirmed LEGAL restriction revisions and RELEASE tombstones
+from its transactional outbox, keyed by `restrictionId`, schema v1 exactly as
+`AccountRestrictionSnapshotRequest` declares (no reason code). The consumer-first allowlist entry
+in `rules.yaml` is removed. Nothing changes in account-service: the payload remains untrusted
+input to the same fail-closed consumer, barrier and DLQ.
 
 ## 2026-12-11 — ADR-0352 product-IR onOpen shadow
 
 Account openings are re-decided, after the fact, by the `onOpen` hook of the product IR of the revision
-the account was pinned to (ADR-0341 pin). Shadow only: `AccountService.openAccount` keeps deciding, and
-`openbank.account.product-ir.decision-mode` refuses any value but `shadow` at boot.
+the account was pinned to (ADR-0341 pin). Shadow only: `AccountService.openAccount` keeps deciding. (The
+`decision-mode: ir` path, built later and off by default, is the 2026-12-12 section below.)
 
 | Threat | Control |
 |---|---|
@@ -1436,3 +1467,97 @@ Residual: only allowed openings are observable (a refusal writes nothing), and I
 `prePosting` only, so a verified revision cannot yet express an onOpen refusal; the comparator handles it
 so a later IR version cannot diverge unobserved. OpenBao `verify` role for account is not provisioned by
 this change.
+
+## 2026-12-13 — Protected account: front-line staff file and read, legal decides
+
+**Change.** `ROLE_OPERATOR` and `ROLE_SUPERVISOR` gain explicit `account_rest_ext.rego` grants
+(and matching `@RolesAllowed`) for `account.protected.read`, `account.protected.request` and
+`account.protected.withdraw`: reading a request, filing one for the client, and recording the
+client's withdrawal. A §304c protected account is something the debtor asks for; the client
+already holds the enforcement documents, so the staff serving that client are not a tipping-off
+audience. Recording the court notice (`account.protected.notice`) is NOT granted: it is the
+evidence that makes the duty arise, moves the request to READY and clears the escalation, so it
+stays with `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_COUNSEL`; a filing with an embedded `courtNotice` from
+front-line staff is refused (403). A separate client-document hand-over action is a follow-up.
+
+| STRIDE | Threat | Mitigation |
+|---|---|---|
+| E | Front-line staff open a protected account alone | Decisions are unchanged and legal-only: `account.protected.propose` (`ROLE_LEGAL_OFFICER`), `account.protected.establish` and `account.protected.withdrawDecide` (`ROLE_LEGAL_APPROVER`). |
+| S/E | Front-line staff inject unverified evidence | `account.protected.notice` stays legal-only in rego, `@RolesAllowed` and `requireNoticeRecorder` (also for a notice embedded in the filing). Rego tests and `ProtectedAccountFrontlineIT` require 403 for operator/supervisor on court-notice, propose, approve, reject, confirm and decline. |
+| E | Grant leaks via a generic path | Grants are explicit, not via `operator-read-any` (`account.protected.read` is withheld from it by `rules.yaml: authz.operator_read_any_excluded_actions`, added by #18767; the rego tests read the real generated data, so they pass only with that exclusion in place and measure the explicit grant). `ROLE_ADMIN` and `ROLE_VIEWER` stay denied (ADR-0397 D5); the machine veto on `account.protected.*` is unchanged, so a service-account holding `ROLE_OPERATOR` is still refused. |
+| I | Front-line reads requests of clients it does not serve | **Decision:** no relationship/branch scoping, the same model as `account.read`, which operators already hold fleet-wide via `operator-read-any`; no party/branch binding exists to bind to, and no reduced projection is introduced. The full request DTO was reviewed: it carries the debtor's request, the court notice fields and the legal workflow's staff identities, and no link to a criminal seizure, AML case or restricted legal case (those live in the account-restriction projection, not here). **Residual:** every successful read writes an access log line (`protected-account read: request=<id> actor=<subject>`, ids only); that is an operational log, not a tamper-evident audit record, and the authz interceptor records allow decisions only as a metric. |
+| R | Who filed for the client | The filer and withdrawal recorder are the front-line staff member's own token subject, as for legal intake. Filing persists the filer as `protected_account_requests.requested_by` (V45) and in the additive nullable `requestedBy` field of `ProtectedAccountRequested` v1; the idempotency record is not the audit record. Pre-V45 rows/events retain NULL because their filer cannot be reconstructed. |
+## 2026-12-12 — ADR-0352 product-IR onOpen `decision-mode: ir` (built, not enabled)
+
+`openbank.account.product-ir.decision-mode` now accepts `ir` (default stays `shadow`; no environment sets
+`ir` in this change). In `ir`, `AccountService.openAccount` asks `IrOpeningDecider` for the verified
+`onOpen` verdict of the revision just pinned, BEFORE anything is written: before the passport intent is
+prepared, before the passport opening is staged, and before the account row. The decision uses the pin
+instant (`pinnedAt`), the instant the revision was resolved at. A passport opening commits its `openedAt`
+later (on admission), but its revision and the decision are both fixed at submission. A pinless opening
+in `ir` is refused as 422 `PRODUCT_IR_UNDECIDABLE` (reason `NO_IR` in the log and `refused_total{reason}`), never decided on legacy. The shadow keeps running alongside.
+
+| Threat | Control |
+|---|---|
+| An unsigned or substituted IR decides an opening (tampering, spoofing) | Same trust path as the shadow: `PinnedRevisionLoader` verifies the publish-path signature, and the copy must equal the account's pin. Any failure refuses the opening (`PRODUCT_IR_VERIFICATION_FAILED`, `PRODUCT_IR_PIN_MISMATCH`); an unverified copy is never stored. The `ir` verifier is built strictly: a misconfiguration fails instead of degrading to "compare nothing". |
+| `ir` enabled without verification, or with a broken verifier (spoofing, availability) | `ProductIrModeGuard` (`@Startup`) refuses the boot for `ir` with `verification.mode=disabled`, an unknown mode, or `hmac` outside dev/test, mirroring billing. In `ir` it also builds the verifier at boot, so a missing secret, an unreadable CA file or a bad OpenBao setting fails the boot instead of every account use case on first request. |
+| The IR cannot decide and the legacy path silently decides instead (integrity) | No fallback. No IR on the pin, an unsupported fact (an attribute or posting predicate, another currency), an evaluation fault, an unavailable catalog or verifier each refuse with their own `IrOpeningRefusal` (logged, counted by reason): 503 `PRODUCT_IR_UNAVAILABLE` + `Retry-After` when transient, otherwise 422 `PRODUCT_IR_UNDECIDABLE`, rendered by libs-runtime's `DomainExceptionMapper` (no service-local mapper). Nothing is written. |
+| A skipped decision reads as success (repudiation of evidence) | Verdicts are distinct enum values: `ALLOWED`, `NO_ONOPEN_RULES`, `REJECTED`, `REFUSED`. `openbank_product_ir_opening_decision_total{outcome}` and `openbank_product_ir_opening_refused_total{reason}` are registered at 0 on boot in every mode. |
+| An IR reject is overridden (integrity) | A rejecting rule raises `ProductIrOpeningRejectedException`, 422 `PRODUCT_IR_REJECTED`; the body names no rule or customer detail. |
+
+No new inbound API, topic, schema or credential; in `ir` the existing product-catalog revision read moves
+onto the opening path (bounded by the same client and circuit breaker). Residual: in `ir` a catalog or
+OpenBao outage blocks openings (fail-closed, 503); IR v1 admits `REJECT` on `prePosting` only, so a
+verified revision cannot yet reject an opening; a recovered passport opening is not re-decided (it was
+decided when first submitted); a passport opening committed on a later day than its pin is decided on
+the pin date, which is the date its revision was chosen. ADR-0352 §9 permits `ir` in an environment only after the shadow shows zero
+divergence there; the flip is a separate gitops change.
+
+## 2026-12-12 — Protected account §304c(4) re-designation and the staff work list (#18098)
+
+**Surface.** `POST /api/v1/protected-account-requests/{id}/redesignation`, `.../redesignation/designation`,
+`.../redesignation/confirm`, `.../redesignation/reject`, and `GET /api/v1/protected-account-requests`
+(paged work list); V44 adds nullable `redesignation_*` columns with CHECKs; five new outbox event
+types; the existing `ProtectedAccountDeadlineSweep` also escalates overdue re-designations.
+
+**Why it is money-path.** `ProtectedAccountEnforcedAccountRedesignated` is the signal a future
+funds-routing consumer switches the SOURCE account on. Switching it to an account the debtor does
+not own, or without the debtor's signed designation, would route a third party's income or let a
+debtor move protection away from the account under enforcement.
+
+| Threat | Control |
+|---|---|
+| One insider switches the source account alone | Three roles: `ROLE_LEGAL_OFFICER` issues the call (`account.protected.redesignationRequest`), `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_OFFICER` record the debtor's signed designation (`account.protected.redesignate`), `ROLE_LEGAL_APPROVER` confirms or rejects (`account.protected.redesignationDecide`). The domain refuses a confirmer who recorded the designation or issued the call (403 `FOUR_EYES_SAME_IDENTITY`) and V44's `chk_protected_account_redesignation_confirmer` refuses it again. `ProtectedAccountRedesignationIT` drives maker == checker and caller == checker to 403. |
+| Machine or generic operator acts | Every endpoint requires `ServiceAccountIdentity.isHumanStaff`; `account_rest_ext.rego`'s `prohibited` vetoes all `account.protected.*` for machines. Front-line staff (`ROLE_OPERATOR`/`ROLE_SUPERVISOR`) may read details, file a request and record a client's withdrawal; the queue remains legal/compliance/auditor-only and every re-designation action remains legal-only. `ROLE_VIEWER` and `ROLE_ADMIN` receive no front-line grant (rego tests + IT). |
+| Designating a third party's account | The service loads the account and requires `partyId` == debtor; foreign and unknown ids both answer 404 (no enumeration). At confirm, the repository locks the request row and then the designated account row, revalidating ownership and open status in the same transaction; a concurrently closed account answers 422 without a state change or outbox event. `ProtectedAccountRedesignationIT` drives that close/confirm race through real HTTP and JDBC locks. The protected account itself and the current source are refused (400; V44 CHECK `..._not_self`). |
+| Self-attested designation | The designation carries the reference of the debtor's signed document (required, ≤128) and the recorder identity; the confirmer is a different identity who checks it. Document verification against a signed-evidence store is NOT automated (residual, as for withdrawal). |
+| Deadline miscounted or silently guessed | The deadline is computed by the shared `LegalDeadlineEvaluator` (ADR-0395 D3) and frozen at the call with its provenance (`deadlineBasis`). The CZ pack has no §304c(4) requirement yet, so the rule is configuration (`calendar-days-after`, 14, verification `unverified`) — visible in every response and event. An unsupported or invalid configured rule stops the service at boot (`@Startup` probe), never yields a guessed date. |
+| Overdue call never noticed | The sweep selects only open, unescalated cycles past `dueBy`, escalates each once in its own transaction, counts failures on `openbank.protected_account.escalation.failures{kind}` and records liveness only when both lists loaded and every item succeeded. The IT drives the REAL cron past a poisoned row. |
+| Work list leaks who is under enforcement | `GET` is restricted to human legal, compliance and auditor staff. Its action is `account.protected.queue`, deliberately not `*.list`/`*.read`, because `rest.rego`'s `operator-read-any` grants every such action to `ROLE_OPERATOR`/`ROLE_ADMIN` (measured with `opa eval`: a hypothetical action named with a `.list` suffix resolved `allow=true, reason=operator-read-any` for an operator). Front-line detail-read access does not open the queue: `ProtectedAccountFrontlineIT` requires 403 for operator and supervisor. Each item is a strict subset of the detail (no debtor name, notice contents or staff identities). |
+| Decision applied to replacement evidence | Both decision endpoints require the request version from the detail the approver reviewed. The service verifies it before account revalidation and under the request row lock. If the designation was replaced, the decision returns 409 before a write or outbox event. |
+| History overwritten | Only the current cycle is on the row; a new call after COMPLETED replaces it. Every cycle's call, designation, rejection, switch and escalation is an outbox event committed with the row change. |
+
+**Residual / follow-ups.** (1) A verified CZ-pack requirement for §304c(4) (trigger, calendar vs
+working days, period-end shift) should replace the configured rule. (2) What the bank does when
+the debtor never designates (the escalation is the only consequence today).
+
+The detail action `account.protected.read` is excluded from the shared `operator-read-any` rule
+by `rules.yaml`. `ROLE_OPERATOR` receives it only through the explicit front-line grant; `ROLE_ADMIN`
+remains denied. The Account OPA tests verify both sides against the real generated governance data.
+
+## 2026-12-16 — Account Product IR shadow verification (ADR-0352)
+
+The Account shadow scheduler now authenticates to OpenBao as the Kubernetes ServiceAccount
+`accounts/account-service`. The `account-ir-verify` role binds that exact namespace and identity
+and issues tokens with a ten-minute maximum lifetime. Account's openings continue to be decided
+in `shadow` mode.
+
+| Threat | Control |
+|---|---|
+| A co-tenant pod impersonates Account or takes over publication (spoofing, elevation of privilege) | OpenBao checks the workload's Kubernetes token against the named role. The attached `product-ir-verify` policy permits verification on the Product IR Transit keys. Signing and key administration require separate authority. |
+| A substituted verifier endpoint accepts a forged revision (tampering) | The client requires TLS and trusts the `openbank-ca` root from the existing read-only Account TLS mount. The Transit verification input is the revision signing identity and its signature. The loader binds the verified result to the account's frozen catalog pin. |
+| A role, certificate or Transit failure masks a lack of shadow evidence (availability, integrity) | Failed verification prevents that revision from contributing a comparison. Check successful comparison, divergence and non-comparable counters together before treating a window as evidence. Verify the role before promoting the shadow rollout. |
+
+Residual risk: compromise of the Account pod exposes its short-lived verify authority. Only
+committed openings reach the shadow scheduler, so the resulting observations cover those openings.
+Roll back by returning the shadow verifier to `disabled`.

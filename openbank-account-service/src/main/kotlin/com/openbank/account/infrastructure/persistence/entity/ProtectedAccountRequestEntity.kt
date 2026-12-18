@@ -5,11 +5,15 @@
 package com.openbank.account.infrastructure.persistence.entity
 
 import com.openbank.account.domain.model.protectedaccount.CourtNotice
+import com.openbank.account.domain.model.protectedaccount.Designation
 import com.openbank.account.domain.model.protectedaccount.EscalationReason
 import com.openbank.account.domain.model.protectedaccount.NoticeVerification
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountEscalation
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
+import com.openbank.account.domain.model.protectedaccount.Redesignation
+import com.openbank.account.domain.model.protectedaccount.RedesignationCompletion
+import com.openbank.account.domain.model.protectedaccount.RedesignationStatus
 import com.openbank.account.domain.model.protectedaccount.Rejection
 import com.openbank.account.domain.model.protectedaccount.Withdrawal
 import com.openbank.account.domain.model.protectedaccount.WithdrawalRequest
@@ -139,8 +143,70 @@ class ProtectedAccountRequestEntity {
     @Column(name = "escalated_at")
     var escalatedAt: Instant? = null
 
+    // §304c(4) re-designation: the CURRENT cycle only (V44). Events carry every past cycle.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "redesignation_status")
+    var redesignationStatus: RedesignationStatus? = null
+
+    @Column(name = "redesignation_requested_by")
+    var redesignationRequestedBy: String? = null
+
+    @Column(name = "redesignation_requested_on")
+    var redesignationRequestedOn: LocalDate? = null
+
+    @Column(name = "redesignation_letter_ref")
+    var redesignationLetterRef: String? = null
+
+    @Column(name = "redesignation_due_by")
+    var redesignationDueBy: LocalDate? = null
+
+    @Column(name = "redesignation_deadline_basis")
+    var redesignationDeadlineBasis: String? = null
+
+    @Column(name = "redesignation_requested_at")
+    var redesignationRequestedAt: Instant? = null
+
+    @Column(name = "redesignation_account_id")
+    var redesignationAccountId: UUID? = null
+
+    @Column(name = "redesignation_designated_by")
+    var redesignationDesignatedBy: String? = null
+
+    @Column(name = "redesignation_document_ref")
+    var redesignationDocumentRef: String? = null
+
+    @Column(name = "redesignation_designated_at")
+    var redesignationDesignatedAt: Instant? = null
+
+    @Column(name = "redesignation_rejected_by")
+    var redesignationRejectedBy: String? = null
+
+    @Column(name = "redesignation_rejection_reason")
+    var redesignationRejectionReason: String? = null
+
+    @Column(name = "redesignation_rejected_at")
+    var redesignationRejectedAt: Instant? = null
+
+    @Column(name = "redesignation_confirmed_by")
+    var redesignationConfirmedBy: String? = null
+
+    @Column(name = "redesignation_previous_account_id")
+    var redesignationPreviousAccountId: UUID? = null
+
+    @Column(name = "redesignation_completed_on")
+    var redesignationCompletedOn: LocalDate? = null
+
+    @Column(name = "redesignation_completed_at")
+    var redesignationCompletedAt: Instant? = null
+
+    @Column(name = "redesignation_escalated_at")
+    var redesignationEscalatedAt: Instant? = null
+
     @Column(name = "created_at", nullable = false)
     lateinit var createdAt: Instant
+
+    @Column(name = "requested_by")
+    var requestedBy: String? = null
 
     @Version
     @Column(name = "version", nullable = false)
@@ -150,7 +216,6 @@ class ProtectedAccountRequestEntity {
         id = id,
         partyId = partyId,
         debtorLegalName = debtorLegalName,
-        enforcedAccountId = debtorEnforcedAccountId,
         declaredNoOtherProtectedAccount = declaredNoOtherProtectedAccount,
         requestedOn = requestedOn,
         dueBy = dueBy,
@@ -168,6 +233,7 @@ class ProtectedAccountRequestEntity {
             )
         },
         createdAt = createdAt,
+        requestedBy = requestedBy,
         proposedBy = proposedBy,
         approvedBy = approvedBy,
         approvalEvidenceVersion = approvalEvidenceVersion,
@@ -196,11 +262,71 @@ class ProtectedAccountRequestEntity {
         duplicateDiscoveredAt = duplicateDiscoveredAt,
         courtsNotifyBy = courtsNotifyBy,
         escalation = escalationReason?.let { ProtectedAccountEscalation(it, checkNotNull(escalatedAt)) },
+        enforcedAccountId = debtorEnforcedAccountId,
+        redesignation = redesignationStatus?.let { redesignationToDomain(it) },
         version = version,
     )
 
+    private fun redesignationToDomain(status: RedesignationStatus): Redesignation {
+        val designation = redesignationAccountId?.let {
+            Designation(
+                accountId = it,
+                by = checkNotNull(redesignationDesignatedBy),
+                documentReference = checkNotNull(redesignationDocumentRef),
+                at = checkNotNull(redesignationDesignatedAt),
+            )
+        }
+        return Redesignation(
+            status = status,
+            requestedBy = checkNotNull(redesignationRequestedBy),
+            requestedOn = checkNotNull(redesignationRequestedOn),
+            letterReference = checkNotNull(redesignationLetterRef),
+            dueBy = checkNotNull(redesignationDueBy),
+            deadlineBasis = checkNotNull(redesignationDeadlineBasis),
+            requestedAt = checkNotNull(redesignationRequestedAt),
+            designation = designation.takeIf { status == RedesignationStatus.DESIGNATED },
+            lastRejection = redesignationRejectedBy?.let {
+                Rejection(it, checkNotNull(redesignationRejectionReason), checkNotNull(redesignationRejectedAt))
+            },
+            completion = redesignationConfirmedBy?.let {
+                RedesignationCompletion(
+                    designation = checkNotNull(designation),
+                    confirmedBy = it,
+                    previousEnforcedAccountId = redesignationPreviousAccountId,
+                    completedOn = checkNotNull(redesignationCompletedOn),
+                    at = checkNotNull(redesignationCompletedAt),
+                )
+            },
+            escalatedAt = redesignationEscalatedAt,
+        )
+    }
+
+    private fun copyRedesignation(r: Redesignation?) {
+        val designation = r?.designation ?: r?.completion?.designation
+        redesignationStatus = r?.status
+        redesignationRequestedBy = r?.requestedBy
+        redesignationRequestedOn = r?.requestedOn
+        redesignationLetterRef = r?.letterReference
+        redesignationDueBy = r?.dueBy
+        redesignationDeadlineBasis = r?.deadlineBasis
+        redesignationRequestedAt = r?.requestedAt
+        redesignationAccountId = designation?.accountId
+        redesignationDesignatedBy = designation?.by
+        redesignationDocumentRef = designation?.documentReference
+        redesignationDesignatedAt = designation?.at
+        redesignationRejectedBy = r?.lastRejection?.by
+        redesignationRejectionReason = r?.lastRejection?.reason
+        redesignationRejectedAt = r?.lastRejection?.at
+        redesignationConfirmedBy = r?.completion?.confirmedBy
+        redesignationPreviousAccountId = r?.completion?.previousEnforcedAccountId
+        redesignationCompletedOn = r?.completion?.completedOn
+        redesignationCompletedAt = r?.completion?.at
+        redesignationEscalatedAt = r?.escalatedAt
+    }
+
     /** Copy every mutable fact of [d] onto this (possibly managed) entity; the version is untouched. */
     fun copyFrom(d: ProtectedAccountRequest): ProtectedAccountRequestEntity = apply {
+        requestedBy = d.requestedBy
         operationalDueBy = d.operationalDueBy
         status = d.status
         noticeReference = d.courtNotice?.reference
@@ -232,6 +358,8 @@ class ProtectedAccountRequestEntity {
         courtsNotifyBy = d.courtsNotifyBy
         escalationReason = d.escalation?.reason
         escalatedAt = d.escalation?.at
+        debtorEnforcedAccountId = d.enforcedAccountId
+        copyRedesignation(d.redesignation)
     }
 
     companion object {
@@ -239,7 +367,6 @@ class ProtectedAccountRequestEntity {
             id = d.id
             partyId = d.partyId
             debtorLegalName = d.debtorLegalName
-            debtorEnforcedAccountId = d.enforcedAccountId
             declaredNoOtherProtectedAccount = d.declaredNoOtherProtectedAccount
             requestedOn = d.requestedOn
             dueBy = d.dueBy

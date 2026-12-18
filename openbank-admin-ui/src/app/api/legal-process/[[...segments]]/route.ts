@@ -2,8 +2,9 @@
 
 // BFF for legal-process-service's case, reply and receipt-triage APIs (openapi.yaml). An allow-list
 // mapped onto the service's own role sets, not a generic proxy: any other path is a 404 here.
-//   cases[?offset]  cases/{id}  cases/{id}/timeline  POST cases/{id}/assignment
-//   replies[?offset]  replies/{id}  replies/{id}/attachments/{n}  POST replies/{id}/approval|withdrawal
+//   cases[?offset]  cases/{id}  cases/{id}/timeline
+//   POST cases  cases/{id}/assignment  cases/{id}/instruments/{instrumentId}/revisions
+//   replies[?offset]  replies/{id}  replies/{id}/attachments/{n}  POST replies/{id}/approval|withdrawal|requeue
 //   receipts/{id}/replies (GET, POST draft)  POST receipts/{id}/classification
 
 import { NextRequest } from 'next/server'
@@ -14,7 +15,7 @@ export const dynamic = 'force-dynamic'
 type Context = { params: Promise<{ segments?: string[] }> }
 
 function resolve(method: string, s: string[], search: URLSearchParams): LegalRoute | null {
-  const [area, id, op, sub] = s
+  const [area, id, op, sub, target] = s
   const get = method === 'GET'
   const post = method === 'POST'
   const validId = !!id && LEGAL_ID.test(id)
@@ -23,11 +24,17 @@ function resolve(method: string, s: string[], search: URLSearchParams): LegalRou
       const query = offsetQuery(search)
       return query ? { path: '/api/v1/legal-cases', permission: 'legal:cases', query } : null
     }
+    if (post && s.length === 1) {
+      return { path: '/api/v1/legal-cases', permission: 'legal:case-write', body: true }
+    }
     if (!validId) return null
     if (get && s.length === 2) return { path: `/api/v1/legal-cases/${id}`, permission: 'legal:cases' }
     if (get && s.length === 3 && op === 'timeline') return { path: `/api/v1/legal-cases/${id}/timeline`, permission: 'legal:cases' }
     if (post && s.length === 3 && op === 'assignment') {
       return { path: `/api/v1/legal-cases/${id}/assignment`, permission: 'legal:case-write', body: true }
+    }
+    if (post && s.length === 5 && op === 'instruments' && LEGAL_ID.test(sub) && target === 'revisions') {
+      return { path: `/api/v1/legal-cases/${id}/instruments/${sub}/revisions`, permission: 'legal:case-write', body: true }
     }
     return null
   }
@@ -46,6 +53,9 @@ function resolve(method: string, s: string[], search: URLSearchParams): LegalRou
     }
     if (post && s.length === 3 && op === 'withdrawal') {
       return { path: `/api/v1/legal-replies/${id}/withdrawal`, permission: 'legal:reply-draft', body: true }
+    }
+    if (post && s.length === 3 && op === 'requeue') {
+      return { path: `/api/v1/legal-replies/${id}/requeue`, permission: 'legal:reply-requeue', body: true }
     }
     return null
   }

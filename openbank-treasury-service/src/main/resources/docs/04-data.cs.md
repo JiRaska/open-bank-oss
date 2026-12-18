@@ -42,4 +42,4 @@ Noha zaúčtování nově nese `accountingClass` + `LedgerRole` (jistina, naběh
 
 ## Validace ISIN
 
-ISIN cenného papíru se kontroluje na jednom místě, `Isin.isValid` v `Portfolio.kt`: formát podle ISO 6166 a Luhnova kontrolní číslice nad rozvinutím písmen na čísla. Referenční záznam `SecurityPayload` volá stejnou kontrolu jako snímky portfolia, takže obě přijímají přesně stejné hodnoty. Prefix se zatím nekontroluje proti kódům zemí ISO 3166 (#16773).
+ISIN cenného papíru se kontroluje na jednom místě, `Isin.isValid` v `Portfolio.kt`, který deleguje na sdílený validátor ISO 6166 v `openbank-libs-domain` (`com.openbank.libs.domain.portfolio.Isin`): dvoupísmenný prefix proti kódům zemí ISO 3166-1 alpha-2 včetně ISIN-specifických mezinárodních prefixů (XS, EU, ...), formát NSIN a Luhnova kontrolní číslice nad rozvinutím písmen na čísla (#16773). Referenční záznam `SecurityPayload` volá stejnou kontrolu jako snímky portfolia, takže obě přijímají přesně stejné hodnoty.

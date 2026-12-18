@@ -759,8 +759,6 @@ change_requirements:
     # tracking issue (#NNN); a stale entry (the topic now has a producer, or is no longer consumed)
     # is reported, and fails under --enforce only in the first case.
     consumer_allowlist:
-      - topic: "openbank.restriction.snapshots"
-        reason: "ADR-0397 D2 consumer-first read-model intake: the authoritative restriction writer is an external legal-operations boundary, not an in-tree OpenBank producer. Account-service verifies broker source metadata and fail-closed coverage before using snapshots. The V22/transaction environment acceptance is tracked separately and is not closed by the account barrier PR. TRACKING (2026-12-10, #18547): #18547."
       - topic: "openbank.treasury.payments"
         reason: "ADR-0344 split of #13413: swift-service's TreasuryPaymentReleasedConsumer and audit-service's subscription land first (bank-own transfer rail slice); the treasury-service producer arrives with the market-and-payments slice, which MUST remove this entry in the same PR. Until then the consumer is inert, not faked. TRACKING (2026-10-23, #13698): #13698."
       - topic: "openbank.accounts.account.status-changed"
@@ -851,6 +849,8 @@ change_requirements:
         reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0387 S4)."
       - edge: "openbank-regulatory-obligations-watcher->github:api"
         reason: "Issue creation through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0387 S4)."
+      - edge: "openbank-document-service->openbank-document-renderer:api"
+        reason: "HttpPdfRenderAdapter POSTs HTML to /render through plain java.net.http.HttpClient, not a per-target @RegisterRestClient; the document-service Deployment env WEASYPRINT_URL=http://document-renderer.documents.svc:8200 is the independent witness (ADR-0162 D3)."
       - edge: "openbank-copilot-service->openbank-balance-service:api"
         reason: "Reached only through CustomerEdgeRestClient (configKey=customer-edge), a shared BFF client with no per-target configKey — GET /customer/v1/balances/{accountId}."
       - edge: "openbank-copilot-service->openbank-fx-service:api"
@@ -1261,7 +1261,6 @@ pocket_posting_modules:
     openbank-interest-service:
       customer_pocket: true                 # capitalization credits the customer's deposit-control pocket
       record_only: client
-      baseline: "#17822"
     openbank-billing-service:
       customer_pocket: true                 # fee debit on the customer's deposit-control pocket
       record_only: client
@@ -3958,6 +3957,11 @@ authz:
     # being reviewed is itself sensitive (tipping-off). Granted to ROLE_KYC_REVIEWER by the matrix
     # only; the generic operator/admin list rule must not reach it.
     - kyb.monitoring.queue.list
+    # Who holds a Czech protected account (o.s.r. 304c) and its court notice: legal data served
+    # only to the ADR-0397 legal roles, compliance and audit by account_rest_ext.rego. Without
+    # this entry operator-read-any handed it to every ROLE_OPERATOR/ROLE_ADMIN, including the
+    # shared backend service-account.
+    - account.protected.read
   role_action_matrix:
     ROLE_OPERATOR:
       grant:
@@ -4484,14 +4488,14 @@ product_ir_run_limits:
 product_ir_authoring_parity:
   # ADR-0352 §5/§11: the Kotlin DSL is build-time sugar and the committed ir/<name>.json is the
   # artifact the catalog publishes (§7: the hash on origin/main is the hash that may be published).
-  # Every authoring path must yield the same canonical bytes; today those are the DSL and raw JSON,
-  # MCP/Studio join in phases 5-6 and widen this rule's detect list, not its requirement.
+  # The DSL, CLI, MCP and Studio JSON lint paths must yield the same canonical artifact.
   detect: ["openbank-products/ir/*.json", "openbank-products/src/main/kotlin/com/openbank/products/catalog/ReferenceProducts.kt"]
   require:
     - "every committed ir/<name>.json has a DSL product declared under that name, and every DSL product has a committed IR"
     - "ReferenceProductsTest compiles each DSL product and asserts its canonical JSON equals the committed file byte for byte (JVM half)"
     - "the parity test exists, is not disabled and iterates ReferenceProducts.all"
     - "ProductIrAuthoringParityTest runs one fixture per reference product (keys reverse-ordered) through the obp CLI and the MCP handlers for lint, compile, simulate and explain, including invalid-IR and unknown-rule failures, and asserts identical raw bytes and that MCP isError holds exactly when the CLI exits non-zero (surface half, phase 5a)"
+    - "IrLintContractTest calls the catalog lint endpoint used by the Studio JSON editor for every committed IR and checks both canonical bytes and revision hash"
     - "the Studio form surface is declared PENDING until product-catalog has a draft-from-form path (phase 6)"
   gate: product-ir-authoring-parity
   enforced: advisory
@@ -5576,6 +5580,7 @@ catalog_kernel_neutrality:
     - {path: com/openbank/productcatalog/domain/ProductValidation.kt, reason: "v1 validation"}
     - {path: com/openbank/productcatalog/domain/FeeRuleEvaluator.kt, reason: "v1 fee rules"}
     - {path: com/openbank/productcatalog/infrastructure/replay/ReplayArithmeticProducer.kt, reason: "ADR-0352 §11.4 backtest: binds the production libs-finance arithmetic; the kernel sees only the ProductArithmetic port"}
+    - {path: com/openbank/productcatalog/infrastructure/replay/SyntheticPublishPortfolio.kt, reason: "ADR-0352 phase 5 publish simulation gate: generates customer movements (deposits, card payments, withdrawals); the kernel sees only the SyntheticPortfolioSource port"}
     - {path: com/openbank/productcatalog/application/ProductCatalogService.kt, reason: "v1 use cases"}
     - {path: com/openbank/productcatalog/application/port/out/ProductRepository.kt, reason: "v1 port"}
     - {path: com/openbank/productcatalog/infrastructure/ProductReflectionRegistration.kt, reason: "v1 native-image registration"}

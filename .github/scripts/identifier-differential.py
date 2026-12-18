@@ -299,11 +299,9 @@ _EU_VAT_SHAPE_ONLY = ()  # kyb implements a check for every state (#16887); a st
 KNOWN_DEFECTS = {
     "currency-cuc": ("#16821", "currency", lambda v: v == "CUC"),
     "currency-bgn": ("#16821", "currency", lambda v: v == "BGN"),
-    "isin-prefix-not-iso3166": ("#16773", "isin", lambda v: len(v) == 12 and v[:2] not in _ISO3166),
 }
-for _cc, _issue in (("CZ", "#16896"), ("SK", "#16897")):
-    KNOWN_DEFECTS[f"eu-vat-future-birthdate-{_cc}"] = (
-        _issue, "eu-vat", (lambda cc: lambda v: v[:2] == cc and (_vat_birthdate(v) or AS_OF) > AS_OF)(_cc))
+KNOWN_DEFECTS["eu-vat-future-birthdate-SK"] = (
+    "#16897", "eu-vat", lambda v: v.startswith("SK") and (_vat_birthdate(v) or AS_OF) > AS_OF)
 for _cc in _EU_VAT_SHAPE_ONLY:
     KNOWN_DEFECTS[f"eu-vat-shape-only-{_cc}"] = ("#16774", "eu-vat", (lambda cc: lambda v: v[:2] == cc)(_cc))
 
@@ -653,7 +651,8 @@ def self_test() -> int:
     r = random.Random(5)
     future_cz = next(v for v in (_gen_person_vat(r) for _ in range(5000))
                      if v[:2] == "CZ" and (_vat_birthdate(v) or AS_OF) > AS_OF and std_vat.is_valid(v))
-    ok &= expected("eu-vat", future_cz) == (False, "known-defect eu-vat-future-birthdate-CZ #16896")
+    ok &= expected("eu-vat", future_cz) == (
+        False, "birthdate is in the future relative to the caller-supplied today (as_of)")
     # the future-date property is not vacuous: each natural-person form yields rows the reference ACCEPTS (so the
     # expectation really narrows it) and rows after as_of
     r = random.Random(4)

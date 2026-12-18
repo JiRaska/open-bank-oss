@@ -62,7 +62,7 @@ IGNORED_NAMES = {
     "regcred",
     # openbao-db-rotation-sync (ADR-0099 Tier 1) reads the per-database admin passwords
     # OpenBao itself rotates service credentials with. It CANNOT be an ExternalSecret:
-    # ClusterSecretStore `vault-kv` is backed by http://openbao.vault.svc:8200, so
+    # ClusterSecretStore `vault-kv` is backed by https://openbao.vault.svc:8203, so
     # projecting it would make OpenBao bootstrap from OpenBao. Genuinely out-of-band,
     # hand-created, no ownerReferences -- verified live 2026-07-16. Note the flip side:
     # nothing recreates it if the vault namespace is rebuilt, and the weekly rotation

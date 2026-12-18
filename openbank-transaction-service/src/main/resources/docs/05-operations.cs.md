@@ -73,8 +73,12 @@ Přesná čísla latence SLO jsou TBD do změření v sandboxu; downstream volá
 - Nikdy nepřepisuj aplikovanou migraci. Pokud checksum mismatch blokuje start, nastav `QUARKUS_FLYWAY_REPAIR_AT_START=true` v gitops env, nech DB ustálit, pak odeber.
 
 ### V22 údržba globální idempotence (#13231)
-- Registrovaný `BEFORE_EACH_MIGRATE` Flyway callback cílí pouze na V22 a nastaví v její transakci `lock_timeout` na 5 s; commitnuté bajty V22 zůstávají beze změny. Ohraničuje získání locku, nikoli následný historický scan/backfill.
+- Registrovaný `BEFORE_EACH_MIGRATE` Flyway callback platí pro V22 i V29 a nastaví v její transakci `lock_timeout` na 5 s; commitnuté bajty V22 zůstávají beze změny. Ohraničuje získání locku, nikoli následný historický scan/backfill.
 - V22 spouštěj pouze podle `docs/runbooks/transaction-v22-global-idempotency-maintenance.md`: povinné jsou přesný schválený předmět a okno, writer i retry bariéra s drenáží, rekonsiliace duplicit, kontroly registru a triggerů a rollback podle jednotlivých větví. Existující historie V22 je stop podmínka, nikoli důvod k repair.
+
+### V29 přepnutí outboxu (#18418)
+
+Stejný callback nastavuje pro V29 transakční limit čekání na zámek 5 s a zachovává její kontrolní součet. Pokud získání zámku selže, ověř rollback V29 a opakuj migraci podle schváleného postupu přepnutí Transaction outboxu. Dispatch zůstává pozastavený do ověření připravenosti a ochrany proti souběžnému zápisu.
 - Repozitářové testy nenaplňují environment evidence záznam. Deploy holdy transaction, rollout workerů ADR-0355 a re-drive card backlogu zůstávají samostatnými owner rozhodnutími.
 
 ### FX kurz nedostupný

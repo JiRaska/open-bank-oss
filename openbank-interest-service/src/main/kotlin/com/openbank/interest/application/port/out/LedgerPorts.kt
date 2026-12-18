@@ -47,6 +47,7 @@ data class CapitalizationPosting(
     val tax: Money,
     /** What the customer actually receives (`gross − tax`). */
     val net: Money,
+    val synthetic: Boolean = false,
 ) {
     init {
         require(gross.currency == net.currency && gross.currency == tax.currency) {
@@ -64,6 +65,8 @@ data class CapitalizationPosting(
     val currency: String get() = gross.currency.code
 }
 
+data class CapitalizationReceipt(val journalId: UUID, val synthetic: Boolean)
+
 /**
  * Posts the capitalization split to `openbank-ledger-service`.
  *
@@ -76,7 +79,7 @@ interface LedgerPostingPort {
     fun post(posting: CapitalizationPosting): Uni<Unit>
 
     /** Existing adapters without a receipt remain explicitly unlinked, never fabricate a journal id. */
-    fun postWithReceipt(posting: CapitalizationPosting): Uni<java.util.UUID?> = post(posting).map { null }
+    fun postWithReceipt(posting: CapitalizationPosting): Uni<CapitalizationReceipt?> = post(posting).map { null }
 }
 
 /**

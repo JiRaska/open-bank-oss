@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.6.3](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.2...legal-process-service-v0.6.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **legal-process:** declare trace-contract test heap ([#19036](https://github.com/JiRaska/open-bank-oss/issues/19036)) ([b267d54](https://github.com/JiRaska/open-bank-oss/commit/b267d54d5980029924c722b7a6e26aaab89b8219))
+
+## [0.6.2](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.1...legal-process-service-v0.6.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **legal-process:** restore the service and streamline the admin workspace ([#18870](https://github.com/JiRaska/open-bank-oss/issues/18870)) ([ac84e31](https://github.com/JiRaska/open-bank-oss/commit/ac84e314fb4dfa42501cdce9f1f85b51770f8444))
+
+## [0.6.1](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.0...legal-process-service-v0.6.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **legal-process:** restore startup with a named OIDC client ([#18878](https://github.com/JiRaska/open-bank-oss/issues/18878)) ([f26f7f6](https://github.com/JiRaska/open-bank-oss/commit/f26f7f67d94d8f9279c23c3d6fef1bea45728d10))
+
+## [0.6.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.5.0...legal-process-service-v0.6.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** emit case restrictions to ledger and snapshots ([#18776](https://github.com/JiRaska/open-bank-oss/issues/18776)) ([c0ca410](https://github.com/JiRaska/open-bank-oss/commit/c0ca410868fe3b2121c700f13b789cb783f02b2d))
+
+## [0.5.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.4.0...legal-process-service-v0.5.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** send §304c(1) court notifications for protected accounts ([#18741](https://github.com/JiRaska/open-bank-oss/issues/18741)) ([822cace](https://github.com/JiRaska/open-bank-oss/commit/822cace69a49d9e21e07e9f85e6cbf5eed616f9e))
+
 ## [0.4.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.3.0...legal-process-service-v0.4.0) (2026-12-13)
 
 

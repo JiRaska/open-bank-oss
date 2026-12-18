@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.31.2](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.31.1...interest-service-v0.31.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **account:** align cursor pagination with the served contract ([#19163](https://github.com/JiRaska/open-bank-oss/issues/19163)) ([2e606fd](https://github.com/JiRaska/open-bank-oss/commit/2e606fdce6b580aed58b8501899fe0a7202fbf89))
+
+## [0.31.1](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.31.0...interest-service-v0.31.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **interest:** preserve synthetic origin during capitalization recovery ([#18890](https://github.com/JiRaska/open-bank-oss/issues/18890)) ([26ce091](https://github.com/JiRaska/open-bank-oss/commit/26ce09108ab00fbaac0bb49c775fa90c0f75b876))
+
+## [0.31.0](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.30.0...interest-service-v0.31.0) (2026-12-13)
+
+
+### Features
+
+* **interest:** queue record-only transactions for posted capitalization ([#18771](https://github.com/JiRaska/open-bank-oss/issues/18771)) ([663e79f](https://github.com/JiRaska/open-bank-oss/commit/663e79fe0e98d7c9281eb0222eabf430a6bba801))
+
 ## [0.30.0](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.29.3...interest-service-v0.30.0) (2026-12-12)
 
 

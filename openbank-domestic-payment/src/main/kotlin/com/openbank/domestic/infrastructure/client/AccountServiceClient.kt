@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.infrastructure.client
 
+import com.openbank.domestic.application.port.out.AccountBalancePort
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.AccountStandingLookup
 import com.openbank.domestic.application.port.out.AccountStandingPort
@@ -17,10 +18,13 @@ import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import java.math.BigDecimal
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 
 @Path("/api/v1/accounts")
 @Produces(MediaType.APPLICATION_JSON)
@@ -38,12 +42,26 @@ interface AccountServiceRestClient {
         @HeaderParam("Authorization") authorization: String,
         @PathParam("accountId") accountId: String,
     ): io.smallrye.mutiny.Uni<AccountDto>
+
+    @GET
+    @Path("/{accountId}/balance")
+    fun getBalance(
+        @HeaderParam("Authorization") authorization: String,
+        @PathParam("accountId") accountId: UUID,
+        @QueryParam("currency") currency: String,
+    ): io.smallrye.mutiny.Uni<AccountBalanceDto>
 }
 
 data class AccountDto(val id: String, val partyId: String, val standing: AccountStandingDto? = null)
 
 /** account-service's `AccountStandingResponse`; the rail reads whether the account may be debited. */
 data class AccountStandingDto(val mayDebit: Boolean? = null, val reason: String? = null)
+
+data class AccountBalanceDto(
+    val availableBalance: BigDecimal? = null,
+    val accountId: UUID? = null,
+    val currencyCode: String? = null,
+)
 
 private const val HTTP_NOT_FOUND = 404
 
@@ -65,7 +83,8 @@ class AccountServiceClient(
     )
     private val baseUrl: String,
 ) : AccountLookupPort,
-    AccountStandingPort {
+    AccountStandingPort,
+    AccountBalancePort {
 
     private val log = Logger.getLogger(AccountServiceClient::class.java)
 
@@ -130,6 +149,19 @@ class AccountServiceClient(
     } catch (ex: Exception) {
         log.warnf("Standing lookup failed (%s)", ex.javaClass.simpleName)
         AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN)
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    override suspend fun availableBalance(accountId: UUID, currency: String): BigDecimal? = try {
+        val token = oidcClient.get().tokens.awaitSuspending().accessToken
+        val dto = httpClient.getBalance("Bearer $token", accountId, currency).awaitSuspending()
+        dto.availableBalance
+            ?.takeIf { dto.accountId == accountId && dto.currencyCode == currency }
+    } catch (ex: CancellationException) {
+        throw ex
+    } catch (ex: Exception) {
+        log.warnf("Balance lookup failed (%s)", ex.javaClass.simpleName)
+        null
     }
 
     @Suppress("TooGenericExceptionCaught")

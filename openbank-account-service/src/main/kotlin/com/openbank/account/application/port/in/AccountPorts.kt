@@ -121,7 +121,7 @@ interface AccountUseCase {
 
     /** All ACTIVE accounts, fleet-wide, keyset-paginated by id (ADR-0143 billing discovery). */
     suspend fun listActiveAccounts(query: ListActiveAccountsQuery): CursorPage<Account>
-    suspend fun getBalance(accountId: UUID): BalanceView
+    suspend fun getBalance(accountId: UUID, currency: CurrencyCode? = null): BalanceView
     suspend fun addPocket(command: AddPocketCommand): CurrencyPocket
     suspend fun closePocket(command: ClosePocketCommand): CurrencyPocket
     suspend fun listPockets(query: ListPocketsQuery): List<CurrencyPocket>

@@ -12,6 +12,20 @@ function Editor() {
 }
 
 describe('mobile message editor', () => {
+  it.each([
+    'Přihlášení a stav aplikace',
+    'Účty a produkty',
+    'Platby a převody',
+    'Karty',
+    'Úvěry, inkasa a sdílení',
+    'Kurzy a schvalování',
+    'Další zprávy',
+  ])('renders the %s message group', label => {
+    render(<Editor />)
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    expect(screen.getByRole('heading', { name: label })).toBeInTheDocument()
+  })
+
   it('edits locales independently and clearing an override restores bundled fallback', () => {
     render(<Editor />)
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'en' } })

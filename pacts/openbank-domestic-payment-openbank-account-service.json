@@ -4,6 +4,55 @@
   },
   "interactions": [
     {
+      "description": "GET available debtor funds before releasing a held domestic payment",
+      "providerStates": [
+        {
+          "name": "an EUR primary account has a CZK balance pocket"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/accounts/94444444-5555-4666-8777-888888888888/balance",
+        "query": {
+          "currency": [
+            "CZK"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "accountId": "94444444-5555-4666-8777-888888888888",
+          "availableBalance": 0,
+          "currencyCode": "CZK"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.accountId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.availableBalance": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET the debtor account with its standing before a domestic payment is admitted",
       "providerStates": [
         {

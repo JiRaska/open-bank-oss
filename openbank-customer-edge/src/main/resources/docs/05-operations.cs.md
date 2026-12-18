@@ -103,6 +103,10 @@ Edge používá `quarkus-opentelemetry`, takže každý příchozí požadavek o
 
 Každý vlastní čítač Micrometeru se registruje s předponou `openbank.` (CI brána `metric-name-prefix` odmítne nové jméno bez předpony). Prometheus převádí tečky na podtržítka a k čítačům přidává `_total`: `openbank_onboarding_funnel_events_total{step,action}`, `openbank_credit_funnel_events_total{step,action}`, `openbank_feedback_submissions_total` a `openbank_feedback_emit_failures_total`. Dřívější názvy bez předpony (`onboarding_funnel_events_total`, `credit_funnel_events_total`, `feedback_submissions_total`, `feedback_emit_failures_total`) se po nasazení této verze už nevydávají, takže dashboardy a alerty musí používat názvy s předponou; PrometheusRules v repozitáři to již dělají.
 
+## Identifikátory analytických událostí
+
+Události onboardingového trychtýře, zpětné vazby a úvěrového trychtýře nyní nesou `eventId` (UUIDv7) vygenerované producentem. Vzniká jednou pro každou událost a je serializováno do jediného odesílaného těla, takže opakované odeslání na úrovni brokeru nese stejné id. Je to deduplikační klíč analytics-sinku: bronze deduplikuje podle `(aggregate_type, aggregate_id, event_id)`, takže opakované doručení už nezapíše druhý řádek. Pole je v AsyncAPI kontraktu událostí volitelné a aditivní (verze 1.1.0). Opakování HTTP požadavku na straně klienta je nová událost s novým id. Auditní událost zatím id nenese.
+
 ## Deploy / release
 
 - Per-service path-scoped CI buildí jen při změně `openbank-customer-edge/src/main/**`; verzi spravuje release-please (`version.txt` = `0.9.0`; ručně needitovat).
@@ -191,4 +195,8 @@ Customer Edge načte pravidlo z Party pro aktivní fyzickou osobu. Platné indiv
 
 ## Příchozí OIDC bez client-id
 
-Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny zákazníků jsou podepsané JWT ověřované lokálně proti JWKS a připnutému issueru, identita klienta není potřeba. Proměnná `OIDC_CLIENT_ID` už neexistuje. Kontrola: CI gate `oidc-inbound-introspection-secret`.
+Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny zákazníků jsou podepsané JWT ověřované lokálně proti JWKS a připnutému issueru, identita klienta není potřeba. Tenant navíc vyžaduje `aud=openbank-edge`: klienti `openbank-app` a `openbank-synthetic-retail` dostávají tuto audience z existujících audience mapperů realmu `openbank-customers`. Přihlášení pomocí passkey před vrácením zákaznického tokenu provede výměnu zpět na klienta `openbank-app`. Pokud je platně podepsaný token odmítnut s 401, ověř jeho issuer a audience a zkontroluj odpovídající client scope nebo mapper realmu; kvůli chybějícímu mapperu nerozšiřuj povolené audience. Proměnná `OIDC_CLIENT_ID` už neexistuje. Kontrola: CI gate `oidc-inbound-introspection-secret`.
+
+## Identita auditní události
+
+`EdgeAuditPublisher` vygeneruje pro každou auditní událost jedno UUIDv7 `eventId` (`Ids.newId()`) a zapíše ho do jediného těla odeslaného na `openbank.customer.audit`. audit-service používá `eventId` od producenta jako neměnné ID auditního záznamu (má přednost před `ce-id` i před adresou Kafka topic/partition/offset), takže opakované doručení z brokeru nebo replay z dead-letter fronty podle samotného těla skončí na stejném řádku a nevznikne duplicita v append-only úložišti. Položka `details` pojmenovaná `eventId` se ignoruje; vygenerované ID nelze přepsat.

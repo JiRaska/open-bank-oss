@@ -25,6 +25,16 @@ Three different people act on every request: legal intake or counsel records the
 a legal officer proposes the opening, and a legal approver approves or rejects it. Withdrawal
 needs the debtor's signed document and is confirmed by a second identity.
 
+## Front-line servicing
+
+`ROLE_OPERATOR` and `ROLE_SUPERVISOR` may read a request, file one for the debtor, and record
+the debtor's withdrawal. These are explicit `account.protected.read`, `.request`, and `.withdraw`
+grants; the protected read remains excluded from the generic operator/admin read rule. Front-line
+staff cannot record the court notice, propose or decide an opening, or decide a withdrawal.
+Those evidence and decision duties remain with the legal roles, and every protected-account
+action remains denied to machine principals. A filing from front-line staff must not embed a
+court notice; submit the notice separately through legal intake or counsel.
+
 ## Deadlines
 
 | Date | Meaning |
@@ -45,11 +55,46 @@ offerings answer 409 `PROTECTED_ACCOUNT_PRODUCT_NOT_UNIQUE` and open nothing; an
 answers 503 `PRODUCT_CATALOG_UNAVAILABLE`. Until the CZ jurisdiction pack leaves `design` and a
 checker publishes the seeded `CZ_PROTECTED_ACCOUNT` draft, approval stays refused with 409.
 
+## Re-designation of the enforced account (§304c(4))
+
+Once a protected account is ESTABLISHED, the bank may call on the debtor to designate a new
+source (enforced) account at this bank.
+
+```mermaid
+stateDiagram-v2
+    [*] --> REQUESTED: "officer records the bank's call (deadline frozen)"
+    REQUESTED --> DESIGNATED: "intake / officer records the debtor's signed designation"
+    DESIGNATED --> REQUESTED: "approver rejects (reason)"
+    DESIGNATED --> COMPLETED: "different approver confirms; enforced account switches"
+    COMPLETED --> REQUESTED: "a later call starts a new cycle"
+```
+
+- The designated account must be the debtor's own, open account here (foreign or unknown: 404),
+  not the protected account itself and not the current source (400).
+- The confirmer is never the identity that recorded the designation nor the one that issued
+  the call (403 `FOUR_EYES_SAME_IDENTITY`).
+- Confirm and reject include `expectedVersion` from the reviewed detail's
+  `redesignation.reviewVersion`. If the request changed, the decision returns 409
+  `CONCURRENT_MODIFICATION`. Reload the detail and review the current designation before deciding.
+- `redesignation.dueBy` is computed by the shared legal-deadline evaluator and never moves; a
+  rejection keeps it. `deadlineBasis` records where it came from. The sweep escalates an open
+  cycle past `dueBy` once (`ProtectedAccountRedesignationEscalated`).
+- `ProtectedAccountEnforcedAccountRedesignated` is the event a funds-routing consumer switches on.
+
+## Work list
+
+`GET /api/v1/protected-account-requests?status=&overdue=&page=&size=` (default size 50, max 200),
+newest first, for legal, compliance, and audit roles. Front-line detail access remains by known
+request ID and does not grant this work list. `overdue` = escalated, past the running establishment
+deadline, or an open re-designation past its deadline.
+
 ## Configuration
 
 | Key | Default | Notes |
 |---|---|---|
 | `openbank.protected-account.require-verified-notice` | `true` | `false` only in `%dev`. Never in a deployed environment. |
+| `openbank.protected-account.redesignation.deadline-rule` | `calendar-days-after` | §304c(4) deadline rule for the shared evaluator; `working-days-after` binds CZ-STATUTORY. The CZ pack has no §304c(4) requirement yet, so provenance reads `source=config, verification=unverified`. An unsupported value stops boot. |
+| `openbank.protected-account.redesignation.deadline-amount` | `14` | Period length. Pending legal confirmation (see #18098). |
 | `quarkus.rest-client.legal-process-service.url` | `http://localhost:8191` | Set `LEGAL_PROCESS_SERVICE_URL` to the deployed evidence-query service; unavailable means UNVERIFIED. |
 
 ## Runbook
@@ -57,9 +102,9 @@ checker publishes the seeded `CZ_PROTECTED_ACCOUNT` draft, approval stays refuse
 - **`account-protected-account-deadline` liveness is stale.** The heartbeat is recorded only
   when every overdue request in a run was processed. A stale gauge with the scheduler running
   usually means ONE request fails on every run (a poisoned row), not that the sweep is dead.
-  Check `openbank.protected_account.escalation.failures` and the log line
-  `protected-account deadline escalation failed for request <id>`; fix or escalate that row by
-  hand. The other requests are still being escalated.
+  Check `openbank.protected_account.escalation.failures` (tag `kind` = `establishment` or
+  `re-designation`) and the log line `protected-account <kind> escalation failed for request <id>`;
+  fix or escalate that row by hand. The other requests are still being escalated.
 - **Approval or OPENING resume answers 409 `COURT_NOTICE_UNVERIFIED`.** The court notice was not
   matched to one signature-verified inbound data-box message with the same court reference and a
   legal-intake attestation naming this debtor, its evidence version changed after approval, or

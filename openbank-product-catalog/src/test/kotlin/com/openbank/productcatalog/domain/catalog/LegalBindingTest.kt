@@ -26,14 +26,14 @@ class LegalBindingTest {
             capability?.let { mapOf("capability" to CatalogValue.TextValue(it)) } ?: emptyMap(),
         )
 
-        assertThat(unboundStatutoryViolations(unbound, attrs("legal.protected-account")))
+        assertThat(unboundCapabilityViolations(unbound, attrs("legal.protected-account")))
             .singleElement()
             .satisfies({
                 assertThat(it.instancePath).isEqualTo("/attributes/capability")
                 assertThat(it.message).contains("requires a legally bound schema")
             })
-        assertThat(unboundStatutoryViolations(unbound, attrs("retail.savings"))).isEmpty()
-        assertThat(unboundStatutoryViolations(unbound, attrs(null))).isEmpty()
+        assertThat(unboundCapabilityViolations(unbound, attrs("retail.savings"))).isEmpty()
+        assertThat(unboundCapabilityViolations(unbound, attrs(null))).isEmpty()
     }
 
     @Test

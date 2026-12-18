@@ -114,10 +114,15 @@ class ScriptedLedgerClient : LedgerRestClient {
 
     fun calls(key: String): Int = counts[key]?.get() ?: 0
 
+    override fun postSyntheticJournal(request: PostJournalRequest, classification: String): Uni<JournalResponse> =
+        postJournal(request).map { it.copy(synthetic = true) }
+
     override fun postJournal(request: PostJournalRequest): Uni<JournalResponse> {
         counts.computeIfAbsent(request.idempotencyKey) { AtomicInteger() }.incrementAndGet()
         val status = statuses[request.idempotencyKey]
-            ?: return Uni.createFrom().item(JournalResponse(UUID.randomUUID(), request.transactionId, "POSTED"))
+            ?: return Uni.createFrom().item(
+                JournalResponse(UUID.randomUUID(), request.transactionId, "POSTED", synthetic = false),
+            )
         return Uni.createFrom().failure(
             WebApplicationException(Response.status(status).entity("{\"error\":\"scripted $status\"}").build()),
         )

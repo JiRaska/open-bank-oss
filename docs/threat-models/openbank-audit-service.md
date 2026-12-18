@@ -15,6 +15,78 @@ sidecar.
 
 ## Change log
 
+### 2026-12-15 — weekly live attestation of KMS-signed anchors (#18968, ADR-0031 D5)
+
+The scheduled/manual GitHub Actions workflow adds three outbound trust boundaries from the
+in-cluster ARC runner, without giving that runner the audit-service signing identity:
+
+1. the runner mints a `client_credentials` bearer from the sandbox Keycloak issuer over public
+   HTTPS as the dedicated confidential client `github-audit-anchor-attestation`;
+2. it reads `GET /api/v1/audit/anchors?limit=200` over the private-CA mTLS listener on 8443,
+   using a CI-only client certificate and that bearer; NetworkPolicy admits `arc-runners` on
+   8443 only, and OPA binds this exact client id to `audit.anchors.export`, not to integrity,
+   trail, verification-key or online-verify operations;
+3. it obtains GitHub-OIDC-assumed AWS credentials and calls KMS `GetPublicKey` for every immutable
+   `keyId` in the export. This role is separate from the audit-service Pod Identity and is intended
+   to have only `kms:GetPublicKey` on the enumerated classical key ARNs. The service Pod Identity
+   remains the signing identity (`Sign`/`Verify`/`GetPublicKey` on the classical key and the
+   separately constrained ML-DSA key); the private signing keys never enter either workload.
+
+The public-key material is fetched from KMS, never from audit-service's verification-key endpoint.
+Client credentials, the mTLS private key, bearer tokens and AWS session credentials are confined to
+their consuming shell steps and are not artifact contents. The artifact is the
+`audit-anchor-attestation` GitHub Actions artifact, retained for 30 days: raw and filtered anchor
+exports, KMS public-key PEMs and their manifest, the dual-required-key-id input, verifier log and
+`verdict.json`. This is a retained evidence bundle, **not** an append-only/WORM attestation store;
+its repository access control, retention and deletion semantics are GitHub's. A green artifact
+also does not replace the separate hourly anchor-capture liveness check.
+
+- **Spoofing / elevation of privilege:** export requires both the private-CA client certificate and
+  the dedicated OIDC bearer; a certificate alone is not an application principal. The CI AWS role
+  cannot sign, verify, schedule deletion or chain to the service role. Its externally provisioned
+  trust policy must pin `aud`, repository, workflow path/ref and branch/ref, excluding
+  `pull_request` and wildcard refs. These are required deployment controls, not facts established
+  by the workflow definition. No live AWS, Keycloak or certificate provisioning has been performed
+  by this change.
+- **Tampering / downgrade:** the independent verifier recomputes every anchor digest, rejects an
+  invalid classical signature or a captured non-INTACT chain, and never treats an empty, unsigned,
+  unsupported-key or dual/ML-DSA anchor as verified. A classical key in the independently reviewed
+  dual-required set remains UNVERIFIABLE even if ML-DSA fields were stripped. Pre-cutover HMAC rows
+  are excluded because a third party cannot verify a shared secret; this limits the claim to the
+  post-KMS-cutover window. The workflow does not pass `--entries`, so it does not prove that the
+  entry log still matches the attested heads.
+- **Replay / omission:** one global verification spans all key generations and rejects decreasing
+  `chainedCount` or different digests at the same `signedAt`. It cannot prove external signing time,
+  detect every omitted hour, or prevent an operator from presenting an older retained bundle as
+  history. The immutable run id/URL, fetch time and current export provide operational context, not
+  a cryptographic freshness or completeness proof.
+- **Key/certificate rotation and revocation:** each anchor names its immutable KMS key generation;
+  all named public keys are fetched and checked in one sequence so rotation cannot reset ordering.
+  An unavailable, disabled or deleted KMS generation fails closed rather than silently dropping its
+  anchors. Before the CI certificate expires, operators must issue a new key pair, replace all mTLS
+  secrets, repeat the exact-commit live proof, revoke the old certificate and prove that it is
+  refused. The runbook requires initial and post-rotation evidence; neither has been collected yet.
+  The workflow's one-hour certificate-expiry check is only a last-resort guard, not a rotation or
+  revocation mechanism.
+- **Denial of service / denial of wallet:** the job is weekly plus operator dispatch only, has a
+  15-minute job timeout, bounded HTTP/KMS work from a 200-anchor export, bounded curl retries and
+  per-request deadlines, and one concurrency group per ref with cancellation of superseded runs.
+  The CI role has no paid signing/decryption operation; `GetPublicKey` is its only intended KMS
+  permission. Manual dispatch and external API/request charges are not eliminated, and this change
+  does not configure cloud budgets or quotas.
+- **Fail closed:** missing variables/secrets, non-HTTPS endpoints, an expired/unparseable
+  certificate, token/export/TLS/authorization failure, malformed JSON, failed KMS retrieval, an
+  empty or non-verifiable export and every unexpected verifier exit produce a red, non-VERIFIED run.
+  The wrapper preserves `TAMPERED`, `UNVERIFIABLE` and `INPUT_ERROR` as distinct outcomes. A failed
+  scheduled run opens or refreshes one issue; only an explicit scheduled `VERIFIED` output closes
+  it. Manual-dispatch failures remain red but deliberately do not open issues.
+
+**Status:** offline verifier and workflow/deployment regression tests are implementation evidence
+only. Live OIDC/IAM policy provisioning, Keycloak client and certificate issuance, deployed policy
+and NetworkPolicy checks, the initial exact-commit run and post-rotation/revocation proof remain
+external prerequisites. Until those steps and their retained evidence exist, this control is **not
+live-verified** and no production deployment or regulatory assurance is claimed.
+
 ### 2026-12-11 — dual-signed audit anchors, ECDSA + ML-DSA-87 (ADR-0403 D5, #18533)
 
 Audit chain anchors can carry an ML-DSA-87 signature next to the existing `ECDSA_SHA_256` one,

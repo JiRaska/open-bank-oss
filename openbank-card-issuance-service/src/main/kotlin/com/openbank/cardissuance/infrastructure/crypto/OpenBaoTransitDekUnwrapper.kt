@@ -5,6 +5,7 @@
 package com.openbank.cardissuance.infrastructure.crypto
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.security.OpenBaoTransport
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
@@ -17,6 +18,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.util.Base64
+import java.util.Optional
 
 /**
  * Unwraps an OpenBao Transit ciphertext (`vault:v<N>:...`) into raw key bytes (ADR-0262). Shared by
@@ -50,8 +52,14 @@ import java.util.Base64
 @ApplicationScoped
 @Suppress("LongParameterList")
 open class OpenBaoTransitDekUnwrapper(
-    @ConfigProperty(name = "openbank.card.envelope.bao-addr", defaultValue = "http://openbao.vault.svc:8200")
+    @ConfigProperty(name = "openbank.card.envelope.bao-addr", defaultValue = "https://openbao.vault.svc:8203")
     private val baoAddr: String,
+
+    // #18710: PEM trust anchor for OpenBao's TLS listener (the openbank-ca root). Absent = the JVM
+    // default trust store, which does not hold the private CA, so a deployment that talks to the
+    // in-cluster listener must set it. Trusts ONLY this CA for the OpenBao leg (pemTrustSslContext).
+    @ConfigProperty(name = "openbank.card.envelope.bao-ca-file")
+    private val baoCaFile: Optional<String>,
 
     @ConfigProperty(name = "openbank.card.envelope.role", defaultValue = "card-issuance-pan-dek")
     private val role: String,
@@ -73,9 +81,22 @@ open class OpenBaoTransitDekUnwrapper(
 
     private val log = Logger.getLogger(OpenBaoTransitDekUnwrapper::class.java)
 
-    private val httpClient: HttpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
-        .build()
+    // Lazy: this bean's construction must never touch OpenBao or the filesystem (see KDoc); a
+    // configured-but-missing CA file then fails the first unwrap, loudly, instead of CDI wiring.
+    private val httpClient: HttpClient by lazy {
+        // #18710: OpenBao is reached over TLS only; an http:// address is a misconfiguration, refused
+        // at first use rather than silently sending a JWT and a client token in clear.
+        require(URI.create(baoAddr).scheme.equals("https", ignoreCase = true)) {
+            "OpenBao address must use https (#18710)"
+        }
+        HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
+            .apply {
+                baoCaFile.filter { it.isNotBlank() }
+                    .ifPresent { sslContext(OpenBaoTransport.pemTrustSslContext(Path.of(it))) }
+            }
+            .build()
+    }
 
     /** Unwraps [wrapped] into raw key bytes. Retries transient failures with exponential backoff. */
     fun unwrap(wrapped: String): ByteArray = withRetry("OpenBao transit decrypt for key '$kekName'") {

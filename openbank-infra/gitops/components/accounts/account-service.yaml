@@ -37,8 +37,9 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "ed4736bf95e997d4"
+        openbank.tech/policy-checksum: "f8ae2dbb2cb20b25"
     spec:
+      serviceAccountName: account-service
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
@@ -49,7 +50,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-c2f706b9@sha256:0e6649b0b2cb2abfc3c891147e5ed5796d1cc6888771f3cbbd29310d6c28cba3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-1a6938bd@sha256:ae947526a6bd965fac3d1397d2bf692e36b412c2bbbd65375ba1dfbd5538485b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -144,6 +145,12 @@ spec:
               value: http://keda-add-ons-http-interceptor-proxy.keda:8080
             - name: PRODUCT_CATALOG_API_HOST_OVERRIDE
               value: product-catalog.accounts.svc
+            # ADR-0352: verify signed revisions in the opening shadow with the
+            # account-ir-verify role. Reuse the openbank-ca root from the existing TLS mount.
+            - name: ACCOUNT_PRODUCT_SHADOW_VERIFICATION_MODE
+              value: openbao
+            - name: OPENBANK_ACCOUNT_PRODUCT_SHADOW_VERIFICATION_OPENBAO_CA_FILE
+              value: /mnt/internal-tls/ca.crt
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -176,6 +183,13 @@ spec:
               value: http://transaction-service.payments.svc:8102
             - name: OPENBANK_WELCOME_BONUS_ENABLED
               value: "true"
+            # Sandbox pilot scope is supplied by the fixture operator before the Account rollout.
+            - name: OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: journey-synthetic-transfer-account-scope
+                  key: party-id
+                  optional: true
             # Digital business onboarding (sandbox only): open the PENDING business CURRENT account on a
             # COMPANY / SOLE_TRADER PARTY_CREATED. Default off — production keeps operator opening.
             - name: OPENBANK_ACCOUNT_ONBOARDING_OPEN_BUSINESS_ACCOUNTS
@@ -397,6 +411,14 @@ spec:
         - pause:
             duration: 5m
         - setWeight: 100
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: account-service
+  namespace: accounts
+  labels:
+    app.kubernetes.io/name: account-service
 ---
 # Stable service — original DNS name preserved; Rollouts controller adds
 # rollouts-pod-template-hash selector to pin to stable replica set.

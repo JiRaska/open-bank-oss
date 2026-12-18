@@ -76,7 +76,14 @@ class ProtectedAccountService(
         }
         val courtNotice = notice?.let { toCourtNotice(it, recorder, form.partyId) }
         val now = clock.instant()
-        val request = ProtectedAccountRequest.open(Ids.newId(), form, courtNotice, calendars.czStatutory(), now)
+        val request = ProtectedAccountRequest.open(
+            Ids.newId(),
+            form,
+            courtNotice,
+            calendars.czStatutory(),
+            now,
+            recorder,
+        )
         val events = buildList {
             add(
                 ProtectedAccountRequestedEvent(
@@ -88,6 +95,7 @@ class ProtectedAccountService(
                     awaitingCourtNotice = courtNotice == null,
                     declaredNoOtherProtectedAccount = form.declaredNoOtherProtectedAccount,
                     occurredAt = now,
+                    requestedBy = request.requestedBy,
                 ),
             )
             if (courtNotice != null) add(noticeEvent(request, courtNotice, now))
@@ -236,8 +244,8 @@ class ProtectedAccountService(
         return escalated
     }
 
-    suspend fun overdueIds(limit: Int = SWEEP_BATCH): List<UUID> =
-        requests.findOverdueIds(accountingClock.today(), limit)
+    suspend fun overdueIds(limit: Int = SWEEP_BATCH, excluded: Set<UUID> = emptySet()): List<UUID> =
+        requests.findOverdueIds(accountingClock.today(), limit, excluded)
 
     private suspend fun toCourtNotice(
         input: CourtNoticeInput,

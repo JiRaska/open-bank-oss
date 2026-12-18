@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server'
 
 const GATUS_URL = process.env.GATUS_URL ?? 'http://openbank-gatus:8080'
 
+/** @czech-artefact keys mirror an external Gatus dashboard row label verbatim; renaming breaks the mapping */
 const GATUS_KEY_TO_CONTAINER: Record<string, string> = {
   'core-banking_account-service':                  'openbank-account-service',
   'core-banking_account-service-—-liveness':       'openbank-account-service',
