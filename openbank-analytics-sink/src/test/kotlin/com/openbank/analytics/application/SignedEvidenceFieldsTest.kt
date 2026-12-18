@@ -386,6 +386,38 @@ class SignedEvidenceFieldsTest {
     }
 
     @Test
+    fun `an escape still unresolved after the last round is withheld`() {
+        val wrapped = (1..6).fold("""{"\\u0073ignatureB64":"$signature""") { text, _ -> text.replace("\\", "\\u005c") }
+
+        assertThat(consumer.toEnvelope(mapper.readTree(json(mapOf("v" to wrapped)))).payload)
+            .isEqualTo(mapOf("v" to withheld))
+    }
+
+    @Test
+    fun `the time to check a value grows with its length, not with its square`() {
+        fun nanos(value: String): Long {
+            val node = mapper.readTree(json(mapOf("v" to value)))
+            return (1..5).minOf {
+                val start = System.nanoTime()
+                consumer.toEnvelope(node)
+                System.nanoTime() - start
+            }
+        }
+        val shapes = listOf<(Int) -> String>(
+            { "\\".repeat(it) },
+            { "{" + "\\".repeat(it) },
+            { "\\u".repeat(it / 2) },
+            { "\\" + "u".repeat(it) },
+        )
+
+        shapes.forEach { shape ->
+            nanos(shape(SMALL))
+            // 8 times the length: about 8 times the time when linear, 64 times when quadratic.
+            assertThat(nanos(shape(SMALL * 8))).isLessThan(32 * maxOf(nanos(shape(SMALL)), 100_000))
+        }
+    }
+
+    @Test
     fun `text that only mentions evidence costs that one value, not the event`(): Unit = runBlocking {
         val body = mapOf("eventId" to "$eventId", "note" to "see signatureB64 in the record", "step" to "kept")
         val expected = body + ("note" to withheld)
@@ -462,5 +494,9 @@ class SignedEvidenceFieldsTest {
             logger.removeHandler(handler)
         }
         return lines.toString()
+    }
+
+    private companion object {
+        const val SMALL = 30_000
     }
 }

@@ -45,7 +45,7 @@ PII je **maskováno na hranici příjmu** komponentou `PayloadMasker`, ještě p
 
 Podepsané důkazy (`signatureB64`, `signedPayloadB64`) se nemaskují, ale **vynechávají**, z bronze i z `dead_letter_events`; jejich systémem záznamu je audit-service. Platí pro události přijaté od této verze.
 
-JSON uvnitř textové hodnoty se řídí stejnými pravidly, do 4 úrovní a 262 144 znaků; nad tento limit, nebo když takovou hodnotu nelze zparsovat a jmenuje některé z těchto polí, je hodnota nahrazena značkou.
+JSON uvnitř textové hodnoty se řídí stejnými pravidly, do 4 úrovní; nad tento limit, nebo když takovou hodnotu nelze zparsovat a jmenuje některé z těchto polí, je hodnota nahrazena značkou. Stejně tak každá textová hodnota delší než 262 144 znaků.
 
 Zpráva, kterou nelze zpracovat, jde do karantény bez těla: řádek nese topic, partition, offset, velikost a třídu chyby s pozicí. Ostatní události v karanténě si tělo ponechávají, bez podepsaných důkazů. `content_hash` se počítá z uložené hodnoty.
 

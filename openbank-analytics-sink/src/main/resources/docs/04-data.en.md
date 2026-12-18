@@ -45,7 +45,7 @@ PII is **masked at the ingestion boundary** by `PayloadMasker`, before anything 
 
 Signed evidence (`signatureB64`, `signedPayloadB64`) is not masked but **left out**, from bronze as well as from `dead_letter_events`; its system of record is audit-service. This applies to events ingested from this version on.
 
-JSON inside a string value follows the same rules, up to 4 levels and 262,144 characters; beyond that, or when such a value cannot be parsed and names one of these fields, the value is replaced by a marker.
+JSON inside a string value follows the same rules, up to 4 levels; beyond that, or when such a value cannot be parsed and names one of these fields, the value is replaced by a marker. So is any string value over 262,144 characters.
 
 A message that cannot be projected is quarantined without its body: the row holds the topic, partition, offset, size and the error class with its position. Other quarantined events keep their body, without signed evidence. `content_hash` is computed over the stored value.
 

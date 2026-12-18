@@ -72,7 +72,7 @@ object PayloadMasker {
     /** How many levels of JSON inside a string value are opened. */
     const val MAX_EMBEDDED_DEPTH = 4
 
-    /** The longest string value that is opened as JSON. */
+    /** The longest string value that is stored or opened. */
     const val MAX_EMBEDDED_CHARS = 262_144
 
     /** Reads and writes a body without changing its numbers; a value followed by other text is not JSON. */
@@ -106,12 +106,15 @@ object PayloadMasker {
             masked.keys.takeIf { it.isNotEmpty() }?.joinToString("|", "(?<![a-z0-9_])(", ")[\"'\\\\\\s]*:")?.toRegex()
         }
 
-        fun names(text: String): Boolean = field?.containsMatchIn(unescaped(text)) == true
+        fun names(text: String): Boolean {
+            val plain = unescaped(text) ?: return true
+            return field?.containsMatchIn(plain) == true
+        }
     }
 
     /** Whether [text] contains an [EVIDENCE_KEYS] name, in any letter case and also when escaped. */
     private fun namesEvidence(text: String): Boolean {
-        val plain = unescaped(text)
+        val plain = unescaped(text) ?: return true
         return EVIDENCE_KEYS.any { it in plain }
     }
 
@@ -143,15 +146,17 @@ object PayloadMasker {
 
     /**
      * A string value that holds JSON is opened, projected by the same rules and written back as a
-     * string. One over a limit, or one that does not parse and names a field the rules apply to, is
-     * replaced by [WITHHELD_EMBEDDED], and so is any text that still names evidence. Only that value is
-     * withheld, the event is stored.
+     * string. One nested too deep, or one that does not parse and names a field the rules apply to, is
+     * replaced by [WITHHELD_EMBEDDED], and so is any text that is too long or still names evidence. Only
+     * that value is withheld, the event is stored.
      */
     private fun projectText(node: JsonNode, rules: Rules, depth: Int): JsonNode {
         val text = node.asText()
         val projected = when {
+            // The length bound comes first: nothing below reads a longer value.
+            text.length > MAX_EMBEDDED_CHARS -> WITHHELD_EMBEDDED
             text.trimStart().take(1) !in JSON_STARTS -> text
-            text.length > MAX_EMBEDDED_CHARS || depth >= MAX_EMBEDDED_DEPTH -> WITHHELD_EMBEDDED
+            depth >= MAX_EMBEDDED_DEPTH -> WITHHELD_EMBEDDED
             else -> parse(text)?.let { write(project(it, rules, depth + 1)) }
                 ?: text.takeUnless(rules::names)
         }
@@ -176,14 +181,52 @@ object PayloadMasker {
 }
 
 private const val HEX = 16
-private val UNICODE_ESCAPE = Regex("""\\+u+([0-9a-fA-F]{4})""")
+private const val ESCAPE_DIGITS = 4
 
-/** Lower-cased [text] with its unicode escapes resolved, also those escaped again by an outer string. */
-private fun unescaped(text: String): String {
+/**
+ * Lower-cased [text] with its unicode escapes resolved, also those escaped again by an outer string;
+ * `null` when [PayloadMasker.MAX_EMBEDDED_DEPTH] rounds do not resolve them all.
+ */
+private fun unescaped(text: String): String? {
     var plain = text
     repeat(PayloadMasker.MAX_EMBEDDED_DEPTH) {
-        if ("\\u" !in plain) return plain.lowercase()
-        plain = UNICODE_ESCAPE.replace(plain) { it.groupValues[1].toInt(HEX).toChar().toString() }
+        val next = unescapedOnce(plain)
+        if (next.length == plain.length) return plain.lowercase()
+        plain = next
     }
-    return plain.lowercase()
+    return null
+}
+
+/** One pass, left to right: a run of backslashes, a run of `u` and four hex digits become one character. */
+private fun unescapedOnce(text: String): String {
+    if ("\\u" !in text) return text
+    val out = StringBuilder(text.length)
+    var at = 0
+    while (at < text.length) {
+        val letters = text.skip(at, '\\')
+        val digits = text.skip(letters, 'u')
+        val code = if (letters > at && digits > letters) text.hexAt(digits) else null
+        if (code == null) {
+            val end = maxOf(digits, at + 1)
+            out.append(text, at, end)
+            at = end
+        } else {
+            out.append(code)
+            at = digits + ESCAPE_DIGITS
+        }
+    }
+    return out.toString()
+}
+
+/** The index after the run of [char] that starts at [from]. */
+private fun String.skip(from: Int, char: Char): Int {
+    var at = from
+    while (at < length && this[at] == char) at++
+    return at
+}
+
+private fun String.hexAt(from: Int): Char? {
+    if (from + ESCAPE_DIGITS > length) return null
+    val digits = substring(from, from + ESCAPE_DIGITS)
+    return if (digits.all { it.digitToIntOrNull(HEX) != null }) digits.toInt(HEX).toChar() else null
 }
