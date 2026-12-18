@@ -145,7 +145,9 @@ approved `DEVICE_REVOCATION` challenge in `X-SCA-Challenge-Id`.
   cannot approve.
 - **No staff checker.** Policy exempts the verified edge, for this action only, from four-eyes.
 - **Evidence.** `DEVICE_REVOKED`, committed with the revocation, names the challenge and the approving
-  credential (null for staff). audit-service consumes it from `openbank.sca.events`.
+  credential (null for staff). audit-service subscribes to its topic,
+  `openbank.sca.events`, but that it stores `DEVICE_REVOKED` is not covered by a test: the
+  subscription test there uses `SCA_DEVICE_DECIDED` only.
 - **No other consumer.** `POST /challenges/{id}/consume` refuses the purpose (403).
 
 No edge route or app screen exists yet. When one is built, the edge must take the party from the

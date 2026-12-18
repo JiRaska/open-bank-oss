@@ -94,12 +94,21 @@ is the **authentication assurance gate** for payments and consent — defeating 
   machine marker counts as a machine, and an edge name without the verified marker gets neither the
   grant nor the exemption. The edge is exempt from the operator approval obligation for this action
   only, because the service always demands the device-signed challenge from it.
+  **Assumption: no person can obtain a token issued to `openbank-edge`.** A human named
+  `service-account-openbank-edge` who logged in through that client would count as the edge. In the realm
+  template the client is confidential, with standard, implicit and password login off and no device, CIBA
+  or token-exchange setting, and its service account holds the username, which Keycloak keeps unique.
+  Enabling any human login flow on that client would break the exemption.
+  `CustomerEdgeClientAssumptionTest` holds the template to this; a change made only in a running realm is
+  not detected.
   **Removed: the direct customer path.** `device-self-revocation` granted a customer token. It was dead
   in deployment: this service trusts the staff realm, and `openbank-app` belongs to the customers realm.
   Its tokens also carry no `preferred_username`, so they would have classified as a machine. Customer
   tokens now get no grant and `ROLE_CUSTOMER` is not admitted to the endpoint.
   **Evidence.** The `DEVICE_REVOKED` outbox row commits with the revocation and names the challenge and
-  the approving credential (null for staff); audit-service consumes that topic. `actorId` is the edge,
+  the approving credential (null for staff); audit-service subscribes to that topic, but
+  its storing of `DEVICE_REVOKED` is untested (`AuditSubscriptionSurfaceIT` covers only
+  `SCA_DEVICE_DECIDED`). `actorId` is the edge,
   so those two fields are what ties the revocation to the customer.
   **Staff four-eyes is wired but inactive.** `authz.four-eyes.enforce` defaults to false and no
   sca-service manifest sets it, so today one operator can revoke a customer's device alone. The
@@ -117,6 +126,7 @@ is the **authentication assurance gate** for payments and consent — defeating 
   Rollback: V18 is additive and must be retained; let open `DEVICE_REVOCATION` challenges expire
   and delete them before an older binary runs. Tests: `ScaDeviceRevocationStepUpIT`,
   `DeviceRevocationLinkingTest`, `DeviceRevocationInitiateTest`, `DeviceRevocationStepUpTest`,
+  `CustomerEdgeClientAssumptionTest`,
   `ScaOidcApprovalIT` (real Keycloak tokens from the deployed realm templates, and OPA),
   `ScaFourEyesFlowIT`, `sca_rest_ext_test.rego`.
 - **2026-11-17** — **The MCP_CONNECT namespace gets its consumer: the authorization server (ADR-0385 D3, #16590).** New caller `service-account-openbank-keycloak-mcp` (openbank realm client `openbank-keycloak-mcp`, ROLE_API only), used by the Keycloak withheld-code authenticator. `rules.yaml: scoped_sca_consumers` admits it to `scaChallenge.initiate` and `scaChallenge.consume` only (OPA, measured with `opa eval` against the regenerated bundle: initiate/consume allow, read/decide/enroll deny; the same id with a suffix is denied everything) and exempts its consume from four-eyes under ADR-0280's bar (ceremony-only identity). New domain control: **a scoped consumer may initiate only its own namespace** (`requireInitiateScope`, 403 `ScaInitiateScopeViolationException`, nothing minted), so this identity cannot push a payment or approval prompt to a customer's device; general initiators are unchanged. Spoofing/EoP: a stolen credential of this client can raise connect prompts (bounded by ADR-0385 D4 caps, not yet built) and spend a connect challenge the customer approved for the exact PAR request and party it binds, once — it can spend nothing else. The canonical connect context the device signs is now specified in `McpConnectContext` and held byte for byte to one fixture shared with the Keycloak extension. Tests: `McpClientConnectScaTest` (initiate scope), `ConsumerScopesTest`, `ConsumerScopesRulesParityTest`, `McpConnectContextTest`; live: `openbank-infra/e2e/keycloak_mcp_client_admission_test.py`.

@@ -148,7 +148,9 @@ Ta o zákazníkovi nic nedokazuje, proto odebrání z edge nese v hlavičce `X-S
 - **Bez schvalovatele z řad zaměstnanců.** Politika vyjímá ověřený edge z four-eyes, a to jen pro
   tuto akci.
 - **Auditní stopa.** `DEVICE_REVOKED`, zapsaná spolu s odebráním, uvádí výzvu a schvalující credential
-  (u zaměstnance null). audit-service ji čte z `openbank.sca.events`.
+  (u zaměstnance null). audit-service odebírá její topic
+  `openbank.sca.events`, ale že `DEVICE_REVOKED` skutečně uloží, žádný test neověřuje: test odběru
+  tam používá jen `SCA_DEVICE_DECIDED`.
 - **Žádný jiný spotřebitel.** `POST /challenges/{id}/consume` tento účel odmítne (403).
 
 Trasa v edge ani obrazovka v aplikaci zatím neexistují. Až vzniknou, musí edge brát party z ověřeného
