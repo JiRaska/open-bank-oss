@@ -452,3 +452,66 @@ test_protected_read_allowed_to_legal_roles if {
 	rest.allow with input as {"principal": legal_intake, "action": "account.protected.read", "resource": "r"}
 	rest.allow with input as {"principal": legal_officer, "action": "account.protected.read", "resource": "r"}
 }
+
+# --- ADR-0406 slice 2: an ADMIN under a JIT elevation verified against legal-process ---------
+elev_rules_mock := {"admin_elevation": {
+	"elevatable_roles": ["ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"],
+	"read_actions": ["account.protected.read", "account.protected.queue"],
+	"excluded_actions": ["legal.court-notification.unmatched.read"],
+}}
+
+elev_now := time.now_ns() / 1000000000
+
+elevated_admin(role) := {"service_account": false, "type": "HUMAN", "id": "u-admin", "roles": ["ROLE_ADMIN", role]}
+
+elev_attrs(role, access, expires_at) := {
+	"admin_elevation_id": "e-1",
+	"admin_elevation_expires_at": expires_at,
+	"admin_elevation_access": access,
+	"admin_elevation_roles": [role],
+}
+
+elev_input(principal, action, attrs) := {"principal": principal, "action": action, "resource": {"type": "account", "id": "r1"}, "attributes": attrs}
+
+test_plain_admin_cannot_establish_protected_account if {
+	not rest.allow.allow with input as elev_input(admin, "account.protected.establish", {})
+		with data.rules as elev_rules_mock
+}
+
+test_live_write_elevation_establishes_protected_account if {
+	rest.allow.allow with input as elev_input(
+		elevated_admin("ROLE_LEGAL_APPROVER"), "account.protected.establish",
+		elev_attrs("ROLE_LEGAL_APPROVER", "WRITE", elev_now + 600),
+	)
+		with data.rules as elev_rules_mock
+}
+
+test_read_elevation_reads_queue_but_cannot_establish if {
+	rest.allow.allow with input as elev_input(
+		elevated_admin("ROLE_LEGAL_OFFICER"), "account.protected.queue",
+		elev_attrs("ROLE_LEGAL_OFFICER", "READ", elev_now + 600),
+	)
+		with data.rules as elev_rules_mock
+	not rest.allow.allow with input as elev_input(
+		elevated_admin("ROLE_LEGAL_APPROVER"), "account.protected.establish",
+		elev_attrs("ROLE_LEGAL_APPROVER", "READ", elev_now + 600),
+	)
+		with data.rules as elev_rules_mock
+}
+
+test_expired_elevation_cannot_establish if {
+	not rest.allow.allow with input as elev_input(
+		elevated_admin("ROLE_LEGAL_APPROVER"), "account.protected.establish",
+		elev_attrs("ROLE_LEGAL_APPROVER", "WRITE", elev_now - 1),
+	)
+		with data.rules as elev_rules_mock
+}
+
+test_machine_with_elevation_attributes_cannot_act_on_protected_accounts if {
+	machine := {"service_account": true, "client_id": "openbank-services", "type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_ADMIN", "ROLE_LEGAL_APPROVER"]}
+	not rest.allow.allow with input as elev_input(
+		machine, "account.protected.establish",
+		elev_attrs("ROLE_LEGAL_APPROVER", "WRITE", elev_now + 600),
+	)
+		with data.rules as elev_rules_mock
+}

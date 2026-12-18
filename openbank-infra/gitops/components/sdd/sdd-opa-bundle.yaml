@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sdd-service
     app.kubernetes.io/part-of: sdd
   annotations:
-    openbank.tech/policy-checksum: "4a1258bdac8c6547"
+    openbank.tech/policy-checksum: "31387ba421221fe0"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -947,6 +947,8 @@ data:
     	"legal.admin-elevation.request",
     	"legal.admin-elevation.end",
     	"legal.admin-elevation.approve",
+    	"legal.admin-elevation.reject",
+    	"legal.admin-elevation.pending.browse",
     }
 
     admin_elevated if {
@@ -2484,6 +2486,8 @@ data:
       # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
       sandbox_manifests:
         - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+        - openbank-infra/gitops/components/accounts/account-service.yaml
+        - openbank-infra/gitops/components/balances/balance-service.yaml
       # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
       # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
       elevatable_roles:
@@ -2507,6 +2511,7 @@ data:
         - legal.case.inspect
         - legal.case.timeline.inspect
         - account.protected.read
+        - account.protected.queue
       # Refused under an ordinary elevation: tipping-off and AML surfaces. Resolved by the owner on
       # 2026-12-18 (ADR-0406 D7): admitted ONLY under the separate restricted scope below.
       excluded_actions:

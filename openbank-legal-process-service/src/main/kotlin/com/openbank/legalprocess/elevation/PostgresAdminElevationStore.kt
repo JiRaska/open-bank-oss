@@ -119,6 +119,49 @@ internal class PostgresAdminElevationStore(
         active
     }
 
+    /**
+     * A second ADMIN refuses a pending elevation (ADR-0406 D1, slice 2). Maker is never checker:
+     * the requester cannot reject (or approve) their own; they withdraw it with [end] instead.
+     */
+    fun reject(id: UUID, rejector: String): AdminElevation = transaction { db ->
+        val pending = byId(db, id, forUpdate = true) ?: throw NoSuchElementException()
+        if (pending.status != ElevationStatus.PENDING_APPROVAL) {
+            throw ElevationConflictException("elevation is not pending")
+        }
+        if (pending.subject == rejector) {
+            throw ElevationConflictException("the requester cannot decide their own elevation")
+        }
+        close(db, pending, rejector)
+    }
+
+    /** Every elevation awaiting a second admin, oldest first (the approver inbox). */
+    fun pending(): List<AdminElevation> = dataSource.connection.use { db ->
+        db.prepareStatement(
+            "SELECT * FROM legal_admin_elevation WHERE status = 'PENDING_APPROVAL' ORDER BY requested_at, elevation_id LIMIT ?",
+        ).use {
+            it.setInt(1, MAX_PENDING)
+            it.executeQuery().use { rs -> generateSequence { if (rs.next()) row(rs) else null }.toList() }
+        }
+    }
+
+    /**
+     * Admission of a request another service (account, balance) is serving under [id] for
+     * [callerSubject]. Same linearised check-and-audit as an in-process use ([recordUse]); the
+     * path is prefixed with the calling service so the chain says where the use happened. Null
+     * means refused: unknown id, another admin's id, ended or expired.
+     */
+    fun recordRemoteUse(
+        id: UUID,
+        callerSubject: String,
+        service: String,
+        method: String,
+        path: String,
+    ): AdminElevation? {
+        val elevation = dataSource.connection.use { db -> byId(db, id) } ?: return null
+        if (elevation.subject != callerSubject) return null
+        return if (recordUse(elevation, callerSubject, method, "$service:$path")) elevation else null
+    }
+
     /** The subject's open (pending or active) elevation; an ACTIVE one past expiry is closed first. */
     fun current(subject: String): AdminElevation? = transaction { db -> open(db, subject) }
 
@@ -431,6 +474,7 @@ internal class PostgresAdminElevationStore(
 
     private companion object {
         const val MAX_PATH = 512
+        const val MAX_PENDING = 200
         const val PRODUCER = "legal-process-service"
         const val EVENT_TYPE = "ADMIN_ELEVATION_AUDIT_COMMITTED"
         const val VERIFY_RACE_RETRIES = 8

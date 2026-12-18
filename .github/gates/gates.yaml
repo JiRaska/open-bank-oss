@@ -4740,13 +4740,13 @@ gates:
     rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the runtime refusal to boot is the control, and this gate makes any change to the flag or label visible in review."
     review_after: "2027-06-30"
     verified: >-
-      The repository and 59 self-test cases passed on 2026-12-18. Every bypass found in review is a
+      The repository and 70 self-test cases passed on 2026-12-18. Every bypass found in review is a
       must-flag case. Removing the allowlist check, the pins, the outside-the-pin check, the
       symlink check, the env patch check, the escape and NUL handling, the stale-entry check, the
       infra pin requirement, the runtime control check or the sandbox manifest cross-check turns the
       matching cases red.
     budget_seconds: 20
-    min_subjects: 11                     # allowlisted files mentioning the flag or the label
+    min_subjects: 23                     # allowlisted files mentioning the flag or the label
     run: |
       python3 .github/scripts/check-admin-elevation-prod-disabled.py
     selftest: python3 .github/scripts/check-admin-elevation-prod-disabled.py --self-test
@@ -4754,8 +4754,14 @@ gates:
     selftest_inputs:
       - ".github/scripts/check-admin-elevation-prod-disabled.py"
       - "openbank-infra/gitops/components/legal-process/legal-process-service.yaml"
+      - "openbank-infra/gitops/components/accounts/account-service.yaml"
+      - "openbank-infra/gitops/components/balances/balance-service.yaml"
       - "openbank-legal-process-service/src/main/resources/application.yaml"
       - "openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/elevation/AdminElevationSettings.kt"
+      - "openbank-account-service/src/main/resources/application.yaml"
+      - "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/elevation/AdminElevationSettings.kt"
+      - "openbank-balance-service/src/main/resources/application.yaml"
+      - "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/elevation/AdminElevationSettings.kt"
 
   # Admin-ui IAOps governance snapshot drift (ADR-0029 D3 / ADR-0031).
   # openbank-admin-ui/ai-governance-snapshot.json is DERIVED from curated rollout prose

@@ -37,7 +37,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "8e92d5063d23f6b8"
+        openbank.tech/policy-checksum: "badf1551204b8256"
     spec:
       serviceAccountName: account-service
       securityContext:
@@ -218,6 +218,14 @@ spec:
             # already attached to this Rollout) aborts on an error-rate/latency regression.
             - name: AUTHZ_ENFORCE
               value: "true"
+            # ADR-0406 slice 2: sandbox only. An ADMIN may act on protected accounts under a JIT
+            # elevation verified against legal-process's record (never a client header); the
+            # admin-elevation-prod-disabled gate allows this only in a declared sandbox manifest,
+            # and the service refuses to boot with elevation on unless the label says sandbox.
+            # SANDBOX ONLY: there is no per-environment overlay here, so reusing this path for another
+            # cluster turns elevation ON there. Delete these two entries first (the default is off).
+            - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED, value: "true"}
+            - {name: OPENBANK_DEPLOYMENT_ENVIRONMENT, value: sandbox}
             # #686 / #2945: load the party-events-in / delegation-events-in group.id override
             # (account-service-msg-override ConfigMap, mounted below) as an external Quarkus
             # config source, so the dotted YAML keys' declared values actually reach the Kafka

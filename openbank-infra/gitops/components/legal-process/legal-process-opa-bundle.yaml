@@ -5,7 +5,7 @@ metadata:
   name: legal-process-opa-bundle
   namespace: legal-process
   annotations:
-    openbank.tech/policy-checksum: "ae55070f29b14526"
+    openbank.tech/policy-checksum: "3e0a0679ca75cff6"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -943,6 +943,8 @@ data:
     	"legal.admin-elevation.request",
     	"legal.admin-elevation.end",
     	"legal.admin-elevation.approve",
+    	"legal.admin-elevation.reject",
+    	"legal.admin-elevation.pending.browse",
     }
 
     admin_elevated if {
@@ -1178,6 +1180,32 @@ data:
     prohibited if {
     	input.action in admin_elevation_lifecycle_actions
     	principal_is_machine
+    }
+
+    # ADR-0406 slice 2: account-service and balance-service host elevated legal actions (protected
+    # accounts, legal funds release) and verify each elevation against THIS service's record — never
+    # against anything the client sent. Identity-pinned to exactly those two clients (machine_named
+    # binds the fixed name to the verified client id); the service checks the same pin in code. Not a
+    # lifecycle action: a human, even the elevated admin, never reaches these routes.
+    admin_elevation_verifiers := {"service-account-openbank-account", "service-account-openbank-balance"}
+
+    admin_elevation_verification_actions := {"legal.admin-elevation.live.verify", "legal.admin-elevation.use.record"}
+
+    allowed_reasons contains "admin-elevation-remote-verification" if {
+    	input.action in admin_elevation_verification_actions
+    	input.principal.type == "HUMAN"
+    	some name in admin_elevation_verifiers
+    	machine_named(name)
+    }
+
+    prohibited if {
+    	input.action in admin_elevation_verification_actions
+    	not admin_elevation_verifier
+    }
+
+    admin_elevation_verifier if {
+    	some name in admin_elevation_verifiers
+    	machine_named(name)
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2467,6 +2495,8 @@ data:
       # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
       sandbox_manifests:
         - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+        - openbank-infra/gitops/components/accounts/account-service.yaml
+        - openbank-infra/gitops/components/balances/balance-service.yaml
       # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
       # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
       elevatable_roles:
@@ -2490,6 +2520,7 @@ data:
         - legal.case.inspect
         - legal.case.timeline.inspect
         - account.protected.read
+        - account.protected.queue
       # Refused under an ordinary elevation: tipping-off and AML surfaces. Resolved by the owner on
       # 2026-12-18 (ADR-0406 D7): admitted ONLY under the separate restricted scope below.
       excluded_actions:

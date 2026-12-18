@@ -1956,6 +1956,8 @@ admin_elevation:
   # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
   sandbox_manifests:
     - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+    - openbank-infra/gitops/components/accounts/account-service.yaml
+    - openbank-infra/gitops/components/balances/balance-service.yaml
   # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
   # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
   elevatable_roles:
@@ -1979,6 +1981,7 @@ admin_elevation:
     - legal.case.inspect
     - legal.case.timeline.inspect
     - account.protected.read
+    - account.protected.queue
   # Refused under an ordinary elevation: tipping-off and AML surfaces. Resolved by the owner on
   # 2026-12-18 (ADR-0406 D7): admitted ONLY under the separate restricted scope below.
   excluded_actions:
@@ -5167,6 +5170,7 @@ security_sensitive_paths:
     cardholder: []
   openbank-account-service:
     auth_crypto_payment:
+      - "src/main/kotlin/**/elevation/**"   # ADR-0406 slice 2: admin elevation verified against legal-process
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"
@@ -5210,6 +5214,7 @@ security_sensitive_paths:
     auth_crypto_payment:
       - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerBranchBooksClient.kt"
       - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerRestrictionPermitClient.kt"
+      - "src/main/kotlin/**/elevation/**"   # ADR-0406 slice 2: admin elevation verified against legal-process
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"

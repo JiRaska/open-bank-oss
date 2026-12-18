@@ -71,6 +71,16 @@ quarkus:
         secret: ${OIDC_M2M_CLIENT_SECRET:}
       grant:
         type: client
+    # ADR-0406 slice 2: verifying an admin elevation against legal-process is granted by identity to
+    # service-account-openbank-balance only (legal_process_rest_ext.rego). Same client as above;
+    # an unset secret means no token, so every elevation is refused (fail closed).
+    legal-elevation:
+      auth-server-url: ${QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+      client-id: openbank-balance
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:}
+      grant:
+        type: client
     auth-server-url: http://localhost:8080/realms/openbank
     client-id: openbank-services
     credentials:
@@ -80,6 +90,12 @@ quarkus:
     hosts: redis://localhost:6379
 
   rest-client:
+    # ADR-0406 slice 2: admin elevation verification (LegalProcessElevationClient). Short timeouts:
+    # it runs on every request by an elevation-eligible admin, and a timeout is a refusal.
+    legal-process-service:
+      url: ${LEGAL_PROCESS_SERVICE_URL:http://localhost:8191}
+      connect-timeout: 2000
+      read-timeout: 3000
     mcp-balance-grant:
       url: ${BALANCE_MCP_DELEGATION_URL:http://localhost:8126}
       connect-timeout: 1000
@@ -265,6 +281,13 @@ openbank:
   authz:
     opa-pdp-producer:
       enabled: true
+    # ADR-0406 slice 2: JIT admin elevation into the legal roles for legal funds release. OFF unless
+    # the deployment turns it on, and the service then refuses to start outside the sandbox
+    # (AdminElevationSettings). The deployment label it checks is deliberately not declared in this
+    # file. Every elevation is verified against legal-process's record over the `legal-elevation` client;
+    # unreachable = no elevation. The block below is pinned by the admin-elevation-prod-disabled gate.
+    admin-elevation:
+      enabled: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED:false}
   balance:
     mcp:
       enabled: ${BALANCE_MCP_ENABLED:false}
@@ -342,6 +365,25 @@ authz:
 
 "%prod":
   quarkus:
+    # ADR-0406 slice 2: admin elevation verification reaches legal-process-service over its
+    # private-CA mTLS listener (8443, client auth REQUIRED). Local/test fixtures speak plain HTTP,
+    # so this stays under %prod: the client certificate only exists in the cluster.
+    tls:
+      legal-process-authority:
+        # Re-read the client pair cert-manager rewrites before expiry (check-tls-certificate-reload.py).
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/legal-process-tls/tls.crt
+              key: /mnt/legal-process-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/legal-process-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      legal-process-service:
+        tls-configuration-name: legal-process-authority
     http:
       # Ask for the peer certificate on the TLS listener. The MCP balance resource requires
       # that certificate and checks its binding to the bearer token before reading.

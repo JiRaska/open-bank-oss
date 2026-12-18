@@ -157,3 +157,12 @@ Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalS
   personal and a second staff account) defeats it; preventing that is an identity-governance
   control in the realm (one human, one staff identity), not something this service can see.
 - Reconciliation relies on ISDS listing the sent message within the retry delay (10 min).
+
+## 2026-12-18 — Elevation verification for account and balance, approver inbox (ADR-0406 slice 2)
+
+| Threat | Control | Evidence |
+| --- | --- | --- |
+| Any machine reads who is elevated, or records a use under someone's elevation | `/api/v1/internal/admin-elevations/*` is identity-pinned to service-account-openbank-account and service-account-openbank-balance in code (`ServiceAccountIdentity.isPrincipal`) and OPA (`machine_named`, client id bound). Humans, the elevated admin included, are refused. The live read returns no reason or ticket. | `AdminElevationVerificationHttpTest`, `legal_process_rest_ext_test.rego` |
+| A use is recorded against a spoofed or foreign elevation id | `recordRemoteUse` admits only the id's own subject, live, under the row lock that serialises end and expiry; the chained path is prefixed with the calling service. | `AdminElevationVerificationHttpTest` |
+| The requester approves or rejects their own elevation | Approve and the new reject compare the decider's `sub` to the requester and refuse (409); the table CHECK still forbids `approved_by = subject`. The inbox marks own rows `requestedByCaller` so the UI withholds the controls. | `AdminElevationApprovalHttpTest`, admin-ui `admin-legal-elevation.test.tsx` |
+| Flag off here, elevation honoured elsewhere | Both machine routes answer 404 with the flag off, so account and balance cannot elevate either. | `AdminElevationDisabledHttpTest` |

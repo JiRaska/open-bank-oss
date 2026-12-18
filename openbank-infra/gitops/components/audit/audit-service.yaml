@@ -35,7 +35,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-audit-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "563bd8b6812bc928"
+        openbank.tech/policy-checksum: "8429ecaf8d7f64b5"
     spec:
       serviceAccountName: audit-service
       securityContext:
