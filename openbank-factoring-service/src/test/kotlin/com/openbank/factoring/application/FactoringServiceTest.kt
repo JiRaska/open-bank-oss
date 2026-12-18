@@ -4,6 +4,7 @@ package com.openbank.factoring.application
 import com.openbank.factoring.application.port.out.CommandReservation
 import com.openbank.factoring.application.port.out.FactoringStore
 import com.openbank.factoring.domain.model.AccountingOperation
+import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.DebtorLimit
 import com.openbank.factoring.domain.model.Facility
 import com.openbank.factoring.domain.model.FactoringEvent
