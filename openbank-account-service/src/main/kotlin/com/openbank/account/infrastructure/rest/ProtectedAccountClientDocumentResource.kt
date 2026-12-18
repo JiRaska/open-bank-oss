@@ -21,6 +21,7 @@ import io.quarkus.logging.Log
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
@@ -51,6 +52,20 @@ class ProtectedAccountClientDocumentResource(
     private val idempotencyStore: IdempotencyStore,
     private val objectMapper: ObjectMapper,
 ) {
+    /** Ids and times only, for the roles that may erase: it exists so they can find what to erase. */
+    @GET
+    @RolesAllowed(Roles.COMPLIANCE, ProtectedAccountResource.LEGAL_COUNSEL)
+    @Authorize(action = "account.protected.client-document-inventory", resource = "#id")
+    @Operation(summary = "List the client-supplied documents of a protected-account request (metadata only)")
+    suspend fun inventory(@PathParam("id") id: UUID?): Response {
+        identity.requireHumanStaff()
+        val requestId = requireNotNull(id) { "path parameter 'id' is required" }
+        val items = service.clientDocuments(requestId).map {
+            ClientDocumentInventoryEntry(it.id, it.kind.name, it.suppliedAt, it.erasedAt)
+        }
+        return Response.ok(items).header("Cache-Control", "no-store").build()
+    }
+
     @POST
     @RolesAllowed(
         Roles.OPERATOR,
@@ -152,6 +167,9 @@ data class ClientDocumentDto(
         const val MAX_BASE64 = (ProtectedAccountStatusService.MAX_CONTENT_BYTES / 3 + 1) * 4
     }
 }
+
+/** Deliberately without `reference` and `fileName`: both are free text that can name a person. */
+data class ClientDocumentInventoryEntry(val id: UUID, val kind: String, val suppliedAt: Instant, val erasedAt: Instant?)
 
 /**
  * Deliberately without `reference` and `fileName`: both are free text that can name a person, the

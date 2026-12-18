@@ -99,6 +99,9 @@ protected_account_grants := {
 	# GDPR erasure of a client document's content; the row stays as a tombstone. Compliance or
 	# counsel only — never the front-line that supplied it, and machines are vetoed below.
 	"account.protected.client-document-erase": {"ROLE_COMPLIANCE", "ROLE_LEGAL_COUNSEL"},
+	# The list those two pick from: ids, kinds and times only. Deliberately NOT `*.list`/`*.read`,
+	# which operator-read-any would widen to ROLE_OPERATOR and ROLE_ADMIN.
+	"account.protected.client-document-inventory": {"ROLE_COMPLIANCE", "ROLE_LEGAL_COUNSEL"},
 	# The paged work list is for legal, compliance and audit staff. Front-line detail access
 	# stays request-ID based and does not disclose which debtors are in enforcement.
 	# Deliberately NOT named `*.list`/`*.read`: rest.rego's operator-read-any grants every such

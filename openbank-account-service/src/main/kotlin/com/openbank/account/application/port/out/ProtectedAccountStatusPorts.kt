@@ -82,6 +82,14 @@ enum class ErasureReason { RETENTION_EXPIRED, DATA_SUBJECT_REQUEST, LEGAL_ORDER 
 
 enum class ClientDocumentKind { COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY_DOCUMENT, OTHER }
 
+/** What an eraser needs to pick a document: deliberately no reference, file name or content. */
+data class ClientDocumentInventoryItem(
+    val id: UUID,
+    val kind: ClientDocumentKind,
+    val suppliedAt: Instant,
+    val erasedAt: Instant?,
+)
+
 /**
  * Insert-only store with one exception: erasure clears the content, file name and reference and
  * records who, when and why (V48 trigger refuses every other UPDATE and all DELETEs).
@@ -91,6 +99,9 @@ interface ClientDocumentRepository {
 
     /** The document [documentId] of request [requestId], content excluded; null when absent. */
     suspend fun find(requestId: UUID, documentId: UUID): ClientSuppliedDocument?
+
+    /** Every document of request [requestId], tombstones included, oldest first. */
+    suspend fun inventory(requestId: UUID): List<ClientDocumentInventoryItem>
 
     /** Erase and durably audit one atomic winner; false for an absent row or an existing tombstone. */
     suspend fun erase(documentId: UUID, erasure: ClientDocumentErasure, event: ClientDocumentErasedEvent): Boolean

@@ -7,6 +7,7 @@ package com.openbank.account.infrastructure.persistence.repository
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountOutboxRepository
 import com.openbank.account.application.port.out.ClientDocumentErasure
+import com.openbank.account.application.port.out.ClientDocumentInventoryItem
 import com.openbank.account.application.port.out.ClientDocumentKind
 import com.openbank.account.application.port.out.ClientDocumentRepository
 import com.openbank.account.application.port.out.ClientSuppliedDocument
@@ -124,6 +125,23 @@ class ClientDocumentRepositoryImpl(
             ).setParameter("id", documentId).setParameter("request", requestId).singleResultOrNull
         }
     }.awaitSuspending()?.toDocument()
+
+    override suspend fun inventory(requestId: UUID): List<ClientDocumentInventoryItem> = Panache.withSession {
+        Panache.getSession().flatMap { s ->
+            s.createSelectionQuery(
+                "select d.id, d.documentKind, d.suppliedAt, d.erasedAt from ProtectedAccountClientDocumentEntity d " +
+                    "where d.requestId = :request order by d.suppliedAt, d.id",
+                Array<Any?>::class.java,
+            ).setParameter("request", requestId).resultList
+        }
+    }.awaitSuspending().map { (id, kind, suppliedAt, erasedAt) ->
+        ClientDocumentInventoryItem(
+            id = id as UUID,
+            kind = ClientDocumentKind.valueOf(kind as String),
+            suppliedAt = suppliedAt as Instant,
+            erasedAt = erasedAt as Instant?,
+        )
+    }
 
     override suspend fun erase(
         documentId: UUID,

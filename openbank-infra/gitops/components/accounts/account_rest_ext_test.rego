@@ -563,3 +563,25 @@ test_client_document_erase_compliance_and_counsel_only if {
 	not rest.allow with input as {"principal": edge_sa, "action": "account.protected.client-document-erase", "resource": "d"}
 		with data.rules as rules_mock
 }
+
+inventory_input(p) := {"principal": p, "action": "account.protected.client-document-inventory", "resource": "r"}
+
+# One check per governance document: the mock, and the real generated data (matrix and read-any).
+test_client_document_inventory_compliance_and_counsel_only if {
+	every p in [compliance_officer, legal_counsel] {
+		rest.allow with input as inventory_input(p)
+	}
+	every p in [operator, supervisor, admin, viewer, auditor_rd, legal_intake, legal_officer, legal_approver] {
+		not rest.allow with input as inventory_input(p)
+		not rest.allow with input as inventory_input(p) with data.rules as rules_mock
+	}
+}
+
+# Holding the granted role does not help a machine: the veto wins.
+test_client_document_inventory_denies_every_machine if {
+	every p in [edge, edge_sa, shared, legal_machine, pension, sdd_sa, billing_sa, sa_api("interest")] {
+		every roles in [p.roles, ["ROLE_COMPLIANCE", "ROLE_LEGAL_COUNSEL", "ROLE_OPERATOR", "ROLE_ADMIN"]] {
+			not rest.allow with input as inventory_input(object.union(p, {"roles": roles}))
+		}
+	}
+}

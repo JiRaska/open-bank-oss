@@ -1478,7 +1478,7 @@ this change.
 | Probing by id enumerates parties | Unknown account / party is 404, same body shape as any unknown resource; staff-only surface, every call audited by the authz interceptor. |
 | Front-line uses the hand-over to advance a request or launder a court notice | The hand-over writes only the new table: no status, escalation, `operationalDueBy` or version change and no outbox event; it never touches `court_notice_source_message_id`, so it cannot reserve a court message. Every row is `UNVERIFIED` (CHECK). Recording the notice stays `account.protected.notice` (intake/counsel); IT asserts the operator still gets 403 there and that the request row is byte-identical before and after. |
 | Hand-over record is rewritten after the fact | Trigger refuses UPDATE and DELETE; actor (`supplied_by`) and time recorded server-side. |
-| Malicious or oversized upload | Allow-list `application/pdf`, `image/png`, `image/jpeg`; 5 MiB cap checked on the encoded length before decoding, again after decoding, and by a CHECK (`size_bytes = octet_length(content)`); SHA-256 is a database-generated column, so it cannot disagree with the stored bytes. Content is never served back by this change and never logged — logs carry ids only. |
+| Malicious or oversized upload | Allow-list `application/pdf`, `image/png`, `image/jpeg`; 5 MiB cap checked on the encoded length before decoding, again after decoding, and by a CHECK (`size_bytes = octet_length(content)`); the media type is the caller's label and is NOT checked against the bytes, so a mislabelled file is stored as given; SHA-256 is a database-generated column, so it cannot disagree with the stored bytes. Content is never served back by this change and never logged — logs carry ids only. |
 
 **Residual.** No malware scanning of stored content (no read-back path exists yet; add scanning before any download route). The monthly protected amount of a §304c account is not modelled in account-service, so the status read does not report it.
 
@@ -1502,6 +1502,7 @@ controlled erasure: content and `file_name` set to NULL and `reference` set to t
 | Documents whose erasure keeps failing starve the rest | Each run pages the whole expired list by keyset (`retain_until`, `id`), so a failing row is passed and retried on the next run. Failures are counted and withhold the liveness success. |
 | Erasure destroys accountability | The row remains as a tombstone; erasure actor/time/reason are stored and a `ClientDocumentErased` audit event is written to `account_outbox` in the same transaction. A failed audit write rolls back the erasure so the request or sweep can retry; an already-erased replay writes no second event. `ClientDocumentRetentionIT` covers the real HTTP/PostgreSQL rollback, retry and winning-actor cases. DELETE remains forbidden. |
 | The old fixed-window status read loses an established request | The query returns all party requests, newest first, before priority selection; an IT covers 50 newer pending requests. |
+| The eraser cannot find what to erase, or the list itself discloses more than needed | `GET .../client-documents` (action `account.protected.client-document-inventory`) lists id, kind, hand-over time and erasure time only, `no-store`. Reference, file name and content are not even selected. Same two roles as the erasure; operator, admin and every machine are denied (OPA tests, `ClientDocumentInventoryIT`). Unknown request is 404. |
 
 **Residual.** Erasure cannot remove bytes from existing backups; their lifecycle remains governed by
 the platform backup/retention controls. The generated content hash is removed with the bytes, so a
@@ -1510,6 +1511,11 @@ columns; erased content, file names and references cannot be restored. The hand-
 is kept in Redis for idempotent replay for up to 24 hours. It is written without `reference` and
 `fileName`, but until the Redis scan in `ClientDocumentRetentionIT` has passed, a copy there that outlives
 an erasure remains a listed risk.
+
+**Residual: `PARTY_ERASED` does not reach these documents (#19280).** `PartyEventConsumer` handles that
+event without considering `protected_account_client_documents`, so after a party is erased its handed-over
+documents stay until a person erases them or their retention ends. Nothing is deleted automatically on
+purpose: whether and when they must go depends on the open question below.
 
 **Open question for counsel and the DPO (undecided).** On what legal basis, and for how long, may the bank keep
 copies handed over as `IDENTITY_DOCUMENT`? The seven-year default is the service-wide retention in

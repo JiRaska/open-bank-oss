@@ -105,6 +105,7 @@ class ProtectedAccountStatusIT {
         given().get("/api/v1/parties/$party/protection").then().statusCode(403)
         given().get("/api/v1/accounts/$account/protection").then().statusCode(403)
         handOver(request).then().statusCode(403)
+        given().get(docPath(request)).then().statusCode(403)
         given().get("${ProtectedAccountApiIT.PATH}/$request").then().statusCode(403)
     }
 

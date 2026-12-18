@@ -641,6 +641,37 @@ paths:
             The authorization decision is unavailable (POLICY_DECISION_POINT_UNAVAILABLE); no status
             was read, so the caller must treat it as unknown
   /api/v1/protected-account-requests/{id}/client-documents:
+    get:
+      tags: [ProtectedAccounts]
+      summary: List the client-supplied documents of a protected-account request
+      description: >
+        Metadata only, oldest first, erased documents included, so that a document can be picked
+        for erasure. Never carries the reference, the file name or the content. Compliance or legal
+        counsel, interactive staff only. Action account.protected.client-document-inventory. Any
+        non-2xx answer means the list is unknown, not empty.
+      operationId: listProtectedAccountClientDocuments
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      responses:
+        '200':
+          description: The documents of the request; empty when none was handed over
+          headers:
+            Cache-Control:
+              schema: {type: string, example: no-store}
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ClientDocumentInventoryEntry'
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller is not compliance or counsel, or not interactive staff
+        '404':
+          description: Unknown request
+        '503':
+          description: The authorization decision is unavailable (POLICY_DECISION_POINT_UNAVAILABLE)
     post:
       tags: [ProtectedAccounts]
       summary: Hand over a client-supplied document for a protected-account request
@@ -2562,6 +2593,16 @@ components:
         contentBase64:
           type: string
           description: Base64 of at most 5 MiB.
+    ClientDocumentInventoryEntry:
+      type: object
+      required: [id, kind, suppliedAt, erasedAt]
+      properties:
+        id: {type: string, format: uuid}
+        kind:
+          type: string
+          enum: [COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY_DOCUMENT, OTHER]
+        suppliedAt: {type: string, format: date-time}
+        erasedAt: {type: [string, 'null'], format: date-time}
     ClientDocument:
       type: object
       properties:
