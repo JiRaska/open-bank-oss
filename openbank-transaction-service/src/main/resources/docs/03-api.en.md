@@ -12,29 +12,31 @@ The REST contract is defined in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1, 
 | `GET` | `/api/v1/transactions/search` | SERVICE, VIEWER, OPERATOR, ADMIN | BIAN-aligned search (IBAN/BBAN/reference/counterparty/amount/date/…) |
 | `GET` | `/api/v1/transactions/{transactionId}` | SERVICE, VIEWER, OPERATOR, ADMIN | Get one transaction by id |
 | `POST` | `/api/v1/transactions` | OPERATOR | Initiate a transaction (drives the payment saga) |
-| `POST` | `/api/v1/transactions/record-only` | API (interest and billing identities only) | Record a COMPLETED transaction for a journal already posted to the ledger (ADR-0392); posts nothing |
+| `POST` | `/api/v1/transactions/record-only` | API (interest, billing and factoring identities only) | Record a COMPLETED transaction for a journal already posted to the ledger (ADR-0392); posts nothing |
 
 All reads are authenticated — there is **no `@PermitAll` endpoint** (K7 / ADR-0018): transaction history is customer financial data and the search endpoint queries by IBAN/amount/counterparty, so it is gated to service callers plus viewers/operators/admins. Enforcement is locked by `TransactionSecurityContractTest`.
 
 ## Record-only — `POST /api/v1/transactions/record-only` (ADR-0392)
 
 For services that post a customer-pocket journal themselves (interest capitalization, billing
-fees) so that the posting becomes a statement entry (ADR-0035). It **never posts**: it reads the
+fees, factoring advances and collections) so that the posting becomes a statement entry (ADR-0035). It **never posts**: it reads the
 journal back from ledger-service by `journalId` and writes one COMPLETED row whose id is the
 journal's `transactionId`.
 
-- Caller: OPA action `transaction.record`, granted only to `service-account-openbank-interest`
-  and `-billing` (settlement is deferred to #17837: its one journal carries two customer pockets
+- Caller: OPA action `transaction.record`, granted only to `service-account-openbank-interest`,
+  `-billing` and `-factoring` (settlement is deferred to #17837: its one journal carries two customer pockets
   under one transactionId and needs a per-leg id scheme first). The producer is derived from the verified client id; any other client is 403.
 - Body: `transactionId` (the journal's producer-minted id; no format required),
   `journalId`, `accountId` (the pocket), `side` (`DEBIT`/`CREDIT` of the pocket line), `amount`
   and `currencyCode` (the line's own currency, not `baseAmount`), `type` bound per producer (interest `INTEREST`; billing `FEE`, `REVERSAL` for a fee
-  reversal; anything else is 422 `RECORD_ONLY_TYPE_NOT_ALLOWED`),
+  reversal; factoring `CREDIT`, `DEBIT`; anything else is 422 `RECORD_ONLY_TYPE_NOT_ALLOWED`),
   `description` (customer-facing, from the producer).
 - Verified: journal `POSTED`, posted by this producer (ledger API 1.36.0 `origin.submitter` must be
   `service-account-openbank-<producer>`; another submitter is always 422 `RECORD_ONLY_JOURNAL_NOT_OWNED`;
   no origin is accepted and counted as `journal_origin_missing` while
   `openbank.transaction.record-only.require-journal-origin` is false (default), and is 422 once it is true),
+  for factoring always with an origin (no grace, whatever the flag) and marked synthetic by the Ledger
+  (a real journal is 422 `RECORD_ONLY_LEDGER_MISMATCH`),
   same `journalId` and `transactionId`, and a line with that `subAccountId`, `side`,
   `amount` and `currencyCode`. Booking and value date are the journal's.
 - The verified Ledger journal supplies the synthetic classification. The transaction row and its

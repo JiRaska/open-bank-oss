@@ -19,12 +19,25 @@ enum class RecordOnlyProducer(
     val clientId: String,
     /** The only transaction types this producer may record (security review, ADR-0392). */
     val allowedTypes: Set<TransactionType>,
+    /**
+     * True for a producer admitted for synthetic data only. Its journal must carry a ledger origin
+     * (whatever the global require-journal-origin flag says) and be marked synthetic by the ledger.
+     */
+    val syntheticOnly: Boolean = false,
 ) {
     /** Capitalization journals. */
     INTEREST("interest", "openbank-interest", setOf(TransactionType.INTEREST)),
 
     /** Fee journals, and the reversal journal billing posts when a fee is reversed (refund to the pocket). */
     BILLING("billing", "openbank-billing", setOf(TransactionType.FEE, TransactionType.REVERSAL)),
+
+    /** Factoring advances (credit to the seller pocket) and debtor collections (debit of the debtor pocket). */
+    FACTORING(
+        "factoring",
+        "openbank-factoring",
+        setOf(TransactionType.CREDIT, TransactionType.DEBIT),
+        syntheticOnly = true,
+    ),
 
     // SETTLEMENT is deliberately NOT a producer yet (deferred to #17837). settlement-service posts
     // ONE journal per settlement (SettlementJournalFactory) whose transactionId is the settlementId
@@ -59,7 +72,7 @@ enum class RecordOnlyFailureReason(val label: String, val errorCode: RecordOnlyE
     /** Ledger 5xx, timeout or transport failure. Retryable. */
     LEDGER_UNAVAILABLE("ledger_unavailable", RecordOnlyErrorCode.RECORD_ONLY_LEDGER_UNAVAILABLE),
 
-    /** Journal found, facts differ (transactionId, pocket line, status REVERSED). Terminal. */
+    /** Journal found, facts differ (transactionId, pocket line, status REVERSED, or not synthetic). Terminal. */
     LEDGER_MISMATCH("ledger_mismatch", RecordOnlyErrorCode.RECORD_ONLY_LEDGER_MISMATCH),
 
     /** The transactionId is already recorded by ANOTHER producer. Terminal. */

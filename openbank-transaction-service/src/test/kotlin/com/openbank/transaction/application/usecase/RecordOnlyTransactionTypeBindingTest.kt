@@ -43,7 +43,7 @@ class RecordOnlyTransactionTypeBindingTest {
     private val registry = SimpleMeterRegistry()
     private var ledgerReads = 0
 
-    private fun service(txId: UUID) = RecordOnlyTransactionService(
+    private fun service(txId: UUID, producer: RecordOnlyProducer) = RecordOnlyTransactionService(
         transactionRepository = Repo(rows),
         ledgerJournals = object : LedgerJournalPort {
             override suspend fun findJournal(journalId: UUID): LedgerJournalView {
@@ -55,6 +55,8 @@ class RecordOnlyTransactionTypeBindingTest {
                     entryDate = day,
                     valueDate = day,
                     lines = listOf(LedgerJournalLineView(pocket, "CREDIT", BigDecimal("1.00"), "CZK")),
+                    originSubmitter = producer.ledgerSubmitter(),
+                    synthetic = producer.syntheticOnly,
                 )
             }
         },
@@ -74,7 +76,7 @@ class RecordOnlyTransactionTypeBindingTest {
     @MethodSource("allowed")
     fun `each producer records its allowed types`(producer: RecordOnlyProducer, type: TransactionType) {
         val txId = UUID.randomUUID()
-        val result = runBlocking { service(txId).record(command(producer, type, txId)) }
+        val result = runBlocking { service(txId, producer).record(command(producer, type, txId)) }
         assertThat(result.created).isTrue()
         assertThat(result.transaction.type).isEqualTo(type)
         assertThat(result.transaction.isReversal).isEqualTo(type == TransactionType.REVERSAL)
@@ -85,8 +87,12 @@ class RecordOnlyTransactionTypeBindingTest {
         assertThat(RecordOnlyProducer.INTEREST.allowedTypes).containsExactly(TransactionType.INTEREST)
         assertThat(RecordOnlyProducer.BILLING.allowedTypes)
             .containsExactlyInAnyOrder(TransactionType.FEE, TransactionType.REVERSAL)
+        assertThat(RecordOnlyProducer.FACTORING.allowedTypes)
+            .containsExactlyInAnyOrder(TransactionType.CREDIT, TransactionType.DEBIT)
+        assertThat(RecordOnlyProducer.ofClientId("openbank-factoring")).isEqualTo(RecordOnlyProducer.FACTORING)
         // Settlement is deferred to #17837 (one journal, two customer pockets under one transactionId).
-        assertThat(RecordOnlyProducer.entries).containsExactly(RecordOnlyProducer.INTEREST, RecordOnlyProducer.BILLING)
+        assertThat(RecordOnlyProducer.entries)
+            .containsExactly(RecordOnlyProducer.INTEREST, RecordOnlyProducer.BILLING, RecordOnlyProducer.FACTORING)
     }
 
     @ParameterizedTest(name = "{0} may NOT record {1}")
@@ -96,7 +102,7 @@ class RecordOnlyTransactionTypeBindingTest {
         type: TransactionType,
     ) {
         val txId = UUID.randomUUID()
-        val service = service(txId) // registers every series at 0, as the bean does at boot
+        val service = service(txId, producer) // registers every series at 0, as the bean does at boot
         val counter = registry.get(MicrometerRecordOnlyMetrics.METRIC)
             .tag("producer", producer.label).tag("reason", "type_not_allowed").counter()
         val before = counter.count()

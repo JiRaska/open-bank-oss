@@ -39,31 +39,47 @@ class RecordOnlyTransactionJournalOriginTest {
     private val rows = mutableListOf<Transaction>()
     private val registry = SimpleMeterRegistry()
 
-    private fun service(txId: UUID, submitter: String?, requireOrigin: Boolean, failSave: Boolean = false) =
-        RecordOnlyTransactionService(
-            transactionRepository = Repo(rows, failSave),
-            ledgerJournals = object : LedgerJournalPort {
-                override suspend fun findJournal(journalId: UUID) = LedgerJournalView(
-                    id = journalId,
-                    transactionId = txId,
-                    status = "POSTED",
-                    entryDate = day,
-                    valueDate = day,
-                    lines = listOf(LedgerJournalLineView(pocket, "DEBIT", BigDecimal("9.00"), "CZK")),
-                    originSubmitter = submitter,
-                )
-            },
-            eventPublisher = Payloads,
-            metrics = MicrometerRecordOnlyMetrics(registry),
-            clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
-            policy = { requireOrigin },
-        )
+    private fun service(
+        txId: UUID,
+        submitter: String?,
+        requireOrigin: Boolean,
+        failSave: Boolean = false,
+        synthetic: Boolean = false,
+    ) = RecordOnlyTransactionService(
+        transactionRepository = Repo(rows, failSave),
+        ledgerJournals = object : LedgerJournalPort {
+            override suspend fun findJournal(journalId: UUID) = LedgerJournalView(
+                id = journalId,
+                transactionId = txId,
+                status = "POSTED",
+                entryDate = day,
+                valueDate = day,
+                lines = listOf(LedgerJournalLineView(pocket, "DEBIT", BigDecimal("9.00"), "CZK")),
+                originSubmitter = submitter,
+                synthetic = synthetic,
+            )
+        },
+        eventPublisher = Payloads,
+        metrics = MicrometerRecordOnlyMetrics(registry),
+        clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
+        policy = { requireOrigin },
+    )
 
     private fun billingFee(txId: UUID) = RecordOnlyTransactionCommand(
         producer = RecordOnlyProducer.BILLING, transactionId = txId, journalId = txId, accountId = pocket,
         side = PocketSide.DEBIT, amount = BigDecimal("9.00"), currencyCode = "CZK",
         type = TransactionType.FEE, description = "Monthly fee",
     )
+
+    private fun factoringCollection(txId: UUID) =
+        billingFee(txId).copy(producer = RecordOnlyProducer.FACTORING, type = TransactionType.DEBIT)
+
+    private fun factoringRefusal(submitter: String?, requireOrigin: Boolean, synthetic: Boolean) =
+        UUID.randomUUID().let { txId ->
+            val svc = service(txId, submitter, requireOrigin, synthetic = synthetic)
+            runCatching { runBlocking { svc.record(factoringCollection(txId)) } }
+                .exceptionOrNull() as? RecordOnlyRejectedException
+        }
 
     private fun count(reason: String) = registry.get(MicrometerRecordOnlyMetrics.METRIC)
         .tag("producer", "billing").tag("reason", reason).counter().count()
@@ -122,6 +138,59 @@ class RecordOnlyTransactionJournalOriginTest {
         assertThat(DomainExceptionMapper().toResponse(e).status).isEqualTo(422)
         assertThat(count("journal_origin_missing")).isZero()
         assertThat(rows).isEmpty()
+    }
+
+    @Test
+    fun `factoring without an origin is refused even while the global flag is off`() {
+        listOf(false, true).forEach { requireOrigin ->
+            val e = factoringRefusal(submitter = null, requireOrigin, synthetic = true)
+            assertThat(e?.reason).isEqualTo(RecordOnlyFailureReason.JOURNAL_NOT_OWNED)
+            assertThat(DomainExceptionMapper().toResponse(e!!).status).isEqualTo(422)
+        }
+        assertThat(rows).isEmpty()
+    }
+
+    @Test
+    fun `factoring recording another submitter's synthetic journal is refused`() {
+        listOf("service-account-openbank-billing", "service-account-openbank-synthetic-ledger-seed").forEach {
+            val e = factoringRefusal(submitter = it, requireOrigin = false, synthetic = true)
+            assertThat(e?.reason).isEqualTo(RecordOnlyFailureReason.JOURNAL_NOT_OWNED)
+        }
+        assertThat(rows).isEmpty()
+    }
+
+    @Test
+    fun `factoring recording its own journal that the ledger booked as real is refused`() {
+        listOf(false, true).forEach { requireOrigin ->
+            val e = factoringRefusal("service-account-openbank-factoring", requireOrigin, synthetic = false)
+            assertThat(e?.reason).isEqualTo(RecordOnlyFailureReason.LEDGER_MISMATCH)
+            assertThat(DomainExceptionMapper().toResponse(e!!).status).isEqualTo(422)
+        }
+        assertThat(rows).isEmpty()
+    }
+
+    @Test
+    fun `factoring recording its own synthetic journal is accepted and stays synthetic`() {
+        val txId = UUID.randomUUID()
+        val svc = service(txId, "service-account-openbank-factoring", requireOrigin = false, synthetic = true)
+        val result = runBlocking { svc.record(factoringCollection(txId)) }
+        assertThat(result.created).isTrue()
+        assertThat(result.transaction.synthetic).isTrue()
+    }
+
+    @Test
+    fun `interest and billing keep the origin grace and may record real journals`() {
+        listOf(
+            RecordOnlyProducer.INTEREST to TransactionType.INTEREST,
+            RecordOnlyProducer.BILLING to TransactionType.FEE,
+        ).forEach { (producer, type) ->
+            val txId = UUID.randomUUID()
+            val svc = service(txId, submitter = null, requireOrigin = false, synthetic = false)
+            val result = runBlocking { svc.record(billingFee(txId).copy(producer = producer, type = type)) }
+            assertThat(result.created).isTrue()
+            assertThat(result.transaction.synthetic).isFalse()
+        }
+        assertThat(RecordOnlyProducer.entries.filter { it.syntheticOnly }).containsExactly(RecordOnlyProducer.FACTORING)
     }
 
     private class Repo(private val rows: MutableList<Transaction>, private val failSave: Boolean = false) :

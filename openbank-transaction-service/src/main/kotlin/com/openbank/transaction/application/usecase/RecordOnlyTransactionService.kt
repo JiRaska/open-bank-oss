@@ -180,14 +180,21 @@ class RecordOnlyTransactionService(
      * else is refused always. A missing origin is refused only once origin is required; until then
      * it is accepted and (after a successful save) counted, so the rollout is visible on
      * `journal_origin_missing`. Returns true for that accepted-without-origin case.
+     *
+     * A [RecordOnlyProducer.syntheticOnly] producer gets no such grace: its journal must name it and
+     * be marked synthetic by the ledger, so it can never record a real posting.
      */
     private fun verifyOrigin(journal: LedgerJournalView, command: RecordOnlyTransactionCommand): Boolean {
         val submitter = journal.originSubmitter
+        val syntheticOnly = command.producer.syntheticOnly
+        if (syntheticOnly && !journal.synthetic) {
+            reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal is not marked synthetic")
+        }
         return when {
             submitter == command.producer.ledgerSubmitter() -> false
             submitter != null ->
                 reject(command, RecordOnlyFailureReason.JOURNAL_NOT_OWNED, "journal was posted by $submitter")
-            policy.requireJournalOrigin() ->
+            syntheticOnly || policy.requireJournalOrigin() ->
                 reject(command, RecordOnlyFailureReason.JOURNAL_NOT_OWNED, "journal carries no origin")
             else -> true
         }

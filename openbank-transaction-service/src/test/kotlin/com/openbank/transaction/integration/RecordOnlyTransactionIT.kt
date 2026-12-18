@@ -164,6 +164,41 @@ class RecordOnlyTransactionIT {
     }
 
     @Test
+    @TestSecurity(user = "service-account-openbank-factoring", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "factoring-sa"),
+            Claim(key = "azp", value = "openbank-factoring"),
+            Claim(key = "preferred_username", value = "service-account-openbank-factoring"),
+        ],
+    )
+    fun `factoring records only its own synthetic journal, with the origin grace switched off`() {
+        val (tx, journal, pocket) = Triple(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())
+        val synthetic = ",\"synthetic\":true"
+        val own = ",\"origin\":{\"kind\":\"OTHER\",\"submitter\":\"service-account-openbank-factoring\"}"
+        val other = ",\"origin\":{\"kind\":\"OTHER\",\"submitter\":\"service-account-openbank-billing\"}"
+        listOf(
+            synthetic to "RECORD_ONLY_JOURNAL_NOT_OWNED",
+            "$synthetic$other" to "RECORD_ONLY_JOURNAL_NOT_OWNED",
+            ",\"synthetic\":false$own" to "RECORD_ONLY_LEDGER_MISMATCH",
+        ).forEach { (fields, code) ->
+            stubJournal(journal, tx, pocket, syntheticField = fields)
+            val refusal = record(tx, journal, pocket, "CREDIT")
+            assertThat(refusal.statusCode).isEqualTo(422)
+            assertThat(refusal.jsonPath().getString("code")).isEqualTo(code)
+            assertThat(rows(tx)).isZero()
+        }
+
+        stubJournal(journal, tx, pocket, syntheticField = "$synthetic$own")
+        assertThat(record(tx, journal, pocket, "CREDIT").statusCode).isEqualTo(201)
+
+        assertThat(rows(tx)).isEqualTo(1)
+        assertThat(column(tx, "record_only_producer")).isEqualTo("FACTORING")
+        assertThat(column(tx, "ledger_journal_id")).isEqualTo(journal.toString())
+        assertThat(column(tx, "synthetic")).isEqualTo("true")
+    }
+
+    @Test
     @TestSecurity(user = "service-account-openbank-interest", roles = ["ROLE_API"])
     @OidcSecurity(
         claims = [
