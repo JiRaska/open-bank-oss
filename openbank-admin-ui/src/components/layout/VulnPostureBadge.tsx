@@ -112,7 +112,9 @@ export function VulnPostureBadge({ canOpenDetail }: { canOpenDetail: boolean }) 
     title = t('Stav zranitelností není k dispozici', 'Vulnerability posture unavailable') + ` (${view.reason})`
   }
 
-  const common = { 'data-testid': 'vuln-posture-badge', 'data-state': view.kind, title, 'aria-label': title, style: base }
+  // No aria-label: the visible text is the accessible name (WCAG 2.5.3 label-in-name), and
+  // `title` supplies the full sentence as the accessible description.
+  const common = { 'data-testid': 'vuln-posture-badge', 'data-state': view.kind, title, style: base }
   return canOpenDetail
     ? <Link href="/security/vulnerabilities" {...common}>{body}</Link>
     : <span role="status" {...common}>{body}</span>
