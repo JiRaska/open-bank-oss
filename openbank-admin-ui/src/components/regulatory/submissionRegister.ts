@@ -50,6 +50,8 @@ export type RegisterEntry = {
   id: string
   /** Return code / template id / report kind. */
   code: string
+  /** Statutory returns only: the two halves of `code`, for display. */
+  catalogue?: { id: string; returnCode: string }
   subject: string
   period: string
   revision: number | null
@@ -233,7 +235,8 @@ export async function loadRegisterPage(source: RegisterSource, filter: RegisterF
 
 function fromStatutory(r: z.infer<typeof statutorySchema>): RegisterEntry {
   return {
-    source: 'statutory', id: r.id, code: `${r.catalogueId} · ${r.returnCode}`, subject: r.entityId, period: r.period,
+    source: 'statutory', id: r.id, code: `${r.catalogueId} · ${r.returnCode}`,
+    catalogue: { id: r.catalogueId, returnCode: r.returnCode }, subject: r.entityId, period: r.period,
     revision: r.revision, status: r.status, stage: stageOf('statutory', r.status), dueDate: r.dueDate,
     preparedBy: r.assembledBy ?? null, preparedAt: r.assembledAt ?? null, approvedBy: r.approvedBy ?? null,
     reference: r.submissionReference ?? null, answer: r.acknowledgement ?? null, hash: r.contentHash ?? null,
@@ -309,6 +312,10 @@ export async function loadRevisions(entry: RegisterEntry): Promise<{ ok: true; r
   return res.ok ? { ok: true, revisions: res.data.map(fromStatutory) } : res
 }
 
+/** Approved content, as opposed to content still waiting for the second person. */
+export const isApproved = (entry: RegisterEntry) =>
+  entry.approvedBy !== null || ['APPROVED', 'FILED', 'ACCEPTED'].includes(entry.stage ?? '')
+
 export const hasArtefact = (entry: RegisterEntry) =>
   entry.source === 'statutory' || (entry.source === 'finrep' && entry.hash !== null)
 
@@ -322,7 +329,7 @@ export async function sha256Hex(text: string): Promise<string> {
 
 /**
  * Downloads the exact attested content and re-hashes it in the browser: `verified` is true only
- * when the bytes received hash to the hash the approver attested, so the officer is never handed
+ * when the bytes received hash to the hash the service recorded (the one an approver attests), so the officer is never handed
  * a file that merely claims to be the filed one.
  */
 export async function downloadArtefact(entry: RegisterEntry): Promise<{ ok: true; artefact: Artefact } | Failure> {

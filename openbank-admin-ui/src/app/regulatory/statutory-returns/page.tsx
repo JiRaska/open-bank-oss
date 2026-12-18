@@ -12,6 +12,8 @@ import { DataUnavailable, type UnavailableKind } from '@/components/feedback/Dat
 import { ShortId } from '@/components/ui/HumanReference'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { catalogueLabel, subjectLabel } from '@/components/regulatory/registerLabels'
+import { Actor, StatusText } from '@/components/regulatory/RegisterText'
 import {
   ceuFilings, GSFT_CATALOGUE, latestByCode, loadStatutoryReturns, runReturnAction,
   type ActionResult, type BreachState, type ReturnAction, type ReturnCapability, type ReturnCatalogue, type StatutoryReturn,
@@ -70,8 +72,8 @@ export default function StatutoryReturnsPage() {
           {state.data.returns.length === 0 ? <p>{t('API zatím nevrátilo žádnou sestavenou revizi.', 'The API has not returned any built revision yet.')}</p> :
             <ul>{state.data.returns.map(item =>
               <li key={item.id} style={{ marginBottom: 8 }}>
-                {item.returnCode} · {item.entityId} · {item.period} · {t('revize', 'revision')} {item.revision} · {item.status}
-                {item.assembledBy ? ` · ${t('sestavil', 'assembled by')} ${item.assembledBy}` : ''}
+                {item.returnCode} · {t(subjectLabel(item.entityId).cs, subjectLabel(item.entityId).en)} · {item.period} · {t('revize', 'revision')} {item.revision} · <StatusText status={item.status} />
+                {item.assembledBy ? <> · {t('sestavil', 'assembled by')} <Actor value={item.assembledBy} /></> : null}
                 {item.submissionReference ? ` · ${t('reference', 'reference')} ${item.submissionReference}` : ''}
                 <Can permission="statutory-returns:operate"><RevisionActions item={item} onChanged={reload} /></Can>
               </li>)}</ul>}
@@ -108,9 +110,9 @@ function CeuSection({ returns }: { returns: StatutoryReturn[] }) {
           <tbody>
             {filings.map(item => (
               <tr key={item.id}>
-                <td><ShortId value={item.entityId} copyLabel={t('Kopírovat ID subjektu', 'Copy entity ID')} /></td>
+                <td><ShortId value={t(subjectLabel(item.entityId).cs, subjectLabel(item.entityId).en)} copyLabel={t('Kopírovat ID subjektu', 'Copy entity ID')} /></td>
                 <td>{item.window}{item.initialLoad ? ` · ${t('úvodní plné načtení', 'initial full load')}` : ''}</td>
-                <td>{item.status} · {t('revize', 'revision')} {item.revision}</td>
+                <td><StatusText status={item.status} /> · {t('revize', 'revision')} {item.revision}</td>
                 <td>{show(item.changes)}</td>
                 <td>{show(item.syntheticAccountsDropped)} / {show(item.syntheticRelationsDropped)}</td>
                 <td>{item.submissionReference ?? '—'}</td>
@@ -134,7 +136,7 @@ function CatalogueSection({ catalogues, returns, onChanged }: { catalogues: Retu
         catalogues.length === 0 ? <p>{t('Služba nehlásí žádný katalog výkazů.', 'The service reports no return catalogue.')}</p> :
         catalogues.map(catalogue => (
           <div key={catalogue.id} style={{ marginBottom: 16 }}>
-            <h3>{catalogue.id} · v{catalogue.version} · {catalogue.jurisdiction}
+            <h3>{t(catalogueLabel(catalogue.id).cs, catalogueLabel(catalogue.id).en)} · {catalogue.id} · v{catalogue.version} · {catalogue.jurisdiction}
               {catalogue.wireFormatVerified ? '' : ` · ${t('formát souboru neověřen', 'wire format not verified')}`}</h3>
             <table className="table">
               <thead>
@@ -157,7 +159,7 @@ function CatalogueSection({ catalogues, returns, onChanged }: { catalogues: Retu
                       <td>{definition.periodicity}</td>
                       <td>{definition.legalBasis}</td>
                       <td>{definition.onDemand ? t('ano', 'yes') : t('ne', 'no')}</td>
-                      <td>{last ? last.map(item => <div key={item.id}><ShortId value={item.entityId} copyLabel={t('Kopírovat ID subjektu', 'Copy entity ID')} />{' · '}{`${item.period} · ${t('revize', 'revision')} ${item.revision} · ${item.status}`}</div>) : t('zatím nesestaveno', 'not assembled yet')}</td>
+                      <td>{last ? last.map(item => <div key={item.id}><ShortId value={t(subjectLabel(item.entityId).cs, subjectLabel(item.entityId).en)} copyLabel={t('Kopírovat ID subjektu', 'Copy entity ID')} />{' · '}{`${item.period} · ${t('revize', 'revision')} ${item.revision} · `}<StatusText status={item.status} /></div>) : t('zatím nesestaveno', 'not assembled yet')}</td>
                     </tr>
                   )
                 })}

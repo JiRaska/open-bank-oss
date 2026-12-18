@@ -99,7 +99,7 @@ export async function loadStatutoryReturns() {
  * configured, ADR-0336). That must not hide the returns themselves, and it must not read as "no
  * missed deadline" either: `known: false` means UNKNOWN, an empty list means none.
  */
-async function loadBreaches(): Promise<BreachState> {
+export async function loadBreaches(): Promise<BreachState> {
   try {
     const res = await fetch(statutoryReturnsUrl('/breaches'), { cache: 'no-store' })
     if (!res.ok) return { known: false, reason: await errorText(res) }

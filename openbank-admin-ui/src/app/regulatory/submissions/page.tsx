@@ -9,10 +9,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { Can } from '@/components/auth/AuthGuard'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { bankToday, isOverdue } from '@/components/regulatory/overdueReturns'
+import { catalogueLabel, subjectLabel } from '@/components/regulatory/registerLabels'
+import { Actor, StatusText, StepText } from '@/components/regulatory/RegisterText'
 import { ReportFormView } from '@/components/regulatory/ReportFormView'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import {
-  downloadArtefact, EMPTY_FILTER, hasArtefact, loadRegisterPage, loadRevisions, loadTimeline, REGISTER_SOURCES,
+  downloadArtefact, EMPTY_FILTER, hasArtefact, isApproved, loadRegisterPage, loadRevisions, loadTimeline, REGISTER_SOURCES,
   loadFinrepEntry, runFinrepAction, toCsv,
   type Artefact, type Failure, type FinrepAction, type RegisterEntry, type RegisterFilter, type RegisterSource,
   type Stage, type TimelineEvent,
@@ -28,6 +31,8 @@ const STAGES: { id: Stage; cs: string; en: string }[] = [
   { id: 'UNCERTAIN', cs: 'Výsledek nejistý', en: 'Outcome uncertain' },
   { id: 'WITHDRAWN', cs: 'Staženo', en: 'Withdrawn' },
 ]
+
+const FIELD = { display: 'grid', gap: 4 } as const
 
 type Loaded = { status: 'failed'; failure: Failure } | {
   status: 'ready'; entries: RegisterEntry[]; nextCursor: string | null; complete: boolean; loadingMore: boolean
@@ -70,6 +75,10 @@ export default function SubmissionRegisterPage() {
     return () => { active = false }
   }, [source, filter, requestKey])
 
+  // A filter chosen by the user starts a new look at the list, so a detail it may not contain closes.
+  const applyFilter = (next: RegisterFilter) => { setFilter(next); setSelected(null) }
+  const filtered = filter.stages.length > 0 || Boolean(filter.periodFrom || filter.periodTo || filter.code)
+
   const loadMore = async () => {
     if (rows.status !== 'ready' || !rows.nextCursor) return
     setLoaded({ key: requestKey, rows: { ...rows, loadingMore: true } })
@@ -108,8 +117,8 @@ export default function SubmissionRegisterPage() {
 
       <form className="card" style={{ padding: 16, marginBottom: 16, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end' }}
         aria-label={t('Filtr registru', 'Register filter')}
-        onSubmit={e => { e.preventDefault(); setFilter(draft) }}>
-        <fieldset style={{ border: 0, padding: 0, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        onSubmit={e => { e.preventDefault(); applyFilter(draft) }}>
+        <fieldset style={{ flexBasis: '100%', border: 0, padding: 0, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           <legend>{t('Stav', 'Stage')}</legend>
           {STAGES.map(stage => (
             <label key={stage.id} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
@@ -119,20 +128,20 @@ export default function SubmissionRegisterPage() {
             </label>
           ))}
         </fieldset>
-        <label>{t('Období od', 'Period from')}
-          <input type="date" value={draft.periodFrom} onChange={e => setDraft({ ...draft, periodFrom: e.target.value })} />
+        <label style={FIELD}>{t('Období od', 'Period from')}
+          <input className="input" type="date" value={draft.periodFrom} onChange={e => setDraft({ ...draft, periodFrom: e.target.value })} />
         </label>
-        <label>{t('Období do', 'Period to')}
-          <input type="date" value={draft.periodTo} onChange={e => setDraft({ ...draft, periodTo: e.target.value })} />
+        <label style={FIELD}>{t('Období do', 'Period to')}
+          <input className="input" type="date" value={draft.periodTo} onChange={e => setDraft({ ...draft, periodTo: e.target.value })} />
         </label>
         {(source === 'statutory' || source === 'finrep') && (
-          <label>{source === 'statutory' ? t('Kód výkazu', 'Return code') : t('Šablona', 'Template')}
-            <input value={draft.code} placeholder={source === 'statutory' ? 'CEUSIFE10' : 'F01.01'}
+          <label style={FIELD}>{source === 'statutory' ? t('Kód výkazu', 'Return code') : t('Šablona', 'Template')}
+            <input className="input" value={draft.code} placeholder={source === 'statutory' ? 'CEUSIFE10' : 'F01.01'}
               onChange={e => setDraft({ ...draft, code: e.target.value.trim() })} />
           </label>
         )}
         <button type="submit" className="btn btn-primary">{t('Filtrovat', 'Apply')}</button>
-        <button type="button" className="btn btn-secondary" onClick={() => { setDraft(EMPTY_FILTER); setFilter(EMPTY_FILTER) }}>
+        <button type="button" className="btn btn-secondary" onClick={() => { setDraft(EMPTY_FILTER); applyFilter(EMPTY_FILTER) }}>
           {t('Zrušit filtr', 'Clear')}
         </button>
         <button type="button" className="btn btn-secondary" onClick={exportCsv} disabled={rows.status !== 'ready' || rows.entries.length === 0}>
@@ -151,7 +160,8 @@ export default function SubmissionRegisterPage() {
         {rows.status === 'ready' && <>
           {!rows.complete && <p role="status">{t('Zdroj nestránkuje; zobrazeno prvních 500 záznamů na stav. Zužte filtr.', 'This source does not page; the first 500 per state are shown. Narrow the filter.')}</p>}
           {rows.entries.length === 0
-            ? <p>{t('Filtru neodpovídá žádné podání.', 'No filing matches the filter.')}</p>
+            ? <p>{filtered ? t('Filtru neodpovídá žádné podání.', 'No filing matches the filter.')
+              : t('Zatím tu není žádné podání.', 'There is no filing here yet.')}</p>
             : <RegisterTable entries={rows.entries} selected={selected} onSelect={setSelected} />}
           {rows.nextCursor && (
             <button type="button" className="btn btn-secondary" onClick={() => void loadMore()} disabled={rows.loadingMore}>
@@ -179,7 +189,7 @@ function SourceFailure({ failure, service }: { failure: Failure; service: string
 
 function RegisterTable({ entries, selected, onSelect }: { entries: RegisterEntry[]; selected: RegisterEntry | null; onSelect: (e: RegisterEntry) => void }) {
   const { t } = useLanguage()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = bankToday()
   return (
     <table className="table">
       <thead>
@@ -197,16 +207,19 @@ function RegisterTable({ entries, selected, onSelect }: { entries: RegisterEntry
       </thead>
       <tbody>
         {entries.map(entry => {
-          const overdue = entry.dueDate !== null && entry.dueDate < today && !['FILED', 'ACCEPTED'].includes(entry.stage ?? '')
+          const overdue = isOverdue(entry, today)
+          const catalogue = entry.catalogue ? catalogueLabel(entry.catalogue.id) : null
+          const subject = subjectLabel(entry.subject)
           return (
             <tr key={entry.id} aria-selected={selected?.id === entry.id} data-testid={`register-row-${entry.id}`}>
-              <td><button type="button" className="btn btn-link" onClick={() => onSelect(entry)}>{entry.code}</button></td>
-              <td>{entry.subject}</td>
+              <td><button type="button" className="btn btn-link" onClick={() => onSelect(entry)}>{entry.catalogue?.returnCode ?? entry.code}</button>
+                {catalogue && <div title={entry.catalogue?.id} style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{t(catalogue.cs, catalogue.en)}</div>}</td>
+              <td title={entry.subject}>{t(subject.cs, subject.en)}</td>
               <td>{entry.period}</td>
               <td>{entry.revision ?? '—'}</td>
-              <td>{entry.status}</td>
+              <td><StatusText status={entry.status} /></td>
               <td>{entry.dueDate ?? '—'}{overdue ? ` · ${t('po termínu', 'overdue')}` : ''}</td>
-              <td>{entry.preparedBy ?? '—'} / {entry.approvedBy ?? '—'}</td>
+              <td><Actor value={entry.preparedBy} /> / <Actor value={entry.approvedBy} /></td>
               <td>{entry.reference ?? '—'}</td>
               <td>{entry.answer ?? '—'}</td>
             </tr>
@@ -241,14 +254,15 @@ function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onCh
   return (
     <section className="card" style={{ padding: 16 }} aria-labelledby="detail-heading">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <h2 id="detail-heading">{entry.code} · {entry.period}{entry.revision !== null ? ` · ${t('revize', 'revision')} ${entry.revision}` : ''}</h2>
+        <h2 id="detail-heading">{entry.catalogue?.returnCode ?? entry.code} · {entry.period}{entry.revision !== null ? ` · ${t('revize', 'revision')} ${entry.revision}` : ''}</h2>
         <button type="button" className="btn btn-secondary" onClick={onClose}>{t('Zavřít', 'Close')}</button>
       </div>
-      <p>{t('Stav', 'Status')}: <strong>{entry.status}</strong>{entry.hash ? <> · SHA-256 <code>{entry.hash}</code></> : null}</p>
+      <p>{t('Stav', 'Status')}: <strong><StatusText status={entry.status} /></strong>{entry.hash ? <> · SHA-256 <code>{entry.hash}</code></> : null}</p>
 
       {hasArtefact(entry) && <div style={{ marginBottom: 12 }}>
         <button type="button" className="btn btn-secondary" onClick={() => void download(true)}>
-          {t('Stáhnout přesně to, co bylo schváleno', 'Download exactly what was approved')}
+          {isApproved(entry) ? t('Stáhnout přesně to, co bylo schváleno', 'Download exactly what was approved')
+            : t('Stáhnout návrh (zatím neschváleno)', 'Download the draft (not approved yet)')}
         </button>{' '}
         <button type="button" className="btn btn-secondary" onClick={() => void download(false)}>
           {t('Zobrazit výkaz', 'Show report')}
@@ -256,11 +270,12 @@ function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onCh
         {artefact && ('ok' in artefact
           ? <p role="alert">{t('Stažení selhalo', 'Download failed')} ({artefact.status}){artefact.message ? `: ${artefact.message}` : ''}</p>
           : <p role="status">{artefact.verified
-            ? t('Otisk souboru odpovídá schválenému otisku.', 'The file hash matches the attested hash.')
+            ? isApproved(entry) ? t('Otisk souboru odpovídá schválenému otisku.', 'The file hash matches the attested hash.')
+              : t('Otisk souboru odpovídá otisku v evidenci. Obsah zatím nikdo neschválil.', 'The file hash matches the recorded hash. Nobody has approved the content yet.')
             : artefact.sha256 === null
             ? t('Prohlížeč zde nemůže spočítat otisk (chybí Web Crypto); soubor NENÍ ověřen.', 'This browser cannot hash here (no Web Crypto); the file is NOT verified.')
-            : t(`POZOR: otisk staženého souboru (${artefact.sha256}) neodpovídá schválenému (${artefact.expected ?? 'neuveden'}).`,
-              `WARNING: the downloaded file hash (${artefact.sha256}) does not match the attested one (${artefact.expected ?? 'none'}).`)}</p>)}
+            : t(`POZOR: otisk staženého souboru (${artefact.sha256}) neodpovídá otisku v evidenci (${artefact.expected ?? 'neuveden'}).`,
+              `WARNING: the downloaded file hash (${artefact.sha256}) does not match the recorded one (${artefact.expected ?? 'none'}).`)}</p>)}
         {showForm && artefact && !('ok' in artefact) && (entry.source === 'finrep' || entry.source === 'statutory') &&
           <ReportFormView source={entry.source} text={artefact.text} />}
       </div>}
@@ -271,15 +286,15 @@ function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onCh
         : timeline.length === 0 ? <p>{t('Bez záznamu.', 'No record.')}</p>
         : <ol>{timeline.map((e, i) => (
           <li key={`${e.kind}-${i}`}>
-            <time dateTime={e.at}>{e.at.replace('T', ' ').slice(0, 19)}</time> · <strong>{e.kind}</strong>
-            {e.actor ? ` · ${e.actor}` : ''}{e.detail ? ` · ${e.detail}` : ''}
+            <time dateTime={e.at}>{e.at.replace('T', ' ').slice(0, 19)}</time> · <strong><StepText kind={e.kind} /></strong>
+            {e.actor ? <> · <Actor value={e.actor} /></> : null}{e.detail ? ` · ${e.detail}` : ''}
           </li>))}</ol>}
 
       {revisions && revisions.length > 1 && <>
         <h3>{t('Revize téhož výkazu a období (opravy)', 'Revisions of the same return and period (corrections)')}</h3>
         <ul>{revisions.map(r => (
           <li key={r.id} aria-current={r.id === entry.id}>
-            {t('revize', 'revision')} {r.revision} · {r.status}{r.reference ? ` · ${r.reference}` : ''}{r.answer ? ` · ${r.answer}` : ''}
+            {t('revize', 'revision')} {r.revision} · <StatusText status={r.status} />{r.reference ? ` · ${r.reference}` : ''}{r.answer ? ` · ${r.answer}` : ''}
             {r.id === entry.id ? ` · ${t('(tato)', '(this one)')}` : ''}
           </li>))}</ul>
       </>}

@@ -99,13 +99,13 @@ describe('submission register page', () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
     render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
 
-    expect(await screen.findByText('maker / checker')).toBeInTheDocument()
+    expect((await screen.findByTestId('register-row-a')).textContent).toContain('maker / Vy')
     fireEvent.click(screen.getByRole('button', { name: 'Načíst další' }))
     expect(await screen.findByText('CNB-1')).toBeInTheDocument()
 
     fireEvent.click(screen.getAllByRole('button', { name: /PSP10-12-FUND/ })[0])
-    expect(await screen.findByText(/revize 1 · SUBMITTED/)).toBeInTheDocument()
-    expect(await screen.findByText('ASSEMBLED')).toBeInTheDocument()
+    expect(await screen.findByText(/^revize 1 ·/)).toBeInTheDocument()
+    expect(await screen.findByText('Sestaveno')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Stáhnout přesně to, co bylo schváleno' }))
     expect(await screen.findByText(/POZOR: otisk staženého souboru/)).toBeInTheDocument()
@@ -162,8 +162,8 @@ describe('submission register page', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Zmrazit čísla a zabalit' }))
     expect(await screen.findByText(/preflight BLOCKED: UNCLASSIFIED_GL_ACCOUNT/)).toBeInTheDocument()
-    expect(await screen.findByText('VALIDATION_FAILED', { selector: 'li strong' })).toBeInTheDocument()
-    expect(screen.getByText('VALIDATION_FAILED', { selector: 'p strong' })).toBeInTheDocument()
+    expect(await screen.findByText('Neprošlo kontrolou', { selector: 'li strong span' })).toBeInTheDocument()
+    expect(screen.getByText('Neprošlo kontrolou', { selector: 'p strong span' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Zmrazit čísla a zabalit' }))
     expect(await screen.findByRole('button', { name: 'Schválit (druhá osoba)' })).toBeInTheDocument()
@@ -220,5 +220,58 @@ describe('permissions', () => {
     expect(hasPermission(['ROLE_AUDITOR'], 'submission-register:view')).toBe(true)
     expect(hasPermission(['ROLE_AUDITOR'], 'finrep-submissions:operate')).toBe(false)
     expect(hasPermission(['ROLE_OPERATOR'], 'finrep-submissions:operate')).toBe(true)
+  })
+
+  const UUID = '3a046823-5d47-4de1-9f3f-b1b2a953d2cc'
+  const registerOf = (rows: unknown[]) => vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://x')
+    if (url.pathname.endsWith('/history')) return json({ data: url.searchParams.get('status') ? [] : rows, pagination: { limit: 50, hasNextPage: false } })
+    if (url.pathname.endsWith('/timeline')) return json([{ kind: 'ASSEMBLED', actor: UUID, at: '2026-09-01T08:00:00Z', detail: null }])
+    if (url.pathname.endsWith('/artefact')) return new Response('draft', { status: 200, headers: { 'X-Content-SHA256': await sha256Hex('draft') } })
+    return json([])
+  })
+
+  it('shows words and a shortened person id, with the raw code and full id in the tooltip', async () => {
+    vi.stubGlobal('fetch', registerOf([statutoryRow('a', 1, 'ASSEMBLED', { assembledBy: UUID, entityId: 'company' })]))
+    render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
+    const row = await screen.findByTestId('register-row-a')
+    expect(row).toHaveTextContent('Výkazy penzijní společnosti (ČNB)')
+    expect(row).toHaveTextContent('Společnost')
+    expect(row.textContent).not.toContain('cz-pension-cnb')
+    expect(row.textContent).not.toContain(UUID)
+    expect(row.querySelector(`[title="${UUID}"]`)).toHaveTextContent('3a046823…')
+    expect(row.querySelector('[title="ASSEMBLED"]')).toHaveTextContent('Sestaveno, čeká na schválení')
+  })
+
+  it('keeps a state it has no name for visible as it is', async () => {
+    vi.stubGlobal('fetch', registerOf([statutoryRow('a', 1, 'SOMETHING_NEW')]))
+    render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
+    expect(await screen.findByTestId('register-row-a')).toHaveTextContent('SOMETHING_NEW')
+  })
+
+  it('never calls unapproved content approved, on the button or after a matching download', async () => {
+    const hash = await sha256Hex('draft')
+    vi.stubGlobal('fetch', registerOf([statutoryRow('a', 1, 'ASSEMBLED', { contentHash: hash })]))
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
+    render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: 'PSP10-12-FUND' }))
+    expect(screen.queryByRole('button', { name: /co bylo schváleno/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Stáhnout návrh (zatím neschváleno)' }))
+    expect(await screen.findByText(/Obsah zatím nikdo neschválil/)).toBeInTheDocument()
+  })
+
+  it('tells an empty source from a filter that matches nothing, and closes the detail when filtering', async () => {
+    vi.stubGlobal('fetch', registerOf([statutoryRow('a', 1, 'ASSEMBLED')]))
+    render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: 'PSP10-12-FUND' }))
+    expect(screen.getByRole('button', { name: 'Zavřít' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Podáno' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrovat' }))
+    expect(await screen.findByText('Filtru neodpovídá žádné podání.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Zavřít' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zrušit filtr' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Vyúčtování srážkové daně §38d' }))
+    expect(await screen.findByText('Zatím tu není žádné podání.')).toBeInTheDocument()
   })
 })

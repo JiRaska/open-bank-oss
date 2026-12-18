@@ -78,7 +78,7 @@ describe('statutory returns read-only view', () => {
     const section = (await screen.findByRole('heading', { name: /CEÚ – daily change overview/ })).closest('section')!
     const rows = section.querySelectorAll('tbody tr')
     expect(rows).toHaveLength(2)
-    expect(rows[0].textContent).toContain('ACKNOWLEDGED')
+    expect(rows[0].textContent).toContain('Accepted by the regulator')
     expect(rows[0].textContent).toContain('CEU-ACK-1')
     expect(rows[0].textContent).toContain('2 / 1')
     expect(rows[0].textContent).not.toContain('XSD error')
@@ -153,7 +153,7 @@ describe('statutory returns catalogue and operator lifecycle', () => {
     render(<LanguageProvider initialLanguage="en"><StatutoryReturnsPage /></LanguageProvider>)
 
     const live = await screen.findByTestId('return-cz-gsft-GSFT-DIW-LIVE')
-    expect(live.textContent).toContain('2026-11-14 · revision 1 · ASSEMBLED')
+    expect(live.textContent).toContain('2026-11-14 · revision 1 · Assembled, awaiting approval')
     expect(live.textContent).toContain('yes')
     for (const code of ['cz-pension-cnb-PSP10-12-FUND', 'cz-tax-information-exchange-CRS', 'cz-tax-information-exchange-FATCA', 'cz-ceu-CEUSIFE10', 'cz-gsft-GSFT-DIW-TEST']) {
       expect(screen.getByTestId(`return-${code}`).textContent).toContain('not assembled yet')
