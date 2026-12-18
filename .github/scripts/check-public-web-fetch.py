@@ -63,6 +63,10 @@
 #     workload's label may appear only in the bound workload, NetworkPolicy selectors and the
 #     non-pod positions in EXEMPTION_LABEL_POSITIONS -- this is what covers operator CRs whose
 #     pod templates sit at paths the parser above does not inspect;
+#   - RESIDUAL, not covered: a remote Helm chart is rendered by Argo, not here. One that hardcodes
+#     metadata.namespace to the exempt namespace (or the watcher's label) is NOT visible to this
+#     gate. The control for that is an Argo AppProject `destinations` allowlist, which does not
+#     exist today (tracking issue to be linked);
 #   - namespaces are resolved from the nearest ancestor kustomization.yaml `namespace:` (which
 #     overrides metadata.namespace), else metadata.namespace; an agent-plane workload or a
 #     NetworkPolicy with neither is a finding — never assumed `default`;
@@ -610,7 +614,10 @@ def _resolve_ns(path: str, meta: dict, kns: dict[str, str]) -> str | None:
     that source sets directory.recurse), else None — unresolvable. Never "default": a guessed
     namespace is how a policy and the pod it is meant for stop meeting."""
     d = posixpath.dirname(path)
-    while True:
+    # A declared exemption component is applied by Argo as a plain directory (structural rule (a)/(b)),
+    # so an ancestor kustomization never touches it: honouring its `namespace:` here would move these
+    # documents, on paper only, out of the exempt namespace and past the scans below.
+    while d not in {k[0] for k in DECLARED_EXTERNAL_EGRESS}:
         if d in kns:
             return kns[d]
         if not d:
@@ -678,7 +685,7 @@ def load_baseline(path: pathlib.Path) -> tuple[dict[str, str], list[str]]:
 
 def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[str],
                      baseline: dict[str, str] | None = None,
-                     allowlist_loader=load_allowlist) -> list[str]:
+                     allowlist_loader=load_allowlist, read_text=None) -> list[str]:
     findings: list[str] = []
     baseline = baseline or {}
     for path, docs in sorted(docs_by_path.items()):
@@ -882,6 +889,8 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
         findings.append(f"{BROKER} is deployed but {BROKER_DIR} declares no NetworkPolicy {BROKER_EGRESS}")
     findings += _exemption_structure_findings(docs_by_path)
     findings += _remote_kustomize_findings(docs_by_path)
+    findings += _argo_kind_findings(docs_by_path)
+    findings += _kustomize_exempt_name_findings(docs_by_path, read_text)
     findings += _exemption_namespace_findings(docs_by_path, kns)
     return findings
 
@@ -1023,13 +1032,102 @@ def _remote_kustomize_findings(docs_by_path: dict[str, list[dict] | None]) -> li
     return findings
 
 
-def _kustomization_refs(doc, keep_remote: bool = False) -> list[str]:
+# argoproj.io kinds that cannot create Applications. Anything else (ApplicationSet above all) is a
+# finding: the Applications it generates exist only in the cluster, where this gate cannot read them.
+ARGO_KINDS = {"Application", "AppProject", "Rollout", "AnalysisTemplate", "ClusterAnalysisTemplate",
+              "AnalysisRun", "Experiment"}
+
+
+def _argo_kind_findings(docs_by_path: dict[str, list[dict] | None]) -> list[str]:
+    """No Application without destination.namespace (all 122 had one on 2026-12-18, so there is no
+    baseline) and no argoproj.io kind outside ARGO_KINDS."""
+    findings = []
+    for path, docs in sorted(docs_by_path.items()):
+        for doc in docs or []:
+            if not isinstance(doc, dict) or not str(doc.get("apiVersion", "")).startswith("argoproj.io/"):
+                continue
+            kind = doc.get("kind")
+            name = doc["metadata"].get("name") if isinstance(doc.get("metadata"), dict) else None
+            if kind not in ARGO_KINDS:
+                findings.append(f"{path}: argoproj.io kind {kind}/{name} is not allowed under gitops — it can "
+                                f"generate Applications this gate cannot read")
+            elif kind == "Application":
+                ns = _app_dest_ns(doc)
+                if not isinstance(ns, str) or not ns:
+                    findings.append(f"{path}: Application {name} has no destination.namespace — where its "
+                                    f"unnamespaced manifests land cannot be judged")
+    return findings
+
+
+PATCH_KEYS = ("patches", "patchesStrategicMerge", "patchesJson6902", "transformers", "generators",
+              "replacements", "configurations")
+
+
+def _strings(obj):
+    """Every string in obj, keys included; a string that is itself YAML (an inline patch) is parsed
+    too, so an escape inside it cannot hide a name."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _strings(v)
+    elif isinstance(obj, str):
+        yield obj
+        if "\n" in obj or ":" in obj:
+            try:
+                inner = [d for d in gatelib.loads_all(obj) if isinstance(d, (dict, list))]
+            except Exception:  # noqa: BLE001 -- not YAML: the raw string was already yielded
+                inner = []
+            for d in inner:
+                yield from _strings(d)
+
+
+def _kustomize_exempt_name_findings(docs_by_path: dict[str, list[dict] | None], read_text) -> list[str]:
+    """No kustomization, inline patch or referenced patch/transformer file may name an exempt
+    namespace or workload: it could move or relabel a pod into the exemption after rendering.
+    `resources` are excluded — they are manifests, judged as such (the fetch broker's own ingress
+    policy names the watcher as a peer). read_text(path) supplies files that are not mappings
+    (a JSON 6902 patch is a list, dropped by _gitops_docs); an unreadable one is a finding."""
+    names = {n for (_d, ns, _p), (wl_, _m, _f) in DECLARED_EXTERNAL_EGRESS.items() for n in (ns, wl_)}
+
+    def hits(objs) -> list[str]:
+        return sorted({n for x in _strings(objs) for n in names if n in x})
+
+    findings = []
+    for path, docs in sorted(docs_by_path.items()):
+        if posixpath.basename(path) not in KUSTOMIZATION_FILES:
+            continue
+        for doc in docs or []:
+            if hits(doc):
+                findings.append(f"{path}: kustomization names the exempt {hits(doc)} — it could patch a "
+                                f"workload into the exemption")
+            for ref in _kustomization_refs(doc, keep_remote=False, keys=PATCH_KEYS):
+                tgt = posixpath.normpath(posixpath.join(posixpath.dirname(path), ref))
+                under = [p for p in docs_by_path if p.startswith(tgt + "/")]
+                for f in under or [tgt]:
+                    objs = docs_by_path.get(f)
+                    if read_text is not None:
+                        try:
+                            objs = list(gatelib.loads_all(read_text(f)))
+                        except Exception:  # noqa: BLE001 -- missing or unparseable: fail closed below
+                            objs = None
+                    if objs is None:
+                        findings.append(f"{path}: referenced patch file {f} cannot be read — cannot be cleared")
+                    elif hits(objs):
+                        findings.append(f"{path}: referenced patch file {f} names the exempt {hits(objs)} — it "
+                                        f"could patch a workload into the exemption")
+    return findings
+
+
+def _kustomization_refs(doc, keep_remote: bool = False, keys=None) -> list[str]:
     """Paths a kustomization pulls in: resources, components, bases, and patch files."""
     if not isinstance(doc, dict):
         return []
     refs: list[str] = []
-    for key in ("resources", "components", "bases", "patchesStrategicMerge", "patches",
-                "patchesJson6902", "transformers", "generators"):
+    for key in keys or ("resources", "components", "bases", "patchesStrategicMerge", "patches",
+                        "patchesJson6902", "transformers", "generators"):
         for e in doc.get(key) or []:
             if isinstance(e, str):
                 refs.append(e)
@@ -1573,6 +1671,29 @@ def self_test() -> int:
                 "..//x/..//regulatory-obligations-watcher/"]}]}, "(c) kustomization references"),
         ("(c) prefix-sibling dir kustomization referencing the component", {**decl(FIX_CIDRS[:1]),
             ddir + "-x/kustomization.yaml": [{"resources": ["../regulatory-obligations-watcher"]}]}, "(c) kustomization references"),
+        ("Application without destination.namespace", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/apps/nons.yaml": [argo_app("openbank-infra/gitops/components/other", ns=None)]},
+         "has no destination.namespace"),
+        ("ApplicationSet under gitops", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/set.yaml": [
+            {"apiVersion": "argoproj.io/v1alpha1", "kind": "ApplicationSet", "metadata": {"name": "s", "namespace": "argocd"}}]},
+         "argoproj.io kind ApplicationSet"),
+        ("inline patch naming the exempt label, escaped", {**decl(FIX_CIDRS[:1]),
+            "o/kustomization.yaml": [{"patches": [{"patch": 'metadata:\n  labels:\n    a: "\\x72egulatory-obligations-watcher"\n'}]}]},
+         "kustomization names the exempt"),
+        ("labels transformer naming the exempt label", {**decl(FIX_CIDRS[:1]),
+            "o/kustomization.yaml": [{"commonLabels": WLAB}]}, "kustomization names the exempt"),
+        ("referenced patch file naming the exempt namespace", {**decl(FIX_CIDRS[:1]),
+            "o/kustomization.yaml": [{"patches": [{"path": "p.yaml"}]}], "o/p.yaml": [{"metadata": {"namespace": decl_ns}}]},
+         "referenced patch file o/p.yaml names"),
+        ("referenced patch file that cannot be read", {**decl(FIX_CIDRS[:1]),
+            "o/kustomization.yaml": [{"patches": [{"path": "p.json"}]}]}, "cannot be read"),
+        ("a harmless patch, and a resource naming the watcher as a peer", {**decl(FIX_CIDRS[:1]),
+            "o/kustomization.yaml": [{"resources": ["r.yaml"], "patches": [{"path": "p.yaml"}]}],
+            "o/p.yaml": [{"spec": {"replicas": 2}}], "o/r.yaml": [{"apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": {"name": "c", "namespace": "o"}, "data": {"peer": decl_ns}}]}, None),
+        ("ancestor kustomization namespace does not move the component's documents", {**decl(FIX_CIDRS[:1]),
+            posixpath.dirname(ddir) + "/kustomization.yaml": [{"namespace": "elsewhere"}], decl_dir + "kafka.yaml": [kafka]},
+         "not an allowed kind in " + decl_ns),
         ("(b) bound Application from a look-alike repoURL", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
             .__setitem__("repoURL", "https://evil.example/x/jiraska/open-bank-oss.git"), d)[1])(decl(FIX_CIDRS[:1])), "not this repository"),
         ("(b) bound Application, canonical https form accepted", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
@@ -1605,6 +1726,12 @@ def self_test() -> int:
         ok = (not _f) if needle is None else any(needle in x for x in _f)
         failed += not ok
         print(f"  {'ok ' if ok else 'BAD'} argo/{name}: findings={len(_f)}")
+    _f = evaluate_network({**decl(FIX_CIDRS[:1]), "o/kustomization.yaml": [{"patches": [{"path": "p.yaml"}]}], "o/p.yaml": []},
+                          mods, allowlist_loader=fix_loader,
+                          read_text=lambda _p: f"- op: replace\n  path: /metadata/namespace\n  value: {decl_ns}\n")
+    ok = any("referenced patch file o/p.yaml names" in x for x in _f)
+    failed += not ok
+    print(f"  {'ok ' if ok else 'BAD'} argo/JSON 6902 (list) patch file naming the exempt namespace: findings={len(_f)}")
     # The Argo layer itself: own dir always, subdirs only with directory.recurse; meta wins.
     lay = _kustomize_namespaces({"apps/a.yaml": [argo_app("c/x")], "apps/b.yaml": [argo_app("c/y", recurse=True, ns="ry")]})
     rcases = [
@@ -1639,7 +1766,8 @@ def main() -> int:
     docs = _gitops_docs()
     baseline, berr = load_baseline(BASELINE)
     findings += berr
-    findings += evaluate_network(docs, modules, baseline)
+    findings += evaluate_network(docs, modules, baseline,
+                                 read_text=lambda p: (REPO / p).read_text(encoding="utf-8"))
     print(f"network: {len(baseline)} baselined agent-plane workload(s) without an Egress NetworkPolicy")
     pods = agent_plane_pods([d for ds in docs.values() if ds for d in ds], modules)
     print(f"network: {len(pods)} agent-plane workloads derived from {len(modules)} agent modules")
