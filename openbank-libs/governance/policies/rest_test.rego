@@ -234,7 +234,7 @@ test_deny_operator_read_any_does_not_cover_write if {
 # ---------------------------------------------------------------------------------------
 test_four_eyes_required_for_ledger_post if {
 	rest.four_eyes_required with input as {"action": "ledger.post"}
-		with data.rules as rules
+		with data.rules as rules_real
 }
 
 test_four_eyes_required_for_sepa_transfer if {
@@ -245,13 +245,13 @@ test_four_eyes_required_for_sepa_transfer if {
 # Non-money-path action — no four-eyes flag.
 test_four_eyes_not_required_for_party_update if {
 	not rest.four_eyes_required with input as {"action": "party.update"}
-		with data.rules as rules
+		with data.rules as rules_real
 }
 
 # Money-path service but non-money-path verb — no flag (only listed verbs trigger it).
 test_four_eyes_not_required_for_ledger_read if {
 	not rest.four_eyes_required with input as {"action": "ledger.read"}
-		with data.rules as rules
+		with data.rules as rules_real
 }
 
 # ---------------------------------------------------------------------------------------
@@ -2397,6 +2397,41 @@ test_elevation_control_live_write_is_allowed if {
 test_elevation_read_blocks_writes if {
 	elev_allowed(elev_input(elev_human, "legal.case.inspect", "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
 	not elev_allowed(elev_input(elev_human, "legal.case.create", "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+}
+
+elev_decides(inp) if {
+	decision := rest.allow with input as inp
+		with data.rules as rules_real
+		with data.rules.admin_elevation as elev_rules
+	decision.allow == true
+}
+
+# An ordinary ADMIN read needs no elevated role, so a READ elevation must not take it away.
+test_elevation_keeps_ordinary_admin_reads if {
+	every access in ["READ", "WRITE"] {
+		every action in ["ledgerish.list", "ledgerish.read"] {
+			elev_decides(elev_input(elev_human, action, access, elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+		}
+	}
+}
+
+test_elevation_read_gives_no_unlisted_legal_read if {
+	every action in ["legal.secret.read", "account.protected.history.read", "balance.legal.read"] {
+		elev_decides(elev_input(elev_human, action, "WRITE", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+		not elev_decides(elev_input(elev_human, action, "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+	}
+}
+
+# Allowed only through the elevated role: still refused, although the action is named like a read.
+test_elevation_read_needs_the_grant_without_the_elevated_role if {
+	compliance := {"service_account": false, "id": "admin-person", "type": "HUMAN", "roles": ["ROLE_ADMIN", "ROLE_COMPLIANCE"]}
+	rest.admin_elevation_ordinary_read with input as elev_input(compliance, "ledgerish.read", "READ", elev_now + 600, ["ROLE_COMPLIANCE"])
+		with data.rules as rules_real
+	not rest.admin_elevation_ordinary_read with input as elev_input(
+		object.union(compliance, {"roles": ["ROLE_COMPLIANCE"]}),
+		"ledgerish.read", "READ", elev_now + 600, ["ROLE_COMPLIANCE"],
+	)
+		with data.rules as rules_real
 }
 
 test_elevation_expired_is_denied if {

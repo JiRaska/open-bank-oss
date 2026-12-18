@@ -924,7 +924,8 @@ prohibited if {
 #    approved by another person, or is older than admin_elevation.restricted.ttl_minutes, denies
 #    every elevated application action: restricted is never implied by WRITE or by a legal role;
 #  - a READ elevation reaches only admin_elevation.read_actions (fail closed: an unlisted action
-#    counts as a write), plus the five lifecycle actions so the admin can always END it.
+#    counts as a write), plus the lifecycle actions so the admin can always END it, plus any
+#    ordinary read the same person may make without the elevation (admin_elevation_ordinary_read).
 # ---------------------------------------------------------------------------------------
 # Keep in sync with the @Authorize actions declared by AdminElevationResource.
 admin_elevation_lifecycle_actions := {
@@ -1005,6 +1006,7 @@ prohibited if {
 	input.attributes.admin_elevation_access == "READ"
 	not input.action in admin_elevation_lifecycle_actions
 	not input.action in data.rules.admin_elevation.read_actions
+	not admin_elevation_ordinary_read
 	not admin_elevation_restricted_read_open
 }
 
@@ -1051,4 +1053,19 @@ prohibited if {
 	not input.action in admin_elevation_lifecycle_actions
 	admin_elevation_restricted_requested
 	not admin_elevation_restricted_live
+}
+
+# A read the admin holds anyway: still allowed once the elevated roles are taken away. Legal and
+# protected-account actions never qualify, even where a broad ADMIN read rule would match their
+# name: there the service's own role check is what keeps a plain ADMIN out, and the elevated role
+# has already satisfied it. Writes never qualify, so a READ elevation still changes nothing.
+admin_elevation_ordinary_read if {
+	some verb in {"list", "read", "search"}
+	endswith(input.action, sprintf(".%s", [verb]))
+	not regex.match(`(^|\.)(legal|protected)(\.|$)`, input.action)
+	own_roles := [role |
+		some role in input.principal.roles
+		not role in input.attributes.admin_elevation_roles
+	]
+	count(allowed_reasons) > 0 with input.principal.roles as own_roles
 }

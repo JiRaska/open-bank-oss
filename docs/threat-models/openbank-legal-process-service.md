@@ -131,6 +131,9 @@ Residual risks of the restricted scope:
 
 - **Global scope, a working default awaiting the owner's decision.** One approval opens every
   restricted matter in this service for up to 30 minutes, not one case.
+- **The reason and ticket are visible to every administrator** in the approver inbox. Free text can
+  reveal a restricted matter to someone who was not approved. The form and the API description say
+  not to name a case, person or authority; nothing checks the text.
 - **One person with two administrator accounts** can request and approve alone. The check compares
   token subjects; only account governance prevents it.
 - **The case id is empty** in the audit row for lists, inbox receipts, replies and court
@@ -175,4 +178,10 @@ Residual risks of the restricted scope:
 | Any machine reads who is elevated, or records a use under someone's elevation | `/api/v1/internal/admin-elevations/*` is identity-pinned to service-account-openbank-account and service-account-openbank-balance in code (`ServiceAccountIdentity.isPrincipal`) and OPA (`machine_named`, client id bound). Humans, the elevated admin included, are refused. The live read returns no reason or ticket. | `AdminElevationVerificationHttpTest`, `legal_process_rest_ext_test.rego` |
 | A use is recorded against a spoofed or foreign elevation id | `recordRemoteUse` admits only the id's own subject, live, under the row lock that serialises end and expiry; the chained path is prefixed with the calling service. | `AdminElevationVerificationHttpTest` |
 | The requester approves or rejects their own elevation | Approve and the new reject compare the decider's `sub` to the requester and refuse (409); the table CHECK still forbids `approved_by = subject`. The inbox marks own rows `requestedByCaller` so the UI withholds the controls. | `AdminElevationApprovalHttpTest`, admin-ui `admin-legal-elevation.test.tsx` |
+| An old, forgotten request is approved long after its reason passed | A pending request expires after 60 minutes: absent from the inbox, and refused (409) and closed as `system:expiry` under the row lock on approve or reject. | `AdminElevationStoreTest` |
+| The approver is misled about who is asking, through a re-issued username | The inbox shows the username captured from the verified token together with the `sub`. The username is display only and is never compared. It is staff personal data, visible to ADMIN only, kept with the elevation record. | `AdminElevationApprovalHttpTest` |
+| A rejection is read as a withdrawal in the audit log | It is logged as `REJECTED` with the rejecting admin; the event name is hashed. | `AdminElevationApprovalHttpTest` |
+| Elevated use in account or balance raises no alert | The `uses` route increments the same counter as the local filter, so `LegalAdminElevationInUse` covers all three services. | `AdminElevationVerificationHttpTest` |
+
+The sandbox runs without a second approver, so the inbox is inactive there and is proven by tests only.
 | Flag off here, elevation honoured elsewhere | Both machine routes answer 404 with the flag off, so account and balance cannot elevate either. | `AdminElevationDisabledHttpTest` |

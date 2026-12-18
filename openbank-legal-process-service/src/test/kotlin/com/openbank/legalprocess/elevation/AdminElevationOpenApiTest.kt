@@ -3,6 +3,7 @@
 
 package com.openbank.legalprocess.elevation
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -28,6 +29,18 @@ class AdminElevationOpenApiTest {
         ).forEach { (path, op) ->
             assertEquals(op.second, spec.path("paths").path(path).path(op.first).path("operationId").asText(), path)
         }
+    }
+
+    @Test
+    fun `no elevation description is cut off into stray null keys`() {
+        fun strayKeys(node: JsonNode): List<String> =
+            node.properties().flatMap { (key, value) -> if (value.isNull) listOf(key) else strayKeys(value) } +
+                node.filter { node.isArray }.flatMap(::strayKeys)
+        val paths = spec.path("paths").properties().filter { "admin-elevations" in it.key }.map { it.value }
+        val schemas = spec.path("components").path("schemas").properties()
+            .filter { "AdminElevation" in it.key }.map { it.value }
+        assertTrue(paths.size > 1 && schemas.size > 1)
+        assertEquals(emptyList<String>(), (paths + schemas).flatMap(::strayKeys))
     }
 
     @Test

@@ -90,6 +90,7 @@ internal class AdminElevationVerificationResource(
         if (!settings.enabled) return noStore(Response.status(Response.Status.NOT_FOUND))
         val admitted = store.recordRemoteUse(id, sub, service, method, path)
             ?: return noStore(Response.status(Response.Status.CONFLICT))
+        metrics.admitted(admitted.access)
         // A use in account or balance under a restricted scope raises the same critical alert.
         if (admitted.restrictedGranted()) metrics.restrictedAdmitted()
         return noStore(Response.ok(LiveElevation.of(admitted)))

@@ -126,6 +126,7 @@ describe('restricted scope (ADR-0406 D7)', () => {
     expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ access: 'WRITE', restricted: false }))
     fireEvent.click(restricted)
     expect(screen.getByTestId('elev-restricted-note').textContent).toMatch(/30/)
+    expect(screen.getByTestId('elev-restricted-note').textContent).toMatch(/do not name a case|neuvádějte případ/)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Take over|Převzít/ })) })
     expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ restricted: true }))
   })
@@ -166,7 +167,7 @@ describe('BFF allow-list', () => {
 
 describe('approver inbox (slice 2)', () => {
   const pending = (over: Partial<PendingElevation> = {}): PendingElevation => ({
-    id: '33333333-3333-4333-8333-333333333333', subject: 'other-admin-sub', roles: [ROLES.LEGAL_APPROVER], access: 'WRITE',
+    id: '33333333-3333-4333-8333-333333333333', subject: 'other-admin-sub', username: 'other-admin', roles: [ROLES.LEGAL_APPROVER], access: 'WRITE',
     reason: 'repair a stuck protected-account request', ticketRef: '#18908', requestedAt: '2026-12-13T09:59:00Z',
     requestedByCaller: false, restricted: false, ...over,
   })
@@ -175,9 +176,22 @@ describe('approver inbox (slice 2)', () => {
     expect(canDecideElevation(pending())).toBe(true)
     expect(canDecideElevation(pending({ requestedByCaller: true }))).toBe(false)
   })
+  it('shows who asked (username and sub), when, and how long ago', () => {
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending({ requestedAt: '2026-12-13T09:25:00Z' })]} busy={null} message="" onDecide={() => {}} />)
+    const row = screen.getByTestId('pending-elevation-33333333-3333-4333-8333-333333333333')
+    expect(row.textContent).toContain('other-admin')
+    expect(row.querySelector('code')?.textContent).toBe('other-admin-sub')
+    expect(row.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-13T09:25:00Z')
+    expect(row.textContent).toContain('35 min')
+  })
+  it('keeps the sub visible when the username was never recorded', () => {
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending({ username: null })]} busy={null} message="" onDecide={() => {}} />)
+    expect(screen.getByText(/Name unknown|Jméno neznámé/)).toBeTruthy()
+    expect(screen.getByText('other-admin-sub')).toBeTruthy()
+  })
   it('renders approve / reject for another admin\'s request and calls back with the decision', () => {
     const onDecide = vi.fn()
-    wrap(<AdminElevationApprovalsView pending={[pending()]} busy={null} message="" onDecide={onDecide} />)
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending()]} busy={null} message="" onDecide={onDecide} />)
     fireEvent.click(screen.getByRole('button', { name: /Approve|Schválit/ }))
     fireEvent.click(screen.getByRole('button', { name: /Reject|Zamítnout/ }))
     expect(onDecide.mock.calls).toEqual([
@@ -187,7 +201,7 @@ describe('approver inbox (slice 2)', () => {
   })
   it('marks a restricted request, states its scope, and approves only after acknowledgement', () => {
     const onDecide = vi.fn()
-    wrap(<AdminElevationApprovalsView pending={[pending({ restricted: true })]} busy={null} message="" onDecide={onDecide} />)
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending({ restricted: true })]} busy={null} message="" onDecide={onDecide} />)
     const note = screen.getByTestId('pending-restricted-33333333-3333-4333-8333-333333333333')
     expect(note.textContent).toMatch(/RESTRICTED|OMEZENÝ/)
     expect(note.textContent).toMatch(/ALL restricted|VŠECHNY/)
@@ -201,7 +215,7 @@ describe('approver inbox (slice 2)', () => {
     expect(onDecide).toHaveBeenCalledWith('33333333-3333-4333-8333-333333333333', 'approve')
   })
   it('does not mark an ordinary request, and refuses a row that does not say', () => {
-    wrap(<AdminElevationApprovalsView pending={[pending()]} busy={null} message="" onDecide={() => {}} />)
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending()]} busy={null} message="" onDecide={() => {}} />)
     expect(screen.queryByTestId(/pending-restricted/)).toBeNull()
     const { restricted: _r, ...unknown } = pending()
     expect(pendingElevationSchema.safeParse(unknown).success).toBe(false)
@@ -223,22 +237,22 @@ describe('approver inbox (slice 2)', () => {
   })
   it('renders no decision control on the caller\'s own request (self-approval rejected)', () => {
     const onDecide = vi.fn()
-    wrap(<AdminElevationApprovalsView pending={[pending({ requestedByCaller: true })]} busy={null} message="" onDecide={onDecide} />)
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending({ requestedByCaller: true })]} busy={null} message="" onDecide={onDecide} />)
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByText(/cannot decide your own|nemůžete rozhodnout/)).toBeTruthy()
   })
   it('disables every control while a decision is in flight', () => {
-    wrap(<AdminElevationApprovalsView pending={[pending()]} busy="33333333-3333-4333-8333-333333333333" message="" onDecide={() => {}} />)
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending()]} busy="33333333-3333-4333-8333-333333333333" message="" onDecide={() => {}} />)
     for (const b of screen.getAllByRole('button')) expect((b as HTMLButtonElement).disabled).toBe(true)
   })
   it('uses design-system classes and no colour literals', () => {
-    const { container } = wrap(<AdminElevationApprovalsView pending={[pending()]} busy={null} message="" onDecide={() => {}} />)
+    const { container } = wrap(<AdminElevationApprovalsView now={NOW} pending={[pending()]} busy={null} message="" onDecide={() => {}} />)
     expect(container.querySelector('table.table')).toBeTruthy()
     expect(container.innerHTML).not.toMatch(/#[0-9a-f]{6}\b|rgb\(/i)
     expect(container.querySelector('[style]')).toBeNull()
   })
   it('shows an empty state when nothing is pending', () => {
-    wrap(<AdminElevationApprovalsView pending={[]} busy={null} message="" onDecide={() => {}} />)
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[]} busy={null} message="" onDecide={() => {}} />)
     expect(screen.queryByTestId('admin-elevation-approvals')).toBeNull()
   })
 })

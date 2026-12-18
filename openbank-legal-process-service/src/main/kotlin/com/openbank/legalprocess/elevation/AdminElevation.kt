@@ -10,6 +10,7 @@ import com.openbank.legalprocess.review.LEGAL_OFFICER
 import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
 import io.quarkus.security.identity.SecurityIdentity
 import org.eclipse.microprofile.jwt.JsonWebToken
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -49,6 +50,8 @@ internal data class AdminElevation(
     val expiresAt: Instant?,
     /** ADR-0406 D7: the tipping-off scope. Never implied by WRITE or by any legal role. */
     val restricted: Boolean = false,
+    /** `preferred_username` at request time, for display only. Every check compares [subject]. */
+    val username: String? = null,
 ) {
     fun liveAt(now: Instant): Boolean = status == ElevationStatus.ACTIVE && expiresAt != null && now.isBefore(expiresAt)
 
@@ -57,7 +60,14 @@ internal data class AdminElevation(
      * in the table and in rest.rego, so a row written by any other path still grants nothing restricted.
      */
     fun restrictedGranted(): Boolean = restricted && approvedBy != null && approvedBy != subject
+
+    /** A request nobody decided within [PENDING_TTL] can no longer be approved or rejected. */
+    fun decidableAt(now: Instant): Boolean =
+        status == ElevationStatus.PENDING_APPROVAL && now.isBefore(requestedAt.plus(PENDING_TTL))
 }
+
+/** ADR-0406 D2: how long a request waits for a second admin before it expires. */
+internal val PENDING_TTL: Duration = Duration.ofMinutes(60)
 
 /** A request validated against ADR-0406 D1/D2; every failure is a 400 with this message. */
 internal data class ElevationRequest(
@@ -101,3 +111,10 @@ internal data class ElevationRequest(
  */
 internal fun elevationSubject(identity: SecurityIdentity?): String? =
     runCatching { (identity?.principal as? JsonWebToken)?.subject }.getOrNull()?.takeIf { it.isNotBlank() }
+
+/** The requester's `preferred_username`, shown beside the `sub` in the approver inbox. Never compared. */
+internal fun elevationUsername(identity: SecurityIdentity?): String? =
+    runCatching { (identity?.principal as? JsonWebToken)?.getClaim<String>("preferred_username") }.getOrNull()
+        ?.takeIf { it.isNotBlank() }?.take(MAX_USERNAME)
+
+private const val MAX_USERNAME = 256

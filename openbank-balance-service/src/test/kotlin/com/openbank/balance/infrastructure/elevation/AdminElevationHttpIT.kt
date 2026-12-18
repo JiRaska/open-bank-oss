@@ -24,6 +24,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -173,12 +174,29 @@ class AdminElevationHttpIT {
         assertThat(lookups()).isEmpty()
     }
 
-    private fun act(): Int {
+    @Test
+    @TestSecurity(user = "admin", roles = ["ROLE_ADMIN"], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "admin"),
+            Claim(key = "sub", value = "live-admin"),
+        ],
+    )
+    fun `an elevated request refused by RolesAllowed before any filter is recorded too`() {
+        // Requesting needs the supervisor role; this elevation holds approver only.
+        assertThat(act("/api/v1/balances/legal/disbursements/{id}/void-requests")).isEqualTo(403)
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (uses().isEmpty() && System.nanoTime() < deadline) Thread.sleep(50)
+        assertThat(uses()).singleElement().asString().contains("/void-requests\"")
+    }
+
+    private fun act(path: String = "/api/v1/balances/legal/disbursements/{id}/void-approvals"): Int {
         val id = UUID.randomUUID().toString()
         return given().contentType("application/json")
             .header("Idempotency-Key", id)
             .header("X-Admin-Elevation-Id", "spoofed")
-            .post("/api/v1/balances/legal/disbursements/$id/void-approvals")
+            .post(path.replace("{id}", id))
             .statusCode()
     }
 

@@ -515,3 +515,20 @@ test_machine_with_elevation_attributes_cannot_act_on_protected_accounts if {
 	)
 		with data.rules as elev_rules_mock
 }
+
+# A READ elevation neither removes the admin's ordinary reads nor lets any write through.
+test_read_elevation_keeps_ordinary_reads_and_denies_writes if {
+	person := elevated_admin("ROLE_LEGAL_OFFICER")
+	every action in ["account.read", "account.list", "account.search"] {
+		rest.allow.allow with input as elev_input({"service_account": false, "type": "HUMAN", "id": "u-admin", "roles": ["ROLE_ADMIN"]}, action, {})
+			with data.rules as elev_rules_mock
+		every access in ["READ", "WRITE"] {
+			rest.allow.allow with input as elev_input(person, action, elev_attrs("ROLE_LEGAL_OFFICER", access, elev_now + 600))
+				with data.rules as elev_rules_mock
+		}
+	}
+	every action in ["account.close", "account.freeze", "account.update", "account.protected.propose"] {
+		not rest.allow.allow with input as elev_input(person, action, elev_attrs("ROLE_LEGAL_OFFICER", "READ", elev_now + 600))
+			with data.rules as elev_rules_mock
+	}
+}

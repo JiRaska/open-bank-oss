@@ -51,6 +51,8 @@ internal data class ElevationConfig(
 internal data class PendingElevation(
     val id: UUID,
     val subject: String,
+    /** Display only, as the requester's token named them then; null on rows written before V16. */
+    val username: String?,
     val roles: List<String>,
     val access: ElevationAccess,
     val reason: String,
@@ -64,6 +66,7 @@ internal data class PendingElevation(
         fun of(e: AdminElevation, caller: String) = PendingElevation(
             e.id,
             e.subject,
+            e.username,
             e.roles,
             e.access,
             e.reason,
@@ -134,6 +137,7 @@ internal class AdminElevationResource(
                     request,
                     settings.approvalRequired(request.restricted),
                     settings.ttlFor(request.restricted),
+                    elevationUsername(identity),
                 ),
             )
         }
@@ -148,6 +152,7 @@ internal class AdminElevationResource(
     }
 
     @POST
+    @Consumes(MediaType.APPLICATION_JSON)
     @Path("/{elevationId}/approve")
     @Authorize(action = "legal.admin-elevation.approve")
     fun approve(@PathParam("elevationId") id: UUID, body: ElevationApprovalBody?): Response {
@@ -182,7 +187,7 @@ internal class AdminElevationResource(
         val rejector = admin()
         return conflictAware {
             try {
-                Response.ok(store.reject(id, rejector, settings))
+                Response.ok(store.reject(id, rejector, settings.approvalRequired(restricted = false)))
             } catch (e: NoSuchElementException) {
                 throw NotFoundException(e)
             }

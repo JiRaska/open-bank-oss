@@ -102,11 +102,13 @@ class RestrictedClearanceHttpTest {
         val receipt = restrictedReceipt()
         val case = restrictedCase()
         val reply = restrictedReply(receipt)
+        val notification = courtNotification(receipt)
         val paths = listOf(
             "/legal-inbox/$receipt",
             "/legal-cases/$case",
             "/legal-cases/$case/restrictions",
             "/legal-replies/$reply",
+            "/legal-court-notifications/$notification",
         )
         assertAnswers(200, paths, "control, approved restricted")
         store.end(HOLDER_SUB)
@@ -115,6 +117,7 @@ class RestrictedClearanceHttpTest {
         assertAnswers(404, paths, "ordinary elevation")
         assertFalse(get("/legal-cases").body().contains(case))
         assertFalse(get("/legal-replies").body().contains(reply))
+        assertFalse(get("/legal-court-notifications").body().contains(notification.toString()))
         assertFalse(get("/legal-inbox").body().contains(receipt.toString()))
     }
 
@@ -149,9 +152,43 @@ class RestrictedClearanceHttpTest {
         val verifier = IsdsSignatureVerifier(listOf(pki.ca))
         val outcome = IsdsImport("synthetic-inbox", downloads, inbox, verifier).importMessage(MESSAGE)
         val id = (outcome as LegalDeliveryOutcome.Received).receiptId
-        val triage = """{"restricted":true,"allowedBases":["CRIMINAL_PROCEEDINGS"],"reason":"test"}"""
-        assertEquals(201, post("/legal-inbox/$id/classification", triage).statusCode())
+        // Somebody else triages: whoever classifies a receipt may not draft its reply.
+        execute(
+            "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by) " +
+                "VALUES (?, TRUE, ARRAY['CRIMINAL_PROCEEDINGS'], 'synthetic classification', 'test-intake')",
+            id,
+        )
         return id
+    }
+
+    /** A duty matched to the restricted court notice. */
+    private fun courtNotification(receipt: UUID): UUID {
+        val event = Ids.randomId()
+        val id = Ids.randomId()
+        execute(
+            "INSERT INTO legal_court_notification_trigger " +
+                "(event_id, kind, request_id, party_id, account_id, due_date, court_count) " +
+                "VALUES (?, 'ESTABLISHED', ?, ?, ?, DATE '2027-01-31', 1)",
+            event,
+            Ids.randomId(),
+            Ids.randomId(),
+            Ids.randomId(),
+        )
+        execute(
+            "INSERT INTO legal_court_notification (notification_id, event_id, receipt_id, due_date) " +
+                "VALUES (?, ?, ?, DATE '2027-01-31')",
+            id,
+            event,
+            receipt,
+        )
+        return id
+    }
+
+    private fun execute(sql: String, vararg ids: UUID) = dataSource.connection.use { db ->
+        db.prepareStatement(sql).use {
+            ids.forEachIndexed { index, id -> it.setObject(index + 1, id) }
+            assertEquals(1, it.executeUpdate())
+        }
     }
 
     private fun restrictedCase(): String {

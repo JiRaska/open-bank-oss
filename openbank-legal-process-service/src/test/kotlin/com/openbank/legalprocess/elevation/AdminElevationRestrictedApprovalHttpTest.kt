@@ -137,6 +137,8 @@ class AdminElevationRestrictedApprovalHttpTest {
         val ordinary = pending(restricted = false, subject = "ordinary-maker-sub")
         assertEquals(200, send("/$id/reject", null).statusCode())
         assertNull(store.current(MAKER_SUB))
+        assertEquals(1L, logged(id, "REJECTED", CHECKER_SUB))
+        assertNull(store.verifyChain(), "a restricted rejection keeps the chain")
         assertEquals(409, send("/$id/approve", RESTRICTED).statusCode(), "a rejected request cannot be approved")
         assertEquals(404, send("/$ordinary/reject", null).statusCode())
         assertEquals(404, send("/$ordinary/approve", ORDINARY).statusCode())
@@ -151,6 +153,51 @@ class AdminElevationRestrictedApprovalHttpTest {
         ],
     )
     fun `the requester cannot approve their own, even acknowledging it`() = refused(RESTRICTED)
+
+    @Test
+    @TestSecurity(user = "restricted-checker", roles = [ROLE_ADMIN])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = CHECKER_SUB),
+            Claim(key = "preferred_username", value = "restricted-checker"),
+        ],
+    )
+    fun `an expired restricted request is gone from the inbox, and acknowledging or rejecting it only closes it`() {
+        for ((decision, body) in listOf("approve" to RESTRICTED, "approve" to null, "reject" to null)) {
+            val id = pending(restricted = true)
+            backdate(id)
+            assertEquals(0, json.readTree(send("/pending", null, "GET").body()).size())
+            assertEquals(409, send("/$id/$decision", body).statusCode(), "$decision $body")
+            assertNull(store.live(MAKER_SUB))
+            assertNull(store.current(MAKER_SUB))
+            assertEquals(1L, logged(id, "ENDED", "system:expiry"))
+            assertEquals(0L, logged(id, "REJECTED", CHECKER_SUB) + logged(id, "APPROVED", CHECKER_SUB))
+        }
+        assertNull(store.verifyChain())
+    }
+
+    private fun backdate(id: UUID) = dataSource.connection.use { db ->
+        db.prepareStatement(
+            "UPDATE legal_admin_elevation SET requested_at = now() - interval '60 minutes' WHERE elevation_id = ?",
+        ).use {
+            it.setObject(1, id)
+            assertEquals(1, it.executeUpdate())
+        }
+    }
+
+    private fun logged(id: UUID, event: String, actor: String): Long = dataSource.connection.use { db ->
+        db.prepareStatement(
+            "SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = ? AND event = ? AND actor_subject = ?",
+        ).use {
+            it.setObject(1, id)
+            it.setString(2, event)
+            it.setString(3, actor)
+            it.executeQuery().use { rs ->
+                rs.next()
+                rs.getLong(1)
+            }
+        }
+    }
 
     private fun refused(vararg bodies: String?) {
         val id = pending(restricted = true)
