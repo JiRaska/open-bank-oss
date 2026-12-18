@@ -17,8 +17,8 @@ import yaml
 
 APP_LABEL = "app.kubernetes.io/name"
 OPA_IMAGE = (
-    "docker.io/openpolicyagent/opa:1.21.1@sha256:"
-    "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053"
+    "docker.io/openpolicyagent/opa:1.23.3@sha256:"
+    "012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74"
 )
 
 

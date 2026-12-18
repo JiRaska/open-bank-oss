@@ -23,7 +23,7 @@ import java.time.Duration
 
 /**
  * [OpaSidecarPolicyDecisionPoint] against a REAL OPA sidecar — the same image every service
- * deploys (`openpolicyagent/opa:1.21.1`, gitops services manifests) — evaluating the REAL fleet
+ * deploys (`openpolicyagent/opa:1.23.3`, gitops services manifests) — evaluating the REAL fleet
  * policy: `rest.rego` mounted from `openbank-libs/governance/policies` with `rules.yaml` staged
  * as `data/rules`, exactly the layout the OPA bundle build uses
  * (`openbank-infra/opa/build-bundle.sh`). [OpaSidecarPolicyDecisionPointTest] stubs the HTTP
@@ -124,7 +124,7 @@ class OpaSidecarPolicyDecisionPointIT {
 
     private companion object {
         /** The fleet sidecar pin (openbank-infra gitops services manifests). */
-        const val IMAGE = "openpolicyagent/opa:1.21.1"
+        const val IMAGE = "openpolicyagent/opa:1.23.3"
         const val PORT = 8181
     }
 }

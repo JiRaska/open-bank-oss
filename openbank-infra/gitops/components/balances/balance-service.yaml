@@ -252,7 +252,7 @@ spec:
         # all @Authorize-annotated endpoints in balance-service (balance.*). Bundle
         # mounted from balance-opa-bundle ConfigMap (gen-balance-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
