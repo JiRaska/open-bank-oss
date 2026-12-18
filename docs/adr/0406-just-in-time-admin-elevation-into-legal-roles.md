@@ -93,6 +93,14 @@ returns 503. Requests admitted by this filter increment
 `openbank_legal_admin_elevation_requests_total{access}` before the resource authorization and
 handler run. An increase triggers `LegalAdminElevationInUse` at warning severity.
 
+Quarkus refuses a caller without the method's `@RolesAllowed` role before any request filter runs.
+Those attempts are recorded from the authorization-failure event, after the refusal. Nothing was
+served, so a failed write there is logged and cannot turn into a 503.
+
+A sequence number is the locked head plus one, so an append that rolls back leaves no gap.
+audit-service records every link it accepts: a redelivery of any of them is a no-op, and a
+different link at a used position is refused and goes to the dead-letter topic.
+
 ### D5. Sandbox on, production off
 
 `openbank.authz.admin-elevation.enabled` defaults to `false`. The sandbox legal-process manifest
@@ -110,8 +118,14 @@ explicit allowlist, and the configuration files on it are pinned to their exact 
 
 Neither control covers someone deliberately labelling a production deployment `sandbox` and
 enabling the flag there. That is left to review of the manifest and access to the cluster. The gate
-alone also cannot see configuration outside this repository, names assembled at run time or
-compressed content; the runtime check still applies to those.
+alone also cannot see configuration outside this repository, names assembled at run time, other
+encodings or compressed content; the runtime check still applies to those.
+
+**Reuse of the sandbox path.** The legal-process component is one plain manifest directory without
+a per-environment overlay, so the three settings (flag on, label `sandbox`, approval off) sit in it.
+Pointing another cluster at that path would enable elevation there and also satisfy the runtime
+check. Today one Argo CD application uses it. Before a second environment does, these three entries
+must move to a sandbox-only overlay or be removed; a comment beside them says so.
 
 ### D6. Admin-ui
 
@@ -126,11 +140,25 @@ service remains the control.
 `rules.yaml: admin_elevation.excluded_actions` (today `legal.court-notification.unmatched.read`)
 is refused even under a WRITE elevation. See Open questions.
 
+**Restricted receipt visibility: a working default, not an owner decision.** This is the one place
+that states the rule; `restrictedAccess` in `LegalInboxResource.kt` implements it, and changing it
+means changing those two. In the legal inbox a receipt triaged as restricted is visible only to:
+
+1. a holder of `legal:restricted`. No realm role carries it yet, so today this admits nobody;
+2. `ROLE_LEGAL_COUNSEL` and `ROLE_LEGAL_SUPERVISOR`, until a realm role carries that permission;
+3. the person who triaged it as restricted: the same token `sub`, while holding
+   `ROLE_LEGAL_INTAKE` directly. Receipts triaged before the `sub` was recorded do not qualify.
+
+Rules 2 and 3 never apply under an admin elevation, nor to a triage made under one. For everyone
+else the receipt does not exist: 404, and absent from the list, its pages and their counts. Cases,
+replies and court notifications still require `legal:restricted` itself.
+
 ## Open questions
 
 1. **Tipping-off and AML scopes (owner decision).** Should an elevation ever reach
    `legal:restricted` or AML-sourced restrictions? Default here: no. Admitting them would need a
    separate, stricter elevation (mandatory second approver in every environment, shorter TTL).
+   The owner should also confirm or replace the D7 rule for who sees a restricted receipt.
 2. ~~Should the log also be forwarded into audit-service's ADR-0133 chain?~~ Resolved by D4:
    every post-V14 commitment is chained and watermarked there; legacy chains without an exact
    independent watermark deliberately fail verification rather than being silently blessed.

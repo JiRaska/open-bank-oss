@@ -10,6 +10,12 @@ plugins {
 // default ~512 MiB heap that OOMed fleet-wide (2026-11-18). Statement-service convention (#16805).
 tasks.test {
     maxHeapSize = "2g"
+    // AdminElevationBootTest starts the packaged application as its own process (ADR-0406 D5).
+    dependsOn("quarkusBuild")
+    systemProperty(
+        "openbank.test.quarkus-run-jar",
+        layout.buildDirectory.file("quarkus-app/quarkus-run.jar").get().asFile.absolutePath,
+    )
 }
 
 dependencies {

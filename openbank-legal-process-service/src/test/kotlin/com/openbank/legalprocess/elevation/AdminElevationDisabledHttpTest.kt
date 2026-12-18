@@ -13,12 +13,12 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.util.UUID
 import javax.sql.DataSource
 
 /** Default config: the flag is OFF (production shape). */
@@ -32,6 +32,9 @@ class AdminElevationDisabledHttpTest {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    internal lateinit var store: PostgresAdminElevationStore
+
     @TestHTTPResource("/api/v1")
     lateinit var api: URI
 
@@ -44,7 +47,7 @@ class AdminElevationDisabledHttpTest {
             Claim(
                 key = "azp",
                 value = "openbank-admin-ui",
-            ), Claim(key = "sub", value = "off-sub"), Claim(key = "preferred_username", value = "off-admin"),
+            ), Claim(key = "sub", value = PLANTED_SUBJECT), Claim(key = "preferred_username", value = "off-admin"),
         ],
     )
     fun `flag off - requesting is 403 and even a live record in the database grants nothing`() {
@@ -58,17 +61,9 @@ class AdminElevationDisabledHttpTest {
         assertEquals(403, response.statusCode())
 
         // A record smuggled in (or left over from when the flag was on) must not elevate anyone.
-        dataSource.connection.use { db ->
-            db.prepareStatement(
-                """
-                INSERT INTO legal_admin_elevation (elevation_id, subject, roles, access, reason, ticket_ref, status, granted_at, expires_at)
-                VALUES (?, 'off-admin', ARRAY['ROLE_LEGAL_OFFICER'], 'WRITE', 'Repair a stuck legal case for issue triage', '#1', 'ACTIVE', now(), now() + interval '1 hour')
-                """.trimIndent(),
-            ).use {
-                it.setObject(1, UUID.randomUUID())
-                it.executeUpdate()
-            }
-        }
+        // AdminElevationHttpTest proves that this exact record elevates this subject with the flag on.
+        plantLiveElevation(dataSource)
+        assertNotNull(store.live(PLANTED_SUBJECT), "the record is live, so only the flag can refuse it")
         val cases = client.send(
             HttpRequest.newBuilder(URI.create("$api/legal-cases")).GET().build(),
             HttpResponse.BodyHandlers.ofString(),

@@ -94,6 +94,8 @@ flowchart LR
 - **Tipping-off.** Criminal-proceedings and financial-intelligence bases always produce a
   `restricted` reply, which cannot be lowered. Without the `legal:restricted` clearance
   (legal-orders operating model (PR #17943) D5) a restricted reply does not exist: 404, absent from lists and counts.
+  The same holds for drafting a reply to a restricted receipt. Who may see a
+  restricted receipt in the inbox is the rule in ADR-0406 D7; an admin elevation never does.
 - **Recipient.** The ISDS box id of the verified sender of the inbound message. Unverified
   inbound ⇒ no recipient; only a supervisor may name a box, with a reason, audited.
 - **Four eyes.** The approver approves the exact content digest they reviewed; the maker, a
