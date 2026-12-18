@@ -258,13 +258,6 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-      ports:
-        - protocol: TCP
-          port: 8116
-    - from:
-        - namespaceSelector:
-            matchLabels:
               kubernetes.io/metadata.name: envoy-gateway-system
       ports:
         - protocol: TCP
@@ -352,13 +345,6 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-      ports:
-        - protocol: TCP
-          port: 8127
-    - from:
-        - namespaceSelector:
-            matchLabels:
               kubernetes.io/metadata.name: envoy-gateway-system
       ports:
         - protocol: TCP
@@ -408,13 +394,6 @@ spec:
       ports:
         - protocol: TCP
           port: 8085
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-      ports:
-        - protocol: TCP
-          port: 8115
     - from:
         - namespaceSelector:
             matchLabels:
@@ -585,6 +564,9 @@ spec:
               kubernetes.io/metadata.name: accounts
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: billing
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: customer-edge
         - namespaceSelector:
             matchLabels:
@@ -626,13 +608,6 @@ spec:
       ports:
         - protocol: TCP
           port: 8085
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-      ports:
-        - protocol: TCP
-          port: 8102
     - from:
         - namespaceSelector:
             matchLabels:

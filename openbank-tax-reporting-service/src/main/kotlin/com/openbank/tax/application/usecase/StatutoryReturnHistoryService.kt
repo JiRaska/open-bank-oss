@@ -28,6 +28,13 @@ class StatutoryReturnHistoryService(
         return ReturnHistoryPage(page, next)
     }
 
+    /**
+     * Every revision, unpaged, HEADERS ONLY — backs the deprecated `GET /api/v1/statutory-returns`.
+     * The list response never carried lines, so loading them per revision (as the lifecycle
+     * repository does) was an N+1 whose result was thrown away.
+     */
+    suspend fun all(): List<StatutoryReturn> = history.allHeaders()
+
     /** Every revision of the same return, entity and period as [id] — the correction chain, oldest first. */
     suspend fun revisionsOf(id: java.util.UUID): List<StatutoryReturn> {
         val anchor = returns.get(id)

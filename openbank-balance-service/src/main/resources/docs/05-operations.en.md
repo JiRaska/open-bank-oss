@@ -63,6 +63,21 @@ _These are design-target SLOs for a production-shaped deployment — they are no
    - bot fraud testing → contact fraud-detection
 3. Mitigation: widen retry with exponential backoff in the transaction-service consumer
 
+### Concurrent hold placement
+
+New holds for the same account and currency wait for the same PostgreSQL balance
+row lock. Once the lock is acquired, Balance rechecks the hold's reference and
+evaluates cover against the current value-date balance. A repeated request with
+the same account, currency and reference returns the original hold ID without
+reserving funds again. A new reservation and its `HOLD_PLACED` outbox event commit
+together. Requests with distinct references still require sufficient cover.
+
+If latency rises on hold placement, compare PostgreSQL lock waits with hold
+latency for that interval. When a client times out before receiving a hold ID,
+reuse the original reference to recover the outcome. A rollback to the previous
+Balance image requires no schema migration. Existing holds and outbox records
+remain in place.
+
 ### Booked vs ledger divergence
 
 A daily recon job (see `04-data.md`) emits a `balance.reconciliation.diverged.v1` event. Actions:

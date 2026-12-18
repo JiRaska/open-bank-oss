@@ -5,6 +5,7 @@ package com.openbank.statement.infrastructure.client
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.libs.web.SyntheticTaintClientFilter
+import com.openbank.statement.domain.model.CreditDebit
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
 import io.smallrye.mutiny.Uni
@@ -35,7 +36,11 @@ data class TransactionDto(
     val valueDate: String? = null,
     val description: String? = null,
     val status: String? = null,
+    val exchangeLegs: List<ExchangeLegDto>? = null,
 )
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class ExchangeLegDto(val currencyCode: String, val amount: BigDecimal, val direction: CreditDebit)
 
 /** transaction-service search envelope: {"data":[...],"count","limit","offset"}. */
 @JsonIgnoreProperties(ignoreUnknown = true)

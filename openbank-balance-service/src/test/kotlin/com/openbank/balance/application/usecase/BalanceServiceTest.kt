@@ -579,6 +579,11 @@ class BalanceServiceTest {
             }
         override suspend fun save(hold: BalanceHold): BalanceHold = hold.also { saved += it }
         override suspend fun update(hold: BalanceHold): BalanceHold = hold
+        override suspend fun withReservationLock(
+            accountId: UUID,
+            currency: String,
+            reserve: suspend () -> BalanceHold,
+        ): BalanceHold = reserve()
         override suspend fun saveWithEvent(hold: BalanceHold, balance: Balance, event: BalanceEvent): BalanceHold =
             hold.also {
                 saved += it

@@ -112,6 +112,9 @@ interface HoldRepository {
 
     suspend fun update(hold: BalanceHold): BalanceHold
 
+    /** Serialize cover decisions for one pocket with its ledger projection in the same transaction. */
+    suspend fun withReservationLock(accountId: UUID, currency: String, reserve: suspend () -> BalanceHold): BalanceHold
+
     /**
      * Transactional outbox (#8510): persists [hold], applies the reservation to [balance] and
      * writes the HOLD_PLACED [event] row — all in ONE transaction, so the state change and its
