@@ -21,6 +21,9 @@ import zipfile
 
 API = "https://api.github.com"
 MAX_PAGES = 100
+# Six money-path-only nights can precede the latest weekly baseline.
+BASELINE_MODULE_LOOKBACK = 8
+BASELINE_NARROW_MARKER = "Record money-path-only baseline schedule"
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
 MAX_JSON_BYTES = 4 * 1024 * 1024
 MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
@@ -128,6 +131,24 @@ def _gate_specs(selector):
              "summary": artifact.removeprefix("perf-reports-") + "-summary.json",
              "envelope": artifact.removeprefix("perf-reports-") + "-run.json"}
             for artifact, job in selector.EXPECTED_GATE]
+
+
+def _baseline_money_path_only(metadata, jobs, money_path_job):
+    # Runs metadata gives the event, not the triggering cron. Require the exact
+    # workflow step tied to that cron, never a weekday or mere artifact absence.
+    if metadata["event"] != "schedule":
+        return False
+    matches = [job for job in jobs if job.get("name") == money_path_job]
+    if len(matches) != 1 or any(
+        str(job.get("name", "")).startswith("k6 module read baseline (")
+        and job.get("conclusion") != "skipped" for job in jobs
+    ):
+        return False
+    steps = matches[0].get("steps")
+    if not isinstance(steps, list):
+        return False
+    markers = [step for step in steps if isinstance(step, dict) and step.get("name") == BASELINE_NARROW_MARKER]
+    return len(markers) == 1 and markers[0].get("status") == "completed" and markers[0].get("conclusion") == "success"
 
 
 def _baseline_policies(jobs, start, specs, selector):
@@ -274,21 +295,40 @@ def stage_performance(repo_root, repo_slug, fetch_json, fetch_bytes, *, safe_arc
             "artifact": "perf-reports-security-abuse", "job": "k6 security abuse (product-catalog, auth on)",
             "summary": "security-abuse-summary.json", "envelope": "security-abuse-run.json"}]),
     ]
+    candidates_by_workflow, jobs_by_run = {}, {}
     for workflow, lane, specs in sources:
-        pages = _pages(fetch_json, f"{API}/repos/{repo_slug}/actions/workflows/{workflow}/runs?branch=main&status=completed", "workflow_runs")
-        for page in pages:
-            for metadata in page["workflow_runs"]:
-                _trusted_run(metadata, repo_slug, workflow, selector)
-        candidates = selector.ordered_runs(pages)
-        source = {"workflow": workflow, "lane": lane, "run_id": None, "attempt": None, "scope": "absent",
+        if workflow not in candidates_by_workflow:
+            pages = _pages(fetch_json, f"{API}/repos/{repo_slug}/actions/workflows/{workflow}/runs?branch=main&status=completed", "workflow_runs")
+            for page in pages:
+                for metadata in page["workflow_runs"]:
+                    _trusted_run(metadata, repo_slug, workflow, selector)
+            candidates_by_workflow[workflow] = selector.ordered_runs(pages)
+        candidates = candidates_by_workflow[workflow]
+        module_baselines_only = lane == "baseline-modules"
+        if module_baselines_only:
+            candidates = candidates[:BASELINE_MODULE_LOOKBACK]
+        source = {"workflow": workflow, "lane": "baseline" if module_baselines_only else lane,
+                  "run_id": None, "attempt": None, "scope": "absent",
                   "expected": [{"scenario_id": spec["scenario_id"], "component": spec["component"],
                                 **({"ambiguous": True} if spec.get("ambiguous") else {})} for spec in specs],
                   "selected": [], "missing": []}
         result["sources"].append(source)
         for metadata in candidates:
             run_id = metadata["id"]
-            jobs_pages = _pages(fetch_json, f"{API}/repos/{repo_slug}/actions/runs/{run_id}/jobs?filter=latest", "jobs")
-            jobs = [job for page in jobs_pages for job in page["jobs"]]
+            if run_id not in jobs_by_run:
+                jobs_pages = _pages(fetch_json, f"{API}/repos/{repo_slug}/actions/runs/{run_id}/jobs?filter=latest", "jobs")
+                jobs_by_run[run_id] = [job for page in jobs_pages for job in page["jobs"]]
+            jobs = jobs_by_run[run_id]
+            if lane in {"baseline", "baseline-modules"} and _baseline_money_path_only(
+                metadata, jobs, "k6 money-path read baseline"
+            ):
+                if module_baselines_only:
+                    continue
+                if len(specs) > 1:
+                    # Each source keeps the real run identity for its disjoint scenarios.
+                    sources.append((workflow, "baseline-modules", specs[1:]))
+                    specs = specs[:1]
+                    source["expected"] = source["expected"][:1]
             start = _date(selector, metadata["run_started_at"])
             if lane == "smoke":
                 log = ""

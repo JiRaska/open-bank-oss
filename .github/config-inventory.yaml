@@ -75,6 +75,31 @@ github:
       variables:
         []
   unprovisioned:
+    - kind: secret
+      names: [AI_EVAL_METRICS_TOKEN]
+      reason: "optional credential for the CI metrics gateway; versioned offline evaluation artifacts remain available without live publication"
+      issue: 19160
+      review_by: 2027-01-15
+    - kind: variable
+      names: [ADR0356_OWNED_TXN_READ_ENABLED]
+      reason: "repository-level pilot switch stays unset until an independently approved sandbox fixture is available"
+      issue: 7284
+      review_by: 2027-01-15
+    - kind: variable
+      names:
+        - ADR0356_OWNED_READ_EDGE_URL
+        - ADR0356_OWNED_READ_CLIENT_ID
+        - ADR0356_OWNED_READ_PARTY_ID
+        - ADR0356_OWNED_READ_ACCOUNT_ID
+        - ADR0356_OWNED_READ_TRANSFER_ID
+      reason: "the protected adr-0356-owned-transaction-read environment awaits its approved sandbox origin and fixture binding"
+      issue: 7284
+      review_by: 2027-01-15
+    - kind: secret
+      names: [ADR0356_OWNED_READ_TOKEN]
+      reason: "short-lived sandbox service token must be supplied to the approved protected environment for an authorized run"
+      issue: 7284
+      review_by: 2027-01-15
     - kind: variable
       names: [TRANSACTION_COMPAT_BROKER_READ_URL, TRANSACTION_COMPAT_BROKER_READ_USERNAME]
       reason: "the Broker owner must pin the reviewed HTTPS origin and dedicated read-only principal in the protected transaction-compat-broker-read environment before exact verification"

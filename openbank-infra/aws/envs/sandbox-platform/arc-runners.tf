@@ -627,11 +627,11 @@ resource "kubectl_manifest" "nodepool_runners" {
             { key = "karpenter.k8s.aws/instance-cpu", operator = "In", values = [tostring(local.runner_node_vcpu)] },
             # Require local NVMe (d-family: c6gd/c7gd/m6gd/m7gd/r6gd/…) so instance-store
             # RAID0 ephemeral (set on the runners EC2NodeClass) is always present. This
-            # narrows the spot pool to d-families — acceptable: arm64 d-family spot in
-            # eu-north-1a is deep, and the build-speed win outweighs the marginal
-            # interruption-diversity cost. ('t' burstable family dropped: no d variants.)
+            # narrows the spot pool to d-families. Keep the existing discovery subnets
+            # in all three zones eligible so a single-zone Spot shortage cannot exclude
+            # the other offerings. Runner workspace, Docker storage and tool cache are local.
             { key = "karpenter.k8s.aws/instance-local-nvme", operator = "Gt", values = ["0"] },
-            { key = "topology.kubernetes.io/zone", operator = "In", values = ["eu-north-1a"] }
+            { key = "topology.kubernetes.io/zone", operator = "In", values = ["eu-north-1a", "eu-north-1b", "eu-north-1c"] }
           ]
           nodeClassRef = {
             group = "karpenter.k8s.aws"

@@ -350,9 +350,8 @@ If a charter later gains that capability, add the upstream read rule in the same
 
 ### Catalog readers (product-catalog would-DENY triage)
 
-The published catalog no longer admits the shared `openbank-services` principal. Four readers move
-to their own identity with the `catalog:read` scope, granted by name in
-`product_catalog_rest_ext.rego` (`service-named-catalog-read`).
+Catalog machine readers use their dedicated identities with the `catalog:read` scope.
+`product_catalog_rest_ext.rego` grants `catalog.read` to those identities.
 
 | Keycloak client | Live change | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
 |---|---|---|---|---|
@@ -360,10 +359,83 @@ to their own identity with the `catalog:read` scope, granted by name in
 | `openbank-document` | add default client scope `catalog:read` | unchanged | unchanged | unchanged |
 | `openbank-billing` | add default client scope `catalog:read` | unchanged | unchanged | unchanged |
 | `openbank-lending` | add default client scope `catalog:read` | unchanged | unchanged | unchanged |
+| `openbank-interest` | verify or reconcile default client scope `catalog:read` on the existing Ledger client | unchanged | unchanged | unchanged |
 
-Order: create the card-issuance client and seed its KV entry BEFORE the gitops change syncs (its env
-ref is `optional: false`); add the three scopes BEFORE the service images that select the named
-client deploy, or their catalog reads lose `CATALOG_SCOPE_READ` and stay denied once enforced.
+Create the card-issuance client and seed its KV entry before GitOps syncs its required
+environment binding. Reconcile each reader's default scope before the service starts using its
+dedicated client to read Catalog.
+
+Interest uses the existing `openbank-interest` client for Catalog and Ledger. Check the persisted
+realm after deploying the Catalog policy. The realm template declares the default scope. An
+existing realm can still require explicit reconciliation. Use the existing read-only admin
+session. The check reports default scope assignment and the configured inclusion of the Catalog
+scope in the token's `scope` claim, without obtaining a workload token.
+
+```bash
+(
+  set -e -o pipefail
+  interest_client_id=$($KC get clients -r openbank -q clientId=openbank-interest --fields id,clientId |
+    jq -er '[.[] | select(.clientId == "openbank-interest") | .id]
+      | if length == 1 and (.[0] | type) == "string" and (.[0] | length) > 0
+        then .[0] else error("Expected one Interest client with an ID") end')
+  $KC get "clients/$interest_client_id/default-client-scopes" -r openbank --fields name,attributes |
+    jq -e '
+      if type != "array" or any(.[]; type != "object" or (.name | type) != "string")
+      then error("Expected default client scope entries") else . end
+      | [.[] | select(.name == "catalog:read")] as $catalog
+      | {
+          profileDefault: ([.[] | select(.name == "profile")] | length == 1),
+          rolesDefault: ([.[] | select(.name == "roles")] | length == 1),
+          catalogReadDefault: ($catalog | length == 1),
+          catalogReadInTokenScope:
+            (if ($catalog | length) == 0 then "not-assigned"
+             elif ($catalog | length) != 1 then "unknown"
+             elif ($catalog[0].attributes | type) != "object" then "unknown"
+             else $catalog[0].attributes["include.in.token.scope"] as $include
+               | if $include == null then "default-enabled"
+                 elif ($include | type) != "string" then "unknown"
+                 elif ($include | ascii_downcase) == "true" then "enabled"
+                 else "disabled" end
+             end)
+        }
+      | if .profileDefault and .rolesDefault and .catalogReadDefault then .
+        else error("Interest client lacks a required default scope: \(.)") end'
+)
+```
+
+[Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/server-spi/src/main/java/org/keycloak/models/ClientScopeModel.java)
+includes the scope by default when its attributes map is present and the flag is absent. An
+unavailable attributes map leaves inclusion unknown. A duplicate Catalog scope also needs owner
+review. When the scope is assigned but inclusion is disabled, Catalog cannot derive
+`CATALOG_SCOPE_READ` from that scope. Review the shared scope definition and its other consumers
+before changing it.
+
+If the scope is missing, the realm owner reconciles the default scope on that client through the
+additive change procedure above. Keep its existing Ledger grants and credential. A clean
+configuration check establishes what is persisted. Then verify that the Interest event-cursor poll
+succeeds and observe comparable signed Product IR inputs separately.
+
+
+Use the same bounded time window for the Interest cursor outcome and Catalog's route/status
+counts for `GET /api/v2/events`. Those Catalog counts include all callers. Use an existing
+approved trace correlation when attributing a status to Interest, and leave the caller unknown
+when only aggregates are available.
+
+- **401 from Catalog.** Start with authentication. Check the effective Interest Catalog client
+  and target route, then the effective Catalog listener and issuer settings. Ask the owner to
+  check the existing sanitized authentication outcome for that request.
+- **403 from Catalog.** Check both authorization layers. The resource requires
+  `CATALOG_SCOPE_READ` for the Interest service account. Catalog derives it from `catalog:read`
+  in the configured token scope claim. The OPA rule for `catalog.read` also requires the
+  named Interest service principal and `ROLE_API`. Check the effective enforcement mode.
+  The Catalog component declares advisory mode (`AUTHZ_ENFORCE=false`), so a policy denial
+  in that mode cannot explain a 403. Catalog's `openbank_authz_decisions_total` with
+  `action="catalog.read"` and `outcome="deny"` distinguishes observed policy denials by the
+  `enforced` label. Several routes share this action. Absence of the series alone leaves the
+  layer unconfirmed, including when a request stops at the resource role check.
+
+Record only outcome classes, timestamps and counts. Keep tokens, identity claims and raw
+decision inputs out of the report.
 
 ### Tax reporting — pension read models (#12425)
 

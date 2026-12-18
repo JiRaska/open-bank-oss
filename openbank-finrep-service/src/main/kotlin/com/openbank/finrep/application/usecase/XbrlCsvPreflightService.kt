@@ -8,6 +8,7 @@ import com.openbank.finrep.application.port.inbound.GetFinrepTemplateQuery
 import com.openbank.finrep.application.port.inbound.GetXbrlCsvPreflightQuery
 import com.openbank.finrep.application.port.inbound.XbrlCsvPreflightUseCase
 import com.openbank.finrep.domain.model.EbaReportingFramework42
+import com.openbank.finrep.domain.model.FinrepTemplate
 import com.openbank.finrep.domain.model.XbrlCsvBlocker
 import com.openbank.finrep.domain.model.XbrlCsvPreflight
 import com.openbank.finrep.domain.model.XbrlCsvPreflightState
@@ -20,8 +21,10 @@ import jakarta.enterprise.context.ApplicationScoped
 @ApplicationScoped
 class XbrlCsvPreflightService(private val finrepUseCase: FinrepUseCase) : XbrlCsvPreflightUseCase {
 
-    override suspend fun getPreflight(query: GetXbrlCsvPreflightQuery): XbrlCsvPreflight {
-        val template = finrepUseCase.getTemplate(GetFinrepTemplateQuery(query.templateId, query.asOf))
+    override suspend fun getPreflight(query: GetXbrlCsvPreflightQuery): XbrlCsvPreflight =
+        assess(finrepUseCase.getTemplate(GetFinrepTemplateQuery(query.templateId, query.asOf)))
+
+    override fun assess(template: FinrepTemplate): XbrlCsvPreflight {
         val blockers = buildList {
             if (template.hasDataGaps) {
                 val reasons = template.dataGaps.map { it.reason }.distinct().joinToString(" ")

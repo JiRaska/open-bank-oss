@@ -853,6 +853,10 @@ jobs:
       OB_SELFTEST_TRACE: require
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Gates execute PR-controlled code (e.g. the owner-export fixtures); no step needs a
+          # persisted token: the repo is public and every fetch is anonymous.
+          persist-credentials: false
 
       - name: gh-call-counter install
         continue-on-error: true

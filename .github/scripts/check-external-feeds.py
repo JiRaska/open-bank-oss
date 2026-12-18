@@ -287,6 +287,7 @@ FEEDS = [
 # External URLs that exist in a scanned YAML but cannot be probed by an unauthenticated CI job.
 # Each needs a reason. This list is the thing a human has to justify, not the coverage.
 NOT_PROBED = [
+    ("https://dora.dev/guides/dora-metrics/", "human-facing methodology reference in Grafana dashboards; no application fetches it"),
     ("https://api.github.com", "authenticated API, not a data feed; failure is loud at call time"),
     ("https://api.deepinfra.com/v1/openai", "authenticated LLM gateway; needs a key"),
     # Card scheme developer sandboxes (ADR-0283 phase 2, #8810). Both refuse an unauthenticated
@@ -346,6 +347,7 @@ NOT_PROBED = [
     ("https://grafana-community.github.io", "Helm chart repository (grafana-community successor charts); deploy-time, a failure blocks the Argo CD sync"),
     ("https://open-telemetry.github.io", "Helm chart repository; deploy-time"),
     ("https://prometheus-community.github.io", "Helm chart repository; deploy-time"),
+    ("https://aquasecurity.github.io/helm-charts/", "Helm chart repository (Trivy Operator, ADR-0408); deploy-time"),
     ("https://argoproj.github.io", "Helm chart repository; deploy-time"),
     ("https://charts.external-secrets.io", "Helm chart repository; deploy-time"),
     ("https://charts.fairwinds.com", "Helm chart repository; deploy-time"),

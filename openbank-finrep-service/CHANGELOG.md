@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v0.22.0...finrep-service-v1.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* POST /api/v1/finrep/submissions/{id}/submit on a PACKAGED return now answers 409 NOT_APPROVED; it must be approved by a different person first. A return packaged before V2 has no frozen content and must be packaged again.
+
+### Features
+
+* regulatory submission register (statutory history, FINREP four-eyes, admin-ui register) ([#19215](https://github.com/JiRaska/open-bank-oss/issues/19215)) ([fa14ec1](https://github.com/JiRaska/open-bank-oss/commit/fa14ec151d8b1a246ce9cb114a55ef6bbd6e198a))
+
 ## [0.22.0](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v0.21.0...finrep-service-v0.22.0) (2026-12-08)
 
 

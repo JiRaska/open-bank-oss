@@ -10,6 +10,7 @@ import { Bot, Boxes, CheckCircle2, CircleAlert, Eye, FileJson, Link2, ListChecks
 import { AuthGuard, Can } from '@/components/auth/AuthGuard'
 import { resolveCatalogReviewCapability, type CatalogReviewCapability } from '@/lib/catalog-review-capability'
 import { catalogFieldValue, catalogSchemaFields, type CatalogSchemaField, withCatalogFieldValue } from '@/lib/catalog-schema-form'
+import { parseStudioDraft, parseStudioRevisions, serializeStudioJson } from '@/lib/product-studio-json'
 import { catalogRevisionEditorDocument, diffCatalogDocuments } from '@/lib/catalog-structural-diff'
 import {
   addOfferingRelationship,
@@ -41,10 +42,22 @@ function seed(schema: unknown): unknown {
   if (Array.isArray(node.enum) && node.enum.length) return node.enum[0]
   if (node.type === 'object') {
     const properties = (node.properties ?? {}) as Record<string, unknown>
-    const conditionalRequired = ((node.allOf ?? []) as Array<Record<string, unknown>>)
-      .flatMap(rule => ((rule.then as Record<string, unknown> | undefined)?.required ?? []) as string[])
-    const required = [...new Set([...((node.required ?? []) as string[]), ...conditionalRequired])]
-    return Object.fromEntries(required.map(key => [key, seed(properties[key])]))
+    const required = (node.required ?? []) as string[]
+    const draft: Record<string, unknown> = Object.fromEntries(
+      required.map(key => [key, seed(properties[key])]),
+    )
+    const rules = (node.allOf ?? []) as Array<{
+      if?: { properties?: Record<string, { const: unknown }> }
+      then?: { required?: string[] }
+    }>
+    for (const rule of rules) {
+      const conditions = Object.entries(rule.if?.properties ?? {})
+      if (!conditions.every(([key, condition]) => !(key in draft) || draft[key] === condition.const)) continue
+      for (const key of rule.then?.required ?? []) {
+        if (!(key in draft)) draft[key] = seed(properties[key])
+      }
+    }
+    return draft
   }
   if (node.type === 'array') return []
   if (node.type === 'boolean') return false
@@ -140,7 +153,7 @@ export default function ProductStudioPage() {
   const currentApprovalError = approvalKeyLoaded === approvalKey ? approvalError : ''
   const publishedRevision = revisions.find(item => item.state === 'PUBLISHED')
   const parsedDraft = useMemo(() => {
-    try { return draftText ? JSON.parse(draftText) as Record<string, unknown> : null } catch { return null }
+    try { return draftText ? parseStudioDraft(draftText) : null } catch { return null }
   }, [draftText])
   const savedDraftMatchesEditor = Boolean(selectedRevision && parsedDraft &&
     diffCatalogDocuments(catalogRevisionEditorDocument(selectedRevision), parsedDraft).length === 0)
@@ -232,7 +245,7 @@ export default function ProductStudioPage() {
     if (!id) { setRevisions([]); return }
     try {
       const rows = await catalogV2Operation(
-        'listOfferingRevisionsV2', { pathParameters: { id } },
+        'listOfferingRevisionsV2', { pathParameters: { id }, parseResponse: parseStudioRevisions },
       )
       setRevisions(rows); setRevisionId(current => rows.some(row => row.id === current) ? current : rows[0]?.id ?? '')
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
@@ -272,7 +285,7 @@ export default function ProductStudioPage() {
   }, [fetchReviewCapability])
   useEffect(() => {
     const nextDraft = selectedRevision
-      ? JSON.stringify(catalogRevisionEditorDocument(selectedRevision), null, 2)
+      ? serializeStudioJson(catalogRevisionEditorDocument(selectedRevision), 2)
       : ''
     const loaded = draftServerRef.current
     if (loaded.revisionId === selectedRevision?.id && loaded.text === nextDraft) return
@@ -304,7 +317,7 @@ export default function ProductStudioPage() {
     if (!parsedDraft) return
     const value = field.type === 'enum-array' ? raw : field.type === 'boolean' ? raw === true : field.type === 'integer' || field.type === 'number'
       ? (raw === '' ? '' : Number(raw)) : raw
-    setDraftText(JSON.stringify(withCatalogFieldValue(parsedDraft, field.path, value), null, 2))
+    setDraftText(serializeStudioJson(withCatalogFieldValue(parsedDraft, field.path, value), 2))
     setValidationState('idle')
     setReview(null)
   }
@@ -357,9 +370,9 @@ export default function ProductStudioPage() {
   const addRelationship = () => {
     if (!parsedDraft || !selectedOffering || !relationshipTargetId) return
     try {
-      setDraftText(JSON.stringify(addOfferingRelationship(parsedDraft, selectedOffering.id, {
+      setDraftText(serializeStudioJson(addOfferingRelationship(parsedDraft, selectedOffering.id, {
         kind: relationshipKind, targetOfferingId: relationshipTargetId,
-      }), null, 2))
+      }), 2))
       setValidationState('idle')
       setReview(null)
     } catch (error) {
@@ -369,7 +382,7 @@ export default function ProductStudioPage() {
 
   const removeRelationship = (relationship: DraftRelationship) => {
     if (!parsedDraft) return
-    setDraftText(JSON.stringify(removeOfferingRelationship(parsedDraft, relationship), null, 2))
+    setDraftText(serializeStudioJson(removeOfferingRelationship(parsedDraft, relationship), 2))
     setValidationState('idle')
     setReview(null)
   }
@@ -377,9 +390,9 @@ export default function ProductStudioPage() {
   const applyBundleProposal = (targetOfferingId: string) => {
     if (!parsedDraft || !selectedOffering) return
     try {
-      setDraftText(JSON.stringify(addOfferingRelationship(parsedDraft, selectedOffering.id, {
+      setDraftText(serializeStudioJson(addOfferingRelationship(parsedDraft, selectedOffering.id, {
         kind: 'BUNDLE', targetOfferingId,
-      }), null, 2))
+      }), 2))
       setValidationState('idle')
       setReview(null)
     } catch (error) {
@@ -410,11 +423,12 @@ export default function ProductStudioPage() {
       eligibility: (baseContent?.eligibility ?? []) as RevisionRequest['eligibility'],
       relationships: (baseContent?.relationships ?? []) as RevisionRequest['relationships'],
       documentCodes: (baseContent?.documentCodes ?? []) as RevisionRequest['documentCodes'],
+      ...(baseContent?.behaviour === undefined ? {} : { behaviour: baseContent.behaviour as RevisionRequest['behaviour'] }),
       effectiveFrom: null,
       effectiveTo: null,
     }
     void run('revision:create', () => catalogV2Operation('createOfferingRevisionV2', {
-      pathParameters: { id: selectedOffering.id }, body,
+      pathParameters: { id: selectedOffering.id }, body, serializeBody: serializeStudioJson,
     }), t('Draft vytvořen; doplňte povinná pole schématu', 'Draft created; complete the schema-required fields'))
   }
 
@@ -423,7 +437,7 @@ export default function ProductStudioPage() {
     if (!parsedDraft) { setMessage(t('Draft není validní JSON', 'Draft is not valid JSON')); return }
     void run('revision:save', () => catalogV2Operation('replaceOfferingRevisionV2', {
       pathParameters: { offeringId: selectedRevision.offeringId, revisionId: selectedRevision.id },
-      headers: { 'If-Match': `"${selectedRevision.revision}"` }, body: parsedDraft as RevisionRequest,
+      headers: { 'If-Match': `"${selectedRevision.revision}"` }, body: parsedDraft as RevisionRequest, serializeBody: () => draftText,
     }), t('Draft uložen', 'Draft saved'))
   }
 

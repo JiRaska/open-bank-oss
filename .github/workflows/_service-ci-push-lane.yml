@@ -66,6 +66,14 @@ jobs:
       run: bash -e "$SERVICE_CI_HELPERS/remote-build-cache.sh"
     - name: Normalize DOCKER_HOST for Testcontainers (#873)
       run: bash -e "$SERVICE_CI_HELPERS/normalize-docker-host.sh"
+    - name: Pre-warm pinned public images for hosted PR builds
+      if: >-
+        github.event_name == 'pull_request' && runner.environment == 'github-hosted' &&
+        contains(fromJSON('["openbank-statement-service","openbank-lending-service","openbank-customer-edge","openbank-kyb-service"]'), inputs.service)
+      timeout-minutes: 8
+      env:
+        SERVICE: ${{ inputs.service }}
+      run: bash -e "$SERVICE_CI_HELPERS/prewarm-public-images.sh"
     - name: Raise fs.aio-max-nr for Testcontainers (best-effort, Linux)
       continue-on-error: true
       timeout-minutes: 1

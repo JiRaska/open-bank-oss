@@ -110,6 +110,27 @@ class IrLintContractTest {
     }
 
     @Test
+    fun `numeric IR decimals survive JSON decoding at their exact value`() {
+        val reference = Files.readString(IR_DIR.resolve("savings-fixed.json"))
+        val amount = "9007199254740993.0001"
+        val numeric = reference.replaceFirst("\"amount\":\"2.0000\"", "\"amount\":$amount")
+        val asString = reference.replaceFirst("\"amount\":\"2.0000\"", "\"amount\":\"$amount\"")
+        assertThat(numeric).isNotEqualTo(reference)
+        val expected = ProductIrParser.parse(asString)
+        val canonical = Given {
+            contentType("application/json")
+            body("""{"ir":$numeric}""")
+        } When {
+            post("/api/v2/product-ir/lint")
+        } Then {
+            statusCode(200)
+            body("valid", equalTo(true))
+            body("revisionHash", equalTo(expected.revisionHash))
+        } Extract { jsonPath().getString("canonicalIr") }
+        assertThat(canonical).contains("\"amount\":\"$amount\"")
+    }
+
+    @Test
     fun `a duplicate JSON key is refused, never last-wins - obp lint refuses the same document`() {
         // Jackson's default keeps the LAST duplicate; IrJson (obp lint) rejects the document. Last-wins
         // here would lint and save an IR the CLI refuses.

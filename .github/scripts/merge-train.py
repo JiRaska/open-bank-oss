@@ -3757,12 +3757,43 @@ def close_linked_issues(repo: str, n: int, sha: str) -> list[int]:
     return closed
 
 
+def trusted_source_tree_error(sha: str, remote: str, literal: str, cwd: str | None = None) -> str | None:
+    """Scan immutable Git data without checking out or executing anything from the source head."""
+    if not SHA_RE.fullmatch(sha):
+        return "trusted source check received an invalid commit ID"
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", literal):
+        return "trusted source check requires a configured private repository identifier"
+    env = {**base_env(), "GIT_NO_REPLACE_OBJECTS": "1", "GIT_NO_LAZY_FETCH": "1"}
+    git = ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false"]
+
+    def run(*args, pattern=None, timeout=15):
+        return subprocess.run(
+            [*git, *args], cwd=cwd, env=env, input=pattern, text=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+        ).returncode
+
+    try:
+        if run("cat-file", "-e", sha + "^{commit}") != 0:
+            if run("fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+                   remote, sha, timeout=30) != 0:
+                return "trusted source check could not read the pinned commit"
+        verdict = run("grep", "-q", "-a", "-i", "-F", "-f", "-", sha, "--", pattern=literal + "\n")
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return "trusted source check could not read the pinned commit"
+    if verdict == 1:
+        return None
+    if verdict == 0:
+        return "trusted source check found a private repository identifier"
+    return "trusted source check could not read the pinned commit"
+
+
 class GitHub:
     """Every GitHub read and write. The self-test substitutes a fake with the same methods."""
 
     def __init__(self, repo: str, branch: str, run_url: str):
         self.repo, self.branch, self.run_url = repo, branch, run_url
         self.remote = f"https://github.com/{repo}.git"
+        self._trusted_source: dict[str, str | None] = {}
 
     def head_refspec(self, n: int) -> str:
         return f"refs/pull/{int(n)}/head"
@@ -4038,7 +4069,13 @@ class GitHub:
                                for c in r["parameters"]["required_status_checks"]})
             checks = self.checks(sha)
         bad = [c for c in required if c != STATUS_CONTEXT and checks.get(c) != "success"]
-        return f"required context(s) not green on the head now: {', '.join(bad)}" if bad else None
+        if bad:
+            return f"required context(s) not green on the head now: {', '.join(bad)}"
+        if sha not in self._trusted_source:
+            self._trusted_source[sha] = trusted_source_tree_error(
+                sha, self.remote, os.environ.get("APP_REPO", "").strip(),
+            )
+        return self._trusted_source[sha]
 
     def post_status(self, sha: str, state: str, description: str, context: str = STATUS_CONTEXT,
                     *, source_number: int | None = None) -> None:
@@ -9925,6 +9962,11 @@ def check_declaration() -> int:
             continue
         fails += [label for label, needle in JOB_MUST[job] if needle not in sec]
         fails += [label for label, needle in JOB_FORBID[job] if needle in sec]
+    source_variable = "APP_REPO: ${{ vars.APP_REPO }}"
+    if source_variable not in jobs.get("settle", ""):
+        fails.append("settle must wire the private repository identifier for trusted source scans")
+    if any(source_variable in jobs.get(job, "") for job in ("build", "publish")):
+        fails.append("the merge-train source scan variable belongs to settle only")
     rules = pathlib.Path(RULES_FILE)
     if not parse_extra_gates(rules.read_text() if rules.exists() else ""):
         fails.append(f"{RULES_FILE}: merge_train.extra_gates must declare at least one check (parsed as empty)")
