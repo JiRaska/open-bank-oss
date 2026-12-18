@@ -200,6 +200,8 @@ export const complianceNav: NavItem[] = [
   // ADR-0336: the statutory-return workbench (GSFT, CEÚ). OPERATOR is the only role that can act
   // on it and cannot open /regulatory, so the button inside that page never reached them.
   { nameCs: 'Statutární výkazy',  nameEn: 'Statutory Returns', href: '/regulatory/statutory-returns', icon: Landmark, permission: 'statutory-returns:view', owner: 'tax-reporting' },
+  // Every regulatory filing as one history: who prepared, who approved, what was filed, the regulator's answer.
+  { nameCs: 'Registr podání',     nameEn: 'Submission Register', href: '/regulatory/submissions', icon: ScrollText, permission: 'submission-register:view', owner: 'finrep' },
   // ADR-0286: warehouse-backed risk reporting via the governed query registry + embedded Grafana.
   { nameCs: 'Reporting (DWH)',    nameEn: 'Reporting (DWH)',  href: '/reporting',         icon: BarChart3,             permission: 'compliance:view' },
 ]

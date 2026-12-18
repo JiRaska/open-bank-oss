@@ -4,12 +4,8 @@
 
 package com.openbank.finrep.integration
 
-import com.openbank.finrep.application.port.inbound.GetXbrlCsvPreflightQuery
 import com.openbank.finrep.application.port.out.TransportResult
-import com.openbank.finrep.application.usecase.XbrlCsvPreflightService
 import com.openbank.finrep.domain.model.TransportOutcome
-import com.openbank.finrep.domain.model.XbrlCsvPreflight
-import com.openbank.finrep.domain.model.XbrlCsvPreflightState
 import com.openbank.finrep.infrastructure.transport.DryRunSupervisoryReturnTransport
 import io.mockk.coEvery
 import io.mockk.every
@@ -37,7 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Claim fencing. Holder A claims and is stuck in the transport; its lease lapses, an ADMIN
- * reconciles the return to PACKAGED, and holder B claims it and is itself mid-transmission. When
+ * reconciles the return to APPROVED, and holder B claims it and is itself mid-transmission. When
  * A's transport answers then, A's transition must move nothing (its claim id no longer matches)
  * and A's late result is recorded only as an UNKNOWN attempt under A's own claim id. Without the
  * claim_id fence, A's `WHERE state = 'SUBMITTING'` update lands on B's row (verified: the test
@@ -54,20 +50,7 @@ class SupervisorySubmissionFencingIT {
 
     @BeforeEach
     fun mocks() {
-        val preflight = mockk<XbrlCsvPreflightService>()
-        coEvery { preflight.getPreflight(any()) } answers {
-            val q = firstArg<GetXbrlCsvPreflightQuery>()
-            XbrlCsvPreflight(
-                q.templateId,
-                q.asOf,
-                "4.2",
-                "4.2.1",
-                "4.2.0.0",
-                XbrlCsvPreflightState.READY_FOR_RENDERING,
-                emptyList(),
-            )
-        }
-        QuarkusMock.installMockForType(preflight, XbrlCsvPreflightService::class.java)
+        SubmissionDoubles.install()
 
         val transport = mockk<DryRunSupervisoryReturnTransport>()
         every { transport.name } returns "fencing-test"
@@ -102,7 +85,7 @@ class SupervisorySubmissionFencingIT {
         Given {
             contentType("application/json")
             body("""{"sent":false,"note":"supervisor has no record"}""")
-        } When { post("$path/$id/reconcile") } Then { body("state", equalTo("PACKAGED")) }
+        } When { post("$path/$id/reconcile") } Then { body("state", equalTo("APPROVED")) }
 
         // Holder B claims and is now mid-transmission: the row is SUBMITTING again, under B's claim.
         val holderB = CompletableFuture.supplyAsync { RestAssured.given().post("$path/$id/submit").statusCode }
@@ -144,6 +127,7 @@ class SupervisorySubmissionFencingIT {
             body("""{"templateId":"F01.01","referencePeriod":"2027-01-31","revision":1}""")
         } When { post(path) } Then { statusCode(201) } Extract { path("id") }
         Given { this } When { post("$path/$id/package") } Then { statusCode(200) }
+        SecondPersonApproval.approve(id)
         return id
     }
 
