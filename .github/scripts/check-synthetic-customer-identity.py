@@ -21,6 +21,8 @@
 #      taint: in customer-edge, the declared canary clients; anywhere else, customer-edge's own
 #      service account, the one relay the edge forwards the taint through. Any other value lets
 #      a caller drop real activity out of the regulatory aggregates by sending one header.
+#      The value must be a literal in the container's `env`. One supplied through valueFrom,
+#      envFrom or a mounted property file cannot be read here, so it fails instead of passing.
 #
 # WHAT IT DOES NOT DO
 #   It reads the committed realm template and standalone transfer persona. The live realm is
@@ -47,6 +49,7 @@ EDGE_MANIFEST_DIR = "openbank-infra/gitops/components/customer-edge"
 PREFIX = "openbank-synthetic-"
 SA_PREFIX = "service-account-"
 ENV_NAME = "OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS"
+PROPERTY_NAME = "openbank.synthetic.trusted-principals"
 # The one principal a downstream service may trust: customer-edge's M2M identity, which
 # forwards the taint only after its own trusted-principal decision (UpstreamClient, #12050).
 RELAY_PRINCIPALS = {"service-account-openbank-edge"}
@@ -58,6 +61,11 @@ RELAY_PRINCIPALS = {"service-account-openbank-edge"}
 # deliberately one name long and lives next to the ledger manifest it guards.
 LEDGER_MANIFEST = "openbank-infra/gitops/components/ledger/ledger-service.yaml"
 LEDGER_SEED_PRINCIPALS = {"service-account-openbank-synthetic-ledger-seed"}
+# The sandbox factoring identity marks every journal it posts synthetic. Refusing the claim would
+# book those journals as real, so ledger-service (and only ledger-service) trusts it. Unlike the seed
+# it posts recurring journals. Acceptable only while factoring handles synthetic data only: remove
+# the name, or bind it to synthetic accounts, before any real receivable (ledger threat model).
+LEDGER_FACTORING_PRINCIPALS = {"service-account-openbank-factoring"}
 FLOWS_OFF = ("standardFlowEnabled", "implicitFlowEnabled", "directAccessGrantsEnabled")
 
 
@@ -154,6 +162,64 @@ def _env_values(node):
             yield from _env_values(v)
 
 
+def indirect_declarations(root: pathlib.Path) -> list[str]:
+    """Ways to set the trust list whose value this gate cannot read. Each one is a finding."""
+    findings: list[str] = []
+    config_maps: set[tuple[str, str]] = set()
+    env_from: list[tuple[str, str, dict]] = []
+    for path in sorted(gatelib.rglob(root / GITOPS, "*.yaml")):
+        text = gatelib.read_text(path, errors="replace")
+        if not any(s in text for s in (ENV_NAME, PROPERTY_NAME, "envFrom", "kind: ConfigMap")):
+            continue
+        rel = str(path.relative_to(root))
+        try:
+            docs = [d for d in gatelib.loads_all(text) if isinstance(d, dict)]
+        except Exception:  # trusted_declarations() reports the file when it names the variable
+            if ENV_NAME not in text:
+                findings.append(f"{rel}: unparseable, so its envFrom and property files cannot be cleared")
+            continue
+        for doc in docs:
+            namespace = str((doc.get("metadata") or {}).get("namespace", ""))
+            if doc.get("kind") == "ConfigMap":
+                config_maps.add((namespace, str((doc.get("metadata") or {}).get("name", ""))))
+            findings.extend(f"{rel}: {reason}" for reason in _indirect(doc))
+            env_from.extend((rel, namespace, source) for source in _env_from(doc))
+    for rel, namespace, source in env_from:
+        name = (source.get("configMapRef") or {}).get("name")
+        # A ConfigMap in this tree is searched above for the key; anything else is out of sight.
+        if source.get("prefix") or (namespace, str(name)) not in config_maps:
+            findings.append(f"{rel}: envFrom source {json.dumps(source, sort_keys=True)} cannot be read here, so it could set "
+                            f"{ENV_NAME}; use an unprefixed ConfigMap from this tree or explicit env entries")
+    return findings
+
+
+def _indirect(node):
+    if isinstance(node, dict):
+        is_env = node.get("name") == ENV_NAME
+        if is_env and not isinstance(node.get("value"), str):
+            yield f"{ENV_NAME} has no literal value (valueFrom or empty), so the gate cannot read whom it trusts"
+        for k, v in node.items():
+            if k == ENV_NAME or PROPERTY_NAME in str(k):
+                yield f"{ENV_NAME} is set through a data key, not a literal env value"
+            elif not (is_env and k in ("name", "valueFrom")):
+                yield from _indirect(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _indirect(v)
+    elif isinstance(node, str) and (node == ENV_NAME or PROPERTY_NAME in node):
+        yield f"{ENV_NAME} is supplied indirectly, not as a literal env value"
+
+
+def _env_from(node):
+    if isinstance(node, dict):
+        yield from (s for s in node.get("envFrom") or [] if isinstance(s, dict))
+        for v in node.values():
+            yield from _env_from(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _env_from(v)
+
+
 def check(root: pathlib.Path) -> tuple[list[str], int]:
     realm_path = root / REALM
     if not realm_path.is_file():
@@ -167,6 +233,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         findings.extend(persona_findings)
         canaries.update(persona_canaries)
     decls = trusted_declarations(root)
+    findings.extend(indirect_declarations(root))
     for rel, principals in decls:
         in_edge = rel.startswith(EDGE_MANIFEST_DIR + "/")
         in_ledger = rel == LEDGER_MANIFEST
@@ -174,8 +241,8 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             allowed = canaries
             role = "a declared openbank-synthetic-* client"
         elif in_ledger:
-            allowed = RELAY_PRINCIPALS | LEDGER_SEED_PRINCIPALS
-            role = "customer-edge's relay identity or the ledger fixture-seed identity (#14058)"
+            allowed = RELAY_PRINCIPALS | LEDGER_SEED_PRINCIPALS | LEDGER_FACTORING_PRINCIPALS
+            role = "customer-edge's relay identity, the ledger fixture-seed identity (#14058) or the sandbox factoring identity"
         else:
             allowed = RELAY_PRINCIPALS
             role = "customer-edge's relay identity"
@@ -248,6 +315,9 @@ def self_test() -> int:
         ("ledger trusts the seed identity", "service-account-openbank-synthetic-ledger-seed", 0),
         ("ledger trusts a non-seed principal", "service-account-openbank-mcp-service", 1),
         ("downstream (wealth) trusts the seed identity", "service-account-openbank-synthetic-ledger-seed", 1),
+        ("ledger trusts the seed and factoring", "service-account-openbank-synthetic-ledger-seed,service-account-openbank-factoring", 0),
+        ("ledger trusts a name that only starts like factoring", "service-account-openbank-factoring-x", 1),
+        ("downstream (wealth) trusts factoring", "service-account-openbank-factoring", 1),
     ]
     failed = 0
     for name, client, user, edge_env, other_env, want in cases:
@@ -261,6 +331,33 @@ def self_test() -> int:
         other_env = ledger_env if name.startswith("downstream") else None
         with tempfile.TemporaryDirectory() as d:
             findings, _ = check(_tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, None, other_env, ledger_env))
+        got = 1 if findings else 0
+        ok = got == want
+        failed += 0 if ok else 1
+        print(f"  {'ok  ' if ok else 'FAIL'} {name}: {'finding' if got else 'clean'} (want {'finding' if want else 'clean'})")
+    # The value must be readable: every indirect way to set it is a finding.
+    config_map = "kind: ConfigMap\nmetadata: {name: cm, namespace: wealth}\ndata:\n"
+    pod = "\n---\nkind: Deployment\nmetadata: {name: w, namespace: wealth}\nspec:\n  containers:\n  - name: c\n"
+    from_cm = pod + "    envFrom: [{configMapRef: {name: cm}}]\n"
+    indirect_cases = [
+        ("literal relay value", f"{pod}    env: [{{name: {ENV_NAME}, value: {relay_ok}}}]\n", 0),
+        ("value from a Secret key", f"{pod}    env: [{{name: {ENV_NAME}, valueFrom: {{secretKeyRef: {{name: s, key: k}}}}}}]\n", 1),
+        ("value from a ConfigMap key", f"{pod}    env: [{{name: {ENV_NAME}, valueFrom: {{configMapKeyRef: {{name: s, key: {ENV_NAME}}}}}}}]\n", 1),
+        ("name without any value", f"{pod}    env: [{{name: {ENV_NAME}}}]\n", 1),
+        ("envFrom an in-tree ConfigMap without the key", f"{config_map}  OTHER: x{from_cm}", 0),
+        ("envFrom an in-tree ConfigMap with the key", f"{config_map}  {ENV_NAME}: {relay_ok}{from_cm}", 1),
+        ("envFrom a ConfigMap outside the tree", from_cm, 1),
+        ("envFrom a Secret", f"{config_map}  OTHER: x{pod}    envFrom: [{{secretRef: {{name: cm}}}}]\n", 1),
+        ("envFrom with a prefix", f"{config_map}  OTHER: x{pod}    envFrom: [{{prefix: A_, configMapRef: {{name: cm}}}}]\n", 1),
+        ("property in a mounted file", f"{config_map}  override.properties: |\n    {PROPERTY_NAME}=alice\n", 1),
+    ]
+    for name, manifest, want in indirect_cases:
+        with tempfile.TemporaryDirectory() as d:
+            root = _tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, None, None)
+            path = root / GITOPS / "components/wealth/deploy.yaml"
+            path.parent.mkdir(parents=True)
+            path.write_text(manifest)
+            findings, _ = check(root)
         got = 1 if findings else 0
         ok = got == want
         failed += 0 if ok else 1
