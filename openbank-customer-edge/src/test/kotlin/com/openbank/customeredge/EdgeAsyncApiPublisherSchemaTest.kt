@@ -71,7 +71,9 @@ class EdgeAsyncApiPublisherSchemaTest {
 
     /** Validates [body] against the component schema [schemaRef] with format assertions ON. */
     private fun violations(schemaRef: String, body: String): Set<String> {
-        require(schemaRef.startsWith("#/components/schemas/")) { "message payload must \$ref a component schema: '$schemaRef'" }
+        require(schemaRef.startsWith("#/components/schemas/")) {
+            "message payload must \$ref a component schema: '$schemaRef'"
+        }
         val root = mapper.createObjectNode()
         root.put("\$ref", schemaRef)
         root.set<ObjectNode>("components", spec.path("components").deepCopy())
@@ -94,6 +96,9 @@ class EdgeAsyncApiPublisherSchemaTest {
         val emitter = capturingEmitter(sink)
         when (message.channel) {
             "openbank.customer.audit" -> {
+                // The audit eventType is built dynamically, so this case accepts any message name; the reverse
+                // direction (a documented message nothing emits) is covered by event-contract-code-agreement,
+                // which requires every contract message name to appear as a literal in src/main.
                 val publisher = EdgeAuditPublisher(mapper, emitter, clock)
                 publisher.emit(message.name, partyId, "op.example", "SUCCESS")
                 publisher.emit(
@@ -102,7 +107,12 @@ class EdgeAsyncApiPublisherSchemaTest {
                     "op.example",
                     "SUCCESS",
                     resourceId = UUID.randomUUID().toString(),
-                    details = mapOf("resourceType" to "PAYMENT", "traceId" to "t-1", "skipped" to null, "eventId" to "x"),
+                    details = mapOf(
+                        "resourceType" to "PAYMENT",
+                        "traceId" to "t-1",
+                        "skipped" to null,
+                        "eventId" to "x",
+                    ),
                 )
             }
             "openbank.credit.funnel.events" -> {
@@ -119,7 +129,13 @@ class EdgeAsyncApiPublisherSchemaTest {
                     session,
                     "SIGN",
                     "SIGN_FAIL",
-                    mapOf("kycMethod" to "X", "reason" to "r", "platform" to "ios", "appVersion" to "1.0", "unset" to null),
+                    mapOf(
+                        "kycMethod" to "X",
+                        "reason" to "r",
+                        "platform" to "ios",
+                        "appVersion" to "1.0",
+                        "unset" to null,
+                    ),
                 )
             }
             "openbank.feedback.events" -> {
@@ -150,49 +166,78 @@ class EdgeAsyncApiPublisherSchemaTest {
         screenshotStatus = if (full) "STORED" else "NONE",
     )
 
+    private fun problemsFor(message: Message): List<String> {
+        val label = "${message.channel}/${message.name}"
+        val bodies = produce(message) ?: return listOf("$label: no producer case in this test")
+        if (bodies.isEmpty()) return listOf("$label: publisher emitted nothing")
+        return bodies.flatMap { body ->
+            // Analytics dedup (and audit-service's entry id) depend on a producer-minted eventId. It is
+            // deliberately NOT `required` in the schemas (older producers stay valid), so assert it here.
+            val eventId = mapper.readTree(body).path("eventId").asText()
+            val problems = mutableListOf<String>()
+            if (runCatching { UUID.fromString(eventId) }.isFailure) problems += "$label: no UUID eventId"
+            val schemaProblems = violations(message.schemaRef, body)
+            if (schemaProblems.isNotEmpty()) problems += "$label -> ${message.schemaRef}: $schemaProblems"
+            problems
+        }
+    }
+
     @Test
     fun `every AsyncAPI message validates against the schema it references when the real publisher emits it`() {
         val messages = messages()
         assertThat(messages).describedAs("messages read from the AsyncAPI file").hasSizeGreaterThan(MIN_MESSAGES)
 
-        val failures = mutableListOf<String>()
-        val exercised = mutableSetOf<String>()
-        for (message in messages) {
-            val bodies = produce(message)
-            if (bodies == null) {
-                failures += "${message.channel}/${message.name}: no producer case in this test"
-                continue
-            }
-            if (bodies.isEmpty()) {
-                failures += "${message.channel}/${message.name}: publisher emitted nothing"
-                continue
-            }
-            exercised += message.name
-            bodies.forEach { body ->
-                val problems = violations(message.schemaRef, body)
-                if (problems.isNotEmpty()) failures += "${message.channel}/${message.name} -> ${message.schemaRef}: $problems"
-            }
-        }
+        val failures = messages.flatMap { problemsFor(it) }
         if (failures.isNotEmpty()) fail<Unit>("AsyncAPI/publisher drift:\n" + failures.joinToString("\n"))
-        assertThat(exercised).hasSize(messages.map { it.name }.toSet().size)
+    }
+
+    private fun firstBody(channel: String, name: String): ObjectNode {
+        val message = messages().single { it.channel == channel && it.name == name }
+        return mapper.readTree(requireNotNull(produce(message)).first()) as ObjectNode
+    }
+
+    private fun rejected(schema: String, mutate: (ObjectNode) -> Unit, base: ObjectNode): Boolean {
+        val copy = base.deepCopy()
+        mutate(copy)
+        return violations("#/components/schemas/$schema", copy.toString()).isNotEmpty()
     }
 
     @Test
-    fun `the validator rejects a body that does not match, so a pass above is not vacuous`() {
-        val sink = mutableListOf<String>()
-        EdgeAuditPublisher(mapper, capturingEmitter(sink), clock).emit("CUSTOMER_X", partyId, "op", "SUCCESS")
-        val body = mapper.readTree(sink.single()) as ObjectNode
-        assertThat(violations("#/components/schemas/AuditEvent", body.toString())).isEmpty()
-
-        body.remove("eventId")
-        assertThat(violations("#/components/schemas/AuditEvent", body.toString())).isNotEmpty()
-        // The nested analytics envelope must not accept a flat audit body.
-        assertThat(violations("#/components/schemas/AnalyticsEnvelope", sink.single())).isNotEmpty()
+    fun `each analytics envelope rejects a mutated body, so its schema is not vacuous`() {
+        data class Case(
+            val schema: String,
+            val channel: String,
+            val name: String,
+            val badKey: String,
+            val dropped: String,
+        )
+        val cases = listOf(
+            Case("CreditFunnelEnvelope", CREDIT, "credit.funnel.step", "step", "action"),
+            Case("OnboardingFunnelEnvelope", ONBOARDING, "onboarding.funnel.step", "step", "sessionId"),
+            Case("FeedbackEnvelope", FEEDBACK, "feedback.submitted", "category", "screenId"),
+        )
+        for (c in cases) {
+            val base = firstBody(c.channel, c.name)
+            val ref = "#/components/schemas/${c.schema}"
+            assertThat(violations(ref, base.toString())).describedAs("${c.schema} baseline").isEmpty()
+            assertThat(rejected(c.schema, { (it.get("payload") as ObjectNode).put(c.badKey, "BOGUS") }, base))
+                .describedAs("${c.schema}: wrong payload.${c.badKey}").isTrue()
+            assertThat(rejected(c.schema, { it.put("eventType", "wrong.type") }, base))
+                .describedAs("${c.schema}: wrong eventType").isTrue()
+            assertThat(rejected(c.schema, { (it.get("payload") as ObjectNode).remove(c.dropped) }, base))
+                .describedAs("${c.schema}: missing payload.${c.dropped}").isTrue()
+        }
+        val feedback = firstBody("openbank.feedback.events", "feedback.submitted")
+        assertThat(rejected("FeedbackEnvelope", { (it.get("payload") as ObjectNode).put("unexpected", "x") }, feedback))
+            .describedAs("FeedbackEnvelope: extra payload key").isTrue()
     }
 
     private companion object {
         // Test working directory is the module directory under Gradle.
         const val ASYNCAPI_PATH = "../openbank-contracts/openbank-customer-edge/asyncapi.yaml"
         const val MIN_MESSAGES = 27
+        const val CREDIT = "openbank.credit.funnel.events"
+        const val ONBOARDING = "openbank.onboarding.funnel.events"
+        const val FEEDBACK = "openbank.feedback.events"
     }
 }
