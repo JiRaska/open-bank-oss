@@ -140,7 +140,7 @@ def load(path: Path = OUT) -> dict:
         raise AllowlistFormatError(f"{path.name}: recorded source_api cannot be rendered: {e}") from e
     # Bytes, not text: read_text() would translate CRLF / lone CR to \n and hide them.
     if raw != expected.encode("utf-8"):
-        bad = next((n + 1 for n, (x, y) in enumerate(zip(lines, expected.split("\n"))) if x != y),
+        bad = next((n + 1 for n, (x, y) in enumerate(zip(lines, expected.split("\n"), strict=False)) if x != y),
                    min(len(lines), len(expected.split("\n"))))
         raise AllowlistFormatError(f"{path.name}: not byte-identical to render() of its own source_api "
                                    f"(first difference at line {bad}) — regenerate, do not hand-edit")
