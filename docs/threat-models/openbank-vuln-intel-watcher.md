@@ -41,14 +41,17 @@ the LiteLLM gateway, GitHub itself, and the VEX verdict (a human's; charter `req
 - **TB-2** — the only public-web host is `api.osv.dev`; GET, no query string (broker).
 - **TB-3** — the model writes a note only; relevance is decided before the call by a
   deterministic rule, so the model's answer cannot cause or prevent a filing.
-- **TB-4** — GitHub's published `api` CIDRs on TCP 443 only (second egress policy).
-  **Residual, stated:** a NetworkPolicy is IP-level and cannot restrict to the hostname
+- **TB-4** — not open yet. The agent ships disabled and its egress policy has no internet rule, so
+  the pod cannot reach GitHub at all. Enabling it adds GitHub's published `api` CIDRs on TCP 443
+  as a second, declared egress policy, together with its Argo CD Application (the gate requires
+  both).
+  **Residual once it is open:** a NetworkPolicy is IP-level and cannot restrict to the hostname
   `api.github.com`. Those ranges are shared with `github.com`, `raw.githubusercontent.com` and
-  the objects/codeload hosts, so the pod CAN reach them. What bounds that: the pod has no code
+  the objects/codeload hosts, so the pod will be able to reach them. What bounds that: the pod has no code
   path that fetches an advisory-chosen URL except through the broker (TB-2) — the only direct
   HTTP client it builds targets the fixed GitHub REST base for issue reads and writes — and the
   GitHub token is scoped to issues on this one repository, so reaching another GitHub host buys
-  no write and no secret. Same exception as regulatory-obligations-watcher
+  no write and no secret. It will be the same exception as regulatory-obligations-watcher
   (`check-public-web-fetch.py` `DECLARED_EXTERNAL_EGRESS`).
 
 ## 3. Assets

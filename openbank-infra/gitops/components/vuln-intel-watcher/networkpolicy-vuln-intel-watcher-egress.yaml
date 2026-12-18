@@ -6,14 +6,13 @@
 # emits INGRESS only) never overwrites it.
 #
 # The watcher reads the web ONLY through the fetch broker. NetworkPolicies are additive, so the
-# watcher pod may reach exactly the union of the two policies below and nothing else:
-#   1. vuln-intel-watcher-egress: DNS and the in-cluster callees its Deployment
-#      declares (its own Postgres, Keycloak, the fetch broker, LiteLLM, Prometheus, Tempo). The OPA sidecar
-#      is localhost, which a NetworkPolicy does not police.
-#   2. vuln-intel-watcher-egress-github: the GitHub REST API on TCP 443, which
-#      draft.ticket files issues through. check-public-web-fetch.py holds this policy to the
-#      CIDRs in its DECLARED_EXTERNAL_EGRESS (GitHub's published `api` ranges), so widening it
-#      here alone fails the gate. The cluster's network-policy agent matches CIDRs, not names.
+# watcher pod may reach exactly what the policy below lists and nothing else: DNS and the
+# in-cluster callees its Deployment declares (its own Postgres, Keycloak, the fetch broker,
+# LiteLLM, Prometheus, Tempo). The OPA sidecar is localhost, which a NetworkPolicy does not police.
+#
+# There is deliberately NO internet rule. The agent ships disabled, so nothing needs the GitHub API
+# (draft.ticket) and it is unreachable; that egress is added together with the Argo CD Application and its entry in
+# check-public-web-fetch.py DECLARED_EXTERNAL_EGRESS, which requires both (ADR-0387 D7).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -101,52 +100,3 @@ spec:
       ports:
         - protocol: TCP
           port: 4317
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: vuln-intel-watcher-egress-github
-  namespace: vuln-intel-watcher
-  labels:
-    app.kubernetes.io/part-of: vuln-intel-watcher
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: vuln-intel-watcher
-  policyTypes:
-    - Egress
-  egress:
-    # GitHub REST API (draft.ticket). IPv4 `api` ranges of https://api.github.com/meta, read
-    # 2026-12-01; must stay inside check-public-web-fetch.py GITHUB_API_CIDRS.
-    # RESIDUAL: a NetworkPolicy is IP-level; these ranges also serve github.com, raw and the
-    # objects hosts, which this pod can therefore reach. Bounded by: no fetch path for an
-    # advisory-chosen URL except via the broker, and a GitHub token scoped to issues on this
-    # repo. See docs/threat-models/openbank-vuln-intel-watcher.md TB-4.
-    - to:
-        - ipBlock: {cidr: 192.30.252.0/22}
-        - ipBlock: {cidr: 185.199.108.0/22}
-        - ipBlock: {cidr: 140.82.112.0/20}
-        - ipBlock: {cidr: 143.55.64.0/20}
-        - ipBlock: {cidr: 20.205.243.168/32}
-        - ipBlock: {cidr: 20.87.245.6/32}
-        - ipBlock: {cidr: 4.237.22.34/32}
-        - ipBlock: {cidr: 4.228.31.149/32}
-        - ipBlock: {cidr: 20.207.73.85/32}
-        - ipBlock: {cidr: 20.27.177.116/32}
-        - ipBlock: {cidr: 20.200.245.245/32}
-        - ipBlock: {cidr: 20.175.192.149/32}
-        - ipBlock: {cidr: 20.233.83.146/32}
-        - ipBlock: {cidr: 20.29.134.17/32}
-        - ipBlock: {cidr: 20.199.39.228/32}
-        - ipBlock: {cidr: 20.217.135.0/32}
-        - ipBlock: {cidr: 4.225.11.201/32}
-        - ipBlock: {cidr: 20.250.119.72/32}
-        - ipBlock: {cidr: 4.208.26.200/32}
-        - ipBlock: {cidr: 20.26.156.210/32}
-        - ipBlock: {cidr: 172.182.252.137/32}
-        - ipBlock: {cidr: 4.249.131.166/32}
-        - ipBlock: {cidr: 48.202.248.39/32}
-        - ipBlock: {cidr: 48.204.201.2/32}
-      ports:
-        - protocol: TCP
-          port: 443
