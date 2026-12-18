@@ -350,6 +350,18 @@ producer conflict / fact mismatch 409 (terminal, dead-lettered by the producer).
 Residual: the check proves the journal exists and matches, and the type is bound per producer; it cannot prove the customer-facing `description` is right (the text is the producer's). transaction-service is under deploy holds (#13231, #13888), so the code can merge
 while deployment follows the holds' release conditions.
 
+## 4j. Same-account currency exchange statement legs (#17824)
+
+An authenticated transaction response can include both booked exchange legs for a same-account
+transfer. The sell amount and currency come from the persisted base amount and the buy amount and
+currency from the persisted transaction amount, matching the deposit-control journal. No input
+can select or override a leg independently of the transaction, and no new account identifier,
+write path, role or endpoint is introduced.
+
+Deploy transaction-service before statement-service so the updated statements receive both legs.
+The optional response field permits rolling deployment. Reconciliation against booked balance
+continues to reject divergent statements during the rollout.
+
 ## 5. Residual risks / assumptions
 
 Outbox v2 acknowledges `transaction_outbox` rows only when a dispatcher owns the current claim token. A stale worker may still deliver an event, so downstream deduplication by event ID remains required. The compatibility rollout pauses all v1 dispatchers before v2 claims begin. The existing SENT retention and synthetic origin rules continue to apply.
