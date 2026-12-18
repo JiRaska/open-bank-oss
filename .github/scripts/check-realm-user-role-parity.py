@@ -471,7 +471,7 @@ def self_test() -> int:
     check("…and is in the report", r["undeclaredServiceAccountGrants"]
           == {"service-account-edge": ["realm-management/manage-users"]})
 
-    # 7f. same grant on a client the template does not know: visible, but not a job failure
+    # 7f. an ordinary role on a client the template does not know: visible, not a job failure
     api = {"service-account-edge": {CLIENT_CAPTURED, "ROLE_API"}}
     f, r = compare("openbank-customers", {}, api, open_registration=True)
     check("undeclared SA of an undeclared client is a warning",

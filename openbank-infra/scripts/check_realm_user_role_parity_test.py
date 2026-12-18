@@ -94,6 +94,11 @@ class UserRoleParity(unittest.TestCase):
                 if template == CUSTOMERS_TEMPLATE:
                     self.assertTrue(held, "no subject: the check would pass vacuously")
 
+    def test_self_test_passes(self):
+        """Runs the checker's own cases in CI, including the one that keeps customers unnamed."""
+        p = subprocess.run([sys.executable, str(SCRIPT), "--self-test"], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+
     def test_template_shaped_snapshot_is_clean(self):
         rc, err, rep = run(template_snapshot())
         self.assertEqual(rc, 0, err)

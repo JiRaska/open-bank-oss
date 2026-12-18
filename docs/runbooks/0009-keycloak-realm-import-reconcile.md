@@ -93,8 +93,8 @@ survives in it.
    (`es-*-oidc.yaml`) must use the SAME value, or the cold-started realm issues a
    secret the service does not present.
 
-   `openbank-grafana` and `apicurio-registry` carry no secret because they are
-   `publicClient: true`. Any other client without one gets a random secret on import.
+   A client with `publicClient: true` needs no secret. A confidential client declared
+   without one gets a random secret on import.
 
 4. **Render and verify against a LOCAL Keycloak before writing anything to
    Vault — use `openbank-infra/scripts/render-verify-keycloak-realm-import.sh`,
