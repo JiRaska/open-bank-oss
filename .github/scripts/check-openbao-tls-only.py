@@ -40,6 +40,11 @@ NETPOL_SELECTOR_RE = re.compile(
 # Both shapes: `port: 8200` under a `- protocol:` item, and the list-item form `- port: 8200`.
 NETPOL_PORT_RE = re.compile(r"^\s*(?:-\s*)?port:\s*[\"']?8200[\"']?\s*$")
 NETPOL_WINDOW = 8
+# In-pod tooling (`kubectl exec openbao-0 -- ... BAO_ADDR=http://127.0.0.1:8200`): the listener
+# behind 127.0.0.1:8200 inside the OpenBao pod is TLS since #18710 phase 2, so http there is a dead
+# command (and a plaintext one if the listener ever regressed). Keyed on the pod name so the
+# docker-compose dev server on localhost stays out of scope.
+INPOD_RE = re.compile(r"\b(?:openbao|vault)-0\b.*http://(?:127\.0\.0\.1|localhost):8200\b")
 LISTENER_RES = (
     re.compile(r"^\s*tls_disable\s*=\s*(?:1|true|\"(?:1|true)\")\s*(?:#.*)?$", re.IGNORECASE),
     re.compile(r"^\s*tlsDisable:\s*(?:true|\"true\")\s*(?:#.*)?$"),
@@ -86,6 +91,7 @@ def scan(files: dict[str, str]) -> tuple[list[str], set[str], set[str]]:
             plaintext = bool(CLIENT_RE.search(line)) or any(
                 not m.group().startswith("https://") for m in BARE_RE.finditer(line)
             )
+            plaintext = plaintext or bool(INPOD_RE.search(line))
             if plaintext:
                 client.append(f"{path}:{n}: plaintext OpenBao address: {line.strip()}")
             if any(r.match(line) for r in LISTENER_RES):
@@ -140,6 +146,8 @@ def self_test() -> int:
         ("plaintext code default", {"svc/src/main/kotlin/A.kt": 'defaultValue = "http://openbao.vault.svc:8200"\n'}, set(), 1),
         ("plaintext admin-ui", {"openbank-admin-ui/src/lib/x.ts": "'http://openbao.vault.svc:8200/v1'\n"}, set(), 1),
         ("test tree out of scope", {"svc/src/test/kotlin/A.kt": 'baoAddr = "http://openbao.vault.svc:8200"\n'}, set(), 0),
+        ("in-pod exec http to 8200", {"openbank-infra/scripts/x.sh": 'kubectl -n vault exec -i openbao-0 -- env VAULT_ADDR=http://127.0.0.1:8200 bao status\n'}, set(), 1),
+        ("in-pod exec https to 8200", {"openbank-infra/scripts/x.sh": 'kubectl -n vault exec -i openbao-0 -- env VAULT_ADDR=https://127.0.0.1:8200 bao status\n'}, set(), 0),
         ("localhost out of scope", {"openbank-infra/gitops/c/a.yaml": "BAO_ADDR=http://127.0.0.1:8200\n"}, set(), 0),
         ("tls_disable undeclared", {bao: "  tls_disable     = 1\n"}, set(), 1),
         ("tls_disable true undeclared", {bao: 'tls_disable = "true"\n'}, set(), 1),

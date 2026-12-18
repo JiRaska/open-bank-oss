@@ -24,7 +24,7 @@ provider "vault" {
 locals {
   oidc_redirect_uris = [
     "http://localhost:8250/oidc/callback",
-    "http://localhost:8200/ui/vault/auth/oidc/oidc/callback",
+    "https://localhost:8200/ui/vault/auth/oidc/oidc/callback",
   ]
 }
 

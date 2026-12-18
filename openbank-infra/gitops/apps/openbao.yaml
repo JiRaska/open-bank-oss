@@ -137,7 +137,9 @@ spec:
           # hashes the mounted cert every 60 s and sends SIGHUP to `bao` when it changes. A shared
           # process namespace makes the server visible; both containers run as uid 100, so the
           # signal needs no capability and the pod stays PSS `restricted`. Same image as the server
-          # (digest-pinned) because it already ships busybox sha256sum/pkill. The served cert's
+          # (digest-pinned) because it already ships busybox sha256sum/pkill. `pkill -o` signals only the
+          # OLDEST `bao` (the server, started first), never a short-lived `bao status` from the readiness
+          # probe or a `kubectl exec`; verified against this digest's busybox 1.37 pkill. The served cert's
           # expiry is watched independently (observability/probes-openbao-tls.yaml), so a reloader
           # that silently stops working still pages before the cert lapses.
           shareProcessNamespace: true
@@ -154,7 +156,7 @@ spec:
                     sleep 60
                     cur=$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1) || continue
                     if [ -n "$cur" ] && [ "$cur" != "$last" ]; then
-                      if pkill -HUP -x bao; then
+                      if pkill -HUP -o -x bao; then
                         echo "tls-reloader: cert changed ($last -> $cur), sent SIGHUP"
                         last=$cur
                       else

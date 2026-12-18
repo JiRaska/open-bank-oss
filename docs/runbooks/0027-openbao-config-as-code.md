@@ -197,7 +197,7 @@ listeners, and `prometheus-rules-openbao-tls.yaml` alerts when it is inside 21 d
 **Manual reload** (when an alert fires and the sidecar did not act):
 
 ```sh
-kubectl -n vault exec openbao-0 -c openbao -- pkill -HUP -x bao
+kubectl -n vault exec openbao-0 -c openbao -- pkill -HUP -o -x bao
 kubectl -n vault logs openbao-0 -c openbao --since=2m | grep -i -E 'reload|certificate'
 ```
 
