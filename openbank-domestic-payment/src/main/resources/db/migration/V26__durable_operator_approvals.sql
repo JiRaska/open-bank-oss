@@ -1,6 +1,10 @@
 -- Domestic payment operator approvals, including request binding and original expiry.
 -- Rollback: retain this table. Quiesce governed requests and drain or expire approvals before
 -- changing writers, including any live approved but unclaimed records. Never revive a Redis approval that was already claimed in Postgres.
+-- Locking: lock_timeout bounds the ACCESS EXCLUSIVE wait of the outbox ADD COLUMN below (nullable, no
+-- default: catalogue-only). On timeout the whole migration rolls back and the next start retries it.
+SET LOCAL lock_timeout = '5s';
+
 CREATE TABLE domestic_operator_approvals (
     id UUID PRIMARY KEY,
     action TEXT NOT NULL,

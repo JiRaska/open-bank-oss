@@ -11,6 +11,9 @@
 -- neither hides a lost claim nor is reported itself. Claims younger than five minutes may still be
 -- running and are left out.
 --
+-- Valid only for approvals claimed after EVERY replica runs a build that writes that column. An older
+-- replica changes the status without recording the id, so its claims are listed although they took effect.
+--
 -- next_status_change_at is the payment's first status change after the claim, whoever made it, for
 -- example the maker's second attempt. Compare the payment with summary, the request that was approved.
 --

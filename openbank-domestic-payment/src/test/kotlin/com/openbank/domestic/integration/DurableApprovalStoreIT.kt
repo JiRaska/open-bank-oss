@@ -30,11 +30,14 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured
 import io.restassured.response.Response
+import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
+import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.sql.SQLException
@@ -91,6 +94,10 @@ class DurableApprovalStoreIT {
 
     @Inject
     lateinit var payments: DomesticPaymentRepository
+
+    @Inject
+    @field:jakarta.enterprise.inject.Any
+    lateinit var connector: InMemoryConnector
 
     @BeforeEach
     fun `start from an empty postgres store`() {
@@ -293,6 +300,30 @@ class DurableApprovalStoreIT {
             Claim(key = "preferred_username", value = MAKER),
         ],
     )
+    fun `the spent approval is recorded with the change and never published`() {
+        val payment = createPayment()
+        val approval = approvedTransition(payment, "CANCELLED")
+        assertThat(transition(payment, "CANCELLED", approval).statusCode).isEqualTo(200)
+        assertThat(approvalsOfStatusChanges(payment)).containsExactly(approval)
+
+        val published = publishedStatusChange(payment)
+
+        assertThat(published.payload).doesNotContain(approval).doesNotContainIgnoringCase("approval")
+        val headers = published.getMetadata(OutgoingKafkaRecordMetadata::class.java).orElseThrow().headers
+        assertThat(headers.map { it.key() to it.value().decodeToString() })
+            .isNotEmpty()
+            .noneMatch { (key, value) -> key.contains("approval", ignoreCase = true) || value.contains(approval) }
+    }
+
+    @Test
+    @TestSecurity(user = MAKER, roles = ["ROLE_PAYMENTS"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = MAKER),
+            Claim(key = "preferred_username", value = MAKER),
+        ],
+    )
     fun `reconciliation lists the claim without a status change and not the healthy one`() {
         val payment = createPayment()
         val healthy = approvedTransition(payment, "VALIDATED")
@@ -471,6 +502,19 @@ class DurableApprovalStoreIT {
         }
     }
 
+    /** The status change as the real outbox dispatcher hands it to the Kafka channel. */
+    private fun publishedStatusChange(payment: UUID): Message<String> {
+        val sink = connector.sink<String>("events-out")
+        val deadline = Instant.now().plus(PUBLISH_WAIT)
+        while (true) {
+            sink.received()
+                .firstOrNull { payment.toString() in it.payload && "CANCELLED" in it.payload }
+                ?.let { return it }
+            check(Instant.now().isBefore(deadline)) { "no status change of $payment published within $PUBLISH_WAIT" }
+            Thread.sleep(POLL_MS)
+        }
+    }
+
     private fun storedStatus(id: String): String? =
         single("SELECT status FROM domestic_operator_approvals WHERE id = ?", UUID.fromString(id))
 
@@ -544,6 +588,7 @@ class DurableApprovalStoreIT {
         const val RACE_ROUNDS = 10
         const val RACE_START_SECONDS = 5L
         const val POLL_MS = 500L
+        val PUBLISH_WAIT: Duration = Duration.ofSeconds(60)
         val PURGE_WAIT: Duration = Duration.ofSeconds(90)
     }
 }

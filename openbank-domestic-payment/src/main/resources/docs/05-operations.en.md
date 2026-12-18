@@ -270,6 +270,8 @@ While the PostgreSQL store is in use, run the read-only query daily against the 
 psql -X -v ON_ERROR_STOP=1 -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
 ```
 
+The result is valid only for approvals claimed after every replica runs this build. During a rollout, a replica of the previous build changes the status without recording the approval ID, so the query can list its claims as lost although they took effect. Compare `claimed_at` with the time the rollout completed, and check the payment before asking for a new approval.
+
 Each row is a claim older than five minutes that no status change names. The service records the approval ID with the change it authorized, so a replacement request or a change by the payment workflow does not hide a lost claim. Compare `payment_status` and `next_status_change_at` with `summary`, the request the checker approved. If the change is still needed, the maker sends the request again and a second operator decides the new approval. Never edit the spent record. An empty result covers only claims older than five minutes that have not yet been purged.
 
 ### Verify the packaged approval backend

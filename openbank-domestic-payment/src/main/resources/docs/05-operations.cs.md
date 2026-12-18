@@ -262,6 +262,8 @@ Dokud je v provozu úložiště PostgreSQL, spouštějte denně následující d
 psql -X -v ON_ERROR_STOP=1 -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
 ```
 
+Výsledek platí jen pro schválení vyčerpaná poté, co tento build běží na všech replikách. Během nasazování replika s předchozím buildem změní stav platby, aniž uloží ID schválení, a dotaz pak její vyčerpání může uvést jako ztracené, přestože se projevilo. Porovnejte `claimed_at` s časem dokončení nasazení a před žádostí o nové schválení zkontrolujte platbu.
+
 Každý řádek je vyčerpání starší než pět minut, na které neodkazuje žádná změna stavu. Služba ukládá ID schválení spolu se změnou, kterou povolilo, takže ztracené vyčerpání nezakryje ani náhradní požadavek, ani změna provedená workflow platby. Porovnejte `payment_status` a `next_status_change_at` se sloupcem `summary`, tedy s požadavkem, který schvalovatel schválil. Je-li změna stále potřeba, zadavatel požadavek odešle znovu a o novém schválení rozhodne druhý operátor. Vyčerpaný záznam nikdy neupravujte. Prázdný výsledek pokrývá jen vyčerpání starší než pět minut, která ještě nebyla smazána.
 
 ### Ověření úložiště schválení v sestaveném balíčku
