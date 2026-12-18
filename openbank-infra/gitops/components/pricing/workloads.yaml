@@ -285,7 +285,7 @@ spec:
           value: http://pricing-service.pricing.svc:8150
         - name: OPENBANK_PRODUCT_CATALOG_URL
           value: http://product-catalog.accounts.svc:8104
-        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pricing-console:sandbox-09ed6fc@sha256:61ddcff580f0c9c8d06aeb2f81c334284a8fc83ae8726ed92a5297659ef871d0
+        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pricing-console:sandbox-b966f06@sha256:2a5217c7ae8fb05d99cf3d781e6fdc1227d72b5e3840e20ea32f4554b7576457
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
