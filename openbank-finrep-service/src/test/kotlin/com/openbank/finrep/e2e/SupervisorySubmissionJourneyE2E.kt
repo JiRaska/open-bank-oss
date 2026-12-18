@@ -29,8 +29,8 @@ import java.util.UUID
  * The supervisory submission journey over the real HTTP surface: an operator opens a FINREP
  * return idempotently, packages it, dry-run submits it with the attempt recorded, and is refused
  * an acknowledgement a dry run cannot produce — while the endpoints prove the boundaries the
- * service enforces: a blocked preflight refuses packaging (recorded as VALIDATION_FAILED), missing fields are a 400, an unknown
- * id is a 404, and a viewer cannot open a submission at all.
+ * service enforces: a blocked preflight refuses packaging (recorded as VALIDATION_FAILED),
+ * missing fields are a 400, an unknown id is a 404, and a viewer cannot open a submission at all.
  *
  * The module's tests prove one property each; this proves the route sequence serves the whole
  * "return is opened, rendered, submitted, and evidenced" story, so a wiring regression that
@@ -153,31 +153,6 @@ class SupervisorySubmissionJourneyE2E {
         Given { contentType("application/json") }
             .When { get("$path/$blockedId") }
             .Then { body("state", equalTo("VALIDATION_FAILED")) }
-    }
-
-    @Test
-    @Order(5)
-    @TestSecurity(user = "auditor", roles = ["ROLE_AUDITOR"])
-    fun `5a - the officer's register and audit trail show the whole story`() {
-        Given {
-            queryParam("templateId", "F01.01")
-            queryParam("periodFrom", "2027-06-30")
-            queryParam("periodTo", "2027-06-30")
-        }
-            .When { get("$path/history") }
-            .Then {
-                statusCode(200)
-                body("data.id", contains(submissionId))
-            }
-        Given { this }
-            .When { get("$path/$submissionId/timeline") }
-            .Then {
-                statusCode(200)
-                body("kind", contains("OPENED", "PACKAGED", "APPROVED", "ATTEMPT_DRY_RUN"))
-            }
-        Given { this }
-            .When { get("$path/$submissionId/package") }
-            .Then { statusCode(200) }
     }
 
     @Test

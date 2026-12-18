@@ -381,6 +381,12 @@ export async function runFinrepAction(action: FinrepAction): Promise<{ ok: true 
   }
 }
 
+/** The submission as it is now; null when it cannot be read. */
+export async function loadFinrepEntry(id: string): Promise<RegisterEntry | null> {
+  const res = await getParsed(url('finrep', `/api/v1/finrep/submissions/${id}`), finrepSchema)
+  return res.ok ? fromFinrep(res.data) : null
+}
+
 export async function openFinrepSubmission(templateId: string, referencePeriod: string, revision: number): Promise<{ ok: true; id: string } | Failure> {
   try {
     const res = await fetch(url('finrep', '/api/v1/finrep/submissions'), {

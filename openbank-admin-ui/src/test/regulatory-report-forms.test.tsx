@@ -68,11 +68,11 @@ describe('FINREP template form', () => {
 })
 
 describe('statutory return table', () => {
-  const TEXT = 'catalogue=cnb@3\nreturn=BD1\nentity=X\nperiod=MONTHLY:2026-09\nrevision=2\nA.01=100\nB.02=-3.5\nLINE|foo|bar\n'
+  const TEXT = 'catalogue=cnb@3\nreturn=BD1\nentity=X\nperiod=MONTHLY:2026-09\nrevision=2\nlines=1\nA.01=100\nB.02=-3.5\nLINE|foo|bar\n'
 
   it('splits header, datapoints and verbatim lines', () => {
     const view = parseStatutoryArtefact(TEXT)
-    expect(view.header.map(h => h[0])).toEqual(['catalogue', 'return', 'entity', 'period', 'revision'])
+    expect(view.header.map(h => h[0])).toEqual(['catalogue', 'return', 'entity', 'period', 'revision', 'lines'])
     expect(view.datapoints).toEqual([['A.01', '100'], ['B.02', '-3.5']])
     expect(view.other).toEqual(['LINE|foo|bar'])
   })

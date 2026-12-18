@@ -136,6 +136,40 @@ describe('submission register page', () => {
     expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/approve') && i?.method === 'POST')).toBe(true)
   })
 
+  it('shows a blocked package at once and lets the operator package again', async () => {
+    let state = 'DRAFT'
+    const posts: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://x')
+      if (init?.method === 'POST') {
+        posts.push(url.pathname)
+        if (posts.length === 1) {
+          state = 'VALIDATION_FAILED'
+          return json({ code: 'PREFLIGHT_BLOCKED', message: 'preflight BLOCKED: UNCLASSIFIED_GL_ACCOUNT' }, 409)
+        }
+        state = 'PACKAGED'
+        return json(finrepRow(state, { packagedBy: 'maker' }))
+      }
+      if (url.pathname.endsWith('/history')) return json({ data: [finrepRow(state)], pagination: { limit: 50, hasNextPage: false } })
+      if (url.pathname.endsWith('/timeline')) {
+        return json(state === 'DRAFT' ? [] : [{ kind: 'VALIDATION_FAILED', actor: 'checker', at: '2026-07-02T08:00:00Z', detail: 'UNCLASSIFIED_GL_ACCOUNT' }])
+      }
+      return json(finrepRow(state, state === 'PACKAGED' ? { packagedBy: 'maker' } : {}))
+    }))
+    render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
+    fireEvent.click(screen.getByRole('tab', { name: 'FINREP / COREP' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'F01.01' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Zmrazit čísla a zabalit' }))
+    expect(await screen.findByText(/preflight BLOCKED: UNCLASSIFIED_GL_ACCOUNT/)).toBeInTheDocument()
+    expect(await screen.findByText('VALIDATION_FAILED', { selector: 'li strong' })).toBeInTheDocument()
+    expect(screen.getByText('VALIDATION_FAILED', { selector: 'p strong' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zmrazit čísla a zabalit' }))
+    expect(await screen.findByRole('button', { name: 'Schválit (druhá osoba)' })).toBeInTheDocument()
+    expect(posts).toHaveLength(2)
+  })
+
   it('hides Approve from the person who packaged it', async () => {
     session.id = 'maker'; session.name = 'maker'
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {

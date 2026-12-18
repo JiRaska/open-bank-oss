@@ -152,7 +152,7 @@ export function buildFinrepForm(pkg: FinrepPackage): FinrepForm {
 
 export type StatutoryView = { header: [string, string][]; datapoints: [string, string][]; other: string[] }
 
-const HEADER_KEYS = new Set(['catalogue', 'return', 'entity', 'period', 'revision'])
+const HEADER_KEYS = new Set(['catalogue', 'return', 'entity', 'period', 'revision', 'lines'])
 
 /** Statutory canonical content: header keys, then `datapoint=value`; anything else kept verbatim. */
 export function parseStatutoryArtefact(text: string): StatutoryView {

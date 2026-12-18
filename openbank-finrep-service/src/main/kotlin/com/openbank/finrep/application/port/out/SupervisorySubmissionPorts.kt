@@ -57,9 +57,10 @@ interface SupervisorySubmissionRepository {
     suspend fun list(templateId: String?): List<SupervisorySubmission>
 
     /**
-     * Conditional state change: writes [next] only while the stored row still has [from]'s state
-     * and package hash (row locked FOR UPDATE). False when a concurrent request moved it first, so
-     * a stale read can never overwrite a newer package, approval or validation record.
+     * Conditional state change: writes [next] only while the stored row still has [from]'s state,
+     * package hash and last validation failure (row locked FOR UPDATE). False when a concurrent
+     * request moved it first, so a stale read can never overwrite a newer package, approval or
+     * validation record.
      */
     suspend fun transition(from: SupervisorySubmission, next: SupervisorySubmission): Boolean
 

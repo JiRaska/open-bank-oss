@@ -103,7 +103,7 @@ A submission moves DRAFT, PACKAGED, APPROVED, SUBMITTING, SUBMITTED, then ACKNOW
 
 When the preflight blocks a `package` call, the answer is still 409 `PREFLIGHT_BLOCKED`, but the attempt is committed first: the submission moves to `VALIDATION_FAILED` with the failed rule ids and messages (`validationFailures`), who and when. It appears in the history and the timeline. The state is not terminal. Fix the data and call `package` again on the same revision; the last failure stays on the row after a successful package.
 
-Package, validation-failure and approval writes lock the row and compare its state and package hash with what the request read. If another request changed the row first, the call answers 409 `CONFLICT`; read the submission again before retrying.
+Package, validation-failure and approval writes lock the row and compare its state, package hash and last validation failure with what the request read. If another request changed the row first, the call answers 409 `CONFLICT`; read the submission again before retrying.
 
 ## Offline XBRL-CSV structure check
 

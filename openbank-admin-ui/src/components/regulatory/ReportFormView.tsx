@@ -50,7 +50,7 @@ export function ReportFormView({ source, text }: { source: 'finrep' | 'statutory
           <strong>{form.layout
             ? t('Buňky mimo známé rozložení šablony (podány, zobrazeny bez popisu):', 'Cells outside the known template layout (filed, shown without a label):')
             : t('Rozložení této šablony není k dispozici; podané buňky:', 'No layout is available for this template; filed cells:')}</strong>
-          <ul>{form.unplaced.map(c => <li key={`${c.row}|${c.col}`}><code>{c.row}/{c.col}</code>: {formatAmount(c.value)} {c.currency}</li>)}</ul>
+          <ul>{form.unplaced.map(c => <li key={`${c.row}|${c.col}|${c.currency}`}><code>{c.row}/{c.col}</code>: {formatAmount(c.value)} {c.currency}</li>)}</ul>
         </div>
       )}
       <button type="button" onClick={() => window.print()} style={{ marginTop: 8 }}>{t('Tisk / PDF', 'Print / PDF')}</button>

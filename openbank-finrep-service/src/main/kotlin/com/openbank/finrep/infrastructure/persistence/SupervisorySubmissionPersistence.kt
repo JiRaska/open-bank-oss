@@ -195,7 +195,11 @@ class PanacheSupervisorySubmissionRepository(
         Panache.withTransaction {
             Panache.getSession().flatMap { session ->
                 session.find(SubmissionEntity::class.java, from.id, LockMode.PESSIMISTIC_WRITE).flatMap { row ->
-                    if (row == null || row.state != from.state.name || row.packageHash != from.packageHash) {
+                    // validationFailedAt tells two blocked attempts apart: state and hash alone do not.
+                    val unchanged = row != null && row.state == from.state.name &&
+                        row.packageHash == from.packageHash &&
+                        row.validationFailedAt == from.validationFailure?.at
+                    if (!unchanged) {
                         Uni.createFrom().item(false)
                     } else {
                         session.merge(next.toEntity()).map { true }

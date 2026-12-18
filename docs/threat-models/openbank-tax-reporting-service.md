@@ -4,8 +4,9 @@
 
 Statutory tax reporting (ADR-0180): the §38d withholding return (*vyúčtování daně vybírané
 srážkou*). The service observes interest-service's withholding remittances, groups them into
-monthly filing periods, lets an operator freeze a period (`OPEN → ASSEMBLED`) and record that the
-return was submitted with its tax-office reference (`ASSEMBLED → FILED`). It moves no money and
+monthly filing periods, lets an operator freeze a period (`OPEN → ASSEMBLED`), a second person
+approve its figures (`ASSEMBLED → APPROVED`) and an operator record that the return was submitted
+with its tax-office reference (`APPROVED → FILED`). It moves no money and
 posts nothing to the ledger; the money was withheld and remitted by interest-service. What it
 produces is a figure a bank reports to the tax authority, so the asset at stake is the
 **correctness and completeness of a filed tax return**.
@@ -93,14 +94,14 @@ grant and STRIDE rows live in the provider's own model (pension §4b, pension-fu
 | Threat | Vector | Mitigation |
 |---|---|---|
 | **Spoofing** | A forged remittance event inflates or deflates a period | Kafka is mTLS-only. Only interest-service's KafkaUser holds Write on the source topic. The consumer acts only on records carrying the outbox relay's `ce-type` header |
-| **Spoofing** | One person both freezes and files a return | `TaxFiling` refuses `markFiled` when the filer is the assembler (four-eyes). The rego grants neither transition to a service-account |
+| **Spoofing** | One person both freezes and approves or files a return | `TaxFiling` refuses approval by the assembler (403), backed by the V9 CHECK `chk_tax_filing_approver_not_assembler`, and refuses `markFiled` when the filer is the assembler. Filing without an approval is a 409 (`NOT_APPROVED`). The rego grants none of the transitions to a service-account |
 | **Tampering** | A redelivered or retried remittance is counted twice | `observe` is idempotent on the remittance id (the `duplicate` outcome) |
-| **Tampering** | A period's totals change after it was frozen | `ASSEMBLED` freezes the totals. An illegal transition is a 409 (`TaxConflictException`) |
-| **Repudiation** | Dispute over who froze or filed a return | `assembledBy` / `filedBy` hold the authenticated subject, with timestamps, on the filing row |
+| **Tampering** | A period's totals change after it was frozen | `ASSEMBLED` freezes the totals. Approval records the SHA-256 of the approved figures and filing compares it again (409 `ATTESTATION_MISMATCH`). An illegal transition is a 409 (`TaxConflictException`) |
+| **Repudiation** | Dispute over who froze or filed a return | `assembledBy` / `approvedBy` / `filedBy` hold the authenticated subject, with timestamps, on the filing row |
 | **Information disclosure** | Withholding amounts leak | Confidential classification. No ingress. Reads go to staff only. `tax.filing.inspect` is not a `.read`/`.list`, so neither generic read rule reaches it. The temporary old `.read` verb stays on the operator exclusion list; main #12488 also excludes service-accounts from compliance-read-any. Check both verbs with the generated bundle during rollout |
 | **Denial of service / loss** | A database outage while remittances arrive | A failed write is retried, then rethrown. The channel's dead-letter strategy parks the record on its own DLQ topic. Acking it would silently understate the return. A dead-lettered record is still missing from that period's return until it is replayed, so it needs an operator |
 | **Elevation of privilege** | A service-account holding `ROLE_OPERATOR` assembles, approves (as the four-eyes checker) or submits a ČNB statutory return | Non-read `tax.statutory-return.*` verbs, granted only to real staff by the extension; the resource also refuses a service-account token. `StatutoryReturnMachineActorIT` drives it over HTTP, `opa eval` against the generated bundle |
-| **Elevation of privilege** | A backend service-account holding `ROLE_OPERATOR` assembles or files | Both lifecycle rules require a principal id outside `service-account-*`. Tested with that exact principal |
+| **Elevation of privilege** | A backend service-account holding `ROLE_OPERATOR` assembles, approves or files | Every lifecycle rule, including `tax.filing.approve`, requires a principal id outside `service-account-*`. Tested with that exact principal |
 | **Tampering / wrong legal entity** | A company return uses bank or pension-fund books, live mutable totals, incomplete periods or another currency | Separate company-ledger URL and authorization are rollout prerequisites. `CompanyBooksCalculator` sums frozen YEAR evidence for prior years and MONTH evidence for the current year, requires a balanced flag, known account types and the reporting currency, and refuses any unavailable period. `CompanyBooksCalculatorTest` and `CompanyBooksGoldenIT` cover arithmetic, missing evidence and refusal paths |
 
 ## 5. Residual risks and follow-ups

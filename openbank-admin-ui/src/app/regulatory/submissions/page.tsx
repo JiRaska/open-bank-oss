@@ -13,7 +13,7 @@ import { ReportFormView } from '@/components/regulatory/ReportFormView'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import {
   downloadArtefact, EMPTY_FILTER, hasArtefact, loadRegisterPage, loadRevisions, loadTimeline, REGISTER_SOURCES,
-  runFinrepAction, toCsv,
+  loadFinrepEntry, runFinrepAction, toCsv,
   type Artefact, type Failure, type FinrepAction, type RegisterEntry, type RegisterFilter, type RegisterSource,
   type Stage, type TimelineEvent,
 } from '@/components/regulatory/submissionRegister'
@@ -40,7 +40,6 @@ export default function SubmissionRegisterPage() {
   const [draft, setDraft] = useState<RegisterFilter>(EMPTY_FILTER)
   const [filter, setFilter] = useState<RegisterFilter>(EMPTY_FILTER)
   const [reloads, setReloads] = useState(0)
-  const reload = useCallback(() => setReloads(n => n + 1), [])
   // Results are keyed by the request that produced them, so a stale answer reads as loading.
   const requestKey = JSON.stringify([source, filter, reloads])
   const [loaded, setLoaded] = useState<{ key: string; rows: Loaded } | null>(null)
@@ -48,6 +47,12 @@ export default function SubmissionRegisterPage() {
   const [picked, setPicked] = useState<RegisterEntry | null>(null)
   const selected = picked?.source === source ? picked : null
   const setSelected = setPicked
+  // After an action the open detail must show the row as it is now, even when the filter or the
+  // page no longer contains it; without a fresh row the old one is re-read for its audit trail.
+  const reload = useCallback((fresh: RegisterEntry | null) => {
+    setPicked(p => fresh ?? (p && { ...p }))
+    setReloads(n => n + 1)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -154,7 +159,7 @@ export default function SubmissionRegisterPage() {
         </>}
       </section>
 
-      {selected && <EntryDetail key={`${selected.source}/${selected.id}/${reloads}`} entry={selected} onChanged={reload} onClose={() => setSelected(null)} />}
+      {selected && <EntryDetail key={`${selected.source}/${selected.id}`} entry={selected} onChanged={reload} onClose={() => setSelected(null)} />}
     </div>
   )
 }
@@ -210,7 +215,7 @@ function RegisterTable({ entries, selected, onSelect }: { entries: RegisterEntry
   )
 }
 
-function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onChanged: () => void; onClose: () => void }) {
+function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onChanged: (fresh: RegisterEntry | null) => void; onClose: () => void }) {
   const { t } = useLanguage()
   const [timeline, setTimeline] = useState<TimelineEvent[] | Failure | null>(null)
   const [revisions, setRevisions] = useState<RegisterEntry[] | null>(null)
@@ -286,7 +291,7 @@ function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onCh
 }
 
 /** FINREP/COREP lifecycle: package → a second person approves → submit → regulator's answer. */
-function FinrepActions({ entry, onChanged }: { entry: RegisterEntry; onChanged: () => void }) {
+function FinrepActions({ entry, onChanged }: { entry: RegisterEntry; onChanged: (fresh: RegisterEntry | null) => void }) {
   const { t } = useLanguage()
   const { data: session } = useSession()
   const [busy, setBusy] = useState(false)
@@ -299,8 +304,11 @@ function FinrepActions({ entry, onChanged }: { entry: RegisterEntry; onChanged: 
   const run = async (action: FinrepAction) => {
     setBusy(true)
     const result = await runFinrepAction(action)
+    // A refusal can change the row too: a blocked package is recorded as VALIDATION_FAILED.
+    const fresh = await loadFinrepEntry(entry.id)
     setBusy(false)
-    if (result.ok) { setOutcome(t('Hotovo.', 'Done.')); onChanged(); return }
+    onChanged(fresh)
+    if (result.ok) { setOutcome(t('Hotovo.', 'Done.')); return }
     const why = result.status === 403 ? t('Odmítnuto: chybí oprávnění, nebo jste balíček sami připravili (čtyři oči).', 'Refused: no permission, or you packaged it yourself (four eyes).')
       : result.status === 409 ? t('Odmítnuto stavem podání.', 'Refused by the submission state.')
       : t('Akce selhala.', 'Action failed.')
@@ -310,6 +318,7 @@ function FinrepActions({ entry, onChanged }: { entry: RegisterEntry; onChanged: 
   let controls: React.ReactNode = null
   switch (entry.status) {
     case 'DRAFT':
+    case 'VALIDATION_FAILED':
       controls = <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run({ kind: 'package', id: entry.id })}>
         {t('Zmrazit čísla a zabalit', 'Freeze figures and package')}</button>
       break
