@@ -160,6 +160,11 @@ def main() -> int:
         print("GATE_VERDICT=NOT_EVALUATED")
         return 3
     if not args.check:
+        # Idempotent: an unchanged source keeps the file byte-identical (fetch date included), so
+        # regen-derived.sh --all produces no diff unless GitHub actually moved.
+        if OUT.exists() and not compare(load(), api):
+            print(f"unchanged: {OUT.relative_to(REPO)} already matches live {META_URL}")
+            return 0
         OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_text(render(api, datetime.datetime.now(datetime.timezone.utc).date().isoformat()))
         print(f"wrote {OUT.relative_to(REPO)} ({len(ipv4_cidrs(api))} IPv4 ranges)")
