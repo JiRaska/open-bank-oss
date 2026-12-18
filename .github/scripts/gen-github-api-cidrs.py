@@ -29,6 +29,7 @@ import datetime
 import hashlib
 import ipaddress
 import json
+import re
 import sys
 import urllib.request
 from pathlib import Path
@@ -100,22 +101,47 @@ def render(api: list[str], fetched: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+class AllowlistFormatError(ValueError):
+    pass
+
+
+_FETCHED = re.compile(r'fetched: "(\d{4}-\d{2}-\d{2})"')
+_API_ITEM = re.compile(r'  - "([0-9A-Fa-f.:/]+)"')
+
+
 def load(path: Path = OUT) -> dict:
-    """Parse the generated file without PyYAML (its shape is fixed by render())."""
-    out: dict = {"cidrs": [], "source_api": []}
-    key = None
-    for line in path.read_text().splitlines():
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("  - "):
-            if key in out:
-                out[key].append(line[4:].strip().strip('"'))
-        elif ":" in line and not line.startswith(" "):
-            k, v = line.split(":", 1)
-            key = k.strip()
-            if v.strip():
-                out[key] = v.strip().strip('"')
-    return out
+    """Read the generated file STRICTLY: it must be byte-identical to render() of its own recorded
+    `source_api` and `fetched`. One reader, one grammar — check-public-web-fetch.py calls this
+    too, so no YAML trick (duplicate key, second document, extra line, quoting or whitespace
+    variant) can make the gate and the generator see different content."""
+    text = path.read_text()
+    lines = text.split("\n")
+    fetched = [m.group(1) for m in (_FETCHED.fullmatch(x) for x in lines) if m]
+    if len(fetched) != 1:
+        raise AllowlistFormatError(f"{path.name}: expected exactly one `fetched:` line, found {len(fetched)}")
+    if lines.count("source_api:") != 1 or lines.count("cidrs:") != 1:
+        raise AllowlistFormatError(f"{path.name}: expected exactly one `source_api:` and one `cidrs:` line")
+    i, j = lines.index("source_api:"), lines.index("cidrs:")
+    if j < i:
+        raise AllowlistFormatError(f"{path.name}: `cidrs:` precedes `source_api:`")
+    api = []
+    for x in lines[i + 1:j]:
+        m = _API_ITEM.fullmatch(x)
+        if not m:
+            raise AllowlistFormatError(f"{path.name}: line in source_api does not match the grammar: {x!r}")
+        api.append(m.group(1))
+    try:
+        expected = render(api, fetched[0])
+    except ValueError as e:
+        raise AllowlistFormatError(f"{path.name}: recorded source_api cannot be rendered: {e}") from e
+    if text != expected:
+        bad = next((n + 1 for n, (x, y) in enumerate(zip(lines, expected.split("\n"))) if x != y),
+                   min(len(lines), len(expected.split("\n"))))
+        raise AllowlistFormatError(f"{path.name}: not byte-identical to render() of its own source_api "
+                                   f"(first difference at line {bad}) — regenerate, do not hand-edit")
+    cidrs = ipv4_cidrs(api)
+    return {"fetched": fetched[0], "source_api": api, "cidrs": cidrs,
+            "source_sha256": canonical_hash(api), "cidrs_sha256": cidrs_hash(cidrs)}
 
 
 def compare(pinned: dict, api: list[str]) -> list[str]:
@@ -135,6 +161,19 @@ def compare(pinned: dict, api: list[str]) -> list[str]:
     return diffs
 
 
+def tamper_variants(text: str) -> list[tuple[str, str]]:
+    """Files a YAML reader parses but which are not render()'s output. Shared with the gate's
+    self-test, so both readers are held to the same negative cases."""
+    return [
+        ("a duplicate `cidrs:` key", text + "cidrs:\n  - 20.1.0.0/16\n"),
+        ("a `---` second document", text + "---\ncidrs:\n  - 20.1.0.0/16\n"),
+        ("an extra unknown line", text.replace("field: api\n", "field: api\nextra: 1\n")),
+        ("a whitespace variant", text.replace("cidrs:\n  - ", "cidrs:\n  -  ", 1)),
+        ("a quoting variant", re.sub(r"(\ncidrs:\n  - )([^\n]+)", r"\1'\2'", text, count=1)),
+        ("an unquoted source_api entry", re.sub(r'(\nsource_api:\n  - )"([^"\n]+)"', r"\1\2", text, count=1)),
+    ]
+
+
 def self_test() -> int:
     api = ["192.30.252.0/22", "4.237.22.34/32", "2a0a:a440::/29", "140.82.112.0/20"]
     text = render(api, "2026-12-18")
@@ -148,6 +187,16 @@ def self_test() -> int:
         ("removed range is drift", any("no longer" in d for d in compare(pinned, api[1:]))),
         ("IPv6-only change is drift (hash)", compare(pinned, api + ["2606:50c0::/32"]) != []),
         ("order change is not drift", compare(pinned, list(reversed(api))) == []),
+    ]
+    # Parser differential: each variant must be REJECTED by load() (a YAML reader would accept it).
+    for label, body in tamper_variants(text):
+        tmp.write_text(body)
+        try:
+            load(tmp)
+            cases.append((f"load rejects {label}", False))
+        except AllowlistFormatError:
+            cases.append((f"load rejects {label}", True))
+    cases += [
         ("hand-widened cidrs is drift (cidrs_sha256)",
          compare({**pinned, "cidrs": pinned["cidrs"] + ["20.1.0.0/16"]}, api + ["20.1.0.0/16"]) != []),
     ]
@@ -181,14 +230,21 @@ def main() -> int:
     if not args.check:
         # Idempotent: an unchanged source keeps the file byte-identical (fetch date included), so
         # regen-derived.sh --all produces no diff unless GitHub actually moved.
-        if OUT.exists() and not compare(load(), api):
+        try:
+            unchanged = OUT.exists() and not compare(load(), api)
+        except AllowlistFormatError:
+            unchanged = False
+        if unchanged:
             print(f"unchanged: {OUT.relative_to(REPO)} already matches live {META_URL}")
             return 0
         OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_text(render(api, datetime.datetime.now(datetime.timezone.utc).date().isoformat()))
         print(f"wrote {OUT.relative_to(REPO)} ({len(ipv4_cidrs(api))} IPv4 ranges)")
         return 0
-    diffs = compare(load(), api)
+    try:
+        diffs = compare(load(), api)
+    except (AllowlistFormatError, OSError) as e:
+        diffs = [f"pinned file unreadable or hand-edited: {e}"]
     print(f"SUBJECTS={len(ipv4_cidrs(api))}")
     if diffs:
         print(f"DRIFT: {OUT.relative_to(REPO)} is stale against {META_URL}:")

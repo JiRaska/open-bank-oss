@@ -251,21 +251,36 @@ class AllowlistError(Exception):
     pass
 
 
+def _allowlist_generator():
+    """The generator module itself: its strict load() is the ONLY reader of the allowlist file,
+    so the gate and gen-github-api-cidrs.py --check cannot parse the same bytes differently."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "gen_github_api_cidrs", pathlib.Path(__file__).resolve().parent / "gen-github-api-cidrs.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def load_allowlist(path: pathlib.Path) -> tuple[str, ...]:
-    """The `cidrs` of a declared egress allowlist file; every entry must be a public network."""
+    """The `cidrs` of a declared egress allowlist file.
+
+    Integrity: the file is trusted on the PR lane, so it must be BYTE-IDENTICAL to the generator's
+    render() of its own recorded `source_api` payload and `fetched` date (gen.load enforces that,
+    which also fixes both digests). A PR therefore cannot widen `cidrs` alone, nor smuggle a
+    duplicate key, a second YAML document or an extra line past one reader; rewriting the payload
+    as well is caught by the weekly live --check and by CODEOWNERS on egress-allowlists/.
+    Then every entry must be a public network no wider than /16 (v4) or /32 (v6)."""
+    gen = _allowlist_generator()
     try:
-        doc = gatelib.load_yaml(path)
-    except Exception as e:  # noqa: BLE001 -- unreadable/unparseable is a finding, not a crash
-        raise AllowlistError(f"{path.name}: cannot read: {e}") from e
-    cidrs = (doc or {}).get("cidrs") if isinstance(doc, dict) else None
-    if not isinstance(cidrs, list) or not cidrs:
+        cidrs = gen.load(path)["cidrs"]
+    except (gen.AllowlistFormatError, OSError) as e:
+        raise AllowlistError(f"{path.name}: {e}") from e
+    if not cidrs:
         raise AllowlistError(f"{path.name}: no non-empty `cidrs` list")
     out = []
     for c in cidrs:
-        try:
-            n = ipaddress.ip_network(str(c))
-        except ValueError as e:
-            raise AllowlistError(f"{path.name}: {c!r} is not a CIDR: {e}") from e
+        n = ipaddress.ip_network(str(c))
         if not n.is_global:
             raise AllowlistError(f"{path.name}: {n} is not a public range")
         # 0.0.0.0/0 and other huge blocks read as "global" too; a service's published API
@@ -273,34 +288,7 @@ def load_allowlist(path: pathlib.Path) -> tuple[str, ...]:
         if n.prefixlen < (16 if n.version == 4 else 32):
             raise AllowlistError(f"{path.name}: {n} is wider than /16 (v4) or /32 (v6) — not an API allowlist")
         out.append(str(n))
-    # Integrity: the file is trusted on the PR lane, so it must be internally consistent. The
-    # `cidrs` digest is recomputed, and `cidrs` must equal what gen-github-api-cidrs.py derives from
-    # the recorded `source_api` payload, whose own digest is recomputed too. A PR therefore cannot
-    # widen `cidrs` alone; widening the payload as well is caught by the weekly live --check and by
-    # CODEOWNERS on egress-allowlists/.
-    if doc.get("cidrs_sha256") != _digest([str(c) for c in cidrs]):
-        raise AllowlistError(f"{path.name}: cidrs_sha256 does not match its `cidrs` — regenerate, do not hand-edit")
-    api = doc.get("source_api")
-    if not isinstance(api, list) or not api:
-        raise AllowlistError(f"{path.name}: no recorded `source_api` payload to derive `cidrs` from")
-    if doc.get("source_sha256") != _digest(sorted(str(c) for c in api)):
-        raise AllowlistError(f"{path.name}: source_sha256 does not match its recorded `source_api`")
-    try:
-        nets = {ipaddress.ip_network(str(c), strict=False) for c in api}
-    except ValueError as e:
-        raise AllowlistError(f"{path.name}: source_api entry is not a CIDR: {e}") from e
-    derived = [str(n) for n in sorted((n for n in nets if n.version == 4),
-                                      key=lambda n: (int(n.network_address), n.prefixlen))]
-    if derived != [str(c) for c in cidrs]:
-        raise AllowlistError(f"{path.name}: `cidrs` differ from the IPv4 ranges derived from `source_api` "
-                             f"(extra {sorted(set(map(str, cidrs)) - set(derived))}, "
-                             f"missing {sorted(set(derived) - set(map(str, cidrs)))})")
     return tuple(out)
-
-
-def _digest(items: list[str]) -> str:
-    import hashlib
-    return hashlib.sha256(json.dumps(list(items), separators=(",", ":")).encode()).hexdigest()
 
 
 # Key: (directory, exact; namespace; policy name). Value: (workload name, image module, allowlist file).
@@ -1050,23 +1038,23 @@ def self_test() -> int:
     print(f"  {'ok ' if ok else 'BAD'} allowlist/unusable allowlist file is a finding: findings={len(_f)}")
     import tempfile
     tmpd = pathlib.Path(tempfile.mkdtemp())
-    def afile(cidrs, api=None, csum=None, ssum=None):
-        api = sorted(api if api is not None else list(cidrs) + ["2a0a:a440::/29"])
-        return (f"source_sha256: {ssum or _digest(api)}\ncidrs_sha256: {csum or _digest(list(cidrs))}\n"
-                + "source_api:\n" + "".join(f'  - "{c}"\n' for c in api)
-                + "cidrs:\n" + "".join(f"  - {c}\n" for c in cidrs))
-    for label, body, want_ok in (("valid generated file", afile(["140.82.112.0/20", "192.30.252.0/22"]), True),
-                                 ("cidrs widened, digest left stale", afile(["140.82.112.0/20", "192.30.252.0/22"],
-                                     csum=_digest(["140.82.112.0/20"])), False),
-                                 ("cidrs widened with a fresh digest, payload not", afile(["20.1.0.0/16", "192.30.252.0/22"],
-                                     api=["192.30.252.0/22"]), False),
-                                 ("payload digest stale", afile(["192.30.252.0/22"], ssum="0" * 64), False),
-                                 ("no recorded payload", f"cidrs_sha256: {_digest(['192.30.252.0/22'])}\ncidrs:\n  - 192.30.252.0/22\n", False),
-                                 ("private entry", afile(["10.0.0.0/8"]), False),
-                                 ("default route", afile(["0.0.0.0/0"]), False),
+    gen = _allowlist_generator()
+
+    def afile(cidrs, extra_api=("2a0a:a440::/29",)):
+        return gen.render(list(cidrs) + list(extra_api), "2026-12-18")
+
+    good = afile(["140.82.112.0/20", "192.30.252.0/22"])
+    variants = [(f"parser differential: {lbl}", body, False) for lbl, body in gen.tamper_variants(good)]
+    for label, body, want_ok in [("valid generated file", good, True),
+                                 ("cidrs widened, payload not", good.replace("cidrs:\n", "cidrs:\n  - 20.1.0.0/16\n"), False),
+                                 ("payload digest stale", re.sub(r"source_sha256: [0-9a-f]+", "source_sha256: " + "0" * 64, good), False),
+                                 ("cidrs digest stale", re.sub(r"cidrs_sha256: [0-9a-f]+", "cidrs_sha256: " + "0" * 64, good), False),
+                                 ("no recorded payload", "cidrs:\n  - 192.30.252.0/22\n", False),
+                                 ("default route (rendered)", afile(["0.0.0.0/0"]), False),
+                                 ("a /8 (rendered)", afile(["20.0.0.0/8"]), False),
                                  ("not a CIDR", "cidrs:\n  - api.github.com\n", False),
-                                 ("empty", "cidrs: []\n", False),
-                                 ("missing key", "source: x\n", False)):
+                                 ("empty", "", False),
+                                 *variants]:
         f = tmpd / "a.yaml"
         f.write_text(body)
         try:
