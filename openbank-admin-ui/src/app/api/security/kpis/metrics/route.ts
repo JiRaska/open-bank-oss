@@ -35,6 +35,7 @@ export const runtime = 'nodejs'
 const TEAM_LABEL = '{team="security"}'
 
 interface Gauge {
+  labels?: string
   name: string
   help: string
   value: number
@@ -55,7 +56,8 @@ function snapshotFile(): string {
 // NOT exported: a route module may export only Next.js' Route export fields
 // (webpack fails the build on anything else; Turbopack dev tolerates it, which
 // is how #3262/#3611 shipped — gate route-exports enforces this).
-function gaugesFromSnapshot(kpis: Record<string, unknown>): Gauge[] {
+function gaugesFromSnapshot(snapshot: ReturnType<typeof parseSecurityKpis>): Gauge[] {
+  const kpis = snapshot as unknown as Record<string, unknown>
   const out: Gauge[] = []
   const section = (k: string): Record<string, unknown> | null => {
     const s = kpis[k]
@@ -96,6 +98,21 @@ function gaugesFromSnapshot(kpis: Record<string, unknown>): Gauge[] {
     'Age in days of the oldest open Critical/High Dependabot alert.',
     section('mttr'), 'oldestOpenDays')
 
+  if (snapshot.mttr.available && snapshot.mttr.queue) {
+    out.push({
+      name: 'openbank_security_kpi_dependabot_queue_total',
+      help: 'Total queue findings, including zero when the snapshot has no findings.',
+      value: snapshot.mttr.queue.reduce((sum, row) => sum + row.open, 0),
+    })
+    for (const { domain, severity, ownerState, open, overdue } of snapshot.mttr.queue) {
+      const labels = `{team="security",domain="${domain}",severity="${severity}",owner_state="${ownerState}"}`
+      out.push(
+        { name: 'openbank_security_kpi_dependabot_queue_open', help: 'Open Dependabot alerts by routing domain, severity and assignment state.', value: open, labels },
+        { name: 'openbank_security_kpi_dependabot_queue_overdue', help: 'Open Dependabot alerts older than 14 days by routing domain, severity and assignment state.', value: overdue, labels },
+      )
+    }
+  }
+
   // Staleness anchor for SecurityKpiSnapshotStale: when the weekly publisher stops
   // landing, every gauge above freezes at its last value — only this timestamp
   // still says the snapshot is old.
@@ -119,11 +136,11 @@ export async function GET(): Promise<NextResponse> {
   if (published.snapshot) {
     // Keep the generated timestamp from the original CI snapshot so Prometheus can
     // alert on age; a current HTTP scrape does not make old evidence fresh.
-    gauges = gaugesFromSnapshot(published.snapshot as unknown as Record<string, unknown>)
+    gauges = gaugesFromSnapshot(published.snapshot)
   } else if (published.status === 'disabled') {
     try {
       const raw = await fs.readFile(snapshotFile(), 'utf-8')
-      gauges = gaugesFromSnapshot(parseSecurityKpis(JSON.parse(raw)) as unknown as Record<string, unknown>)
+      gauges = gaugesFromSnapshot(parseSecurityKpis(JSON.parse(raw)))
     } catch {
       // Absent/corrupt snapshot: still 200, with zero series. Prometheus records the
       // target as up with no samples; SecurityKpiSnapshotStale/absent() semantics
@@ -133,10 +150,13 @@ export async function GET(): Promise<NextResponse> {
   }
 
   const lines: string[] = []
-  for (const g of gauges) {
-    lines.push(`# HELP ${g.name} ${g.help}`)
-    lines.push(`# TYPE ${g.name} gauge`)
-    lines.push(`${g.name}${TEAM_LABEL} ${g.value}`)
+  for (const name of new Set(gauges.map(gauge => gauge.name))) {
+    const samples = gauges.filter(gauge => gauge.name === name)
+    lines.push(`# HELP ${name} ${samples[0].help}`)
+    lines.push(`# TYPE ${name} gauge`)
+    for (const sample of samples) {
+      lines.push(`${name}${sample.labels ?? TEAM_LABEL} ${sample.value}`)
+    }
   }
   return new NextResponse(lines.join('\n') + '\n', {
     status: 200,

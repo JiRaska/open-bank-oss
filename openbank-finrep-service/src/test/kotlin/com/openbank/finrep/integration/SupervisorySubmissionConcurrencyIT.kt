@@ -4,14 +4,10 @@
 
 package com.openbank.finrep.integration
 
-import com.openbank.finrep.application.port.inbound.GetXbrlCsvPreflightQuery
 import com.openbank.finrep.application.port.out.SupervisorySubmissionRepository
 import com.openbank.finrep.application.port.out.TransportResult
 import com.openbank.finrep.application.usecase.SubmissionTransmitter
-import com.openbank.finrep.application.usecase.XbrlCsvPreflightService
 import com.openbank.finrep.domain.model.TransportOutcome
-import com.openbank.finrep.domain.model.XbrlCsvPreflight
-import com.openbank.finrep.domain.model.XbrlCsvPreflightState
 import com.openbank.finrep.infrastructure.transport.DryRunSupervisoryReturnTransport
 import io.mockk.coEvery
 import io.mockk.every
@@ -45,8 +41,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
 /**
- * A live regulator adapter called twice is a double filing. Two parallel submits of one PACKAGED
- * return must reach the transport exactly once (the PACKAGED -> SUBMITTING claim), and two parallel
+ * A live regulator adapter called twice is a double filing. Two parallel submits of one APPROVED
+ * return must reach the transport exactly once (the APPROVED -> SUBMITTING claim), and two parallel
  * opens of one revision must answer 201 + 200 over a single row, never a 500.
  *
  * The transport is slow on purpose (TRANSMIT_MILLIS), so both requests are in flight together.
@@ -64,20 +60,7 @@ class SupervisorySubmissionConcurrencyIT {
 
     @BeforeEach
     fun mocks() {
-        val preflight = mockk<XbrlCsvPreflightService>()
-        coEvery { preflight.getPreflight(any()) } answers {
-            val q = firstArg<GetXbrlCsvPreflightQuery>()
-            XbrlCsvPreflight(
-                q.templateId,
-                q.asOf,
-                "4.2",
-                "4.2.1",
-                "4.2.0.0",
-                XbrlCsvPreflightState.READY_FOR_RENDERING,
-                emptyList(),
-            )
-        }
-        QuarkusMock.installMockForType(preflight, XbrlCsvPreflightService::class.java)
+        SubmissionDoubles.install()
 
         val transport = mockk<DryRunSupervisoryReturnTransport>()
         every { transport.name } returns "slow-test"
@@ -97,6 +80,7 @@ class SupervisorySubmissionConcurrencyIT {
             body("""{"templateId":"F01.01","referencePeriod":"2026-09-30","revision":1}""")
         } When { post(path) } Then { statusCode(201) } Extract { path("id") }
         Given { this } When { post("$path/$id/package") } Then { statusCode(200) }
+        SecondPersonApproval.approve(id)
 
         val statuses = parallel(2) { RestAssured.given().post("$path/$id/submit").statusCode }
 
@@ -196,6 +180,7 @@ class SupervisorySubmissionConcurrencyIT {
             body("""{"templateId":"$templateId","referencePeriod":"2026-09-30","revision":1}""")
         } When { post(path) } Then { statusCode(201) } Extract { path("id") }
         Given { this } When { post("$path/$id/package") } Then { statusCode(200) }
+        SecondPersonApproval.approve(id)
         Given { this } When { post("$path/$id/submit") } Then { statusCode(200) }
         return id
     }

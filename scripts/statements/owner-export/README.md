@@ -1,8 +1,8 @@
 # Partial owner-side extracts
 
-These queries project two inputs for the existing [capture contract](../README.md).
+These queries project three inputs for the existing [capture contract](../README.md).
 They use PostgreSQL in a read-only transaction and require separately authorized
-read-only sessions owned by Statement and Billing respectively. Use the existing
+read-only sessions owned by Statement, Billing and Interest. Use the existing
 managed connection process for the correct database and schema. This directory
 contains no connection handles or credentials.
 
@@ -47,11 +47,22 @@ parameter files into the repo, terminal logs, job artifacts, or tickets.
   Amounts remain exact JSON numbers. Posting state, waiver and reversal
   journal ID are retained for the validator to disqualify unsuitable rows.
 
-Neither partial extract authorizes or applies a backfill. Missing receipts or
+- **Interest receipt.** Use the same private parameter format as Billing and
+  invoke `interest-capitalization-receipt.sql` with the Interest owner. The query
+  binds the indexed account ID with exact currency and Ledger journal ID and
+  requires the independently captured Ledger entry date to fall in the window.
+  The capitalization period describes the accrued interest. The stored
+  `capitalized_amount` is the net amount posted for the customer, and the query
+  omits the gross accrual and tax fields. It takes at most two matches and
+  emits no receipt for missing, out-of-window or ambiguous evidence. Append
+  the receipt only on `RECEIPT_EXTRACTED` and retain the same source digest and
+  owner provenance as for Billing.
+
+These partial extracts provide supporting evidence for the separately authorized backfill. Missing receipts or
 incomplete registry evidence must stay incomplete. The capture still requires
 normal diagnostic HTTP collection and independent source-owner confirmation.
 
-The opt-in synthetic contract test uses the tracked Statement and Billing
+The opt-in synthetic contract test uses the tracked Statement, Billing and Interest
 migrations, a cached pinned PostgreSQL image and no published port.
 
 ```sh

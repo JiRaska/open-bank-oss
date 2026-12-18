@@ -12,6 +12,12 @@
 #   4. Issues whose CVE left the queue (overlay verdict landed / dep bumped)
 #      are commented and auto-closed.
 #
+# Hourly (ADR-0408 D2): `--kev-only` re-reads the CISA KEV catalogue and escalates
+# any open triage issue whose CVE became actively exploited to severity:critical,
+# so a new KEV entry reaches the critical SLA within the hour, not next Monday.
+# Only step 2b runs hourly; steps 1, 3 and 4 stay weekly. An unreadable catalogue
+# fails the hourly run, since "escalated nothing" must not mean "read nothing".
+#
 # Triage verdict = maintainer edit to openbank-libs/governance/vex/
 # <component>.openvex.json; build-release-evidence.sh folds it into the next
 # release's VEX document.
@@ -20,15 +26,25 @@ name: VEX triage
 on:
   schedule:
     - cron: "0 7 * * 1"   # weekly Monday 07:00 UTC, after the Dependabot 06:00 wave
+    - cron: "23 * * * *"  # hourly KEV delta (ADR-0408 D2); off the top of the hour
   workflow_dispatch:
     inputs:
       dry_run:
         description: "Report what would change without opening/closing issues"
         type: boolean
         default: false
+      kev_only:
+        description: "Run only the KEV escalation (what the hourly schedule runs)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+# The hourly and weekly runs both write issue labels; never let two overlap.
+concurrency:
+  group: vex-triage
+  cancel-in-progress: false
 
 jobs:
   vex-triage:
@@ -47,7 +63,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          KEV_ONLY: ${{ (github.event.schedule == '23 * * * *' || inputs.kev_only == true) && 'true' || 'false' }}
+          DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/vex-triage.py \
-            ${{ inputs.dry_run == true && '--dry-run' || '' }}
+          args=()
+          if [ "$KEV_ONLY" = true ]; then args+=(--kev-only); fi
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 .github/scripts/vex-triage.py "${args[@]}"

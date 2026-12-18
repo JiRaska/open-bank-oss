@@ -4,22 +4,17 @@
 
 package com.openbank.finrep.e2e
 
-import com.openbank.finrep.application.port.inbound.GetXbrlCsvPreflightQuery
-import com.openbank.finrep.application.usecase.XbrlCsvPreflightService
-import com.openbank.finrep.domain.model.XbrlCsvBlocker
-import com.openbank.finrep.domain.model.XbrlCsvPreflight
-import com.openbank.finrep.domain.model.XbrlCsvPreflightState
+import com.openbank.finrep.integration.SecondPersonApproval
+import com.openbank.finrep.integration.SubmissionDoubles
 import com.openbank.libs.testing.containers.PostgresTestResource
-import io.mockk.coEvery
-import io.mockk.mockk
 import io.quarkus.test.common.QuarkusTestResource
-import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.restassured.module.kotlin.extensions.Extract
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
+import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasSize
 import org.junit.jupiter.api.BeforeEach
@@ -58,29 +53,7 @@ class SupervisorySubmissionJourneyE2E {
 
     @BeforeEach
     fun stubPreflight() {
-        val mock = mockk<XbrlCsvPreflightService>()
-        coEvery { mock.getPreflight(any()) } answers {
-            val query = firstArg<GetXbrlCsvPreflightQuery>()
-            val blocked = query.templateId == "F01.02"
-            XbrlCsvPreflight(
-                templateId = query.templateId,
-                period = query.asOf,
-                reportingFrameworkVersion = "4.2",
-                dpmVersion = "4.2.1",
-                taxonomyVersion = "4.2.0.0",
-                state = if (blocked) {
-                    XbrlCsvPreflightState.BLOCKED
-                } else {
-                    XbrlCsvPreflightState.READY_FOR_RENDERING
-                },
-                blockers = if (blocked) {
-                    listOf(XbrlCsvBlocker("INCOMPLETE_OFFICIAL_MAPPING", "gap"))
-                } else {
-                    emptyList()
-                },
-            )
-        }
-        QuarkusMock.installMockForType(mock, XbrlCsvPreflightService::class.java)
+        SubmissionDoubles.install(setOf("F01.02"))
     }
 
     @Test
@@ -111,7 +84,7 @@ class SupervisorySubmissionJourneyE2E {
 
     @Test
     @Order(2)
-    fun `2 - packaging renders the package and a dry-run submit records the attempt`() {
+    fun `2 - packaging freezes the figures, a second person approves, a dry-run submit records the attempt`() {
         Given { contentType("application/json") }
             .When { post("$path/$submissionId/package") }
             .Then {
@@ -124,11 +97,20 @@ class SupervisorySubmissionJourneyE2E {
             .When { post("$path/${UUID.randomUUID()}/submit") }
             .Then { statusCode(404) }
 
+        // Packaged is not approved: the packager can neither submit nor approve it.
+        Given { contentType("application/json") }
+            .When { post("$path/$submissionId/submit") }
+            .Then { statusCode(409) }
+        Given { contentType("application/json") }
+            .When { post("$path/$submissionId/approve") }
+            .Then { statusCode(403) }
+        SecondPersonApproval.approve(submissionId)
+
         Given { contentType("application/json") }
             .When { post("$path/$submissionId/submit") }
             .Then {
                 statusCode(200)
-                body("state", equalTo("PACKAGED"))
+                body("state", equalTo("APPROVED"))
             }
 
         Given { contentType("application/json") }
@@ -171,6 +153,31 @@ class SupervisorySubmissionJourneyE2E {
         Given { contentType("application/json") }
             .When { get("$path/$blockedId") }
             .Then { body("state", equalTo("DRAFT")) }
+    }
+
+    @Test
+    @Order(5)
+    @TestSecurity(user = "auditor", roles = ["ROLE_AUDITOR"])
+    fun `5a - the officer's register and audit trail show the whole story`() {
+        Given {
+            queryParam("templateId", "F01.01")
+            queryParam("periodFrom", "2027-06-30")
+            queryParam("periodTo", "2027-06-30")
+        }
+            .When { get("$path/history") }
+            .Then {
+                statusCode(200)
+                body("data.id", contains(submissionId))
+            }
+        Given { this }
+            .When { get("$path/$submissionId/timeline") }
+            .Then {
+                statusCode(200)
+                body("kind", contains("OPENED", "PACKAGED", "APPROVED", "ATTEMPT_DRY_RUN"))
+            }
+        Given { this }
+            .When { get("$path/$submissionId/package") }
+            .Then { statusCode(200) }
     }
 
     @Test

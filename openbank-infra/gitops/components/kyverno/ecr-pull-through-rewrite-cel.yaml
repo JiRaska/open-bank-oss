@@ -110,6 +110,15 @@ spec:
       expression: >-
         request.kind.kind != 'Pod' ||
         !('cnpg.io/cluster' in object.metadata.?labels.orValue({}))
+    # Trivy Operator scan jobs (ADR-0408 D1) run the SCANNED workload's image with
+    # imagePullPolicy Never, so the scan reads the exact bytes already on that node.
+    # Rewriting the ref makes it name an image the node never pulled under that name,
+    # and every third-party image then fails ErrImageNeverPull and goes unscanned.
+    # Applies to the Job and to its Pods (both carry the label), scoped to the namespace.
+    - name: not-a-trivy-scan-job
+      expression: >-
+        request.namespace != 'trivy-system' ||
+        object.metadata.?labels[?'app.kubernetes.io/managed-by'].orValue('') != 'trivy-operator'
     # Inline, not a variable: autogen rewrites `object.spec` here to the pod template.
     # UPDATE must not migrate unchanged legacy images: Job templates are immutable,
     # and metadata/finalizer or replica-only updates must not cause an image rollout.
