@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: ledger-service
     app.kubernetes.io/part-of: ledger
   annotations:
-    openbank.tech/policy-checksum: "90526513c0cdd7fd"
+    openbank.tech/policy-checksum: "d13c632ed7e37f85"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1241,6 +1241,24 @@ data:
     	input.action == "ledger.create"
     }
 
+    # Dedicated fee posting never grants the generic journal actions.
+    billing_fee_machine if {
+    	input.principal.type == "HUMAN"
+    	input.principal.service_account == true
+    	machine_named("service-account-openbank-billing")
+    	"ROLE_API" in input.principal.roles
+    }
+
+    allowed_reasons contains "service-ledger-billing-fee" if {
+    	input.action == "ledger.billing.fee"
+    	billing_fee_machine
+    }
+
+    prohibited if {
+    	input.action == "ledger.billing.fee"
+    	not billing_fee_machine
+    }
+
     # ── ledger.close.participate: day-close participation reports (ADR-0342 D2, #13167) ─────────
     # PUT /api/v1/ledger/accounting-days/{date}/participants/{participant} authorizes as its OWN
     # action, never ledger.create, so reporting a day does not need (or grant) a journal-create grant.
@@ -1251,8 +1269,8 @@ data:
     close_participant_accounts := {
     	"service-account-openbank-interest": "interest",
     	"service-account-openbank-lending": "lending",
-    	# billing holds NO ledger.create on its own identity: its journals ride the shared
-    	# openbank-services principal. This is its only ledger grant (#13709 review).
+    	# Billing's close report remains separate from its dedicated fee action. It holds
+    	# no generic ledger.create on its own identity (#13709 review).
     	"service-account-openbank-billing": "billing",
     	# treasury reports on the same identity it posts journals with (service-treasury-ledger-post);
     	# this entry adds only the report for its own participant (#13167).

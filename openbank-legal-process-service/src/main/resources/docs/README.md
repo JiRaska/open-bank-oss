@@ -226,6 +226,13 @@ authenticated caller and an audit entry before the resource handler runs. A revo
 grant returns 403 at admission. An audit storage failure returns 503. The normal legal
 authorization rules still apply after elevation admission.
 
+## Observability
+
+The Quarkus OpenTelemetry extension traces service requests. The blocking Agroal datasource also
+sets `quarkus.datasource.jdbc.telemetry: true`, because JDBC spans are opt-in; this makes the SQL
+operations inside request transactions visible in the same trace. The restriction-confirmation
+trace contract covers the business update, both outbox writes, and the audit insert.
+
 ## Test JVM heap budget
 
 The trace-contract IT boots a second Quarkus application in the forked test JVM. Fleet-wide

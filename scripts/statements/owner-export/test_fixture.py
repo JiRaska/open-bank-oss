@@ -19,6 +19,7 @@ FIXTURES = runpy.run_path(
 )
 ACCOUNT, JOURNAL = (FIXTURES[key] for key in ("ACCOUNT", "JOURNAL"))
 PARAMETERS = {
+    "source_schema": "public",
     "account_id": ACCOUNT,
     "journal_id": JOURNAL,
     "currency": "CZK",
@@ -33,6 +34,69 @@ def docker(*args, data=None, check=True):
     return subprocess.run(
         ("docker", *args), input=data, capture_output=True, text=True, check=check
     )
+
+
+def check_pair(psql, name, table, hidden_column, projection_sql, projection_role):
+    pair_sql = (HERE / f"{name}-pair.sql").read_text()
+    owner_role = "SET ROLE fixture_pair_reader;\n"
+
+    def run(query, role, **overrides):
+        params = "".join(
+            f"\\set {key} '{value}'\n"
+            for key, value in (PARAMETERS | overrides).items()
+        )
+        return psql(role + params + query).removesuffix("\n")
+
+    baseline = run(projection_sql, projection_role)
+    try:
+        run(pair_sql, "\\set VERBOSITY verbose\n" + projection_role)
+    except subprocess.CalledProcessError as error:
+        assert not error.stdout
+        assert "42501" in error.stderr, error.stderr
+    else:
+        raise AssertionError("projection-only role obtained a full source row")
+
+    pair = json.loads(run(pair_sql, owner_role))
+    assert set(pair) == {"status", "originalRecord", "projectionDocument"}
+    assert pair["status"] == "PAIR_EXTRACTED"
+    assert pair["projectionDocument"] == baseline
+    expected = psql(
+        owner_role + f"SELECT to_jsonb(source_row)::text FROM {table} AS source_row;"
+    ).removesuffix("\n")
+    assert pair["originalRecord"] == expected
+    assert hidden_column in json.loads(pair["originalRecord"])
+    assert json.loads(run(pair_sql, owner_role, currency="EUR")) == {
+        "status": "INCOMPLETE_MISSING"
+    }
+    assert json.loads(run(pair_sql, owner_role, window_to="2026-08-30")) == {
+        "status": "INCOMPLETE_WINDOW"
+    }
+    # The transaction must refuse writes: append a write before COMMIT and run as the superuser,
+    # so a missing READ ONLY cannot hide behind a privilege error.
+    write_attempt = pair_sql.replace("COMMIT;", f"UPDATE public.{table} SET id = id;\nCOMMIT;")
+    assert write_attempt != pair_sql
+    try:
+        run(write_attempt, "\\set VERBOSITY verbose\n")
+    except subprocess.CalledProcessError as error:
+        assert "25006" in error.stderr, error.stderr
+    else:
+        raise AssertionError("paired query transaction accepted a write")
+    # The timeouts must be in force inside the transaction that reads the row.
+    settings = pair_sql.replace(
+        "COMMIT;",
+        "SELECT current_setting('statement_timeout') || ' ' || current_setting('lock_timeout') || ' '"
+        " || current_setting('idle_in_transaction_session_timeout');\nCOMMIT;",
+    )
+    assert settings != pair_sql
+    assert run(settings, owner_role).splitlines()[-1] == "10s 2s 10s"
+    # Every relation must be qualified: with an empty search path an unqualified one fails.
+    try:
+        run(pair_sql, owner_role, source_schema="pg_catalog")
+    except subprocess.CalledProcessError as error:
+        assert "42P01" in error.stderr or "does not exist" in error.stderr, error.stderr
+    else:
+        raise AssertionError("paired query read a relation outside source_schema")
+    return lambda: json.loads(run(pair_sql, owner_role))
 
 
 def main():
@@ -83,11 +147,14 @@ def main():
         execute_file("statement", "V2__account_registry.sql")
         execute_file("billing", "V1__init_billing.sql")
         execute_file("billing", "V4__add_fee_reversal.sql")
+        execute_file("billing", "V9__account_product_revision_pin.sql")
         execute_file("interest", "V1__init_interest.sql")
         execute_file("interest", "V3__withholding_tax.sql")
         execute_file("interest", "V6__one_capitalization_per_period.sql")
         psql(f"""
             CREATE ROLE fixture_reader;
+            CREATE ROLE fixture_pair_reader;
+            GRANT SELECT ON assessed_fee, interest_capitalizations TO fixture_pair_reader;
             GRANT SELECT (account_id) ON account_registry TO fixture_reader;
             GRANT SELECT (id, account_id, currency, journal_id, idempotency_key, fee_name,
                           charged_amount, posting_status, waived, reversal_journal_id)
@@ -180,6 +247,9 @@ def main():
             )
             return json.loads(psql(role + params + receipt_sql), parse_float=Decimal)
 
+        assessed_pair = check_pair(
+            psql, "billing-assessed-receipt", "assessed_fee", "fee_id", receipt_sql, role
+        )
         extracted = assessed()
         assert extracted["status"] == "RECEIPT_EXTRACTED"
         (receipt,) = extracted["producerReceipts"]
@@ -223,6 +293,7 @@ def main():
                 FROM assessed_fee;
         """)
         assert assessed() == {"status": "INCOMPLETE_AMBIGUOUS"}
+        assert assessed_pair() == {"status": "INCOMPLETE_AMBIGUOUS"}
         interest_sql = (HERE / "interest-capitalization-receipt.sql").read_text()
 
         def capitalization(**overrides):
@@ -242,6 +313,10 @@ def main():
             ) VALUES ('{FIXTURES["RECEIPT"]}', '{ACCOUNT}', 'fixture-product',
                       '2026-08-01', '2026-08-31', 14.500000, 12.0000, 'CZK', '{JOURNAL}');
         """)
+        capitalization_pair = check_pair(
+            psql, "interest-capitalization-receipt", "interest_capitalizations",
+            "total_accrued", interest_sql, role
+        )
         extracted = capitalization()
         assert extracted["status"] == "RECEIPT_EXTRACTED"
         (receipt,) = extracted["producerReceipts"]
@@ -260,8 +335,9 @@ def main():
                      capitalized_amount, currency, ledger_entry_id FROM interest_capitalizations;
         """)
         assert capitalization() == {"status": "INCOMPLETE_AMBIGUOUS"}
+        assert capitalization_pair() == {"status": "INCOMPLETE_AMBIGUOUS"}
         print(
-            "Owner-export fixture: read-only pages, column scope, digest, validator, reversal and refusal checks passed"
+            "Owner-export fixture: read-only pages, column scope, digest, validator, reversal and paired-export checks passed"
         )
     finally:
         docker("rm", "-f", container)

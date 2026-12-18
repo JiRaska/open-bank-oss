@@ -442,3 +442,20 @@ withheld fee is recovered by a manual, reviewed correction. A revision pinned WI
 `NO_IR`, so this does not reach migrated products.
 Rollback: set `decision-mode` back to `shadow`; no schema change.
 
+
+## ADR-0392 — Record-only fee and reversal transactions
+
+A fee or reversal receipt and its record-only command commit together. The dispatcher uses the
+named billing OIDC identity. The dedicated ledger route uses that identity and the ledger stamps the authenticated
+journal submitter. Billing checks the returned origin and journal identity before queuing the
+record-only command. The generic route carries no submitted origin. Transaction-service checks the journal, owner
+and pocket facts before creating an idempotent transaction. The authenticated ledger determines
+the synthetic classification. An unavailable provider delays statement reconciliation without
+reversing an already-posted fee. Terminal record-only refusals stay visible as DEAD outbox rows
+and retain the fee's posting status.
+
+The switch defaults off and determines the route only when creating a charge intent.
+Activation requires a separate reviewed grant for the dedicated ledger action and verified
+mTLS paths. Reversal follows the original stored route and journal receipt. Existing generic
+fees and queued generic intents retain the legacy route. Keep typed-capable consumers while
+typed commands or fees that can still be reversed exist.

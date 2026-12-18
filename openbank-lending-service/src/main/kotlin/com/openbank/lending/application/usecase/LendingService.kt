@@ -375,9 +375,9 @@ class LendingService @Inject constructor(
     )
 
     /**
-     * Canonical credit evidence event (ADR-0214 D1/D2): every origination transition lands in the
-     * transactional outbox in the same commit as the state change, in a PII-minimised envelope —
-     * identifiers, versions and hashes, never application data. correlationId == applicationId, so
+     * Canonical credit evidence event (ADR-0214 D1/D2) for the transactional outbox. Callers
+     * requiring an atomic transition emit inside the application transaction. The envelope carries
+     * identifiers, versions and hashes rather than application data. correlationId == applicationId, so
      * the audit chain reconstructs the whole lifecycle from one key.
      */
     private fun transitionEvidence(
@@ -722,32 +722,42 @@ class LendingService @Inject constructor(
                             "Four-eyes violation: approver must differ from proposer",
                         ),
                     )
-                else -> {
-                    val target = if (decision.approve) OriginationState.OFFERED else OriginationState.DECLINED
-                    val command = transition(existing, existing.status, target, decidedBy)
-                        .copy(metadata = FourEyesDecision.metadata(decision.approve, existing.proposedBy))
-                    when (val result = machine.apply(command)) {
-                        is OriginationTransitionResult.Rejected ->
-                            Uni.createFrom().failure(IllegalStateException(result.reason))
-                        is OriginationTransitionResult.Applied -> claimTransition(
-                            existing.status,
-                            existing.copy(
-                                status = result.newState,
-                                decidedBy = decidedBy,
-                                decisionReason = decision.reason,
-                                decidedAt = OffsetDateTime.now(clock),
-                            ),
-                        ).signalWorkflow()
-                            .emitEvidence(
-                                existing.status.name,
-                                decidedBy,
-                                OriginationActorKind.HUMAN,
-                                decision.reason ?: "four-eyes decision",
-                            )
-                    }
-                }
+                else -> commitCheckerDecision(existing, decision, decidedBy).signalWorkflow()
             }
         }
+
+    /** Serialize the checker transition and its evidence. Signal timers only after this commit. */
+    private fun commitCheckerDecision(
+        expected: LoanApplication,
+        decision: DecisionRequest,
+        decidedBy: String,
+    ): Uni<LoanApplication> = applications.withLocked(expected.id) { current ->
+        if (current == null || current.status != expected.status || current.proposedBy != expected.proposedBy) {
+            return@withLocked Uni.createFrom().failure(
+                IllegalStateException("Application changed before four-eyes decision"),
+            )
+        }
+        val target = if (decision.approve) OriginationState.OFFERED else OriginationState.DECLINED
+        val command = transition(current, current.status, target, decidedBy)
+            .copy(metadata = FourEyesDecision.metadata(decision.approve, current.proposedBy))
+        when (val result = machine.apply(command)) {
+            is OriginationTransitionResult.Rejected -> Uni.createFrom().failure(IllegalStateException(result.reason))
+            is OriginationTransitionResult.Applied -> claimTransition(
+                current.status,
+                current.copy(
+                    status = result.newState,
+                    decidedBy = decidedBy,
+                    decisionReason = decision.reason,
+                    decidedAt = OffsetDateTime.now(clock),
+                ),
+            ).emitEvidence(
+                current.status.name,
+                decidedBy,
+                OriginationActorKind.HUMAN,
+                decision.reason ?: "four-eyes decision",
+            )
+        }
+    }
 
     // --- Explicit origination commands (ADR-0211 D1/D2) ---------------------------------------------
 
@@ -2241,6 +2251,13 @@ class LendingService @Inject constructor(
         }
 
     /**
+     * `eventType` is duplicated INTO the body on purpose: anacredit-service's `LoanStageEventConsumer`
+     * reads `eventType` via `readTree(payload)` from the message BODY, and the outbox publisher puts
+     * the type only in the `ce-type` Kafka header (`OutboxKafkaHeaders`), which a String-payload
+     * consumer never sees — without the in-body copy every `loan.stage_changed` was classified
+     * IGNORED and the IFRS 9 projection never updated (caught by the anacredit→lending Pact contract,
+     * ADR-0063). Same convention as `credit.loan.transition` (TerminationService) and `loan.disbursed`.
+     *
      * partyId added for ADR-0220 D6's arrears exclusion (engagement-service's
      * LendingArrearsEventConsumer) — additive field, existing consumers (anacredit-service's
      * LoanStageEventConsumer) parse via readTree and ignore unknown fields, so this cannot break
@@ -2252,7 +2269,7 @@ class LendingService @Inject constructor(
         snapshot: ProvisioningSnapshot,
         period: String,
         record: LoanProvisioningRecord,
-    ): String = """{"aggregateType":"LOAN","aggregateId":"${loan.id.value}",""" +
+    ): String = """{"eventType":"loan.stage_changed","aggregateType":"LOAN","aggregateId":"${loan.id.value}",""" +
         """"loanId":"${loan.id.value}","partyId":"${loan.partyId}",""" +
         """"previousStage":"${prior.stage}","newStage":"${snapshot.stage}",""" +
         """"daysPastDue":${snapshot.daysPastDue},"period":"$period","asOf":"${snapshot.asOf}",""" +

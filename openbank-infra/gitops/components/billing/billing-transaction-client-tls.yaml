@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Client leaf for the Transaction Service private-CA listener.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: billing-transaction-client-tls
+  namespace: billing
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: billing-transaction-client-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  commonName: billing-service.billing.svc
+  usages:
+    - digital signature
+    - client auth
+  issuerRef:
+    name: openbank-ca
+    kind: ClusterIssuer
+    group: cert-manager.io
