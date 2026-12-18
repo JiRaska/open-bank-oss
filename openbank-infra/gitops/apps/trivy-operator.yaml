@@ -11,7 +11,9 @@
 # exposed-secret scanners stay off: Kyverno (ADR-0081) and the CI gates already own those
 # questions, and a second answer to them would drift from the first.
 #
-# command=filesystem: the scan job runs the workload's own image with node credentials and
+# command=rootfs: installed software. `filesystem` is meant for source trees and reads only
+# lockfiles and OS packages, so Go binaries, installed Python packages and Node modules went
+# unseen. The scan job runs the workload's own image with node credentials and
 # pull policy Never, so private ECR images scan without the operator holding any registry
 # secret. components/kyverno/trivy-scan-pull-policy-cel.yaml relaxes that to IfNotPresent,
 # because the pod is not always placed on the workload's node. Never is also why components/kyverno/ecr-pull-through-rewrite-cel.yaml must not rewrite
@@ -58,7 +60,14 @@ spec:
             registry: mirror.gcr.io
             repository: aquasec/trivy
             tag: "0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
-          command: filesystem
+          command: rootfs
+          # KNOWN LIMIT: Java archives are not scanned here. Identifying them needs a ~1 GB
+          # database that every scan pod would download again, daily per image. Our own
+          # services' libraries are covered by their release SBOMs; third-party JVM images are not.
+          skipFiles: "**/*.jar"
+          # The operator copies the trivy binary into every scan pod; rootfs mode would report
+          # that binary's own CVEs against each scanned image.
+          skipDirs: "/var/trivyoperator"
           severity: CRITICAL,HIGH,MEDIUM
           ignoreUnfixed: false
           timeout: 10m0s

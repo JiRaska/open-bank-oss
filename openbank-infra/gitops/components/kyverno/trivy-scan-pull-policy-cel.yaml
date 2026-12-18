@@ -3,12 +3,21 @@
 #
 # Trivy Operator scan pods may pull the image they scan (ADR-0408 D1).
 #
-# With command=filesystem the operator runs the scanned workload's image with
+# With command=rootfs (or filesystem) the operator runs the scanned workload's image with
 # imagePullPolicy Never, but it does not always pin the scan Job to that workload's node.
 # A pod the scheduler places elsewhere then fails ErrImageNeverPull, holds one of the three
 # scan slots until the job times out, and the workload stays unscanned. IfNotPresent keeps
 # the on-node bytes where they exist and pulls with the node's own credentials otherwise.
 # RESIDUAL: a tag without a digest may have moved since the workload pulled it.
+#
+# It also names Trivy's severity sources explicitly. Left on `auto`, Trivy rates a CVE its
+# distro has not rated from the other vendors and reports no source, and the operator then
+# stores that finding as UNKNOWN whatever Trivy said (aquasecurity/trivy-operator#3022), so
+# it vanishes from every critical/high/medium count. With a list a source is always named.
+# Debian first, then NVD: identical to `auto` on the Debian and Alpine images measured; an
+# Ubuntu or Red Hat package can read higher than its distro rates it. The chart's configFile
+# does not reach filesystem or rootfs scan pods, hence an env var here. Drop this block once
+# the operator keeps Trivy's own severity.
 #
 # Pods only: the Job's pod template is immutable. failurePolicy Ignore, so a webhook outage
 # costs scan coverage and never blocks a pod.
@@ -50,3 +59,10 @@ spec:
           Object{spec: Object.spec{containers: object.spec.containers
             .filter(c, c.?imagePullPolicy.orValue('') == 'Never')
             .map(c, Object.spec.containers{name: c.name, imagePullPolicy: 'IfNotPresent'})}}
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{spec: Object.spec{containers: object.spec.containers
+            .map(c, Object.spec.containers{name: c.name, env: [Object.spec.containers.env{
+              name: 'TRIVY_VULN_SEVERITY_SOURCE',
+              value: 'debian,nvd,redhat,redhat-oval,ubuntu,alpine,amazon,oracle-oval,suse-cvrf,photon,arch-linux,alma,rocky,cbl-mariner,azure,ruby-advisory-db,php-security-advisories,nodejs-security-wg,ghsa,glad,osv,k8s,wolfi,chainguard,bitnami,govulndb,julia,bottlerocket'}]})}}

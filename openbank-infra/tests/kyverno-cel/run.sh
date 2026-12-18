@@ -283,14 +283,20 @@ mut "$K/trivy-scan-pull-policy-cel.yaml" "$T/trivy-scan-resources.yaml" "$OUT/tr
 python3 - "$ROOT/$OUT/trivy-scan.yaml" <<'PY'
 import sys, yaml
 got = {}
+envbad = []
 for d in yaml.safe_load_all(open(sys.argv[1])):
     if d and d.get('kind') == 'Pod':
         for c in d['spec']['containers']:
             got[(d['metadata']['name'], c['name'])] = (c['image'], c.get('imagePullPolicy'))
+            env = [e['name'] for e in c.get('env') or []]
+            sources = env.count('TRIVY_VULN_SEVERITY_SOURCE')
+            # A scan container names its sources once and keeps what the operator set.
+            if sources != (d['metadata']['name'] == 'scan') or (c['name'] == 'never' and d['metadata']['name'] == 'scan' and 'TRIVY_SEVERITY' not in env):
+                envbad.append((d['metadata']['name'], c['name']))
 want = {('scan', 'never'): ('ghcr.io/example/a:1', 'IfNotPresent'),
         ('scan', 'always'): ('ghcr.io/example/b:1', 'Always')}
 bad = [k for k, v in want.items() if got.get(k) != v]
-bad += [k for k, v in got.items() if k[0] != 'scan' and v[1] != 'Never']
+bad += [k for k, v in got.items() if k[0] != 'scan' and v[1] != 'Never'] + envbad
 for k in bad:
     print(f"DIFF trivy-scan-pull-policy {'/'.join(k)}: {got.get(k)}")
 print(f"trivy-scan-pull-policy: {len(got)} containers seen, {len(bad)} wrong")
