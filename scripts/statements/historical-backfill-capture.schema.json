@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Historical posting evidence capture v1",
+  "type": "object",
+  "required": ["formatVersion", "provenance", "scope", "inventory", "pockets", "transactions", "journals", "statements", "producerReceipts"],
+  "properties": {
+    "formatVersion": {"const": 1},
+    "provenance": {
+      "type": "object",
+      "required": ["captureId", "sourceCommit", "readReceiptDigest", "inventoryComplete"],
+      "properties": {
+        "captureId": {"$ref": "#/$defs/uuid"},
+        "sourceCommit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "readReceiptDigest": {"$ref": "#/$defs/digest"},
+        "inventoryComplete": {"const": true}
+      }
+    },
+    "scope": {
+      "type": "object",
+      "required": ["from", "to", "accountingDay", "transactionsTo"],
+      "properties": {
+        "from": {"$ref": "#/$defs/day"},
+        "to": {"$ref": "#/$defs/day"},
+        "accountingDay": {"$ref": "#/$defs/day"},
+        "transactionsTo": {"$ref": "#/$defs/day"}
+      }
+    },
+    "inventory": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/pocket"}},
+    "pockets": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/capturedPocket"}},
+    "transactions": {"type": "array", "items": {"$ref": "#/$defs/transactionRead"}},
+    "journals": {"type": "array", "items": {"$ref": "#/$defs/journalRead"}},
+    "statements": {"type": "array", "items": {"$ref": "#/$defs/statementRead"}},
+    "producerReceipts": {"type": "array", "items": {"$ref": "#/$defs/producerReceipt"}}
+  },
+  "$defs": {
+    "uuid": {"type": "string", "format": "uuid"},
+    "day": {"type": "string", "format": "date"},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+    "httpRead": {
+      "type": "object",
+      "required": ["status", "body"],
+      "properties": {"status": {"type": "integer", "minimum": 100, "maximum": 599}}
+    },
+    "page": {
+      "allOf": [
+        {"$ref": "#/$defs/httpRead"},
+        {
+          "required": ["offset", "limit"],
+          "properties": {
+            "offset": {"type": "integer", "minimum": 0},
+            "limit": {"type": "integer", "minimum": 1}
+          }
+        }
+      ]
+    },
+    "pocket": {
+      "type": "object",
+      "required": ["accountId", "currency"],
+      "properties": {
+        "accountId": {"$ref": "#/$defs/uuid"},
+        "currency": {"$ref": "#/$defs/currency"}
+      }
+    },
+    "movement": {
+      "type": "object",
+      "required": ["journalEntryId", "transactionId", "entryDate", "delta"],
+      "properties": {
+        "journalEntryId": {"$ref": "#/$defs/uuid"},
+        "transactionId": {"$ref": "#/$defs/uuid"},
+        "entryDate": {"$ref": "#/$defs/day"},
+        "delta": {"type": "number"}
+      }
+    },
+    "completedRow": {
+      "type": "object",
+      "required": ["id", "status", "currencyCode", "sourceAccountId", "targetAccountId", "bookingDate"],
+      "properties": {
+        "id": {"$ref": "#/$defs/uuid"},
+        "status": {"const": "COMPLETED"},
+        "currencyCode": {"$ref": "#/$defs/currency"},
+        "sourceAccountId": {"oneOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
+        "targetAccountId": {"oneOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
+        "bookingDate": {"$ref": "#/$defs/day"}
+      }
+    },
+    "capturedPocket": {
+      "allOf": [
+        {"$ref": "#/$defs/pocket"},
+        {
+          "required": ["completedFrom", "completedTo", "movementPages", "completedPages"],
+          "properties": {
+            "completedFrom": {"$ref": "#/$defs/day"},
+            "completedTo": {"$ref": "#/$defs/day"},
+            "movementPages": {
+              "type": "array", "minItems": 1,
+              "items": {
+                "allOf": [
+                  {"$ref": "#/$defs/page"},
+                  {"properties": {"status": {"const": 200}, "limit": {"maximum": 1000}, "body": {"type": "object", "required": ["movements"], "properties": {"movements": {"type": "array", "items": {"$ref": "#/$defs/movement"}}}}}}
+                ]
+              }
+            },
+            "completedPages": {
+              "type": "array", "minItems": 1,
+              "items": {
+                "allOf": [
+                  {"$ref": "#/$defs/page"},
+                  {"properties": {"status": {"const": 200}, "limit": {"maximum": 200}, "body": {"type": "object", "required": ["data", "count", "offset", "limit"], "properties": {"data": {"type": "array", "items": {"$ref": "#/$defs/completedRow"}}}}}}
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "transactionRead": {
+      "allOf": [
+        {"$ref": "#/$defs/httpRead"},
+        {
+          "required": ["transactionId"],
+          "properties": {"transactionId": {"$ref": "#/$defs/uuid"}},
+          "if": {"properties": {"status": {"const": 200}}},
+          "then": {"properties": {"body": {"type": "object", "required": ["id", "status", "sourceAccountId", "targetAccountId", "currencyCode", "amount"]}}}
+        }
+      ]
+    },
+    "journalRead": {
+      "allOf": [
+        {"$ref": "#/$defs/httpRead"},
+        {
+          "required": ["journalId"],
+          "properties": {"journalId": {"$ref": "#/$defs/uuid"}},
+          "if": {"properties": {"status": {"const": 200}}},
+          "then": {"properties": {"body": {"type": "object", "required": ["id", "transactionId", "entryDate", "valueDate", "status", "synthetic", "lines"], "properties": {"lines": {"type": "array", "items": {"type": "object", "required": ["side", "currencyCode", "amount"]}}}}}}
+        }
+      ]
+    },
+    "statementRead": {
+      "allOf": [
+        {"$ref": "#/$defs/httpRead"},
+        {
+          "required": ["accountId"],
+          "properties": {"accountId": {"$ref": "#/$defs/uuid"}},
+          "if": {"properties": {"status": {"const": 200}}},
+          "then": {"properties": {"body": {"type": "array", "items": {"type": "object", "required": ["accountId", "pocketCurrency", "periodFrom", "periodTo", "legalSequenceNumber", "status"]}}}}
+        }
+      ]
+    },
+    "producerReceipt": {
+      "type": "object",
+      "required": ["journalId", "producer", "sourceDigest", "facts"],
+      "properties": {
+        "journalId": {"$ref": "#/$defs/uuid"},
+        "producer": {"enum": ["interest", "billing"]},
+        "sourceDigest": {"$ref": "#/$defs/digest"},
+        "facts": {"type": "object", "required": ["id", "accountId", "currency"]}
+      },
+      "if": {"properties": {"producer": {"const": "interest"}}},
+      "then": {"properties": {"facts": {"required": ["ledgerEntryId", "productId", "periodFrom", "periodTo", "netAmount"]}}},
+      "else": {"properties": {"facts": {"required": ["journalId", "idempotencyKey", "feeName", "chargedAmount", "postingStatus", "waived", "reversalJournalId"]}}}
+    }
+  }
+}

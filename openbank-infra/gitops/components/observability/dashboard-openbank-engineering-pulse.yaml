@@ -1,0 +1,428 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-openbank-engineering-pulse
+  namespace: observability
+  labels:
+    grafana_dashboard: '1'
+    app.kubernetes.io/part-of: observability
+data:
+  openbank-engineering-pulse.json: |
+    {
+      "id": null,
+      "uid": "openbank-engineering-pulse",
+      "title": "OpenBank — Engineering Pulse",
+      "description": "Entry point for security, delivery, preDORA and AI, with source signals and links to operational evidence.",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "5m",
+      "tags": [
+        "openbank",
+        "engineering",
+        "security",
+        "delivery",
+        "ai"
+      ],
+      "time": {
+        "from": "now-24h",
+        "to": "now"
+      },
+      "timezone": "browser",
+      "templating": {
+        "list": []
+      },
+      "panels": [
+        {
+          "id": 1,
+          "type": "text",
+          "title": "",
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 24,
+            "h": 4
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "## Engineering Pulse\nStart with the four source signals. Then open the detail for the decision you need to make. **Unknown** means the query returned no usable value. The CI and GitOps cards show event recency, which depends on activity. The AI card is request volume, including skipped calls."
+          }
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "Security snapshot age",
+          "description": "Weekly security posture publisher. If overdue, investigate the publisher before relying on coverage or remediation numbers.",
+          "gridPos": {
+            "x": 0,
+            "y": 4,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "time() - max(openbank_security_kpi_generated_timestamp_seconds)",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "Unknown",
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 604800
+                  },
+                  {
+                    "color": "red",
+                    "value": 691200
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "textMode": "value",
+            "reduceOptions": {
+              "values": false,
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": ""
+            }
+          }
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "CI update age",
+          "description": "Time since the newest GitHub workflow update observed in ClickHouse. Compare with GitHub Actions if the age surprises you.",
+          "gridPos": {
+            "x": 6,
+            "y": 4,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 2,
+              "rawSql": "SELECT dateDiff('second', maxOrNull(updated_at), now()) AS value FROM openbank_analytics.ci_workflow_runs WHERE created_at >= now() - INTERVAL 30 DAY"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "Unknown",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "textMode": "value",
+            "reduceOptions": {
+              "values": false,
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": ""
+            }
+          }
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "GitOps sync age",
+          "description": "Time since the newest Argo CD sync in ClickHouse across tracked applications. A sync is evidence of GitOps activity.",
+          "gridPos": {
+            "x": 12,
+            "y": 4,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 2,
+              "rawSql": "SELECT dateDiff('second', maxOrNull(deployed_at), now()) AS value FROM openbank_analytics.deploy_events WHERE deployed_at >= now() - INTERVAL 30 DAY"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "Unknown",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "textMode": "value",
+            "reduceOptions": {
+              "values": false,
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": ""
+            }
+          }
+        },
+        {
+          "id": 5,
+          "type": "stat",
+          "title": "AI calls · 1h",
+          "description": "Change in the request counter across outcomes, including not_configured. Open the AI dashboard to inspect successful calls and fallbacks.",
+          "gridPos": {
+            "x": 18,
+            "y": 4,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(increase(openbank_llm_requests_total{job=\"observability/openbank-services\"}[1h]))",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "Unknown",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "purple"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "textMode": "value",
+            "reduceOptions": {
+              "values": false,
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": ""
+            }
+          }
+        },
+        {
+          "id": 6,
+          "type": "text",
+          "title": "Security · Which finding needs action?",
+          "gridPos": {
+            "x": 0,
+            "y": 9,
+            "w": 12,
+            "h": 6
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "Start with evidence freshness. Check overdue remediation and confirm the underlying finding before assigning it. For an active signal, open admission, runtime detection, or audit integrity in SOC.\n\n[Security posture](/tools/grafana/d/openbank-security-kpis) · [SOC and audit integrity](/tools/grafana/d/openbank-soc)"
+          }
+        },
+        {
+          "id": 7,
+          "type": "text",
+          "title": "CI/CD · Where is the queue forming?",
+          "gridPos": {
+            "x": 12,
+            "y": 9,
+            "w": 12,
+            "h": 6
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "Check the runner wait estimate, then use gate timing and test execution to see whether capacity, a slow gate, or a failing test is blocking delivery.\n\n[Delivery flow](/tools/grafana/d/openbank-cid) · [Gate estate](/tools/grafana/d/openbank-cig) · [Test evidence](/tools/grafana/d/openbank-app-ci-quality)"
+          }
+        },
+        {
+          "id": 8,
+          "type": "text",
+          "title": "preDORA · Which stage should we improve?",
+          "gridPos": {
+            "x": 0,
+            "y": 15,
+            "w": 12,
+            "h": 7
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "**Review → Merge → Build → GitOps sync → Healthy production → Recovery**\n\nUse measured phases to locate delay. For production DORA, tie each service release to its artifact, healthy rollout, customer impact and any incident or rework.\n\n[CI and GitOps evidence](/tools/grafana/d/openbank-cid) · [Production DORA](/tools/grafana/d/openbank-production-dora) · [Money-path impact](/tools/grafana/d/openbank-slo) · [DORA metric definitions](https://dora.dev/guides/dora-metrics/)"
+          }
+        },
+        {
+          "id": 9,
+          "type": "text",
+          "title": "AI · Is the change worth rolling out?",
+          "gridPos": {
+            "x": 12,
+            "y": 15,
+            "w": 12,
+            "h": 7
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "Look at outcome and fallback by use case, latency and estimated spend together. Use evaluation evidence for quality and review results by model and version before expanding a rollout.\n\n[AI outcomes, reliability and cost](/tools/grafana/d/openbank-ai)"
+          }
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "CI outcomes over time",
+          "description": "Latest attempt of workflows created in the selected window, grouped by creation hour and conclusion. Use the Delivery Flow detail to locate the workflow or failing step.",
+          "gridPos": {
+            "x": 0,
+            "y": 22,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 0,
+              "rawSql": "SELECT toStartOfHour(created_at) AS time, conclusion, count() AS workflows FROM (SELECT * FROM openbank_analytics.ci_workflow_runs FINAL ORDER BY run_attempt DESC LIMIT 1 BY run_id) WHERE $__timeFilter(created_at) AND status = 'completed' GROUP BY time, conclusion ORDER BY time"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "fillOpacity": 12,
+                "spanNulls": false
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "id": 11,
+          "type": "timeseries",
+          "title": "AI calls by outcome",
+          "description": "Calls per minute by outcome. A gap means there is no query sample for that series. Check AI Operations & Trust for latency, skipped calls and value evidence.",
+          "gridPos": {
+            "x": 12,
+            "y": 22,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (outcome) (rate(openbank_llm_requests_total{job=\"observability/openbank-services\"}[$__rate_interval])) * 60",
+              "legendFormat": "{{outcome}}",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "fillOpacity": 12,
+                "spanNulls": false
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        }
+      ]
+    }

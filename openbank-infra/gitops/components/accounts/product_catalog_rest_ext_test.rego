@@ -50,6 +50,41 @@ test_api_role_alone_does_not_grant_catalog_reads if {
 	not decide(machine("service-account-openbank-pension", ["ROLE_API"]), "catalog.read").allow
 }
 
+test_interest_snapshot_reader_has_only_catalog_read if {
+	actor := machine("service-account-openbank-interest", ["ROLE_API", "CATALOG_SCOPE_READ"])
+	decision := decide(actor, "catalog.read")
+	decision.allow
+	decision.reason == "service-interest-catalog-read"
+	every action in [
+		"catalog.list",
+		"catalog.passportGrant.read",
+		"catalog.passportGrant.list",
+		"catalog.create",
+		"catalog.update",
+		"catalog.author",
+		"catalog.publish",
+		"catalog.publish-ir",
+		"catalog.revisionApproval.decide",
+	] {
+		not decide(actor, action).allow
+	}
+}
+
+test_interest_snapshot_reader_requires_verified_identity_role_and_scope if {
+	actor := machine("service-account-openbank-interest", ["ROLE_API", "CATALOG_SCOPE_READ"])
+	every candidate in [
+		object.union(actor, {"roles": ["ROLE_API"]}),
+		object.union(actor, {"roles": ["CATALOG_SCOPE_READ"]}),
+		object.union(actor, {"client_id": "openbank-other"}),
+		object.remove(actor, ["client_id"]),
+		object.union(actor, {"service_account": false}),
+		object.remove(actor, ["service_account", "client_id"]),
+		machine("service-account-openbank-other", ["ROLE_API", "CATALOG_SCOPE_READ"]),
+	] {
+		not decide(candidate, "catalog.read").allow
+	}
+}
+
 test_named_scoped_pension_read_keeps_shared_reason if {
 	decision := decide(machine("service-account-openbank-pension", ["ROLE_API", "CATALOG_SCOPE_READ"]), "catalog.read")
 	decision.allow

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.2](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.31.1...interest-service-v0.31.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **account:** align cursor pagination with the served contract ([#19163](https://github.com/JiRaska/open-bank-oss/issues/19163)) ([2e606fd](https://github.com/JiRaska/open-bank-oss/commit/2e606fdce6b580aed58b8501899fe0a7202fbf89))
+
 ## [0.31.1](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.31.0...interest-service-v0.31.1) (2026-12-15)
 
 

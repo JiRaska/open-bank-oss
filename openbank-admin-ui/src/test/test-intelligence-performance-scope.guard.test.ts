@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parse as parseYaml } from 'yaml'
 
 const read = () => readFileSync(path.join(process.cwd(), 'src/app/system/tests/page.tsx'), 'utf8')
 const root = () => path.resolve(process.cwd(), '..')
@@ -44,13 +45,17 @@ describe('Test Intelligence performance coverage scope', () => {
     expect(smoke).not.toContain('"ledger journals 200|401"')
     expect(smoke).not.toContain('"txn list 200|401"')
     expect(smoke).toContain('Authorization: `Bearer ${__ENV.PERF_READ_TOKEN || ""}`')
-    expect(workflow).toContain('PERF_READ_TOKEN: ${{ secrets.PERF_READ_TOKEN }}')
-    // The k6 step hands the token to the runner via env:, and the runner (not the workflow)
-    // forwards it into the container with `--env` and refuses to run without it.
     const runner = readFileSync(path.join(root(), '.github/scripts/run-k6-advisory-baseline.py'), 'utf8')
-    const k6Step = workflow.slice(workflow.indexOf('- name: Run k6 baseline'))
-    expect(k6Step.split('\n- name:')[0].split('\n      - name:')[0]).toContain('PERF_READ_TOKEN: ${{ env.PERF_READ_TOKEN }}')
-    expect(k6Step).toContain('run-k6-advisory-baseline.py')
+    const { env, steps } = parseYaml(workflow).jobs.k6 as {
+      env: Record<string, string>
+      steps: { name?: string; env?: Record<string, string>; if?: string; run?: string }[]
+    }
+    const k6Step = steps.find(step => step.name === 'Run k6 baseline')
+    expect(env.PERF_READ_TOKEN).toBe('${{ secrets.PERF_READ_TOKEN }}')
+    expect(k6Step?.env ?? {}).not.toHaveProperty('PERF_READ_TOKEN')
+    expect(k6Step?.if).toBe("steps.target.outputs.run == 'true'")
+    expect(k6Step?.run).toContain('run-k6-advisory-baseline.py')
+    expect(k6Step?.run).toContain('--definition perf/k6/money-path-smoke.js --fail-thresholds')
     expect(runner).toContain("'PERF_READ_TOKEN'")
     expect(runner).toContain("command += ['--env', name]")
     // Missing configuration is decided by the runner (#15636): it emits run=false plus a reason,
