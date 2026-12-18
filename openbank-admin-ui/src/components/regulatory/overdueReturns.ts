@@ -11,8 +11,9 @@ import { loadBreaches } from './statutoryReturns'
  */
 const NOT_AN_OBLIGATION = new Set(['cz-gsft/GSFT-DIW-TEST'])
 
-/** Pages read per source; beyond them the result says it is incomplete instead of looking clean. */
+/** Read limits per source; beyond them the result says it is incomplete instead of looking clean. */
 const MAX_PAGES = 10
+const PAGE_SIZE = 200
 
 /** The bank's accounting day, not the browser's and not UTC. */
 export function bankToday(now: Date = new Date()): string {
@@ -26,27 +27,33 @@ export function isOverdue(entry: RegisterEntry, today: string): boolean {
   return entry.stage !== 'FILED' && entry.stage !== 'ACCEPTED'
 }
 
-export type OverdueItem = { key: string; catalogueId: string | null; code: string; subject: string | null; period: string; dueDate: string; status: string | null }
+export type OverdueItem = { key: string; catalogueId: string | null; code: string; subject: string | null; period: string; dueDate: string
+  /** Null when only the deadline check knows the return, so its state is not at hand. */
+  status: string | null
+  started: boolean }
 
 export type OverdueReport = {
   items: OverdueItem[]
   /** Sources that could not be read in full: an empty list is then not "nothing is overdue". */
   unread: RegisterSource[]
+  /** Sources the reader's role may not open: a matter of access, not an outage. */
+  denied: RegisterSource[]
   /** Whether the service could say which returns were never started at all. */
   neverStartedKnown: boolean
+  neverStartedDenied: boolean
 }
 
-async function readAll(source: RegisterSource): Promise<{ entries: RegisterEntry[]; complete: boolean }> {
+async function readAll(source: RegisterSource): Promise<{ entries: RegisterEntry[]; complete: boolean; denied: boolean }> {
   const entries: RegisterEntry[] = []
   let cursor: string | null = null
   for (let page = 0; page < MAX_PAGES; page++) {
-    const result: Awaited<ReturnType<typeof loadRegisterPage>> | Failure = await loadRegisterPage(source, EMPTY_FILTER, cursor)
-    if (!result.ok) return { entries, complete: false }
+    const result: Awaited<ReturnType<typeof loadRegisterPage>> | Failure = await loadRegisterPage(source, EMPTY_FILTER, cursor, PAGE_SIZE)
+    if (!result.ok) return { entries, complete: false, denied: result.status === 401 || result.status === 403 }
     entries.push(...result.entries)
-    if (!result.nextCursor) return { entries, complete: result.complete }
+    if (!result.nextCursor) return { entries, complete: result.complete, denied: false }
     cursor = result.nextCursor
   }
-  return { entries, complete: false }
+  return { entries, complete: false, denied: false }
 }
 
 const keyOf = (catalogueId: string, code: string, subject: string, period: string) => JSON.stringify([catalogueId, code, subject, period])
@@ -66,21 +73,24 @@ export async function loadOverdue(today: string = bankToday()): Promise<OverdueR
   }
   const items: OverdueItem[] = [...latest].filter(([, entry]) => isOverdue(entry, today)).map(([key, entry]) => ({
     key, catalogueId: entry.catalogue?.id ?? null, code: entry.catalogue?.returnCode ?? entry.code,
-    subject: entry.subject, period: entry.period, dueDate: entry.dueDate as string, status: entry.status,
+    subject: entry.subject, period: entry.period, dueDate: entry.dueDate as string, status: entry.status, started: true,
   }))
   for (const entry of withholding.entries.filter(e => isOverdue(e, today))) {
-    items.push({ key: entry.id, catalogueId: null, code: entry.code, subject: null, period: entry.period, dueDate: entry.dueDate as string, status: entry.status })
+    items.push({ key: entry.id, catalogueId: null, code: entry.code, subject: null, period: entry.period, dueDate: entry.dueDate as string, status: entry.status, started: true })
   }
   if (breaches.known) {
     for (const b of breaches.items) {
       const key = keyOf(b.catalogueId, b.returnCode, b.entityId, b.period)
-      if (b.kind !== 'NOT_ASSEMBLED' || latest.has(key)) continue
-      items.push({ key, catalogueId: b.catalogueId, code: b.returnCode, subject: b.entityId, period: b.period, dueDate: b.dueDate, status: null })
+      // A return the history did not deliver is still late, whatever kind of miss the service reports.
+      if (latest.has(key)) continue
+      items.push({ key, catalogueId: b.catalogueId, code: b.returnCode, subject: b.entityId, period: b.period, dueDate: b.dueDate, status: null, started: b.kind !== 'NOT_ASSEMBLED' })
     }
   }
   items.sort((a, b) => a.dueDate.localeCompare(b.dueDate))
   const unread: RegisterSource[] = []
-  if (!statutory.complete) unread.push('statutory')
-  if (!withholding.complete) unread.push('withholding')
-  return { items, unread, neverStartedKnown: breaches.known }
+  const denied: RegisterSource[] = []
+  for (const [id, read] of [['statutory', statutory], ['withholding', withholding]] as const) {
+    if (!read.complete) (read.denied ? denied : unread).push(id)
+  }
+  return { items, unread, denied, neverStartedKnown: breaches.known, neverStartedDenied: !breaches.known && breaches.denied === true }
 }

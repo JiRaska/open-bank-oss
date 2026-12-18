@@ -31,6 +31,16 @@ const STEP: Record<string, Bilingual> = {
   DRAFTED: { cs: 'Koncept připraven', en: 'Drafted' },
   ASSEMBLED: { cs: 'Sestaveno', en: 'Assembled' },
   PACKAGED: { cs: 'Zabaleno', en: 'Packaged' },
+  ATTEMPT_SUBMITTED: { cs: 'Pokus o odeslání: odesláno', en: 'Submission attempt: sent' },
+  ATTEMPT_DRY_RUN: { cs: 'Zkouška odeslání nanečisto', en: 'Dry-run submission' },
+  ATTEMPT_REJECTED: { cs: 'Pokus o odeslání: zamítnuto', en: 'Submission attempt: rejected' },
+  ATTEMPT_FAILED: { cs: 'Pokus o odeslání: selhal', en: 'Submission attempt: failed' },
+  ATTEMPT_UNKNOWN: { cs: 'Pokus o odeslání: výsledek nejistý', en: 'Submission attempt: outcome uncertain' },
+}
+
+const BREACH: Record<string, Bilingual> = {
+  NOT_ASSEMBLED: { cs: 'zatím nesestaveno', en: 'not assembled yet' },
+  NOT_SUBMITTED: { cs: 'nepodáno', en: 'not filed' },
 }
 
 const CATALOGUE: Record<string, Bilingual> = {
@@ -51,5 +61,6 @@ const named = (map: Record<string, Bilingual>, code: string): Bilingual =>
 
 export const statusLabel = (status: string) => named(STATUS, status)
 export const stepLabel = (kind: string) => (Object.hasOwn(STEP, kind) ? STEP[kind] : named(STATUS, kind))
+export const breachLabel = (kind: string) => named(BREACH, kind)
 export const catalogueLabel = (id: string) => named(CATALOGUE, id)
 export const subjectLabel = (id: string) => named(SUBJECT, id)

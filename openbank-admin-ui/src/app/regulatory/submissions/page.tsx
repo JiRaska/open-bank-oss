@@ -6,12 +6,11 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
-import { useSession } from 'next-auth/react'
 import { Can } from '@/components/auth/AuthGuard'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { bankToday, isOverdue } from '@/components/regulatory/overdueReturns'
 import { catalogueLabel, subjectLabel } from '@/components/regulatory/registerLabels'
-import { Actor, StatusText, StepText } from '@/components/regulatory/RegisterText'
+import { Actor, StatusText, StepText, useOwnIds } from '@/components/regulatory/RegisterText'
 import { ReportFormView } from '@/components/regulatory/ReportFormView'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import {
@@ -77,13 +76,14 @@ export default function SubmissionRegisterPage() {
 
   // A filter chosen by the user starts a new look at the list, so a detail it may not contain closes.
   const applyFilter = (next: RegisterFilter) => { setFilter(next); setSelected(null) }
-  const filtered = filter.stages.length > 0 || Boolean(filter.periodFrom || filter.periodTo || filter.code)
+  const filtered = filter.stages.length > 0 || Boolean(filter.periodFrom || filter.periodTo || ((source === 'statutory' || source === 'finrep') && filter.code))
 
   const loadMore = async () => {
     if (rows.status !== 'ready' || !rows.nextCursor) return
     setLoaded({ key: requestKey, rows: { ...rows, loadingMore: true } })
     const page = await loadRegisterPage(source, filter, rows.nextCursor)
-    setLoaded({
+    // The user may have switched source or filter meanwhile; a late page must not replace their list.
+    setLoaded(now => now?.key !== requestKey ? now : {
       key: requestKey,
       rows: page.ok
         ? { status: 'ready', entries: [...rows.entries, ...page.entries], nextCursor: page.nextCursor, complete: page.complete, loadingMore: false }
@@ -109,7 +109,7 @@ export default function SubmissionRegisterPage() {
       <div role="tablist" aria-label={t('Zdroj podání', 'Filing source')} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         {REGISTER_SOURCES.map(s => (
           <button key={s.id} role="tab" type="button" aria-selected={s.id === source}
-            className={s.id === source ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setSource(s.id)}>
+            className={s.id === source ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => { setSource(s.id); setSelected(null) }}>
             {t(s.label.cs, s.label.en)}
           </button>
         ))}
@@ -310,12 +310,11 @@ function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onCh
 /** FINREP/COREP lifecycle: package → a second person approves → submit → regulator's answer. */
 function FinrepActions({ entry, onChanged }: { entry: RegisterEntry; onChanged: (fresh: RegisterEntry | null) => void }) {
   const { t } = useLanguage()
-  const { data: session } = useSession()
+  const me = useOwnIds()
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<string | null>(null)
   const [reference, setReference] = useState('')
   const [message, setMessage] = useState('')
-  const me = [session?.user?.id, session?.user?.name].filter(Boolean)
   const isPackager = Boolean(entry.preparedBy && me.includes(entry.preparedBy))
 
   const run = async (action: FinrepAction) => {

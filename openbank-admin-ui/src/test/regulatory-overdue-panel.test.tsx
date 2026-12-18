@@ -18,7 +18,7 @@ const row = (id: string, extra: Record<string, unknown> = {}) => ({
   revision: 1, status: 'ASSEMBLED', dueDate: '2026-06-30', ...extra,
 })
 const filing = (extra: Record<string, unknown> = {}) => ({
-  id: 'w', period: '2026-08', status: 'OPEN', dueDate: '2026-09-30', totalTaxAmount: '10', currency: 'CZK', ...extra,
+  id: 'w', period: '2026-08', status: 'OPEN', dueDate: '2026-09-30', totalTaxAmount: 10.5, currency: 'CZK', ...extra,
 })
 type Answers = { history?: unknown[]; filings?: unknown[]; breaches?: unknown[]; status?: Partial<Record<'history' | 'filings' | 'breaches', number>>; endless?: boolean }
 const backend = ({ history = [], filings = [], breaches = [], status = {}, endless = false }: Answers) => vi.fn(async (input: string) => {
@@ -35,7 +35,7 @@ describe('overdue filings', () => {
     vi.stubGlobal('fetch', backend({ history: [row('a')], filings: [filing()] }))
     const report = await loadOverdue(TODAY)
     expect(report.items.map(i => [i.code, i.period, i.dueDate])).toEqual([['FATCA', '2025', '2026-06-30'], ['§38d', '2026-08', '2026-09-30']])
-    expect(report).toMatchObject({ unread: [], neverStartedKnown: true })
+    expect(report).toMatchObject({ unread: [], denied: [], neverStartedKnown: true })
   })
 
   it('leaves out filed, accepted, not-yet-due and dry-run rows; the due day itself is not late', async () => {
@@ -62,6 +62,13 @@ describe('overdue filings', () => {
     const breach = (period: string, kind: string) => ({ catalogueId: 'cz-tax-information-exchange', returnCode: 'FATCA', entityId: 'company', period, dueDate: '2025-06-30', kind })
     vi.stubGlobal('fetch', backend({ history: [row('a')], breaches: [breach('2024', 'NOT_ASSEMBLED'), breach('2025', 'NOT_SUBMITTED')] }))
     expect((await loadOverdue(TODAY)).items.map(i => [i.period, i.status])).toEqual([['2024', null], ['2025', 'ASSEMBLED']])
+  })
+
+  it('keeps a miss the service reports when the history could not be read', async () => {
+    vi.stubGlobal('fetch', backend({ status: { history: 503 }, breaches: [{ catalogueId: 'cz-ceu', returnCode: 'CEUSIFE10', entityId: 'company', period: '2026-11', dueDate: '2026-12-01', kind: 'NOT_SUBMITTED' }] }))
+    const report = await loadOverdue(TODAY)
+    expect(report.items).toMatchObject([{ code: 'CEUSIFE10', status: null, started: true }])
+    expect(report.unread).toEqual(['statutory'])
   })
 
   it('reports a capped read as incomplete instead of looping or looking clean', async () => {
@@ -94,8 +101,10 @@ describe('overdue panel', () => {
   })
 
   it.each([
-    ['history' as const, 403, /Nepodařilo se úplně načíst: Statutární výkazy/],
+    ['history' as const, 503, /Nepodařilo se úplně načíst: Statutární výkazy/],
     ['filings' as const, 503, /Nepodařilo se úplně načíst: Vyúčtování srážkové daně/],
+    ['filings' as const, 403, /vaše role nemá přístup: Vyúčtování srážkové daně/],
+    ['breaches' as const, 403, /nezačal sestavovat, vaše role nevidí/],
     ['breaches' as const, 503, /nikdo ani nezačal sestavovat, teď nelze zkontrolovat/],
   ])('never reads a refused %s request as "nothing overdue"', async (source, status, message) => {
     vi.stubGlobal('fetch', backend({ status: { [source]: status } }))

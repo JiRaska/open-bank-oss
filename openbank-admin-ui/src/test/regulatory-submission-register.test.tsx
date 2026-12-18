@@ -2,19 +2,19 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { webcrypto } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SubmissionRegisterPage from '@/app/regulatory/submissions/page'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
-import {
+import { isApproved,
   loadRegisterPage, sha256Hex, statusesFor, toCsv, EMPTY_FILTER, type RegisterEntry,
 } from '@/components/regulatory/submissionRegister'
 import { hasPermission } from '@/lib/auth/roles'
 
-const session = vi.hoisted(() => ({ roles: ['ROLE_OPERATOR'] as string[], id: 'checker', name: 'checker' }))
+const session = vi.hoisted(() => ({ roles: ['ROLE_OPERATOR'] as string[], id: 'checker', name: 'checker', accessToken: undefined as string | undefined }))
 vi.mock('next-auth/react', () => ({
-  useSession: () => ({ data: { user: { id: session.id, name: session.name, roles: session.roles } }, status: 'authenticated' }),
+  useSession: () => ({ data: { user: { id: session.id, name: session.name, roles: session.roles, accessToken: session.accessToken } }, status: 'authenticated' }),
   signIn: vi.fn(),
 }))
 
@@ -23,7 +23,7 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 })
 
 beforeEach(() => { vi.stubGlobal('crypto', webcrypto) })
-afterEach(() => { vi.unstubAllGlobals(); session.roles = ['ROLE_OPERATOR']; session.id = 'checker'; session.name = 'checker' })
+afterEach(() => { vi.unstubAllGlobals(); session.roles = ['ROLE_OPERATOR']; session.id = 'checker'; session.name = 'checker'; session.accessToken = undefined })
 
 const statutoryRow = (id: string, revision: number, status: string, extra: Record<string, unknown> = {}) => ({
   id, catalogueId: 'cz-pension-cnb', returnCode: 'PSP10-12-FUND', entityId: 'fund-a', period: '2026-08',
@@ -273,5 +273,49 @@ describe('permissions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zrušit filtr' }))
     fireEvent.click(screen.getByRole('tab', { name: 'Vyúčtování srážkové daně §38d' }))
     expect(await screen.findByText('Zatím tu není žádné podání.')).toBeInTheDocument()
+  })
+
+  it('recognises the reader by subject or login name, never by display name', async () => {
+    session.id = UUID; session.name = 'Same Name'
+    session.accessToken = `x.${btoa(JSON.stringify({ preferred_username: 'login' }))}.x`
+    vi.stubGlobal('fetch', registerOf([
+      statutoryRow('a', 1, 'ASSEMBLED', { assembledBy: UUID }), statutoryRow('b', 1, 'ASSEMBLED', { assembledBy: 'login' }),
+      statutoryRow('c', 1, 'ASSEMBLED', { assembledBy: 'Same Name' }),
+    ]))
+    render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
+    expect((await screen.findByTestId('register-row-a')).textContent).toContain('Vy / ')
+    expect(screen.getByTestId('register-row-b').textContent).toContain('Vy / ')
+    expect(screen.getByTestId('register-row-c').textContent).toContain('Same Name / ')
+  })
+
+  it('treats content as approved by its approver or its state, and a refused package as not', () => {
+    const entry = (stage: string, approvedBy: string | null) => ({ stage, approvedBy }) as unknown as Parameters<typeof isApproved>[0]
+    expect(isApproved(entry('REJECTED', 'x'))).toBe(true)
+    expect(isApproved(entry('FILED', null))).toBe(true)
+    expect(isApproved(entry('REJECTED', null))).toBe(false)
+    expect(isApproved(entry('UNCERTAIN', null))).toBe(false)
+  })
+
+  it('shows a §38d filing whose amount is a JSON number, as the service sends it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json([{ id: 'w', period: '2026-08', status: 'OPEN', dueDate: '2026-09-30', totalTaxAmount: 10.5, currency: 'CZK' }])))
+    render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
+    fireEvent.click(screen.getByRole('tab', { name: 'Vyúčtování srážkové daně §38d' }))
+    expect(await screen.findByTestId('register-row-w')).toHaveTextContent('10.5 CZK')
+  })
+
+  it('does not let a late page replace the list of another source', async () => {
+    let release: (r: Response) => void = () => undefined
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://x')
+      if (url.searchParams.get('cursor')) return new Promise<Response>(r => { release = r })
+      if (url.pathname.endsWith('/history')) return json({ data: [statutoryRow('a', 1, 'ASSEMBLED')], pagination: { limit: 50, hasNextPage: true, nextCursor: 'n' } })
+      return json([])
+    }))
+    render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: /Načíst další/ }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Vyúčtování srážkové daně §38d' }))
+    expect(await screen.findByText('Zatím tu není žádné podání.')).toBeInTheDocument()
+    await act(async () => { release(json({ data: [], pagination: { limit: 50, hasNextPage: false } })) })
+    expect(screen.getByText('Zatím tu není žádné podání.')).toBeInTheDocument()
   })
 })

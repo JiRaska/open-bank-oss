@@ -131,7 +131,8 @@ const withholdingSchema = z.object({
   period: z.string(),
   status: z.string(),
   dueDate: z.string(),
-  totalTaxAmount: z.string(),
+  // The service writes a BigDecimal as a JSON number; its openapi.yaml says string. Accept both.
+  totalTaxAmount: z.union([z.number(), z.string()]).transform(String),
   currency: z.string(),
   assembledAt: z.string().nullable().optional(),
   assembledBy: z.string().nullable().optional(),
@@ -161,7 +162,7 @@ async function failure(res: Response): Promise<Failure> {
   return { ok: false, status: res.status, message }
 }
 
-async function getParsed<T>(href: string, schema: z.ZodType<T>): Promise<{ ok: true; data: T } | Failure> {
+async function getParsed<T>(href: string, schema: z.ZodType<T, unknown>): Promise<{ ok: true; data: T } | Failure> {
   try {
     const res = await fetch(href, { cache: 'no-store' })
     if (!res.ok) return failure(res)
@@ -190,14 +191,14 @@ function impossible(source: RegisterSource, filter: RegisterFilter): boolean {
 const inPeriod = (period: string, filter: RegisterFilter) =>
   (!filter.periodFrom || period >= filter.periodFrom) && (!filter.periodTo || period <= filter.periodTo)
 
-export async function loadRegisterPage(source: RegisterSource, filter: RegisterFilter, cursor: string | null): Promise<RegisterPage> {
+export async function loadRegisterPage(source: RegisterSource, filter: RegisterFilter, cursor: string | null, pageSize = PAGE): Promise<RegisterPage> {
   if (impossible(source, filter)) return { ok: true, entries: [], nextCursor: null, complete: true }
   const statuses = statusesFor(source, filter.stages)
   switch (source) {
     case 'statutory': {
       const res = await getParsed(url(source, '/api/v1/statutory-returns/history', query({
         returnCode: filter.code, status: statuses, periodFrom: filter.periodFrom, periodTo: filter.periodTo,
-        limit: String(PAGE), cursor,
+        limit: String(pageSize), cursor,
       })), pageOf(statutorySchema))
       if (!res.ok) return res
       return { ok: true, entries: res.data.data.map(fromStatutory), nextCursor: res.data.pagination.nextCursor ?? null, complete: true }
@@ -205,7 +206,7 @@ export async function loadRegisterPage(source: RegisterSource, filter: RegisterF
     case 'finrep': {
       const res = await getParsed(url(source, '/api/v1/finrep/submissions/history', query({
         templateId: filter.code, state: statuses, periodFrom: filter.periodFrom, periodTo: filter.periodTo,
-        limit: String(PAGE), cursor,
+        limit: String(pageSize), cursor,
       })), pageOf(finrepSchema))
       if (!res.ok) return res
       return { ok: true, entries: res.data.data.map(fromFinrep), nextCursor: res.data.pagination.nextCursor ?? null, complete: true }

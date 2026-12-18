@@ -10,7 +10,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { loadOverdue, type OverdueReport } from './overdueReturns'
 import { catalogueLabel, subjectLabel } from './registerLabels'
 import { StatusText } from './RegisterText'
-import { REGISTER_SOURCES } from './submissionRegister'
+import { REGISTER_SOURCES, type RegisterSource } from './submissionRegister'
 
 const SHOWN = 10
 
@@ -25,8 +25,14 @@ export function OverduePanel() {
     return () => { active = false }
   }, [])
 
-  if (!report) return <p role="status">{t('Kontroluji zmeškané termíny…', 'Checking missed deadlines…')}</p>
-  const certain = report.unread.length === 0 && report.neverStartedKnown
+  // One live region for both states, so a screen reader hears the result and not only "checking".
+  return <div aria-live="polite">{report ? <Result report={report} /> : <p>{t('Kontroluji zmeškané termíny…', 'Checking missed deadlines…')}</p>}</div>
+}
+
+function Result({ report }: { report: OverdueReport }) {
+  const { t } = useLanguage()
+  const names = (ids: RegisterSource[]) => ids.map(id => { const s = REGISTER_SOURCES.find(x => x.id === id)!; return t(s.label.cs, s.label.en) }).join(', ')
+  const certain = report.unread.length === 0 && report.denied.length === 0 && report.neverStartedKnown
   const late = report.items.length > 0
   return (
     <section className="card" aria-labelledby="overdue-heading"
@@ -42,22 +48,25 @@ export function OverduePanel() {
             <li key={item.key}>
               <strong>{item.code} · {item.period}</strong>
               {' · '}{t('termín byl', 'was due')} {item.dueDate}
-              {' · '}{item.status ? <StatusText status={item.status} /> : t('zatím nesestaveno', 'not assembled yet')}
-              {catalogue ? ` · ${t(catalogue.cs, catalogue.en)}` : ''}{subject ? ` · ${t(subject.cs, subject.en)}` : ''}
+              {' · '}{item.status ? <StatusText status={item.status} /> : item.started ? t('nepodáno', 'not filed') : t('zatím nesestaveno', 'not assembled yet')}
+              {catalogue && <> · <span title={item.catalogueId ?? undefined}>{t(catalogue.cs, catalogue.en)}</span></>}
+              {subject && <> · <span title={item.subject ?? undefined}>{t(subject.cs, subject.en)}</span></>}
             </li>
           )
         })}
       </ul>}
       {report.items.length > SHOWN && <p>{t(`A dalších ${report.items.length - SHOWN}.`, `And ${report.items.length - SHOWN} more.`)}</p>}
       {!late && certain && <p>{t('Žádný sledovaný výkaz není po termínu.', 'No monitored return is overdue.')}</p>}
-      {report.unread.length > 0 && <p role="status">{t('Nepodařilo se úplně načíst:', 'Could not be read in full:')}{' '}
-        {report.unread.map(id => { const s = REGISTER_SOURCES.find(x => x.id === id)!; return t(s.label.cs, s.label.en) }).join(', ')}.{' '}
+      {report.unread.length > 0 && <p>{t('Nepodařilo se úplně načíst:', 'Could not be read in full:')} {names(report.unread)}.{' '}
         {t('Mohou tu chybět zmeškané termíny.', 'Missed deadlines may be absent here.')}</p>}
-      {!report.neverStartedKnown && <p role="status">{t('Výkazy, které nikdo ani nezačal sestavovat, teď nelze zkontrolovat.',
-        'Returns nobody has started cannot be checked right now.')}</p>}
+      {report.denied.length > 0 && <p>{t('K těmto zdrojům vaše role nemá přístup:', 'Your role has no access to:')} {names(report.denied)}.{' '}
+        {t('Zmeškané termíny z nich tu nejsou.', 'Their missed deadlines are not shown here.')}</p>}
+      {!report.neverStartedKnown && <p>{report.neverStartedDenied
+        ? t('Kontrolu výkazů, které nikdo nezačal sestavovat, vaše role nevidí.', 'Your role cannot see the check for returns nobody has started.')
+        : t('Výkazy, které nikdo ani nezačal sestavovat, teď nelze zkontrolovat.', 'Returns nobody has started cannot be checked right now.')}</p>}
       <p style={{ marginTop: 8, fontSize: 12, color: 'var(--text-secondary)' }}>
-        {t('Hlídají se statutární výkazy a §38d; FINREP/COREP a FAÚ termín v evidenci nemají.',
-          'Statutory returns and §38d are monitored; FINREP/COREP and FAU filings carry no due date in the register.')}{' '}
+        {t('Hlídají se statutární výkazy a založené měsíce §38d. Měsíc §38d, ke kterému nepřišla žádná srážka, tu vidět není. FINREP/COREP a FAÚ termín v evidenci nemají.',
+          'Statutory returns and opened §38d months are monitored. A §38d month with no remittance received is not visible here. FINREP/COREP and FAU filings carry no due date in the register.')}{' '}
         <Link href="/regulatory/submissions">{t('Otevřít registr podání', 'Open the submission register')}</Link>
       </p>
     </section>

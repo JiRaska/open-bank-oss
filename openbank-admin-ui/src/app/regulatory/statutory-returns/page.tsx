@@ -9,11 +9,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Can } from '@/components/auth/AuthGuard'
 import { useSession } from 'next-auth/react'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
-import { ShortId } from '@/components/ui/HumanReference'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
-import { catalogueLabel, subjectLabel } from '@/components/regulatory/registerLabels'
-import { Actor, StatusText } from '@/components/regulatory/RegisterText'
+import { breachLabel, catalogueLabel } from '@/components/regulatory/registerLabels'
+import { Actor, StatusText, SubjectText } from '@/components/regulatory/RegisterText'
 import {
   ceuFilings, GSFT_CATALOGUE, latestByCode, loadStatutoryReturns, runReturnAction,
   type ActionResult, type BreachState, type ReturnAction, type ReturnCapability, type ReturnCatalogue, type StatutoryReturn,
@@ -63,7 +62,7 @@ export default function StatutoryReturnsPage() {
             state.data.breaches.items.length === 0 ? <p>{t('API nehlásí žádný překročený termín.', 'The API reports no missed deadline.')}</p> :
             <ul>{state.data.breaches.items.map(item =>
               <li key={`${item.catalogueId}/${item.returnCode}/${item.entityId}/${item.period}`}>
-                {item.returnCode} · {item.entityId} · {item.period} · {item.kind} · {t('termín', 'due')} {item.dueDate}
+                {item.returnCode} · <SubjectText id={item.entityId} /> · {item.period} · <span title={item.kind}>{t(breachLabel(item.kind).cs, breachLabel(item.kind).en)}</span> · {t('termín', 'due')} {item.dueDate}
               </li>)}</ul>}
         </section>
         <CeuSection returns={state.data.returns} />
@@ -72,7 +71,7 @@ export default function StatutoryReturnsPage() {
           {state.data.returns.length === 0 ? <p>{t('API zatím nevrátilo žádnou sestavenou revizi.', 'The API has not returned any built revision yet.')}</p> :
             <ul>{state.data.returns.map(item =>
               <li key={item.id} style={{ marginBottom: 8 }}>
-                {item.returnCode} · {t(subjectLabel(item.entityId).cs, subjectLabel(item.entityId).en)} · {item.period} · {t('revize', 'revision')} {item.revision} · <StatusText status={item.status} />
+                {item.returnCode} · <SubjectText id={item.entityId} /> · {item.period} · {t('revize', 'revision')} {item.revision} · <StatusText status={item.status} />
                 {item.assembledBy ? <> · {t('sestavil', 'assembled by')} <Actor value={item.assembledBy} /></> : null}
                 {item.submissionReference ? ` · ${t('reference', 'reference')} ${item.submissionReference}` : ''}
                 <Can permission="statutory-returns:operate"><RevisionActions item={item} onChanged={reload} /></Can>
@@ -110,7 +109,7 @@ function CeuSection({ returns }: { returns: StatutoryReturn[] }) {
           <tbody>
             {filings.map(item => (
               <tr key={item.id}>
-                <td><ShortId value={t(subjectLabel(item.entityId).cs, subjectLabel(item.entityId).en)} copyLabel={t('Kopírovat ID subjektu', 'Copy entity ID')} /></td>
+                <td><SubjectText id={item.entityId} /></td>
                 <td>{item.window}{item.initialLoad ? ` · ${t('úvodní plné načtení', 'initial full load')}` : ''}</td>
                 <td><StatusText status={item.status} /> · {t('revize', 'revision')} {item.revision}</td>
                 <td>{show(item.changes)}</td>
@@ -159,7 +158,7 @@ function CatalogueSection({ catalogues, returns, onChanged }: { catalogues: Retu
                       <td>{definition.periodicity}</td>
                       <td>{definition.legalBasis}</td>
                       <td>{definition.onDemand ? t('ano', 'yes') : t('ne', 'no')}</td>
-                      <td>{last ? last.map(item => <div key={item.id}><ShortId value={t(subjectLabel(item.entityId).cs, subjectLabel(item.entityId).en)} copyLabel={t('Kopírovat ID subjektu', 'Copy entity ID')} />{' · '}{`${item.period} · ${t('revize', 'revision')} ${item.revision} · `}<StatusText status={item.status} /></div>) : t('zatím nesestaveno', 'not assembled yet')}</td>
+                      <td>{last ? last.map(item => <div key={item.id}><SubjectText id={item.entityId} />{' · '}{`${item.period} · ${t('revize', 'revision')} ${item.revision} · `}<StatusText status={item.status} /></div>) : t('zatím nesestaveno', 'not assembled yet')}</td>
                     </tr>
                   )
                 })}
@@ -190,7 +189,7 @@ function useAction(onChanged: () => void) {
 function ActionOutcome({ result }: { result: ActionResult | null }) {
   const { t } = useLanguage()
   if (!result) return null
-  if (result.ok) return <p role="status">{t('Hotovo', 'Done')}: {result.data.returnCode} · {result.data.period} · {result.data.status}
+  if (result.ok) return <p role="status">{t('Hotovo', 'Done')}: {result.data.returnCode} · {result.data.period} · <StatusText status={result.data.status} />
     {result.package && <> · <a href={`data:application/pgp-encrypted;base64,${result.package.encryptedPackage}`} download={result.package.fileName}>
       {t('Stáhnout zašifrovaný balík', 'Download encrypted package')} ({result.package.fileName})</a></>}</p>
   const label = result.status === 503 ? t('Služba to nyní nemůže provést (není nakonfigurováno)', 'The service cannot do this now (not configured)')
