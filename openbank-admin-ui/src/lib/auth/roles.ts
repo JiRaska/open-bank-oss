@@ -318,6 +318,12 @@ export const PERMISSIONS = {
   // — ADMIN is deliberately absent, the backend would refuse it.
   "statutory-returns:view":    [ROLES.ADMIN, ROLES.OPERATOR, ROLES.AUDITOR, ROLES.VIEWER],
   "statutory-returns:operate": [ROLES.OPERATOR],
+  // The submission register (/regulatory/submissions): one read-only history over statutory returns,
+  // FINREP/COREP, AML STRs and §38d. Each source still enforces its own roles; a source the role
+  // cannot read renders as "no access", never as an empty history.
+  "submission-register:view":  [ROLES.ADMIN, ROLES.OPERATOR, ROLES.AUDITOR, ROLES.VIEWER, ROLES.COMPLIANCE],
+  // finrep-service SupervisorySubmissionResource writes are @RolesAllowed(ADMIN, OPERATOR).
+  "finrep-submissions:operate": [ROLES.ADMIN, ROLES.OPERATOR],
   // Technical accounts
   "technical-accounts:view":  [ROLES.ADMIN, ROLES.OPERATOR, ROLES.AUDITOR],
   "technical-accounts:edit":  [ROLES.ADMIN],
@@ -464,6 +470,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   // Longest prefix wins: the statutory-returns workbench is the operator's (ADR-0336), and the
   // bare '/regulatory' guard (ADMIN, COMPLIANCE) would wall out the only role allowed to act.
   ['statutory-returns:view', ['/regulatory/statutory-returns']],
+  ['submission-register:view', ['/regulatory/submissions']],
   ['audit:view', ['/audit']],
   ['kyc:view', ['/kyc']],
   ['onboarding:view', ['/onboarding']],
@@ -530,7 +537,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   // Longest-prefix-wins: beats the bare '/security' system:view entry below.
   ['keys:view', ['/security/keys', '/api/security/keys']],
   ['system:view', [
-    '/api/platform-versions', '/api/finops', '/api/test-intelligence',
+    '/api/platform-versions', '/api/security/vulns/findings', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
     '/security', '/system',
   ]],

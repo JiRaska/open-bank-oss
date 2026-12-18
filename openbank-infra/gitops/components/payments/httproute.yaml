@@ -12,16 +12,10 @@
 # a listener carries one certificate per hostname, where nginx picked one of four per-Ingress
 # Secrets. The host is NOT key-pinned by the mobile app (ADR-0086 pins customer and kc only).
 #
-# IN DNS since the cutover: external-dns publishes api.open-bank.tech from the four routes,
-# pointing at the Gateway's NLB. The four nginx Ingresses now carry
-# `external-dns.kubernetes.io/controller: gateway-api-cutover-pending` and keep serving on
-# ingress-nginx as the rollback (swap all four annotations back together). The three steps,
-# each its own change: (1) the four routes, their policies and
-# the api-edge-tls Certificate; (2) the https-api listener and its ClientTrafficPolicy;
-# (3) the DNS cutover, which moves ALL FOUR routes in one change — external-dns would otherwise
-# publish one host from two load balancers.
+# DNS publishes this host through the shared Envoy Gateway. All four routes share
+# the independent api-edge-tls Certificate.
 #
-# Annotation mapping from ingress.yaml:
+# Settings carried over from ingress-nginx:
 #   ssl-redirect              -> the Gateway's http listener redirects every host (301)
 #   limit-rps 20 x burst 3    -> local rate limit PER CLIENT IP (sourceCIDR Distinct), 20/s, one
 #                                bucket set per route as nginx kept one zone per Ingress. Envoy's

@@ -42,10 +42,22 @@ function seed(schema: unknown): unknown {
   if (Array.isArray(node.enum) && node.enum.length) return node.enum[0]
   if (node.type === 'object') {
     const properties = (node.properties ?? {}) as Record<string, unknown>
-    const conditionalRequired = ((node.allOf ?? []) as Array<Record<string, unknown>>)
-      .flatMap(rule => ((rule.then as Record<string, unknown> | undefined)?.required ?? []) as string[])
-    const required = [...new Set([...((node.required ?? []) as string[]), ...conditionalRequired])]
-    return Object.fromEntries(required.map(key => [key, seed(properties[key])]))
+    const required = (node.required ?? []) as string[]
+    const draft: Record<string, unknown> = Object.fromEntries(
+      required.map(key => [key, seed(properties[key])]),
+    )
+    const rules = (node.allOf ?? []) as Array<{
+      if?: { properties?: Record<string, { const: unknown }> }
+      then?: { required?: string[] }
+    }>
+    for (const rule of rules) {
+      const conditions = Object.entries(rule.if?.properties ?? {})
+      if (!conditions.every(([key, condition]) => !(key in draft) || draft[key] === condition.const)) continue
+      for (const key of rule.then?.required ?? []) {
+        if (!(key in draft)) draft[key] = seed(properties[key])
+      }
+    }
+    return draft
   }
   if (node.type === 'array') return []
   if (node.type === 'boolean') return false

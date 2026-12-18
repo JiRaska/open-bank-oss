@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.12](https://github.com/JiRaska/open-bank-oss/compare/statement-service-v0.12.11...statement-service-v0.12.12) (2026-12-18)
+
+
+### Bug Fixes
+
+* **transaction:** show both booked FX legs in statements ([#19052](https://github.com/JiRaska/open-bank-oss/issues/19052)) ([8472688](https://github.com/JiRaska/open-bank-oss/commit/84726881a4d56923b768c715f684824ed6ba5d08))
+
+## [0.12.11](https://github.com/JiRaska/open-bank-oss/compare/statement-service-v0.12.10...statement-service-v0.12.11) (2026-12-17)
+
+
+### Bug Fixes
+
+* **statement:** stop catch-up at an unclosed pocket month ([#19125](https://github.com/JiRaska/open-bank-oss/issues/19125)) ([c4bcaf2](https://github.com/JiRaska/open-bank-oss/commit/c4bcaf217e18dcd65d6dedcd1e7b6a7441999e2f))
+
 ## [0.12.10](https://github.com/JiRaska/open-bank-oss/compare/statement-service-v0.12.9...statement-service-v0.12.10) (2026-12-03)
 
 

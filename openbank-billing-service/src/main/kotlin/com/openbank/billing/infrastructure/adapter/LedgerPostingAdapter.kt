@@ -6,15 +6,19 @@ package com.openbank.billing.infrastructure.adapter
 
 import com.openbank.billing.application.port.out.LedgerPostingPort
 import com.openbank.billing.domain.FeeJournalCommand
+import com.openbank.billing.domain.FeeLedgerProtocol
 import com.openbank.billing.domain.FeeReversalCommand
+import com.openbank.billing.infrastructure.client.BillingFeeLedgerRestClient
 import com.openbank.billing.infrastructure.client.BillingJournalFactory
 import com.openbank.billing.infrastructure.client.BillingLedgerConfig
+import com.openbank.billing.infrastructure.client.LedgerBillingFeeRequest
 import com.openbank.billing.infrastructure.client.LedgerJournalEntryResponse
 import com.openbank.billing.infrastructure.client.LedgerPostJournalRequest
 import com.openbank.billing.infrastructure.client.LedgerRestClient
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.faulttolerance.Retry
@@ -40,7 +44,7 @@ import java.util.UUID
  * per-call circuit breaker.
  */
 @ApplicationScoped
-class LedgerPostingAdapter(
+class LedgerPostingAdapter @Inject constructor(
     @RestClient private val ledgerClient: LedgerRestClient,
     private val config: BillingLedgerConfig,
     private val clock: Clock,
@@ -51,11 +55,21 @@ class LedgerPostingAdapter(
      */
     @ConfigProperty(name = "openbank.billing.ledger.post-by-class", defaultValue = "false")
     private val postByClass: Boolean,
+    @RestClient private val typedLedgerClient: BillingFeeLedgerRestClient,
 ) : LedgerPostingPort {
 
     private val log = Logger.getLogger(LedgerPostingAdapter::class.java)
 
     override suspend fun post(command: FeeJournalCommand): UUID {
+        if (command.ledgerProtocol == FeeLedgerProtocol.TYPED) {
+            val body = LedgerBillingFeeRequest(
+                BillingJournalFactory.customerPocketId(command.accountId),
+                command.accountingClass,
+                command.amount,
+                command.currency,
+            )
+            return postTypedWithResilience(command.idempotencyKey, body).awaitSuspending().id
+        }
         val request = BillingJournalFactory.buildRequest(
             command = command,
             systemActorId = config.systemActorId(),
@@ -73,6 +87,12 @@ class LedgerPostingAdapter(
     }
 
     override suspend fun postReversal(command: FeeReversalCommand): UUID {
+        if (command.ledgerProtocol == FeeLedgerProtocol.TYPED) {
+            val original = checkNotNull(command.originalJournalId) {
+                "typed fee reversal requires the original journal"
+            }
+            return reverseTypedWithResilience(original, command.idempotencyKey).awaitSuspending().id
+        }
         val request = BillingJournalFactory.buildReversalRequest(
             command = command,
             systemActorId = config.systemActorId(),
@@ -109,7 +129,31 @@ class LedgerPostingAdapter(
     fun postReversalWithResilience(request: LedgerPostJournalRequest): Uni<LedgerJournalEntryResponse> =
         ledgerClient.postJournal(request)
 
+    @Retry(maxRetries = MAX_RETRIES, delay = RETRY_DELAY_MS, jitter = RETRY_JITTER_MS)
+    @Timeout(CALL_TIMEOUT_MS)
+    @CircuitBreaker(requestVolumeThreshold = CB_VOLUME_THRESHOLD, failureRatio = CB_FAILURE_RATIO, delay = CB_DELAY_MS)
+    fun postTypedWithResilience(key: String, body: LedgerBillingFeeRequest): Uni<LedgerJournalEntryResponse> =
+        typedLedgerClient.charge(key, body).invoke { receipt -> verifyTypedReceipt(receipt, key) }
+
+    @Retry(maxRetries = MAX_RETRIES, delay = RETRY_DELAY_MS, jitter = RETRY_JITTER_MS)
+    @Timeout(CALL_TIMEOUT_MS)
+    @CircuitBreaker(requestVolumeThreshold = CB_VOLUME_THRESHOLD, failureRatio = CB_FAILURE_RATIO, delay = CB_DELAY_MS)
+    fun reverseTypedWithResilience(original: UUID, key: String): Uni<LedgerJournalEntryResponse> =
+        typedLedgerClient.reverse(original, key).invoke { receipt -> verifyTypedReceipt(receipt, key) }
+
+    private fun verifyTypedReceipt(receipt: LedgerJournalEntryResponse, key: String) {
+        check(receipt.transactionId == BillingJournalFactory.transactionId(key)) {
+            "ledger fee receipt identity mismatch"
+        }
+        check(receipt.status == "POSTED") { "ledger did not confirm a posted fee journal" }
+        check(receipt.origin?.kind == "BILLING_FEE" && receipt.origin.submitter == BILLING_PRINCIPAL) {
+            "ledger did not confirm the authenticated billing origin"
+        }
+    }
+
     private companion object {
+        const val BILLING_PRINCIPAL = "service-account-openbank-billing"
+
         // Resilience tuning — mirrors LedgerCallGuard (openbank-lending-service).
         const val MAX_RETRIES = 3
         const val RETRY_DELAY_MS = 500L

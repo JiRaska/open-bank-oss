@@ -1,5 +1,46 @@
 # Changelog
 
+## [5.0.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v5.0.0...admin-ui-v5.0.1) (2026-12-18)
+
+
+### Security
+
+* **admin-ui:** update Next.js to 16.5.2 ([#19189](https://github.com/JiRaska/open-bank-oss/issues/19189)) ([8178d78](https://github.com/JiRaska/open-bank-oss/commit/8178d78fd32261838ccf202ba85b046f40e7f892))
+
+## [5.0.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.48.1...admin-ui-v5.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* POST /api/v1/finrep/submissions/{id}/submit on a PACKAGED return now answers 409 NOT_APPROVED; it must be approved by a different person first. A return packaged before V2 has no frozen content and must be packaged again.
+
+### Features
+
+* **admin-ui:** live vulnerability posture badge and page (ADR-0408 S2) ([#19208](https://github.com/JiRaska/open-bank-oss/issues/19208)) ([84f381d](https://github.com/JiRaska/open-bank-oss/commit/84f381d828f1430abd608a0b997b952ee0fb9bf7))
+* **infra:** run Trivy Operator for live vulnerability posture (ADR-0408 S1) ([#19207](https://github.com/JiRaska/open-bank-oss/issues/19207)) ([949ce4a](https://github.com/JiRaska/open-bank-oss/commit/949ce4a8d20f55ce4264446554c49c14fbb054a3))
+* regulatory submission register (statutory history, FINREP four-eyes, admin-ui register) ([#19215](https://github.com/JiRaska/open-bank-oss/issues/19215)) ([fa14ec1](https://github.com/JiRaska/open-bank-oss/commit/fa14ec151d8b1a246ce9cb114a55ef6bbd6e198a))
+
+## [4.48.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.48.0...admin-ui-v4.48.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **admin-ui:** seed only applicable Product Studio draft fields ([#19177](https://github.com/JiRaska/open-bank-oss/issues/19177)) ([e770d38](https://github.com/JiRaska/open-bank-oss/commit/e770d387a39e2e2474e78f96098cd6e8c7e879b2))
+
+## [4.48.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.2...admin-ui-v4.48.0) (2026-12-17)
+
+
+### Features
+
+* **observability:** add engineering pulse and evidence views ([#19161](https://github.com/JiRaska/open-bank-oss/issues/19161)) ([4212375](https://github.com/JiRaska/open-bank-oss/commit/4212375149d13c074605251a213fbbc5e0350522))
+
+## [4.47.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.1...admin-ui-v4.47.2) (2026-12-16)
+
+
+### Security
+
+* **admin-ui:** update Vite to the patched release ([#19071](https://github.com/JiRaska/open-bank-oss/issues/19071)) ([09f79c3](https://github.com/JiRaska/open-bank-oss/commit/09f79c3c39c9b056df77fd196bf8eae90f99977f))
+
 ## [4.47.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.0...admin-ui-v4.47.1) (2026-12-16)
 
 
