@@ -105,7 +105,7 @@ Každý vlastní čítač Micrometeru se registruje s předponou `openbank.` (CI
 
 ## Identifikátory analytických událostí
 
-Události onboardingového trychtýře, zpětné vazby a úvěrového trychtýře nyní nesou `eventId` (UUIDv7) vygenerované producentem. Vzniká jednou pro každou událost a je serializováno do jediného odesílaného těla, takže opakované odeslání na úrovni brokeru nese stejné id. Je to deduplikační klíč analytics-sinku: bronze deduplikuje podle `(aggregate_type, aggregate_id, event_id)`, takže opakované doručení už nezapíše druhý řádek. Pole je v AsyncAPI kontraktu událostí volitelné a aditivní (verze 1.1.0). Opakování HTTP požadavku na straně klienta je nová událost s novým id. Zákaznická auditní událost nese `eventId` vygenerované producentem také (audit-service ho používá jako id záznamu); je to ploché tělo popsané schématem `AuditEvent` (verze kontraktu 1.2.0).
+Události onboardingového trychtýře, zpětné vazby a úvěrového trychtýře nyní nesou `eventId` (UUIDv7) vygenerované producentem. Vzniká jednou pro každou událost a je serializováno do jediného odesílaného těla, takže opakované odeslání na úrovni brokeru nese stejné id. Je to deduplikační klíč analytics-sinku: bronze deduplikuje podle `(aggregate_type, aggregate_id, event_id)`, takže opakované doručení už nezapíše druhý řádek. Pole je v AsyncAPI kontraktu událostí volitelné a aditivní (verze 1.1.0). Opakování HTTP požadavku na straně klienta je nová událost s novým id. Zákaznická auditní událost nese `eventId` vygenerované producentem také (audit-service ho používá jako id záznamu); je to ploché tělo popsané schématem `AuditEvent` (verze kontraktu 1.3.0).
 
 ## Deploy / release
 

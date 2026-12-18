@@ -100,6 +100,21 @@ class EdgeAsyncApiPublisherSchemaTest {
                 // direction (a documented message nothing emits) is covered by event-contract-code-agreement,
                 // which requires every contract message name to appear as a literal in src/main.
                 val publisher = EdgeAuditPublisher(mapper, emitter, clock)
+                if (message.name == "LOAN_DECLINE_REVIEW_REQUESTED") {
+                    // Mirrors CustomerEdgeResource: the company is present only when acting for one.
+                    val personal = mapOf("upstreamStatus" to "202")
+                    listOf(personal, personal + ("actingForPartyId" to UUID.randomUUID().toString())).forEach {
+                        publisher.emit(
+                            message.name,
+                            partyId,
+                            "creditApplications.declineReview",
+                            "SUCCESS",
+                            resourceId = UUID.randomUUID().toString(),
+                            details = it,
+                        )
+                    }
+                    return sink
+                }
                 publisher.emit(message.name, partyId, "op.example", "SUCCESS")
                 publisher.emit(
                     message.name,
