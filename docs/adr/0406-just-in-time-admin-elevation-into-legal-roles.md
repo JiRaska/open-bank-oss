@@ -142,9 +142,11 @@ different link at a used position is refused and goes to the dead-letter topic.
 ### D5. Sandbox on, production off
 
 `openbank.authz.admin-elevation.enabled` defaults to `false`. The sandbox legal-process manifest
-sets it `true` (and approval `false`: the sandbox has one admin, so requests there are granted at
-once and the approver inbox stays empty; it is exercised by tests only). The account-service and
-balance-service sandbox manifests set the flag too, under the same boot check and gate.
+sets it `true`, and approval `false`, so an ordinary request there is granted at once and never
+appears in the approver inbox; only tests exercise that path. A restricted request (D7) always waits
+in the inbox for a second admin, in the sandbox too, and expires after 60 minutes. The
+account-service and balance-service sandbox manifests set the flag too, under the same boot check
+and gate.
 
 The **runtime check is the authoritative control**. With the flag on, a service refuses to start
 unless `openbank.deployment-environment` is exactly the string `sandbox`. A missing or empty label,
@@ -228,7 +230,8 @@ stay closed to an ordinary elevation, READ or WRITE. They open only under a sepa
 `admin_elevation.restricted.read_actions` lists the excluded actions the scope re-opens. It re-opens
 **reads only**, under READ and WRITE alike, so it can never reach an excluded action that erases or
 changes something. `rest.rego` ignores the whole list if an entry is not named `.read`, and the gate
-`admin-elevation-actions` fails if an entry is not excluded, or if anything but GET serves it.
+`admin-elevation-actions` fails if an entry is not excluded, or if anything but GET or
+HEAD serves it.
 
 **Restricted receipt visibility: a working default, not an owner decision.** This is the one place
 that states the rule; `restrictedAccess` in `LegalInboxResource.kt` implements it, and changing it

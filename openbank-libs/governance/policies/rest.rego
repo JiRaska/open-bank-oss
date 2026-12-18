@@ -1048,7 +1048,7 @@ admin_elevation_restricted_live if {
 
 # What the scope re-opens: an excluded action, listed as a restricted READ. The list is void as a
 # whole if any entry is not named as a read, so it cannot carry an erasure or another change. That
-# the name tells the truth (only GET serves it) is held by check-admin-elevation-actions.py.
+# the name tells the truth (only GET or HEAD serves it) is held by check-admin-elevation-actions.py.
 admin_elevation_restricted_open if {
 	admin_elevation_restricted_live
 	readable := data.rules.admin_elevation.restricted.read_actions

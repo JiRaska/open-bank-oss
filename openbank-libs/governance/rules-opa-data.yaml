@@ -482,7 +482,7 @@ admin_elevation:
     ttl_minutes: 30
     # The excluded_actions a live, approved restricted scope re-opens. READS ONLY, whatever the access
     # of the elevation: the name must end in `.read` (else rest.rego ignores the whole list) and only
-    # GET may serve it (gate admin-elevation-actions). So the scope can never re-open an excluded
+    # GET or HEAD may serve it (gate admin-elevation-actions). So the scope can never re-open an excluded
     # action that changes or erases something. There is deliberately no list for writes.
     read_actions:
       - legal.court-notification.unmatched.read

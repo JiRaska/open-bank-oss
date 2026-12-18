@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: clearing-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "5b723d0ce9da8eac"
+    openbank.tech/policy-checksum: "77f1d50f804f74fc"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1062,7 +1062,7 @@ data:
 
     # What the scope re-opens: an excluded action, listed as a restricted READ. The list is void as a
     # whole if any entry is not named as a read, so it cannot carry an erasure or another change. That
-    # the name tells the truth (only GET serves it) is held by check-admin-elevation-actions.py.
+    # the name tells the truth (only GET or HEAD serves it) is held by check-admin-elevation-actions.py.
     admin_elevation_restricted_open if {
     	admin_elevation_restricted_live
     	readable := data.rules.admin_elevation.restricted.read_actions
@@ -2564,7 +2564,7 @@ data:
         ttl_minutes: 30
         # The excluded_actions a live, approved restricted scope re-opens. READS ONLY, whatever the access
         # of the elevation: the name must end in `.read` (else rest.rego ignores the whole list) and only
-        # GET may serve it (gate admin-elevation-actions). So the scope can never re-open an excluded
+        # GET or HEAD may serve it (gate admin-elevation-actions). So the scope can never re-open an excluded
         # action that changes or erases something. There is deliberately no list for writes.
         read_actions:
           - legal.court-notification.unmatched.read

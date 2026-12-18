@@ -24,7 +24,7 @@ WHAT COUNTS AS CALLABLE
 FINDINGS: an unclassified action; an action in two lists; a listed action no endpoint serves; an
 invalid name (it would void the whole block at run time); a READ action served by anything but GET;
 a WRITE action served only by GET; a restricted entry that is not excluded, is
-not named `.read` or is served by anything but GET (the scope could then change or erase data); any
+not named `.read` or is served by anything but GET or HEAD (the scope could then change or erase data); any
 other list under `restricted`; a lifecycle action in a list; an endpoint for an elevatable role
 without @Authorize; and anything the reader cannot parse: an action that is not a string literal, a
 role that does not resolve to one constant, an annotation bound to no function, or a direct use of
@@ -60,6 +60,7 @@ NAME = r"^[a-z][a-zA-Z0-9-]*(\.[a-z][a-zA-Z0-9-]*)+$"
 MACHINE_ONLY = {"legal.admin-elevation.live.verify", "legal.admin-elevation.use.record"}
 VERBS = {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
 SAFE = {"GET", "HEAD", "OPTIONS"}
+RESTRICTED_VERBS = {"GET", "HEAD"}
 OPEN = None  # roles of an endpoint without a role restriction
 
 
@@ -325,7 +326,7 @@ def restricted_reads(block: dict, listed: dict[str, list[str]]) -> tuple[list[st
     scope = block.get("restricted")
     if not isinstance(scope, dict):
         return [], [f"{at} is missing"]
-    if extra := sorted(set(scope) - {"ttl_minutes", "read_actions"}):
+    if extra := sorted(str(k) for k in set(scope) - {"ttl_minutes", "read_actions"}):
         findings.append(f"{at}: unknown key {', '.join(extra)}; the scope has one list, for reads")
     values = scope.get("read_actions")
     if not isinstance(values, list) or not values:
@@ -423,8 +424,8 @@ def check(root: Path, use_opa: bool = False) -> tuple[list[str], int]:
         verbs = {e.verb for e in served.get(action, [])}
         if not verbs:
             findings.append(f"{action}: listed in restricted.read_actions, but no endpoint serves it")
-        elif verbs - SAFE:
-            findings.append(f"{action}: the restricted scope may re-open reads only, but {', '.join(sorted(verbs - SAFE))} serves it")
+        elif wrong := sorted(verbs - RESTRICTED_VERBS):
+            findings.append(f"{action}: the restricted scope may re-open reads only, but {', '.join(wrong)} serves it")
     for action, keys in sorted(listed.items()):
         verbs = {e.verb for e in served.get(action, [])}
         if not verbs:
@@ -498,6 +499,14 @@ def self_test(root: Path) -> int:
                 "new": resource('@Authorize(action = "legal.evidence.read")')["new"].replace("@GET", "@DELETE"), RULES: [
                 ("  excluded_actions:\n", "  excluded_actions:\n    - legal.evidence.read\n"),
                 ("    read_actions:\n", "    read_actions:\n      - legal.evidence.read\n")]}, "re-open reads only, but DELETE serves it"),
+            ("restricted read served by OPTIONS", {
+                "new": resource('@Authorize(action = "legal.evidence.read")')["new"].replace("@GET", "@OPTIONS"), RULES: [
+                ("  excluded_actions:\n", "  excluded_actions:\n    - legal.evidence.read\n"),
+                ("    read_actions:\n", "    read_actions:\n      - legal.evidence.read\n")]}, "re-open reads only, but OPTIONS serves it"),
+            ("restricted entry twice", {RULES: [("    read_actions:\n", "    read_actions:\n      - legal.court-notification.unmatched.read\n")]},
+             "listed more than once in restricted.read_actions"),
+            ("restricted entry not a string", {RULES: [("    read_actions:\n", "    read_actions:\n      - 7\n")]}, "invalid action name 7; it would void the list"),
+            ("restricted keys not strings", {RULES: [("    read_actions:\n", "    7: x\n    other: x\n    read_actions:\n")]}, "unknown key 7, other"),
             ("restricted entry not excluded", {RULES: [("    read_actions:\n", "    read_actions:\n      - account.protected.read\n")]}, "not only in excluded_actions"),
             ("restricted entry stale", {RULES: [("    read_actions:\n", "    read_actions:\n      - legal.gone.read\n")]}, "restricted.read_actions, but no endpoint"),
             ("restricted entry invalid", {RULES: [("    read_actions:\n", "    read_actions:\n      - legal.Gone.read\n")]}, "it would void the list"),
