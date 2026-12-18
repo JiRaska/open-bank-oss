@@ -340,6 +340,24 @@ both synthetic and ordinary journals.
 | **T**ampering | A producer books its posting as a misleading type (interest recorded as a fee, a fee reversal as interest) | Each producer is bound to its own types in code (`RecordOnlyProducer.allowedTypes`): interest `INTEREST`; billing `FEE`, `REVERSAL` (fee reversal). Anything else is a terminal 422 `type_not_allowed`, checked before the ledger is read, and counted. DEBIT, CREDIT, TRANSFER and ADJUSTMENT are recordable by nobody. |
 | **E**oP | The operation becomes a back door to post or to start a payment | `RecordOnlyTransactionService` depends on a read-only `LedgerJournalPort` and no posting client, guard or Temporal client (asserted by reflection in `LedgerJournalAdapterTest`, which also asserts zero journal POSTs). It emits `transaction.completed` only, never `transaction.initiated`, so fraud velocity and AML do not see interest or fees as customer initiations. |
 
+### Billing transport and rollout
+
+Billing reaches Transaction's internal HTTPS listener using its own client-auth certificate and a
+network-policy grant scoped to the Billing workload. TLS authenticates the connection and protects
+the journal reference and pocket facts in transit. The listener is shared with other internal
+routes, so the ingress grant is workload-scoped and application authorization is operation-scoped.
+The verified Billing OIDC client still supplies the producer identity, OPA authorizes
+`transaction.record`, and the service verifies the journal against Ledger. The TLS identity and
+network grant confer no new application permissions.
+
+Issue and mount the Billing leaf and trust bundle before selecting its transport profile. Verify
+the handshake and the named OIDC identity before enabling typed fee intents. Provider Pact tests
+cover Billing's admitted request and rejection without a bearer token. The isolated packaged
+fee and reversal drill covers journal ownership, amount, and durable replay. Sandbox mTLS needs
+its own handshake evidence. To roll back, stop creating typed intents first. Keep transport and
+verification available to drain the existing typed fee and reversal intents before retiring the
+ingress grant or the client certificate.
+
 Failure semantics (ADR-0392 3a): ledger 404, PENDING journal and ledger 5xx/timeout are 503 with
 `Retry-After` (the producer's outbox retries with capped backoff); mismatch is 422 and
 producer conflict / fact mismatch 409 (terminal, dead-lettered by the producer). Every refusal increments
@@ -349,6 +367,18 @@ producer conflict / fact mismatch 409 (terminal, dead-lettered by the producer).
 
 Residual: the check proves the journal exists and matches, and the type is bound per producer; it cannot prove the customer-facing `description` is right (the text is the producer's). transaction-service is under deploy holds (#13231, #13888), so the code can merge
 while deployment follows the holds' release conditions.
+
+## 4j. Same-account currency exchange statement legs (#17824)
+
+An authenticated transaction response can include both booked exchange legs for a same-account
+transfer. The sell amount and currency come from the persisted base amount and the buy amount and
+currency from the persisted transaction amount, matching the deposit-control journal. No input
+can select or override a leg independently of the transaction, and no new account identifier,
+write path, role or endpoint is introduced.
+
+Deploy transaction-service before statement-service so the updated statements receive both legs.
+The optional response field permits rolling deployment. Reconciliation against booked balance
+continues to reject divergent statements during the rollout.
 
 ### Versioned Temporal worker synthetic Balance cover (ADR-0355)
 
@@ -845,3 +875,9 @@ The branch workflow is a new Temporal type: dispatch is asynchronous and recover
 ADR-0380 B2 accounting-capability admission uses the same `BranchPaymentCurrency` contract as Ledger. Valid but unbacked ISO denominations (for example PLN/HUF/CHF) refuse before persistence and before the non-expiring branch reservation. Ledger validates the capability before its receipt transaction and maps the closed capability exhaustively, so extending admission without implementing the posting mapping fails compilation. Real HTTP tests assert refusal, no durable transaction and no hold/Ledger request.
 
 A confirmed `422 INSUFFICIENT_FUNDS` from Balance terminates branch payment cover and durably records the failed transaction. Temporary errors and uncertain outcomes keep retrying the same operation. This prevents a refused payment from settling when money arrives later.
+
+## 2026-12-17 — Retire the redundant NGINX public API ingress path
+
+The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `transaction-service`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
+
+Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.

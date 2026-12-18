@@ -1,0 +1,13 @@
+{
+  "comment": "Single source of path ownership for this directory. Read by .github/scripts/owner-export-ownership.py for Services CI selection. Every tracked file here needs an entry. A .sql entry names the modules whose schema it reads (producers); 'consumers' are added for every .sql. A file absent from this map, a symlink, or a .sql without producers selects the full fleet.",
+  "consumers": ["openbank-statement-service"],
+  "paths": {
+    "README.md": {"producers": []},
+    "test_fixture.py": {"producers": []},
+    "billing-assessed-receipt.sql": {"producers": ["openbank-billing-service"]},
+    "billing-assessed-receipt-pair.sql": {"producers": ["openbank-billing-service"]},
+    "interest-capitalization-receipt.sql": {"producers": ["openbank-interest-service"]},
+    "interest-capitalization-receipt-pair.sql": {"producers": ["openbank-interest-service"]},
+    "statement-registry.sql": {"producers": ["openbank-statement-service"]}
+  }
+}

@@ -30,13 +30,8 @@ import org.jboss.logging.Logger
  * Reactive), so there is no "offline build" story being protected here — only an explicit override
  * can fall back to the no-op.
  *
- * This opens its own transaction, matching this service's existing per-repository-call transaction
- * granularity (see `LoanRepositoryImpl`/`InstallmentRepositoryImpl`): it is not literally the same DB
- * transaction as the preceding aggregate save, since `emit()` is invoked from
- * [com.openbank.lending.application.usecase.LendingService] only after the aggregate write(s) and the
- * ledger posting have already committed. True single-transaction atomicity would require refactoring
- * those call sites to pass the outbox message into the aggregate repository itself (as e.g.
- * `openbank-transaction-service` does) — out of scope for wiring this missing adapter.
+ * The writer joins an enclosing reactive transaction, as for a locked checker decision.
+ * A caller that emits after an aggregate transaction commits writes its event separately.
  */
 @ApplicationScoped
 @Alternative

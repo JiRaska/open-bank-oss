@@ -73,6 +73,7 @@ data class FeeJournalCommand(
     val description: String,
     /** The customer leg's accounting class; the ledger, not billing, decides which GL account that is. */
     val accountingClass: String,
+    val ledgerProtocol: FeeLedgerProtocol = FeeLedgerProtocol.LEGACY,
 )
 
 /**
@@ -92,7 +93,12 @@ data class FeeReversalCommand(
     val currency: String,
     val reason: String,
     val accountingClass: String,
+    val ledgerProtocol: FeeLedgerProtocol = FeeLedgerProtocol.LEGACY,
+    val originalJournalId: java.util.UUID? = null,
 )
+
+/** The posting protocol is fixed before a fee leaves billing. */
+enum class FeeLedgerProtocol { LEGACY, TYPED }
 
 /**
  * The lifecycle of one [AssessedFee]'s ledger posting (ADR-0143 phase 2c/2e). A waived or

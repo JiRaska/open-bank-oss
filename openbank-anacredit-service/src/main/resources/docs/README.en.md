@@ -20,7 +20,18 @@ This documentation is published directly by the service at the management endpoi
 - **Tech stack:** Kotlin / Quarkus 3.x / JDK 25 / RESTEasy Reactive + Jackson + reactive Panache/Postgres
 - **Port:** 8137 (app + management on the same port)
 - **Persistence:** **PostgreSQL** (`openbank_anacredit`, governance schema label `anacredit_schema`, ADR-0037 v2 — the `openbank-product-catalog` pattern). `credit_exposures` table, Flyway-migrated, reactive-Panache-backed.
-- **Outbox / events:** **none** — derive-only, the service emits no domain events and consumes none.
+- **Outbox / events:** **consume-only** — the service emits no domain events. It consumes `loan.stage_changed` from `openbank.lending.events` to maintain its IFRS 9 stage projection.
 - **Idempotency:** none — exposure registration is an `upsert` keyed by `instrumentId` (naturally idempotent); reads are pure.
 - **Auth:** Keycloak OIDC, roles `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_AUDITOR`, `ROLE_COMPLIANCE`, `ROLE_API`.
 - **Money-path:** **No** — off the ADR-0030 gate (no threat model / 2-approval requirement).
+
+## Lending stage-event contract
+
+`LoanStageEventConsumer` receives the Kafka value as a JSON string and routes on the body-level
+`eventType`. For `loan.stage_changed`, the body must contain that discriminator plus `loanId`,
+`newStage`, integer `daysPastDue`, and `asOf`; the `ce-type` Kafka header is not available to this
+consumer. A date-only `asOf` (`YYYY-MM-DD`) is ordered as UTC midnight, so delivery time cannot make
+an older business transition overwrite a newer one; precise offset timestamps remain accepted.
+Unknown body fields are ignored. `LoanStageEventMessagePactConsumerTest` drives the real consumer
+and records this consumer-driven message contract, and `libs.pact.consumer` is therefore a test-only
+dependency.

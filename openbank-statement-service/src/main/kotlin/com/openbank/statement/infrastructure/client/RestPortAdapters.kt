@@ -50,8 +50,21 @@ class BookedEntryRestAdapter @Inject constructor(@RestClient private val client:
         // paged (limit defaults to 50, coerced to max 200) — page through the whole window, or a busy
         // pocket's statement would be silently truncated and could never pass reconciliation.
         fetchAllPages(accountId, from.toString(), to.toString(), offset = 0, acc = emptyList()).map { dtos ->
-            dtos.filter { it.currencyCode == null || it.currencyCode == currency }
-                .map { it.toEntry(accountId, currency) }
+            dtos.mapNotNull { dto ->
+                val legs = dto.exchangeLegs
+                if (legs != null) {
+                    legs.singleOrNull { it.currencyCode == currency }?.let { leg ->
+                        dto.copy(amount = leg.amount, currencyCode = leg.currencyCode).toEntry(
+                            accountId,
+                            currency,
+                            leg.direction,
+                        )
+                    }
+                } else {
+                    dto.takeIf { it.currencyCode == null || it.currencyCode == currency }
+                        ?.toEntry(accountId, currency)
+                }
+            }
         }
 
     // Accumulates pages in upstream order (transaction-service sorts by initiatedAt desc; concatenating
@@ -87,12 +100,16 @@ class BookedEntryRestAdapter @Inject constructor(@RestClient private val client:
         const val MAX_ENTRIES = 20_000
     }
 
-    private fun TransactionDto.toEntry(accountId: UUID, pocketCurrency: String): StatementEntry {
+    private fun TransactionDto.toEntry(
+        accountId: UUID,
+        pocketCurrency: String,
+        exchangeDirection: CreditDebit? = null,
+    ): StatementEntry {
         val raw = amount ?: BigDecimal.ZERO
         // Direction is per-account: an entry whose target is this account is incoming (CRDT), whose
         // source is this account is outgoing (DBIT). Fall back to the signed amount.
         val acct = accountId.toString()
-        val cd = when {
+        val cd = exchangeDirection ?: when {
             targetAccountId == acct -> CreditDebit.CRDT
             sourceAccountId == acct -> CreditDebit.DBIT
             raw.signum() < 0 -> CreditDebit.DBIT
@@ -162,11 +179,9 @@ class PostingRestAdapter @Inject constructor(@RestClient private val client: Bal
 }
 
 /**
- * The COMPLETED transactions that back a pocket's postings: transaction-service search by account
- * (paged, no currency filter upstream), kept only where the transaction's own currency is the
- * pocket's and whose own status says `COMPLETED`. A transaction with no currency or no status is
- * treated as NOT backing: the `status=COMPLETED` query parameter is not trusted as the only filter,
- * and the check must not be silenced by a missing field.
+ * Search by account for completed transactions that back its pocket postings.
+ * A transaction must carry the pocket's currency either on an exchange leg or on an
+ * ordinary transaction. Validate the response status as well as asking the upstream to filter it.
  */
 @ApplicationScoped
 class BackingTransactionRestAdapter @Inject constructor(@RestClient private val client: TransactionRestClient) :
@@ -179,7 +194,7 @@ class BackingTransactionRestAdapter @Inject constructor(@RestClient private val 
         to: LocalDate,
     ): Uni<Set<String>> = page(accountId, from.toString(), to.toString(), 0, emptyList()).map { dtos ->
         dtos.filter { it.status == "COMPLETED" }
-            .filter { it.currencyCode == currency }
+            .filter { dto -> dto.exchangeLegs?.any { it.currencyCode == currency } ?: (dto.currencyCode == currency) }
             .mapNotNull { it.id }
             .toSet()
     }

@@ -34,6 +34,12 @@ For fund PSP 20-12, the return uses the provider's year-to-date revaluation gain
 
 Fund PEF 13-04 uses the closing portfolio's `loansOutstanding`. The provider reports it as unknown while any closing position is `UNCLASSIFIED`, because that position may be a loan; tax-reporting then refuses assembly with HTTP 503 and identifies the number of unclassified positions and the four-eyes classification path. A period from before position recording is also unavailable. Missing loan data is never converted to zero; zero is reported only when the provider has a known closing portfolio and no classified loans.
 
+## Statutory-return register
+
+`GET /api/v1/statutory-returns/history` pages every assembled revision newest first with a keyset cursor and the filters `catalogueId`, `returnCode`, `entityId`, `status`, `periodFrom` and `periodTo`. `/{id}/revisions` shows the correction chain of one return and period, and `/{id}/timeline` the audit trail: assembled, approved, submitted, then acknowledged or rejected, with the actor of each step.
+
+`GET /{id}/artefact` serves the attested canonical content. Its SHA-256 equals `contentHash`, which is also sent as `X-Content-SHA256`. A mismatch means the stored content changed after approval; treat it as an integrity incident and do not refile. The register is readable by ADMIN, OPERATOR, AUDITOR, VIEWER and COMPLIANCE through `tax.statutory-return.inspect`, and appears in the admin UI under Regulatory, Submission Register.
+
 ## Outbound transport
 
 In production the calls to pension-service and pension-fund-service go to their private-CA TLS listeners (8443), which require a client certificate. Both REST clients use the `internal-authority` TLS bucket: client identity `tax-reporting-internal-tls` and the `openbank-ca` trust store mounted at `/mnt/internal-tls`, TLS 1.3, with hostname verification. The certificate is transport authentication only; each call still carries this service's own OIDC bearer token, and the providers authorize it by that identity.

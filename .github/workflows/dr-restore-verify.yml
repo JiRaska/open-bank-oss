@@ -74,13 +74,16 @@ jobs:
           cleanup() {
             if [ -n "$AUTH_DIR" ]; then
               rm -rf -- "$AUTH_DIR"
+              AUTH_DIR=""
             fi
             if [ -n "$PF" ]; then
               kill "$PF" 2>/dev/null || true
               wait "$PF" 2>/dev/null || true
+              PF=""
             fi
             if [ "$NS_CREATED" = true ]; then
               kubectl delete namespace "$NS" --ignore-not-found --wait=true --timeout=2m
+              NS_CREATED=false
             fi
           }
           trap cleanup EXIT
@@ -125,9 +128,48 @@ jobs:
           PF=$!
           BODY="$(curl -sf --header @"$AUTH_DIR/authorization-header" --retry 20 --retry-connrefused --retry-delay 1 --max-time 10 \
             "http://localhost:18101/api/v1/ledger/close/trial-balance?fiscalYear=${FY}")"
-          RESTORE_END=$(date -u +%s); RTO=$(( RESTORE_END - RESTORE_START ))
           printf '%s' "$BODY" | python3 .github/scripts/dr-check-trial-balance.py "$FY"
+          RESTORE_END=$(date -u +%s); RTO=$(( RESTORE_END - RESTORE_START ))
+
+          # A verified balance alone cannot attest that teardown succeeded.
+          cleanup
+          trap - EXIT
+          python3 - "$FY" "$RTO" <<'PY'
+          import json
+          import os
+          import sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          seconds = int(sys.argv[2])
+          if seconds < 0:
+              raise SystemExit("restore duration cannot be negative")
+          receipt = {
+              "schema_version": 1,
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              "source_commit": os.environ["GITHUB_SHA"],
+              "recorded_at": datetime.now(timezone.utc).isoformat(),
+              "fiscal_year": int(sys.argv[1]),
+              "restore_check_seconds": seconds,
+              "rto_target_seconds": 1800,
+              "rto_target_met": seconds <= 1800,
+              "rpo_seconds": None,
+              "checks": ["restored_database_ready", "ledger_ready", "trial_balance_verified", "namespace_deleted"],
+          }
+          path = Path(os.environ["RUNNER_TEMP"]) / "dr-restore-receipt.json"
+          path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+          PY
 
           echo "RTO_SECONDS=${RTO}" >> "$GITHUB_STEP_SUMMARY"
           echo "RPO_NOT_MEASURED: this check does not establish a recovery-point objective." >> "$GITHUB_STEP_SUMMARY"
           echo "restore verified: balanced=true, RTO=${RTO}s"
+
+
+      - name: Retain verified restore receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dr-restore-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dr-restore-receipt.json
+          if-no-files-found: error
+          retention-days: 90
