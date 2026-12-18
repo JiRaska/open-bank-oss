@@ -21,6 +21,7 @@ import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
+import java.io.IOException
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
@@ -137,9 +138,13 @@ class AnalyticsConsumer {
 
         // ---- Sink write: a dependency failure, NOT a bad event. Retry, then nack.
         try {
-            EventRetry.withRetry(log, "analytics bronze write", envelope.eventId) {
-                sink.write(envelope)
-            }
+            // A row that cannot be serialized fails the same way each time, so it is not retried.
+            EventRetry.withRetry(
+                log,
+                "analytics bronze write",
+                envelope.eventId,
+                isRetryable = { it !is JsonProcessingException },
+            ) { sink.write(envelope) }
         } catch (e: Exception) {
             // NACK rather than rethrow, because this handler took manual ack the moment its
             // signature became `Message<String>`: acknowledgement is this method's job, and nack is
@@ -154,12 +159,12 @@ class AnalyticsConsumer {
             // and #5751 is wiring this one to `openbank.dlq.analytics-sink.analytics-events-in`.
             // Either outcome beats the old behaviour, which was to ack: a halted channel or a parked
             // record is recoverable, a silent hole in a ≥10-year log of record is not.
-            val status = (e as? WarehouseRejectedException)?.let { " HTTP ${it.httpStatus}" }.orEmpty()
             log.errorf(
-                "Bronze write failed after retries, nacking: %s%s eventId=%s",
-                e.javaClass.simpleName,
-                status,
+                "Bronze write failed after retries, nacking: %s eventId=%s eventType=%s aggregateId=%s",
+                describeWriteFailure(e),
                 envelope.eventId,
+                envelope.eventType,
+                envelope.aggregateId,
             )
             settle(message, e)
             return
@@ -227,6 +232,16 @@ class AnalyticsConsumer {
     private fun withheldBody(body: String, address: EventAddress): String =
         "<withheld: topic=${address.topic} partition=${address.partition} offset=${address.offset} " +
             "bytes=${body.toByteArray(Charsets.UTF_8).size}>"
+
+    /**
+     * Exception class, with the status of a rejected write or the text of a connection failure. Other
+     * messages are left out: a serialization error, itself an [IOException], may quote the row.
+     */
+    private fun describeWriteFailure(e: Exception): String = e.javaClass.simpleName + when {
+        e is WarehouseRejectedException -> " HTTP ${e.httpStatus}"
+        e is IOException && e !is JsonProcessingException -> ": ${e.message}"
+        else -> ""
+    }
 
     /** Exception class and, for a parse error, its position. */
     private fun describe(e: Exception): String {

@@ -84,10 +84,7 @@ open class ClickHouseClient {
             .build()
         val response = http.send(request, HttpResponse.BodyHandlers.ofString())
         if (response.statusCode() !in 200..299) {
-            throw WarehouseRejectedException(
-                response.statusCode(),
-                response.headers().firstValue(WarehouseRejectedException.ERROR_CODE_HEADER).orElse(null),
-            )
+            throw WarehouseRejectedException.of(response)
         }
         response.body()
     }
