@@ -35,7 +35,7 @@ info:
   # jurisdiction-pack terms that bind an offering, with pack revision, state and SHA-256.
   # 2.26.0 -> 2.27.0: additive preview reviewSha256 and publish simulationReviewSha256. A required
   # simulation acknowledgement without a matching review is refused before signing (ADR-0352).
-  version: 2.27.0
+  version: 2.27.1
   description: >-
     Industry-neutral, schema-governed catalog API with immutable four-eyes publication,
     exact decimal pricing, effective-dated reads and transactional audit/outbox. The
@@ -725,6 +725,7 @@ paths:
         by the publish path; the detached signature is stored with the revision and returned as
         `irSignature`. A revision without `behaviour` is refused with 409; the plain publish refuses
         a revision WITH `behaviour` with 409, so an IR-bearing revision is never published unsigned.
+        The author cannot publish their own revision. The catalog refuses that request before signing.
         Simulation gate (ADR-0352 §11.4): before signing, the catalog replays a deterministic synthetic
         portfolio it generates and sizes itself under the effective published revision and under this
         one. An invalid simulation is 422 `PRODUCT_SIMULATION_INVALID`. When outcomes differ (or, for a

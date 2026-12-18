@@ -3,7 +3,9 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.lending.contract
 
+import au.com.dius.pact.provider.PactVerifyProvider
 import au.com.dius.pact.provider.junit5.HttpTestTarget
+import au.com.dius.pact.provider.junit5.MessageTestTarget
 import au.com.dius.pact.provider.junit5.PactVerificationContext
 import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider
 import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
@@ -48,8 +50,15 @@ class LendingLoanBookPactBrokerProviderVerificationTest {
 
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
-        context?.target = HttpTestTarget("localhost", testPort.toInt())
-        context?.addStateChangeHandlers(this)
+        if (context == null) return
+        // Mirror of the folder twin: HTTP interactions replay against the running app, asynchronous
+        // messages (anacredit's loan.stage_changed) against the package-scoped MessageTestTarget.
+        context.target = if (context.interaction.isAsynchronousMessage()) {
+            MessageTestTarget(listOf("com.openbank.lending.contract"))
+        } else {
+            HttpTestTarget("localhost", testPort.toInt())
+        }
+        context.addStateChangeHandlers(this)
     }
 
     @Inject
@@ -72,4 +81,13 @@ class LendingLoanBookPactBrokerProviderVerificationTest {
     fun noIdentity() {
         // Intentionally empty: the state IS the absence of an identity.
     }
+
+    /** Mirror of the folder twin — THIS class is the one whose result reaches the broker. */
+    @State(LoanStageChangedPactState.NAME)
+    fun loanStageChanged() {
+        // No setup: the message is produced deterministically by the @PactVerifyProvider method below.
+    }
+
+    @PactVerifyProvider(LoanStageChangedPactState.DESCRIPTION)
+    fun produceLoanStageChangedEvent(): String = LoanStageChangedPactState.payload()
 }

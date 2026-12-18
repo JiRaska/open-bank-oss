@@ -1418,6 +1418,24 @@
   "webAuthnPolicyPasswordlessAuthenticatorAttachment": "platform",
   "webAuthnPolicyPasswordlessRequireResidentKey": "Yes",
   "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
+  "clientScopeMappings": {
+    "realm-management": [
+      {
+        "client": "customer-edge-admin",
+        "roles": [
+          "manage-users"
+        ]
+      },
+      {
+        "client": "openbank-edge-webauthn",
+        "roles": [
+          "impersonation",
+          "manage-users",
+          "view-users"
+        ]
+      }
+    ]
+  },
   "users": [
     {
       "username": "service-account-openbank-synthetic-retail",
@@ -1429,6 +1447,28 @@
       "attributes": {
         "party_id": [
           "__SYNTHETIC_RETAIL_PARTY_ID__"
+        ]
+      }
+    },
+    {
+      "username": "service-account-customer-edge-admin",
+      "enabled": true,
+      "serviceAccountClientId": "customer-edge-admin",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users"
+        ]
+      }
+    },
+    {
+      "username": "service-account-openbank-edge-webauthn",
+      "enabled": true,
+      "serviceAccountClientId": "openbank-edge-webauthn",
+      "clientRoles": {
+        "realm-management": [
+          "impersonation",
+          "manage-users",
+          "view-users"
         ]
       }
     }
