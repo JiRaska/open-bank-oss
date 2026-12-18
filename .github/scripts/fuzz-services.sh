@@ -158,14 +158,18 @@ set -uo pipefail
 # What Gradle prints when an upstream repository refuses or drops a download. Deliberately NOT the
 # bare "Could not resolve": a coordinate that does not exist prints that too, and it is a real
 # defect in the change, not weather.
-DEP_FETCH_FAILURE='Received status code (429|5[0-9][0-9]) from server|Could not (GET|HEAD) .*(timed out|reset)'
+# Gradle prints a timeout or a reset on the line AFTER `Could not GET`, so that line alone counts.
+DEP_FETCH_FAILURE="Received status code (429|5[0-9][0-9]) from server|Could not (GET|HEAD) '"
 
 classify_boot_failure () {
   local svc="$1" label="$2" BOOTLOG="$3" waited="$4"
   # A dependency the build could not download also prints BUILD FAILED, but the application never
   # started, so it says nothing about the service. Measured on run 50277635464: lending-service was
   # reported as "a finding about the service" for an HTTP 429 from Maven Central.
-  if grep -aqE "${DEP_FETCH_FAILURE}" "${BOOTLOG}" 2>/dev/null; then
+  # An application that did start to boot can log the same words about a feed of its own, so a
+  # real start failure wins.
+  if ! grep -aqE 'Failed to start (application|quarkus)' "${BOOTLOG}" 2>/dev/null \
+    && grep -aqE "${DEP_FETCH_FAILURE}" "${BOOTLOG}" 2>/dev/null; then
     echo "::error::[${svc}] DEPENDENCY DOWNLOAD FAILED before boot (${label}) — HARNESS ERROR, the application was never started; nothing here is a finding about the service"
     grep -aE "${DEP_FETCH_FAILURE}" "${BOOTLOG}" 2>/dev/null | head -3 || true
     return
@@ -330,6 +334,24 @@ EOF
   case "$(classify_boot_failure svc-missing "authz ON" "${ST_TMP}/missing.log" 180 2>&1)" in
     *"CRASHED during boot"*) ;;
     *) echo "SELF-TEST FAIL 2f: a non-existent dependency was excused as a download failure"; ST_RC=1 ;;
+  esac
+  # Controls 2h-2i: the cause on its own line, and an application crash next to an unrelated 503.
+  cat > "${ST_TMP}/fetch-timeout.log" <<'EOF'
+   > Could not GET 'https://repo.maven.apache.org/maven2/a/b/1/b-1.pom'.
+      > Read timed out
+BUILD FAILED in 40s
+EOF
+  cat > "${ST_TMP}/crash-503.log" <<'EOF'
+ERROR [com.openbank.Feed] Received status code 503 from server
+ERROR [io.quarkus.runtime.Application] Failed to start application: SRCFG00014
+EOF
+  case "$(classify_boot_failure svc-slow "authz ON" "${ST_TMP}/fetch-timeout.log" 180 2>&1)" in
+    *"DEPENDENCY DOWNLOAD FAILED"*) ;;
+    *) echo "SELF-TEST FAIL 2h: a timed-out download was blamed on the service"; ST_RC=1 ;;
+  esac
+  case "$(classify_boot_failure svc-crash "authz ON" "${ST_TMP}/crash-503.log" 180 2>&1)" in
+    *"CRASHED during boot"*) ;;
+    *) echo "SELF-TEST FAIL 2i: an application crash was excused as a download failure"; ST_RC=1 ;;
   esac
   # Control 2g: named OIDC clients are found, and a key outside the block is not.
   cat > "${ST_TMP}/app.yaml" <<'EOF'
