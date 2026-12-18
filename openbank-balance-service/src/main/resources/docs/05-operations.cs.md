@@ -63,6 +63,21 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
    - bot fraud testing → kontaktuj fraud-detection
 3. Mitigace: rozšiř retry s exponential backoff v transaction-service consumeru
 
+### Souběžné zakládání rezervací
+
+Nové rezervace pro stejný účet a měnu čekají na zámek stejného řádku zůstatku
+v PostgreSQL. Po získání zámku služba znovu ověří referenci rezervace a posoudí
+krytí podle aktuálního zůstatku k datu valuty. Opakování požadavku se stejným
+účtem, měnou a referencí vrátí původní ID rezervace bez další blokace prostředků.
+Nová rezervace a událost `HOLD_PLACED` v outboxu se zapisují v jedné transakci.
+Požadavky s různými referencemi nadále vyžadují dostatečné krytí.
+
+Při nárůstu latence zakládání rezervací porovnejte čekání na zámky v PostgreSQL
+s latencí rezervací za stejné období. Pokud klientovi vyprší čas před doručením
+ID rezervace, zopakujte požadavek s původní referencí. Návrat k předchozímu
+obrazu služby nevyžaduje migraci schématu. Stávající rezervace a záznamy
+v outboxu zůstávají uložené.
+
 ### Booked vs ledger divergence
 
 Denní recon job (viz `04-data.md`) emituje `balance.reconciliation.diverged.v1` event. Akce:
