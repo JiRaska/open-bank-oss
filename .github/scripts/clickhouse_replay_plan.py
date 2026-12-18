@@ -23,6 +23,7 @@ CI_REPLAY_TABLES = {
     "openbank_analytics.ci_workflow_runs",
     "openbank_analytics.ci_workflow_jobs",
     "openbank_analytics.deploy_events",
+    "openbank_analytics.production_delivery_evidence",
 }
 OBSOLETE = "campaign-engagement-schema-configmap.yaml"
 OBJECT = r"openbank_analytics\.[A-Za-z_][A-Za-z0-9_]*"
