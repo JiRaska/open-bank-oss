@@ -36,7 +36,6 @@ class ProtectedAccountPdpOutageIT {
         override fun disableGlobalTestResources() = true
 
         override fun getConfigOverrides() = mapOf(
-            "openbank.protected-account.product-id" to ProtectedAccountApiIT.PRODUCT,
             "authz.enforce" to "true",
         )
 

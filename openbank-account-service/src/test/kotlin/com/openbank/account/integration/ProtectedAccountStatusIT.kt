@@ -46,10 +46,6 @@ class ProtectedAccountStatusIT {
     class Profile : QuarkusTestProfile {
         override fun disableGlobalTestResources() = true
 
-        override fun getConfigOverrides() = mapOf(
-            "openbank.protected-account.product-id" to ProtectedAccountApiIT.PRODUCT,
-        )
-
         override fun getEnabledAlternatives(): MutableSet<Class<*>> =
             mutableSetOf(StubPartyDirectory::class.java, VerifiedCourtNotice::class.java)
 

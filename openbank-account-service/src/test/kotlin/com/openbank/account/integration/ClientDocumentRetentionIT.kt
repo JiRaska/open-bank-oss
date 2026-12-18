@@ -70,7 +70,6 @@ class ClientDocumentRetentionIT {
         override fun disableGlobalTestResources() = true
 
         override fun getConfigOverrides() = mapOf(
-            "openbank.protected-account.product-id" to ProtectedAccountApiIT.PRODUCT,
             "quarkus.scheduler.enabled" to "true",
             "openbank.protected-account.client-document-retention-cron" to "*/1 * * * * ?",
             "openbank.protected-account.client-document-retention-page-size" to "2",
