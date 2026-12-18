@@ -6,23 +6,27 @@ package com.openbank.ledger.infrastructure.security
 
 import com.openbank.ledger.domain.model.JournalSide
 import com.openbank.libs.authz.ServiceAccountIdentity
+import com.openbank.libs.domain.error.Unavailable
 import io.quarkus.runtime.Startup
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.ForbiddenException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import java.time.Duration
 import java.util.Optional
 import java.util.UUID
 
 /**
  * The customer accounts and sides factoring may post to: `openbank.ledger.factoring-bindings`, the
  * comma-separated closed set of `SIDE:account` pairs, for example `CREDIT:<seller>,DEBIT:<debtor>`.
- * Its journals must also be marked synthetic. A line without a sub-account names no customer and passes.
+ * Its journals must also be marked synthetic. Otherwise 403, which is final. Lines without a
+ * sub-account are not checked, whichever general ledger account they name.
  *
- * Absent, blank or malformed means no pair, so factoring is refused as a whole. No other caller is read
- * or affected. A malformed value is logged as an ERROR naming the property and the bad entries at boot
- * (@Startup).
+ * Absent, blank or malformed means no pair: our fault, not the caller's, so factoring gets a retryable
+ * 503 for every journal. It must not be 403, because factoring would then record a journal that is
+ * already posted as failed. No other caller is read or affected. A malformed value is logged as an ERROR
+ * naming the property and the bad entries at boot (@Startup).
  */
 @Startup
 @ApplicationScoped
@@ -37,11 +41,17 @@ class FactoringJournalBindings(
     /** [lines] is evaluated for factoring only: the `side` and `subAccountId` of every journal line. */
     fun requireAllowed(identity: SecurityIdentity, synthetic: Boolean, lines: () -> List<Pair<String, UUID?>>) {
         if (ServiceAccountIdentity.verifiedPrincipalName(identity) != FACTORING_PRINCIPAL) return
+        if (pairs.isEmpty()) {
+            throw Unavailable(
+                clientMessage = "Factoring journals are temporarily unavailable",
+                retryAfter = RETRY_AFTER,
+                internalDetail = "openbank.ledger.factoring-bindings is missing or malformed",
+            )
+        }
         refusal(synthetic, lines)?.let { throw ForbiddenException(it) }
     }
 
     private fun refusal(synthetic: Boolean, lines: () -> List<Pair<String, UUID?>>): String? = when {
-        pairs.isEmpty() -> "Factoring journals are not configured"
         !synthetic -> "A factoring journal must be marked synthetic"
         !lines().all(::isAllowed) -> "A factoring journal line is outside the configured accounts"
         else -> null
@@ -57,7 +67,7 @@ class FactoringJournalBindings(
         val malformed = parsed.filterValues { it.isFailure }.keys
         if (malformed.isEmpty()) return parsed.values.map { it.getOrThrow() }.toSet()
         log.errorf(
-            "openbank.ledger.factoring-bindings has malformed entries %s: factoring journals are refused",
+            "openbank.ledger.factoring-bindings has malformed entries %s: factoring journals are unavailable",
             malformed,
         )
         return emptySet()
@@ -69,5 +79,6 @@ class FactoringJournalBindings(
 
     private companion object {
         const val FACTORING_PRINCIPAL = "service-account-openbank-factoring"
+        val RETRY_AFTER: Duration = Duration.ofSeconds(30)
     }
 }

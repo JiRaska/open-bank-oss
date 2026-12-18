@@ -6,8 +6,15 @@ package com.openbank.ledger.infrastructure.rest
 
 import com.openbank.ledger.application.port.`in`.LedgerUseCase
 import com.openbank.ledger.application.port.`in`.PostJournalCommand
+import com.openbank.ledger.application.port.`in`.PostJournalOutcome
 import com.openbank.ledger.domain.model.JournalBookingMode
+import com.openbank.ledger.domain.model.JournalEntry
+import com.openbank.ledger.domain.model.JournalLine
+import com.openbank.ledger.domain.model.JournalSide
+import com.openbank.ledger.domain.model.JournalStatus
 import com.openbank.ledger.infrastructure.security.FactoringJournalBindings
+import com.openbank.libs.domain.error.Unavailable
+import com.openbank.libs.domain.money.Money
 import com.openbank.libs.web.SYNTHETIC_TAINT_PROPERTY
 import com.openbank.libs.web.SyntheticTaintContext
 import io.mockk.coEvery
@@ -24,6 +31,8 @@ import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
 import java.util.Optional
 import java.util.UUID
 
@@ -34,6 +43,7 @@ class LedgerResourceFactoringBindingsTest {
     private val debtor = UUID.randomUUID()
     private val configured = FactoringJournalBindings(Optional.of(listOf("CREDIT:$seller", "DEBIT:$debtor")))
     private val unconfigured = FactoringJournalBindings(Optional.empty())
+    private val malformed = FactoringJournalBindings(Optional.of(listOf("CREDIT:$seller", "DEBIT:oops")))
     private val ledger = mockk<LedgerUseCase>()
     private val posted = mutableListOf<PostJournalCommand>()
 
@@ -89,8 +99,41 @@ class LedgerResourceFactoringBindingsTest {
         lines = listOf(line("DEBIT", debit), line("CREDIT", credit)),
     )
 
-    private fun assertRefused(block: suspend () -> Unit) {
-        assertThatThrownBy { runBlocking { block() } }.isInstanceOf(ForbiddenException::class.java)
+    private fun stored(request: PostJournalRequest): JournalEntry {
+        val id = UUID.randomUUID()
+        val amount = Money.of(BigDecimal.ONE, "CZK")
+        return JournalEntry(
+            id = id,
+            entryNumber = 1,
+            transactionId = request.transactionId,
+            entryDate = LocalDate.parse(request.entryDate),
+            valueDate = LocalDate.parse(request.valueDate),
+            description = null,
+            status = JournalStatus.POSTED,
+            lines = request.requireLines().mapIndexed { index, line ->
+                JournalLine(
+                    id = UUID.randomUUID(),
+                    journalId = id,
+                    glAccountId = requireNotNull(line.glAccountId),
+                    side = JournalSide.valueOf(line.side),
+                    amount = amount,
+                    fxRate = null,
+                    baseAmount = amount,
+                    sequence = index,
+                    subAccountId = line.subAccountId,
+                )
+            },
+            createdAt = Instant.now(),
+            createdBy = request.createdBy,
+            version = 0,
+            synthetic = true,
+        )
+    }
+
+    private fun assertRefused(block: suspend () -> Unit) = assertStopped(ForbiddenException::class.java, block)
+
+    private fun assertStopped(expected: Class<out Throwable>, block: suspend () -> Unit) {
+        assertThatThrownBy { runBlocking { block() } }.isInstanceOf(expected)
         coVerify(exactly = 0) { ledger.postJournalWithOutcome(any()) }
     }
 
@@ -122,14 +165,31 @@ class LedgerResourceFactoringBindingsTest {
     }
 
     @Test
-    fun `factoring without configuration is refused`() {
-        val resource = resource("openbank-factoring", unconfigured)
-        assertRefused { resource.postJournal(journal(null, seller), context(true)) }
+    fun `factoring with missing or malformed configuration is told to retry, and nothing is posted`() {
+        listOf(unconfigured, malformed).forEach { bindings ->
+            val resource = resource("openbank-factoring", bindings)
+            assertStopped(Unavailable::class.java) { resource.postJournal(journal(null, seller), context(true)) }
+            assertStopped(Unavailable::class.java) {
+                resource.postSyntheticJournal(journal(debtor, null), context(true))
+            }
+        }
+    }
+
+    @Test
+    fun `a replay by factoring returns the stored journal and says so`() {
+        val request = journal(null, seller)
+        val stored = stored(request)
+        coEvery { ledger.postJournalWithOutcome(any()) } returns PostJournalOutcome(stored, replayed = true)
+        val resource = resource("openbank-factoring", configured)
+        val response = runBlocking { resource.postJournal(request, context(true)) }
+        assertThat(response.status).isEqualTo(CREATED)
+        assertThat(response.getHeaderString("Idempotent-Replayed")).isEqualTo("true")
+        assertThat((response.entity as JournalEntryResponse).id).isEqualTo(stored.id)
     }
 
     @Test
     fun `other callers post as before, whatever the factoring configuration says`() {
-        listOf(configured, unconfigured).forEach { bindings ->
+        listOf(configured, unconfigured, malformed).forEach { bindings ->
             val interest = resource("openbank-interest", bindings)
             assertReached { interest.postJournal(journal(UUID.randomUUID(), UUID.randomUUID()), context(false)) }
             assertThat(posted.last().synthetic).isFalse()
@@ -146,5 +206,9 @@ class LedgerResourceFactoringBindingsTest {
         val request = BookedJournalRequest(journal, booking, synthetic = false)
         val resource = resource("openbank-transaction", unconfigured)
         assertReached { resource.postBookedJournal(request, journal.idempotencyKey, context(false)) }
+    }
+
+    private companion object {
+        const val CREATED = 201
     }
 }

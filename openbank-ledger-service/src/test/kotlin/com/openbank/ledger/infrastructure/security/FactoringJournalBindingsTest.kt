@@ -4,6 +4,8 @@
 
 package com.openbank.ledger.infrastructure.security
 
+import com.openbank.libs.api.error.DomainExceptionMapper
+import com.openbank.libs.domain.error.Unavailable
 import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.security.identity.SecurityIdentity
@@ -14,6 +16,7 @@ import jakarta.ws.rs.ForbiddenException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.Assertions.catchThrowable
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
@@ -68,13 +71,25 @@ class FactoringJournalBindingsTest {
             .isInstanceOf(ForbiddenException::class.java).hasMessageContaining(because)
     }
 
+    /** 503 with Retry-After through the fleet mapper, and the property name stays in our log. */
+    private fun unavailable(bindings: FactoringJournalBindings, lines: List<Pair<String, UUID?>>) {
+        listOf(true, false).forEach { synthetic ->
+            val thrown = catchThrowable { bindings.requireAllowed(machine(FACTORING), synthetic) { lines } }
+            assertThat(thrown).isInstanceOf(Unavailable::class.java)
+            val response = DomainExceptionMapper().toResponse(thrown as Unavailable)
+            assertThat(response.status).isEqualTo(SERVICE_UNAVAILABLE)
+            assertThat(response.getHeaderString("Retry-After")).isEqualTo("30")
+            assertThat(thrown.clientMessage).doesNotContain("bindings")
+        }
+    }
+
     private fun accepted(bindings: FactoringJournalBindings, lines: List<Pair<String, UUID?>>) {
         assertThatCode { bindings.requireAllowed(machine(FACTORING), true) { lines } }.doesNotThrowAnyException()
     }
 
-    private fun assertClosedForFactoringOnly(bindings: FactoringJournalBindings) {
+    private fun assertUnavailableForFactoringOnly(bindings: FactoringJournalBindings) {
         listOf(funding, collection, listOf("DEBIT" to null, "CREDIT" to null)).forEach {
-            refused(bindings, it, because = "not configured")
+            unavailable(bindings, it)
         }
         assertOthersAreNotRead(bindings)
     }
@@ -124,17 +139,17 @@ class FactoringJournalBindingsTest {
     }
 
     @Test
-    fun `a missing, empty or blank value closes factoring only, without an error`() {
+    fun `a missing, empty or blank value is 503 for factoring only, without an error`() {
         listOf(null, "", "   ", " , ").forEach { value ->
-            assertThat(errorsDuring { assertClosedForFactoringOnly(bindings(value)) })
+            assertThat(errorsDuring { assertUnavailableForFactoringOnly(bindings(value)) })
                 .describedAs("[%s]", value).isEmpty()
         }
     }
 
     @Test
-    fun `a malformed value closes factoring only, and the error names the property and the bad entry`() {
+    fun `a malformed value is 503 for factoring only, and the error names the property and the bad entry`() {
         listOf("DEBIT:oops", "BOTH:$debtor", "$debtor").forEach { bad ->
-            val error = errorsDuring { assertClosedForFactoringOnly(bindings("CREDIT:$seller,$bad")) }.single()
+            val error = errorsDuring { assertUnavailableForFactoringOnly(bindings("CREDIT:$seller,$bad")) }.single()
             assertThat(error).contains("openbank.ledger.factoring-bindings", bad).doesNotContain(seller.toString())
         }
     }
@@ -165,6 +180,7 @@ class FactoringJournalBindingsTest {
         const val FACTORING = "openbank-factoring"
         const val VARIABLE = "OPENBANK_LEDGER_FACTORING_BINDINGS"
         const val ENV_ORDINAL = 300
+        const val SERVICE_UNAVAILABLE = 503
         const val VALID =
             "CREDIT:b0000000-0000-0000-0000-000000000001,DEBIT:b0000000-0000-0000-0000-000000000002"
     }

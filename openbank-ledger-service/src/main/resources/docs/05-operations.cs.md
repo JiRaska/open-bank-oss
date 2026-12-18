@@ -59,7 +59,7 @@ Toto pravidlo listeneru samo nezapíná vynucování OPA. `AUTHZ_ENFORCE` má v 
 | `FX_SERVICE_URL` | `http://localhost:8119` | REST base fx-service (kurzy ČNB) |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build metadata pro `/api/v1/info` |
 | `openbank.ledger.partition.*` | viz níže | knoby životního cyklu partitionů |
-| `OPENBANK_LEDGER_FACTORING_BINDINGS` | nenastaveno (zápisy factoringu odmítnuty) | dvojice `STRANA:účet`, které smí factoring účtovat, oddělené čárkou |
+| `OPENBANK_LEDGER_FACTORING_BINDINGS` | nenastaveno (zápisy factoringu dostanou 503) | dvojice `STRANA:účet`, které smí factoring účtovat, oddělené čárkou |
 
 Knoby partitionů (`application.yaml`): `future-years: 2`, `retention-years: 10`, `drop-enabled: false`, `dry-run: true`. Přepnutí `drop-enabled`/`dry-run` je vědomá, archivovaná operátorská akce — DROP je fyzicky destruktivní.
 
@@ -143,16 +143,19 @@ endpoint neobsluhuje, takže požadavek workeru selže před zaúčtováním.
 
 Zápisy ověřeného klienta `openbank-factoring` jsou přijaty, jen když jsou označené jako syntetické
 a každý řádek se `subAccountId` odpovídá dvojici v `openbank.ledger.factoring-bindings`
-(`CREDIT:<prodávající>,DEBIT:<dlužník>`). Řádky bez `subAccountId` se neporovnávají. Cokoli jiného
-je HTTP 403 a nic se nezaúčtuje. Ostatních volajících se to netýká.
+(`CREDIT:<prodávající>,DEBIT:<dlužník>`). Řádky hlavní knihy, které `subAccountId` nemají, se
+nekontrolují. Ostatních volajících se to netýká. V obou následujících případech se nic nezaúčtuje:
 
-Hodnotu nastavte ve stejném nasazení jako image, který ji čte. Když factoring dostává 403:
+- **503, lze opakovat:** nastavení chybí, je prázdné nebo chybné. Hledejte při startu podu ERROR
+  s názvem `openbank.ledger.factoring-bindings`; vypíše chybné položky a jediná z nich zastaví všechny
+  zápisy factoringu. Opravte hodnotu v Gitu a restartujte pody, protože se čte při startu. Factoring
+  požadavek opakuje sám, i u zápisu, který už byl zaúčtován.
+- **403, konečné:** zápis neodpovídá platnému nastavení nebo není označený jako syntetický. Porovnejte
+  hodnotu s účty v konfiguraci factoringu a s odpovídajícím nastavením transaction-service a ověřte, že
+  klient je v `OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS`. Odmítnuté operace je pak potřeba obnovit ve
+  factoringu.
 
-1. Hledejte při startu podu ERROR s názvem `openbank.ledger.factoring-bindings`. Vypíše chybné
-   položky; jedna chybná položka odmítne všechny zápisy factoringu.
-2. Porovnejte hodnotu s účty v konfiguraci factoringu a s odpovídajícím nastavením transaction-service.
-3. Opravte ji v Gitu a restartujte pody; hodnota se čte při startu. Factoring bere 403 jako konečné,
-   odmítnuté operace je pak potřeba obnovit v něm.
+Hodnotu nastavte ve stejném nasazení jako image, který ji čte.
 
 ## Sdílené výchozí konfigurace
 
