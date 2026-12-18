@@ -52,10 +52,8 @@ SKIP_SUFFIXES = (".md", ".png", ".jpg", ".svg", ".lock", ".json", ".lock.hcl")
 SKIP_PATHS = {".github/scripts/check-openbao-tls-only.py"}
 
 # Declared debt, path -> reason. Both sets are checked in BOTH directions (a stale entry fails).
-# The plaintext 8200 listener stays until every client is deployed onto TLS 8203 (#18710 phase 2).
-KNOWN_PLAINTEXT_LISTENERS: dict[str, str] = {
-    "openbank-infra/gitops/apps/openbao.yaml": "#18710 phase 2 turns 8200 into a TLS listener",
-}
+# Empty since #18710 phase 2 made 8200 a TLS listener. Keep it empty: a new entry is new debt.
+KNOWN_PLAINTEXT_LISTENERS: dict[str, str] = {}
 # NetworkPolicies admitting 8200 to the OpenBao/Vault pods.
 KNOWN_PLAINTEXT_NETPOLS: dict[str, str] = {
     "openbank-infra/k8s/base/network-policies.yaml": (

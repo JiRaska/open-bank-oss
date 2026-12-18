@@ -33,10 +33,10 @@ spec:
       releaseName: openbao
       valuesObject:
         global:
-          # OpenBao talks plaintext on the in-cluster leg; TLS terminates at the
-          # mesh/edge. No ingress — ClusterIP only. Keeps the readiness/liveness
-          # probes on http (BAO_ADDR scheme follows tlsDisable).
-          tlsDisable: true
+          # #18710 phase 2: every listener is TLS. The chart derives the scheme of
+          # BAO_ADDR / BAO_API_ADDR, the liveness httpGet probe and the Service port
+          # NAMES (`https`, `https-rep`) from this switch. No ingress — ClusterIP only.
+          tlsDisable: false
         injector:
           enabled: false
         server:
@@ -72,24 +72,31 @@ spec:
                 # does not mlock, so no IPC_LOCK capability is needed and the pod stays
                 # inside PSS `restricted` (the `vault` ns is enforce=restricted).
 
+                # #18710 phase 2: 8200 is TLS now, same cert and policy as 8203. TLS 1.3
+                # only: every client is Go (ESO, kubelet probes, bao CLI), Java 25 or
+                # Node 22, all of which negotiate 1.3. Hybrid ML-KEM group offered first;
+                # the classical groups stay as fallbacks.
                 listener "tcp" {
-                  tls_disable     = 1
                   address         = "[::]:8200"
                   cluster_address = "[::]:8201"
+                  tls_cert_file   = "/openbao/tls/tls.crt"
+                  tls_key_file    = "/openbao/tls/tls.key"
+                  tls_min_version = "tls13"
+                  tls_key_exchange_preferences = ["X25519MLKEM768", "X25519", "CurveP256"]
                   # Default since OpenBao 2.5.3, stated explicitly: generate-root stays closed.
                   # Runbook 0027 "Root-token rotation" opens it temporarily when needed.
                   disable_unauthed_generate_root_endpoints = true
                 }
 
-                # ADR-0352: a SECOND listener, TLS, for clients whose transport refuses http
-                # (libs-runtime OpenBaoTransport — Product-IR signing). 8200 above is untouched
-                # so ESO and the rotation jobs keep working. Cert: components/openbao/openbao-tls.yaml
-                # (ClusterIssuer openbank-ca), mounted from Secret openbao-tls.
+                # ADR-0352: the TLS listener every in-cluster client uses since #18710 phase 1.
+                # Cert: components/openbao/openbao-tls.yaml (ClusterIssuer openbank-ca), mounted
+                # from Secret openbao-tls and re-read on SIGHUP by the tls-reloader sidecar below.
                 listener "tcp" {
                   address         = "[::]:8203"
                   tls_cert_file   = "/openbao/tls/tls.crt"
                   tls_key_file    = "/openbao/tls/tls.key"
-                  tls_min_version = "tls12"
+                  tls_min_version = "tls13"
+                  tls_key_exchange_preferences = ["X25519MLKEM768", "X25519", "CurveP256"]
                 }
 
                 storage "raft" {
@@ -120,6 +127,61 @@ spec:
                 }
 
                 service_registration "kubernetes" {}
+          # In-pod `bao` (the readiness probe, `kubectl exec openbao-0 -- bao ...`) verifies the
+          # listener against the issuing CA; the cert carries localhost + 127.0.0.1 SANs.
+          extraEnvironmentVars:
+            BAO_CACERT: /openbao/tls/ca.crt
+          # #18710 phase 2: OpenBao reads the listener cert only at start and on SIGHUP, and the
+          # StatefulSet is updateStrategy OnDelete, so a cert-manager renewal would otherwise never
+          # reach the served cert. The kubelet swaps the projected Secret atomically; this sidecar
+          # hashes the mounted cert every 60 s and sends SIGHUP to `bao` when it changes. A shared
+          # process namespace makes the server visible; both containers run as uid 100, so the
+          # signal needs no capability and the pod stays PSS `restricted`. Same image as the server
+          # (digest-pinned) because it already ships busybox sha256sum/pkill. The served cert's
+          # expiry is watched independently (observability/probes-openbao-tls.yaml), so a reloader
+          # that silently stops working still pages before the cert lapses.
+          shareProcessNamespace: true
+          extraContainers:
+            - name: tls-reloader
+              image: quay.io/openbao/openbao:2.7.1@sha256:6d2b93856e3fcf7b18ad855a0b51eaba474dc8b79cf554379ea32034797d2acf
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  f=/openbao/tls/tls.crt
+                  last=$(sha256sum "$f" | cut -d' ' -f1)
+                  echo "tls-reloader: watching $f ($last)"
+                  while true; do
+                    sleep 60
+                    cur=$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1) || continue
+                    if [ -n "$cur" ] && [ "$cur" != "$last" ]; then
+                      if pkill -HUP -x bao; then
+                        echo "tls-reloader: cert changed ($last -> $cur), sent SIGHUP"
+                        last=$cur
+                      else
+                        echo "tls-reloader: cert changed but no bao process to signal; retrying"
+                      fi
+                    fi
+                  done
+              volumeMounts:
+                - name: openbao-tls
+                  mountPath: /openbao/tls
+                  readOnly: true
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                runAsUser: 100
+                runAsGroup: 1000
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                requests:
+                  cpu: 5m
+                  memory: 16Mi
+                limits:
+                  cpu: 50m
+                  memory: 32Mi
           # ADR-0352: the TLS listener's cert (Secret from components/openbao/openbao-tls.yaml).
           volumes:
             - name: openbao-tls

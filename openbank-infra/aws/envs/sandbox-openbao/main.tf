@@ -17,6 +17,7 @@
 
 provider "vault" {
   address          = var.openbao_addr
+  ca_cert_file     = var.openbao_ca_cert_file != "" ? var.openbao_ca_cert_file : null
   skip_child_token = true
 }
 

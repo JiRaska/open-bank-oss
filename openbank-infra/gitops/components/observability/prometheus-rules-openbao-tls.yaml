@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# #18710 phase 2: alerts on the OpenBao listener cert AS SERVED (probes-openbao-tls.yaml).
+# certificate openbao-tls is 90 days with renewBefore 30 days, so a served cert inside 21 days
+# means a renewal happened (or should have) and the listener never picked it up: the
+# tls-reloader sidecar is broken or OpenBao rejected the new files. The stale rule catches the
+# same failure earlier, as soon as the Secret and the handshake disagree. The absent rule is the
+# negative case: without it a dead probe reads as "nothing is expiring".
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-openbao-tls-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.openbao-tls
+      rules:
+        - alert: OpenBaoServedCertExpiring
+          expr: (probe_ssl_earliest_cert_expiry{job="openbao-served-cert"} - time()) / 86400 < 21
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0027-openbao-config-as-code.md
+            summary: "OpenBao serves a listener cert that expires in {{ $value | printf \"%.0f\" }} days ({{ $labels.instance }})"
+            description: "The cert is renewed 30 days before expiry, so the listener did not reload it. Check the tls-reloader sidecar log in vault/openbao-0 and reload by hand (runbook 0027, TLS listener section). When it expires, ESO, the rotation jobs and every service that signs or decrypts through OpenBao lose it."
+        - alert: OpenBaoServedCertExpiringCritical
+          expr: (probe_ssl_earliest_cert_expiry{job="openbao-served-cert"} - time()) / 86400 < 7
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0027-openbao-config-as-code.md
+            summary: "OpenBao listener cert expires in {{ $value | printf \"%.0f\" }} days ({{ $labels.instance }})"
+            description: "Reload the listener now (runbook 0027, TLS listener section). Every OpenBao client fails its handshake once the cert expires."
+        - alert: OpenBaoServedCertStale
+          # The handshake's cert expires more than a day before the Secret's: cert-manager renewed,
+          # the listener still serves the old one. 2h covers the sidecar's 60 s poll plus the
+          # kubelet's Secret propagation (up to its sync period) with a wide margin.
+          expr: |
+            min(probe_ssl_earliest_cert_expiry{job="openbao-served-cert"})
+              < on() max(certmanager_certificate_expiration_timestamp_seconds{namespace="vault",name="openbao-tls"}) - 86400
+          for: 2h
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0027-openbao-config-as-code.md
+            summary: "OpenBao still serves the previous listener cert after a renewal"
+            description: "Secret vault/openbao-tls holds a newer cert than the one OpenBao serves. The tls-reloader sidecar did not deliver SIGHUP, or OpenBao refused the new files. Check the sidecar and server logs in vault/openbao-0."
+        - alert: OpenBaoServedCertProbeFailing
+          expr: probe_success{job="openbao-served-cert"} == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0027-openbao-config-as-code.md
+            summary: "TLS probe of OpenBao failing ({{ $labels.instance }})"
+            description: "The blackbox probe cannot complete a TLS 1.3 handshake and a health call. While it fails, the served-cert expiry is not measured."
+        - alert: OpenBaoServedCertMetricsAbsent
+          expr: absent(probe_ssl_earliest_cert_expiry{job="openbao-served-cert"})
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0027-openbao-config-as-code.md
+            summary: "No served-cert expiry for OpenBao"
+            description: "Prometheus has no probe_ssl_earliest_cert_expiry for job openbao-served-cert, so the OpenBao listener cert is unmonitored. Check the openbao-served-cert Probe and the blackbox-exporter."

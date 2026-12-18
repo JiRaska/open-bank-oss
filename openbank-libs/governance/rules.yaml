@@ -6180,19 +6180,6 @@ crypto_inventory_exceptions:
       owner: platform-security
       issue: "#18710"
       review_after: "2027-06-30"
-    - kind: openbao-listener
-      status: gap
-      files: "^openbank-infra/gitops/apps/openbao\\.yaml$"
-      reason: "Listener 8200 is plaintext inside the cluster (ESO and rotation jobs). The TLS listener 8203 exists for clients that refuse http. Moving the remaining clients is tracked in the issue."
-      owner: platform-security
-      issue: "#18710"
-      review_after: "2027-03-31"
-    - kind: openbao-listener
-      status: unknown-default
-      reason: "TLS listener 8203 leaves group selection to OpenBao's Go crypto/tls defaults. Not pinned in the repo and not yet measured live."
-      owner: platform-security
-      issue: "#18710"
-      review_after: "2027-03-31"
     - kind: postgres-server
       status: unknown-default
       reason: "No CNPG cluster sets ssl_groups or ssl_ecdh_curve, so the server build's default group list decides. Not yet measured live."

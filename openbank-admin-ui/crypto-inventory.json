@@ -14,9 +14,9 @@
   "summary": {
     "key-exchange": {
       "compliant": 0,
-      "interim-ok": 35,
-      "gap": 90,
-      "unknown-default": 80
+      "interim-ok": 37,
+      "gap": 89,
+      "unknown-default": 79
     },
     "at-rest": {
       "compliant": 98,
@@ -1863,15 +1863,10 @@
       "kind": "openbao-listener",
       "file": "openbank-infra/gitops/apps/openbao.yaml",
       "subject": "[::]:8200",
-      "algorithm": "plaintext",
-      "cnsaStatus": "gap",
-      "basis": "tls_disable — no key exchange on this listener",
-      "acknowledged": {
-        "reason": "Listener 8200 is plaintext inside the cluster (ESO and rotation jobs). The TLS listener 8203 exists for clients that refuse http. Moving the remaining clients is tracked in the issue.",
-        "owner": "platform-security",
-        "issue": "#18710",
-        "reviewAfter": "2027-03-31"
-      }
+      "algorithm": "TLS (min tls13), X25519MLKEM768, X25519, CurveP256",
+      "cnsaStatus": "interim-ok",
+      "basis": "tls_key_exchange_preferences: hybrid ML-KEM group first; classical fallbacks",
+      "acknowledged": null
     },
     {
       "id": "openbao-listener:openbank-infra%2Fgitops%2Fapps%2Fopenbao.yaml:%5B%3A%3A%5D%3A8203",
@@ -1879,15 +1874,10 @@
       "kind": "openbao-listener",
       "file": "openbank-infra/gitops/apps/openbao.yaml",
       "subject": "[::]:8203",
-      "algorithm": "TLS (min tls12)",
-      "cnsaStatus": "unknown-default",
-      "basis": "groups come from the OpenBao binary's Go crypto/tls defaults; version not pinned here",
-      "acknowledged": {
-        "reason": "TLS listener 8203 leaves group selection to OpenBao's Go crypto/tls defaults. Not pinned in the repo and not yet measured live.",
-        "owner": "platform-security",
-        "issue": "#18710",
-        "reviewAfter": "2027-03-31"
-      }
+      "algorithm": "TLS (min tls13), X25519MLKEM768, X25519, CurveP256",
+      "cnsaStatus": "interim-ok",
+      "basis": "tls_key_exchange_preferences: hybrid ML-KEM group first; classical fallbacks",
+      "acknowledged": null
     },
     {
       "id": "postgres-server:openbank-infra%2Fgitops%2Fcomponents%2Faccounts%2Fpostgres.yaml:accounts%2Faccounts-db",
