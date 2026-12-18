@@ -28,6 +28,7 @@ duplicate openbank-engagement-service EngagementEventType  # #13441
 duplicate openbank-engagement-service SurfaceSlot  # #13441
 duplicate openbank-fetch-broker FetchOutcome  # #16754
 duplicate openbank-finops-agent RunTrigger  # #13441
+duplicate openbank-finrep-service SubmissionState  # #13441
 duplicate openbank-flaky-test-hunter FindingStatus  # #13441
 duplicate openbank-governance-auditor FindingStatus  # #13441
 duplicate openbank-interest-service PartyType  # #13441
@@ -57,6 +58,8 @@ duplicate openbank-regulatory-obligations-watcher FindingDisposition  # #19202
 duplicate openbank-vuln-intel-watcher SourceOutcome  # #19202
 duplicate openbank-release-steward FindingStatus  # #13441
 duplicate openbank-risk-engine CurveIndex  # #13434
+duplicate openbank-tax-reporting-service ReturnEventKind  # #13441
+duplicate openbank-tax-reporting-service ReturnStatus  # #13441
 duplicate openbank-treasury-service LedgerRole  # #13441
 numeric openbank-kyb-service ExpectedTurnover OVER_10M  # #13436
 numeric openbank-kyb-service ExpectedTurnover UP_TO_100K  # #13436
