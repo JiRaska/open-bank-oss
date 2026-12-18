@@ -131,7 +131,7 @@ tests:
               subject_period: continuous
               absence: "not-applicable:the gauge is registered at 0 at boot (@Startup IngestFreshness), so in a running image the series cannot vanish on its own; losing it means losing the analytics-sink scrape or pod, which the fleet TargetDown and DeploymentNoAvailableReplicas alerts cover"
               summary: "analytics-sink quarantined new records on analytics-sink-a"
-              description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert clears 30 minutes after the last new record."
+              description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert stays up about 30 minutes after a new record on a running pod, and about 10 minutes when the record was already there at the pod's first scrape; the gauge and dead_letter_events keep the history."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/analytics-sink-alerts.md"
       - eval_time: 90m
         alertname: AnalyticsSinkQuarantinedRecords
@@ -176,7 +176,7 @@ tests:
               subject_period: continuous
               absence: "not-applicable:the gauge is registered at 0 at boot (@Startup IngestFreshness), so in a running image the series cannot vanish on its own; losing it means losing the analytics-sink scrape or pod, which the fleet TargetDown and DeploymentNoAvailableReplicas alerts cover"
               summary: "analytics-sink quarantined new records on analytics-sink-a"
-              description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert clears 30 minutes after the last new record."
+              description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert stays up about 30 minutes after a new record on a running pod, and about 10 minutes when the record was already there at the pod's first scrape; the gauge and dead_letter_events keep the history."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/analytics-sink-alerts.md"
 
   - name: a new pod whose first sample already carries a record is seen
@@ -204,7 +204,7 @@ tests:
               subject_period: continuous
               absence: "not-applicable:the gauge is registered at 0 at boot (@Startup IngestFreshness), so in a running image the series cannot vanish on its own; losing it means losing the analytics-sink scrape or pod, which the fleet TargetDown and DeploymentNoAvailableReplicas alerts cover"
               summary: "analytics-sink quarantined new records on analytics-sink-b"
-              description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert clears 30 minutes after the last new record."
+              description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert stays up about 30 minutes after a new record on a running pod, and about 10 minutes when the record was already there at the pod's first scrape; the gauge and dead_letter_events keep the history."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/analytics-sink-alerts.md"
 
   - name: a new pod that starts at zero stays silent

@@ -87,7 +87,10 @@ spec:
           # window that ends 10m ago. A window, not a single offset instant, so a scrape gap on an old
           # series with a constant non-zero count does not make it look new (that fired falsely about
           # 30m after an 8m gap). It is true for 10m after a series first appears; the increase branch
-          # carries the alert for the rest of the 30m. It clears on its own, 30m after the last increment.
+          # carries the alert for the rest of the 30m ONLY if the count then rises. A fresh pod whose first
+          # sample is already 1 and stays 1 has increase() = 0, so the alert clears after about 10m, not 30m.
+          # On a running pod it stays up about 30m after an increment. The gauge and dead_letter_events hold
+          # the history either way.
           #
           # Cold-pod reading: the gauge is registered at 0 at boot (@Startup IngestFreshness), so a
           # fresh pod reads 0, both branches are false, and it cannot fire from a restart alone.
@@ -103,5 +106,5 @@ spec:
             subject_period: continuous
             absence: "not-applicable:the gauge is registered at 0 at boot (@Startup IngestFreshness), so in a running image the series cannot vanish on its own; losing it means losing the analytics-sink scrape or pod, which the fleet TargetDown and DeploymentNoAvailableReplicas alerts cover"
             summary: "analytics-sink quarantined new records on {{ $labels.pod }}"
-            description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert clears 30 minutes after the last new record."
+            description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert stays up about 30 minutes after a new record on a running pod, and about 10 minutes when the record was already there at the pod's first scrape; the gauge and dead_letter_events keep the history."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/analytics-sink-alerts.md"

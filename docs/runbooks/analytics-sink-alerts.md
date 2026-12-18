@@ -40,5 +40,6 @@ party-bearing event with no party. These never reach a Kafka DLQ and consumer la
 2. Fix the producer (usually an unknown or newer schema, or a missing party id).
 3. Replay `raw_payload` through the normal mapping path.
 
-The gauge is per process and resets on restart; the alert clears 30 minutes after the last new
-record. Not counted yet: the two quarantine paths of the optional customer MCP channel consumer.
+The gauge is per process and resets on restart; the alert stays up about 30 minutes after a new
+record on a running pod, and about 10 minutes when the record was already there at the pod's first
+scrape (the count and `dead_letter_events` keep the history). Not counted yet: the two quarantine paths of the optional customer MCP channel consumer.
