@@ -93,6 +93,19 @@ data class FactoringLedgerConfig(
 )
 
 object FactoringJournalFactory {
+    fun journal(
+        operation: AccountingOperation,
+        receivable: Receivable,
+        facility: Facility,
+        config: FactoringLedgerConfig,
+    ): FactoringJournalRequest = when (operation.kind) {
+        AccountingKind.FUNDING -> funding(operation, receivable, facility, config)
+        AccountingKind.COLLECTION -> collection(operation, receivable, config)
+        AccountingKind.CREDIT_NOTE -> creditNote(operation, receivable, config)
+        AccountingKind.RECOURSE -> recourse(operation, receivable, facility, config)
+        AccountingKind.RESERVE_RELEASE -> reserveRelease(operation, receivable, config)
+    }
+
     fun funding(
         operation: AccountingOperation,
         receivable: Receivable,
@@ -128,6 +141,54 @@ object FactoringJournalFactory {
         ),
     )
 
+    /** The invoice is worth less, and the seller bears it from the reserve. No customer account moves. */
+    private fun creditNote(operation: AccountingOperation, receivable: Receivable, config: FactoringLedgerConfig) =
+        request(
+            operation,
+            "Factoring credit note ${receivable.invoiceNumber}",
+            config,
+            listOfNotNull(
+                line(config.depositControl, "DEBIT", operation.amount.amount),
+                line(config.receivable, "CREDIT", operation.amount.amount),
+            ),
+        )
+
+    private fun reserveRelease(operation: AccountingOperation, receivable: Receivable, config: FactoringLedgerConfig) =
+        request(
+            operation,
+            "Factoring reserve release ${receivable.invoiceNumber}",
+            config,
+            listOfNotNull(
+                line(config.depositControl, "DEBIT", operation.amount.amount),
+                line(config.depositControl, "CREDIT", operation.amount.amount, config.sellerAccount),
+            ),
+        )
+
+    /**
+     * The seller takes the unpaid invoice back. The reserve pays first and the seller the rest; if the
+     * debtor already paid more than advance and fee, the seller is owed the difference instead.
+     */
+    private fun recourse(
+        operation: AccountingOperation,
+        receivable: Receivable,
+        facility: Facility,
+        config: FactoringLedgerConfig,
+    ): FactoringJournalRequest {
+        val reserve = FactoringCalculator.reserveBalance(receivable, facility.terms).amount
+        val sellerOwes = operation.amount.amount - reserve
+        return request(
+            operation,
+            "Factoring recourse ${receivable.invoiceNumber}",
+            config,
+            listOfNotNull(
+                line(config.depositControl, "DEBIT", reserve),
+                line(config.depositControl, "DEBIT", sellerOwes, config.sellerAccount),
+                line(config.depositControl, "CREDIT", sellerOwes.negate(), config.sellerAccount),
+                line(config.receivable, "CREDIT", operation.amount.amount),
+            ),
+        )
+    }
+
     private fun request(
         operation: AccountingOperation,
         description: String,
@@ -140,7 +201,6 @@ object FactoringJournalFactory {
                 lines.filter { it.side == "CREDIT" }.sumOf { it.amount },
             ) == 0,
         ) { "Journal must balance" }
-        require(operation.kind == AccountingKind.FUNDING || operation.kind == AccountingKind.COLLECTION)
         return FactoringJournalRequest(
             operation.idempotencyKey,
             UUID.fromString(operation.transactionId),

@@ -16,6 +16,7 @@ import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.domain.model.Receipt
 import com.openbank.factoring.domain.model.Receivable
 import com.openbank.factoring.domain.model.ReceivableStatus
+import com.openbank.factoring.domain.model.invoiceKey
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.persistence.EntityManager
@@ -37,18 +38,18 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
     }
     override fun receivable(id: String) = em.find(ReceivableEntity::class.java, id)?.toDomain()
     override fun receivableByInvoice(sellerId: String, debtorIco: String, invoiceNumber: String) = em.createQuery(
-        "SELECT r FROM ReceivableEntity r WHERE r.sellerId = :seller AND r.debtorIco = :ico AND r.invoiceNumber = :invoice",
+        "SELECT r FROM ReceivableEntity r WHERE r.sellerId = :seller AND r.debtorIco = :ico AND r.invoiceKey = :invoice",
         ReceivableEntity::class.java,
     ).setParameter(
         "seller",
         sellerId,
-    ).setParameter("ico", debtorIco).setParameter("invoice", invoiceNumber).resultList.firstOrNull()?.toDomain()
+    ).setParameter("ico", debtorIco).setParameter("invoice", invoiceKey(invoiceNumber)).resultList.firstOrNull()?.toDomain()
     override fun saveReceivable(receivable: Receivable) {
         val createdAt = em.find(ReceivableEntity::class.java, receivable.id)?.createdAt
         em.merge(receivable.toEntity(createdAt))
     }
     override fun activeReceivables() = em.createQuery(
-        "SELECT r FROM ReceivableEntity r WHERE r.status IN ('FUNDING_PENDING', 'FUNDED', 'RECOURSED')",
+        "SELECT r FROM ReceivableEntity r WHERE r.status IN ('FUNDING_PENDING', 'FUNDED', 'RECOURSE_PENDING')",
         ReceivableEntity::class.java,
     ).resultList.map { it.toDomain() }
     override fun allReceivables() =
@@ -89,6 +90,10 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
         "SELECT a FROM AccountingOperationEntity a WHERE a.status IN ('PENDING', 'POSTED') ORDER BY a.createdAt",
         AccountingOperationEntity::class.java,
     ).resultList.map { it.toDomain() }
+    override fun hasUnfinishedAccounting(receivableId: String) = em.createQuery(
+        "SELECT COUNT(a) FROM AccountingOperationEntity a WHERE a.receivableId = :receivable AND a.status <> 'RECORDED'",
+        Long::class.javaObjectType,
+    ).setParameter("receivable", receivableId).singleResult > 0
     override fun tryLockAccountingDispatch(): Boolean = em.createNativeQuery(
         "SELECT pg_try_advisory_xact_lock(hashtext('factoring-accounting-dispatch'))",
     ).singleResult as Boolean
@@ -184,7 +189,8 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
     )
     private fun Receivable.toEntity(createdAt: java.time.Instant?) = ReceivableEntity(
         id = id, facilityId = facilityId, sellerId = sellerId, debtorIco = debtorIco,
-        invoiceNumber = invoiceNumber, originalValue = originalValue.amount, outstandingValue = outstandingValue.amount,
+        invoiceNumber = invoiceNumber, invoiceKey = invoiceKey(invoiceNumber), originalValue = originalValue.amount,
+        outstandingValue = outstandingValue.amount,
         fundedAmount = fundedAmount.amount, collectedAmount = collectedAmount.amount,
         creditedAmount = creditedAmount.amount, recourseAmount = recourseAmount.amount,
         dueDate = dueDate, status = status.name, verifiedBy = verifiedBy, approvedBy = approvedBy,

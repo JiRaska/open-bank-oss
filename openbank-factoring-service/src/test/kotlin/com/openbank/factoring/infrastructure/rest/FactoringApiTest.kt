@@ -33,6 +33,9 @@ class FactoringApiTest {
     @Inject
     lateinit var accountingState: FactoringAccountingState
 
+    @jakarta.inject.Inject
+    lateinit var store: com.openbank.factoring.application.port.out.FactoringStore
+
     private lateinit var invoice: Receivable
 
     @BeforeEach
@@ -46,8 +49,9 @@ class FactoringApiTest {
             BigDecimal("0.8"),
             BigDecimal("0.01"),
             "f-$seed",
+            "alice",
         )
-        service.setDebtorLimit(ico, Money.czk("100000"), "l-$seed")
+        service.setDebtorLimit(ico, Money.czk("100000"), "l-$seed", "alice")
         invoice =
             service.submitReceivable(
                 facility.id,
@@ -56,6 +60,7 @@ class FactoringApiTest {
                 Money.czk("100000"),
                 LocalDate.parse("2027-01-31"),
                 "s-$seed",
+                "alice",
             )
         service.verify(invoice.id, "alice", "v-$seed")
     }
@@ -72,14 +77,21 @@ class FactoringApiTest {
         given().contentType(ContentType.JSON).header("Idempotency-Key", "allocate-${invoice.id}")
             .body("""{"receivableId":"${invoice.id}"}""").post("/receipts/$receiptId/allocations")
             .then().statusCode(200).body("amount", equalTo("30000.00")).extract().path<String>("id")
-            .let { service.completeAllocation(it, UUID.randomUUID().toString(), it) }
+            .let { service.completeAccounting(it, UUID.randomUUID().toString(), it) }
         post(
             "/credit-notes",
             "credit-${invoice.id}",
             """{"amount":"10000.00"}""",
-        ).statusCode(200).body("outstandingValue", equalTo("60000.00"))
-        post("/recourse", "recourse-${invoice.id}").statusCode(200).body("status", equalTo("RECOURSED"))
-        given().get("/receivables/${invoice.id}").then().statusCode(200).body("collectedAmount", equalTo("30000.00"))
+        ).statusCode(200).body("outstandingValue", equalTo("70000.00"))
+        post("/recourse", "early-${invoice.id}").statusCode(409)
+        completePending(invoice.id)
+        post("/recourse", "recourse-${invoice.id}").statusCode(200).body("status", equalTo("RECOURSE_PENDING"))
+        completePending(invoice.id)
+        given().get("/receivables/${invoice.id}").then().statusCode(200)
+            .body("status", equalTo("RECOURSED"))
+            .body("collectedAmount", equalTo("30000.00"))
+            .body("recourseAmount", equalTo("60000.00"))
+            .body("outstandingValue", equalTo("0.00"))
     }
 
     @Test
@@ -133,13 +145,32 @@ class FactoringApiTest {
     }
 
     @Test
+    fun `the same invoice written differently is refused and the event names the signed-in user`() {
+        val duplicate = """{"facilityId":"${invoice.facilityId}","debtorIco":"${invoice.debtorIco}",""" +
+            """"invoiceNumber":"${invoice.invoiceNumber.lowercase().replace('-', ' ')}",""" +
+            """"amount":"100000.00","dueDate":"2027-01-31"}"""
+        given().contentType(ContentType.JSON).header("Idempotency-Key", "duplicate-${invoice.id}")
+            .body(duplicate).post("/receivables").then().statusCode(409)
+        val id = given().contentType(ContentType.JSON).header("Idempotency-Key", "second-${invoice.id}")
+            .body(duplicate.replace("inv ", "other ")).post("/receivables")
+            .then().statusCode(200).extract().path<String>("id")
+        given().get("/receivables/$id/events").then()
+            .body("find { it.type == 'RECEIVABLE_SUBMITTED' }.actor", equalTo("bob"))
+    }
+
+    @Test
     fun `AI is offline and returns explicit abstention`() {
         given().contentType(ContentType.JSON).body("""{"documentReference":"document-1"}""")
             .post("/ai/intake-proposals").then().statusCode(200).body("reason", notNullValue())
     }
 
+    private fun completePending(receivableId: String) {
+        val operation = store.pendingAccounting().single { it.receivableId == receivableId }
+        service.completeAccounting(operation.id, UUID.randomUUID().toString(), null)
+    }
+
     private fun completeFunding(id: String) =
-        service.completeFunding(id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeAccounting(id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
 
     private fun post(action: String, key: String, body: String = "{}") = given().contentType(
         ContentType.JSON,

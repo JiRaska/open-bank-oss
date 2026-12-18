@@ -51,6 +51,7 @@ class FactoringResource @Inject constructor(
             request.advanceRate,
             request.feeRate,
             requiredKey(key),
+            actor(),
         ).toResponse()
 
     @POST
@@ -71,6 +72,7 @@ class FactoringResource @Inject constructor(
             money(request.amount),
             LocalDate.parse(request.dueDate),
             requiredKey(key),
+            actor(),
         ).also { workflow.stateEntered(it.id, it.status.name) }.toResponse()
 
     @GET
@@ -175,7 +177,7 @@ class FactoringResource @Inject constructor(
     @FactoringAuthorize
     @Path("/reports/aging")
     fun aging(@QueryParam("asOf") asOf: String?, @QueryParam("facilityId") facilityId: String?) =
-        service.aging(asOf?.let(LocalDate::parse) ?: LocalDate.now(), facilityId)
+        service.aging(asOf?.let(LocalDate::parse) ?: service.businessDate(), facilityId)
             .map { AgingResponse(it.bucket, it.count, it.outstanding.amount.toPlainString()) }
 
     @GET

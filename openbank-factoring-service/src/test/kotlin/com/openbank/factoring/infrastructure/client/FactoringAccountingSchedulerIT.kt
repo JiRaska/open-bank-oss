@@ -95,8 +95,9 @@ class FactoringAccountingSchedulerIT {
             BigDecimal("0.8"),
             BigDecimal.ZERO,
             "facility-$seed",
+            "alice",
         )
-        service.setDebtorLimit(debtorIco, Money.czk("100000"), "limit-$seed")
+        service.setDebtorLimit(debtorIco, Money.czk("100000"), "limit-$seed", "alice")
         val receivable = service.submitReceivable(
             facility.id,
             debtorIco,
@@ -104,6 +105,7 @@ class FactoringAccountingSchedulerIT {
             Money.czk("100000"),
             LocalDate.parse("2027-01-31"),
             "submit-$seed",
+            "alice",
         )
         service.verify(receivable.id, "alice", "verify-$seed")
         service.approve(receivable.id, "bob", "approve-$seed")

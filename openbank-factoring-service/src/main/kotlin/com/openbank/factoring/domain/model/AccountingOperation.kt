@@ -20,5 +20,5 @@ data class AccountingOperation(
     val failure: String? = null,
 )
 
-enum class AccountingKind { FUNDING, COLLECTION }
+enum class AccountingKind { FUNDING, COLLECTION, CREDIT_NOTE, RECOURSE, RESERVE_RELEASE }
 enum class AccountingStatus { PENDING, POSTED, RECORDED, FAILED }

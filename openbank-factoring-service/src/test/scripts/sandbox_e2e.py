@@ -149,10 +149,12 @@ def main():
     verify_remote_accounting(funded, allocation_replay)
     remaining = expect("GET", f"/receipts/{receipt['id']}", 200)
     assert remaining["unallocated"] == "20000.00"
-    events = expect("GET", f"/receivables/{invoice['id']}/events", 200)
+    events = wait_for(f"/receivables/{invoice['id']}/events",
+                      lambda items: items[-1]["type"] == "RESERVE_RELEASED", "reserve release accounting")
     event_types = [event["type"] for event in events]
     assert event_types == [
-        "RECEIVABLE_SUBMITTED", "RECEIVABLE_VERIFY", "RECEIVABLE_APPROVE", "FUNDING_REQUESTED", "RECEIVABLE_FUNDED", "COLLECTION_REQUESTED", "CASH_ALLOCATED"
+        "RECEIVABLE_SUBMITTED", "RECEIVABLE_VERIFY", "RECEIVABLE_APPROVE", "FUNDING_REQUESTED", "RECEIVABLE_FUNDED", "COLLECTION_REQUESTED", "CASH_ALLOCATED",
+        "RESERVE_RELEASE_REQUESTED", "RESERVE_RELEASED"
     ], event_types
     ai = expect("POST", "/ai/intake-proposals", 200, body={"documentReference": f"synthetic:{RUN}"})
     assert "No LLM is configured" in ai["reason"]

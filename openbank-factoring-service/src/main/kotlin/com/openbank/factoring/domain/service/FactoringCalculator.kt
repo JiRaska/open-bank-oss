@@ -7,6 +7,7 @@ package com.openbank.factoring.domain.service
 import com.openbank.factoring.domain.model.FundingQuote
 import com.openbank.factoring.domain.model.FundingTerms
 import com.openbank.factoring.domain.model.Money
+import com.openbank.factoring.domain.model.Receivable
 import java.math.RoundingMode
 
 object FactoringCalculator {
@@ -21,6 +22,10 @@ object FactoringCalculator {
         val reserve = invoiceAmount - advance
         return FundingQuote(advance, fee, reserve, reserve - fee)
     }
+
+    /** Seller money still held: the release agreed at funding, less credit notes already taken from it. */
+    fun reserveBalance(receivable: Receivable, terms: FundingTerms): Money =
+        quote(receivable.originalValue, terms).reserveRelease - receivable.creditedAmount
 
     fun remainingAfterCredit(originalValue: Money, collected: Money, creditNote: Money): Money {
         require(creditNote > Money.ZERO) { "Credit note must be positive" }

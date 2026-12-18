@@ -16,13 +16,14 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
 class FactoringAccountingWorkerTest {
     private val store = InMemoryFactoringStore()
-    private val service = FactoringService(store)
+    private val service = FactoringService(store, Clock.systemUTC())
     private val journalId = UUID.randomUUID()
     private val ledgerCalls = AtomicInteger()
     private val recordCalls = AtomicInteger()
@@ -107,9 +108,41 @@ class FactoringAccountingWorkerTest {
         assertEquals(AccountingStatus.RECORDED, store.accounting(operation.id)?.status)
     }
 
+    @Test
+    fun `a refused record-only call keeps its journal and the retry finishes that same journal`() {
+        val operation = approvedFunding()
+        val refusing = activities(recordFailure = WebApplicationException(422))
+        val posted = refusing.postJournal(operation.id)
+        assertThrows(ApplicationFailure::class.java) { refusing.recordJournal(operation.id, posted) }
+        assertEquals(AccountingStatus.FAILED, store.accounting(operation.id)?.status)
+        assertEquals(journalId.toString(), store.accounting(operation.id)?.journalId)
+
+        service.retryAccounting(operation.id, "operator", "retry")
+        val retry = activities()
+        retry.recordJournal(operation.id, retry.postJournal(operation.id))
+
+        assertEquals(1, ledgerCalls.get())
+        assertEquals(AccountingStatus.RECORDED, store.accounting(operation.id)?.status)
+    }
+
+    @Test
+    fun `a credit note posts a journal but has no customer side to record`() {
+        val funding = approvedFunding()
+        activities().run { recordJournal(funding.id, postJournal(funding.id)) }
+        service.creditNote(funding.receivableId, Money.czk("1000"), "carol", "credit")
+        val credit = store.pendingAccounting().single()
+
+        activities().run { recordJournal(credit.id, postJournal(credit.id)) }
+
+        assertEquals(2, ledgerCalls.get())
+        assertEquals(1, recordCalls.get())
+        assertEquals(AccountingStatus.RECORDED, store.accounting(credit.id)?.status)
+        assertEquals(Money.czk("1000"), service.receivable(funding.receivableId).creditedAmount)
+    }
+
     private fun approvedFunding(): AccountingOperation {
-        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f")
-        service.setDebtorLimit("12345678", Money.czk("100000"), "l")
+        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f", "alice")
+        service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
         val invoice = service.submitReceivable(
             facility.id,
             "12345678",
@@ -117,6 +150,7 @@ class FactoringAccountingWorkerTest {
             Money.czk("100000"),
             LocalDate.parse("2027-01-31"),
             "s",
+            "alice",
         )
         service.verify(invoice.id, "alice", "v")
         service.approve(invoice.id, "bob", "a")

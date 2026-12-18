@@ -16,11 +16,12 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.LocalDate
 
 class FactoringServiceTest {
     private val store = InMemoryFactoringStore()
-    private val service = FactoringService(store)
+    private val service = FactoringService(store, Clock.systemUTC())
 
     @Test
     fun `funds within limits and replays the exact idempotency key`() {
@@ -30,6 +31,7 @@ class FactoringServiceTest {
             BigDecimal("0.8"),
             BigDecimal("0.01"),
             "facility-key",
+            "alice",
         )
         assertEquals(
             facility,
@@ -39,9 +41,10 @@ class FactoringServiceTest {
                 BigDecimal("0.8"),
                 BigDecimal("0.01"),
                 "facility-key",
+                "alice",
             ),
         )
-        service.setDebtorLimit("12345678", Money.czk("90000"), "limit-key")
+        service.setDebtorLimit("12345678", Money.czk("90000"), "limit-key", "alice")
         val invoice = service.submitReceivable(
             facility.id,
             "12345678",
@@ -49,6 +52,7 @@ class FactoringServiceTest {
             Money.czk("100000"),
             LocalDate.parse("2027-01-31"),
             "submit-key",
+            "alice",
         )
         service.verify(invoice.id, "alice", "verify-key")
         service.approve(invoice.id, "bob", "approve-key")
@@ -66,18 +70,19 @@ class FactoringServiceTest {
                 BigDecimal("0.8"),
                 BigDecimal("0.01"),
                 "different-facility-key",
+                "alice",
             )
         }
         assertThrows<FactoringConflictException> {
-            service.createFacility("different", Money.czk("1"), BigDecimal("0.8"), BigDecimal("0.01"), "facility-key")
+            service.createFacility("different", Money.czk("1"), BigDecimal("0.8"), BigDecimal("0.01"), "facility-key", "alice")
         }
     }
 
     @Test
     fun `enforces one debtor limit across sellers and duplicate invoice identity`() {
-        val first = service.createFacility("seller-1", Money.czk("200000"), BigDecimal("0.8"), BigDecimal.ZERO, "f1")
-        val second = service.createFacility("seller-2", Money.czk("200000"), BigDecimal("0.8"), BigDecimal.ZERO, "f2")
-        service.setDebtorLimit("12345678", Money.czk("90000"), "l1")
+        val first = service.createFacility("seller-1", Money.czk("200000"), BigDecimal("0.8"), BigDecimal.ZERO, "f1", "alice")
+        val second = service.createFacility("seller-2", Money.czk("200000"), BigDecimal("0.8"), BigDecimal.ZERO, "f2", "alice")
+        service.setDebtorLimit("12345678", Money.czk("90000"), "l1", "alice")
         fundInvoice(first.id, "INV-1", "100000", "one")
         val other = service.submitReceivable(
             second.id,
@@ -86,6 +91,7 @@ class FactoringServiceTest {
             Money.czk("50000"),
             LocalDate.parse("2027-01-31"),
             "two-submit",
+            "alice",
         )
         service.verify(other.id, "alice", "two-verify")
         service.approve(other.id, "bob", "two-approve")
@@ -98,6 +104,7 @@ class FactoringServiceTest {
                 Money.czk("50000"),
                 LocalDate.parse("2027-01-31"),
                 "duplicate",
+                "alice",
             )
         }
         assertTrue(store.events.isNotEmpty())
@@ -105,19 +112,29 @@ class FactoringServiceTest {
 
     @Test
     fun `keeps partial cash unallocated and supports credit note and recourse`() {
-        val facility = service.createFacility("seller-1", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f")
-        service.setDebtorLimit("12345678", Money.czk("100000"), "l")
+        val facility = service.createFacility("seller-1", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f", "alice")
+        service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
         val invoice = fundInvoice(facility.id, "INV-1", "100000", "one")
         val receipt = service.receiveCash("bank-payment-1", Money.czk("30000"), "carol", "r")
         val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "a")
         assertEquals(Money.czk("30000"), allocation.amount)
-        service.completeAllocation(allocation.id, java.util.UUID.randomUUID().toString(), allocation.id)
+        service.completeAccounting(allocation.id, java.util.UUID.randomUUID().toString(), allocation.id)
         assertEquals(Money.ZERO, store.receipt(receipt.id)!!.unallocated)
-        assertEquals(
-            Money.czk("60000"),
-            service.creditNote(invoice.id, Money.czk("10000"), "carol", "c").outstandingValue,
-        )
-        assertEquals(ReceivableStatus.RECOURSED, service.recourse(invoice.id, "carol", "recourse").status)
+        service.creditNote(invoice.id, Money.czk("10000"), "carol", "c")
+        assertEquals(Money.czk("70000"), service.receivable(invoice.id).outstandingValue)
+        completePending()
+        assertEquals(Money.czk("60000"), service.receivable(invoice.id).outstandingValue)
+        assertEquals(ReceivableStatus.RECOURSE_PENDING, service.recourse(invoice.id, "carol", "recourse").status)
+        completePending()
+        val recoursed = service.receivable(invoice.id)
+        assertEquals(ReceivableStatus.RECOURSED, recoursed.status)
+        assertEquals(Money.czk("60000"), recoursed.recourseAmount)
+        assertEquals(Money.ZERO, recoursed.outstandingValue)
+    }
+
+    private fun completePending() {
+        val operation = store.pendingAccounting().single()
+        service.completeAccounting(operation.id, java.util.UUID.randomUUID().toString(), null)
     }
 
     private fun fundInvoice(facilityId: String, invoiceNumber: String, amount: String, prefix: String): Receivable {
@@ -128,11 +145,12 @@ class FactoringServiceTest {
             Money.czk(amount),
             LocalDate.parse("2027-01-31"),
             "$prefix-submit",
+            "alice",
         )
         service.verify(invoice.id, "alice", "$prefix-verify")
         service.approve(invoice.id, "bob", "$prefix-approve")
         service.fund(invoice.id, "carol", "$prefix-fund")
-        service.completeFunding(
+        service.completeAccounting(
             invoice.id,
             java.util.UUID.randomUUID().toString(),
             java.util.UUID.randomUUID().toString(),
@@ -193,6 +211,8 @@ class InMemoryFactoringStore : FactoringStore {
     override fun accounting(id: String) = accounting[id]
     override fun accountingFor(kind: String, aggregateId: String) =
         accounting.values.find { it.kind.name == kind && it.aggregateId == aggregateId }
+    override fun hasUnfinishedAccounting(receivableId: String) =
+        accounting.values.any { it.receivableId == receivableId && it.status != AccountingStatus.RECORDED }
     override fun pendingAccounting() = accounting.values.filter {
         it.status == com.openbank.factoring.domain.model.AccountingStatus.PENDING ||
             it.status == com.openbank.factoring.domain.model.AccountingStatus.POSTED

@@ -55,7 +55,7 @@ class ReceivableLifecycleTest {
     }
 
     @Test
-    fun `partial cash credit and recourse preserve outstanding value`() {
+    fun `cash and credit reduce the invoice and recourse hands the rest back`() {
         var current = ReceivableLifecycle.approve(ReceivableLifecycle.verify(submitted, "alice"), "bob")
         current =
             ReceivableLifecycle.fund(
@@ -74,13 +74,18 @@ class ReceivableLifecycleTest {
             )
         current = ReceivableLifecycle.applyPayment(current, Money.czk("20000"))
         assertEquals(Money.czk("80000"), current.outstandingValue)
-        current = ReceivableLifecycle.creditNote(current, Money.czk("10000"))
+        current = ReceivableLifecycle.creditNote(current, Money.czk("10000"), reserveBalance = Money.czk("19000"))
         assertEquals(Money.czk("70000"), current.outstandingValue)
-        current = ReceivableLifecycle.recourse(current)
+        val fundedReceivable = current
+        assertThrows<IllegalArgumentException> {
+            ReceivableLifecycle.creditNote(fundedReceivable, Money.czk("9000.01"), reserveBalance = Money.czk("9000"))
+        }
+        current = ReceivableLifecycle.completeRecourse(ReceivableLifecycle.requestRecourse(current))
         assertEquals(ReceivableStatus.RECOURSED, current.status)
         assertEquals(Money.czk("70000"), current.recourseAmount)
-        current = ReceivableLifecycle.applyPayment(current, Money.czk("70000"))
-        assertEquals(ReceivableStatus.SETTLED, current.status)
+        assertEquals(Money.ZERO, current.outstandingValue)
+        val recoursed = current
+        assertThrows<IllegalArgumentException> { ReceivableLifecycle.applyPayment(recoursed, Money.czk("1")) }
     }
 
     @Test

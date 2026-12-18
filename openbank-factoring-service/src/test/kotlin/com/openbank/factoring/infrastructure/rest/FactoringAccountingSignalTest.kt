@@ -11,12 +11,13 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import java.math.BigDecimal
 import java.security.Principal
+import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
 
 class FactoringAccountingSignalTest {
     private val store = InMemoryFactoringStore()
-    private val service = FactoringService(store)
+    private val service = FactoringService(store, Clock.systemUTC())
     private val signals = mutableListOf<Pair<String, String>>()
     private val workflow = object : FactoringWorkflowPort {
         override fun stateEntered(receivableId: String, state: String) = Unit
@@ -37,8 +38,9 @@ class FactoringAccountingSignalTest {
             BigDecimal("0.8"),
             BigDecimal.ZERO,
             "facility",
+            "alice",
         )
-        service.setDebtorLimit("12345678", Money.czk("100000"), "limit")
+        service.setDebtorLimit("12345678", Money.czk("100000"), "limit", "alice")
         val invoice = service.submitReceivable(
             facility.id,
             "12345678",
@@ -46,13 +48,14 @@ class FactoringAccountingSignalTest {
             Money.czk("100000"),
             LocalDate.parse("2027-01-31"),
             "submit",
+            "alice",
         )
         service.verify(invoice.id, "alice", "verify")
         service.approve(invoice.id, "bob", "approve")
 
         resource.fund(invoice.id, "funding")
         assertEquals(listOf(invoice.id to invoice.id), signals)
-        service.completeFunding(invoice.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeAccounting(invoice.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
 
         resource.fund(invoice.id, "funding")
 

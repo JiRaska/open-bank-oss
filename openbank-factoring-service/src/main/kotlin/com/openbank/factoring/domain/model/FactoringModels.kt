@@ -6,8 +6,10 @@ package com.openbank.factoring.domain.model
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
 
 private const val SCALE = 2
 
@@ -54,7 +56,17 @@ data class FundingTerms(val advanceRate: BigDecimal, val feeRate: BigDecimal) {
 
 data class FundingQuote(val advance: Money, val fee: Money, val reserve: Money, val reserveRelease: Money)
 
-enum class ReceivableStatus { SUBMITTED, VERIFIED, APPROVED, FUNDING_PENDING, FUNDED, RECOURSED, SETTLED }
+enum class ReceivableStatus { SUBMITTED, VERIFIED, APPROVED, FUNDING_PENDING, FUNDED, RECOURSE_PENDING, RECOURSED, SETTLED }
+
+/**
+ * One identity for the ways people write the same invoice number: `INV-1`, `inv 1` and `INV/1` are equal.
+ * Separators become a single dash instead of disappearing, so `1/23` and `12/3` stay different.
+ */
+fun invoiceKey(invoiceNumber: String): String =
+    INVOICE_TOKEN.findAll(Normalizer.normalize(invoiceNumber, Normalizer.Form.NFKC).uppercase(Locale.ROOT))
+        .joinToString("-") { it.value }
+
+private val INVOICE_TOKEN = Regex("""\p{L}+|\p{N}+""")
 
 data class Receivable(
     val id: String,
@@ -79,7 +91,7 @@ data class Receivable(
     init {
         require(id.isNotBlank() && facilityId.isNotBlank() && sellerId.isNotBlank()) { "Identifiers are required" }
         require(debtorIco.matches(Regex("[0-9]{8}"))) { "Debtor ICO must contain eight digits" }
-        require(invoiceNumber.isNotBlank()) { "Invoice number is required" }
+        require(invoiceKey(invoiceNumber).isNotEmpty()) { "Invoice number needs a letter or a digit" }
         require(originalValue > Money.ZERO) { "Invoice value must be positive" }
     }
 

@@ -31,8 +31,9 @@ class FactoringTimestampIT {
             BigDecimal("0.8"),
             BigDecimal.ZERO,
             "timestamp-facility-$seed",
+            "alice",
         )
-        service.setDebtorLimit("12345678", Money.czk("100000"), "timestamp-limit-$seed")
+        service.setDebtorLimit("12345678", Money.czk("100000"), "timestamp-limit-$seed", "alice")
         val invoice = service.submitReceivable(
             facility.id,
             "12345678",
@@ -40,6 +41,7 @@ class FactoringTimestampIT {
             Money.czk("100000"),
             LocalDate.parse("2027-01-31"),
             "timestamp-submit-$seed",
+            "alice",
         )
         val createdAt = timestamp("factoring_receivables", invoice.id, "created_at")
 
@@ -50,7 +52,7 @@ class FactoringTimestampIT {
         service.approve(invoice.id, "bob", "timestamp-approve-$seed")
         service.fund(invoice.id, "bob", "timestamp-fund-$seed")
         val accountingCreatedAt = timestamp("factoring_accounting_operations", invoice.id, "created_at")
-        service.completeFunding(invoice.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeAccounting(invoice.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
         assertEquals(
             accountingCreatedAt,
             timestamp("factoring_accounting_operations", invoice.id, "created_at"),
@@ -65,7 +67,7 @@ class FactoringTimestampIT {
         val receivedAt = timestamp("factoring_receipts", receipt.id, "received_at")
         val allocation = service.allocateReceipt(receipt.id, invoice.id, "bank", "timestamp-allocation-$seed")
         val allocationCreatedAt = timestamp("factoring_allocations", allocation.id, "created_at")
-        service.completeAllocation(allocation.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeAccounting(allocation.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
 
         assertEquals(receivedAt, timestamp("factoring_receipts", receipt.id, "received_at"))
         assertEquals(allocationCreatedAt, timestamp("factoring_allocations", allocation.id, "created_at"))

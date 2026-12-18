@@ -440,6 +440,12 @@
         "openbank-transaction-service/src/test"
       ]
     },
+    "openbank-factoring-service": {
+      "component": "factoring-service",
+      "exclude-paths": [
+        "openbank-factoring-service/src/test"
+      ]
+    },
     "openbank-vop-service": {
       "component": "vop-service",
       "exclude-paths": [

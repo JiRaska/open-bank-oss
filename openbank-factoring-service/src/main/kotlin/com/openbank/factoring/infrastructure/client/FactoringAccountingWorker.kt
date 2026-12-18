@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.factoring.infrastructure.client
 
+import com.openbank.factoring.application.FactoringConflictException
 import com.openbank.factoring.application.FactoringService
 import com.openbank.factoring.application.port.out.FactoringStore
 import com.openbank.factoring.application.port.out.FactoringWorkflowPort
 import com.openbank.factoring.application.workflow.FactoringAccountingActivities
-import com.openbank.factoring.domain.model.AccountingKind
 import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.libs.observability.DomainMetrics
@@ -51,13 +51,8 @@ class FactoringAccountingState @Inject constructor(
         store.saveAccounting(operation.copy(status = AccountingStatus.POSTED, journalId = journalId))
     }
 
-    @Transactional
-    fun complete(operation: AccountingOperation, journalId: String, recordOnlyId: String) {
-        when (operation.kind) {
-            AccountingKind.FUNDING -> service.completeFunding(operation.receivableId, journalId, recordOnlyId)
-            AccountingKind.COLLECTION -> service.completeAllocation(operation.id, journalId, recordOnlyId)
-        }
-    }
+    fun complete(operation: AccountingOperation, journalId: String, recordOnlyId: String?) =
+        service.completeAccounting(operation.id, journalId, recordOnlyId)
 
     @Transactional
     fun failed(id: String, reason: String) {
@@ -84,12 +79,7 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
     override fun postJournal(operationId: String): String {
         val operation = state.operation(operationId)
         operation.journalId?.let { return it }
-        val receivable = requireNotNull(state.receivable(operation.receivableId))
-        val facility = requireNotNull(state.facility(receivable.facilityId))
-        val request = when (operation.kind) {
-            AccountingKind.FUNDING -> FactoringJournalFactory.funding(operation, receivable, facility, config.ledger())
-            AccountingKind.COLLECTION -> FactoringJournalFactory.collection(operation, receivable, config.ledger())
-        }
+        val request = journal(operation)
         try {
             val response = ledger.postJournal(request).ifNoItem().after(TIMEOUT).fail().await().indefinitely()
             require(response.status == "POSTED" && response.transactionId == UUID.fromString(operation.transactionId)) {
@@ -104,16 +94,11 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
 
     override fun recordJournal(operationId: String, journalId: String): String {
         val operation = state.operation(operationId)
-        if (operation.status == AccountingStatus.RECORDED && operation.recordOnlyId != null) {
+        if (operation.status == AccountingStatus.RECORDED) {
             return requireNotNull(state.receivable(operation.receivableId)).status.name
         }
         try {
-            val recorded = transactions.record(recordOnly(operation, journalId))
-                .ifNoItem().after(TIMEOUT).fail().await().indefinitely()
-            require(recorded.status == "COMPLETED" && recorded.journalId == UUID.fromString(journalId)) {
-                "Record-only response does not prove the projection"
-            }
-            state.complete(operation, journalId, recorded.id.toString())
+            state.complete(operation, journalId, recordCustomerSide(operation, journalId))
             return requireNotNull(state.receivable(operation.receivableId)).status.name
         } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
             throw refusalOrRetry(operation, error)
@@ -126,20 +111,31 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
         return ApplicationFailure.newNonRetryableFailure(error.message, "FactoringAccountingRefused")
     }
 
-    private fun recordOnly(operation: AccountingOperation, journalId: String) = RecordOnlyRequest(
-        transactionId = UUID.fromString(operation.transactionId),
-        journalId = UUID.fromString(journalId),
-        accountId = if (operation.kind == AccountingKind.FUNDING) {
-            config.ledger().sellerAccount
-        } else {
-            config.ledger().debtorAccount
-        },
-        side = if (operation.kind == AccountingKind.FUNDING) "CREDIT" else "DEBIT",
-        amount = operation.amount.amount,
-        currencyCode = "CZK",
-        type = if (operation.kind == AccountingKind.FUNDING) "CREDIT" else "DEBIT",
-        description = "Factoring ${operation.kind.name.lowercase()} ${operation.aggregateId}",
-    )
+    private fun journal(operation: AccountingOperation): FactoringJournalRequest {
+        val receivable = requireNotNull(state.receivable(operation.receivableId))
+        val facility = requireNotNull(state.facility(receivable.facilityId))
+        return FactoringJournalFactory.journal(operation, receivable, facility, config.ledger())
+    }
+
+    /** Records the journal's customer account line; a journal without one has nothing to show a customer. */
+    private fun recordCustomerSide(operation: AccountingOperation, journalId: String): String? {
+        val customerLine = journal(operation).lines.singleOrNull { it.subAccountId != null } ?: return null
+        val request = RecordOnlyRequest(
+            transactionId = UUID.fromString(operation.transactionId),
+            journalId = UUID.fromString(journalId),
+            accountId = requireNotNull(customerLine.subAccountId),
+            side = customerLine.side,
+            amount = customerLine.amount,
+            currencyCode = customerLine.currencyCode,
+            type = customerLine.side,
+            description = "Factoring ${operation.kind.name.lowercase().replace('_', ' ')} ${operation.aggregateId}",
+        )
+        val recorded = transactions.record(request).ifNoItem().after(TIMEOUT).fail().await().indefinitely()
+        require(recorded.status == "COMPLETED" && recorded.journalId == UUID.fromString(journalId)) {
+            "Record-only response does not prove the projection"
+        }
+        return recorded.id.toString()
+    }
 
     private companion object {
         const val HTTP_CLIENT_ERROR_MIN = 400
@@ -148,6 +144,8 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
         const val HTTP_TOO_MANY_REQUESTS = 429
         val TIMEOUT: Duration = Duration.ofSeconds(3)
         fun deterministic(error: Throwable): Boolean {
+            // Our own rules refused the result: retrying cannot help, an operator has to look.
+            if (error is FactoringConflictException) return true
             val status = (error as? WebApplicationException)?.response?.status ?: return false
             return status in HTTP_CLIENT_ERROR_MIN..HTTP_CLIENT_ERROR_MAX &&
                 status != HTTP_REQUEST_TIMEOUT &&

@@ -55,37 +55,45 @@ object ReceivableLifecycle {
     }
 
     fun applyPayment(receivable: Receivable, amount: Money): Receivable {
-        require(receivable.status == ReceivableStatus.FUNDED || receivable.status == ReceivableStatus.RECOURSED) {
-            "Cash can only be applied to funded or recoursed receivables"
-        }
+        require(receivable.status == ReceivableStatus.FUNDED) { "Cash can only be applied to a funded receivable" }
         require(amount > Money.ZERO && amount <= receivable.outstandingValue) { "Payment exceeds outstanding value" }
-        val outstanding = receivable.outstandingValue - amount
         return receivable.copy(
-            status = if (outstanding == Money.ZERO) ReceivableStatus.SETTLED else receivable.status,
-            outstandingValue = outstanding,
+            outstandingValue = receivable.outstandingValue - amount,
             collectedAmount = receivable.collectedAmount + amount,
-        )
+        ).settledWhenPaid()
     }
 
-    fun creditNote(receivable: Receivable, amount: Money): Receivable {
-        require(receivable.status == ReceivableStatus.FUNDED || receivable.status == ReceivableStatus.RECOURSED) {
-            "Credit note requires a funded or recoursed receivable"
-        }
+    /** A credit note is paid from the seller's reserve; anything above it needs recourse. */
+    fun creditNote(receivable: Receivable, amount: Money, reserveBalance: Money): Receivable {
+        require(receivable.status == ReceivableStatus.FUNDED) { "Credit note requires a funded receivable" }
+        require(amount <= reserveBalance) { "Credit note exceeds the remaining reserve" }
         val outstanding = FactoringCalculator.remainingAfterCredit(
             receivable.originalValue,
-            receivable.collectedAmount,
-            receivable.creditedAmount + amount,
+            receivable.collectedAmount + receivable.creditedAmount,
+            amount,
         )
-        val outstandingPrincipal = receivable.fundedAmount - minOf(receivable.collectedAmount, receivable.fundedAmount)
-        require(outstandingPrincipal <= outstanding) {
-            "Credit note cannot reduce value below outstanding financed principal"
-        }
-        return receivable.copy(outstandingValue = outstanding, creditedAmount = receivable.creditedAmount + amount)
+        return receivable.copy(
+            outstandingValue = outstanding,
+            creditedAmount = receivable.creditedAmount + amount,
+        ).settledWhenPaid()
     }
 
-    fun recourse(receivable: Receivable): Receivable {
+    fun requestRecourse(receivable: Receivable): Receivable {
         require(receivable.status == ReceivableStatus.FUNDED) { "Only a funded receivable can be recoursed" }
         require(receivable.outstandingValue > Money.ZERO) { "A settled receivable cannot be recoursed" }
-        return receivable.copy(status = ReceivableStatus.RECOURSED, recourseAmount = receivable.outstandingValue)
+        return receivable.copy(status = ReceivableStatus.RECOURSE_PENDING)
     }
+
+    /** The unpaid part goes back to the seller, so it is no longer the bank's asset. */
+    fun completeRecourse(receivable: Receivable): Receivable {
+        require(receivable.status == ReceivableStatus.RECOURSE_PENDING) { "Only a pending recourse can complete" }
+        return receivable.copy(
+            status = ReceivableStatus.RECOURSED,
+            recourseAmount = receivable.outstandingValue,
+            outstandingValue = Money.ZERO,
+        )
+    }
+
+    private fun Receivable.settledWhenPaid() =
+        if (outstandingValue == Money.ZERO) copy(status = ReceivableStatus.SETTLED) else this
 }

@@ -16,6 +16,7 @@ import com.openbank.factoring.domain.model.Receivable
 import com.openbank.factoring.domain.model.ReceivableStatus
 import com.openbank.factoring.domain.service.Availability
 import com.openbank.factoring.domain.service.BorrowingBaseCalculator
+import com.openbank.factoring.domain.service.FactoringCalculator
 import com.openbank.factoring.domain.service.ReceivableLifecycle
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
@@ -24,8 +25,9 @@ import jakarta.inject.Inject
 import jakarta.transaction.Transactional
 import java.math.BigDecimal
 import java.security.MessageDigest
-import java.time.Instant
+import java.time.Clock
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 data class AgingBucket(val bucket: String, val count: Int, val outstanding: Money)
@@ -39,10 +41,12 @@ private const val AGING_SHORT_MAX_DAYS = 30L
 private const val AGING_MEDIUM_MAX_DAYS = 60L
 private const val AGING_LONG_MAX_DAYS = 90L
 private const val DILUTION_SCALE = 6
+private const val WORKER = "accounting-worker"
+private val BUSINESS_ZONE: ZoneId = ZoneId.of("Europe/Prague")
 
 @Suppress("TooManyFunctions") // Single application boundary for the compact factoring PoC workflow.
 @ApplicationScoped
-class FactoringService @Inject constructor(private val store: FactoringStore) {
+class FactoringService @Inject constructor(private val store: FactoringStore, private val clock: Clock) {
     @Transactional
     fun createFacility(
         sellerId: String,
@@ -50,8 +54,9 @@ class FactoringService @Inject constructor(private val store: FactoringStore) {
         advanceRate: BigDecimal,
         feeRate: BigDecimal,
         key: String,
+        identity: String,
     ): Facility {
-        val fingerprint = hash("FACILITY", sellerId, limit, advanceRate, feeRate)
+        val fingerprint = hash("FACILITY", sellerId, limit, advanceRate, feeRate, identity)
         return command(key, fingerprint, "FACILITY", store::facility) {
             if (store.facilityBySeller(sellerId) !=
                 null
@@ -60,13 +65,13 @@ class FactoringService @Inject constructor(private val store: FactoringStore) {
             }
             val facility = Facility(id(), sellerId, limit, FundingTerms(advanceRate, feeRate))
             store.saveFacility(facility)
-            record(facility.id, "FACILITY_CREATED", sellerId, "limit=$limit")
+            record(facility.id, "FACILITY_CREATED", identity, "seller=$sellerId,limit=$limit")
             facility.id to facility
         }
     }
 
     @Transactional
-    fun setDebtorLimit(ico: String, limit: Money, key: String, identity: String = "system"): DebtorLimit {
+    fun setDebtorLimit(ico: String, limit: Money, key: String, identity: String): DebtorLimit {
         val fingerprint = hash("DEBTOR_LIMIT", ico, limit, identity)
         return command(key, fingerprint, "DEBTOR_LIMIT", store::debtorLimit) {
             val saved = DebtorLimit(ico, limit)
@@ -85,8 +90,9 @@ class FactoringService @Inject constructor(private val store: FactoringStore) {
         amount: Money,
         dueDate: LocalDate,
         key: String,
+        identity: String,
     ): Receivable {
-        val fingerprint = hash("RECEIVABLE", facilityId, debtorIco, invoiceNumber, amount, dueDate)
+        val fingerprint = hash("RECEIVABLE", facilityId, debtorIco, invoiceNumber, amount, dueDate, identity)
         return command(key, fingerprint, "RECEIVABLE", store::receivable) {
             val facility = store.facility(facilityId) ?: throw FactoringNotFoundException("Facility not found")
             if (store.debtorLimit(debtorIco) == null) throw FactoringNotFoundException("Global debtor limit not found")
@@ -103,7 +109,7 @@ class FactoringService @Inject constructor(private val store: FactoringStore) {
                 dueDate,
             )
             store.saveReceivable(receivable)
-            record(receivable.id, "RECEIVABLE_SUBMITTED", facility.sellerId, "value=$amount")
+            record(receivable.id, "RECEIVABLE_SUBMITTED", identity, "seller=${facility.sellerId},value=$amount")
             receivable.id to receivable
         }
     }
@@ -171,6 +177,7 @@ class FactoringService @Inject constructor(private val store: FactoringStore) {
             store.lockReceivable(receivableId)
             val receipt = store.receipt(receiptId) ?: throw FactoringNotFoundException("Receipt not found")
             val current = getReceivable(receivableId)
+            requireOpenForAccounting(current)
             val pending = store.allocationsForReceipt(receiptId).filter { it.journalId == null }
                 .fold(Money.ZERO) { sum, item -> sum + item.amount }
             val available = receipt.unallocated - pending
@@ -185,55 +192,133 @@ class FactoringService @Inject constructor(private val store: FactoringStore) {
         }
     }
 
+    /** Accepted here, applied to the receivable only once the ledger has the journal. */
     @Transactional
-    fun creditNote(receivableId: String, amount: Money, identity: String, key: String): Receivable =
-        changeReceivable(receivableId, identity, key, "CREDIT_NOTE", amount) {
-            ReceivableLifecycle.creditNote(it, amount)
+    fun creditNote(receivableId: String, amount: Money, identity: String, key: String): Receivable {
+        val fingerprint = hash("CREDIT_NOTE", receivableId, identity, amount)
+        return command(key, fingerprint, "RECEIVABLE", store::receivable) {
+            store.lockReceivable(receivableId)
+            val current = getReceivable(receivableId)
+            requireOpenForAccounting(current)
+            require(amount > Money.ZERO) { "Credit note must be positive" }
+            conflict { ReceivableLifecycle.creditNote(current, amount, reserveBalance(current)) }
+            val operation = accounting(AccountingKind.CREDIT_NOTE, id(), receivableId, amount, identity)
+            store.saveAccounting(operation)
+            record(receivableId, "CREDIT_NOTE_REQUESTED", identity, "operation=${operation.id},amount=$amount")
+            receivableId to current
         }
-
-    @Transactional
-    fun recourse(receivableId: String, identity: String, key: String): Receivable =
-        changeReceivable(receivableId, identity, key, "RECOURSE") { ReceivableLifecycle.recourse(it) }
-
-    @Transactional
-    fun completeFunding(receivableId: String, journalId: String, recordOnlyId: String) {
-        val completed =
-            conflict { ReceivableLifecycle.completeFunding(getReceivable(receivableId), journalId, recordOnlyId) }
-        store.saveReceivable(completed)
-        store.saveAccounting(
-            requireNotNull(store.accounting(receivableId)).copy(
-                status = AccountingStatus.RECORDED,
-                journalId = journalId,
-                recordOnlyId = recordOnlyId,
-            ),
-        )
-        record(receivableId, "RECEIVABLE_FUNDED", "accounting-worker", "journal=$journalId,recordOnly=$recordOnlyId")
     }
 
     @Transactional
-    fun completeAllocation(allocationId: String, journalId: String, recordOnlyId: String) {
-        val allocation = store.allocation(allocationId) ?: throw FactoringNotFoundException("Allocation not found")
-        val receipt = store.receipt(allocation.receiptId) ?: throw FactoringNotFoundException("Receipt not found")
-        val current = getReceivable(allocation.receivableId)
-        val updated = conflict { ReceivableLifecycle.applyPayment(current, allocation.amount) }
+    fun recourse(receivableId: String, identity: String, key: String): Receivable {
+        val fingerprint = hash("RECOURSE", receivableId, identity)
+        return command(key, fingerprint, "RECEIVABLE", store::receivable) {
+            store.lockReceivable(receivableId)
+            val current = getReceivable(receivableId)
+            requireOpenForAccounting(current)
+            val requested = conflict { ReceivableLifecycle.requestRecourse(current) }
+            store.saveReceivable(requested)
+            val operation =
+                accounting(AccountingKind.RECOURSE, receivableId, receivableId, current.outstandingValue, identity)
+            store.saveAccounting(operation)
+            record(receivableId, "RECOURSE_REQUESTED", identity, "operation=${operation.id},amount=${operation.amount}")
+            receivableId to requested
+        }
+    }
+
+    /**
+     * Applies one posted operation exactly once. [recordOnlyId] is absent only for a journal that
+     * moves no customer account, so there was nothing to record in the transaction service.
+     */
+    @Transactional
+    fun completeAccounting(operationId: String, journalId: String, recordOnlyId: String?) {
+        val requested = findAccounting(operationId)
+        // Same lock order as allocateReceipt: receipt first, then receivable.
+        val allocation = if (requested.kind == AccountingKind.COLLECTION) {
+            store.allocation(requested.aggregateId) ?: throw FactoringNotFoundException("Allocation not found")
+        } else {
+            null
+        }
+        allocation?.let { store.lockReceipt(it.receiptId) }
+        store.lockReceivable(requested.receivableId)
+        val operation = findAccounting(operationId)
+        if (operation.status == AccountingStatus.RECORDED) return
+        val current = getReceivable(operation.receivableId)
+        val updated = conflict { applied(operation, current, journalId, recordOnlyId) }
         store.saveReceivable(updated)
+        allocation?.let { completeReceipt(it, journalId, recordOnlyId) }
+        store.saveAccounting(
+            operation.copy(status = AccountingStatus.RECORDED, journalId = journalId, recordOnlyId = recordOnlyId),
+        )
+        record(current.id, completionEvent(operation.kind), WORKER, "journal=$journalId,recordOnly=$recordOnlyId")
+        if (operation.kind != AccountingKind.RESERVE_RELEASE && updated.status == ReceivableStatus.SETTLED) {
+            requestReserveRelease(updated)
+        }
+    }
+
+    private fun applied(
+        operation: AccountingOperation,
+        current: Receivable,
+        journalId: String,
+        recordOnlyId: String?,
+    ): Receivable = when (operation.kind) {
+        AccountingKind.FUNDING -> ReceivableLifecycle.completeFunding(current, journalId, recordOnlyId.orEmpty())
+        AccountingKind.COLLECTION -> ReceivableLifecycle.applyPayment(current, operation.amount)
+        AccountingKind.CREDIT_NOTE ->
+            ReceivableLifecycle.creditNote(current, operation.amount, reserveBalance(current))
+        AccountingKind.RECOURSE -> ReceivableLifecycle.completeRecourse(current)
+        AccountingKind.RESERVE_RELEASE -> current
+    }
+
+    private fun completeReceipt(allocation: Allocation, journalId: String, recordOnlyId: String?) {
+        val receipt = store.receipt(allocation.receiptId) ?: throw FactoringNotFoundException("Receipt not found")
         store.saveReceipt(receipt.copy(allocatedAmount = receipt.allocatedAmount + allocation.amount))
         store.saveAllocation(allocation.copy(journalId = journalId, recordOnlyId = recordOnlyId))
-        store.saveAccounting(
-            requireNotNull(store.accounting(allocationId)).copy(
-                status = AccountingStatus.RECORDED,
-                journalId = journalId,
-                recordOnlyId = recordOnlyId,
-            ),
-        )
-        record(current.id, "CASH_ALLOCATED", "accounting-worker", "journal=$journalId,recordOnly=$recordOnlyId")
     }
+
+    /** The seller gets the rest of the reserve once the invoice is fully paid. */
+    private fun requestReserveRelease(settled: Receivable) {
+        val amount = reserveBalance(settled)
+        if (amount == Money.ZERO) return
+        val operation = accounting(AccountingKind.RESERVE_RELEASE, settled.id, settled.id, amount, WORKER)
+        store.saveAccounting(operation)
+        record(settled.id, "RESERVE_RELEASE_REQUESTED", WORKER, "operation=${operation.id},amount=$amount")
+    }
+
+    private fun completionEvent(kind: AccountingKind) = when (kind) {
+        AccountingKind.FUNDING -> "RECEIVABLE_FUNDED"
+        AccountingKind.COLLECTION -> "CASH_ALLOCATED"
+        AccountingKind.CREDIT_NOTE -> "RECEIVABLE_CREDIT_NOTE"
+        AccountingKind.RECOURSE -> "RECEIVABLE_RECOURSE"
+        AccountingKind.RESERVE_RELEASE -> "RESERVE_RELEASED"
+    }
+
+    /**
+     * A posted journal cannot be taken back, so nothing may be posted that could fail to complete:
+     * the receivable must be funded and have no other operation in flight.
+     */
+    private fun requireOpenForAccounting(receivable: Receivable) {
+        if (receivable.status != ReceivableStatus.FUNDED) {
+            throw FactoringConflictException("The receivable is not funded")
+        }
+        if (store.hasUnfinishedAccounting(receivable.id)) {
+            throw FactoringConflictException("Another accounting operation on this receivable is not finished")
+        }
+    }
+
+    private fun reserveBalance(receivable: Receivable): Money {
+        val facility = store.facility(receivable.facilityId) ?: throw FactoringNotFoundException("Facility not found")
+        return FactoringCalculator.reserveBalance(receivable, facility.terms)
+    }
+
+    private fun findAccounting(id: String) =
+        store.accounting(id) ?: throw FactoringNotFoundException("Accounting operation not found")
 
     @Transactional
     fun retryAccounting(id: String, identity: String, key: String): AccountingOperation {
         val fingerprint = hash("RETRY_ACCOUNTING", id, identity)
         return command(key, fingerprint, "ACCOUNTING", store::accounting) {
-            val current = store.accounting(id) ?: throw FactoringNotFoundException("Accounting operation not found")
+            val current = findAccounting(id)
             if (current.status != AccountingStatus.FAILED) {
                 throw FactoringConflictException("Only a FAILED accounting operation can be retried")
             }
@@ -254,12 +339,17 @@ class FactoringService @Inject constructor(private val store: FactoringStore) {
         actor: String,
     ): AccountingOperation {
         val key = "factoring:${kind.name.lowercase()}:$aggregateId"
+        // FUNDING and COLLECTION keep the id they always had; the receivable's later operations need their own.
+        val transactionId = UUID.nameUUIDFromBytes(key.toByteArray()).toString()
+        val sharesReceivableId = kind == AccountingKind.RECOURSE || kind == AccountingKind.RESERVE_RELEASE
         return AccountingOperation(
-            id = aggregateId, kind = kind, aggregateId = aggregateId, receivableId = receivableId,
-            amount = amount, actor = actor, entryDate = LocalDate.now(),
-            transactionId = UUID.nameUUIDFromBytes(key.toByteArray()).toString(), idempotencyKey = key,
+            id = if (sharesReceivableId) transactionId else aggregateId, kind = kind, aggregateId = aggregateId, receivableId = receivableId,
+            amount = amount, actor = actor, entryDate = businessDate(),
+            transactionId = transactionId, idempotencyKey = key,
         )
     }
+
+    fun businessDate(): LocalDate = LocalDate.ofInstant(clock.instant(), BUSINESS_ZONE)
 
     @Transactional
     fun receivable(id: String): Receivable = getReceivable(id)
@@ -327,14 +417,13 @@ class FactoringService @Inject constructor(private val store: FactoringStore) {
         identity: String,
         key: String,
         action: String,
-        amount: Money? = null,
         change: (Receivable) -> Receivable,
     ): Receivable {
-        val fingerprint = hash(action, id, identity, amount ?: "")
+        val fingerprint = hash(action, id, identity, "")
         return command(key, fingerprint, "RECEIVABLE", store::receivable) {
             val updated = conflict { change(getReceivable(id)) }
             store.saveReceivable(updated)
-            record(id, "RECEIVABLE_$action", identity, amount?.toString() ?: updated.status.name)
+            record(id, "RECEIVABLE_$action", identity, updated.status.name)
             id to updated
         }
     }
@@ -372,7 +461,7 @@ class FactoringService @Inject constructor(private val store: FactoringStore) {
             (item.fundedAmount - minOf(item.collectedAmount, item.fundedAmount))
     }
     private fun record(aggregateId: String, type: String, actor: String, details: String) =
-        store.appendEvent(FactoringEvent(id(), aggregateId, type, actor, details, Instant.now()))
+        store.appendEvent(FactoringEvent(id(), aggregateId, type, actor, details, clock.instant()))
     private fun id() = UUID.randomUUID().toString()
     private fun hash(vararg values: Any): String {
         val canonical = values.joinToString("") { value -> value.toString().let { "${it.length}:$it" } }

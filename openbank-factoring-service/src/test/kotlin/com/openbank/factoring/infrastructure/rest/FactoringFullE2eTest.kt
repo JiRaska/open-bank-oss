@@ -29,6 +29,9 @@ class FactoringFullE2eTest {
     @jakarta.inject.Inject
     lateinit var service: FactoringService
 
+    @jakarta.inject.Inject
+    lateinit var store: com.openbank.factoring.application.port.out.FactoringStore
+
     private val seed = UUID.randomUUID().toString()
     private val debtorIco = (UUID.randomUUID().mostSignificantBits % 100000000).absoluteValue
         .toString().padStart(8, '0')
@@ -92,7 +95,7 @@ class FactoringFullE2eTest {
             .statusCode(200).body("status", equalTo("FUNDING_PENDING")).body("fundedAmount", equalTo("80000.00"))
         postJson("/receivables/$receivableId/funding", "e2e-fund-$seed", "{}")
             .statusCode(200).body("id", equalTo(receivableId)).body("fundedAmount", equalTo("80000.00"))
-        service.completeFunding(receivableId, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeAccounting(receivableId, UUID.randomUUID().toString(), UUID.randomUUID().toString())
     }
 
     @Test
@@ -109,7 +112,7 @@ class FactoringFullE2eTest {
             "e2e-allocation-$seed",
             """{"receivableId":"$receivableId"}""",
         ).statusCode(200).body("amount", equalTo("30000.00")).extract().path<String>("id")
-            .let { service.completeAllocation(it, UUID.randomUUID().toString(), it) }
+            .let { service.completeAccounting(it, UUID.randomUUID().toString(), it) }
         given().get("/receipts/$receiptId").then().statusCode(200)
             .body("allocatedAmount", equalTo("30000.00")).body("unallocated", equalTo("0.00"))
     }
@@ -122,13 +125,17 @@ class FactoringFullE2eTest {
             "/receivables/$receivableId/credit-notes",
             "e2e-credit-$seed",
             """{"amount":"10000.00"}""",
-        ).statusCode(200).body("outstandingValue", equalTo("60000.00"))
+        ).statusCode(200).body("outstandingValue", equalTo("70000.00"))
+        completePending(receivableId)
         postJson("/receivables/$receivableId/recourse", "e2e-recourse-$seed", "{}")
-            .statusCode(200).body("status", equalTo("RECOURSED")).body("recourseAmount", equalTo("60000.00"))
+            .statusCode(200).body("status", equalTo("RECOURSE_PENDING"))
+        completePending(receivableId)
         given().get("/receivables/$receivableId").then().statusCode(200)
             .body("originalValue", equalTo("100000.00"))
             .body("collectedAmount", equalTo("30000.00"))
             .body("creditedAmount", equalTo("10000.00"))
+            .body("status", equalTo("RECOURSED"))
+            .body("outstandingValue", equalTo("0.00"))
             .body("recourseAmount", equalTo("60000.00"))
             .body("verifiedBy", equalTo("alice"))
             .body("approvedBy", equalTo("bob"))
@@ -142,7 +149,7 @@ class FactoringFullE2eTest {
             "asOf",
             "2027-03-02",
         ).queryParam("facilityId", facilityId).get("/reports/aging").then().statusCode(200)
-            .body("find { it.bucket == 'DAYS_1_30' }.outstanding", equalTo("60000.00"))
+            .body("size()", equalTo(0))
         given().get("/facilities/$facilityId/dilution").then().statusCode(200)
             .body("dilutionRate", equalTo("0.100000"))
         given().get("/receivables/$receivableId/events").then().statusCode(200)
@@ -178,7 +185,7 @@ class FactoringFullE2eTest {
             .body("availableAdvance", equalTo("40000.00"))
         postJson("/receivables/$secondReceivableId/funding", "e2e-fund-second-$seed", "{}")
             .statusCode(200).body("status", equalTo("FUNDING_PENDING")).body("fundedAmount", equalTo("40000.00"))
-        service.completeFunding(secondReceivableId, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeAccounting(secondReceivableId, UUID.randomUUID().toString(), UUID.randomUUID().toString())
         val partialReceiptId = postJson(
             "/receipts",
             "e2e-partial-receipt-second-$seed",
@@ -189,7 +196,7 @@ class FactoringFullE2eTest {
             "e2e-partial-allocation-second-$seed",
             """{"receivableId":"$secondReceivableId"}""",
         ).statusCode(200).body("amount", equalTo("20000.00")).extract().path<String>("id")
-            .let { service.completeAllocation(it, UUID.randomUUID().toString(), it) }
+            .let { service.completeAccounting(it, UUID.randomUUID().toString(), it) }
         given().get("/receivables/$secondReceivableId").then().statusCode(200)
             .body("status", equalTo("FUNDED"))
             .body("outstandingValue", equalTo("30000.00"))
@@ -210,7 +217,7 @@ class FactoringFullE2eTest {
             "e2e-final-allocation-second-$seed",
             """{"receivableId":"$secondReceivableId"}""",
         ).statusCode(200).body("amount", equalTo("30000.00")).extract().path<String>("id")
-            .let { service.completeAllocation(it, UUID.randomUUID().toString(), it) }
+            .let { service.completeAccounting(it, UUID.randomUUID().toString(), it) }
         given().get("/receipts/$finalReceiptId").then().statusCode(200)
             .body("allocatedAmount", equalTo("30000.00")).body("unallocated", equalTo("10000.00"))
         given().get("/receivables/$secondReceivableId").then().statusCode(200)
@@ -224,12 +231,24 @@ class FactoringFullE2eTest {
             .body("eligibleAdvance", equalTo("40000.00")).body("availableAdvance", equalTo("40000.00"))
         given().queryParam("asOf", "2027-03-02").queryParam("facilityId", facilityId)
             .get("/reports/aging").then().statusCode(200)
-            .body("find { it.bucket == 'DAYS_1_30' }.outstanding", equalTo("60000.00"))
+            .body("size()", equalTo(0))
         given().get("/facilities/$facilityId/dilution").then().statusCode(200)
             .body("dilutionRate", equalTo("0.066667"))
         given().get("/receivables/$secondReceivableId/events").then().statusCode(200)
             .body("type", hasItems("RECEIVABLE_SUBMITTED", "RECEIVABLE_FUNDED", "CASH_ALLOCATED"))
             .body("findAll { it.type == 'CASH_ALLOCATED' }.size()", equalTo(2))
+        // 50 000 invoice, 40 000 advance, 500 fee: the seller is still owed 9 500.
+        val release = store.pendingAccounting().single { it.receivableId == secondReceivableId }
+        org.junit.jupiter.api.Assertions.assertEquals("RESERVE_RELEASE", release.kind.name)
+        org.junit.jupiter.api.Assertions.assertEquals("9500.00", release.amount.amount.toPlainString())
+        completePending(secondReceivableId)
+        given().get("/receivables/$secondReceivableId/events").then().statusCode(200)
+            .body("type", hasItems("RESERVE_RELEASED"))
+    }
+
+    private fun completePending(receivableId: String) {
+        val operation = store.pendingAccounting().single { it.receivableId == receivableId }
+        service.completeAccounting(operation.id, UUID.randomUUID().toString(), null)
     }
 
     private fun postJson(path: String, key: String, body: String) = given().contentType(ContentType.JSON)

@@ -36,6 +36,9 @@ interface FactoringStore {
     fun accounting(id: String): AccountingOperation?
     fun accountingFor(kind: String, aggregateId: String): AccountingOperation?
     fun pendingAccounting(): List<AccountingOperation>
+
+    /** True while any operation of the receivable is not RECORDED; a FAILED one still needs an operator. */
+    fun hasUnfinishedAccounting(receivableId: String): Boolean
     fun tryLockAccountingDispatch(): Boolean = true
     fun appendEvent(event: FactoringEvent)
     fun events(aggregateId: String): List<FactoringEvent>

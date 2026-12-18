@@ -83,6 +83,9 @@ paths:
   /api/v1/factoring/receivables/{id}/credit-notes:
     post:
       operationId: applyCreditNote
+      description: >-
+        Accepts the credit note; the amounts change once the ledger has the journal. It is paid from the
+        remaining reserve. 409 when it exceeds the reserve or another accounting operation is unfinished.
       parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AmountRequest'}}}}
       responses:
@@ -93,6 +96,8 @@ paths:
   /api/v1/factoring/receivables/{id}/recourse:
     post:
       operationId: recourseReceivable
+      description: >-
+        Starts handing the unpaid part back to the seller (RECOURSE_PENDING). RECOURSED once the ledger has the journal.
       parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       responses:
         '200': {$ref: '#/components/responses/Receivable'}
@@ -233,7 +238,7 @@ components:
         creditedAmount: {$ref: '#/components/schemas/Money'}
         recourseAmount: {$ref: '#/components/schemas/Money'}
         dueDate: {type: string, format: date}
-        status: {type: string, enum: [SUBMITTED, VERIFIED, APPROVED, FUNDING_PENDING, FUNDED, RECOURSED, SETTLED]}
+        status: {type: string, enum: [SUBMITTED, VERIFIED, APPROVED, FUNDING_PENDING, FUNDED, RECOURSE_PENDING, RECOURSED, SETTLED]}
         verifiedBy: {type: string, nullable: true}
         approvedBy: {type: string, nullable: true}
         fundingJournalId: {type: string, format: uuid, nullable: true}
@@ -255,7 +260,7 @@ components:
       type: object
       properties:
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [FUNDING, COLLECTION]}
+        kind: {type: string, enum: [FUNDING, COLLECTION, CREDIT_NOTE, RECOURSE, RESERVE_RELEASE]}
         aggregateId: {type: string, format: uuid}
         receivableId: {type: string, format: uuid}
         amount: {$ref: '#/components/schemas/Money'}

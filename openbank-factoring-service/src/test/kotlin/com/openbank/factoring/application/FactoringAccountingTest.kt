@@ -23,10 +23,11 @@ class FactoringAccountingTest {
 
     @Test
     fun `accounting day and event timestamps come from the shared clock`() {
-        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f")
-        service.setDebtorLimit("12345678", Money.czk("100000"), "l")
+        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f", "alice")
+        service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
         val invoice = service.submitReceivable(
             facility.id, "12345678", "INV-CLOCK", Money.czk("100000"), LocalDate.parse("2026-07-31"), "s",
+            "alice",
         )
         service.verify(invoice.id, "alice", "v")
         service.approve(invoice.id, "bob", "a")
@@ -34,13 +35,13 @@ class FactoringAccountingTest {
         service.fund(invoice.id, "bob", "fund")
 
         assertEquals(LocalDate.parse("2026-07-02"), store.accounting(invoice.id)?.entryDate)
-        assertEquals(Instant.parse("2026-07-01T23:30:00Z"), store.events.single().occurredAt)
+        assertEquals(setOf(Instant.parse("2026-07-01T23:30:00Z")), store.events.map { it.occurredAt }.toSet())
     }
 
     @Test
     fun `funding is pending until its stable journal and record-only references are durable`() {
-        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal("0.01"), "f")
-        service.setDebtorLimit("12345678", Money.czk("100000"), "l")
+        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal("0.01"), "f", "alice")
+        service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
         val invoice = service.submitReceivable(
             facility.id,
             "12345678",
@@ -48,6 +49,7 @@ class FactoringAccountingTest {
             Money.czk("100000"),
             LocalDate.parse("2027-01-31"),
             "s",
+            "alice",
         )
         service.verify(invoice.id, "alice", "v")
         service.approve(invoice.id, "bob", "a")
@@ -60,7 +62,7 @@ class FactoringAccountingTest {
 
         val journalId = UUID.randomUUID().toString()
         val transactionId = store.accountingFor("FUNDING", invoice.id)!!.transactionId
-        service.completeFunding(invoice.id, journalId, transactionId)
+        service.completeAccounting(invoice.id, journalId, transactionId)
         assertEquals(ReceivableStatus.FUNDED, service.receivable(invoice.id).status)
         assertEquals(journalId, service.receivable(invoice.id).fundingJournalId)
         assertEquals(transactionId, service.receivable(invoice.id).fundingRecordOnlyId)
@@ -69,8 +71,8 @@ class FactoringAccountingTest {
 
     @Test
     fun `a failed accounting operation retries without changing its accounting identity`() {
-        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f")
-        service.setDebtorLimit("12345678", Money.czk("100000"), "l")
+        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f", "alice")
+        service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
         val invoice = service.submitReceivable(
             facility.id,
             "12345678",
@@ -78,6 +80,7 @@ class FactoringAccountingTest {
             Money.czk("100000"),
             LocalDate.parse("2027-01-31"),
             "s",
+            "alice",
         )
         service.verify(invoice.id, "alice", "v")
         service.approve(invoice.id, "bob", "a")
@@ -111,8 +114,8 @@ class FactoringAccountingTest {
 
     @Test
     fun `allocation remains pending and completes exactly once`() {
-        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f")
-        service.setDebtorLimit("12345678", Money.czk("100000"), "l")
+        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f", "alice")
+        service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
         val invoice = service.submitReceivable(
             facility.id,
             "12345678",
@@ -120,18 +123,19 @@ class FactoringAccountingTest {
             Money.czk("100000"),
             LocalDate.parse("2027-01-31"),
             "s",
+            "alice",
         )
         service.verify(invoice.id, "alice", "v")
         service.approve(invoice.id, "bob", "a")
         service.fund(invoice.id, "carol", "fund")
-        service.completeFunding(invoice.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeAccounting(invoice.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
         val receipt = service.receiveCash("payment", Money.czk("100000"), "carol", "r")
         val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "alloc")
         assertEquals(AccountingStatus.PENDING, store.accounting(allocation.id)?.status)
         assertEquals(Money.czk("100000"), service.receipt(receipt.id).unallocated)
 
         val journalId = UUID.randomUUID().toString()
-        service.completeAllocation(allocation.id, journalId, allocation.id)
+        service.completeAccounting(allocation.id, journalId, allocation.id)
         assertEquals(Money.ZERO, service.receipt(receipt.id).unallocated)
         assertEquals(ReceivableStatus.SETTLED, service.receivable(invoice.id).status)
         assertNotNull(store.accounting(allocation.id)?.journalId)

@@ -37,6 +37,7 @@ class ReceivableEntity(
     @Column(name = "seller_id", nullable = false) var sellerId: String = "",
     @Column(name = "debtor_ico", nullable = false) var debtorIco: String = "",
     @Column(name = "invoice_number", nullable = false) var invoiceNumber: String = "",
+    @Column(name = "invoice_key", nullable = false) var invoiceKey: String = "",
     @Column(name = "original_value", nullable = false) var originalValue: BigDecimal = BigDecimal.ZERO,
     @Column(name = "outstanding_value", nullable = false) var outstandingValue: BigDecimal = BigDecimal.ZERO,
     @Column(name = "funded_amount", nullable = false) var fundedAmount: BigDecimal = BigDecimal.ZERO,
