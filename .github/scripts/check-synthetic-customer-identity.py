@@ -22,14 +22,18 @@
 #      service account, the one relay the edge forwards the taint through. Any other value lets
 #      a caller drop real activity out of the regulatory aggregates by sending one header.
 #      The value must be a literal in the container's `env`. One supplied through valueFrom,
-#      envFrom or a mounted property file cannot be read here, so it fails instead of passing.
-#      One principal is trusted only until a date (LEDGER_DATED_PRINCIPALS).
+#      envFrom or a property file in an in-tree ConfigMap cannot be judged here, so it fails.
+#      One principal is trusted only until a date (LEDGER_DATED_PRINCIPALS), read as a UTC date: the
+#      entry is valid until that day ends in UTC.
 #
 # WHAT IT DOES NOT DO
 #   It reads the committed realm template and standalone transfer persona. The live realm is
 #   imported from Vault and provisioned by kcadm
 #   (ADR-0331 D5), so this gate cannot see the running Keycloak. ADR-0331's Delivery check is
 #   the live half.
+#   It also cannot see a property file mounted from a ConfigMap or Secret that is not in this tree.
+#   envFrom with such a source is a finding; a volume mount of one is NOT, because secret and
+#   certificate mounts look the same.
 #
 # Exit: 0 clean; 2 findings; prints SUBJECTS=<n>.
 import argparse
@@ -54,6 +58,8 @@ PREFIX = "openbank-synthetic-"
 SA_PREFIX = "service-account-"
 ENV_NAME = "OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS"
 PROPERTY_NAME = "openbank.synthetic.trusted-principals"
+# The last segment finds the property in nested YAML too, inside a ConfigMap value or not.
+PROPERTY_LEAF = "trusted-principals"
 # The one principal a downstream service may trust: customer-edge's M2M identity, which
 # forwards the taint only after its own trusted-principal decision (UpstreamClient, #12050).
 RELAY_PRINCIPALS = {"service-account-openbank-edge"}
@@ -72,8 +78,7 @@ LEDGER_SEED_PRINCIPALS = {"service-account-openbank-synthetic-ledger-seed"}
 LEDGER_DATED_PRINCIPALS = {
     "service-account-openbank-factoring": {
         "expires": "2027-01-31",
-        "reason": "sandbox proof of concept, synthetic data only; account binding in ledger-service follows "
-                  "and must be in place before real use",
+        "reason": "synthetic data only, until ledger-service binds these journals to synthetic accounts",
     },
 }
 EXPIRY_WARN_DAYS = 14
@@ -180,7 +185,7 @@ def indirect_declarations(root: pathlib.Path) -> list[str]:
     env_from: list[tuple[str, str, dict]] = []
     for path in sorted(gatelib.rglob(root / GITOPS, "*.yaml")):
         text = gatelib.read_text(path, errors="replace")
-        if not any(s in text for s in (ENV_NAME, PROPERTY_NAME, "envFrom", "kind: ConfigMap")):
+        if not any(s in text for s in (ENV_NAME, PROPERTY_LEAF, "envFrom", "kind: ConfigMap")):
             continue
         rel = str(path.relative_to(root))
         try:
@@ -210,14 +215,16 @@ def _indirect(node):
         if is_env and not isinstance(node.get("value"), str):
             yield f"{ENV_NAME} has no literal value (valueFrom or empty), so the gate cannot read whom it trusts"
         for k, v in node.items():
-            if k == ENV_NAME or PROPERTY_NAME in str(k):
+            if k == ENV_NAME or PROPERTY_LEAF in str(k):
                 yield f"{ENV_NAME} is set through a data key, not a literal env value"
             elif not (is_env and k in ("name", "valueFrom")):
                 yield from _indirect(v)
     elif isinstance(node, list):
         for v in node:
             yield from _indirect(v)
-    elif isinstance(node, str) and (node == ENV_NAME or PROPERTY_NAME in node):
+    elif isinstance(node, str) and any(
+        (ENV_NAME in line or PROPERTY_LEAF in line) and not line.lstrip().startswith("#") for line in node.splitlines()
+    ):  # a comment, such as one in an embedded policy, sets nothing
         yield f"{ENV_NAME} is supplied indirectly, not as a literal env value"
 
 
@@ -411,6 +418,12 @@ def self_test() -> int:
         ("envFrom a ConfigMap outside the tree", from_cm, 1),
         ("envFrom a Secret", f"{config_map}  OTHER: x{pod}    envFrom: [{{secretRef: {{name: cm}}}}]\n", 1),
         ("envFrom with a prefix", f"{config_map}  OTHER: x{pod}    envFrom: [{{prefix: A_, configMapRef: {{name: cm}}}}]\n", 1),
+        ("ConfigMap data key named as the variable", f"{config_map}  {ENV_NAME}: {relay_ok}\n", 1),
+        ("ConfigMap data key named as the property", f"{config_map}  {PROPERTY_NAME}: {relay_ok}\n", 1),
+        ("nested YAML inside a ConfigMap value",
+         f"{config_map}  application.yaml: |\n    openbank:\n      synthetic:\n        trusted-principals: {relay_ok}\n", 1),
+        ("variable name inside a ConfigMap value", f"{config_map}  app.env: |\n    {ENV_NAME}={relay_ok}\n", 1),
+        ("variable name only in a comment inside a ConfigMap value", f"{config_map}  p.rego: |\n    # see {ENV_NAME}\n    x := 1\n", 0),
         ("property in a mounted file", f"{config_map}  override.properties: |\n    {PROPERTY_NAME}=alice\n", 1),
     ]
     for name, manifest, want in indirect_cases:
