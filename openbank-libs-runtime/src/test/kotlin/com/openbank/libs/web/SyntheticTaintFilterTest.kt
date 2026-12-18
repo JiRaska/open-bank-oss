@@ -87,6 +87,13 @@ class SyntheticTaintFilterTest {
         taintContext = SyntheticTaintContext()
     }
 
+    private fun filterWithRelay(method: java.lang.reflect.Method, holder: SyntheticTaintContext) =
+        SyntheticTaintRequestFilter().apply {
+            trustedPrincipals = Optional.empty()
+            taintContext = holder
+            resourceInfo = mockk { every { resourceMethod } returns method }
+        }
+
     @Test
     fun `a trusted principal asserting the header taints the request`() {
         val req = request(header = "true", principal = "service-account-openbank-canary")
@@ -212,6 +219,30 @@ class SyntheticTaintFilterTest {
     }
 
     @Test
+    fun `method relay can be guarded by an opt-in config property`() {
+        val property = "openbank.test.synthetic-relay-enabled"
+        val method = RelayFixture::class.java.getDeclaredMethod("transactionRelay")
+        val oldValue = System.getProperty(property)
+        try {
+            System.clearProperty(property)
+            val disabledHolder = SyntheticTaintContext()
+            filterWithRelay(method, disabledHolder).filter(
+                request("true", "service-account-openbank-transaction"),
+            )
+            assertThat(disabledHolder.tainted).isFalse()
+
+            System.setProperty(property, "true")
+            val enabledHolder = SyntheticTaintContext()
+            filterWithRelay(method, enabledHolder).filter(
+                request("true", "service-account-openbank-transaction"),
+            )
+            assertThat(enabledHolder.tainted).isTrue()
+        } finally {
+            if (oldValue == null) System.clearProperty(property) else System.setProperty(property, oldValue)
+        }
+    }
+
+    @Test
     fun `no header means real, and does not consult the principal at all`() {
         val req = request(header = null, principal = "service-account-openbank-canary")
 
@@ -305,4 +336,9 @@ class SyntheticTaintFilterTest {
             scope.captured.close()
         }
     }
+}
+
+private class RelayFixture {
+    @SyntheticTaintRelay("openbank-transaction", enabledProperty = "openbank.test.synthetic-relay-enabled")
+    fun transactionRelay() = Unit
 }
