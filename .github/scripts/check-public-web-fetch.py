@@ -66,7 +66,7 @@
 #   - RESIDUAL, not covered: a remote Helm chart is rendered by Argo, not here. One that hardcodes
 #     metadata.namespace to the exempt namespace (or the watcher's label) is NOT visible to this
 #     gate. The control for that is an Argo AppProject `destinations` allowlist, which does not
-#     exist today (tracking issue to be linked);
+#     exist today (#19244);
 #   - namespaces are resolved from the nearest ancestor kustomization.yaml `namespace:` (which
 #     overrides metadata.namespace), else metadata.namespace; an agent-plane workload or a
 #     NetworkPolicy with neither is a finding — never assumed `default`;
@@ -890,6 +890,7 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
     findings += _exemption_structure_findings(docs_by_path)
     findings += _remote_kustomize_findings(docs_by_path)
     findings += _argo_kind_findings(docs_by_path)
+    findings += _unmodelled_key_findings(docs_by_path)
     findings += _kustomize_exempt_name_findings(docs_by_path, read_text)
     findings += _exemption_namespace_findings(docs_by_path, kns)
     return findings
@@ -982,9 +983,8 @@ def _exemption_structure_findings(docs_by_path: dict[str, list[dict] | None]) ->
                     problems.append(f"repoURL {src.get('repoURL')!r} is not this repository")
                 if _app_dest_ns(a) != d_ns:
                     problems.append(f"destination.namespace {_app_dest_ns(a)!r} != {d_ns}")
-                for k in ("kustomize", "helm", "plugin"):
-                    if k in src:
-                        problems.append(f"source has a {k} block")
+                if "helm" in src:  # kustomize/plugin are rejected on every Application (APP_SOURCE_KEYS)
+                    problems.append("source has a helm block")
                 if directory is not None and (not isinstance(directory, dict)
                                               or set(directory) - {"recurse"} or directory.get("recurse")):
                     problems.append(f"directory options {directory!r} (only recurse: false allowed)")
@@ -1059,8 +1059,37 @@ def _argo_kind_findings(docs_by_path: dict[str, list[dict] | None]) -> list[str]
     return findings
 
 
-PATCH_KEYS = ("patches", "patchesStrategicMerge", "patchesJson6902", "transformers", "generators",
-              "replacements", "configurations")
+# Closed vocabularies, derived from the tree on 2026-12-18 (22 kustomizations, 123 Applications).
+# A feature this gate does not model can rename, relabel or re-home a pod after the manifests were
+# judged (replacements, vars, helmCharts, labels, generators, source.kustomize, source.plugin, ...),
+# so an unknown KEY is a finding rather than one more deny case. Extend only together with code
+# that judges the new key.
+KUSTOMIZATION_KEYS = {"apiVersion", "kind", "resources", "components", "namespace", "patches", "openapi"}
+APP_SPEC_KEYS = {"project", "source", "sources", "destination", "syncPolicy", "ignoreDifferences"}
+# `helm` is the accepted residual described in the header (#19244).
+APP_SOURCE_KEYS = {"repoURL", "targetRevision", "path", "directory", "chart", "helm"}
+
+
+def _unmodelled_key_findings(docs_by_path: dict[str, list[dict] | None]) -> list[str]:
+    findings = []
+    for path, docs in sorted(docs_by_path.items()):
+        for doc in docs or []:
+            if not isinstance(doc, dict):
+                continue
+            if posixpath.basename(path) in KUSTOMIZATION_FILES:
+                for k in sorted(set(map(str, doc)) - KUSTOMIZATION_KEYS):
+                    findings.append(f"{path}: kustomization key `{k}` is not in KUSTOMIZATION_KEYS — this gate "
+                                    f"does not model what it changes")
+            elif doc.get("kind") == "Application" and str(doc.get("apiVersion", "")).startswith("argoproj.io/"):
+                name = doc["metadata"].get("name") if isinstance(doc.get("metadata"), dict) else None
+                spec = doc.get("spec") if isinstance(doc.get("spec"), dict) else {}
+                for k in sorted(set(map(str, spec)) - APP_SPEC_KEYS):
+                    findings.append(f"{path}: Application {name} spec key `{k}` is not in APP_SPEC_KEYS")
+                for src in _app_sources(doc):
+                    for k in sorted(set(map(str, src)) - APP_SOURCE_KEYS):
+                        findings.append(f"{path}: Application {name} source key `{k}` is not in APP_SOURCE_KEYS — "
+                                        f"it can change what is applied after this gate judged it")
+    return findings
 
 
 def _strings(obj):
@@ -1085,7 +1114,7 @@ def _strings(obj):
 
 
 def _kustomize_exempt_name_findings(docs_by_path: dict[str, list[dict] | None], read_text) -> list[str]:
-    """No kustomization, inline patch or referenced patch/transformer file may name an exempt
+    """No kustomization, inline patch or file referenced by `patches` may name an exempt
     namespace or workload: it could move or relabel a pod into the exemption after rendering.
     `resources` are excluded — they are manifests, judged as such (the fetch broker's own ingress
     policy names the watcher as a peer). read_text(path) supplies files that are not mappings
@@ -1103,31 +1132,32 @@ def _kustomize_exempt_name_findings(docs_by_path: dict[str, list[dict] | None], 
             if hits(doc):
                 findings.append(f"{path}: kustomization names the exempt {hits(doc)} — it could patch a "
                                 f"workload into the exemption")
-            for ref in _kustomization_refs(doc, keep_remote=False, keys=PATCH_KEYS):
+            for ref in _kustomization_refs(doc, keys=("patches",)):
                 tgt = posixpath.normpath(posixpath.join(posixpath.dirname(path), ref))
-                under = [p for p in docs_by_path if p.startswith(tgt + "/")]
-                for f in under or [tgt]:
-                    objs = docs_by_path.get(f)
-                    if read_text is not None:
-                        try:
-                            objs = list(gatelib.loads_all(read_text(f)))
-                        except Exception:  # noqa: BLE001 -- missing or unparseable: fail closed below
-                            objs = None
-                    if objs is None:
-                        findings.append(f"{path}: referenced patch file {f} cannot be read — cannot be cleared")
-                    elif hits(objs):
-                        findings.append(f"{path}: referenced patch file {f} names the exempt {hits(objs)} — it "
-                                        f"could patch a workload into the exemption")
+                if tgt.startswith("/") or tgt == ".." or tgt.startswith("../"):
+                    findings.append(f"{path}: patch path {ref} points outside the repository")
+                    continue
+                objs = docs_by_path.get(tgt)
+                if read_text is not None:
+                    try:
+                        objs = list(gatelib.loads_all(read_text(tgt)))
+                    except Exception:  # noqa: BLE001 -- missing or unparseable: fail closed below
+                        objs = None
+                if objs is None:
+                    findings.append(f"{path}: referenced patch file {tgt} cannot be read — cannot be cleared")
+                elif hits(objs):
+                    findings.append(f"{path}: referenced patch file {tgt} names the exempt {hits(objs)} — it "
+                                    f"could patch a workload into the exemption")
     return findings
 
 
 def _kustomization_refs(doc, keep_remote: bool = False, keys=None) -> list[str]:
-    """Paths a kustomization pulls in: resources, components, bases, and patch files."""
+    """Paths a kustomization pulls in. Every other path-bearing key is rejected outright by
+    KUSTOMIZATION_KEYS."""
     if not isinstance(doc, dict):
         return []
     refs: list[str] = []
-    for key in keys or ("resources", "components", "bases", "patchesStrategicMerge", "patches",
-                        "patchesJson6902", "transformers", "generators"):
+    for key in keys or ("resources", "components", "patches"):
         for e in doc.get(key) or []:
             if isinstance(e, str):
                 refs.append(e)
@@ -1650,7 +1680,9 @@ def self_test() -> int:
         ("(b) a second Application sourcing the component", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/apps/deep/two.yaml": [argo_app(ddir)]}, "(b) exactly one"),
         ("(b) bound Application with a kustomize block", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
-            .__setitem__("kustomize", {"commonLabels": WLAB}), d)[1])(decl(FIX_CIDRS[:1])), "kustomize block"),
+            .__setitem__("kustomize", {"commonLabels": WLAB}), d)[1])(decl(FIX_CIDRS[:1])), "source key `kustomize`"),
+        ("(b) bound Application with a helm block", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
+            .__setitem__("helm", {"values": "x"}), d)[1])(decl(FIX_CIDRS[:1])), "helm block"),
         ("(b) bound Application from another repo", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
             .__setitem__("repoURL", "https://github.com/evil/open-bank-oss-fork.git"), d)[1])(decl(FIX_CIDRS[:1])), "not this repository"),
         ("(b) bound Application with directory.recurse", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
@@ -1681,7 +1713,27 @@ def self_test() -> int:
             "o/kustomization.yaml": [{"patches": [{"patch": 'metadata:\n  labels:\n    a: "\\x72egulatory-obligations-watcher"\n'}]}]},
          "kustomization names the exempt"),
         ("labels transformer naming the exempt label", {**decl(FIX_CIDRS[:1]),
-            "o/kustomization.yaml": [{"commonLabels": WLAB}]}, "kustomization names the exempt"),
+            "o/kustomization.yaml": [{"commonLabels": WLAB}]}, "kustomization key `commonLabels`"),
+        ("replacements copying the name out of a ConfigMap", {**decl(FIX_CIDRS[:1]), "o/kustomization.yaml": [{"resources": ["cm.yaml"],
+            "replacements": [{"source": {"kind": "ConfigMap", "name": "c", "fieldPath": "data.x"},
+                              "targets": [{"select": {"kind": "Deployment"}, "fieldPaths": ["metadata.namespace"]}]}]}]},
+         "kustomization key `replacements`"),
+        ("vars", {**decl(FIX_CIDRS[:1]), "o/kustomization.yaml": [{"vars": [{"name": "NS", "objref": {"kind": "ConfigMap", "name": "c"}}]}]},
+         "kustomization key `vars`"),
+        ("helmCharts with a valuesFile", {**decl(FIX_CIDRS[:1]), "o/kustomization.yaml": [{"helmCharts": [
+            {"name": "x", "repo": "https://charts.example", "valuesFile": "v.yaml"}]}]}, "kustomization key `helmCharts`"),
+        ("unknown key in a kind: Component", {**decl(FIX_CIDRS[:1]), "o/kustomization.yaml": [{"kind": "Component",
+            "configMapGenerator": [{"name": "c"}]}]}, "kustomization key `configMapGenerator`"),
+        ("unrelated Application with source.kustomize.namespace", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            (lambda a: (a["spec"]["source"].__setitem__("kustomize", {"namespace": decl_ns}), a)[1])(argo_app("c/other", ns="other"))]},
+         "source key `kustomize`"),
+        ("unrelated Application with source.plugin in sources[]", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            {"apiVersion": "argoproj.io/v1alpha1", "kind": "Application", "metadata": {"name": "u", "namespace": "argocd"},
+             "spec": {"sources": [{"repoURL": "x", "path": "c/other", "plugin": {"name": "p"}}], "destination": {"namespace": "other"}}}]},
+         "source key `plugin`"),
+        ("Application with spec.sourceHydrator", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
+            (lambda a: (a["spec"].__setitem__("sourceHydrator", {"drySource": {"path": "c"}}), a)[1])(argo_app("c/other", ns="other"))]},
+         "spec key `sourceHydrator`"),
         ("referenced patch file naming the exempt namespace", {**decl(FIX_CIDRS[:1]),
             "o/kustomization.yaml": [{"patches": [{"path": "p.yaml"}]}], "o/p.yaml": [{"metadata": {"namespace": decl_ns}}]},
          "referenced patch file o/p.yaml names"),
@@ -1732,6 +1784,12 @@ def self_test() -> int:
     ok = any("referenced patch file o/p.yaml names" in x for x in _f)
     failed += not ok
     print(f"  {'ok ' if ok else 'BAD'} argo/JSON 6902 (list) patch file naming the exempt namespace: findings={len(_f)}")
+    for ref in ("../../p.yaml", "/etc/p.yaml"):  # readable and harmless, so only the confinement can object
+        _f = evaluate_network({**decl(FIX_CIDRS[:1]), "o/kustomization.yaml": [{"patches": [{"path": ref}]}]},
+                              mods, allowlist_loader=fix_loader, read_text=lambda _p: "spec: {replicas: 2}\n")
+        ok = any("outside the repository" in x for x in _f)
+        failed += not ok
+        print(f"  {'ok ' if ok else 'BAD'} argo/patch path {ref} escaping the repository: findings={len(_f)}")
     # The Argo layer itself: own dir always, subdirs only with directory.recurse; meta wins.
     lay = _kustomize_namespaces({"apps/a.yaml": [argo_app("c/x")], "apps/b.yaml": [argo_app("c/y", recurse=True, ns="ry")]})
     rcases = [
