@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+# See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+#
+# Daily whole-tree half of the `dependency-intake` gate (ADR-0409). The gate asks about the
+# packages a PR adds; a version can be reported as malicious after it was merged, so this asks
+# about every locked package again. It fails on a finding and when OSV cannot be read.
+name: Malicious package watch
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: malicious-package-watch
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: every locked package against the OSV malicious-package feed
+    if: github.event_name != 'schedule' || vars.SCHEDULES_PAUSED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install PyYAML
+        run: bash .github/scripts/install-pyyaml-hash-pinned.sh
+      - name: Self-test (offline)
+        run: python3 -I .github/scripts/check-malicious-packages.py --self-test
+      - name: Look up every locked package
+        run: python3 -I .github/scripts/check-malicious-packages.py --all

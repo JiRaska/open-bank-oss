@@ -240,6 +240,26 @@ gates:
     run: |
       python3 -I .github/scripts/check-dependency-bump-verification.py --base "${PR_DIFF_BASE}"
 
+  # A hijacked release has no CVE, so neither dependency-review nor the image scans can refuse it.
+  # This asks OSV about the packages a PR adds to any lockfile, and nothing when it adds none, so
+  # an OSV outage can only hold up PRs that change dependencies. It exits 2 when OSV cannot be
+  # read. Whole-tree re-checks run daily in malicious-package-watch.yml.
+  - id: dependency-intake
+    name: "No known-malicious package enters a lockfile; Dependabot waits before new versions (ADR-0409, #19302, enforced)"
+    group: supplychain
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    rationale: "Dependabot patch bumps for npm and gradle merge without a human, and a hijacked release carries no CVE or severity for dependency-review to match. The OSV malicious-package feed lists such versions; every live lookup also asks about a known-malicious control version, so an empty answer cannot read as clean."
+    review_after: "2027-06-18"
+    budget_seconds: 90
+    min_subjects: 3000   # 6907 locked packages on 2026-12-18
+    selftest_inputs: [".github/scripts/check-malicious-packages.py"]
+    selftest: python3 -I .github/scripts/check-malicious-packages.py --self-test
+    selftest_expect: pass
+    run: |
+      python3 -I .github/scripts/check-malicious-packages.py --base "${PR_DIFF_BASE}"
+
   - id: test-intelligence-ecosystem
     name: "Test Intelligence producer/runtime/projection contract (ADR-0273, enforced)"
     group: kotlin
