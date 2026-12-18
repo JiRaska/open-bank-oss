@@ -4777,7 +4777,7 @@ gates:
     mode: enforced
     rationale: "A new action granted to a legal role would otherwise be within reach of every WRITE elevation without anyone having decided that it should be."
     review_after: "2027-06-30"
-    verified: "2026-12-18: 111 endpoints in three services read and classified. The self-test changes a copy of the real sources: an unclassified action is red in five shapes, an endpoint without @Authorize in eleven, and so are an unreadable action or role, a removed, double, stale or invalid entry, and a list that contradicts the HTTP method."
+    verified: "2026-12-18: 111 endpoints in three services read and classified. The self-test changes a copy of the real sources: an unclassified action is red in five shapes, an endpoint without @Authorize in eleven, an exception whose access changed in fourteen, and so are an unreadable action or role, a removed, double, stale or invalid entry, and a list that contradicts the HTTP method."
     budget_seconds: 90                   # the self-test re-reads three services per case
     min_subjects: 100                    # endpoints read, 111 at introduction
     run: |
@@ -4789,8 +4789,19 @@ gates:
       - "openbank-libs/governance/rules.yaml"
       - "openbank-libs/governance/policies/rest.rego"
       - "openbank-infra/opa/policies/agents.rego"
+      - "openbank-libs-detekt-rules/src/main/"
       - "openbank-libs-domain/src/main/"
+      - "openbank-libs-finance/src/main/"
+      - "openbank-libs-fincrime/src/main/"
+      - "openbank-libs-iso20022/src/main/"
+      - "openbank-libs-legal/src/main/"
+      - "openbank-libs-lending/src/main/"
+      - "openbank-libs-market/src/main/"
+      - "openbank-libs-restriction/src/main/"
       - "openbank-libs-runtime/src/main/"
+      - "openbank-libs-temporal/src/main/"
+      - "openbank-libs-testing/src/main/"
+      - "openbank-libs/src/main/"
       - "openbank-legal-process-service/src/main/"
       - "openbank-account-service/src/main/"
       - "openbank-balance-service/src/main/"
