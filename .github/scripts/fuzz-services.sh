@@ -159,19 +159,20 @@ set -uo pipefail
 # bare "Could not resolve": a coordinate that does not exist prints that too, and it is a real
 # defect in the change, not weather.
 # Gradle prints a timeout or a reset on the line AFTER `Could not GET`, so that line alone counts.
-DEP_FETCH_FAILURE="Received status code (429|5[0-9][0-9]) from server|Could not (GET|HEAD) '"
+# The status line alone does not count: an application can log the same words about its own feed.
+DEP_FETCH_FAILURE="Could not (GET|HEAD) '"
+DEP_FETCH_CAUSE="${DEP_FETCH_FAILURE}|Received status code [0-9]+ from server"
 
 classify_boot_failure () {
   local svc="$1" label="$2" BOOTLOG="$3" waited="$4"
   # A dependency the build could not download also prints BUILD FAILED, but the application never
   # started, so it says nothing about the service. Measured on run 50277635464: lending-service was
   # reported as "a finding about the service" for an HTTP 429 from Maven Central.
-  # An application that did start to boot can log the same words about a feed of its own, so a
-  # real start failure wins.
-  if ! grep -aqE 'Failed to start (application|quarkus)' "${BOOTLOG}" 2>/dev/null \
+  # A start failure always wins: once the application ran, the download is not the story.
+  if ! grep -aqE 'Failed to start (application|quarkus)|FATAL: ' "${BOOTLOG}" 2>/dev/null \
     && grep -aqE "${DEP_FETCH_FAILURE}" "${BOOTLOG}" 2>/dev/null; then
     echo "::error::[${svc}] DEPENDENCY DOWNLOAD FAILED before boot (${label}) — HARNESS ERROR, the application was never started; nothing here is a finding about the service"
-    grep -aE "${DEP_FETCH_FAILURE}" "${BOOTLOG}" 2>/dev/null | head -3 || true
+    grep -aE "${DEP_FETCH_CAUSE}" "${BOOTLOG}" 2>/dev/null | head -3 || true
     return
   fi
   local CRASH
@@ -352,6 +353,23 @@ EOF
   case "$(classify_boot_failure svc-crash "authz ON" "${ST_TMP}/crash-503.log" 180 2>&1)" in
     *"CRASHED during boot"*) ;;
     *) echo "SELF-TEST FAIL 2i: an application crash was excused as a download failure"; ST_RC=1 ;;
+  esac
+  # Control 2j: a database refusal next to an unrelated 503. 2k: the 503 with no crash line at all.
+  cat > "${ST_TMP}/fatal-503.log" <<'EOF'
+FATAL: password authentication failed for user "x"
+   > Could not GET 'https://repo.maven.apache.org/maven2/a/b/1/b-1.pom'.
+ERROR [com.openbank.Feed] Received status code 503 from server
+BUILD FAILED in 40s
+EOF
+  printf '%s\n' 'ERROR [com.openbank.Feed] Received status code 503 from server' 'BUILD FAILED in 40s' \
+    > "${ST_TMP}/feed-503.log"
+  case "$(classify_boot_failure svc-fatal "authz ON" "${ST_TMP}/fatal-503.log" 180 2>&1)" in
+    *"CRASHED during boot"*) ;;
+    *) echo "SELF-TEST FAIL 2j: a FATAL database refusal was excused as a download failure"; ST_RC=1 ;;
+  esac
+  case "$(classify_boot_failure svc-feed "authz ON" "${ST_TMP}/feed-503.log" 180 2>&1)" in
+    *"CRASHED during boot"*) ;;
+    *) echo "SELF-TEST FAIL 2k: the application's own 503 was taken for a download failure"; ST_RC=1 ;;
   esac
   # Control 2g: named OIDC clients are found, and a key outside the block is not.
   cat > "${ST_TMP}/app.yaml" <<'EOF'
@@ -572,7 +590,7 @@ subprocess.run(
   kill "$ST_UNRELATED" 2>/dev/null || true
   wait "$ST_UNRELATED" 2>/dev/null || true
   rm -rf "${ST_TMP}"
-  [ "${ST_RC}" = 0 ] && echo "self-test OK (9 controls)" || echo "self-test FAILED"
+  [ "${ST_RC}" = 0 ] && echo "self-test OK" || echo "self-test FAILED"
   exit "${ST_RC}"
 fi
 
