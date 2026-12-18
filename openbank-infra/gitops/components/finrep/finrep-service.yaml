@@ -44,7 +44,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: finrep-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finrep-service:sandbox-5c04cc2a@sha256:8d67f5d05ae6ee436bdf878850dc0b2aafc787820580e274eebd6bb8c336807b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finrep-service:sandbox-fa14ec15@sha256:cca02fbce4aac44d7c3803c98f5b27e0e86cdbf7ee3bca78f4fb82031d0d2037
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -193,6 +193,12 @@
         {
           "name": "memory:admin"
         }
+      ],
+      "sandbox-posture-reports": [
+        {
+          "name": "viewer",
+          "description": "Read private sandbox posture reports"
+        }
       ]
     }
   },
@@ -976,6 +982,18 @@
       ],
       "protocolMappers": [
         {
+          "name": "legal-process-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openbank-legal-process-service",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
           "name": "regulatory-watcher-audience",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
@@ -1673,6 +1691,7 @@
         "https://memory.open-bank.tech"
       ],
       "attributes": {
+        "login_theme": "developer-memory",
         "pkce.code.challenge.method": "S256"
       },
       "defaultClientScopes": [
@@ -2414,6 +2433,37 @@
       "defaultClientScopes": ["profile", "email", "roles", "acr"],
       "attributes": { "minimum.acr.value": "mfa", "id.token.signed.response.alg": "RS256" },
       "authenticationFlowBindingOverrides": { "browser": "d735dbf2-1d7b-4ee2-8374-d682069e994a" }
+    },
+    {
+      "clientId": "sandbox-posture-reports",
+      "name": "Sandbox posture reports",
+      "description": "Confidential browser client for the sandbox posture-report SSO proxy. Access requires the client role viewer.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "clientAuthenticatorType": "client-secret",
+      "secret": "__SANDBOX_POSTURE_REPORTS_CLIENT_SECRET__",
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["https://posture-sandbox.open-bank.tech/oauth2/callback"],
+      "webOrigins": ["https://posture-sandbox.open-bank.tech"],
+      "attributes": { "pkce.code.challenge.method": "S256", "backchannel.logout.session.required": "true", "backchannel.logout.revoke.offline.tokens": "false" },
+      "protocolMappers": [
+        {
+          "name": "posture-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": { "included.client.audience": "sandbox-posture-reports", "id.token.claim": "false", "access.token.claim": "true", "userinfo.token.claim": "false" }
+        }
+      ],
+      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "basic", "email"],
+      "optionalClientScopes": ["address", "phone", "offline_access", "organization", "microprofile-jwt"]
     }
   ],
   "scopeMappings": [
@@ -2478,6 +2528,12 @@
     { "client": "openbao", "roles": ["ROLE_ADMIN", "ROLE_MERGE_RECORDER", "ROLE_OPERATOR", "ROLE_VIEWER", "ROLE_MARKETING", "ROLE_API", "ROLE_PENSION_LEGAL_COUNSEL", "ROLE_PENSION_PRODUCT_OWNER", "ROLE_KYC", "ROLE_KYC_OPENER", "ROLE_KYC_REVIEWER", "ROLE_COMPLIANCE", "ROLE_AUDITOR", "ROLE_DPO", "ROLE_SUPERVISOR", "ROLE_PAYMENTS", "ROLE_CREDIT_RISK", "ROLE_LENDING_OFFICER", "ROLE_COMMS_EDITOR", "ROLE_COMMS_APPROVER", "PENSION_LEGAL_APPROVER", "PENSION_PRODUCT_OWNER", "ROLE_RISK", "ROLE_FINANCE", "ROLE_TREASURY_DEALER", "ROLE_TREASURY_APPROVER", "ROLE_TREASURY_SENIOR_APPROVER", "ROLE_DEMO", "ROLE_TREASURY_BACK_OFFICE", "ROLE_TREASURY_REFERENCE_EDITOR"] }
   ],
   "clientScopeMappings": {
+      "sandbox-posture-reports": [
+        {
+          "client": "sandbox-posture-reports",
+          "roles": ["viewer"]
+        }
+      ],
       "developer-memory": [
         {
           "client": "developer-memory-console",
@@ -2542,7 +2598,10 @@
         "ROLE_ADMIN",
         "ROLE_OPERATOR",
         "ROLE_VIEWER"
-      ]
+      ],
+      "clientRoles": {
+        "sandbox-posture-reports": ["viewer"]
+      }
     },
     {
       "username": "demo@openbank.local",
@@ -3082,6 +3141,17 @@
           "userName": "system:serviceaccount:platform:openbank-agent"
         }
       ]
+    },
+    {
+      "username": "sandbox-posture-viewer",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Sandbox",
+      "lastName": "Posture",
+      "email": "sandbox-posture-viewer@example.invalid",
+      "clientRoles": {
+        "sandbox-posture-reports": ["viewer"]
+      }
     }
   ],
   "attributes": {

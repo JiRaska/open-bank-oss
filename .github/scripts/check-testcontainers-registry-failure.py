@@ -26,7 +26,8 @@ completely wrong explanation. The failure is MISDIAGNOSED BY CONSTRUCTION — it
 signal is missing, it is that a more legible and incorrect signal is printed above it.
 
 This script reads the JUnit XML that Gradle writes for the failing tests and, if the stack traces
-carry a registry-fetch signature, prints a `::error` naming Docker Hub and recommending a re-run.
+carry a registry-fetch signature, prints a `::error` scoped to those failure entries. It reports
+unclassified failures separately so a mixed job cannot be presented as registry-only.
 
 WHY THE JUnit XML AND NOT THE CONSOLE LOG
 -----------------------------------------
@@ -71,6 +72,7 @@ import pathlib
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from typing import NamedTuple
 
 # The discriminating signature. Testcontainers raises this ONLY on a failure to obtain an image.
 PRIMARY = "ContainerFetchException"
@@ -85,8 +87,8 @@ CORROBORATING = (
 )
 
 
-def failure_texts(xml_path: pathlib.Path) -> list[str]:
-    """Return the text of every <failure>/<error> element, or [] if the file is unparseable.
+def failure_texts(xml_path: pathlib.Path) -> list[str] | None:
+    """Return the text of every <failure>/<error> element, or None if the file is unreadable.
 
     Parsing rather than grepping is what keeps a test name or a source comment mentioning
     `ContainerFetchException` from triggering a false positive.
@@ -94,7 +96,7 @@ def failure_texts(xml_path: pathlib.Path) -> list[str]:
     try:
         root = ET.parse(xml_path).getroot()
     except (ET.ParseError, OSError):
-        return []
+        return None
     out = []
     for el in root.iter():
         if el.tag in ("failure", "error"):
@@ -102,17 +104,45 @@ def failure_texts(xml_path: pathlib.Path) -> list[str]:
     return out
 
 
-def scan(results_dir: pathlib.Path) -> tuple[bool, set[str]]:
-    """(registry failure seen?, set of matched signatures) across every JUnit XML under the dir."""
-    matched: set[str] = set()
+class RegistryScan(NamedTuple):
+    signatures: set[str]
+    registry_failures: int
+    unclassified_failures: int
+    unreadable_reports: int
+
+
+def scan(results_dir: pathlib.Path) -> RegistryScan:
+    signatures: set[str] = set()
+    registry_failures = unclassified_failures = unreadable_reports = 0
     for xml_path in sorted(results_dir.rglob("*.xml")):
-        for text in failure_texts(xml_path):
-            if PRIMARY in text:
-                matched.add(PRIMARY)
-            for sig in CORROBORATING:
-                if sig in text:
-                    matched.add(sig)
-    return (bool(matched), matched)
+        texts = failure_texts(xml_path)
+        if texts is None:
+            unreadable_reports += 1
+            continue
+        for text in texts:
+            matched = {signature for signature in (PRIMARY, *CORROBORATING) if signature in text}
+            if matched:
+                signatures.update(matched)
+                registry_failures += 1
+            else:
+                unclassified_failures += 1
+    return RegistryScan(signatures, registry_failures, unclassified_failures, unreadable_reports)
+
+
+def annotation(service: str, report: RegistryScan) -> str:
+    matched = ", ".join(sorted(report.signatures))
+    details = (
+        f"{report.registry_failures} JUnit failure entries for {service} contain Docker registry "
+        f"fetch signatures ({matched})."
+    )
+    if report.unclassified_failures or report.unreadable_reports:
+        details += (
+            f" Inspect {report.unclassified_failures} unclassified failure entries and "
+            f"{report.unreadable_reports} unreadable JUnit reports separately."
+        )
+    else:
+        details += " A fresh runner can retry the failed image pulls."
+    return f"::error title=Docker registry fetch failure detected::{details}"
 
 
 def self_test() -> int:
@@ -141,14 +171,24 @@ Status 500: {"message":"Get \\"https://registry-1.docker.io/v2/\\": context dead
         (d / "hit" / "TEST-a.xml").write_text(hit_xml)
         (d / "miss" / "TEST-b.xml").write_text(miss_xml)
 
-        seen, sigs = scan(d / "hit")
-        if not seen or PRIMARY not in sigs:
-            print(f"SELF-TEST FAIL: registry failure not detected (matched={sorted(sigs)})")
+        hit = scan(d / "hit")
+        if hit.registry_failures != 1 or PRIMARY not in hit.signatures:
+            print(f"SELF-TEST FAIL: registry failure not detected ({hit})")
             ok = False
 
-        seen, sigs = scan(d / "miss")
-        if seen:
-            print(f"SELF-TEST FAIL: false positive on prose-about-the-code (matched={sorted(sigs)})")
+        miss = scan(d / "miss")
+        if miss != RegistryScan(set(), 0, 1, 0):
+            print(f"SELF-TEST FAIL: false positive on prose-about-the-code ({miss})")
+            ok = False
+
+        (d / "unreadable.xml").write_text("<testsuite><testcase>")
+        mixed = scan(d)
+        message = annotation("openbank-test", mixed)
+        if (mixed != RegistryScan(hit.signatures, 1, 1, 1)
+                or "1 unclassified failure entries" not in message
+                or "1 unreadable JUnit reports separately" not in message
+                or "fresh runner" in message):
+            print(f"SELF-TEST FAIL: a registry hit obscured unrelated or unreadable results ({mixed})")
             ok = False
 
     print("SELF-TEST PASS" if ok else "SELF-TEST FAILED")
@@ -171,18 +211,9 @@ def main() -> int:
     if not results.is_dir():
         return 0
 
-    seen, sigs = scan(results)
-    if not seen:
-        return 0
-
-    print(
-        "::error title=Build failed on a Docker registry pull, not on your code::"
-        f"Testcontainers could not fetch an image for {args.service}. "
-        "PR builds run on GitHub-hosted runners, which have no ECR pull-through cache, so images "
-        "come straight from Docker Hub and a slow or rate-limited pull surfaces as ordinary test "
-        "failures. The named tests above are almost certainly NOT the defect. "
-        f"Signatures: {', '.join(sorted(sigs))}. Re-run the job before investigating."
-    )
+    report = scan(results)
+    if report.registry_failures:
+        print(annotation(args.service, report))
     return 0
 
 

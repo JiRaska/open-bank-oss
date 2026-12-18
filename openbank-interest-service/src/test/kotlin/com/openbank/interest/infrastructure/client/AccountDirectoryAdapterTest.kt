@@ -38,7 +38,7 @@ class AccountDirectoryAdapterTest {
     @Test
     fun `a successful empty listing is an empty page`() {
         every { client.listActiveAccounts(any(), any()) } returns Uni.createFrom().item(
-            okResponse("""{"data":[],"pagination":{"hasMore":false}}"""),
+            okResponse("""{"data":[],"pagination":{"limit":100,"hasNextPage":false}}"""),
         )
 
         val page = adapter.listActiveAccounts(null, 100).await().indefinitely()
@@ -48,13 +48,15 @@ class AccountDirectoryAdapterTest {
     }
 
     @Test
-    fun `a page with hasMore keeps the generated next cursor`() {
+    fun `a page with hasNextPage keeps the generated next cursor`() {
         every { client.listActiveAccounts(any(), any()) } returns Uni.createFrom().item(
             mockk<Response>(relaxed = true) {
                 every { status } returns 200
                 every { hasEntity() } returns true
                 every { readEntity(InputStream::class.java) } returns ByteArrayInputStream(
-                    """{"data":[],"pagination":{"hasMore":true,"nextCursor":"cursor-2"}}""".toByteArray(),
+                    """
+                    {"data":[],"pagination":{"limit":100,"hasNextPage":true,"nextCursor":"cursor-2"}}
+                    """.trimIndent().toByteArray(),
                 )
             },
         )

@@ -30,6 +30,7 @@ on:
       - "openbank-copilot-service/src/test/resources/evals/**"
       - "evals/**"
       - ".github/workflows/evals-copilot-proposal.yml"
+      - ".github/scripts/ai-eval-evidence.py"
   pull_request:
     paths:
       - "openbank-copilot-service/src/main/kotlin/com/openbank/copilot/domain/**"
@@ -39,6 +40,7 @@ on:
       - "openbank-copilot-service/src/test/resources/evals/**"
       - "evals/**"
       - ".github/workflows/evals-copilot-proposal.yml"
+      - ".github/scripts/ai-eval-evidence.py"
   workflow_dispatch: {}
 
 permissions:
@@ -90,3 +92,24 @@ jobs:
           path: openbank-copilot-service/build/eval-reports/copilot-proposal-quality.json
           retention-days: 90
           if-no-files-found: error
+
+      - name: Write versioned benchmark evidence
+        if: always() && hashFiles('openbank-copilot-service/build/eval-reports/copilot-proposal-quality.json') != ''
+        run: |
+          python3 .github/scripts/ai-eval-evidence.py openbank-copilot-service/build/eval-reports/copilot-proposal-quality.json > ai-eval-evidence.tmp
+          mv ai-eval-evidence.tmp ai-eval-evidence.json
+
+      - name: Archive aggregate benchmark evidence
+        if: always() && hashFiles('ai-eval-evidence.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: copilot-proposal-benchmark-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ai-eval-evidence.json
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Publish benchmark evidence to Grafana source
+        if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && hashFiles('openbank-copilot-service/build/eval-reports/copilot-proposal-quality.json') != ''
+        env:
+          AI_EVAL_METRICS_TOKEN: ${{ secrets.AI_EVAL_METRICS_TOKEN }}
+        run: python3 .github/scripts/ai-eval-evidence.py openbank-copilot-service/build/eval-reports/copilot-proposal-quality.json --publish
