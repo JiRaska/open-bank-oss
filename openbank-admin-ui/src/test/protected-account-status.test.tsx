@@ -71,6 +71,27 @@ describe('ProtectedAccountBadge', () => {
     vi.stubGlobal('fetch', fetchMock)
     wrap(<ProtectedAccountBadge accountId={ACCOUNT} />)
     await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByTestId('protection-loading')).toBeNull())
+    expect(screen.queryByTestId('protected-account-badge')).toBeNull()
+    expect(screen.queryByTestId('protection-unknown')).toBeNull()
+  })
+
+  it('says it is checking while the answer is outstanding', () => {
+    session.roles = ['ROLE_OPERATOR']
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+    wrap(<ProtectedAccountBadge accountId={ACCOUNT} />)
+    expect(screen.getByTestId('protection-loading').textContent).toMatch(/Ověřuji|Checking/)
+  })
+
+  it.each<[string, () => Promise<Response>]>([
+    ['403', async () => json({ error: 'x' }, 403)],
+    ['503', async () => json({ error: 'x' }, 503)],
+    ['a lost connection', async () => { throw new TypeError('network') }],
+  ])('shows "unknown" after %s, never the silence of "not protected"', async (_name, answer) => {
+    session.roles = ['ROLE_OPERATOR']
+    vi.stubGlobal('fetch', vi.fn(answer))
+    wrap(<ProtectedAccountBadge accountId={ACCOUNT} />)
+    expect((await screen.findByTestId('protection-unknown')).textContent).toMatch(/neznámá|unknown/)
     expect(screen.queryByTestId('protected-account-badge')).toBeNull()
   })
 })
@@ -132,5 +153,54 @@ describe('ClientDocumentHandOver', () => {
     expect(init?.method).toBe('POST')
     expect((init?.headers as Record<string, string>)['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/)
     expect(JSON.parse(init?.body as string)).toEqual({ kind: 'COURT_LETTER_COPY', reference: 'branch-1' })
+  })
+
+  describe('idempotency key', () => {
+    const REFERENCE = /Hand-over reference|Reference předání/
+    const pdf = (content: string) => new File([content], 'letter.pdf', { type: 'application/pdf' })
+    /** Submits and waits for the answer, so the next submit is a separate attempt. */
+    async function attempts(answers: Array<() => Promise<Response>>, between: Array<() => void>) {
+      session.roles = ['ROLE_OPERATOR']
+      const keys: string[] = []
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+        keys.push((init?.headers as Record<string, string>)['Idempotency-Key'])
+        return answers[keys.length - 1]()
+      }))
+      wrap(<ClientDocumentHandOver requestId={REQUEST} />)
+      fireEvent.change(screen.getByLabelText(REFERENCE), { target: { value: 'branch-1' } })
+      for (let i = 0; i < answers.length; i++) {
+        if (i > 0) between[i - 1]()
+        fireEvent.submit(screen.getByTestId('client-document-hand-over'))
+        await waitFor(() => expect(keys).toHaveLength(i + 1))
+        await waitFor(() => expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false))
+      }
+      return keys
+    }
+    const lost = async () => { throw new DOMException('timeout', 'TimeoutError') }
+    const outage = async () => json({ error: 'x' }, 504)
+    const stored = async () => json({ id: 'x' }, 201)
+    const untouched = () => {}
+
+    it('is reused when a failed submit is retried unchanged', async () => {
+      const keys = await attempts([lost, outage, stored], [untouched, untouched])
+      expect(new Set(keys).size).toBe(1)
+    })
+
+    it('changes after any edited input: reference, kind, or a file of the same name', async () => {
+      const keys = await attempts([lost, lost, lost, lost, lost], [
+        () => fireEvent.change(screen.getByLabelText(REFERENCE), { target: { value: 'branch-2' } }),
+        () => fireEvent.change(screen.getByLabelText(/^(Druh|Kind)$/), { target: { value: 'OTHER' } }),
+        () => fireEvent.change(screen.getByLabelText(/^(Soubor|File)/), { target: { files: [pdf('one')] } }),
+        () => fireEvent.change(screen.getByLabelText(/^(Soubor|File)/), { target: { files: [pdf('two')] } }),
+      ])
+      expect(new Set(keys).size).toBe(5)
+    })
+
+    it('is dropped after success, so an identical later hand-over is a new one', async () => {
+      const keys = await attempts([stored, stored], [
+        () => fireEvent.change(screen.getByLabelText(REFERENCE), { target: { value: 'branch-1' } }),
+      ])
+      expect(keys[1]).not.toBe(keys[0])
+    })
   })
 })

@@ -18,8 +18,8 @@ describe('legal cases access (#16324)', () => {
   it('fails closed for every non-legal role, including compliance and operators', () => {
     for (const role of Object.values(ROLES).filter(r => !LEGAL.includes(r as never))) {
       for (const path of PATHS) {
-        // Front-line staff reach the protected-account BFF only (covered below), nothing else.
-        if (FRONTLINE.includes(role as never) && path === '/api/legal-protected-accounts') continue
+        // Front-line staff and compliance (GDPR erasure) reach the protected-account BFF only (covered below), nothing else.
+        if ([...FRONTLINE, ROLES.COMPLIANCE].includes(role as never) && path === '/api/legal-protected-accounts') continue
         expect(pathAllowedByRoles(path, [role]), `${role} ${path}`).toBe(false)
       }
     }
@@ -67,7 +67,7 @@ describe('legal cases access (#16324)', () => {
     const expected: Record<string, string[]> = {
       '/legal-process/cases': [ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
       '/legal-process/replies': [ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
-      '/legal-process/protected-accounts': [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.OPERATOR, ROLES.SUPERVISOR],
+      '/legal-process/protected-accounts': [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.COMPLIANCE, ROLES.OPERATOR, ROLES.SUPERVISOR],
       '/legal-process/funds-release': [ROLES.LEGAL_APPROVER, ROLES.LEGAL_SUPERVISOR],
     }
     for (const path of SCREENS) {
