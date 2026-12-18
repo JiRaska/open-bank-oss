@@ -269,7 +269,7 @@ lending:
     max-amount: ${LENDING_INTAKE_MAX_AMOUNT:1000000}
     min-term-months: ${LENDING_INTAKE_MIN_TERM_MONTHS:6}
     max-term-months: ${LENDING_INTAKE_MAX_TERM_MONTHS:120}
-  # Customer-requested human review of a decision-engine decline (GDPR Art. 22(3), EU AI Act Art. 86).
+  # Customer-requested human review of a decision-engine decline.
   # window-days: how long after the engine's decline the customer may still ask. Default 30 days; the
   # window is measured from the engine evaluation time, not from the request.
   decline-review:

@@ -31,8 +31,9 @@ import java.util.UUID
  * Staff side of the customer-requested human review of an engine decline. Humans only: the roles are
  * the credit decision's own (credit-risk, admin), the action is NOT in `rules.yaml: role_action_matrix`
  * (that matrix grants to any HUMAN-typed principal, which includes service accounts), and the OPA
- * extension vetoes any machine principal for these actions. The reviewer identity is the JWT subject;
- * the service refuses a reviewer who is the applicant.
+ * extension vetoes any machine principal for these actions. The reviewer identity is the JWT principal
+ * name. The service refuses it only when it equals the applicant's party id; a member of staff who is
+ * also the applicant is not detected.
  */
 @Path("/api/v1/lending/decline-reviews")
 @Produces(MediaType.APPLICATION_JSON)
@@ -48,7 +49,7 @@ class DeclineReviewResource(private val reviews: DeclineReviewUseCase, private v
     @POST
     @Path("/{id}/decision")
     @Authorize(action = "lending.declineReview.decide", resource = "#id")
-    @Operation(summary = "Confirm the engine decline or overturn it (reviewer != applicant; reason mandatory)")
+    @Operation(summary = "Confirm the engine decline or overturn it (reason mandatory)")
     fun decide(
         @PathParam("id") id: String,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,

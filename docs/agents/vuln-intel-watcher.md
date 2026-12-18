@@ -52,17 +52,28 @@ OSV lookups and 5 writes per run, kill switch (off by default).
 One host: `api.osv.dev` (`GET /v1/vulns/<id>`, JSON, no query string). CISA KEV is not read here:
 its feed exceeds the broker's content cap and KEV escalation already runs in `vex-triage.py`.
 
-GitHub is reached directly, for issues only. The egress policy allows GitHub's `api` CIDRs on 443,
-and because a NetworkPolicy is IP-level those ranges also reach `github.com`, raw and the objects
-hosts; the pod has no path that fetches an advisory-chosen URL except through the broker, and its
-token is scoped to issues on this repository (threat model TB-4).
+GitHub is not reachable yet: the egress policy has no internet rule. Once enabled, the agent writes
+issues there directly over GitHub's `api` CIDRs on 443. A NetworkPolicy is IP-level, so those ranges
+also reach `github.com`, raw and the objects hosts; the pod has no path that fetches an
+advisory-chosen URL except through the broker, and its token is scoped to issues on this repository
+(threat model TB-4).
 
 ## Off by default
 
 The kill switch defaults to off (`OPENBANK_VULN_INTEL_WATCHER_ENABLED`, default `false`), and no
-Argo Application points at the component yet. Before enabling: seed the Keycloak client and the
-GitHub token, confirm the `vuln-intel` label exists, and land the `vulnintel-db` backup — its deferred, not-filed and examination rows are
-the only record of what the agent decided not to file.
+Argo Application points at the component yet. Before enabling:
+
+1. Seed the Keycloak client and the GitHub token, and confirm the `vuln-intel` label exists.
+2. Land the `vulnintel-db` backup and confirm a recovery point: its deferred, not-filed and
+   examination rows are the only record of what the agent decided not to file.
+3. Add the Argo Application and, in the same change, the GitHub egress policy with its
+   `DECLARED_EXTERNAL_EGRESS` and `EXEMPTION_NAMESPACE_KINDS` entries in
+   `check-public-web-fetch.py`, which rejects one without the other. Move
+   `gen-vuln-intel-watcher-opa-bundle.sh` out of the component directory, which may then hold only
+   YAML.
+
+No gate checks for that egress when the switch is turned on. Without it every write is recorded as
+not filed and the run is degraded.
 
 ## Before enabling: the `vuln-intel` label
 

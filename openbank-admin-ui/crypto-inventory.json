@@ -4770,7 +4770,7 @@
       "kind": "hash-usage",
       "file": "openbank-tax-reporting-service",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 4 file(s)",
+      "algorithm": "SHA-256 in 5 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null
