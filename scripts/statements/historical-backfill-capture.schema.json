@@ -79,7 +79,7 @@
         "id": {"$ref": "#/$defs/uuid"},
         "status": {"const": "COMPLETED"},
         "currencyCode": {"$ref": "#/$defs/currency"},
-        "amount": {"type": "number"},
+        "amount": {"type": "number", "minimum": 0},
         "sourceAccountId": {"oneOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
         "targetAccountId": {"oneOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
         "bookingDate": {"$ref": "#/$defs/day"}

@@ -240,9 +240,15 @@ class BackfillPlanTest(unittest.TestCase):
                     InvalidCapture, "completed transaction amount missing"
                 ):
                     plan(evidence)
-                row["amount"] = "12"
+                for wrong in ("12", None, True):
+                    row["amount"] = wrong
+                    with self.assertRaisesRegex(
+                        InvalidCapture, "amount must be a JSON number"
+                    ):
+                        plan(evidence)
+                row["amount"] = -12
                 with self.assertRaisesRegex(
-                    InvalidCapture, "amount must be a JSON number"
+                    InvalidCapture, "completed transaction amount must not be negative"
                 ):
                     plan(evidence)
 

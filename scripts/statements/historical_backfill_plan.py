@@ -393,7 +393,9 @@ def plan(capture, details=False):
                 "transaction search row outside requested scope",
             )
             require("amount" in row, "completed transaction amount missing")
-            amount = money(row["amount"]).copy_abs()
+            amount = money(row["amount"])
+            # The search response carries a magnitude; direction comes from source/target.
+            require(amount >= 0, "completed transaction amount must not be negative")
             identity = uuid(row["id"])
             completed_ids.add(identity)
             if row["currencyCode"] == currency:
