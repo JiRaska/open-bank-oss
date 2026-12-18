@@ -143,3 +143,7 @@ Domain invariants that must surface as 422 deliberately throw `IllegalStateExcep
 
 - **API contract axis:** `openapi.yaml:info.version` (1.21.0); its major == URL `/api/v{N}` == `openbank.api.version` (1). An API change classifies its own bump from the OpenAPI diff (ADR-0048).
 - **Release axis:** `version.txt` (1.2.1), owned by release-please — independent of the API axis.
+
+## Same-account currency exchange
+
+Transaction search returns optional `exchangeLegs` for transfers between two currency pockets of the same account. The sell leg has direction `DBIT` and uses the booked base amount and currency. The buy leg has direction `CRDT` and uses the booked transaction amount and currency. The top-level `amount` and `currencyCode` continue to describe the buy leg.

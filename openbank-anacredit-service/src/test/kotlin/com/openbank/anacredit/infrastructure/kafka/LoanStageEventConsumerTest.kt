@@ -18,13 +18,25 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
 
 /** A named transient failure, so the tests below never `throw RuntimeException` (detekt). */
 private class ProjectionUnavailable(message: String) : RuntimeException(message)
+
+/** Advances between deliveries so consumption time cannot accidentally stand in for business time. */
+private class DeliveryClock(private var now: Instant, private val zoneId: ZoneId = ZoneOffset.UTC) : Clock() {
+    override fun instant(): Instant = now
+    override fun getZone(): ZoneId = zoneId
+    override fun withZone(zone: ZoneId): Clock = DeliveryClock(now, zone)
+    fun advance(duration: Duration) {
+        now += duration
+    }
+}
 
 class LoanStageEventConsumerTest {
 
@@ -62,6 +74,55 @@ class LoanStageEventConsumerTest {
                 ),
             )
         }
+    }
+
+    @Test
+    fun `a precise offset timestamp remains accepted`(): Unit = runBlocking {
+        val loanId = UUID.randomUUID()
+        coEvery { projections.applyIfNewer(any()) } returns true
+
+        consumer.consume(
+            """{"eventType":"loan.stage_changed","loanId":"$loanId","newStage":"STAGE_2",""" +
+                """"daysPastDue":40,"asOf":"2026-07-01T06:30:00+02:00"}""",
+        )
+
+        coVerify(exactly = 1) {
+            projections.applyIfNewer(
+                match { it.eventTimestamp == OffsetDateTime.parse("2026-07-01T06:30:00+02:00") },
+            )
+        }
+    }
+
+    @Test
+    fun `a delayed older business date cannot overwrite a newer projection`(): Unit = runBlocking {
+        val loanId = UUID.randomUUID()
+        var stored: LoanStageProjection? = null
+        coEvery { projections.applyIfNewer(any()) } answers {
+            val candidate = firstArg<LoanStageProjection>()
+            val current = stored
+            if (current == null || current.eventTimestamp.isBefore(candidate.eventTimestamp)) {
+                stored = candidate
+                true
+            } else {
+                false
+            }
+        }
+        val deliveryClock = DeliveryClock(Instant.parse("2026-07-03T12:00:00Z"))
+        consumer.clock = deliveryClock
+
+        consumer.consume(
+            """{"eventType":"loan.stage_changed","loanId":"$loanId","newStage":"STAGE_3",""" +
+                """"daysPastDue":90,"asOf":"2026-07-02"}""",
+        )
+        deliveryClock.advance(Duration.ofHours(1))
+        consumer.consume(
+            """{"eventType":"loan.stage_changed","loanId":"$loanId","newStage":"STAGE_2",""" +
+                """"daysPastDue":40,"asOf":"2026-07-01"}""",
+        )
+
+        assertThat(stored?.stage).isEqualTo("STAGE_3")
+        assertThat(stored?.daysPastDue).isEqualTo(90)
+        assertThat(stored?.eventTimestamp).isEqualTo(OffsetDateTime.parse("2026-07-02T00:00:00Z"))
     }
 
     @Test

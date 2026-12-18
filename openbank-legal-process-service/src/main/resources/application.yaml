@@ -59,6 +59,9 @@ quarkus:
     jdbc:
       url: ${JDBC_URL:jdbc:postgresql://localhost:5432/openbank_legal_process}
       max-size: 8
+      # Blocking Agroal pool: unlike the reactive clients, JDBC spans are opt-in. Without this
+      # the service emits no db.sql.table spans at all and its ADR-0273 trace evidence is empty.
+      telemetry: true
   flyway:
     migrate-at-start: true
     connect-retries: 10
@@ -203,10 +206,11 @@ openbank:
   authz:
     opa-pdp-producer:
       enabled: true
-    # ADR-0406 JIT admin elevation into the legal roles. OFF unless the deployment sets
-    # OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED=true (sandbox gitops only; the
-    # admin-elevation-prod-disabled gate refuses it elsewhere, and the service refuses to start
-    # with it on against production ISDS). Approval by a second ADMIN is on unless turned off.
+    # ADR-0406 JIT admin elevation into the legal roles. OFF unless the deployment turns it on,
+    # and the service then refuses to start outside the sandbox (AdminElevationSettings). The
+    # deployment label it checks is deliberately not declared in this file. The block below is
+    # pinned by the admin-elevation-prod-disabled gate. Approval by a second ADMIN is on unless
+    # turned off.
     admin-elevation:
       enabled: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED:false}
       require-approval: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_REQUIRE_APPROVAL:true}

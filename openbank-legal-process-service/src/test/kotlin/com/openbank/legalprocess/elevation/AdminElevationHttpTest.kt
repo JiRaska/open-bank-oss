@@ -5,6 +5,7 @@ package com.openbank.legalprocess.elevation
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.legalprocess.LegalInboxDatabase
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.common.http.TestHTTPResource
@@ -37,6 +38,7 @@ class ElevationEnabledProfile : QuarkusTestProfile {
     override fun getConfigOverrides() = mapOf(
         "openbank.authz.admin-elevation.enabled" to "true",
         "openbank.authz.admin-elevation.require-approval" to "false",
+        "openbank.deployment-environment" to "sandbox",
     )
 }
 
@@ -60,6 +62,9 @@ class AdminElevationHttpTest {
 
     @Inject
     internal lateinit var settings: AdminElevationSettings
+
+    @Inject
+    lateinit var registry: MeterRegistry
 
     @TestHTTPResource("/api/v1")
     lateinit var api: URI
@@ -163,6 +168,41 @@ class AdminElevationHttpTest {
     @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
     @OidcSecurity(
         claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `an audit write failure refuses the elevated request with 503 and serves nothing unaudited`() {
+        val created = post("/admin-elevations", VALID_BODY)
+        assertEquals(201, created.statusCode(), created.body())
+        val elevationId = UUID.fromString(json.readTree(created.body())["id"].asText())
+        execute(
+            """
+            CREATE OR REPLACE FUNCTION test_refuse_elevation_request_audit() RETURNS trigger AS $$
+            BEGIN
+              IF NEW.event = 'REQUEST' THEN RAISE EXCEPTION 'audit store unavailable (test)'; END IF;
+              RETURN NEW;
+            END $$ LANGUAGE plpgsql
+            """.trimIndent(),
+        )
+        execute(
+            "CREATE TRIGGER test_refuse_elevation_request_audit BEFORE INSERT ON legal_admin_elevation_log " +
+                "FOR EACH ROW EXECUTE FUNCTION test_refuse_elevation_request_audit()",
+        )
+        try {
+            assertEquals(503, get("/legal-cases").statusCode(), "an unauditable elevated request must not be served")
+        } finally {
+            execute("DROP TRIGGER IF EXISTS test_refuse_elevation_request_audit ON legal_admin_elevation_log")
+            execute("DROP FUNCTION IF EXISTS test_refuse_elevation_request_audit()")
+        }
+        assertEquals(0L, auditCount(elevationId, "REQUEST", pathPattern = "%legal-cases%"), "nothing was recorded")
+        assertEquals(200, get("/legal-cases").statusCode(), "the same elevation is served once auditing works again")
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
             Claim(
                 key = "azp",
                 value = "openbank-admin-ui",
@@ -248,7 +288,7 @@ class AdminElevationHttpTest {
             Claim(key = "preferred_username", value = ADMIN),
         ],
     )
-    fun `restricted scope needs a second admin even in the sandbox shape, lasts 30 minutes, and audits the case id`() {
+    fun `restricted scope needs a second admin even in the sandbox shape, and lasts 30 minutes`() {
         val config = json.readTree(get("/admin-elevations/config").body())
         assertEquals(30, config["restrictedTtlMinutes"].asInt())
         assertEquals(true, config["restrictedRequiresApproval"].asBoolean())
@@ -269,17 +309,64 @@ class AdminElevationHttpTest {
         val active = store.approve(id, "second-admin-sub", settings)
         assertEquals(Duration.ofMinutes(30), Duration.between(active.grantedAt, active.expiresAt))
         assertEquals(200, get("/legal-cases").statusCode())
+        assertNull(verifyChainAgainstCommittedOutbox())
+
+        store.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(31))
+        assertEquals(403, get("/legal-cases").statusCode(), "denied after 30 minutes")
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `a restricted read is audited with the case id`() {
+        val id = grantRestricted()
         val caseId = UUID.randomUUID()
         get("/legal-cases/$caseId")
         assertEquals(
             1L,
             scalar("SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = '$id' AND case_id = '$caseId'"),
-            "the restricted read is audited with the case id",
         )
-        assertNull(verifyChainAgainstCommittedOutbox())
+    }
 
-        store.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(31))
-        assertEquals(403, get("/legal-cases").statusCode(), "denied after 30 minutes")
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `only a restricted use increments the counter behind the critical alert`() {
+        assertEquals(201, post("/admin-elevations", VALID_BODY).statusCode())
+        val before = restrictedUses()
+        assertEquals(200, get("/legal-cases").statusCode())
+        assertEquals(before, restrictedUses(), "an ordinary use does not page")
+        reset()
+        grantRestricted()
+        assertEquals(200, get("/legal-cases").statusCode())
+        assertEquals(before + 1, restrictedUses())
+    }
+
+    private fun restrictedUses(): Double =
+        registry.get("openbank.legal.admin.elevation.restricted.requests").counter().count()
+
+    private fun grantRestricted(): UUID {
+        val request = ElevationRequest.validate(
+            "Repair a stuck legal case for issue triage",
+            "#18800",
+            listOf("ROLE_LEGAL_OFFICER"),
+            "READ",
+            restricted = true,
+        )
+        val pending = store.request("admin-sub", request, requireApproval = true, ttl = Duration.ofMinutes(30))
+        return store.approve(pending.id, "second-admin-sub", settings).id
     }
 
     @Test
@@ -324,6 +411,10 @@ class AdminElevationHttpTest {
                 it.getLong(1)
             }
         }
+    }
+
+    private fun execute(sql: String) = dataSource.connection.use { db ->
+        db.createStatement().use { it.execute(sql) }
     }
 
     private fun auditCount(

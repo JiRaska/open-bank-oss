@@ -57,7 +57,7 @@ channels:
   adminElevationAuditChain:
     address: openbank.legal.admin-elevation.audit-chain
     description: >-
-      Byte-identical, hash-linked commitments for every committed legal admin-elevation audit row
+      Byte-identical, hash-linked commitments for every committed legal admin elevation audit row
       (ADR-0406 D4). The transactional outbox preserves eventId and payload across retries; the
       audit-service consumer advances its independent watermark only for the next matching link or
       an exact redelivery. Key = legal-process-service.

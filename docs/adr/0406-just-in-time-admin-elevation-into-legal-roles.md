@@ -96,13 +96,22 @@ handler run. An increase triggers `LegalAdminElevationInUse` at warning severity
 ### D5. Sandbox on, production off
 
 `openbank.authz.admin-elevation.enabled` defaults to `false`. The sandbox legal-process manifest
-sets it `true` (and approval `false`: the sandbox has one admin). The enforced gate
-`admin-elevation-prod-disabled` fails if any service defaults it to true, a `%prod` profile enables
-it, or any gitops file outside `rules.yaml: admin_elevation.sandbox_manifests` enables it. It
-decides on PARSED content — every YAML document, env entries, ConfigMap data consumed via
-`envFrom`, and any string value that is itself an embedded YAML or properties document — and a
-file naming the flag that does not parse counts as enabling it (fail closed). As a
-second line the service refuses to start with the flag on against production ISDS.
+sets it `true` (and approval `false`: the sandbox has one admin).
+
+The **runtime check is the authoritative control**. With the flag on, a service refuses to start
+unless `openbank.deployment-environment` is exactly the string `sandbox`. A missing or empty label,
+different case, surrounding whitespace or any other value is refused at boot. Elevation against
+production ISDS is refused too.
+
+The enforced gate `admin-elevation-prod-disabled` is **defence in depth**. It checks presence, not
+value: any file in the repository that mentions the flag or the label must be on the gate's
+explicit allowlist, and the configuration files on it are pinned to their exact text. Only
+`rules.yaml: admin_elevation.sandbox_manifests` may enable the flag.
+
+Neither control covers someone deliberately labelling a production deployment `sandbox` and
+enabling the flag there. That is left to review of the manifest and access to the cluster. The gate
+alone also cannot see configuration outside this repository, names assembled at run time or
+compressed content; the runtime check still applies to those.
 
 ### D6. Admin-ui
 

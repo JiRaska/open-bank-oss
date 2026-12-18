@@ -259,3 +259,15 @@ test_participation_requires_the_typed_ledger_resource if {
 			with data.rules as rules_mock
 	}
 }
+
+test_verified_billing_cannot_use_the_pension_book if {
+	billing_machine := {
+		"type": "HUMAN",
+		"id": "service-account-openbank-billing",
+		"service_account": true,
+		"client_id": "openbank-billing",
+		"roles": ["ROLE_API"],
+	}
+	not rest.allow.allow with input as {"principal": billing_machine, "action": "ledger.billing.fee"}
+		with data.rules as rules_mock
+}

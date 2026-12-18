@@ -10,6 +10,7 @@ import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test
 import java.sql.SQLException
 import java.time.Duration
 import java.time.Instant
+import java.util.Optional
 import java.util.UUID
 
 /**
@@ -35,8 +37,18 @@ class AdminElevationRestrictedScopeTest {
 
     private fun store() = PostgresAdminElevationStore(db.dataSource) { null }
 
+    private fun newSettings(requireApproval: Boolean, ttl: Duration, restrictedTtl: Duration) = AdminElevationSettings(
+        enabled = true,
+        requireApproval = requireApproval,
+        ttl = ttl,
+        restrictedTtl = restrictedTtl,
+        isdsEnvironment = "PUBLIC_TEST",
+        isdsProduction = false,
+        deploymentEnvironment = Optional.of(AdminElevationSettings.SANDBOX),
+    )
+
     private fun settings(requireApproval: Boolean, ttl: Duration = Duration.ofMinutes(60)) =
-        AdminElevationSettings(true, requireApproval, ttl, Duration.ofMinutes(30), "PUBLIC_TEST", false)
+        newSettings(requireApproval, ttl, Duration.ofMinutes(30))
 
     // --- the explicit flag ---------------------------------------------------------------------
 
@@ -175,8 +187,12 @@ class AdminElevationRestrictedScopeTest {
     @Test
     fun `settings refuse a restricted TTL above 30 minutes`() {
         assertThrows(IllegalStateException::class.java) {
-            AdminElevationSettings(true, true, Duration.ofMinutes(60), Duration.ofMinutes(31), "PUBLIC_TEST", false)
+            newSettings(true, Duration.ofMinutes(60), Duration.ofMinutes(31))
         }
+    }
+
+    @Test
+    fun `the restricted TTL is never longer than the ordinary one`() {
         assertEquals(
             Duration.ofMinutes(20),
             settings(true, ttl = Duration.ofMinutes(20)).ttlFor(true),
@@ -197,17 +213,34 @@ class AdminElevationRestrictedScopeTest {
         .addRole(ROLE_ADMIN)
         .build()
 
+    private fun restrictedRole(e: AdminElevation) = AdminElevationAugmentor.elevate(admin, e).hasRole(LEGAL_RESTRICTED)
+
     @Test
-    fun `legal restricted is added only for an approved restricted record`() {
-        fun restrictedRole(e: AdminElevation) = AdminElevationAugmentor.elevate(admin, e).hasRole(LEGAL_RESTRICTED)
+    fun `an approved restricted record adds legal restricted`() {
         assertTrue(restrictedRole(elevation(true, "checker")))
-        assertFalse(restrictedRole(elevation(true, null)), "unapproved")
-        assertFalse(restrictedRole(elevation(true, "admin-sub")), "self-approved")
-        assertFalse(restrictedRole(elevation(false, "checker")), "no flag")
+    }
+
+    @Test
+    fun `an unapproved restricted record adds no legal restricted`() {
+        assertFalse(restrictedRole(elevation(true, null)))
+    }
+
+    @Test
+    fun `a self-approved restricted record adds no legal restricted`() {
+        assertFalse(restrictedRole(elevation(true, "admin-sub")))
+    }
+
+    @Test
+    fun `an approved record without the flag adds no legal restricted`() {
+        assertFalse(restrictedRole(elevation(false, "checker")))
+    }
+
+    @Test
+    fun `policy is told when a restricted record lacks approval`() {
         val attrs = AdminElevationAugmentor.elevate(admin, elevation(true, null))
             .getAttribute<Map<String, Any?>>(ELEVATION_ATTRIBUTE)
         assertEquals(true, attrs["restricted"])
-        assertEquals(false, attrs["approved"], "policy sees the missing approval too")
+        assertEquals(false, attrs["approved"])
     }
 
     @Test
@@ -243,6 +276,27 @@ class AdminElevationRestrictedScopeTest {
         assertNull(store.verifyChain())
     }
 
+    @Test
+    fun `rewriting the audited case id breaks the chain`() {
+        MigratedPostgres().use { isolated ->
+            val store = PostgresAdminElevationStore(isolated.dataSource) { anchor(isolated) }
+            val pending = store.request("maker", request(true), requireApproval = true, ttl = Duration.ofMinutes(30))
+            store.approve(pending.id, "checker", settings(true))
+            val live = store.live("maker")!!
+            assertTrue(store.recordUse(live, "maker", "GET", "/api/v1/legal-cases/x", UUID.randomUUID()))
+            assertNull(store.verifyChain(), "control: the untouched chain verifies")
+            isolated.dataSource.connection.use { c ->
+                c.createStatement().use {
+                    it.execute("ALTER TABLE legal_admin_elevation_log DISABLE TRIGGER USER")
+                    it.execute(
+                        "UPDATE legal_admin_elevation_log SET case_id = gen_random_uuid() WHERE event = 'REQUEST'",
+                    )
+                }
+            }
+            assertNotNull(store.verifyChain())
+        }
+    }
+
     @Suppress("NestedBlockDepth")
     private fun caseOf(id: UUID): UUID? = db.dataSource.connection.use { c ->
         c.prepareStatement(
@@ -254,7 +308,7 @@ class AdminElevationRestrictedScopeTest {
     }
 
     @Suppress("NestedBlockDepth")
-    private fun anchor(): AdminElevationAnchor? = db.dataSource.connection.use { c ->
+    private fun anchor(from: MigratedPostgres = db): AdminElevationAnchor? = from.dataSource.connection.use { c ->
         c.createStatement().use { st ->
             st.executeQuery(ANCHOR_SQL).use { rs ->
                 if (rs.next()) AdminElevationAnchor(rs.getLong(1), rs.getString(2)) else null
