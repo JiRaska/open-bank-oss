@@ -8999,7 +8999,7 @@ gates:
     name: "every incoming channel dead-letters into an explicit topic it may write (#5745, enforced)"
     group: gitops
     mode: enforced
-    rationale: "The #5698 sweep's rethrows depend on a DLQ that existed on 4 of 44 channels; each of the three ways to mis-wire one is silent at boot and invisible until a consumer wedges in production."
+    rationale: "The #5698 sweep's rethrows depend on a DLQ that existed on 4 of 44 channels; each of the three ways to mis-wire one is silent at boot and invisible until a consumer wedges in production. Requirement 7 (2026-12-18): a DLQ channel needs an explicit nested dead-letter-queue.value.serializer, or the parked value can be JSON-encoded a second time (analytics-events-in: 104 of 104 records); pre-existing channels are a shrink-only baseline (KNOWN_NO_VALUE_SERIALIZER) tracked by #19272."
     review_after: "2027-02-19"
     selftest: python3 .github/scripts/check-incoming-dlq-wiring.py --self-test
     selftest_expect: pass

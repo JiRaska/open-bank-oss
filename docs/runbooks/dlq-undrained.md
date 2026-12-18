@@ -20,6 +20,16 @@ the records and the events they carried are lost without a trace.
    group, or a group you delete afterwards. Note the
    original topic, key and the failure headers the connector added (`dead-letter-reason`,
    `dead-letter-cause`).
+   Then **look at the first character of the stored value.** If it is a quote (`"`) and the
+   body is full of `\"`, the value was JSON-encoded a second time by the DLQ producer: the
+   channel lacked an explicit `dead-letter-queue.value.serializer`. Such a record is a JSON
+   string that contains the event, not the event. Unwrap exactly one JSON string layer
+   (for example `jq -c fromjson` on the value, or `json.loads` once) and confirm the result
+   starts with `{`. Do this before any replay, and read the `eventId` or any other field only
+   after unwrapping: before it, the field is not there to read, and a dedupe or lookup keyed on
+   it will find nothing. Never unwrap a value that already starts with `{`. A byte-for-byte
+   replay of a still-wrapped record publishes a string, not an event, to every consumer of the
+   original topic.
 2. **Find the cause in the owning service.** The service is the second segment of
    `openbank.dlq.<service>.<channel>`. Check its logs around the record timestamps. Do not
    replay until the defect that dead-lettered the records is fixed and deployed. Otherwise the
