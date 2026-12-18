@@ -71,6 +71,11 @@ class CouldNotLook(Exception):
     """The question was not answered. Never reported as clean."""
 
 
+# Both go into a URL below, so `../` or `?` in either could point it at another package.
+NPM_NAME_RE = re.compile(r"(?:@[A-Za-z0-9_~-][A-Za-z0-9._~-]*/)?[A-Za-z0-9_~-][A-Za-z0-9._~-]*")
+NPM_VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
+
+
 def parse_npm(text: str) -> set[Package]:
     data = json.loads(text)
     if "packages" not in data:
@@ -83,8 +88,8 @@ def parse_npm(text: str) -> set[Package]:
         # An aliased install keeps the real package name in `name`.
         name = entry.get("name") or path.rsplit("node_modules/", 1)[1]
         version = entry.get("version")
-        if not version:
-            raise CouldNotLook(f"npm entry {path} has no version")
+        if not NPM_NAME_RE.fullmatch(name) or not NPM_VERSION_RE.fullmatch(version or ""):
+            raise CouldNotLook(f"npm entry {path}: not a plain name and version: {name!r} {version!r}")
         # npm installs what `resolved` points at, not what `version` says. Anything but the
         # registry tarball of that name and version would be looked up as one thing and installed
         # as another. A bundled package comes inside its parent's tarball and has no source.
@@ -333,6 +338,10 @@ def self_test() -> int:
     }.items():
         refuses(f"npm: must refuse a package that resolves to {why}",
                 lambda source=source: npm("node_modules/b", version="1.0.0", resolved=source))
+    for name, version in (("b/../debug/-/debug-4.4.2.tgz?", "1.0.0"), ("..", "1.0.0"), ("a/b", "1.0.0"),
+                          ("b", "1.0.0/../x"), ("b", "1.0.0?x"), ("b", "")):
+        refuses(f"npm: must refuse the crafted entry {name!r} {version!r}", lambda n=name, v=version: npm(
+            "node_modules/b", name=n, version=v, resolved=f"{reg}/{n}/-/{n.rsplit('/', 1)[-1]}-{v}.tgz"))
     refuses("npm: inBundle must not excuse a foreign source", lambda: npm(
         "node_modules/b", version="1.0.0", inBundle=True, resolved="https://evil.example/b-1.0.0.tgz"))
     expect("pip: extras, markers and hashes",
