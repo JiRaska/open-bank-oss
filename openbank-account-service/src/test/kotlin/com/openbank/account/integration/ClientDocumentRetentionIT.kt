@@ -6,6 +6,7 @@ package com.openbank.account.integration
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.account.application.port.out.AccountOutboxRepository
 import com.openbank.account.infrastructure.persistence.repository.AccountOutboxRepositoryImpl
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
@@ -14,28 +15,48 @@ import io.quarkus.redis.datasource.keys.RedisValueType
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
-import io.quarkus.test.junit.mockito.InjectSpy
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import io.smallrye.mutiny.Uni
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.api.SoftAssertions
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.mockito.Mockito.doAnswer
-import org.mockito.Mockito.doReturn
-import org.mockito.Mockito.reset
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Base64
 import java.util.HexFormat
 import java.util.UUID
 import javax.sql.DataSource
+
+/**
+ * The real outbox, except that writing an event of a chosen document fails. A Mockito spy cannot do
+ * this here: the backlog gauge calls the same bean from its own thread, and a call landing between
+ * `doReturn` and `when` takes the stub, so the forced failure silently never happens.
+ */
+@Alternative
+@ApplicationScoped
+class FailableOutbox(private val real: AccountOutboxRepositoryImpl) : AccountOutboxRepository by real {
+    @Volatile
+    private var failing: Set<UUID> = emptySet()
+
+    fun failOnlyFor(documents: Collection<UUID>) {
+        failing = documents.toSet()
+    }
+
+    override fun persistInTransaction(message: OutboxMessage): Uni<Void> = if (message.aggregateId in failing) {
+        Uni.createFrom().failure(IllegalStateException("forced outbox failure"))
+    } else {
+        real.persistInTransaction(message)
+    }
+}
 
 /**
  * Retention, erasure and real cron behaviour for client-supplied documents (V48). Real HTTP and real
@@ -59,6 +80,7 @@ class ClientDocumentRetentionIT {
         override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(
             StubPartyDirectory::class.java,
             VerifiedCourtNotice::class.java,
+            FailableOutbox::class.java,
         )
 
         override fun testResources() = listOf(
@@ -72,8 +94,8 @@ class ClientDocumentRetentionIT {
     @Inject
     lateinit var dataSource: DataSource
 
-    @InjectSpy
-    lateinit var outbox: AccountOutboxRepositoryImpl
+    @Inject
+    lateinit var outbox: FailableOutbox
 
     @Inject
     lateinit var objectMapper: ObjectMapper
@@ -83,7 +105,7 @@ class ClientDocumentRetentionIT {
 
     @BeforeEach
     fun resetTestDoubles() {
-        reset(outbox)
+        outbox.failOnlyFor(emptyList())
     }
 
     private val db get() = ProtectedAccountDb(dataSource)
@@ -130,9 +152,6 @@ class ClientDocumentRetentionIT {
         }
     }
 
-    private fun anyOutboxMessage(): OutboxMessage = org.mockito.ArgumentMatchers.any(OutboxMessage::class.java)
-        ?: OutboxMessage(aggregateId = UUID(0, 0), eventType = "matcher", payload = "{}")
-
     private fun erase(request: UUID, doc: UUID, reason: String) =
         given().header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
             .body(mapOf("reason" to reason))
@@ -150,15 +169,15 @@ class ClientDocumentRetentionIT {
     fun `failed durable audit rolls back erasure and retry records exactly the winner`() {
         val request = db.seedPending(UUID.randomUUID(), today)
         val doc = seedDocument(request, "now() + interval '10 years'")
-        doReturn(Uni.createFrom().failure<Void>(IllegalStateException("forced outbox failure")))
-            .`when`(outbox).persistInTransaction(anyOutboxMessage())
+        outbox.failOnlyFor(listOf(doc))
 
         erase(request, doc, "DATA_SUBJECT_REQUEST").then().statusCode(422)
-        assertThat(col("content", doc)).isNotNull()
+        assertThat(col("encode(content, 'escape')", doc)).isEqualTo(String(PDF))
+        assertThat(col("reference", doc)).isEqualTo(REFERENCE)
         assertThat(col("erased_at", doc)).isNull()
         assertThat(erasureEvents(doc)).isEmpty()
 
-        reset(outbox)
+        outbox.failOnlyFor(emptyList())
         val first = erase(request, doc, "DATA_SUBJECT_REQUEST").then().statusCode(200).extract().jsonPath()
         assertThat(col("content", doc)).isNull()
         assertThat(erasureEvents(doc)).singleElement().satisfies({ event ->
@@ -401,13 +420,7 @@ class ClientDocumentRetentionIT {
     fun `documents whose erasure keeps failing do not starve the ones behind them`() {
         val request = db.seedPending(UUID.randomUUID(), today)
         val poisoned = List(5) { UUID.randomUUID() }
-        doAnswer { call ->
-            if (call.getArgument<OutboxMessage>(0).aggregateId in poisoned) {
-                Uni.createFrom().failure<Void>(IllegalStateException("forced outbox failure"))
-            } else {
-                call.callRealMethod()
-            }
-        }.`when`(outbox).persistInTransaction(anyOutboxMessage())
+        outbox.failOnlyFor(poisoned)
         // one shared deadline, so the page boundary falls inside a tie and the id half of the key is used
         poisoned.forEach { seedDocument(request, "timestamptz '2020-01-01T00:00:00Z'", it) }
         val healthy = seedDocument(request, "timestamptz '2020-01-02T00:00:00Z'")
