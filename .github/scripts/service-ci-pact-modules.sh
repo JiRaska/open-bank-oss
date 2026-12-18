@@ -22,6 +22,7 @@ service_ci_recipe_paths() {
       .github/scripts/service-ci-pact-modules.sh .github/scripts/service-ci-select-modules.sh \
       .github/scripts/service-ci-library-dependents.py .github/scripts/derive-fleet-scanning-test-modules.py \
       .github/scripts/filter-lib-test-only-paths.py .github/scripts/coverage-floor-only-diff.py \
+      .github/scripts/owner-export-ownership.py \
       .github/scripts/heal-gradle-verification-failure.sh .github/scripts/retry-testcontainers-ebusy.sh \
       .github/scripts/retry-gradle-verification-cache.sh .github/scripts/service-ci-steps/
     grep -ohE '\.github/[A-Za-z0-9_./*-]+' "${workflows[@]}" 2>/dev/null \
@@ -89,18 +90,14 @@ is_inert_service_path() {
   if [[ ! -L "$1" ]] && [[ "$1" =~ ^perf/(scripts/[^/]+\.py|tests/test_[^/]+\.py|profiles/[^/]+\.md)$ ]]; then
     return 0
   fi
-  # Historical Statement planning and owner exports are standalone tools. The
-  # planner tests run in governance CI. Keep original paths for Gradle resources
+  # Historical Statement planning is a standalone tool; its tests run in governance
+  # CI. Owner-export paths never reach here: owner_export_map attributes them first. Keep original paths for Gradle resources
   # and literal JVM readers, and keep unrecognized tool paths on the fallback.
   if [[ ! -L "$1" ]]; then
     case "$1" in
       scripts/statements/README.md|\
       scripts/statements/historical-backfill-capture.schema.json|\
-      scripts/statements/historical_backfill_plan.py|\
-      scripts/statements/owner-export/README.md|\
-      scripts/statements/owner-export/billing-assessed-receipt.sql|\
-      scripts/statements/owner-export/statement-registry.sql|\
-      scripts/statements/owner-export/test_fixture.py)
+      scripts/statements/historical_backfill_plan.py)
         return 0 ;;
     esac
   fi
