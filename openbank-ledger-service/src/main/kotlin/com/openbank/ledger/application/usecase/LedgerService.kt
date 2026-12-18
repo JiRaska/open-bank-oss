@@ -28,6 +28,7 @@ import com.openbank.ledger.domain.model.ControlAccountTieOut
 import com.openbank.ledger.domain.model.GlAccount
 import com.openbank.ledger.domain.model.JournalEntry
 import com.openbank.ledger.domain.model.JournalLine
+import com.openbank.ledger.domain.model.JournalOriginKind
 import com.openbank.ledger.domain.model.JournalStatus
 import com.openbank.ledger.domain.model.SubLedgerBalance
 import com.openbank.ledger.domain.model.TrialBalance
@@ -250,6 +251,12 @@ class LedgerService(
     override suspend fun reverseJournal(command: ReverseJournalCommand): JournalEntry {
         val original = journalRepository.findById(command.journalId)
             ?: throw JournalNotFoundException("Journal not found: ${command.journalId}")
+
+        val dedicatedBillingFee = original.origin?.let { origin ->
+            origin.kind == JournalOriginKind.BILLING_FEE &&
+                origin.authenticatedSubmitter == BillingFeePostingService.BILLING_PRINCIPAL
+        } == true
+        checkConflict(!dedicatedBillingFee) { "Use the dedicated billing fee reversal action" }
 
         // Deterministic 409 for the sequential repeat; the concurrent window (both contenders
         // read POSTED here) is closed by the conditional status flip in saveReversal.

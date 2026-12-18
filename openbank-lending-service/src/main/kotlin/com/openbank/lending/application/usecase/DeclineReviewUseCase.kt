@@ -13,9 +13,12 @@ import java.util.UUID
 data class DeclineReviewResult(val review: DeclineReview, val created: Boolean)
 
 /**
- * Human review of a decision-engine decline (GDPR Art. 22(3), EU AI Act Art. 86). The customer asks; a
- * staff reviewer, never the applicant, confirms the decline or overturns it. Overturning does not
- * resurrect the declined application: it opens a successor that enters the existing four-eyes decision.
+ * Human review of a decision-engine decline. The customer asks; a staff reviewer confirms the decline
+ * or overturns it. Overturning does not resurrect the declined application: it opens a successor that
+ * enters the existing four-eyes decision.
+ *
+ * Not supported yet: the customer cannot express a view or contest the decline with a statement, and
+ * is not given a reason for the outcome.
  */
 interface DeclineReviewUseCase {
     /** Customer leg. [partyId] is the applicant, taken from the edge-vouched header, never from a body. */

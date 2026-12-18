@@ -4,8 +4,11 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import com.openbank.productcatalog.domain.catalog.SchemaRef
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -28,7 +31,11 @@ class DeclarativeDepositDefinitionsTest {
 
     @Test
     fun `the shipped definitions file and the test fixture both validate`() {
-        listOf("/catalog-seeds/banking/deposits.json", "/catalog-seeds/banking/deposits-test.json").forEach {
+        listOf(
+            "/catalog-seeds/banking/deposits.json",
+            "/catalog-seeds/banking/deposits-sandbox.json",
+            "/catalog-seeds/banking/deposits-test.json",
+        ).forEach {
             assertThat(
                 definitions(it).definitions.map { d ->
                     d.code
@@ -66,6 +73,27 @@ class DeclarativeDepositDefinitionsTest {
             .hasMessageContaining("MISSING_CURRENCY")
             .hasMessageContaining("deposits-missing-currency.json")
             .hasMessageContaining("currency")
+    }
+
+    @Test
+    fun `a behaviour that contradicts its deposit fails at load`() {
+        val sandbox = mapper.readTree(javaClass.getResourceAsStream("/catalog-seeds/banking/deposits-sandbox.json"))
+        val schema = mapper.readTree(javaClass.getResourceAsStream("/catalog-packs/banking/deposit-v3.schema.json"))
+        val schemaRef = SchemaRef("org.openbank.banking.deposit", 3)
+        fun load(change: (ObjectNode) -> Unit) {
+            val copy = sandbox.deepCopy<JsonNode>()
+            change(copy[0]["behaviour"] as ObjectNode)
+            parse(copy.toString()).single().validate(schemaRef, schema, catalogJson, validator)
+        }
+
+        load { }
+        assertThatThrownBy { load { it.put("productCode", "OTHER") } }.hasMessageContaining("productCode")
+        assertThatThrownBy { load { it.put("currency", "EUR") } }.hasMessageContaining("currency")
+        assertThatThrownBy { load { (it["interest"] as ObjectNode).put("rate", "0.0400000000") } }
+            .hasMessageContaining("interest rate")
+        assertThatThrownBy { load { (it["interest"] as ObjectNode).put("dayCount", "ACT_360") } }
+            .hasMessageContaining("day count")
+        assertThatThrownBy { load { it.put("irVersion", 99) } }.isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test

@@ -75,6 +75,7 @@ GENERATORS=(
   "mcp-realm-clients|python3 .github/scripts/gen-mcp-realm-clients.py|mcp-client-allowlist.yaml mcp-clients/"
   "changelog-fragments|python3 .github/scripts/gen-changelog-fragments.py|docs/threat-models/"
   "error-code-catalogue|python3 .github/scripts/gen-error-code-catalogue.py|src/main .github/scripts/error-code-catalogue-baseline.tsv .github/scripts/error-code-duplicate-owners.tsv"
+  "github-api-cidrs|python3 .github/scripts/gen-github-api-cidrs.py|.github/scripts/gen-github-api-cidrs.py"
   "bundles|__BUNDLES__|openbank-libs/governance/rules.yaml openbank-libs/governance/agents.yaml .rego"
 )
 
