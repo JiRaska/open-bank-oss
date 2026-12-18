@@ -108,22 +108,22 @@ class ProductShadowWiring(
         val parsed = IrVerificationMode.parse(mode)
         if (parsed == IrVerificationMode.DISABLED) return null
         val accepted = ConsumerIrSignatureVerifier.parseKeyIds(acceptedKeyIds.orElse(keyId))
-        val perKey: (String) -> IrSignatureVerifierPort = if (parsed == IrVerificationMode.OPENBAO) {
+        val classical: Map<String, IrSignatureVerifierPort> = if (parsed == IrVerificationMode.OPENBAO) {
             val transport = OpenBaoTransport(
                 URI.create(baoAddress),
                 caFile.map { OpenBaoTransport.pemTrustSslContext(Path.of(it)) }.orElse(null),
             )
             // One login and token for every accepted key: the role holds verify on each of them.
             val tokens = CachingOpenBaoTokenSource(OpenBaoKubernetesLogin(transport, role, Path.of(saTokenPath))::login)
-            { id -> OpenBaoTransitIrSigner(transport, id, tokens) }
+            accepted.associateWith { id -> OpenBaoTransitIrSigner(transport, id, tokens) }
         } else {
             val secret = hmacSecret.orElseThrow {
                 IllegalStateException("${IrVerificationMode.PROPERTY}=hmac needs a verification.hmac-secret")
-            }.toByteArray(Charsets.UTF_8);
-            { id -> HmacIrSigner(secret, id) }
+            }.toByteArray(Charsets.UTF_8)
+            accepted.associateWith { id -> HmacIrSigner(secret, id) }
         }
         return ConsumerIrSignatureVerifier(
-            classicalByKeyId = accepted.associateWith(perKey),
+            classicalByKeyId = classical,
             trustedMlDsaKeys = ConsumerIrSignatureVerifier.parseTrustedMlDsaKeys(mlDsaTrustedKeys.orElse(null)),
             dualRequiredKeyIds = ConsumerIrSignatureVerifier.parseKeyIds(dualRequiredKeyIds.orElse(null)),
         )

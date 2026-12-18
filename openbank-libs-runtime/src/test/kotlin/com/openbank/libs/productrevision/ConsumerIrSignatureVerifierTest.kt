@@ -65,7 +65,8 @@ class ConsumerIrSignatureVerifierTest {
         assertThat(verifier().verdict(ID, unknown.sign(ID), null)).isEqualTo(DualIrVerdict.BROKEN_CLASSICAL)
         // Same bytes relabelled with an accepted key id: HMAC binds nothing to the id, Transit would; still
         // the label must be one the consumer accepts.
-        assertThat(verifier().verdict(ID, unknown.sign(ID), mlDsa.signMlDsa(ID))).isEqualTo(DualIrVerdict.BROKEN_CLASSICAL)
+        assertThat(verifier().verdict(ID, unknown.sign(ID), mlDsa.signMlDsa(ID)))
+            .isEqualTo(DualIrVerdict.BROKEN_CLASSICAL)
     }
 
     @Test
@@ -81,7 +82,8 @@ class ConsumerIrSignatureVerifierTest {
 
     @Test
     fun `configuration that would silently weaken or break verification is refused`() {
-        assertThatThrownBy { ConsumerIrSignatureVerifier(emptyMap()) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { ConsumerIrSignatureVerifier(emptyMap()) }
+            .isInstanceOf(IllegalArgumentException::class.java)
         // Dual-required key that is not accepted.
         assertThatThrownBy {
             ConsumerIrSignatureVerifier(mapOf(LEGACY to legacy), mapOf(ML_DSA to mlDsa.publicKey), setOf(V2))
@@ -101,6 +103,14 @@ class ConsumerIrSignatureVerifierTest {
             .isInstanceOf(IllegalArgumentException::class.java)
         assertThatThrownBy { ConsumerIrSignatureVerifier.parseTrustedMlDsaKeys("nokey") }
             .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `copy() drops the ML-DSA half, which can only make verification stricter`() {
+        val copy = SignedRevisionCopy("{}", ID, v2.sign(ID), mlDsa.signMlDsa(ID))
+        assertThat(copy.mlDsa).isNotNull
+        assertThat(copy.copy().mlDsa).isNull()
+        assertThat(SignedRevisionCopy("{}", ID, v2.sign(ID)).mlDsa).isNull()
     }
 
     @Test

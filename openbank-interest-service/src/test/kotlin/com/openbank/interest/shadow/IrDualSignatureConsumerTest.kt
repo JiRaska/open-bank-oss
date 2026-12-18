@@ -36,7 +36,8 @@ class IrDualSignatureConsumerTest {
     private val ir = ShadowFixtures.SAVINGS_CZK
     private val parsed = ProductIrParser.parse(ir)
     private val revisionId = "a8d4bdf3-73e7-46e4-a48d-9ebd869b9081"
-    private val pin = RevisionIdentity(parsed.productCode, UUID.fromString(revisionId), 7, parsed.irVersion, parsed.revisionHash)
+    private val pin =
+        RevisionIdentity(parsed.productCode, UUID.fromString(revisionId), 7, parsed.irVersion, parsed.revisionHash)
 
     private val legacy = HmacIrSigner(SECRET.toByteArray(), LEGACY)
     private val v2 = HmacIrSigner(SECRET.toByteArray(), V2)

@@ -249,7 +249,11 @@ class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, privat
             RevisionIdentity(productCode!!, revisionId, revisionNumber!!, irVersion!!, revisionHash!!)
         }.getOrNull(),
         contentHash = contentHash,
-        mlDsa = if (mlDsaKeyId != null && mlDsaSignature != null) MlDsaIrSignature(mlDsaKeyId!!, mlDsaSignature!!) else null,
+        mlDsa = if (mlDsaKeyId != null && mlDsaSignature != null) {
+            MlDsaIrSignature(mlDsaKeyId!!, mlDsaSignature!!)
+        } else {
+            null
+        },
     )
 }
 
