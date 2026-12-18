@@ -108,3 +108,9 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Reconciling currency exchanges
+
+For a same-account exchange, the statement uses the booked amount and direction of the leg matching its pocket currency. Deploy transaction-service with the optional `exchangeLegs` response first, then statement-service. When checking catch-up, compare both pocket statements with the independently reported booked balances.
+
+The unbacked-posting sweep also checks the matching exchange leg when looking for the transaction that backs each journal posting.

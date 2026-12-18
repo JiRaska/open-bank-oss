@@ -144,7 +144,9 @@ interface AccountRevisionPinPort {
  * `(cycleId, accountId, currency)` returns the previously persisted assessment rather than
  * inserting new ones (the unique constraint on `(cycle_id, account_id, currency)` /
  * `(cycle_id, account_id, fee_id, currency)` is the enforcement backstop).
+ * The posted receipt and record-only intent belong to this same transaction boundary.
  */
+@Suppress("TooManyFunctions")
 interface BillingAssessmentRepository {
     /** The persisted assessment for this cycle/account/currency, if one already exists. */
     suspend fun findExisting(cycleId: String, accountId: String, currency: String): BillingAssessment?
@@ -162,6 +164,9 @@ interface BillingAssessmentRepository {
 
     /** Mark one fee POSTED with the ledger's returned journal id (called by the outbox publisher). */
     suspend fun markPosted(idempotencyKey: String, journalId: UUID)
+
+    /** Commits the ledger receipt and the transaction-service command together (ADR-0392). */
+    suspend fun savePocketPostingReceipt(receipt: BillingPocketPostingReceipt)
 
     /** Mark one fee FAILED — its outbox row reached a terminal DEAD state without posting. */
     suspend fun markFailed(idempotencyKey: String)
@@ -201,6 +206,14 @@ interface BillingAssessmentRepository {
      */
     suspend fun appendAnnualFeeSummaryEvent(summary: AnnualFeeSummary, occurredAt: Instant): Boolean
 }
+
+data class BillingPocketPostingReceipt(
+    val feeIdempotencyKey: String,
+    val ledgerTransactionId: UUID,
+    val journalId: UUID,
+    val reversal: Boolean,
+    val synthetic: Boolean,
+)
 
 /**
  * Reads the account's owning party id (ADR-0248) — billing-service has no `partyRef` anywhere in

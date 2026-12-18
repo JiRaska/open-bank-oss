@@ -1,6 +1,6 @@
 ---
 date: 2026-11-18
-decision-status: proposed
+decision-status: accepted
 delivery-status: partial
 authors: [jiri.raska]
 supersedes: []
@@ -8,7 +8,7 @@ superseded-by: []
 delivery-repos: []
 tags: [ai-agents, security, compliance, networking]
 summary: "Agents read the public web only via one in-cluster fetch-broker MCP tool: per-charter host allowlist, GET-only, no PII; plain HTTP first, a hosted browser renderer only for JS pages; content is untrusted data."
-followup: "#16754 — fetch broker service, gitops and network policy, OPA host projection, and enabling regulatory-obligations-watcher remain; the charter gate is enforced"
+followup: "#18535 — owner provisioning remains: the watcher's GitHub token and LiteLLM key in OpenBao, then OPENBANK_REGULATORY_WATCHER_ENABLED=true; the optional renderer secret is unprovisioned, so the broker serves plain HTTP only"
 ---
 
 # ADR-0387 — Public-web read tool for governed agents: a hosted browser renderer behind a fetch broker

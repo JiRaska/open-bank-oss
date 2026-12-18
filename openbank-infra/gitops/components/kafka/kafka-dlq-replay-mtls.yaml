@@ -17,6 +17,12 @@
 #     them once analytics-sink derives a deterministic event id for id-less bodies). Each has exactly
 #     ONE consumer group, analytics-sink, so a replay does not fan out. Do not replay before that
 #     analytics-sink fix is deployed: without it every replayed record becomes a second bronze row.
+#   * Write+Describe on `openbank.sca.events` (owner decision 2026-12-18: replay the analytics DLQ's
+#     10 SCA records). Unlike the two above, this topic fans out to three groups: analytics-sink,
+#     onboarding-service and audit-service. Replay was reviewed against each: every record carries a
+#     ce-id, so analytics-sink and audit-service derive the same id they stored the first time and
+#     de-duplicate; onboarding-service's device-enrolment ledger has a unique key on the credential
+#     and absorbs a repeated DEVICE_ENROLLED (V3__device_enrolment_ledger.sql).
 #   The audit-topic Write used for the agent-audit replay is removed: it must not outlive its use.
 #   NOT granted, on purpose: Write on any other analytics source topic or on `openbank.party.events`.
 #   Re-publishing there fans out to every consumer group of that topic (up to 13 for party.events),
@@ -58,5 +64,8 @@ spec:
         operations: [Write, Describe]
         host: "*"
       - resource: { type: topic, name: openbank.feedback.events, patternType: literal }
+        operations: [Write, Describe]
+        host: "*"
+      - resource: { type: topic, name: openbank.sca.events, patternType: literal }
         operations: [Write, Describe]
         host: "*"

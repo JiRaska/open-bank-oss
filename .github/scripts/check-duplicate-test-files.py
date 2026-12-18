@@ -38,9 +38,7 @@ MIN_BYTES = 400
 PACKAGE_LINE = re.compile(rb"(?m)^package .*$")
 
 # basename -> the most modules that may carry an identical copy. Debt recorded 2026-10-23 (#13169).
-BASELINE: dict[str, int] = {
-    "MockAuthzProducer.kt": 3,
-}
+BASELINE: dict[str, int] = {}
 
 
 def groups(root: pathlib.Path) -> dict[str, list[tuple[str, str]]]:
