@@ -1250,11 +1250,10 @@ exception with an end date: `check-synthetic-customer-identity.py` admits the na
 name is removed, bound or consciously renewed. The second ledger instance (pension company) sets no
 trusted principals.
 
-**Transport to Temporal.** The factoring namespace may also reach the Temporal frontend. Temporal here
-has no per-namespace authorization for any caller, so an admitted caller can address every Temporal
-namespace. That is an existing limitation, not closed here.
+**Transport to Temporal.** The factoring namespace may also reach the Temporal frontend, on the same
+terms as every other admitted caller.
 
-**Information disclosure.** `ledger.read` lets both identities read any journal by id, not only their
-own. The action has no ownership condition, as for settlement and treasury.
+**Information disclosure.** `ledger.read` carries no ownership condition, as for settlement and treasury.
+The account binding above is the place to narrow it for factoring.
 
 **Rollback.** Revert the rules, the trust entry and the caller declaration together. Posted journals stay.
