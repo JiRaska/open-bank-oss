@@ -111,6 +111,27 @@ class ServedAmountsContractIT {
         assertThat(statutoryReturn.path("datapoints").path("share_capital").decimalValue()).isEqualByComparingTo("7")
     }
 
+    /** The stored line is what the assembler writes: figures as plain strings, so their scale survives. */
+    @Test
+    @TestSecurity(user = "auditor", roles = ["ROLE_AUDITOR"])
+    fun `line amounts are served as strings with their scale intact`() {
+        val id = "0f3c6c1e-5d0b-4c57-9d3e-6f1f2a7b8c90"
+        val fields = """{"tin":null,"period_end_balance":"100.50","interest_credited":"0.00"}"""
+        execute(
+            "insert into statutory_return (id, catalogue_id, catalogue_version, return_code, entity_id, periodicity, " +
+                "period_end, revision, status, datapoints_json, content_hash, due_date, assembled_by, assembled_at) " +
+                "values ('$id', 'cz-tax-information-exchange', 1, 'CRS', 'company', 'YEAR', '2025-12-31', 1, " +
+                "'ASSEMBLED', '{}', '${"0".repeat(64)}', '2026-06-30', 'maker', now())",
+            "insert into statutory_return_line (return_id, line_index, fields_json) values ('$id', 0, '$fields')",
+        )
+        val returns = "/api/v1/statutory-returns"
+        val line = served("get", "$returns/{id}/lines", "$returns/$id/lines").path("lines").single()
+
+        assertThat(line.path("period_end_balance").textValue()).isEqualTo("100.50")
+        assertThat(line.path("interest_credited").textValue()).isEqualTo("0.00")
+        assertThat(line.path("tin").isNull).isTrue()
+    }
+
     /** Calls [url] and holds the whole 200 body to the schema `openapi.yaml` gives [route]. */
     private fun served(method: String, route: String, url: String, body: String? = null): JsonNode {
         val request = given().contentType("application/json").apply { body?.let { body(it) } }
