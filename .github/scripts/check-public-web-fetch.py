@@ -544,9 +544,51 @@ def _port_set(ports: list) -> set | None:
     return out
 
 
-def _kustomize_namespaces(docs_by_path: dict[str, list[dict] | None]) -> dict[str, str]:
-    """directory -> the `namespace:` a kustomization.yaml in that directory sets."""
-    out = {}
+class NsLayers(dict):
+    """directory -> kustomization `namespace:`; `.argo` holds the Argo CD layer:
+    directory -> (destination.namespace, recurse) of the Application(s) whose source path it is."""
+    argo: dict[str, tuple[str, bool]]
+
+    def __init__(self, *a, argo=None, **k):
+        super().__init__(*a, **k)
+        self.argo = argo or {}
+
+
+def _argo_destinations(docs_by_path: dict[str, list[dict] | None]) -> dict[str, tuple[str, bool]]:
+    """Source directory -> (destination.namespace, recurse) for every Argo CD Application under
+    gitops (spec.source and spec.sources[]; source.directory.recurse honoured). Two Applications
+    naming one directory with different namespaces make it ambiguous; it is then left out
+    (unresolved, which the callers treat fail-closed)."""
+    out: dict[str, tuple[str, bool]] = {}
+    clash: set[str] = set()
+    for _path, docs in docs_by_path.items():
+        for doc in docs or []:
+            if not (isinstance(doc, dict) and doc.get("kind") == "Application"
+                    and str(doc.get("apiVersion", "")).startswith("argoproj.io/")):
+                continue
+            spec = doc.get("spec") if isinstance(doc.get("spec"), dict) else {}
+            dest = spec.get("destination") if isinstance(spec.get("destination"), dict) else {}
+            ns = dest.get("namespace")
+            if not isinstance(ns, str) or not ns:
+                continue
+            srcs = [spec.get("source")] + list(spec.get("sources") or [])
+            for src in srcs:
+                if not isinstance(src, dict) or not isinstance(src.get("path"), str):
+                    continue
+                d = posixpath.normpath(src["path"].strip("/"))
+                directory = src.get("directory") if isinstance(src.get("directory"), dict) else {}
+                val = (ns, bool(directory.get("recurse")))
+                if d in out and out[d] != val:
+                    clash.add(d)
+                out[d] = val
+    for d in clash:
+        out.pop(d, None)
+    return out
+
+
+def _kustomize_namespaces(docs_by_path: dict[str, list[dict] | None]) -> NsLayers:
+    """directory -> the `namespace:` a kustomization.yaml in that directory sets (+ Argo layer)."""
+    out = NsLayers(argo=_argo_destinations(docs_by_path))
     for path, docs in docs_by_path.items():
         if posixpath.basename(path) not in KUSTOMIZATION_FILES:
             continue
@@ -558,8 +600,10 @@ def _kustomize_namespaces(docs_by_path: dict[str, list[dict] | None]) -> dict[st
 
 def _resolve_ns(path: str, meta: dict, kns: dict[str, str]) -> str | None:
     """Effective namespace: the nearest ancestor kustomization's `namespace:` (kustomize
-    overrides metadata.namespace), else metadata.namespace, else None — unresolvable. Never
-    "default": a guessed namespace is how a policy and the pod it is meant for stop meeting."""
+    overrides metadata.namespace), else metadata.namespace, else the destination.namespace of the
+    Argo CD Application whose source path holds the file (its own directory, or an ancestor when
+    that source sets directory.recurse), else None — unresolvable. Never "default": a guessed
+    namespace is how a policy and the pod it is meant for stop meeting."""
     d = posixpath.dirname(path)
     while True:
         if d in kns:
@@ -567,8 +611,18 @@ def _resolve_ns(path: str, meta: dict, kns: dict[str, str]) -> str | None:
         if not d:
             break
         d = posixpath.dirname(d)
-    ns = meta.get("namespace")
-    return ns if isinstance(ns, str) and ns else None
+    ns = meta.get("namespace") if isinstance(meta, dict) else None
+    if isinstance(ns, str) and ns:
+        return ns
+    argo = getattr(kns, "argo", {}) or {}
+    d = posixpath.dirname(path)
+    if d in argo:
+        return argo[d][0]
+    while d:
+        d = posixpath.dirname(d)
+        if d in argo and argo[d][1]:
+            return argo[d][0]
+    return None
 
 
 def _forbidden_overlap(policy: dict) -> list[str]:
@@ -825,6 +879,21 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
     return findings
 
 
+def _kustomization_refs(doc) -> list[str]:
+    """Paths a kustomization pulls in: resources, components, bases, and patch files."""
+    if not isinstance(doc, dict):
+        return []
+    refs: list[str] = []
+    for key in ("resources", "components", "bases", "patchesStrategicMerge", "patches",
+                "patchesJson6902", "transformers", "generators"):
+        for e in doc.get(key) or []:
+            if isinstance(e, str):
+                refs.append(e)
+            elif isinstance(e, dict) and isinstance(e.get("path"), str):
+                refs.append(e["path"])
+    return [r for r in refs if "://" not in r]
+
+
 def _exemption_namespace_findings(docs_by_path: dict[str, list[dict] | None], kns: dict[str, str]) -> list[str]:
     """Fail-closed kind allowlist + exempt-label scan for every namespace holding a declared
     external-egress exemption (see EXEMPTION_NAMESPACE_KINDS)."""
@@ -836,11 +905,34 @@ def _exemption_namespace_findings(docs_by_path: dict[str, list[dict] | None], kn
             continue
         match = {"app.kubernetes.io/name": d_wl}
         for path, docs in sorted(docs_by_path.items()):
+            in_dir = posixpath.dirname(path) == d_dir or path.startswith(d_dir + "/")
+            if posixpath.basename(path) in KUSTOMIZATION_FILES:
+                # A kustomization that pulls the exemption component in can patch or relabel it
+                # after rendering, out of this gate's sight (the component's own is fine).
+                for doc in docs or []:
+                    for ref in _kustomization_refs(doc):
+                        tgt = posixpath.normpath(posixpath.join(posixpath.dirname(path), ref))
+                        if not in_dir and (tgt == d_dir or tgt.startswith(d_dir + "/")):
+                            findings.append(f"{path}: kustomization references {ref} inside the exemption "
+                                            f"component {d_dir} — a patch or transformer could change what "
+                                            f"this gate judged; not allowed")
+                continue
             for doc in docs or []:
                 if not isinstance(doc, dict) or doc.get("kind") == "Namespace":
                     continue
                 meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
-                if _resolve_ns(path, meta, kns) != d_ns:
+                rns = _resolve_ns(path, meta, kns)
+                if rns is None:
+                    kind, name = str(doc.get("kind") or ""), meta.get("name")
+                    if in_dir:
+                        findings.append(f"{path}: {kind or '?'}/{name} sits in the exemption component {d_dir} "
+                                        f"but its namespace cannot be resolved (no metadata.namespace, "
+                                        f"kustomization or Argo destination) — fail closed")
+                    elif any(True for _ in _label_positions(doc, match)):
+                        findings.append(f"{path}: {kind or '?'}/{name} carries the exempt label {match} and its "
+                                        f"namespace cannot be resolved — it might land in {d_ns}")
+                    continue
+                if rns != d_ns:
                     continue
                 kind, name = str(doc.get("kind") or ""), meta.get("name")
                 gk = (_group(doc.get("apiVersion")), kind)
@@ -1291,6 +1383,54 @@ def self_test() -> int:
         ok = got_ok == want_ok
         failed += not ok
         print(f"  {'ok ' if ok else 'BAD'} allowlist/{label}: loaded={got_ok}")
+
+    # Argo CD namespace layer + fail-closed unresolved docs around the exemption component.
+    WLAB = {"app.kubernetes.io/name": "regulatory-obligations-watcher"}
+    ddir = decl_dir.rstrip("/")
+
+    def argo_app(path, recurse=False, ns=decl_ns):
+        src = {"repoURL": "x", "path": path}
+        if recurse:
+            src["directory"] = {"recurse": True}
+        return {"apiVersion": "argoproj.io/v1alpha1", "kind": "Application", "metadata": {"name": "a", "namespace": "argocd"},
+                "spec": {"source": src, "destination": {"namespace": ns}}}
+
+    kafka = {"apiVersion": "kafka.strimzi.io/v1beta2", "kind": "Kafka", "metadata": {"name": "k"},
+             "spec": {"kafka": {"template": {"pod": {"metadata": {"labels": WLAB}}}}}}
+    acases = [
+        ("unnamespaced Strimzi CR in the component dir, resolved via Argo", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/apps/rw.yaml": [argo_app(ddir)], decl_dir + "kafka.yaml": [kafka]},
+         "not an allowed kind in " + decl_ns),
+        ("unnamespaced doc in the component dir, no Argo app", {**decl(FIX_CIDRS[:1]),
+            decl_dir + "cm.yaml": [{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "c"}}]},
+         "namespace cannot be resolved"),
+        ("unresolved doc elsewhere wearing the exempt label", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/components/elsewhere/x.yaml": [{"apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": {"name": "c", "labels": WLAB}}]},
+         "carries the exempt label"),
+        ("kustomization elsewhere pulling in the exemption component", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/components/overlay/kustomization.yaml": [{"resources": ["../regulatory-obligations-watcher"],
+                "patches": [{"path": "p.yaml"}]}]},
+         "kustomization references"),
+    ]
+    for name, docs, needle in acases:
+        _f = evaluate_network(docs, mods, allowlist_loader=fix_loader)
+        ok = any(needle in x for x in _f)
+        failed += not ok
+        print(f"  {'ok ' if ok else 'BAD'} argo/{name}: findings={len(_f)}")
+    # The Argo layer itself: own dir always, subdirs only with directory.recurse; meta wins.
+    lay = _kustomize_namespaces({"apps/a.yaml": [argo_app("c/x")], "apps/b.yaml": [argo_app("c/y", recurse=True, ns="ry")]})
+    rcases = [
+        ("own dir", _resolve_ns("c/x/f.yaml", {}, lay) == decl_ns),
+        ("subdir without recurse stays unresolved", _resolve_ns("c/x/s/f.yaml", {}, lay) is None),
+        ("subdir with recurse", _resolve_ns("c/y/s/f.yaml", {}, lay) == "ry"),
+        ("metadata.namespace beats Argo", _resolve_ns("c/x/f.yaml", {"namespace": "m"}, lay) == "m"),
+        ("conflicting Applications leave it unresolved", _resolve_ns("c/x/f.yaml", {}, _kustomize_namespaces(
+            {"apps/a.yaml": [argo_app("c/x")], "apps/c.yaml": [argo_app("c/x", ns="other")]})) is None),
+    ]
+    for name, ok in rcases:
+        failed += not ok
+        print(f"  {'ok ' if ok else 'BAD'} argo-layer/{name}")
 
     print("self-test:", "PASS" if not failed else f"FAIL ({failed})")
     return 1 if failed else 0
