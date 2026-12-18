@@ -37,7 +37,9 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: factoring-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-59d2498b1f2-dirty@sha256:6b0b9e9097f8e01aa25bb2cae89217e95e8bd8e24343e3a10e727486de3467d4
+          # Placeholder: no image was ever built from a commit on main. The running pods use a hand-made
+          # image. Pin a real build before Argo CD adopts this directory, or the pods cannot start.
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-000000000
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

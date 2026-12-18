@@ -24,6 +24,7 @@ OUT="$DIR/factoring-opa-bundle.yaml"
     echo "  $key: |"
     sed 's/^/    /' "$file" | sed 's/[[:space:]]*$//'
   done
+  printf '\n'
 } > "$OUT"
 sed -i.bak "s|openbank.tech/policy-checksum: \"[^\"]*\"|openbank.tech/policy-checksum: \"$CHECKSUM\"|" "$DIR/factoring-service.yaml"
 rm -f "$DIR/factoring-service.yaml.bak"
