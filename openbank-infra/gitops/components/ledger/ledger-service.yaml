@@ -124,6 +124,10 @@ spec:
                   name: journey-synthetic-transfer-ledger-binding
                   key: target_account_id
                   optional: true
+            # The exact pairs the sandbox factoring proof of concept may post: CREDIT on the synthetic
+            # seller account, DEBIT on the synthetic debtor account. None set refuses its journals.
+            - name: OPENBANK_LEDGER_FACTORING_BINDINGS
+              value: "CREDIT:b0000000-0000-0000-0000-000000000001,DEBIT:b0000000-0000-0000-0000-000000000002"
             # Flyway checksum mismatch on V7/V9/V11 (2026-07-11 bootstrap redeploy, #880):
             # ledger-service hadn't been redeployed since 2026-07-06, so a repo-wide
             # migration-file touch-up landed while it sat un-deployed. Repair-at-start

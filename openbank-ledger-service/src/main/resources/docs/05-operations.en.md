@@ -61,6 +61,7 @@ This listener rule does not itself enable OPA enforcement. `AUTHZ_ENFORCE` defau
 | `FX_SERVICE_URL` | `http://localhost:8119` | fx-service REST base (ČNB rates) |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build metadata for `/api/v1/info` |
 | `openbank.ledger.partition.*` | see below | partition lifecycle knobs |
+| `OPENBANK_LEDGER_FACTORING_BINDINGS` | unset (factoring journals refused) | `SIDE:account` pairs factoring may post, comma-separated |
 
 Partition knobs (`application.yaml`): `future-years: 2`, `retention-years: 10`, `drop-enabled: false`, `dry-run: true`. Flipping `drop-enabled`/`dry-run` is a deliberate, archived operator action — DROP is physically destructive.
 
@@ -148,6 +149,22 @@ synthetic origin. A caller without the trusted workload assertion receives HTTP 
 posting. Reusing an idempotency key across origin classifications returns HTTP 409. An older
 ledger image has no synthetic posting route, so the transaction worker's synthetic request fails
 before booking.
+
+## Factoring journal accounts
+
+Journals of the verified `openbank-factoring` client are accepted only when they are marked synthetic
+and every line with a `subAccountId` matches a pair in `openbank.ledger.factoring-bindings`
+(`CREDIT:<seller>,DEBIT:<debtor>`). Lines without a `subAccountId` are not compared. Anything else is
+HTTP 403 and posts nothing. No other caller is affected.
+
+Set the value in the same rollout as the image that reads it. If factoring receives 403:
+
+1. Look for an ERROR naming `openbank.ledger.factoring-bindings` at pod start. It lists the malformed
+   entries; one malformed entry refuses all factoring journals.
+2. Compare the value with the accounts factoring is configured with, and with the matching setting of
+   transaction-service.
+3. Correct it in Git and roll the pods; the value is read at start. Factoring treats 403 as final, so
+   its refused operations then need to be resumed there.
 
 ## Shared configuration defaults
 

@@ -1257,3 +1257,23 @@ terms as every other admitted caller.
 The account binding above is the place to narrow it for factoring.
 
 **Rollback.** Revert the rules, the trust entry and the caller declaration together. Posted journals stay.
+
+## 2026-12-18 — Factoring journals bound to configured accounts (sandbox)
+
+**What changed.** `FactoringJournalBindings` runs before every journal posting. For the verified
+`openbank-factoring` client (`azp` and account name together) it requires a synthetic journal and, on
+each line with a `subAccountId`, a `SIDE:account` pair from `openbank.ledger.factoring-bindings`. A
+refusal is HTTP 403, before anything is stored.
+
+**Fail-closed configuration.** Absent, blank or malformed configuration refuses all factoring journals
+and nothing else. Malformed entries are logged as an ERROR at boot. The sandbox value holds two
+synthetic accounts and ships with the code. The pension-company ledger sets none.
+
+**Scope.** The check compares customer accounts. Lines without a `subAccountId` pass, because factoring
+keeps its reserve and fee on general ledger accounts, which its own configuration names. Reversal is
+not granted to factoring by policy. Reads are unchanged.
+
+**Other callers.** Their requests are not inspected by this check. Unit tests cover the generic, the
+synthetic and the attributed posting route.
+
+**Rollback.** Revert the code and the setting together. Posted journals stay.

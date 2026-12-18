@@ -59,6 +59,7 @@ Toto pravidlo listeneru samo nezapíná vynucování OPA. `AUTHZ_ENFORCE` má v 
 | `FX_SERVICE_URL` | `http://localhost:8119` | REST base fx-service (kurzy ČNB) |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build metadata pro `/api/v1/info` |
 | `openbank.ledger.partition.*` | viz níže | knoby životního cyklu partitionů |
+| `OPENBANK_LEDGER_FACTORING_BINDINGS` | nenastaveno (zápisy factoringu odmítnuty) | dvojice `STRANA:účet`, které smí factoring účtovat, oddělené čárkou |
 
 Knoby partitionů (`application.yaml`): `future-years: 2`, `retention-years: 10`, `drop-enabled: false`, `dry-run: true`. Přepnutí `drop-enabled`/`dry-run` je vědomá, archivovaná operátorská akce — DROP je fyzicky destruktivní.
 
@@ -137,6 +138,21 @@ Broker ověření FINREP odvozuje reportovaný měsíc z požadavků vybraného 
 původ. Bez potvrzení důvěryhodné identity služba vrátí HTTP 403 před zaúčtováním. Použití stejného
 idempotency klíče pro různé klasifikace původu vrací HTTP 409. Starší verze ledgeru syntetický
 endpoint neobsluhuje, takže požadavek workeru selže před zaúčtováním.
+
+## Účty pro zápisy factoringu
+
+Zápisy ověřeného klienta `openbank-factoring` jsou přijaty, jen když jsou označené jako syntetické
+a každý řádek se `subAccountId` odpovídá dvojici v `openbank.ledger.factoring-bindings`
+(`CREDIT:<prodávající>,DEBIT:<dlužník>`). Řádky bez `subAccountId` se neporovnávají. Cokoli jiného
+je HTTP 403 a nic se nezaúčtuje. Ostatních volajících se to netýká.
+
+Hodnotu nastavte ve stejném nasazení jako image, který ji čte. Když factoring dostává 403:
+
+1. Hledejte při startu podu ERROR s názvem `openbank.ledger.factoring-bindings`. Vypíše chybné
+   položky; jedna chybná položka odmítne všechny zápisy factoringu.
+2. Porovnejte hodnotu s účty v konfiguraci factoringu a s odpovídajícím nastavením transaction-service.
+3. Opravte ji v Gitu a restartujte pody; hodnota se čte při startu. Factoring bere 403 jako konečné,
+   odmítnuté operace je pak potřeba obnovit v něm.
 
 ## Sdílené výchozí konfigurace
 

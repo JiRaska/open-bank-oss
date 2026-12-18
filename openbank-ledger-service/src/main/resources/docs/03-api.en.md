@@ -74,6 +74,7 @@ Body (`PostJournalRequest`):
 ```
 
 - **Must contain ≥ 2 lines and balance within each base currency** — otherwise the aggregate `init` rejects it (mapped to a `400`-class error).
+- Journals of the `openbank-factoring` client must be synthetic and stay within its configured accounts; otherwise `403` (see Operations, "Factoring journal accounts").
 - `201 Created` with `Location: /api/v1/journals/{id}` and the `JournalEntryResponse` body.
 
 ### `POST /api/v1/journals/{journalId}/reverse` — reverse a posted entry
