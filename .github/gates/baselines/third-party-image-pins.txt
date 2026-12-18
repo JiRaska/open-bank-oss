@@ -129,7 +129,6 @@
 1 openbank-infra/gitops/components/notifications/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/observability/cronjob-rum-attribute-audit.yaml|curlimages/curl
 1 openbank-infra/gitops/components/observability/goalert.yaml|cloudnative-pg/postgresql
-1 openbank-infra/gitops/components/observability/goalert.yaml|goalert/goalert
 1 openbank-infra/gitops/components/observability/holmes-rca.yaml|library/python
 1 openbank-infra/gitops/components/observability/ntfy.yaml|binwiederhier/ntfy
 2 openbank-infra/gitops/components/observability/pyrra.yaml|pyrra-dev/pyrra
