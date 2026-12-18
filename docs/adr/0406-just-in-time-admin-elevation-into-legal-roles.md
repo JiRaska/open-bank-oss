@@ -68,6 +68,17 @@ new request that meets an expired one closes it as `system:expiry`, so it never 
 other action is refused unless `admin_elevation.read_actions` lists it, even one that only reads
 (`account.gsft.roster`). Legal and protected-account actions never qualify for the exception.
 
+**Every action is classified.** `rules.yaml: admin_elevation` has three lists: `read_actions` (READ
+and WRITE), `write_actions` (WRITE only) and `excluded_actions` (never). An elevated request for an
+action in none of them is refused, unless the same person may perform it with the elevated roles
+taken away. So a new action granted to a legal role stays out of reach until someone decides. The
+gate `admin-elevation-actions` reports the gap at build time: it reads every endpoint of the services
+that accept elevations and, in `opa-policy.yml`, also asks the policy which actions a legal role has.
+
+Excluded are tipping-off surfaces and actions that destroy data or evidence without a second
+person. Approving a reply to a court is final once it is sent, and it stays a WRITE action: the
+service never lets the person who drafted a reply approve it, under an elevation or without one.
+
 ### D3. A server-side record, checked by OPA via input — never a Keycloak role
 
 The grant is a row in `legal_admin_elevation`, bound to the verified token's `sub` (the user id),
@@ -228,7 +239,7 @@ replies and court notifications still require `legal:restricted` itself.
   them.
 
 **Neutral**
-- Gate `admin-elevation-prod-disabled`, enforced.
+- Gates `admin-elevation-prod-disabled` and `admin-elevation-actions`, enforced.
 
 ## Delivery check
 

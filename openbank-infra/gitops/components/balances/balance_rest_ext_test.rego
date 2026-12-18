@@ -458,6 +458,7 @@ test_machine_holding_legal_roles_is_explicitly_vetoed if {
 elev_rules_mock := object.union(legal_rules_mock, {"admin_elevation": {
 	"elevatable_roles": ["ROLE_LEGAL_SUPERVISOR", "ROLE_LEGAL_APPROVER"],
 	"read_actions": ["account.protected.read"],
+	"write_actions": ["balance.legal.release.request", "balance.legal.release.approve"],
 	"excluded_actions": ["legal.court-notification.unmatched.read"],
 }})
 

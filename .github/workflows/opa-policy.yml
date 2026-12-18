@@ -67,6 +67,7 @@ jobs:
           PATTERN="${PATTERN}|^\.github/scripts/gen-rules-opa-data\.py$"
           PATTERN="${PATTERN}|^\.github/scripts/gen-agents-opa-data\.py$"
           PATTERN="${PATTERN}|^\.github/scripts/gen-case-collaboration-opa-data\.py$"
+          PATTERN="${PATTERN}|^\.github/scripts/check-admin-elevation-actions\.py$"
           PATTERN="${PATTERN}|^\.github/workflows/opa-policy\.yml$"
 
           # Every component directory that owns a bundle generator — discovered, never
@@ -189,6 +190,11 @@ jobs:
           done
           [ "$FAILED" -eq 0 ] || { echo "::error::One or more rest_ext suites failed."; exit 1; }
           echo "All ${#TESTS[@]} rest_ext suites green."
+
+      - name: Every action the policy grants an elevatable role is classified (ADR-0406)
+        run: |
+          python3 .github/scripts/check-admin-elevation-actions.py --self-test
+          python3 .github/scripts/check-admin-elevation-actions.py --require-opa
 
       - name: Verify agent-opa-bundle ConfigMap is in sync with the policy source
         run: |

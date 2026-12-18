@@ -4763,6 +4763,24 @@ gates:
       - "openbank-balance-service/src/main/resources/application.yaml"
       - "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/elevation/AdminElevationSettings.kt"
 
+  # What an elevated admin may reach (ADR-0406 D2/D7). rest.rego refuses an unclassified action at
+  # run time; this names the gap in the change that opens it. The same script also runs in
+  # opa-policy.yml with --require-opa, where the real policy is asked which actions a legal role has.
+  - id: admin-elevation-actions
+    name: "every action an elevatable role may call is READ, WRITE or excluded (ADR-0406, enforced)"
+    group: registry
+    mode: enforced
+    rationale: "A new action granted to a legal role would otherwise be within reach of every WRITE elevation without anyone having decided that it should be."
+    review_after: "2027-06-30"
+    verified: "2026-12-18: 110 endpoints in three services read and classified. The self-test changes a copy of the real sources: an unclassified action is red in five shapes, and so are an unreadable action or role, a removed, double, stale or invalid entry, and a list that contradicts the HTTP method."
+    budget_seconds: 60                   # the self-test re-reads three services per case
+    min_subjects: 100                    # endpoints read, 110 at introduction
+    run: |
+      python3 .github/scripts/check-admin-elevation-actions.py
+    selftest: python3 .github/scripts/check-admin-elevation-actions.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-admin-elevation-actions.py"]
+
   # Admin-ui IAOps governance snapshot drift (ADR-0029 D3 / ADR-0031).
   # openbank-admin-ui/ai-governance-snapshot.json is DERIVED from curated rollout prose
   # plus machine-checkable repo facts (agents.yaml, prompt-registry coverage, evals

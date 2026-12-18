@@ -741,7 +741,7 @@ admin_machine := {"type": "HUMAN", "id": "service-account-openbank-services", "s
 
 elev_now := time.now_ns() / 1000000000
 
-elev_rules := {"elevatable_roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"], "read_actions": ["legal.case.inspect"], "excluded_actions": ["legal.court-notification.unmatched.read"]}
+elev_rules := {"elevatable_roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"], "read_actions": ["legal.case.inspect"], "write_actions": ["legal.case.create"], "excluded_actions": ["legal.court-notification.unmatched.read"]}
 
 elevated(roles, access, expires_at) := {"type": "HUMAN", "id": "admin-person", "service_account": false, "roles": array.concat(["ROLE_ADMIN"], roles)}
 
@@ -848,6 +848,8 @@ test_elevation_fails_closed_for_invalid_config if {
 	every config in [
 		null,
 		json.remove(elev_rules, ["/excluded_actions"]),
+		json.remove(elev_rules, ["/write_actions"]),
+		object.union(elev_rules, {"write_actions": []}),
 		object.union(elev_rules, {"excluded_actions": []}),
 		object.union(elev_rules, {"excluded_actions": ["legal.case.inspect"]}),
 		object.union(elev_rules, {"read_actions": {"legal.case.inspect": true}}),

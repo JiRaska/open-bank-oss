@@ -2361,6 +2361,7 @@ test_step_up_absent_rules_key_changes_nothing if {
 elev_rules := {
 	"elevatable_roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"],
 	"read_actions": ["legal.case.inspect"],
+	"write_actions": ["legal.case.create"],
 	"excluded_actions": ["legal.court-notification.unmatched.read"],
 }
 
@@ -2417,8 +2418,63 @@ test_elevation_keeps_ordinary_admin_reads if {
 
 test_elevation_read_gives_no_unlisted_legal_read if {
 	every action in ["legal.secret.read", "account.protected.history.read", "balance.legal.read"] {
-		elev_decides(elev_input(elev_human, action, "WRITE", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
-		not elev_decides(elev_input(elev_human, action, "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+		classified := object.union(elev_rules, {"write_actions": [action]})
+		elev_decides_under(elev_input(elev_human, action, "WRITE", elev_now + 600, ["ROLE_LEGAL_OFFICER"]), classified)
+		not elev_decides_under(elev_input(elev_human, action, "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"]), classified)
+	}
+}
+
+elev_decides_under(inp, config) if {
+	decision := rest.allow with input as inp
+		with data.rules as rules_real
+		with data.rules.admin_elevation as config
+	decision.allow == true
+}
+
+# An action nobody has classified is refused under both accesses, although a role grants it.
+test_elevation_unclassified_action_is_denied if {
+	every access in ["READ", "WRITE"] {
+		every action in ["legal.case.unclassified", "account.protected.unclassified", "legal.case.unclassified.read"] {
+			inp := elev_input(elev_human, action, access, elev_now + 600, ["ROLE_LEGAL_OFFICER"])
+			not elev_allowed(inp)
+			decision := rest.allow with input as object.remove(inp, ["attributes"])
+				with data.rules as rules_real
+				with rest.allowed_reasons as {"synthetic-legal-grant"}
+			decision.allow == true
+		}
+	}
+}
+
+# The exception for what the admin holds anyway is decided on the remaining roles: the same action
+# and the same person, with and without an own role that grants it.
+test_elevation_own_grant_ignores_the_elevated_role if {
+	matrix := object.union(rules_real, {"admin_elevation": elev_rules, "authz": {"role_action_matrix": {
+		"ROLE_LEGAL_OFFICER": {"grant": ["thing.change"]},
+		"ROLE_OPERATOR": {"grant": ["thing.change"]},
+	}}})
+	attempt := elev_input(elev_human, "thing.change", "WRITE", elev_now + 600, ["ROLE_LEGAL_OFFICER"])
+	by_elevated_role := rest.allowed_reasons with input as attempt with data.rules as matrix
+	count(by_elevated_role) > 0
+	not elev_rules_allow(attempt, matrix)
+	own := object.union(attempt, {"principal": {"roles": ["ROLE_ADMIN", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR"]}})
+	elev_rules_allow(own, matrix)
+}
+
+elev_rules_allow(inp, rules) if {
+	decision := rest.allow with input as inp with data.rules as rules
+	decision.allow == true
+}
+
+# camelCase after the first letter of a segment is valid, so one such name cannot void the block.
+test_elevation_camel_case_action_is_valid if {
+	config := object.union(elev_rules, {"read_actions": ["account.protected.partyStatus"]})
+	decision := rest.allow with input as elev_input(elev_human, "account.protected.partyStatus", "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"])
+		with data.rules as rules_real
+		with data.rules.admin_elevation as config
+		with rest.allowed_reasons as {"synthetic-legal-grant"}
+	decision.allow == true
+	every bad in ["Account.protected.read", "account.Protected.read", "account", "account..read", "account.protected read", "account.*"] {
+		not rest.admin_elevation_config_valid with data.rules.admin_elevation as object.union(elev_rules, {"read_actions": [bad]})
 	}
 }
 
@@ -2449,6 +2505,20 @@ test_elevation_carrying_restricted_is_denied if {
 
 test_elevation_excluded_tipping_off_action_is_denied if {
 	not elev_allowed(elev_input(elev_human, "legal.court-notification.unmatched.read", "WRITE", elev_now + 600, ["ROLE_LEGAL_SUPERVISOR"]))
+}
+
+# Excluded wins over every other list and over a grant the admin holds without the elevation.
+test_elevation_excluded_beats_the_other_lists if {
+	both := object.union(elev_rules, {
+		"read_actions": ["legal.case.inspect", "ledgerish.read"],
+		"write_actions": ["legal.case.create", "ledgerish.read"],
+	})
+	every access in ["READ", "WRITE"] {
+		attempt := elev_input(elev_human, "ledgerish.read", access, elev_now + 600, ["ROLE_LEGAL_OFFICER"])
+		elev_decides_under(attempt, both)
+		excluded := array.concat(elev_rules.excluded_actions, ["ledgerish.read"])
+		not elev_decides_under(attempt, object.union(both, {"excluded_actions": excluded}))
+	}
 }
 
 test_elevation_machine_is_denied if {
