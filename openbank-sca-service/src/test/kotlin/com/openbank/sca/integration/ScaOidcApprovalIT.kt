@@ -279,14 +279,11 @@ class ScaOidcApprovalIT {
         given().auth().oauth2(edge).contentType("application/json").body(enrollment())
             .post(path).then().statusCode(201).extract().path("id")
 
-    private fun token(
-        user: String,
-        client: String = "sca-proof-browser",
-        realm: String = issuer,
-    ): String = given().contentType("application/x-www-form-urlencoded")
-        .formParam("grant_type", "password").formParam("client_id", client)
-        .formParam("username", user).formParam("password", password)
-        .post("$realm/protocol/openid-connect/token").then().statusCode(200).extract().path("access_token")
+    private fun token(user: String, client: String = "sca-proof-browser", realm: String = issuer): String =
+        given().contentType("application/x-www-form-urlencoded")
+            .formParam("grant_type", "password").formParam("client_id", client)
+            .formParam("username", user).formParam("password", password)
+            .post("$realm/protocol/openid-connect/token").then().statusCode(200).extract().path("access_token")
 
     private fun claims(token: String): JsonNode =
         ObjectMapper().readTree(Base64.getUrlDecoder().decode(token.split('.')[1]))

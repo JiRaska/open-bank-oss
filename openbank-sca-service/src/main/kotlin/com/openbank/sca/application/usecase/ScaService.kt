@@ -436,7 +436,29 @@ class ScaService(
         if (enrolledDeviceRepository.findByPartyId(command.partyId).none { it.id == command.deviceId }) {
             throw DeviceNotEnrolledException(command.deviceId.toString())
         }
-        var challenge = repository.findById(challengeId) ?: throw ScaChallengeNotFoundException(challengeId)
+        val challenge = approvedRevocationChallenge(command, challengeId)
+        val refusal = when (
+            enrolledDeviceRepository
+                .revokeWithStepUp(command.partyId, command.deviceId, command.actorId, challengeId)
+        ) {
+            StepUpRevocationOutcome.REVOKED -> {
+                metrics.scaChallengeResolved(challenge.method.name, "consumed")
+                null
+            }
+
+            StepUpRevocationOutcome.ALREADY_REVOKED -> null
+
+            StepUpRevocationOutcome.NOT_FOUND -> DeviceNotEnrolledException(command.deviceId.toString())
+
+            // It changed between the read above and the lock; answer from what it is now.
+            StepUpRevocationOutcome.CHALLENGE_REFUSED ->
+                revocationRefusal(findChallenge(challengeId), command) ?: ScaChallengeNotApprovedException(challengeId)
+        }
+        refusal?.let { throw it }
+    }
+
+    private suspend fun approvedRevocationChallenge(command: RevokeDeviceCommand, challengeId: UUID): ScaChallenge {
+        var challenge = findChallenge(challengeId)
         // As in consume(): promote a signature-verified decision nobody has promoted yet, but only on
         // a challenge that is otherwise the right one.
         val now = OffsetDateTime.now(clock)
@@ -446,42 +468,28 @@ class ScaService(
         ) {
             challenge = verifyDecoupled(challenge, now)
         }
-        requireRevocationApproved(challenge, command)
-        val outcome = enrolledDeviceRepository
-            .revokeWithStepUp(command.partyId, command.deviceId, command.actorId, challengeId)
-        when (outcome) {
-            StepUpRevocationOutcome.REVOKED -> metrics.scaChallengeResolved(challenge.method.name, "consumed")
-
-            StepUpRevocationOutcome.ALREADY_REVOKED -> Unit
-
-            StepUpRevocationOutcome.NOT_FOUND -> throw DeviceNotEnrolledException(command.deviceId.toString())
-
-            StepUpRevocationOutcome.CHALLENGE_REFUSED -> {
-                // It changed between the read above and the lock; answer from what it is now.
-                val current = repository.findById(challengeId) ?: throw ScaChallengeNotFoundException(challengeId)
-                requireRevocationApproved(current, command)
-                throw ScaChallengeNotApprovedException(challengeId)
-            }
-        }
+        revocationRefusal(challenge, command)?.let { throw it }
+        return challenge
     }
 
-    private fun requireRevocationApproved(challenge: ScaChallenge, command: RevokeDeviceCommand) {
+    private suspend fun findChallenge(challengeId: UUID): ScaChallenge =
+        repository.findById(challengeId) ?: throw ScaChallengeNotFoundException(challengeId)
+
+    private fun revocationRefusal(challenge: ScaChallenge, command: RevokeDeviceCommand): RuntimeException? =
         when (challenge.deviceRevocationRefusal(command.partyId, command.deviceId, OffsetDateTime.now(clock))) {
-            null -> return
+            null -> null
 
             // Another party's challenge is answered exactly like one that does not exist.
-            DeviceRevocationRefusal.OTHER_PARTY -> throw ScaChallengeNotFoundException(challenge.id)
+            DeviceRevocationRefusal.OTHER_PARTY -> ScaChallengeNotFoundException(challenge.id)
 
-            DeviceRevocationRefusal.NOT_LINKED -> throw ScaDynamicLinkingMismatchException(challenge.id)
+            DeviceRevocationRefusal.NOT_LINKED -> ScaDynamicLinkingMismatchException(challenge.id)
 
-            DeviceRevocationRefusal.CONSUMED -> throw ScaChallengeAlreadyConsumedException(challenge.id)
+            DeviceRevocationRefusal.CONSUMED -> ScaChallengeAlreadyConsumedException(challenge.id)
 
-            DeviceRevocationRefusal.EXPIRED -> throw ScaChallengeExpiredException(challenge.id)
+            DeviceRevocationRefusal.EXPIRED -> ScaChallengeExpiredException(challenge.id)
 
-            DeviceRevocationRefusal.NOT_APPROVED ->
-                throw ScaChallengeNotApprovedException(challenge.id, challenge.status)
+            DeviceRevocationRefusal.NOT_APPROVED -> ScaChallengeNotApprovedException(challenge.id, challenge.status)
         }
-    }
 
     override suspend fun listDevices(query: ListDevicesQuery): List<EnrolledDevice> =
         enrolledDeviceRepository.findByPartyId(query.partyId)

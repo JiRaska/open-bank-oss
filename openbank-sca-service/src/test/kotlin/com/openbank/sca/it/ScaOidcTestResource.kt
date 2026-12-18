@@ -43,35 +43,8 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
     override fun start(): Map<String, String> {
         val password = UUID.randomUUID().toString()
         val secret = UUID.randomUUID().toString()
-        val staffRealm = templateRealm(
-            "realm-template.json",
-            REALM,
-            listOf("openbank-edge", "openbank-services"),
-            listOf(
-                user("sca-oidc-maker", "ROLE_OPERATOR", password),
-                user("sca-oidc-checker", "ROLE_OPERATOR", password),
-                user(OIDC_CUSTOMER_PARTY_ID, "ROLE_CUSTOMER", password),
-            ),
-        )
-        staffRealm.withArray("clients").apply {
-            forEach { (it as ObjectNode).put("secret", secret) }
-            addPOJO(
-                mapOf(
-                    "clientId" to "sca-proof-browser",
-                    "publicClient" to true,
-                    "directAccessGrantsEnabled" to true,
-                    "defaultClientScopes" to listOf("profile", "roles"),
-                ),
-            )
-        }
-        val customersRealm = templateRealm(
-            "customers-realm-template.json",
-            CUSTOMERS_REALM,
-            listOf(OIDC_CUSTOMER_APP),
-            listOf(user(OIDC_CUSTOMER_PARTY_ID, "ROLE_CUSTOMER", password)),
-        )
-        // The only deviation from the deployed client: a test has no browser to log in with.
-        (customersRealm.withArray("clients").single() as ObjectNode).put("directAccessGrantsEnabled", true)
+        val staffRealm = staffRealm(password, secret)
+        val customersRealm = customersRealm(password)
         val keycloak = GenericContainer(DockerImageName.parse(upstreamImage()))
             .withExposedPorts(HTTP_PORT)
             .withCommand("start-dev", "--import-realm")
@@ -114,6 +87,43 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
         }
         container = null
         started = false
+    }
+
+    private fun staffRealm(password: String, secret: String): ObjectNode {
+        val realm = templateRealm(
+            "realm-template.json",
+            REALM,
+            listOf("openbank-edge", "openbank-services"),
+            listOf(
+                user("sca-oidc-maker", "ROLE_OPERATOR", password),
+                user("sca-oidc-checker", "ROLE_OPERATOR", password),
+                user(OIDC_CUSTOMER_PARTY_ID, "ROLE_CUSTOMER", password),
+            ),
+        )
+        realm.withArray("clients").apply {
+            forEach { (it as ObjectNode).put("secret", secret) }
+            addPOJO(
+                mapOf(
+                    "clientId" to "sca-proof-browser",
+                    "publicClient" to true,
+                    "directAccessGrantsEnabled" to true,
+                    "defaultClientScopes" to listOf("profile", "roles"),
+                ),
+            )
+        }
+        return realm
+    }
+
+    private fun customersRealm(password: String): ObjectNode {
+        val realm = templateRealm(
+            "customers-realm-template.json",
+            CUSTOMERS_REALM,
+            listOf(OIDC_CUSTOMER_APP),
+            listOf(user(OIDC_CUSTOMER_PARTY_ID, "ROLE_CUSTOMER", password)),
+        )
+        // The only deviation from the deployed client: a test has no browser to log in with.
+        (realm.withArray("clients").single() as ObjectNode).put("directAccessGrantsEnabled", true)
+        return realm
     }
 
     private fun upstreamImage(): String {

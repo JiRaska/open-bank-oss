@@ -53,7 +53,8 @@ class DeviceRevocationLinkingTest {
 
     @Test
     fun `expiry is inclusive and every other binding is exact`() {
-        fun refusal(c: ScaChallenge = challenge, at: OffsetDateTime = now) = c.deviceRevocationRefusal(party, device, at)
+        fun refusal(c: ScaChallenge = challenge, at: OffsetDateTime = now) =
+            c.deviceRevocationRefusal(party, device, at)
 
         assertThat(refusal()).isNull()
         assertThat(refusal(at = challenge.expiresAt)).isEqualTo(DeviceRevocationRefusal.EXPIRED)

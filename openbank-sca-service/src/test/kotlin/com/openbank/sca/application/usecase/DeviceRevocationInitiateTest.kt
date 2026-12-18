@@ -34,7 +34,7 @@ class DeviceRevocationInitiateTest {
         otpStore = mockk(),
         notificationDispatchGuard = mockk(relaxed = true),
         idempotencyStore = mockk<ScaIdempotencyStore> {
-            coEvery { get(any()) } answers { keys[firstArg()]?.toString() }
+            coEvery { this@mockk.get(any()) } answers { keys[firstArg()]?.toString() }
             coEvery { save(any(), any(), any()) } answers { keys[firstArg()] = secondArg() }
         },
         enrolledDeviceRepository = mockk(),
@@ -83,7 +83,7 @@ class DeviceRevocationInitiateTest {
 
     private fun linking(deviceId: UUID?) = DynamicLinkingData(null, null, null, null, null, deviceId = deviceId)
 
-    private fun initiate(purpose: ScaPurpose, linking: DynamicLinkingData?) = runBlocking {
+    private fun initiate(purpose: ScaPurpose, linking: DynamicLinkingData?): ScaChallenge = runBlocking {
         service.initiate(InitiateScaCommand(party, purpose, null, linking, null))
     }
 }

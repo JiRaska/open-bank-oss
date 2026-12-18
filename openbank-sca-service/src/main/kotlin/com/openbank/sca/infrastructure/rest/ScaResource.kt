@@ -477,20 +477,21 @@ class ScaResource(
         return ScaChallengeResponse.from(challenge)
     }
 
-    private fun requiredChallengeId(header: String?): UUID {
-        requireNotNull(header) {
-            "$SCA_CHALLENGE_HEADER header is required: revoking a device for a customer needs their approval"
-        }
-        return requireNotNull(runCatching { UUID.fromString(header) }.getOrNull()) {
-            "$SCA_CHALLENGE_HEADER header must be a UUID"
-        }
-    }
-
     private fun scaCreateKey(partyId: UUID, requestKey: String) = "sca:initiate:$partyId:$requestKey"
 
     private companion object {
         const val CHALLENGES_PATH = "/api/v1/sca/challenges"
-        const val SCA_CHALLENGE_HEADER = "X-SCA-Challenge-Id"
+    }
+}
+
+private const val SCA_CHALLENGE_HEADER = "X-SCA-Challenge-Id"
+
+private fun requiredChallengeId(header: String?): UUID {
+    requireNotNull(header) {
+        "$SCA_CHALLENGE_HEADER header is required: revoking a device for a customer needs their approval"
+    }
+    return requireNotNull(runCatching { UUID.fromString(header) }.getOrNull()) {
+        "$SCA_CHALLENGE_HEADER header must be a UUID"
     }
 }
 
