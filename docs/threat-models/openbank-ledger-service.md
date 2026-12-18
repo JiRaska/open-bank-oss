@@ -1271,6 +1271,12 @@ already posted journal as failed. Nothing else is affected. Malformed entries ar
 holds two synthetic accounts and is set in the GitOps manifest of the bank ledger. The pension-company
 ledger sets none.
 
+**Repeated journals.** The check runs before the lookup of a stored journal, so a repeated request is
+decided by the setting valid now. Two cases therefore answer 403, which factoring treats as final, for a
+journal that is already posted: its pair was removed or changed afterwards, or the client is missing from
+`OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS`. Nothing is posted twice and the stored journal stays. Operator
+rule: before removing or changing a pair, make sure no factoring accounting work is pending.
+
 **Scope.** The check covers customer accounts only. General ledger lines, which have no `subAccountId`,
 are not checked. Reversal is not available to this client: `ledger_rest_ext.rego` does not grant it, and
 its rego test covers that. Reads are unchanged.

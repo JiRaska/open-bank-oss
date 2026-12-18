@@ -155,7 +155,12 @@ nekontrolují. Ostatních volajících se to netýká. V obou následujících p
   klient je v `OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS`. Odmítnuté operace je pak potřeba obnovit ve
   factoringu.
 
-Hodnotu nastavte ve stejném nasazení jako image, který ji čte.
+Konečnou odpověď 403 dostane i opakovaný požadavek na zápis, který už je zaúčtovaný, a to ve dvou
+případech: jeho dvojice byla po zaúčtování odebrána nebo změněna, nebo klient chybí v seznamu důvěryhodných
+identit. Uložený zápis zůstává, ale factoring operaci eviduje jako odmítnutou a je potřeba ji tam obnovit.
+
+**Než dvojici odeberete nebo změníte, ověřte, že ve factoringu nečeká žádná účetní operace.** Hodnotu
+nastavte ve stejném nasazení jako image, který ji čte.
 
 ## Sdílené výchozí konfigurace
 

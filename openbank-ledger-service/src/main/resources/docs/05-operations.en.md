@@ -166,7 +166,12 @@ checked. No other caller is affected. Nothing is posted in either of these cases
   transaction-service, and check that the client is in `OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS`. The
   refused operations then need to be resumed in factoring.
 
-Set the value in the same rollout as the image that reads it.
+A repeated request for a journal that is already posted also gets the final 403 in two cases: its pair was
+removed or changed after the posting, or the client is missing from the trust list. The stored journal
+stays, but factoring records the operation as refused and it needs to be resumed there.
+
+**Before you remove or change a pair, make sure no factoring accounting work is pending.** Set the value in
+the same rollout as the image that reads it.
 
 ## Shared configuration defaults
 

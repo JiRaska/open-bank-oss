@@ -187,6 +187,18 @@ class LedgerResourceFactoringBindingsTest {
         assertThat((response.entity as JournalEntryResponse).id).isEqualTo(stored.id)
     }
 
+    /** The answer to a repeated journal must be the retryable one: 403 is final for factoring. */
+    @Test
+    fun `a stored key with missing or malformed configuration is told to retry, and the use case is not asked`() {
+        val request = journal(null, seller)
+        coEvery { ledger.postJournalWithOutcome(any()) } returns PostJournalOutcome(stored(request), replayed = true)
+        listOf(unconfigured, malformed).forEach { bindings ->
+            val resource = resource("openbank-factoring", bindings)
+            assertStopped(Unavailable::class.java) { resource.postJournal(request, context(true)) }
+            assertStopped(Unavailable::class.java) { resource.postSyntheticJournal(request, context(true)) }
+        }
+    }
+
     @Test
     fun `other callers post as before, whatever the factoring configuration says`() {
         listOf(configured, unconfigured, malformed).forEach { bindings ->
