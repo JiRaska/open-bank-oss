@@ -40,8 +40,10 @@ prewarm public.ecr.aws/valkey/valkey docker.io/valkey/valkey 7.2-alpine \
   0fb712c464b1bc0182228ea27a0b17e72c6ee858ddf2bdfbc198a603f4782698
 prewarm mirror.gcr.io/redpandadata/redpanda docker.io/redpandadata/redpanda v24.1.2 \
   da0e105339d4f0ae6b493f1e027843ea6dea199183a444235555efc2b816f941
-# Gradle Test tasks disable Ryuk in the shared Quarkus service convention.
-# Test resources own their cleanup and this hosted build does not use a Ryuk container.
+# The Quarkus service convention disables Ryuk, but modules outside it (libs-runtime,
+# libs-testing, analytics-sink) keep it on and would otherwise pull it by tag.
+prewarm mirror.gcr.io/testcontainers/ryuk docker.io/testcontainers/ryuk 0.14.0 \
+  7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
 
 if [[ "$SERVICE" == 'openbank-customer-edge' ]]; then
   prewarm public.ecr.aws/valkey/valkey docker.io/valkey/valkey 9.1.3-alpine \
