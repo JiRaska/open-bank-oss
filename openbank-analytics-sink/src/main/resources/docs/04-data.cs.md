@@ -43,7 +43,11 @@ Výchozí `LoggingAnalyticsSink` nepotřebuje žádný externí systém, takže 
 
 PII je **maskováno na hranici příjmu** komponentou `PayloadMasker`, ještě před jakýmkoliv trvalým zápisem — bronze vrstva se drží ≥10 let, takže nikdy nesmí obsahovat surové identifikátory (GDPR Art. 25 data-protection-by-design).
 
-Podepsané důkazy (`signatureB64`, `signedPayloadB64`) se nemaskují, ale **vynechávají**, z bronze i z `dead_letter_events`; jejich systémem záznamu je audit-service.
+Podepsané důkazy (`signatureB64`, `signedPayloadB64`) se nemaskují, ale **vynechávají**, z bronze i z `dead_letter_events`; jejich systémem záznamu je audit-service. Platí pro události přijaté od této verze.
+
+JSON uvnitř textové hodnoty se řídí stejnými pravidly, do 4 úrovní a 262 144 znaků; nad tento limit je hodnota nahrazena značkou.
+
+Zpráva, kterou nelze zpracovat, jde do karantény bez těla: řádek nese topic, partition, offset, velikost a třídu chyby s pozicí. Ostatní události v karanténě si tělo ponechávají, bez podepsaných důkazů. `content_hash` se počítá z uložené hodnoty.
 
 | Název pole (case-insensitive) | Strategie maskování |
 |---|---|

@@ -18,10 +18,14 @@ import com.openbank.libs.analytics.BackfillWindow
 import com.openbank.libs.analytics.IngestSource
 import com.openbank.libs.analytics.SchemaCatalog
 import com.openbank.libs.analytics.SchemaKey
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import kotlinx.coroutines.runBlocking
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.common.header.internals.RecordHeader
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import java.security.MessageDigest
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -94,6 +98,17 @@ class SignedEvidenceFieldsTest {
         "expiresAt" to "2026-01-01T00:05:00Z",
         "challengeVersion" to 3,
     )
+
+    private fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private fun strictGovernance() = SchemaGovernance().apply {
+        catalogSource = object : SchemaCatalogSource {
+            override fun load() = SchemaCatalog(setOf(SchemaKey("account.opened", 1)))
+        }
+        strict = true
+        init()
+    }
 
     private fun json(body: Any): String = mapper.writeValueAsString(body)
 
@@ -181,13 +196,7 @@ class SignedEvidenceFieldsTest {
 
     @Test
     fun `an event quarantined by schema governance keeps its body except the evidence`(): Unit = runBlocking {
-        consumer.schemaGovernance = SchemaGovernance().apply {
-            catalogSource = object : SchemaCatalogSource {
-                override fun load() = SchemaCatalog(setOf(SchemaKey("account.opened", 1)))
-            }
-            strict = true
-            init()
-        }
+        consumer.schemaGovernance = strictGovernance()
 
         consumer.consume(Message.of(json(decided())))
 
@@ -211,19 +220,151 @@ class SignedEvidenceFieldsTest {
         assertNoEvidence(dlq.records.single().rawPayload)
     }
 
+    private fun delivered(body: String, offset: Long = 42L, ceId: String? = null): Message<String> {
+        val rec = ConsumerRecord<Any?, String>("openbank.sca.events", 3, offset, "key-1", body)
+        if (ceId != null) rec.headers().add(RecordHeader("ce-id", ceId.toByteArray()))
+        return Message.of(body).addMetadata(IncomingKafkaRecordMetadata(rec, "analytics-events-in"))
+    }
+
     @Test
-    fun `an unparseable body naming evidence is withheld from quarantine and log`(): Unit = runBlocking {
-        val log = capturingLog {
-            consumer.consume(Message.of(json(decided()).dropLast(1)))
-        }
+    fun `a body that cannot be parsed is quarantined by its address and size only`(): Unit = runBlocking {
+        val broken = json(decided()).dropLast(1)
+
+        val log = capturingLog { consumer.consume(delivered(broken)) }
 
         val record = dlq.records.single()
-        assertNoEvidence(record.toString())
-        assertThat(log).contains("Quarantining un-projectable")
-        assertNoEvidence(log)
-        // The hash still identifies the delivered body, so withheld bodies do not collapse into one row.
-        consumer.consume(Message.of(json(decided("b3RoZXI=")).dropLast(1)))
-        assertThat(dlq.records.map { it.contentHash }).doesNotHaveDuplicates()
+        assertThat(record.rawPayload)
+            .isEqualTo("<withheld: topic=openbank.sca.events partition=3 offset=42 bytes=${broken.length}>")
+        assertThat(record.error).isEqualTo("JsonEOFException at line 1, column ${broken.length + 1}")
+        assertThat(log).contains("Quarantining un-projectable", "offset=42")
+        assertNoEvidence("$record$log")
+    }
+
+    @Test
+    fun `the token a body is broken at reaches neither the quarantine row nor the log`(): Unit = runBlocking {
+        listOf("""{"signatureB64": $signature}""", """{"iban": $iban}""", iban).forEach { broken ->
+            val log = capturingLog { consumer.consume(delivered(broken)) }
+
+            assertThat(log).contains("JsonParseException at line 1")
+            assertNoEvidence("${dlq.records.last()}$log")
+        }
+    }
+
+    @Test
+    fun `an escaped field name is the same field, in a broken body too`(): Unit = runBlocking {
+        val escaped = """{"eventType":"X","\u0073ignatureB64":"$signature","signedPayload\u004264":"$signedPayload"}"""
+        assertThat(mapper.readTree(escaped).fieldNames().asSequence().toList())
+            .containsExactly("eventType", "signatureB64", "signedPayloadB64")
+        consumer.schemaGovernance = strictGovernance()
+
+        consumer.consume(delivered(escaped))
+        consumer.consume(delivered(escaped.dropLast(1)))
+
+        assertThat(dlq.records.first().rawPayload).isEqualTo("""{"eventType":"X"}""")
+        assertThat(dlq.records).hasSize(2).allSatisfy { assertNoEvidence(it.toString()) }
+    }
+
+    @Test
+    fun `a redelivered record keeps its quarantine hash, another record gets its own`(): Unit = runBlocking {
+        val broken = json(decided()).dropLast(1)
+
+        listOf(42L, 42L, 43L).forEach { consumer.consume(delivered(broken, offset = it)) }
+
+        val (first, again, other) = dlq.records.map { it.contentHash }
+        assertThat(again).isEqualTo(first)
+        assertThat(other).isNotEqualTo(first)
+        assertThat(first).isNotEqualTo(sha256(broken))
+    }
+
+    @Test
+    fun `the quarantine hash is taken over the stored body`(): Unit = runBlocking {
+        consumer.schemaGovernance = strictGovernance()
+
+        consumer.consume(delivered(json(decided())))
+
+        val record = dlq.records.single()
+        assertThat(record.contentHash).isEqualTo(sha256(record.rawPayload))
+    }
+
+    @Test
+    fun `an id supplied in the body or the ce-id header is the same with and without evidence`() {
+        val headerId = UUID.randomUUID()
+        fun idOf(body: Map<String, Any?>): UUID {
+            val raw = json(body)
+            val address = EventAddress.of(delivered(raw, ceId = headerId.toString()))
+            return consumer.toEnvelope(mapper.readTree(raw), address).eventId
+        }
+        val evidence = setOf("signatureB64", "signedPayloadB64")
+
+        assertThat(idOf(decided())).isEqualTo(eventId)
+        assertThat(idOf(decided() - evidence)).isEqualTo(eventId)
+        assertThat(idOf(decided() - "eventId")).isEqualTo(headerId)
+        assertThat(idOf(decided() - "eventId" - evidence)).isEqualTo(headerId)
+    }
+
+    @Test
+    fun `JSON inside a string value follows the same rules`() {
+        val inner = """{"signatureB64":"$signature","iban":"$iban","amount":1500.00,"step":1}"""
+        val body = mapOf(
+            "eventId" to eventId.toString(),
+            "object" to inner,
+            "array" to "[$inner]",
+            "twice" to json(mapOf("again" to inner)),
+            "quoted" to json(inner),
+        )
+
+        val payload = consumer.toEnvelope(mapper.readTree(json(body))).payload
+
+        val expected = """{"iban":"CZ65****************5399","amount":1500.00,"step":1}"""
+        assertThat(payload).isEqualTo(
+            mapOf(
+                "eventId" to eventId.toString(),
+                "object" to expected,
+                "array" to "[$expected]",
+                "twice" to json(mapOf("again" to expected)),
+                "quoted" to json(expected),
+            ),
+        )
+    }
+
+    @Test
+    fun `JSON inside a string value is cleaned in a quarantined body, otherwise unmasked`(): Unit = runBlocking {
+        consumer.schemaGovernance = strictGovernance()
+
+        consumer.consume(delivered(json(decided().apply { put("evidence", json(decided())) })))
+
+        val stored = dlq.records.single().rawPayload
+        assertNoEvidence(stored)
+        assertThat(mapper.readTree(mapper.readTree(stored)["evidence"].asText())["decision"].asText())
+            .isEqualTo("APPROVED")
+    }
+
+    @Test
+    fun `a value that only looks like JSON stays as it is`() {
+        val lookalikes = mapOf(
+            "a" to "{not json}",
+            "b" to "[1] see the note",
+            "c" to "\"Acme\" Ltd",
+            "d" to "{\"open\":",
+            "e" to "[",
+            "f" to "42",
+            "g" to "",
+        )
+
+        assertThat(consumer.toEnvelope(mapper.readTree(json(lookalikes))).payload).isEqualTo(lookalikes)
+    }
+
+    @Test
+    fun `embedded JSON over the depth or size limit is withheld`() {
+        fun nested(levels: Int): String =
+            (1..levels).fold("""{"signatureB64":"$signature"}""") { inner, _ -> json(mapOf("n" to inner)) }
+        val large = json(mapOf("signatureB64" to signature, "pad" to "x".repeat(262_144)))
+
+        listOf(nested(8), large).forEach { value ->
+            val envelope = consumer.toEnvelope(mapper.readTree(json(mapOf("value" to value))))
+            assertNoEvidence(envelope)
+            assertThat(json(envelope.payload)).contains("withheld: embedded JSON over the size or depth limit")
+        }
     }
 
     @Test
@@ -238,14 +379,14 @@ class SignedEvidenceFieldsTest {
 
     @Test
     fun `an unrelated event is projected and quarantined unchanged`(): Unit = runBlocking {
-        val raw = """{"eventId":"$eventId", "eventType":"AccountCreated","amount":10.50,"signature":"kept","n":{"a":[1]}}"""
+        val raw = """{"eventId":"$eventId","eventType":"AccountCreated","amount":10.50,"signature":"k","n":{"a":[1]}}"""
 
         assertThat(consumer.toEnvelope(mapper.readTree(raw)).payload).isEqualTo(
             mapOf(
                 "eventId" to eventId.toString(),
                 "eventType" to "AccountCreated",
                 "amount" to 10.5,
-                "signature" to "kept",
+                "signature" to "k",
                 "n" to mapOf("a" to listOf(1L)),
             ),
         )

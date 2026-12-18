@@ -99,7 +99,7 @@ fallback group and changes offset ownership; it is not a substitute for disablin
 ## Runbooks
 
 - **Lag / readiness DOWN:** check Kafka consumer-group `analytics-sink` lag and the ClickHouse sink health; if scaled to zero, ensure the workload woke and is draining. Tune `ANALYTICS_MAX_LAG_SECONDS` only with SRE agreement.
-- **Dead-letters climbing:** inspect `dead_letter_events.error`; the usual cause is a producer emitting an unknown/newer schema. Once the producer is fixed, an operator replays `raw_payload` through the normal mapping path. If `ANALYTICS_SCHEMA_STRICT=true`, also reconcile the schema catalogue (config or Apicurio).
+- **Dead-letters climbing:** inspect `dead_letter_events.error`; the usual cause is a producer emitting an unknown/newer schema. Once the producer is fixed, an operator replays `raw_payload` through the normal mapping path. For a message that could not be parsed, `raw_payload` holds only its topic, partition and offset: read it from the source topic while that is retained. If `ANALYTICS_SCHEMA_STRICT=true`, also reconcile the schema catalogue (config or Apicurio).
 - **Reconciliation mismatch:** read `GET /api/v1/analytics/reconciliation/last`; raise a **four-eyes backfill** (`POST /backfill/proposals` → approve by a different operator → execute) to refill the gap; the `backfill_audit` row is the evidence.
 - **GDPR erasure request:** `POST /api/v1/analytics/erasure`; expect either a crypto-shred or a documented refusal under statutory hold.
 - **Integrity challenge:** re-derive leaf hashes from `bronze_events` and verify they reproduce each `integrity_anchors.merkle_root` (authoritative copy in WORM/S3 Object Lock).

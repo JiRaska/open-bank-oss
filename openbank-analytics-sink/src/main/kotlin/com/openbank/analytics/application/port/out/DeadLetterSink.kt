@@ -11,10 +11,11 @@ import java.time.Instant
  * (malformed JSON, missing required field, mapping failure).
  *
  * [rawPayload] is the body without signed-evidence fields
- * ([com.openbank.analytics.application.PayloadMasker.withoutEvidence]). [contentHash] is a stable
- * digest of the body as delivered, so a durable sink can make quarantine idempotent
- * — the same poison message re-delivered (at-least-once) or hit again on replay would not create
- * duplicate rows.
+ * ([com.openbank.analytics.application.PayloadMasker.withoutEvidence]). For a body that could not be
+ * projected it is only the record's topic, partition, offset and size, and [error] is the exception
+ * class and position. [contentHash] is a stable digest of [rawPayload] as stored, so a durable sink
+ * can make quarantine idempotent: the same message re-delivered (at-least-once) does not create a
+ * duplicate row. An un-projectable message replayed to a new offset does.
  *
  * **No such sink is bound today.** The only implementation is
  * [com.openbank.analytics.infrastructure.sink.LoggingDeadLetterSink], one `log.warnf`. So the hash is

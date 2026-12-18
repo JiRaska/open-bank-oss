@@ -43,7 +43,11 @@ The default `LoggingAnalyticsSink` needs no external system, so the service boot
 
 PII is **masked at the ingestion boundary** by `PayloadMasker`, before anything durable is written — the bronze layer is retained ≥10 years, so it must never hold raw identifiers (GDPR Art. 25 data-protection-by-design).
 
-Signed evidence (`signatureB64`, `signedPayloadB64`) is not masked but **left out**, from bronze as well as from `dead_letter_events`; its system of record is audit-service.
+Signed evidence (`signatureB64`, `signedPayloadB64`) is not masked but **left out**, from bronze as well as from `dead_letter_events`; its system of record is audit-service. This applies to events ingested from this version on.
+
+JSON inside a string value follows the same rules, up to 4 levels and 262,144 characters; beyond that the value is replaced by a marker.
+
+A message that cannot be projected is quarantined without its body: the row holds the topic, partition, offset, size and the error class with its position. Other quarantined events keep their body, without signed evidence. `content_hash` is computed over the stored value.
 
 | Field name (case-insensitive) | Masking strategy |
 |---|---|

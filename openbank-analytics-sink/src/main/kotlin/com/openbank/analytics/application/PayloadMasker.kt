@@ -4,10 +4,13 @@
 
 package com.openbank.analytics.application
 
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
 import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
+import com.fasterxml.jackson.databind.node.TextNode
 import com.openbank.libs.security.MaskStrategy
 import com.openbank.libs.security.PiiMask
 
@@ -60,50 +63,86 @@ object PayloadMasker {
     /** Field names (lower-cased) that are dropped with their whole value, at any nesting depth. */
     private val EVIDENCE_KEYS: Set<String> = setOf("signatureb64", "signedpayloadb64")
 
-    /** Stored in place of a raw body that names an [EVIDENCE_KEYS] field and cannot be cleaned by parsing. */
-    const val WITHHELD_BODY = "<withheld: signed evidence in a body that could not be projected>"
+    /** First characters of an object, an array, or a string that holds JSON again. */
+    private val JSON_STARTS: Set<String> = setOf("{", "[", "\"")
+
+    /** Stored in place of a raw body that cannot be parsed. */
+    const val WITHHELD_BODY = "<withheld: body could not be parsed>"
+
+    /** Stored in place of JSON inside a string value that is over [MAX_EMBEDDED_CHARS] or [MAX_EMBEDDED_DEPTH]. */
+    const val WITHHELD_EMBEDDED = "<withheld: embedded JSON over the size or depth limit>"
+
+    /** How many levels of JSON inside a string value are opened. */
+    const val MAX_EMBEDDED_DEPTH = 4
+
+    /** The longest string value that is opened as JSON. */
+    const val MAX_EMBEDDED_CHARS = 262_144
+
+    /** Reads and writes a body without changing its numbers; a value followed by other text is not JSON. */
+    private val lossless: ObjectMapper = ObjectMapper()
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+        .configure(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES, false)
 
     /**
      * Recursively converts a JSON event body into a masked `Map`, masking any [PII_KEYS] leaf and
-     * leaving out every [EVIDENCE_KEYS] field.
+     * leaving out every [EVIDENCE_KEYS] field. JSON inside a string value follows the same rules, see
+     * [projectText].
      */
     fun maskToMap(node: JsonNode?): Map<String, Any?> {
         if (node == null || !node.isObject) return emptyMap()
-        return convertObject(node as ObjectNode)
+        return convertObject(project(node, mask = true, depth = 0) as ObjectNode)
     }
 
     /**
-     * The form of a raw body that may be quarantined or logged: [raw] unchanged unless it carries an
-     * [EVIDENCE_KEYS] field, otherwise the same JSON without those fields. A body that still names one
-     * afterwards (truncated, malformed, or JSON inside a string) is replaced by [WITHHELD_BODY].
+     * The form of a raw body that may be quarantined: the same JSON without its [EVIDENCE_KEYS] fields,
+     * otherwise unmasked. It is written from the parsed tree, so whitespace is not kept, and neither is
+     * anything the projection did not read. A body that does not parse is replaced by [WITHHELD_BODY].
      */
-    fun withoutEvidence(raw: String, mapper: ObjectMapper): String {
-        val tree = runCatching { mapper.readTree(raw) }.getOrNull()
-        val kept = if (tree != null && removeEvidence(tree)) mapper.writeValueAsString(tree) else raw
-        return if (EVIDENCE_KEYS.any { kept.contains(it, ignoreCase = true) }) WITHHELD_BODY else kept
+    fun withoutEvidence(raw: String): String =
+        parse(raw)?.let { write(project(it, mask = false, depth = 0)) } ?: WITHHELD_BODY
+
+    private fun parse(text: String): JsonNode? = runCatching { lossless.readTree(text) }.getOrNull()
+
+    private fun write(node: JsonNode): String = lossless.writeValueAsString(node)
+
+    private fun project(node: JsonNode, mask: Boolean, depth: Int): JsonNode = when {
+        node.isObject -> projectObject(node, mask, depth)
+        node.isArray -> lossless.createArrayNode().apply { node.forEach { add(project(it, mask, depth)) } }
+        node.isTextual -> projectText(node, mask, depth)
+        else -> node
     }
 
-    /** Removes evidence fields in place; `true` when at least one was removed. */
-    private fun removeEvidence(node: JsonNode): Boolean {
-        val own = node.fieldNames().asSequence().filter(::isEvidence).toList()
-        if (node is ObjectNode) node.remove(own)
-        // count, not any: every child has to be visited.
-        return own.size + node.count { removeEvidence(it) } > 0
+    private fun projectObject(node: JsonNode, mask: Boolean, depth: Int): ObjectNode {
+        val out = lossless.createObjectNode()
+        node.fieldNames().asSequence().filterNot { it.lowercase() in EVIDENCE_KEYS }.forEach { field ->
+            val child = node.get(field)
+            val strategy = if (mask) PII_KEYS[field.lowercase()] else null
+            val projected = if (strategy != null && !child.isNull) {
+                TextNode(PiiMask.apply(strategy, child.asText()))
+            } else {
+                project(child, mask, depth)
+            }
+            out.set<JsonNode>(field, projected)
+        }
+        return out
     }
 
-    private fun isEvidence(field: String): Boolean = field.lowercase() in EVIDENCE_KEYS
+    /**
+     * A string value that holds JSON is opened, projected by the same rules and written back as a
+     * string. A value that only looks like JSON stays as it is.
+     */
+    private fun projectText(node: JsonNode, mask: Boolean, depth: Int): JsonNode {
+        val text = node.asText()
+        return when {
+            text.trimStart().take(1) !in JSON_STARTS -> node
+            text.length > MAX_EMBEDDED_CHARS || depth >= MAX_EMBEDDED_DEPTH -> TextNode(WITHHELD_EMBEDDED)
+            else -> parse(text)?.let { TextNode(write(project(it, mask, depth + 1))) } ?: node
+        }
+    }
 
     private fun convertObject(obj: ObjectNode): Map<String, Any?> {
         val out = LinkedHashMap<String, Any?>(obj.size())
-        obj.fieldNames().asSequence().filterNot(::isEvidence).forEach { field ->
-            val strategy = PII_KEYS[field.lowercase()]
-            val child = obj.get(field)
-            out[field] = when {
-                strategy != null && child.isTextual -> PiiMask.apply(strategy, child.asText())
-                strategy != null && !child.isNull -> PiiMask.apply(strategy, child.asText())
-                else -> convertValue(child)
-            }
-        }
+        obj.fieldNames().forEach { out[it] = convertValue(obj.get(it)) }
         return out
     }
 

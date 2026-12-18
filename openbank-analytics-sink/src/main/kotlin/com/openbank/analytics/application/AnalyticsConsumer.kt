@@ -4,6 +4,7 @@
 
 package com.openbank.analytics.application
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
@@ -40,8 +41,9 @@ import java.util.UUID
  *
  * A **malformed or un-projectable event** cannot be fixed by replaying it, so it is handed to the
  * [DeadLetterSink] and ACKED. Read [DeadLetterSink] for what that actually buys today: the only
- * binding is `LoggingDeadLetterSink`, a WARN line. The message is recoverable from the log pipeline
- * for as long as logs are retained (Loki, 1 week here) — that is a far weaker guarantee than the
+ * binding is `LoggingDeadLetterSink`, a WARN line. A body that could not be parsed is not stored at all:
+ * the record names its topic, partition and offset, and is recoverable from the topic for as long as
+ * that is retained — that is a far weaker guarantee than the
  * "visible, counted and replayable" this KDoc used to claim. The ClickHouse `dead_letter_events`
  * table exists but nothing writes to it — see [DeadLetterSink].
  *
@@ -53,9 +55,8 @@ import java.util.UUID
  * on persistent failure, the message is **NACKed** — see [consume] for why nack rather than a rethrow,
  * and for why neither KDoc names the channel's current `failure-strategy`.
  */
-// TooManyFunctions: 11, i.e. exactly AT detekt's threshold, which it reports. The class was at 10
-// and the #5745 fix adds exactly one — [settle] — because manual acknowledgement now has two
-// possible outcomes instead of the single `finally { ack() }` it replaces. Splitting the envelope
+// TooManyFunctions: above detekt's threshold of 11. Settling a message and building a quarantine
+// record each have more than one outcome, stated in one small function apiece. Splitting the envelope
 // mapping out to buy headroom would move a dozen attribution fallbacks away from the KDocs that
 // explain why their ORDER is load-bearing, which is a worse trade than one suppression.
 @Suppress("TooManyFunctions")
@@ -95,22 +96,16 @@ class AnalyticsConsumer {
     suspend fun consume(message: Message<String>) {
         val payload = message.payload
         val address = EventAddress.of(message)
-        // What a quarantine row or a log line may hold of this body.
-        val storable by lazy { PayloadMasker.withoutEvidence(payload, objectMapper) }
 
         // ---- Un-projectable payload: the poison pill. Quarantine and ACK; a replay fails the same.
         val envelope = try {
             toEnvelope(objectMapper.readTree(payload), address)
         } catch (e: Exception) {
-            log.errorf(e, "Quarantining un-projectable analytics message: %s", storable.take(200))
-            deadLetters.quarantine(
-                DeadLetterRecord(
-                    contentHash = sha256(payload),
-                    rawPayload = storable,
-                    error = "${e.javaClass.simpleName}: ${e.message}",
-                    failedAt = Instant.now(clock),
-                ),
-            )
+            // Neither the body nor the exception's text: a parser message quotes the token it stopped at.
+            val where = withheldBody(payload, address)
+            val why = describe(e)
+            log.errorf("Quarantining un-projectable analytics message: %s %s", why, where)
+            deadLetters.quarantine(deadLetter(where, why))
             if (::freshness.isInitialized) freshness.recordDeadLetter()
             settle(message)
             return
@@ -120,14 +115,8 @@ class AnalyticsConsumer {
         // never silently written into the 10-year log of record. Also a producer-side problem a
         // replay cannot fix, so it acks too.
         if (::schemaGovernance.isInitialized && !schemaGovernance.accept(envelope.eventType, envelope.schemaVersion)) {
-            deadLetters.quarantine(
-                DeadLetterRecord(
-                    contentHash = sha256(payload),
-                    rawPayload = storable,
-                    error = "unknown schema ${envelope.eventType}:${envelope.schemaVersion}",
-                    failedAt = Instant.now(clock),
-                ),
-            )
+            val why = "unknown schema ${envelope.eventType}:${envelope.schemaVersion}"
+            deadLetters.quarantine(deadLetter(PayloadMasker.withoutEvidence(payload), why))
             settle(message)
             return
         }
@@ -139,7 +128,7 @@ class AnalyticsConsumer {
         ) {
             val why = "${envelope.eventType} carries no $PARTY_ID_FIELD"
             log.errorf("Quarantining %s: aggregateId=%s", why, envelope.aggregateId)
-            deadLetters.quarantine(DeadLetterRecord(sha256(payload), storable, why, Instant.now(clock)))
+            deadLetters.quarantine(deadLetter(PayloadMasker.withoutEvidence(payload), why))
             if (::freshness.isInitialized) freshness.recordDeadLetter()
             settle(message)
             return
@@ -164,7 +153,13 @@ class AnalyticsConsumer {
             // and #5751 is wiring this one to `openbank.dlq.analytics-sink.analytics-events-in`.
             // Either outcome beats the old behaviour, which was to ack: a halted channel or a parked
             // record is recoverable, a silent hole in a ≥10-year log of record is not.
-            log.errorf(e, "Bronze write failed after retries, nacking: %s", storable.take(200))
+            log.errorf(
+                e,
+                "Bronze write failed after retries, nacking: eventId=%s eventType=%s aggregateId=%s",
+                envelope.eventId,
+                envelope.eventType,
+                envelope.aggregateId,
+            )
             settle(message, e)
             return
         }
@@ -220,8 +215,20 @@ class AnalyticsConsumer {
         Uni.createFrom().completionStage(stage).awaitSuspending()
     }
 
-    private fun sha256(s: String): String =
-        MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    /** The dedupe hash is taken over [stored], never over the delivered body; see [resolveEventId]. */
+    private fun deadLetter(stored: String, error: String) =
+        DeadLetterRecord(sha256Hex(stored), stored, error, Instant.now(clock))
+
+    /** Stands in for a body that could not be projected: where the record is, not what it holds. */
+    private fun withheldBody(body: String, address: EventAddress): String =
+        "<withheld: topic=${address.topic} partition=${address.partition} offset=${address.offset} " +
+            "bytes=${body.toByteArray(Charsets.UTF_8).size}>"
+
+    /** Exception class and, for a parse error, its position. */
+    private fun describe(e: Exception): String {
+        val at = (e as? JsonProcessingException)?.location?.let { " at line ${it.lineNr}, column ${it.columnNr}" }
+        return e.javaClass.simpleName + at.orEmpty()
+    }
 
     /**
      * Maps a raw domain event into the canonical, PII-masked [AnalyticsEnvelope]. Visible for tests.
@@ -293,7 +300,9 @@ class AnalyticsConsumer {
      *
      * This is a dedup key for id-less records, not a producer identity. Two distinct id-less events
      * whose persisted content is identical collapse into one row (an event identical by design,
-     * such as a heartbeat with no timestamp, is undercounted permanently). `ce-id` only
+     * such as a heartbeat with no timestamp, is undercounted permanently). Changing what
+     * [PayloadMasker] stores of a record therefore changes its derived id once, for a record that
+     * carries an affected field; a supplied id never changes. `ce-id` only
      * distinguishes events where the producer stamps it, and is trusted because only producers
      * holding the topic's Write ACL can set it. The backfill overload has no topic, so an id-less
      * event ingested live and later backfilled gets two different ids and is duplicated; that is
