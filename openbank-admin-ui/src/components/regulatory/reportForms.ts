@@ -20,8 +20,11 @@ export type TemplateLayout = { templateId: string; title: string; columns: { cod
 const r = (code: string, label: string, indent = 0, total = false): LayoutRow => ({ code, label, indent, total })
 
 /**
- * Rows follow EBA FINREP (IFRS) annotated templates, Reporting Framework 4.2. Only the rows the
- * finrep mappers emit plus their structural parents are listed; unreported rows show as empty.
+ * Row codes and labels are verbatim from the EBA annotated table layout, FINREP 4.2 (FINREP9),
+ * in the annotated-templates package pinned by sha256 in finrep-service's
+ * `src/test/resources/eba/reporting-framework-4.2-datapoints.json`; every row the finrep mappers
+ * emit was checked there against its datapoint id. Only emitted rows plus their structural
+ * parents are listed; unreported rows show as empty.
  */
 export const FINREP_LAYOUTS: Record<string, TemplateLayout> = {
   'F01.01': {
@@ -40,7 +43,7 @@ export const FINREP_LAYOUTS: Record<string, TemplateLayout> = {
       r('r0183', 'Loans and advances', 1),
       r('r0360', 'Other assets'),
       r('r0370', 'Non-current assets and disposal groups classified as held for sale'),
-      r('r0380', 'TOTAL ASSETS', 0, true),
+      r('r0380', 'Total assets', 0, true),
     ],
   },
   'F01.02': {
@@ -53,13 +56,13 @@ export const FINREP_LAYOUTS: Record<string, TemplateLayout> = {
       r('r0120', 'Deposits', 1),
       r('r0130', 'Debt securities issued', 1),
       r('r0140', 'Other financial liabilities', 1),
-      r('r0150', 'Derivatives - Hedge accounting'),
+      r('r0150', 'Derivatives – Hedge accounting'),
       r('r0170', 'Provisions'),
       r('r0240', 'Tax liabilities'),
       r('r0250', 'Current tax liabilities', 1),
       r('r0260', 'Deferred tax liabilities', 1),
       r('r0280', 'Other liabilities'),
-      r('r0300', 'TOTAL LIABILITIES', 0, true),
+      r('r0300', 'Total liabilities', 0, true),
     ],
   },
   'F01.03': {
@@ -77,10 +80,10 @@ export const FINREP_LAYOUTS: Record<string, TemplateLayout> = {
       r('r0200', 'Revaluation reserves'),
       r('r0210', 'Other reserves'),
       r('r0240', '(-) Treasury shares'),
-      r('r0250', 'Profit or loss attributable to owners of the parent'),
+      r('r0250', 'Profit or loss attributable to Owners of the parent'),
       r('r0260', '(-) Interim dividends'),
-      r('r0300', 'TOTAL EQUITY', 0, true),
-      r('r0310', 'TOTAL EQUITY AND TOTAL LIABILITIES', 0, true),
+      r('r0300', 'Total equity', 0, true),
+      r('r0310', 'Total equity and total liabilities', 0, true),
     ],
   },
   'F02.00': {
@@ -90,17 +93,17 @@ export const FINREP_LAYOUTS: Record<string, TemplateLayout> = {
     rows: [
       r('r0010', 'Interest income'),
       r('r0051', 'Financial assets at amortised cost', 1),
-      r('r0090', '(Interest expenses)'),
+      r('r0090', '(Interest expense)'),
       r('r0120', '(Financial liabilities measured at amortised cost)', 1),
       r('r0200', 'Fee and commission income'),
-      r('r0210', '(Fee and commission expenses)'),
+      r('r0210', '(Fee and commission Expenses)'),
       r('r0310', 'Exchange differences [gain or (-) loss], net'),
       r('r0355', 'TOTAL OPERATING INCOME, NET', 0, true),
       r('r0460', '(Impairment or (-) reversal of impairment on financial assets not measured at fair value through profit or loss)'),
       r('r0491', '(Financial assets at amortised cost)', 1),
-      r('r0610', 'PROFIT OR (-) LOSS BEFORE TAX FROM CONTINUING OPERATIONS', 0, true),
-      r('r0630', 'PROFIT OR (-) LOSS AFTER TAX FROM CONTINUING OPERATIONS', 0, true),
-      r('r0670', 'PROFIT OR (-) LOSS FOR THE YEAR', 0, true),
+      r('r0610', 'Profit or (-) loss before tax from continuing operations', 0, true),
+      r('r0630', 'Profit or (-) loss after tax from continuing operations', 0, true),
+      r('r0670', 'Profit or (-) loss for the year', 0, true),
       r('r0690', 'Attributable to owners of the parent', 1),
     ],
   },

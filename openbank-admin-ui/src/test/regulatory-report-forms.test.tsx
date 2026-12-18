@@ -61,7 +61,7 @@ describe('FINREP template form', () => {
 
   it('renders the template with labels, values and the unplaced cell', () => {
     render(<LanguageProvider><ReportFormView source="finrep" text={PACKAGE} /></LanguageProvider>)
-    expect(screen.getByText('TOTAL ASSETS')).toBeTruthy()
+    expect(screen.getByText('Total assets')).toBeTruthy()
     expect(screen.getByText(/987.654.321,5 CZK/)).toBeTruthy()
     expect(screen.getByText('r9999/c0010')).toBeTruthy()
   })
