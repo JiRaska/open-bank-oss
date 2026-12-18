@@ -35,12 +35,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
+import http.client
+import io
 import json
 import re
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable
 
@@ -129,7 +131,12 @@ COMPONENT_RE = re.compile(r'<component group="([^"]*)" name="([^"]*)" version="(
 
 
 def parse_gradle(text: str) -> set[Package]:
-    return {("Maven", f"{g}:{n}", v) for g, n, v in COMPONENT_RE.findall(text)}
+    found = COMPONENT_RE.findall(text)
+    # Gradle writes every component in one form. A reordered attribute or an XML entity would be
+    # skipped or looked up under the wrong name.
+    if len(found) != len(re.findall(r"<component\b", text)) or any("&" in x for c in found for x in c):
+        raise CouldNotLook("a <component> is not written the way Gradle writes it")
+    return {("Maven", f"{g}:{n}", v) for g, n, v in found}
 
 
 def parse_go(text: str) -> set[Package]:
@@ -198,7 +205,7 @@ def fetch(url: str, body: dict | None) -> dict:
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
                 return json.load(r)
-        except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError) as e:
+        except (OSError, http.client.HTTPException, ValueError) as e:
             error = e
     raise CouldNotLook(f"{url}: {error}")
 
@@ -256,9 +263,18 @@ def cooldown_findings(text: str) -> list[str]:
     return out
 
 
+def added(head: Iterable[Package], base: Callable[[], Iterable[Package]]) -> set[Package]:
+    """What HEAD adds. An unreadable base means everything, so that a PR can repair the base."""
+    try:
+        return set(head) - set(base())
+    except CouldNotLook as e:
+        print(f"base not readable, looking up every package: {e}")
+        return set(head)
+
+
 def run(base: str | None) -> int:
     head = locked_at("HEAD")
-    wanted = set(head) if base is None else set(head) - set(locked_at(base))
+    wanted = set(head) if base is None else added(head, lambda: locked_at(base))
     findings = [f"{DEPENDABOT}: {f}" for f in cooldown_findings(git("show", f"HEAD:{DEPENDABOT}"))]
     if wanted:
         hits = malicious(wanted, fetch)
@@ -348,6 +364,23 @@ def self_test() -> int:
            parse_requirements('Font_Tools[woff]==4.1 ; python_version > "3" \\\n    --hash=sha256:aa\n# c\n')
            == {("PyPI", "font-tools", "4.1")})
     expect("gradle components", parse_gradle('<component group="g" name="n" version="1">') == {("Maven", "g:n", "1")})
+    refuses("gradle: reordered attributes must not be skipped",
+            lambda: parse_gradle('<component name="n" group="g" version="1">'))
+    refuses("gradle: an entity must not be read literally",
+            lambda: parse_gradle('<component group="g" name="n" version="1&#46;0">'))
+    expect("only added packages are looked up", added([bad, good], lambda: [good]) == {bad})
+    with contextlib.redirect_stdout(io.StringIO()):
+        everything_again = added([bad], lambda: parse_go("x\n"))
+    expect("an unreadable base means every package", everything_again == {bad})
+
+    def answer(error: Exception) -> int:
+        def broken() -> int:
+            raise error
+        with contextlib.redirect_stdout(io.StringIO()):  # no error annotations on a green run
+            return guarded(broken)
+
+    for error in (CouldNotLook("x"), http.client.IncompleteRead(b""), KeyError("id")):
+        expect(f"{type(error).__name__} is exit 2, never a finding", answer(error) == 2)
     expect("go.sum", parse_go("m v1.2.0 h1:x\nm v1.2.0/go.mod h1:y\n") == {("Go", "m", "1.2.0")})
     for line in ("a>=1", "a===1.0", "a==1.*", "a==1.0,>0", "a", "a @ https://e.org/a.whl",
                  "--requirement other.txt", "-r other.txt", "a==1.0+x",
@@ -379,6 +412,16 @@ def self_test() -> int:
     return 1 if failed else 0
 
 
+def guarded(call: Callable[[], int]) -> int:
+    """Python exits 1 on an uncaught exception, and 1 means a finding here."""
+    try:
+        return call()
+    except Exception as e:  # noqa: BLE001 - any surprise is "could not look"
+        print(f"::error title=Dependency intake (ADR-0409)::could not look, so nothing is proven: "
+              f"{type(e).__name__}: {e}")
+        return 2
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     mode = ap.add_mutually_exclusive_group(required=True)
@@ -388,11 +431,7 @@ def main() -> int:
     args = ap.parse_args()
     if args.self_test:
         return self_test()
-    try:
-        return run(None if args.all else args.base)
-    except CouldNotLook as e:
-        print(f"::error title=Dependency intake (ADR-0409)::could not look, so nothing is proven: {e}")
-        return 2
+    return guarded(lambda: run(None if args.all else args.base))
 
 
 if __name__ == "__main__":

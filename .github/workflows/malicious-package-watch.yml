@@ -5,7 +5,8 @@
 # Daily whole-tree half of the `dependency-intake` gate (ADR-0409). The gate asks about the
 # packages a PR adds; a version can be reported as malicious after it was merged, so this asks
 # about every locked package again. A finding opens or refreshes one tracking issue and the job
-# stays green; a red run means only that the watch could not look (watch_outcome.py).
+# stays green; a red run means the watch could not look, or could not file the issue
+# (watch_outcome.py).
 name: Malicious package watch
 
 on:
@@ -47,6 +48,10 @@ jobs:
           code=$?
           set -e
           cat "$RUNNER_TEMP/scan.txt"
+          # Exit 1 alone is not a finding: an interpreter that cannot start exits 1 as well.
+          if [ "$code" = 1 ] && ! grep -qE ', [1-9][0-9]* finding\(s\)$' "$RUNNER_TEMP/scan.txt"; then
+            code="1 without a finding"
+          fi
           case "$code" in
             0) python3 .github/scripts/watch_outcome.py CLEAN "no locked package is listed as malicious" ;;
             1) echo "found=true" >> "$GITHUB_OUTPUT" ;;

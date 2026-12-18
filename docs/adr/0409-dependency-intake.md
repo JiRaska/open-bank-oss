@@ -47,7 +47,8 @@ What we measured on 2026-12-18:
    a known lock file format it cannot read, on a Python requirement that is not a plain pin, and on
    an npm entry whose download address is not the registry file for that name and version.
 3. **Every locked package is checked again daily**, because a version can be reported after it was
-   merged. A finding opens one tracking issue at once. Only a run that could not look is red.
+   merged. A finding opens one tracking issue at once. A red run means that it could not look
+   or could not file the issue.
 4. **Dependabot waits 7 days before it proposes a new npm or Gradle version.** The gate refuses a
    shorter wait and refuses exceptions for single packages. GitHub does not delay security updates,
    so an urgent fix needs no bypass. A person can still bump a version by hand.
@@ -95,6 +96,8 @@ What we measured on 2026-12-18:
 - Packages outside the lock files the gate reads are not covered: GitHub Actions, tools run through
   `npx`, versions pinned in Dockerfiles or scripts, a `package.json` without a lock file, and Python
   requirement files whose name or folder does not contain `requirements`.
+- A committed `.npmrc` that names another registry would change where npm downloads from. There is
+  none today, and the gate does not look for one.
 - A package bundled inside another npm package is looked up by the name and version the lock file
   states. The gate does not open the parent to compare.
 
