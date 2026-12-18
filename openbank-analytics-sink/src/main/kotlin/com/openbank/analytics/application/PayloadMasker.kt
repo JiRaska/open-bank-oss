@@ -60,17 +60,14 @@ object PayloadMasker {
         "ssn" to MaskStrategy.NATIONAL_ID,
     )
 
-    /** Field names (lower-cased) that are dropped with their whole value, at any nesting depth. */
+    /** A field whose name contains one of these (lower-cased) is dropped whole, at any nesting depth. */
     private val EVIDENCE_KEYS: Set<String> = setOf("signatureb64", "signedpayloadb64")
 
     /** First characters of an object, an array, or a string that holds JSON again. */
     private val JSON_STARTS: Set<String> = setOf("{", "[", "\"")
 
-    /** Stored in place of a raw body that cannot be parsed. */
-    const val WITHHELD_BODY = "<withheld: body could not be parsed>"
-
-    /** Stored in place of JSON inside a string value that is over [MAX_EMBEDDED_CHARS] or [MAX_EMBEDDED_DEPTH]. */
-    const val WITHHELD_EMBEDDED = "<withheld: embedded JSON over the size or depth limit>"
+    /** Stored in place of a string value that could not be projected; see [projectText]. */
+    const val WITHHELD_EMBEDDED = "<withheld: embedded value could not be projected>"
 
     /** How many levels of JSON inside a string value are opened. */
     const val MAX_EMBEDDED_DEPTH = 4
@@ -90,37 +87,54 @@ object PayloadMasker {
      */
     fun maskToMap(node: JsonNode?): Map<String, Any?> {
         if (node == null || !node.isObject) return emptyMap()
-        return convertObject(project(node, mask = true, depth = 0) as ObjectNode)
+        return convertObject(project(node, Rules(PII_KEYS), depth = 0) as ObjectNode)
     }
 
     /**
      * The form of a raw body that may be quarantined: the same JSON without its [EVIDENCE_KEYS] fields,
      * otherwise unmasked. It is written from the parsed tree, so whitespace is not kept, and neither is
-     * anything the projection did not read. A body that does not parse is replaced by [WITHHELD_BODY].
+     * anything the projection did not read. `null` when it cannot be established.
      */
-    fun withoutEvidence(raw: String): String =
-        parse(raw)?.let { write(project(it, mask = false, depth = 0)) } ?: WITHHELD_BODY
+    fun withoutEvidence(raw: String): String? {
+        val kept = parse(raw)?.let { write(project(it, Rules(emptyMap()), depth = 0)) }
+        return kept?.takeUnless(::namesEvidence)
+    }
+
+    /** Lower-cased field names to mask. [names] finds one used as a field in text that does not parse. */
+    private class Rules(val masked: Map<String, MaskStrategy>) {
+        private val field by lazy {
+            masked.keys.takeIf { it.isNotEmpty() }?.joinToString("|", "(?<![a-z0-9_])(", ")[\"'\\\\\\s]*:")?.toRegex()
+        }
+
+        fun names(text: String): Boolean = field?.containsMatchIn(unescaped(text)) == true
+    }
+
+    /** Whether [text] contains an [EVIDENCE_KEYS] name, in any letter case and also when escaped. */
+    private fun namesEvidence(text: String): Boolean {
+        val plain = unescaped(text)
+        return EVIDENCE_KEYS.any { it in plain }
+    }
 
     private fun parse(text: String): JsonNode? = runCatching { lossless.readTree(text) }.getOrNull()
 
     private fun write(node: JsonNode): String = lossless.writeValueAsString(node)
 
-    private fun project(node: JsonNode, mask: Boolean, depth: Int): JsonNode = when {
-        node.isObject -> projectObject(node, mask, depth)
-        node.isArray -> lossless.createArrayNode().apply { node.forEach { add(project(it, mask, depth)) } }
-        node.isTextual -> projectText(node, mask, depth)
+    private fun project(node: JsonNode, rules: Rules, depth: Int): JsonNode = when {
+        node.isObject -> projectObject(node, rules, depth)
+        node.isArray -> lossless.createArrayNode().apply { node.forEach { add(project(it, rules, depth)) } }
+        node.isTextual -> projectText(node, rules, depth)
         else -> node
     }
 
-    private fun projectObject(node: JsonNode, mask: Boolean, depth: Int): ObjectNode {
+    private fun projectObject(node: JsonNode, rules: Rules, depth: Int): ObjectNode {
         val out = lossless.createObjectNode()
-        node.fieldNames().asSequence().filterNot { it.lowercase() in EVIDENCE_KEYS }.forEach { field ->
+        node.fieldNames().asSequence().filterNot(::namesEvidence).forEach { field ->
             val child = node.get(field)
-            val strategy = if (mask) PII_KEYS[field.lowercase()] else null
+            val strategy = rules.masked[field.lowercase()]
             val projected = if (strategy != null && !child.isNull) {
                 TextNode(PiiMask.apply(strategy, child.asText()))
             } else {
-                project(child, mask, depth)
+                project(child, rules, depth)
             }
             out.set<JsonNode>(field, projected)
         }
@@ -129,15 +143,19 @@ object PayloadMasker {
 
     /**
      * A string value that holds JSON is opened, projected by the same rules and written back as a
-     * string. A value that only looks like JSON stays as it is.
+     * string. One over a limit, or one that does not parse and names a field the rules apply to, is
+     * replaced by [WITHHELD_EMBEDDED], and so is any text that still names evidence. Only that value is
+     * withheld, the event is stored.
      */
-    private fun projectText(node: JsonNode, mask: Boolean, depth: Int): JsonNode {
+    private fun projectText(node: JsonNode, rules: Rules, depth: Int): JsonNode {
         val text = node.asText()
-        return when {
-            text.trimStart().take(1) !in JSON_STARTS -> node
-            text.length > MAX_EMBEDDED_CHARS || depth >= MAX_EMBEDDED_DEPTH -> TextNode(WITHHELD_EMBEDDED)
-            else -> parse(text)?.let { TextNode(write(project(it, mask, depth + 1))) } ?: node
+        val projected = when {
+            text.trimStart().take(1) !in JSON_STARTS -> text
+            text.length > MAX_EMBEDDED_CHARS || depth >= MAX_EMBEDDED_DEPTH -> WITHHELD_EMBEDDED
+            else -> parse(text)?.let { write(project(it, rules, depth + 1)) }
+                ?: text.takeUnless(rules::names)
         }
+        return TextNode(projected?.takeUnless(::namesEvidence) ?: WITHHELD_EMBEDDED)
     }
 
     private fun convertObject(obj: ObjectNode): Map<String, Any?> {
@@ -155,4 +173,17 @@ object PayloadMasker {
         node.isFloatingPointNumber -> node.asDouble()
         else -> node.asText()
     }
+}
+
+private const val HEX = 16
+private val UNICODE_ESCAPE = Regex("""\\+u+([0-9a-fA-F]{4})""")
+
+/** Lower-cased [text] with its unicode escapes resolved, also those escaped again by an outer string. */
+private fun unescaped(text: String): String {
+    var plain = text
+    repeat(PayloadMasker.MAX_EMBEDDED_DEPTH) {
+        if ("\\u" !in plain) return plain.lowercase()
+        plain = UNICODE_ESCAPE.replace(plain) { it.groupValues[1].toInt(HEX).toChar().toString() }
+    }
+    return plain.lowercase()
 }

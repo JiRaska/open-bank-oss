@@ -116,7 +116,7 @@ class AnalyticsConsumer {
         // replay cannot fix, so it acks too.
         if (::schemaGovernance.isInitialized && !schemaGovernance.accept(envelope.eventType, envelope.schemaVersion)) {
             val why = "unknown schema ${envelope.eventType}:${envelope.schemaVersion}"
-            deadLetters.quarantine(deadLetter(PayloadMasker.withoutEvidence(payload), why))
+            deadLetters.quarantine(deadLetter(storable(payload, address), why))
             settle(message)
             return
         }
@@ -128,7 +128,7 @@ class AnalyticsConsumer {
         ) {
             val why = "${envelope.eventType} carries no $PARTY_ID_FIELD"
             log.errorf("Quarantining %s: aggregateId=%s", why, envelope.aggregateId)
-            deadLetters.quarantine(deadLetter(PayloadMasker.withoutEvidence(payload), why))
+            deadLetters.quarantine(deadLetter(storable(payload, address), why))
             if (::freshness.isInitialized) freshness.recordDeadLetter()
             settle(message)
             return
@@ -218,6 +218,9 @@ class AnalyticsConsumer {
     /** The dedupe hash is taken over [stored], never over the delivered body; see [resolveEventId]. */
     private fun deadLetter(stored: String, error: String) =
         DeadLetterRecord(sha256Hex(stored), stored, error, Instant.now(clock))
+
+    private fun storable(body: String, address: EventAddress): String =
+        PayloadMasker.withoutEvidence(body) ?: withheldBody(body, address)
 
     /** Stands in for a body that could not be projected: where the record is, not what it holds. */
     private fun withheldBody(body: String, address: EventAddress): String =

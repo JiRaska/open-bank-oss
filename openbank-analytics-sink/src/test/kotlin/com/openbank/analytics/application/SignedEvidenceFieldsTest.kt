@@ -277,6 +277,17 @@ class SignedEvidenceFieldsTest {
     }
 
     @Test
+    fun `a body followed by other text is quarantined by its address`(): Unit = runBlocking {
+        consumer.schemaGovernance = strictGovernance()
+
+        listOf(42L, 43L).forEach { consumer.consume(delivered(json(decided() - "signatureB64") + json(decided()), it)) }
+
+        assertThat(dlq.records.map { it.rawPayload }).allSatisfy { assertThat(it).startsWith("<withheld: topic=") }
+        assertThat(dlq.records.map { it.contentHash }).doesNotHaveDuplicates()
+        assertNoEvidence(dlq.records.toString())
+    }
+
+    @Test
     fun `the quarantine hash is taken over the stored body`(): Unit = runBlocking {
         consumer.schemaGovernance = strictGovernance()
 
@@ -343,6 +354,7 @@ class SignedEvidenceFieldsTest {
     fun `a value that only looks like JSON stays as it is`() {
         val lookalikes = mapOf(
             "a" to "{not json}",
+            "a2" to "{company} see the name on the invoice",
             "b" to "[1] see the note",
             "c" to "\"Acme\" Ltd",
             "d" to "{\"open\":",
@@ -354,6 +366,45 @@ class SignedEvidenceFieldsTest {
         assertThat(consumer.toEnvelope(mapper.readTree(json(lookalikes))).payload).isEqualTo(lookalikes)
     }
 
+    private val withheld = "<withheld: embedded value could not be projected>"
+
+    @Test
+    fun `an embedded value that does not parse is withheld when it names a field the rules apply to`() {
+        val bodies = mapOf(
+            "truncated" to """{"decision":"APPROVED","signatureB64":"$signature""",
+            "escaped" to """{"decision":"APPROVED","\u0073ignatureB64":"$signature""",
+            "escapedTwice" to """{"n":"{\\\"\\\\u0073ignatureB64\\\":\\\"$signature""",
+            "prefixed" to """evidence: {"signatureB64":"$signature"}""",
+            "pii" to """{"decision":"APPROVED","iban" : "$iban""",
+            "escapedPii" to """{"\u0069ban":"$iban""",
+        )
+
+        val envelope = consumer.toEnvelope(mapper.readTree(json(bodies + ("step" to "kept"))))
+
+        assertNoEvidence(envelope)
+        assertThat(envelope.payload).isEqualTo(bodies.mapValues { withheld } + ("step" to "kept"))
+    }
+
+    @Test
+    fun `text that only mentions evidence costs that one value, not the event`(): Unit = runBlocking {
+        val body = mapOf("eventId" to "$eventId", "note" to "see signatureB64 in the record", "step" to "kept")
+        val expected = body + ("note" to withheld)
+
+        consumer.consume(delivered(json(body)))
+        consumer.schemaGovernance = strictGovernance()
+        consumer.consume(delivered(json(body)))
+
+        assertThat(sink.written.single().payload).isEqualTo(expected)
+        assertThat(dlq.records.single().rawPayload).isEqualTo(json(expected))
+    }
+
+    @Test
+    fun `a field whose name contains an evidence name is left out`() {
+        val body = mapOf("deviceSignatureB64" to signature, "step" to "kept")
+
+        assertThat(consumer.toEnvelope(mapper.readTree(json(body))).payload).isEqualTo(mapOf("step" to "kept"))
+    }
+
     @Test
     fun `embedded JSON over the depth or size limit is withheld`() {
         fun nested(levels: Int): String =
@@ -363,7 +414,7 @@ class SignedEvidenceFieldsTest {
         listOf(nested(8), large).forEach { value ->
             val envelope = consumer.toEnvelope(mapper.readTree(json(mapOf("value" to value))))
             assertNoEvidence(envelope)
-            assertThat(json(envelope.payload)).contains("withheld: embedded JSON over the size or depth limit")
+            assertThat(json(envelope.payload)).contains("withheld: embedded value could not be projected")
         }
     }
 
