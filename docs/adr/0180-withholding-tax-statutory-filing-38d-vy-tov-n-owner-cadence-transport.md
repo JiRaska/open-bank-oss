@@ -80,8 +80,8 @@ Shipped:
 - Idempotency keyed on the producer's remittance id (it is the primary key). Kafka is at-least-once
   and this is a second group, so redelivery is routine — counting a batch twice would overstate the
   tax on a statutory return.
-- `TaxFilingRecord` — `OPEN → ASSEMBLED → FILED`, four-eyes at the filing (the assembler may not
-  also record it as filed), a mandatory submission reference, and a `dueDate`/`overdue` view. A late
+- `TaxFilingRecord` — `OPEN → ASSEMBLED → APPROVED → FILED` (the approval step was added in API
+  1.7.0, #19214), four-eyes at the approval and at the filing (the assembler may do neither), a mandatory submission reference, and a `dueDate`/`overdue` view. A late
   return is a compliance failure that throws nowhere else; `GET /api/v1/tax/filings/overdue` is the
   alertable set.
 - Assembly refuses a month that has not ended (via the ADR-0207 `AccountingClock` — a filing

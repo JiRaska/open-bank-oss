@@ -123,4 +123,25 @@ class SupervisorySubmissionTest {
             SubmissionKey("F01.01", LocalDate.EPOCH, 0)
         }.isInstanceOf(IllegalArgumentException::class.java)
     }
+
+    @Test
+    fun `a validation failure is recorded, re-packageable, and kept in the timeline after a later package`() {
+        val failures = listOf(ValidationFailure("UNCLASSIFIED_GL_ACCOUNT", "account 999 has no mapping"))
+        val failed = draft.validationFailed(failures, "op", at)
+        assertThat(failed.state).isEqualTo(SubmissionState.VALIDATION_FAILED)
+        assertThat(failed.validationFailure?.failures).isEqualTo(failures)
+        assertThatThrownBy { failed.approved("checker", at) }.isInstanceOf(SubmissionStateException::class.java)
+        // Failing again is allowed (same revision, data still wrong).
+        assertThat(failed.validationFailed(failures, "op2", at).validationFailure?.by).isEqualTo("op2")
+
+        val repackaged = failed.packaged("4.2", "4.2.0.0", "b".repeat(64), "manifest=x\n", "op", at.plusSeconds(60))
+        assertThat(repackaged.state).isEqualTo(SubmissionState.PACKAGED)
+        assertThat(repackaged.timeline(emptyList()).map { it.kind })
+            .containsExactly("OPENED", "VALIDATION_FAILED", "PACKAGED")
+
+        assertThatThrownBy { approved.validationFailed(failures, "op", at) }
+            .isInstanceOf(SubmissionStateException::class.java)
+        assertThatThrownBy { draft.validationFailed(emptyList(), "op", at) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+    }
 }

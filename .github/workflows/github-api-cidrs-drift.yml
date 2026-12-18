@@ -1,0 +1,108 @@
+# -----------------------------------------------------------------------------
+# GitHub API CIDR drift watch (ADR-0387 D7, #18535).
+#
+# Weekly: does the pinned egress allowlist for regulatory-obligations-watcher
+# (openbank-libs/governance/egress-allowlists/github-api-cidrs.yaml) still equal the IPv4 `api`
+# ranges GitHub publishes at https://api.github.com/meta? Reasoning lives in the script header.
+#
+# Verdicts (gen-github-api-cidrs.py --check): 0 clean; 2 drift (named FOUND, one tracking issue
+# opened or refreshed; the issue is the signal); 3 /meta unreadable (UNREADABLE, red run: never a
+# clean verdict). PR lane: self-test only, no network.
+# -----------------------------------------------------------------------------
+name: GitHub API CIDR drift
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  pull_request:
+    paths:
+      - ".github/scripts/gen-github-api-cidrs.py"
+      - ".github/workflows/github-api-cidrs-drift.yml"
+      - "openbank-libs/governance/egress-allowlists/github-api-cidrs.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-api-cidrs-drift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # PR lane: runs PR-head code, so it holds no write grant and keeps no token on disk.
+  selftest:
+    name: github-api-cidrs-selftest
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Self-test the verdicts
+        run: python3 .github/scripts/gen-github-api-cidrs.py --self-test
+
+  # Schedule / dispatch only, never pull_request: the one job allowed to open or refresh the issue.
+  # A schedule runs the default branch; workflow_dispatch runs whichever ref the dispatcher selects.
+  drift:
+    name: github-api-cidrs
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Self-test the verdicts
+        run: python3 .github/scripts/gen-github-api-cidrs.py --self-test
+
+      - name: Compare the pinned allowlist to live /meta
+        id: probe
+        run: |
+          set +e
+          python3 .github/scripts/gen-github-api-cidrs.py --check > "$RUNNER_TEMP/drift.txt"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/drift.txt"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          case "$code" in
+            0) python3 .github/scripts/watch_outcome.py CLEAN "pinned GitHub API CIDRs match /meta" ;;
+            2) python3 .github/scripts/watch_outcome.py FOUND "pinned GitHub API CIDRs drifted from /meta" ;;
+            *) python3 .github/scripts/watch_outcome.py UNREADABLE "/meta could not be read (exit $code)" ;;
+          esac
+
+      - name: Open or refresh the tracking issue
+        if: ${{ always() && steps.probe.outputs.code == '2' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="GitHub API CIDRs drifted from the regulatory-obligations-watcher egress allowlist"
+          body="$RUNNER_TEMP/issue-body.md"
+          {
+            echo "GitHub changed the IPv4 \`api\` ranges at https://api.github.com/meta. The watcher's egress NetworkPolicy permits only the pinned ranges, so issue filing may fail closed until the allowlist is regenerated (the fetch path is unaffected)."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/drift.txt"
+            echo '```'
+            echo
+            echo "Fix: run \`python3 .github/scripts/gen-github-api-cidrs.py\`, then make \`regulatory-obligations-watcher-egress-github\` list exactly the new \`cidrs\`; \`check-public-web-fetch.py\` holds the two together."
+            echo "Run: $RUN_URL"
+          } > "$body"
+          status_file="$RUNNER_TEMP/resolve-status"
+          issue=$(bash .github/scripts/resolve-tracking-issue.sh --title "$title" \
+            --create-body-file "$body" --create-label tech-debt \
+            --status-file "$status_file")
+          if [ "$(cat "$status_file")" = "existing" ]; then
+            gh issue edit "$issue" -R "$GH_REPO" --body-file "$body"
+          fi
+          echo "Tracking issue: #$issue"
