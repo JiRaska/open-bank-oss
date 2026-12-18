@@ -929,6 +929,8 @@ admin_elevation_lifecycle_actions := {
 	"legal.admin-elevation.request",
 	"legal.admin-elevation.end",
 	"legal.admin-elevation.approve",
+	"legal.admin-elevation.reject",
+	"legal.admin-elevation.pending.browse",
 }
 
 admin_elevated if {

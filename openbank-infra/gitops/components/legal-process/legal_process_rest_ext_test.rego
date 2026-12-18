@@ -888,3 +888,37 @@ test_unknown_lifecycle_action_is_not_granted_to_admin if {
 	not allow with input as elev_req(admin, "legal.admin-elevation.unknown", {})
 	not allow with input as elev_req(admin, "legal.admin-elevation.end.unknown", {})
 }
+
+# --- ADR-0406 slice 2: remote verification by account / balance, and the approver inbox --------
+elev_verifier(name, client) := {"type": "HUMAN", "id": name, "service_account": true, "client_id": client, "roles": ["ROLE_API"]}
+
+test_account_and_balance_may_verify_and_record_elevation_uses if {
+	every action in {"legal.admin-elevation.live.verify", "legal.admin-elevation.use.record"} {
+		allow with input as elev_req(elev_verifier("service-account-openbank-account", "openbank-account"), action, {})
+		allow with input as elev_req(elev_verifier("service-account-openbank-balance", "openbank-balance"), action, {})
+	}
+}
+
+test_other_machines_cannot_verify_elevations if {
+	not allow with input as elev_req(elev_verifier("service-account-openbank-services", "openbank-services"), "legal.admin-elevation.live.verify", {})
+	not allow with input as elev_req(admin_machine, "legal.admin-elevation.use.record", {})
+}
+
+test_renamed_machine_cannot_borrow_the_balance_grant if {
+	not allow with input as elev_req(elev_verifier("service-account-openbank-balance", "openbank-services"), "legal.admin-elevation.live.verify", {})
+}
+
+test_humans_even_admins_cannot_call_verification if {
+	not allow with input as elev_req(admin, "legal.admin-elevation.live.verify", {})
+	not allow with input as elev_req(admin, "legal.admin-elevation.use.record", {})
+}
+
+test_human_admin_may_browse_pending_and_reject if {
+	allow with input as elev_req(admin, "legal.admin-elevation.pending.browse", {})
+	allow with input as elev_req(admin, "legal.admin-elevation.reject", {})
+}
+
+test_machine_cannot_browse_pending_or_reject if {
+	not allow with input as elev_req(admin_machine, "legal.admin-elevation.pending.browse", {})
+	not allow with input as elev_req(admin_machine, "legal.admin-elevation.reject", {})
+}

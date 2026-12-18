@@ -714,3 +714,17 @@ entry is seeded never crash-loops balance. Without the credential `LedgerRestric
 (`@Startup`) logs a WARN at boot, exports `openbank_balance_ledger_restriction_identity_configured`
 = 0, and refuses every restriction inspect/permit/revoke call before it leaves the process (fail
 closed: no permit, hold kept); every other Balance path is unaffected.
+
+## 2026-12-18 — Admin JIT elevation verified against legal-process (ADR-0406 slice 2)
+
+An ADMIN may request and approve the release of an unbooked legal debit only while legal-process holds a live elevation for
+the admin's verified token `sub`. Sandbox only (`OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED`, held to the
+declared sandbox manifests by `admin-elevation-prod-disabled`, which now also requires this service
+to declare the flag defaulting to false).
+
+| Threat | Control | Evidence |
+| --- | --- | --- |
+| A browser forges an elevation (header, claim or id) | `AdminElevationAugmentor` reads nothing from the request: it asks legal-process `GET /api/v1/internal/admin-elevations/live` over this service's own `legal-elevation` client (service-account-openbank-balance, over the private-CA mTLS listener), which legal-process pins by name in code and in OPA (`machine_named`), and keeps the record only if its subject equals the token `sub`. | `AdminElevationGuardTest`, `AdminElevationVerificationHttpTest`, legal-process OPA tests |
+| An expired, ended or another admin's elevation is used | The augmentor drops an expired record; OPA vetoes an expired, READ-violating or machine-held elevation; every request is re-admitted by legal-process (`POST .../uses`), which re-checks live state and subject under a row lock and refuses (403) otherwise. | `AdminElevationGuardTest`, `balance_rest_ext_test.rego` |
+| legal-process is down and the admin is served anyway, or served unaudited | Unreachable at verification: no elevation (an ADMIN holds no legal role, so 403). Unreachable at admission: 503 before the handler. | `AdminElevationGuardTest`, `LegalProcessElevationVerifierTest` |
+| An elevated admin both makes and checks | Unchanged: maker ≠ checker compares the acting principal, which is the same person under any number of roles. | `LegalFundsIT` (SAME_OPERATOR) |

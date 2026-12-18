@@ -31,6 +31,27 @@ export const elevationSchema = z.object({
 })
 export type Elevation = z.infer<typeof elevationSchema>
 
+/** One row of the approver inbox. `requestedByCaller` is computed by the service from the caller's `sub`. */
+export const pendingElevationSchema = z.object({
+  id: z.string(),
+  subject: z.string(),
+  roles: z.array(z.string()),
+  access: z.enum(['READ', 'WRITE']),
+  reason: z.string(),
+  ticketRef: z.string(),
+  requestedAt: z.string(),
+  requestedByCaller: z.boolean(),
+})
+export type PendingElevation = z.infer<typeof pendingElevationSchema>
+
+/**
+ * Whether the approve / reject controls render for a pending request: never for the caller's own
+ * (maker ≠ checker, bound to `sub` server-side). The service refuses a self-decision regardless.
+ */
+export function canDecideElevation(pending: PendingElevation): boolean {
+  return !pending.requestedByCaller
+}
+
 export const elevationConfigSchema = z.object({
   enabled: z.boolean(),
   requireApproval: z.boolean(),
@@ -87,10 +108,12 @@ const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 /** BFF allow-list onto AdminElevationResource; anything else is a 404. */
 export function resolveElevationPath(method: string, s: string[]): { path: string; body: boolean } | null {
   const base = '/api/v1/admin-elevations'
-  if (method === 'GET' && s.length === 1 && (s[0] === 'config' || s[0] === 'current')) return { path: `${base}/${s[0]}`, body: false }
+  if (method === 'GET' && s.length === 1 && (s[0] === 'config' || s[0] === 'current' || s[0] === 'pending')) {
+    return { path: `${base}/${s[0]}`, body: false }
+  }
   if (method !== 'POST') return null
   if (s.length === 0) return { path: base, body: true }
   if (s.length === 2 && s[0] === 'current' && s[1] === 'end') return { path: `${base}/current/end`, body: false }
-  if (s.length === 2 && UUID.test(s[0]) && s[1] === 'approve') return { path: `${base}/${s[0]}/approve`, body: false }
+  if (s.length === 2 && UUID.test(s[0]) && (s[1] === 'approve' || s[1] === 'reject')) return { path: `${base}/${s[0]}/${s[1]}`, body: false }
   return null
 }

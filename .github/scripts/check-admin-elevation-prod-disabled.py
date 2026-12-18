@@ -156,6 +156,15 @@ def check(root: Path) -> tuple[list[str], int]:
                     findings.append(f"{rel}: profile {profile} enables {PROP}")
     if declared == 0:
         findings.append(f"no application.yaml declares {PROP}: the gate would check nothing")
+    # ADR-0406 slice 2: every service that honours the flag must declare it (defaulting false) in
+    # its own application.yaml, so the default check above actually covers it.
+    for service in block.get("services") or []:
+        app = root / service / "src/main/resources/application.yaml"
+        if not app.is_file():
+            findings.append(f"{service}: listed in admin_elevation.services but has no application.yaml")
+            continue
+        if flag_value(yaml.safe_load(app.read_text()) or {}) is None:
+            findings.append(f"{service}: listed in admin_elevation.services but does not declare {PROP}")
 
     for manifest in sorted(root.glob("openbank-infra/**/*")):
         if not manifest.is_file() or manifest.suffix not in {".yaml", ".yml", ".properties", ".env", ".json"}:
@@ -256,6 +265,17 @@ def self_test() -> int:
           + "  " * 72 + f"{ENV}: \"false\"\n"}, 1),
         ("missing declared sandbox manifest fails", rules, app_ok, {}, 1),
         ("no application.yaml declares the flag fails", rules, {"quarkus": {}},
+         {"openbank-infra/gitops/sandbox.yaml": sandbox}, 1),
+        ("listed elevating service declaring the flag passes",
+         {"admin_elevation": {**rules["admin_elevation"], "services": ["openbank-x-service"]}}, app_ok,
+         {"openbank-infra/gitops/sandbox.yaml": sandbox}, 0),
+        ("listed elevating service NOT declaring the flag fails",
+         {"admin_elevation": {**rules["admin_elevation"], "services": ["openbank-x-service", "openbank-y-service"]}},
+         app_ok,
+         {"openbank-infra/gitops/sandbox.yaml": sandbox,
+          "openbank-y-service/src/main/resources/application.yaml": "quarkus: {}\n"}, 1),
+        ("listed elevating service with no application.yaml fails",
+         {"admin_elevation": {**rules["admin_elevation"], "services": ["openbank-z-service"]}}, app_ok,
          {"openbank-infra/gitops/sandbox.yaml": sandbox}, 1),
     ]
     failed = 0

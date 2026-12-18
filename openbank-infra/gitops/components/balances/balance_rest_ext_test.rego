@@ -451,3 +451,70 @@ test_machine_holding_legal_roles_is_explicitly_vetoed if {
 			with data.rules as legal_rules_mock
 	}
 }
+
+# --- ADR-0406 slice 2: an ADMIN under a JIT elevation verified against legal-process ---------
+# The service's AdminElevationAugmentor adds the record's roles and the admin_elevation_*
+# attributes; rest.rego's shared vetoes (expiry, READ scope, machine) apply unchanged.
+elev_rules_mock := object.union(legal_rules_mock, {"admin_elevation": {
+	"elevatable_roles": ["ROLE_LEGAL_SUPERVISOR", "ROLE_LEGAL_APPROVER"],
+	"read_actions": ["account.protected.read"],
+	"excluded_actions": ["legal.court-notification.unmatched.read"],
+}})
+
+elev_now := time.now_ns() / 1000000000
+
+elevated_admin(role) := {"service_account": false, "type": "HUMAN", "id": "u-admin", "roles": ["ROLE_ADMIN", role]}
+
+elev_attrs(role, access, expires_at) := {
+	"admin_elevation_id": "e-1",
+	"admin_elevation_expires_at": expires_at,
+	"admin_elevation_access": access,
+	"admin_elevation_roles": [role],
+}
+
+elev_input(principal, action, attrs) := {"principal": principal, "action": action, "attributes": attrs}
+
+test_plain_admin_cannot_release_legal_funds if {
+	not rest.allow.allow with input as elev_input(
+		{"service_account": false, "type": "HUMAN", "id": "u-admin", "roles": ["ROLE_ADMIN"]},
+		"balance.legal.release.request", {},
+	)
+		with data.rules as elev_rules_mock
+}
+
+test_live_write_elevation_requests_and_approves_release if {
+	rest.allow.allow with input as elev_input(
+		elevated_admin("ROLE_LEGAL_SUPERVISOR"), "balance.legal.release.request",
+		elev_attrs("ROLE_LEGAL_SUPERVISOR", "WRITE", elev_now + 600),
+	)
+		with data.rules as elev_rules_mock
+	rest.allow.allow with input as elev_input(
+		elevated_admin("ROLE_LEGAL_APPROVER"), "balance.legal.release.approve",
+		elev_attrs("ROLE_LEGAL_APPROVER", "WRITE", elev_now + 600),
+	)
+		with data.rules as elev_rules_mock
+}
+
+test_expired_elevation_cannot_release if {
+	not rest.allow.allow with input as elev_input(
+		elevated_admin("ROLE_LEGAL_SUPERVISOR"), "balance.legal.release.request",
+		elev_attrs("ROLE_LEGAL_SUPERVISOR", "WRITE", elev_now - 1),
+	)
+		with data.rules as elev_rules_mock
+}
+
+test_read_elevation_cannot_release if {
+	not rest.allow.allow with input as elev_input(
+		elevated_admin("ROLE_LEGAL_SUPERVISOR"), "balance.legal.release.request",
+		elev_attrs("ROLE_LEGAL_SUPERVISOR", "READ", elev_now + 600),
+	)
+		with data.rules as elev_rules_mock
+}
+
+test_machine_with_elevation_attributes_cannot_release if {
+	not rest.allow.allow with input as elev_input(
+		legal_machine, "balance.legal.release.request",
+		elev_attrs("ROLE_LEGAL_SUPERVISOR", "WRITE", elev_now + 600),
+	)
+		with data.rules as elev_rules_mock
+}

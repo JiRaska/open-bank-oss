@@ -1556,3 +1556,17 @@ in `shadow` mode.
 Residual risk: compromise of the Account pod exposes its short-lived verify authority. Only
 committed openings reach the shadow scheduler, so the resulting observations cover those openings.
 Roll back by returning the shadow verifier to `disabled`.
+
+## 2026-12-18 — Admin JIT elevation verified against legal-process (ADR-0406 slice 2)
+
+An ADMIN may act on protected-account requests only while legal-process holds a live elevation for
+the admin's verified token `sub`. Sandbox only (`OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED`, held to the
+declared sandbox manifests by `admin-elevation-prod-disabled`, which now also requires this service
+to declare the flag defaulting to false).
+
+| Threat | Control | Evidence |
+| --- | --- | --- |
+| A browser forges an elevation (header, claim or id) | `AdminElevationAugmentor` reads nothing from the request: it asks legal-process `GET /api/v1/internal/admin-elevations/live` over this service's own `m2m` identity, which legal-process pins by name in code and in OPA (`machine_named`), and keeps the record only if its subject equals the token `sub`. | `AdminElevationGuardTest`, `AdminElevationVerificationHttpTest`, legal-process OPA tests |
+| An expired, ended or another admin's elevation is used | The augmentor drops an expired record; OPA vetoes an expired, READ-violating or machine-held elevation; every request is re-admitted by legal-process (`POST .../uses`), which re-checks live state and subject under a row lock and refuses (403) otherwise. | `AdminElevationGuardTest`, `account_rest_ext_test.rego` |
+| legal-process is down and the admin is served anyway, or served unaudited | Unreachable at verification: no elevation (an ADMIN holds no legal role, so 403). Unreachable at admission: 503 before the handler. | `AdminElevationGuardTest`, `LegalProcessElevationVerifierTest` |
+| An elevated admin both makes and checks | Unchanged: maker ≠ checker compares the acting principal, which is the same person under any number of roles. | existing protected-account tests |
