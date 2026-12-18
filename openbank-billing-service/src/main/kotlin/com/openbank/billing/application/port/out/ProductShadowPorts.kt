@@ -56,6 +56,8 @@ data class StoredRevisionIr(
     val irJson: String?,
     val signature: IrSignature?,
     val identity: com.openbank.billing.domain.ShadowRevisionIdentity? = null,
+    /** ADR-0403 D5: the ML-DSA-87 half of a dual-signed revision; null on a classical-only one. */
+    val mlDsa: com.openbank.libs.productrevision.MlDsaIrSignature? = null,
 )
 
 /** Billing's immutable local copies of pinned revisions' IR; written once per revision id. */

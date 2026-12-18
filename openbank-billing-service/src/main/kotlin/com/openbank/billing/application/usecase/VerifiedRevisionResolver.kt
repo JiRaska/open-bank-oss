@@ -145,7 +145,7 @@ class VerifiedRevisionResolver(
         }
         val json = stored.irJson ?: return false
         val signature = stored.signature ?: return false
-        verifiedSource.putIfAbsent(expected.pin(), SignedRevisionCopy(json, expected.pin(), signature))
+        verifiedSource.putIfAbsent(expected.pin(), SignedRevisionCopy(json, expected.pin(), signature, stored.mlDsa))
         return true
     }
 

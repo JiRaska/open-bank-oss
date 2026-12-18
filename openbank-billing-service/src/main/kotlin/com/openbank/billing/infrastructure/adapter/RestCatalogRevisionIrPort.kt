@@ -13,7 +13,9 @@ import com.openbank.billing.application.port.out.CatalogRevisionMismatchExceptio
 import com.openbank.billing.application.port.out.CatalogRevisionUnavailableException
 import com.openbank.billing.application.port.out.StoredRevisionIr
 import com.openbank.billing.infrastructure.client.ProductCatalogRestClient
+import com.openbank.libs.productrevision.ConsumerIrSignatureVerifier
 import com.openbank.libs.productrevision.IrSignature
+import com.openbank.libs.productrevision.MlDsaIrSignature
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.ProcessingException
@@ -70,6 +72,17 @@ class RestCatalogRevisionIrPort(@RestClient private val catalog: ProductCatalogR
             signature = sig?.let {
                 IrSignature(it.path("keyId").asText(), it.path("algorithm").asText(), it.path("signature").asText())
             },
+            mlDsa = mlDsaHalf(sig),
         )
+    }
+
+    /** ADR-0403 D5: a half-present ML-DSA pair is refused like a mismatched body: never stored, never trusted. */
+    private fun mlDsaHalf(sig: JsonNode?): MlDsaIrSignature? = try {
+        ConsumerIrSignatureVerifier.mlDsaHalf(
+            sig?.get("mlDsaKeyId")?.takeIf(JsonNode::isTextual)?.asText(),
+            sig?.get("mlDsaSignature")?.takeIf(JsonNode::isTextual)?.asText(),
+        )
+    } catch (e: IllegalArgumentException) {
+        throw CatalogRevisionMismatchException("catalog answered a malformed ML-DSA half: ${e.message}")
     }
 }
