@@ -15,6 +15,7 @@ import io.vertx.core.json.JsonObject
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DELETE
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -51,6 +52,14 @@ interface BalanceCoverRestClient {
     @Path("/{accountId}/holds")
     fun placeHold(@PathParam("accountId") accountId: UUID, body: PlaceHoldBody): Uni<HoldResponse>
 
+    @POST
+    @Path("/{accountId}/holds/synthetic")
+    fun placeSyntheticHold(
+        @PathParam("accountId") accountId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String,
+        body: PlaceHoldBody,
+    ): Uni<HoldResponse>
+
     @DELETE
     @Path("/holds/{holdId}")
     fun releaseHold(@PathParam("holdId") holdId: UUID): Uni<HoldResponse>
@@ -64,7 +73,7 @@ data class PlaceHoldBody(
     val ttlSeconds: Long?,
 )
 
-data class HoldResponse(val id: UUID)
+data class HoldResponse(val id: UUID, val synthetic: Boolean? = null)
 
 @Blocking
 class InsufficientPaymentCoverMapper : ResponseExceptionMapper<InsufficientPaymentCover> {
@@ -94,8 +103,15 @@ class BalanceCoverClient(@RestClient private val client: BalanceCoverRestClient)
         reason: String,
         referenceId: String,
         ttlSeconds: Long?,
-    ): UUID = client.placeHold(accountId, PlaceHoldBody(amount, currency, reason, referenceId, ttlSeconds))
-        .awaitSuspending().id
+        synthetic: Boolean,
+    ): UUID {
+        val body = PlaceHoldBody(amount, currency, reason, referenceId, ttlSeconds)
+        if (!synthetic) return client.placeHold(accountId, body).awaitSuspending().id
+
+        val hold = client.placeSyntheticHold(accountId, referenceId, body).awaitSuspending()
+        check(hold.synthetic == true) { "Balance did not confirm synthetic hold origin" }
+        return hold.id
+    }
 
     override suspend fun releaseHold(holdId: UUID) {
         client.releaseHold(holdId).awaitSuspending()
