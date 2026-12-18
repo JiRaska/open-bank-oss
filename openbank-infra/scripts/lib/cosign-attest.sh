@@ -182,7 +182,8 @@ supplement_image_inventory() {
   (
     set -o pipefail
     local image="$1" platform="$2" sbom="$3" container="" merged
-    local remove_after_pull=false remove_image=false
+    local retain_after_pull=false previous=""
+    local retained_file="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cosign-inventory-retained-image"
     [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]] || return 1
     merged="$(mktemp "${sbom}.merged.XXXXXX")" || return 1
 
@@ -191,9 +192,6 @@ supplement_image_inventory() {
       if [ -n "$container" ]; then
         docker rm -v "$container" >/dev/null || result=1
       fi
-      if [ "$remove_image" = true ]; then
-        docker image rm "$image" >/dev/null || result=1
-      fi
       rm -f "$merged" || result=1
       exit "$result"
     }
@@ -201,12 +199,23 @@ supplement_image_inventory() {
 
     # Hosted fleet builds export many images in sequence. Reclaim only a digest this
     # extraction brought into the ephemeral runner, keeping any previously cached image.
+    # Reclaim it one image LATE: fleet images share their base layers, and removing each one
+    # before the next pull makes docker download that base again for every service. Measured
+    # on a 77-image run: 16.1 GB pulled where 6.2 GB was distinct, all billed as registry
+    # internet egress. Keeping exactly one image bounds the disk and keeps the base.
     if [ "${COSIGN_REMOVE_PULLED_INVENTORY_IMAGE:-false}" = true ] &&
        ! docker image inspect "$image" >/dev/null 2>&1; then
-      remove_after_pull=true
+      retain_after_pull=true
     fi
     docker pull --platform "$platform" "$image" >/dev/null || return 1
-    remove_image="$remove_after_pull"
+    if [ "$retain_after_pull" = true ]; then
+      [ ! -f "$retained_file" ] || previous="$(cat "$retained_file")"
+      printf '%s\n' "$image" > "$retained_file" || return 1
+      if [[ "$previous" =~ @sha256:[0-9a-f]{64}$ ]] && [ "$previous" != "$image" ] &&
+         docker image inspect "$previous" >/dev/null 2>&1; then
+        docker image rm "$previous" >/dev/null || return 1
+      fi
+    fi
     container="$(docker create --platform "$platform" "$image")" || return 1
     docker export "$container" | python3 "$helper_dir/merge-image-inventory.py" "$sbom" > "$merged" || return 1
     mv "$merged" "$sbom"

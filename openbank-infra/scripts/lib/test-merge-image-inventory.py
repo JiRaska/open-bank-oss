@@ -80,50 +80,108 @@ class InventoryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "contradicts"):
             inventory.merge_libraries(scan, *inventory.read_image_inventory(self.image(self.jar)))
 
-    def test_digest_export_cleanup_only_removes_new_runner_image(self):
+    digest_export_script = """
+        source "$1"
+        # A stand-in daemon: images.log holds what is on disk, so a pull can tell whether the
+        # previous image (and with it the shared base layers) is still there.
+        docker() {
+            case "$1 ${2:-}" in
+                "image inspect") grep -qxF "$3" images.log ;;
+                "pull --platform")
+                    echo "pull $4 while holding: $(paste -sd, images.log)" >> docker.log
+                    grep -qxF "$4" images.log || echo "$4" >> images.log ;;
+                "create --platform") echo synthetic-container ;;
+                "export synthetic-container") cat image.tar ;;
+                "rm -v") echo "container $3" >> docker.log ;;
+                "image rm")
+                    echo "image $3" >> docker.log
+                    grep -vxF "$3" images.log > images.next
+                    mv images.next images.log ;;
+                *) return 1 ;;
+            esac
+        }
+        export RUNNER_TEMP="$PWD"
+        COSIGN_REMOVE_PULLED_INVENTORY_IMAGE="$3" supplement_image_inventory "$2" linux/arm64 scan.json
+    """
+
+    def export(self, root, image, cleanup="true", jar=None):
+        (root / "image.tar").write_bytes(self.image(self.jar if jar is None else jar).getvalue())
+        (root / "scan.json").write_text(json.dumps(self.scan))
+        (root / "images.log").touch()
+        (root / "docker.log").write_text("")
         helper = Path(__file__).with_name("cosign-attest.sh").resolve()
-        image = "registry.invalid/service@sha256:" + "a" * 64
-        script = """
-            source "$1"
-            archive="$4"
-            cache="$5"
-            docker() {
-                case "$1 ${2:-}" in
-                    "image inspect") [ "$cache" = cached ] ;;
-                    "pull --platform") ;;
-                    "create --platform") echo synthetic-container ;;
-                    "export synthetic-container") cat "$archive" ;;
-                    "rm -v") echo "container $3" >> cleanup.log ;;
-                    "image rm") echo "image $3" >> cleanup.log ;;
-                    *) return 1 ;;
-                esac
-            }
-            COSIGN_REMOVE_PULLED_INVENTORY_IMAGE="$3" supplement_image_inventory "$2" linux/arm64 scan.json
-        """
-        for cache, cleanup, jar, ok, remove_image in (
-            ("new", "true", self.jar, True, True),
-            ("new", "true", b"changed", False, True),
-            ("cached", "true", self.jar, True, False),
-            ("new", "false", self.jar, True, False),
-        ):
-            with self.subTest(cache=cache, cleanup=cleanup, ok=ok), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                (root / "image.tar").write_bytes(self.image(jar).getvalue())
-                (root / "scan.json").write_text(json.dumps(self.scan))
-                result = subprocess.run(
-                    ["bash", "-c", script, "export-test", str(helper), image, cleanup, "image.tar", cache],
-                    cwd=root,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(result.returncode == 0, ok, result.stderr)
-                expected = ["container synthetic-container"]
-                if remove_image:
-                    expected.append(f"image {image}")
-                self.assertEqual((root / "cleanup.log").read_text().splitlines(), expected)
-                self.assertEqual(list(root.glob("*.merged.*")), [])
+        result = subprocess.run(
+            ["bash", "-c", self.digest_export_script, "export-test", str(helper), image, cleanup],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(list(root.glob("*.merged.*")), [])
+        return result, (root / "docker.log").read_text().splitlines()
+
+    @staticmethod
+    def image_ref(character):
+        return "registry.invalid/service@sha256:" + character * 64
+
+    def held(self, root):
+        return (root / "images.log").read_text().splitlines()
+
+    def test_fleet_export_keeps_previous_image_until_next_is_pulled(self):
+        first, second, third = (self.image_ref(c) for c in "abc")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for image, previous in ((first, None), (second, first), (third, second)):
+                result, log = self.export(root, image)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                # The pull must still see the previous image, or its base layers are fetched again.
+                expected = [f"pull {image} while holding: {previous or ''}"]
+                if previous:
+                    expected.append(f"image {previous}")
+                self.assertEqual(log, expected + ["container synthetic-container"])
+                # Bounded disk: never more than one image left behind.
+                self.assertEqual(self.held(root), [image])
                 merged = json.loads((root / "scan.json").read_text())
-                self.assertEqual(merged["components"], self.scan["components"] + ([self.component] if ok else []))
+                self.assertEqual(merged["components"], self.scan["components"] + [self.component])
+
+    def test_failed_export_is_still_reclaimed_by_the_next_one(self):
+        first, second = self.image_ref("a"), self.image_ref("b")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result, _ = self.export(root, first, jar=b"changed")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(json.loads((root / "scan.json").read_text()), self.scan)
+            result, _ = self.export(root, second)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.held(root), [second])
+
+    def test_never_removes_an_image_it_did_not_pull(self):
+        cached, first, second = (self.image_ref(c) for c in "abc")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "images.log").write_text(cached + "\n")
+            for image in (cached, first, first, second):
+                result, _ = self.export(root, image)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.held(root), [cached, second])
+
+    def test_cleanup_disabled_removes_nothing(self):
+        images = [self.image_ref(c) for c in "ab"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for image in images:
+                result, _ = self.export(root, image, cleanup="false")
+                self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.held(root), images)
+
+    def test_retained_image_already_gone_is_not_an_error(self):
+        first, second = self.image_ref("a"), self.image_ref("b")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.export(root, first)
+            (root / "images.log").write_text("")
+            result, _ = self.export(root, second)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.held(root), [second])
 
 
 if __name__ == "__main__":
