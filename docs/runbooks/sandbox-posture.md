@@ -14,7 +14,10 @@ report reads from CI roles, including the account-wide read-only plan roles.
 From an authorized management path, create a one-off Job from the CronJob after apply.
 Verify the Job completes and use an authorized Identity Center AdministratorAccess session to check for both OCSF
 reports and a complete summary in the same run prefix. An incomplete scan is a Job
-failure. Prowler findings and scanner errors are evidence even when the Job succeeds
+failure. A requested check that returns no findings is also treated as incomplete: the
+OCSF output lists findings only, so a check that ran against zero resources cannot be told
+apart from one that failed silently, and the scan fails closed. The namespace has a
+default-deny ingress NetworkPolicy and enforces the restricted Pod Security level. Prowler findings and scanner errors are evidence even when the Job succeeds
 or fails respectively. GitHub artifacts and job summaries carry no scan results.
 
 ## EKS endpoint rollout
