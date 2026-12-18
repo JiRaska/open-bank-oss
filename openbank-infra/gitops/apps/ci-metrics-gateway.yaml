@@ -149,7 +149,7 @@ spec:
               metric_statements:
                 - context: resource
                   statements:
-                    - keep_keys(attributes, ["service.name", "repo", "workflow", "branch", "branch_class", "sha", "event", "suite", "ci_job", "conclusion", "gate", "metric", "target", "flow", "platform"])
+                    - keep_keys(attributes, ["service.name", "repo", "workflow", "branch", "branch_class", "sha", "event", "suite", "ci_job", "conclusion", "gate", "metric", "target", "flow", "platform", "suite_version", "rule_version"])
                     - truncate_all(attributes, 80)
                 - context: scope
                   statements:
@@ -161,7 +161,7 @@ spec:
                     - set(description, "")
                 - context: datapoint
                   statements:
-                    - keep_keys(attributes, ["repo", "workflow", "branch", "branch_class", "sha", "event", "suite", "ci_job", "conclusion", "gate", "metric", "target", "flow", "platform"])
+                    - keep_keys(attributes, ["repo", "workflow", "branch", "branch_class", "sha", "event", "suite", "ci_job", "conclusion", "gate", "metric", "target", "flow", "platform", "suite_version", "rule_version"])
                     - truncate_all(attributes, 80)
             batch:
               send_batch_size: 256

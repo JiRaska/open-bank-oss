@@ -93,16 +93,8 @@ survives in it.
    (`es-*-oidc.yaml`) must use the SAME value, or the cold-started realm issues a
    secret the service does not present.
 
-   **Two confidential clients in the customers template have no secret field at
-   all** — `customer-edge-admin` and `openbank-edge-webauthn` are
-   `publicClient: false` and carry neither a literal nor a `__PLACEHOLDER__`. On
-   import Keycloak generates a random secret for each, so a cold-started realm would
-   issue credentials neither service presents. (The two secret-less clients in the
-   `openbank` template, `openbank-grafana` and `apicurio-registry`, are
-   `publicClient: true` and correct as they stand.) Add placeholders for those two
-   in the same change as the reconcile, or the customers realm is reproducible in
-   name only. This is a template defect the reconcile surfaces; it is not caused by
-   it.
+   A client with `publicClient: true` needs no secret. A confidential client declared
+   without one gets a random secret on import.
 
 4. **Render and verify against a LOCAL Keycloak before writing anything to
    Vault — use `openbank-infra/scripts/render-verify-keycloak-realm-import.sh`,
@@ -116,35 +108,20 @@ survives in it.
    get right once and easy to skip under time pressure the next time:
 
    ```sh
-   ADMINUI_CLIENT_SECRET=... ARGOCD_CLIENT_SECRET=... EDGE_CLIENT_SECRET=... \
-   GLITCHTIP_CLIENT_SECRET=... GOALERT_CLIENT_SECRET=... MCP_OBO_CLIENT_SECRET=... \
-   OPENBAO_CLIENT_SECRET=... SERVICES_CLIENT_SECRET=... DELEGATION_DISCLOSURE_CLIENT_SECRET=... \
-   INTEREST_CLIENT_SECRET=... ADMIN_USER_PASSWORD=... \
-   ACCOUNT_CLIENT_SECRET=... SDD_CLIENT_SECRET=... STANDING_ORDER_CLIENT_SECRET=... \
-   SEPA_PAYMENT_CLIENT_SECRET=... LENDING_CLIENT_SECRET=... CLEARING_CLIENT_SECRET=... \
-   DOMESTIC_PAYMENT_CLIENT_SECRET=... SEPA_INSTANT_CLIENT_SECRET=... SWIFT_CLIENT_SECRET=... \
-   TRANSACTION_CLIENT_SECRET=... SETTLEMENT_CLIENT_SECRET=... FX_CLIENT_SECRET=... KYB_CLIENT_SECRET=... KYC_CLIENT_SECRET=... \
-   ANALYTICS_SINK_CLIENT_SECRET=... BILLING_CLIENT_SECRET=... DOCUMENT_CLIENT_SECRET=... PARTY_CLIENT_SECRET=... \
-   COPILOT_CLIENT_SECRET=... CAMPAIGN_CLIENT_SECRET=... DELEGATION_CLIENT_SECRET=... \
-   AGENT_CLIENT_SECRET=... MCP_CLIENT_SECRET=... STATEMENT_CLIENT_SECRET=... \
-   SYNTHETIC_CATALOG_READ_CLIENT_SECRET=... SYNTHETIC_FX_READ_CLIENT_SECRET=... TREASURY_CLIENT_SECRET=... FINREP_CLIENT_SECRET=... \
-   TAX_REPORTING_CLIENT_SECRET=... LEDGER_PENSION_CO_CLIENT_SECRET=... PENSION_FUND_CLIENT_SECRET=... \
-   SYNTHETIC_LEDGER_SEED_CLIENT_SECRET=... MERGE_RECORDER_CI_CLIENT_SECRET=... REGULATORY_WATCHER_CLIENT_SECRET=... \
-   DEMO_USER_PASSWORD=... COMPLIANCE_USER_PASSWORD=... COMPLIANCE2_USER_PASSWORD=... \
-   MARKETING_USER_PASSWORD=... \
-   ADMIN_HOST=admin.openbank.local \
-     ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh openbank
-
-   CUSTOMER_EDGE_ADMIN_CLIENT_SECRET=... EDGE_WEBAUTHN_CLIENT_SECRET=... \
-     ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh openbank-customers
+   # With no env set, each run refuses and names every variable it needs.
+   ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh openbank
+   ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh openbank-customers
    ```
 
    It fails closed: any placeholder without an env var stops the run before
    anything is written to disk, and the rendered file is a mode-600 temp file
    removed by a trap that fires on every exit path (success, failure, or Ctrl-C) —
-   never a file you have to remember to delete. It resolves the Keycloak version to
-   test against from `keycloak.yaml` itself, boots that version against the
-   rendered file, and reports PASS only on `KC-SERVICES0032: Import finished
+   never a file you have to remember to delete. Supply values raw; the script
+   escapes them, so a value that is itself JSON is safe. It boots the deployed image
+   named in `keycloak.yaml` (log in to its registry first, or set
+   `KEYCLOAK_TEST_IMAGE`) because `openbank-customers` names a provider only our
+   image carries; the public image, its fallback, fails that realm. It runs the
+   rendered file there and reports PASS only on `KC-SERVICES0032: Import finished
    successfully` with zero `ERROR` lines. What it does **not** replace: minting a
    token and inspecting the JWT's roles by hand for at least one client per realm —
    an import that "succeeds" with a dropped role block prints nothing useful, and
@@ -368,19 +345,74 @@ dedicated client to read Catalog.
 Interest uses the existing `openbank-interest` client for Catalog and Ledger. Check the persisted
 realm after deploying the Catalog policy. The realm template declares the default scope. An
 existing realm can still require explicit reconciliation. Use the existing read-only admin
-session for this check. The command prints whether all required default scopes are present.
+session. The check reports default scope assignment and the configured inclusion of the Catalog
+scope in the token's `scope` claim, without obtaining a workload token.
 
 ```bash
-interest_client_id=$($KC get clients -r openbank -q clientId=openbank-interest --fields id,clientId |
-  jq -er '[.[] | select(.clientId == "openbank-interest") | .id]
-    | if length == 1 then .[0] else error("Expected one Interest client") end') &&
-$KC get "clients/$interest_client_id/default-client-scopes" -r openbank --fields name |
-  jq -e '(["profile", "roles", "catalog:read"] - map(.name)) == []'
+(
+  set -e -o pipefail
+  interest_client_id=$($KC get clients -r openbank -q clientId=openbank-interest --fields id,clientId |
+    jq -er '[.[] | select(.clientId == "openbank-interest") | .id]
+      | if length == 1 and (.[0] | type) == "string" and (.[0] | length) > 0
+        then .[0] else error("Expected one Interest client with an ID") end')
+  $KC get "clients/$interest_client_id/default-client-scopes" -r openbank --fields name,attributes |
+    jq -e '
+      if type != "array" or any(.[]; type != "object" or (.name | type) != "string")
+      then error("Expected default client scope entries") else . end
+      | [.[] | select(.name == "catalog:read")] as $catalog
+      | {
+          profileDefault: ([.[] | select(.name == "profile")] | length == 1),
+          rolesDefault: ([.[] | select(.name == "roles")] | length == 1),
+          catalogReadDefault: ($catalog | length == 1),
+          catalogReadInTokenScope:
+            (if ($catalog | length) == 0 then "not-assigned"
+             elif ($catalog | length) != 1 then "unknown"
+             elif ($catalog[0].attributes | type) != "object" then "unknown"
+             else $catalog[0].attributes["include.in.token.scope"] as $include
+               | if $include == null then "default-enabled"
+                 elif ($include | type) != "string" then "unknown"
+                 elif ($include | ascii_downcase) == "true" then "enabled"
+                 else "disabled" end
+             end)
+        }
+      | if .profileDefault and .rolesDefault and .catalogReadDefault then .
+        else error("Interest client lacks a required default scope: \(.)") end'
+)
 ```
 
-If any scope is missing, the realm owner reconciles the default scope on that client through the
-additive change procedure above. Keep its existing Ledger grants and credential. Then verify that
-the Interest event-cursor poll succeeds and observe comparable signed Product IR inputs separately.
+[Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/server-spi/src/main/java/org/keycloak/models/ClientScopeModel.java)
+includes the scope by default when its attributes map is present and the flag is absent. An
+unavailable attributes map leaves inclusion unknown. A duplicate Catalog scope also needs owner
+review. When the scope is assigned but inclusion is disabled, Catalog cannot derive
+`CATALOG_SCOPE_READ` from that scope. Review the shared scope definition and its other consumers
+before changing it.
+
+If the scope is missing, the realm owner reconciles the default scope on that client through the
+additive change procedure above. Keep its existing Ledger grants and credential. A clean
+configuration check establishes what is persisted. Then verify that the Interest event-cursor poll
+succeeds and observe comparable signed Product IR inputs separately.
+
+
+Use the same bounded time window for the Interest cursor outcome and Catalog's route/status
+counts for `GET /api/v2/events`. Those Catalog counts include all callers. Use an existing
+approved trace correlation when attributing a status to Interest, and leave the caller unknown
+when only aggregates are available.
+
+- **401 from Catalog.** Start with authentication. Check the effective Interest Catalog client
+  and target route, then the effective Catalog listener and issuer settings. Ask the owner to
+  check the existing sanitized authentication outcome for that request.
+- **403 from Catalog.** Check both authorization layers. The resource requires
+  `CATALOG_SCOPE_READ` for the Interest service account. Catalog derives it from `catalog:read`
+  in the configured token scope claim. The OPA rule for `catalog.read` also requires the
+  named Interest service principal and `ROLE_API`. Check the effective enforcement mode.
+  The Catalog component declares advisory mode (`AUTHZ_ENFORCE=false`), so a policy denial
+  in that mode cannot explain a 403. Catalog's `openbank_authz_decisions_total` with
+  `action="catalog.read"` and `outcome="deny"` distinguishes observed policy denials by the
+  `enforced` label. Several routes share this action. Absence of the series alone leaves the
+  layer unconfirmed, including when a request stops at the resource role check.
+
+Record only outcome classes, timestamps and counts. Keep tokens, identity claims and raw
+decision inputs out of the report.
 
 ### Tax reporting — pension read models (#12425)
 

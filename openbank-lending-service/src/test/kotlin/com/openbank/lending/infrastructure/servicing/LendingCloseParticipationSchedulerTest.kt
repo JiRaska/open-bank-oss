@@ -12,7 +12,9 @@ import com.openbank.lending.domain.model.AccrualOutcome
 import com.openbank.libs.close.CloseJobRun
 import com.openbank.libs.close.CloseOutcome
 import com.openbank.libs.close.CloseParticipationReport
+import com.openbank.libs.close.CloseParticipationSink
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
@@ -20,11 +22,14 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.quarkus.hibernate.reactive.panache.Panache
+import io.quarkus.runtime.StartupEvent
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.inject.Instance
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
+import kotlinx.coroutines.CancellationException
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -50,26 +55,30 @@ class LendingCloseParticipationSchedulerTest {
     private var allowance = AllowancePostings(pending = 0, posted = 0, dead = 0)
     private val postingsAsked = mutableListOf<LocalDate>()
 
-    private fun scheduler(accrualEvery: String = "24h", provisioningEvery: String = "24h") =
-        LendingCloseParticipationScheduler(
-            evidence = object : LendingCloseEvidencePort, CloseJobRunPort by runs {
-                override fun postingsFor(accountingDate: LocalDate): Uni<AllowancePostings> {
-                    postingsAsked += accountingDate
-                    return Uni.createFrom().item(allowance)
-                }
-            },
-            sink = { participant, report ->
-                assertThat(participant).isEqualTo(LendingCloseJobs.PARTICIPANT)
-                delivered += report
-                Uni.createFrom().item(Unit)
-            },
-            meterRegistry = SimpleMeterRegistry(),
-            clock = clock,
-            domainMetrics = noOpDomainMetrics(),
-            accrualEvery = accrualEvery,
-            provisioningEvery = provisioningEvery,
-            lookbackDays = 3,
-        ).apply { drainBudget = java.time.Duration.ofMinutes(10) }
+    private fun scheduler(
+        accrualEvery: String = "24h",
+        provisioningEvery: String = "24h",
+        sink: CloseParticipationSink = { participant, report ->
+            assertThat(participant).isEqualTo(LendingCloseJobs.PARTICIPANT)
+            delivered += report
+            Uni.createFrom().item(Unit)
+        },
+        domainMetrics: DomainMetrics = noOpDomainMetrics(),
+    ) = LendingCloseParticipationScheduler(
+        evidence = object : LendingCloseEvidencePort, CloseJobRunPort by runs {
+            override fun postingsFor(accountingDate: LocalDate): Uni<AllowancePostings> {
+                postingsAsked += accountingDate
+                return Uni.createFrom().item(allowance)
+            }
+        },
+        sink = sink,
+        meterRegistry = SimpleMeterRegistry(),
+        clock = clock,
+        domainMetrics = domainMetrics,
+        accrualEvery = accrualEvery,
+        provisioningEvery = provisioningEvery,
+        lookbackDays = 3,
+    ).apply { drainBudget = java.time.Duration.ofMinutes(10) }
 
     @BeforeEach
     fun stubPanacheSession() {
@@ -87,6 +96,47 @@ class LendingCloseParticipationSchedulerTest {
         val instance = mockk<Instance<MeterRegistry>>()
         every { instance.isResolvable } returns false
         return DomainMetrics().apply { registryInstance = instance }
+    }
+
+    private fun metricsOver(registry: MeterRegistry): DomainMetrics {
+        val instance = mockk<Instance<MeterRegistry>>()
+        every { instance.isResolvable } returns true
+        every { instance.get() } returns registry
+        return DomainMetrics().apply { registryInstance = instance }
+    }
+
+    private fun successRecorded(registry: MeterRegistry): Double? = registry
+        .find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "lending-close-participation")
+        .gauge()?.value()
+
+    @Test
+    fun `reportRecentDays propagates cancellation and fatal failures without refreshing liveness`() {
+        for (failure in listOf(CancellationException("cancelled"), AssertionError("fatal"))) {
+            val registry = SimpleMeterRegistry()
+            val scheduler = scheduler(
+                sink = { _, _ -> Uni.createFrom().failure(failure) },
+                domainMetrics = metricsOver(registry),
+            ).also { it.onStart(StartupEvent()) }
+
+            val thrown = catchThrowable { scheduler.reportRecentDays().await().indefinitely() }
+
+            assertThat(thrown).matches { it === failure || it.cause === failure }
+            assertThat(successRecorded(registry)).describedAs(failure.toString()).isEqualTo(0.0)
+        }
+    }
+
+    @Test
+    fun `an ordinary reporting failure is recovered without refreshing liveness`() {
+        val registry = SimpleMeterRegistry()
+        val scheduler = scheduler(
+            sink = { _, _ -> Uni.createFrom().failure(IllegalStateException("ledger unavailable")) },
+            domainMetrics = metricsOver(registry),
+        ).also { it.onStart(StartupEvent()) }
+
+        scheduler.reportRecentDays().await().indefinitely()
+
+        assertThat(successRecorded(registry)).isEqualTo(0.0)
     }
 
     private fun ran(day: LocalDate, job: String, items: Int, journals: Int, refused: Int = 0, reason: String? = null) {

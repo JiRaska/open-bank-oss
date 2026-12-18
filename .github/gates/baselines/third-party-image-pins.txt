@@ -8,12 +8,10 @@
 1 openbank-infra/gitops/apps/ci-metrics-gateway.yaml|otel/opentelemetry-collector-contrib
 1 openbank-infra/gitops/apps/falco.yaml|falco
 1 openbank-infra/gitops/apps/falco.yaml|falcoctl
-1 openbank-infra/gitops/apps/glitchtip.yaml|helm:spec.source.helm.valuesObject.valkey.image
 1 openbank-infra/gitops/apps/kube-prometheus-stack.yaml|grafana
 1 openbank-infra/gitops/apps/kube-prometheus-stack.yaml|quay/prometheus/node-exporter
 1 openbank-infra/gitops/apps/loki.yaml|helm:spec.source.helm.valuesObject.loki.image
 1 openbank-infra/gitops/apps/loki.yaml|kiwigrid/k8s-sidecar
-1 openbank-infra/gitops/apps/openbao.yaml|openbao/openbao
 1 openbank-infra/gitops/apps/otel-collector.yaml|otel/opentelemetry-collector-contrib
 1 openbank-infra/gitops/apps/rum-gateway.yaml|otel/opentelemetry-collector-contrib
 1 openbank-infra/gitops/components/accounts/account-service.yaml|openpolicyagent/opa
@@ -89,7 +87,6 @@
 1 openbank-infra/gitops/components/finrep/finrep-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/finrep/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/flaky-test-hunter/flaky-test-hunter.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/flaky-test-hunter/postgres.yaml|ghcr/cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/fraud-service/fraud-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/fraud-service/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/fraud-service/redis.yaml|valkey/valkey
@@ -139,13 +136,9 @@
 1 openbank-infra/gitops/components/onboarding/onboarding-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/onboarding/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/openbank-fetch-broker/fetch-broker.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/openbao/db-rotation-job.yaml|openbao/openbao
-1 openbank-infra/gitops/components/openbao/openbao-agent-identity.yaml|openbao/openbao
-1 openbank-infra/gitops/components/openbao/openbao-document-signing-pki.yaml|openbao/openbao
 1 openbank-infra/gitops/components/pact-broker/pact-broker.yaml|pactfoundation/pact-broker
 1 openbank-infra/gitops/components/pact-broker/postgres.yaml|ghcr/cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/party/namespace.yaml|cloudnative-pg/postgresql
-1 openbank-infra/gitops/components/party/party-service.yaml|open-feature/flagd
 1 openbank-infra/gitops/components/party/party-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/party/redis.yaml|valkey/valkey
 11 openbank-infra/gitops/components/payments/payments-services.yaml|openpolicyagent/opa

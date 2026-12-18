@@ -202,4 +202,5 @@ Pouze `ROLE_COMPLIANCE`, pouze lidé. Každý aktér je přihlášený volajíc�
 
 - Neznámý `outcomeCode` vrací 400. Kódy jsou data (`aml/decision-outcomes.provisional.json`), ne výčet v API.
 - Služba nic žádnému úřadu neodesílá. `FILED` znamená, že jmenovaný pracovník zaznamenal podání.
+- Záznam o podání je doklad od FAÚ: `filingReference` je registrační číslo FAÚ, `filedAt` čas podání u FAÚ (ne v budoucnu, ne před schválením) a volitelný `receiptSha256` je hexadecimální SHA-256 potvrzenky FAÚ (64 hex znaků, ukládá se malými písmeny, čte se jako `filingReceiptSha256`; jinak 400).
 - `aml.report.state_changed.v1` na `openbank.aml.events` nese pouze `reportId`, `state` a `occurredAt`.

@@ -74,11 +74,12 @@
     },
     "completedRow": {
       "type": "object",
-      "required": ["id", "status", "currencyCode", "sourceAccountId", "targetAccountId", "bookingDate"],
+      "required": ["id", "status", "currencyCode", "amount", "sourceAccountId", "targetAccountId", "bookingDate"],
       "properties": {
         "id": {"$ref": "#/$defs/uuid"},
         "status": {"const": "COMPLETED"},
         "currencyCode": {"$ref": "#/$defs/currency"},
+        "amount": {"type": "number", "minimum": 0},
         "sourceAccountId": {"oneOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
         "targetAccountId": {"oneOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
         "bookingDate": {"$ref": "#/$defs/day"}

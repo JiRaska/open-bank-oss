@@ -42,7 +42,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-delegation-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "80bf3b753c8592a2"
+        openbank.tech/policy-checksum: "6b3675727008238a"
       labels:
         app.kubernetes.io/name: delegation-service
         app.kubernetes.io/part-of: delegation
@@ -149,12 +149,25 @@ spec:
             # delegated access silently never works.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "true"
-            # ADR-0401 D2: approval-receipt signer. Stays `none` (receipts PENDING, alerted as
-            # signer_unconfigured) until the owner applies delegation-receipt-kms.tf; then set
-            # DELEGATION_RECEIPT_SIGNER=kms. The kid is derived from the key's public key.
+            # ADR-0401 D2 + ADR-0403 D3 step 2: approval receipts are signed v2 (ES256 + ML-DSA-87)
+            # by the managed keys in delegation-receipt-kms.tf, reached through this service
+            # account's Pod Identity. Each kid is derived from its key's public key.
+            # KMS_KEY_ID is the FRESH ES256 key (never signed v1); V1_KMS_KEY_ID names the v1 key so
+            # boot refuses a v2 signer that resolves to it. Boot also refuses an ML-DSA key that is
+            # not an enabled ML_DSA_87 SIGN_VERIFY key. Rollback: SIGNER=none (new rows wait PENDING;
+            # stored v2 receipts keep both halves). Never sign v1 under the v2 ES256 key.
+            # Pod Identity supplies credentials, while the AWS SDK resolves its region separately.
+            - name: AWS_REGION
+              value: eu-north-1
             - name: DELEGATION_RECEIPT_SIGNER
-              value: "none"
+              value: "kms"
+            - name: DELEGATION_RECEIPT_FORMAT
+              value: "v2"
             - name: DELEGATION_RECEIPT_KMS_KEY_ID
+              value: "alias/openbank-delegation-receipt-v2-es256"
+            - name: DELEGATION_RECEIPT_ML_DSA_KMS_KEY_ID
+              value: "alias/openbank-delegation-receipt-ml-dsa"
+            - name: DELEGATION_RECEIPT_V1_KMS_KEY_ID
               value: "alias/openbank-delegation-receipt"
             # Capture account selection provenance only from the existing authenticated Customer Edge relay.
             - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS

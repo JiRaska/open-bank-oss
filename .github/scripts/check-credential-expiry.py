@@ -169,6 +169,7 @@ def run(
 # Secrets that LOOK like GitHub credentials by name but are not, or that this watch cannot read.
 # Each needs a reason; a stale entry (no longer used anywhere) fails the coverage check too.
 NOT_PROBED = {
+    "AI_EVAL_METRICS_TOKEN": "CI metrics gateway bearer, not a GitHub token",
     "GITHUB_TOKEN": "per-job token minted by Actions; never expires out from under a run",
     "PERF_READ_TOKEN": "environment secret for an in-cluster service, not a GitHub token",
     "ADR0356_OWNED_READ_TOKEN": "short-lived sandbox Edge JWT; the pilot checks its expiry before making requests",

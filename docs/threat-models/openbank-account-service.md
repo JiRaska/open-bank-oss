@@ -638,6 +638,9 @@ not change any existing request's outcome until explicitly flipped.
   active book — acceptable because the roles are staff/M2M only and the same information is
   already reachable via repeated `/search` paging; gateway rate limits apply. No DB change, no
   new index (status + PK keyset uses the existing primary key). Rollback: revert the commit.
+  The published pagination contract (#18989) describes the existing response keys: effective
+  `limit`, `hasNextPage` and an opaque `nextCursor` when more rows exist. This correction preserves
+  the existing role checks, page-size caps and cursor query.
 - **2026-07-17** — Fixed `AccountAuthorizationRepositoryImpl`: every method ran without a reactive
   session/transaction, and `save` mapped the domain to a fresh entity and `persist`ed it. Against a
   real DB the whole authorization feature was non-functional — grant returned 422 (`No current
@@ -1553,3 +1556,13 @@ in `shadow` mode.
 Residual risk: compromise of the Account pod exposes its short-lived verify authority. Only
 committed openings reach the shadow scheduler, so the resulting observations cover those openings.
 Roll back by returning the shadow verifier to `disabled`.
+
+## 2026-12-17 — Retire the redundant NGINX public API ingress path
+
+The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `account-service`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
+
+Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-18 — Product-IR signatures: accept the dual-format key and enforce the ML-DSA-87 half (ADR-0403 D5, #18533)
+
+The product-IR verifier now accepts a configured LIST of classical key ids (`openbank.account.product-shadow.verification.accepted-key-ids`, default: the single `key-id` as before) and enforces the ML-DSA-87 half of a dual-signed revision through the shared `ConsumerIrSignatureVerifier` (openbank-libs-runtime, reusing product-catalog's `DualIrSignatureVerifier`). The half is stored with the immutable local copy (V46, two nullable columns covered by the existing immutability trigger, pair-or-neither CHECK). No new endpoint, caller, credential or event; the OpenBao role keeps `verify` only (`product-ir-verify` already grants `transit/verify/product-ir-publish-v2`), and the ML-DSA half is verified locally against public keys from configuration (`ml-dsa-trusted-keys`), never fetched from OpenBao or taken from the signature. **Spoofing/Tampering:** a signature under any key id outside the accepted list is invalid; a present ML-DSA half that does not verify under a trusted key is invalid even when the classical half verifies; a half-present pair from the catalog is refused before it is stored. **Downgrade:** a revision signed under a key listed in `dual-required-key-ids` (the fresh v2 key) and missing its ML-DSA half is invalid; a configuration that lists a dual-required key but no trusted ML-DSA key fails verifier construction rather than silently dropping the requirement. Legacy-key revisions stay valid classical-only. Evidence: `IrDualSignatureConsumerTest` (legacy-only, dual valid, tampered half, missing half, unknown key, half-present pair, misconfiguration) and `ConsumerIrSignatureVerifierTest`. **Residual:** until gitops sets the three keys (owner step: it needs the ML-DSA public key read from OpenBao), the service accepts only the legacy key, so product-catalog must not flip to `dual` before every consumer is configured. Rollback: revert the application first; the V46 columns are additive and ignored by earlier binaries.
