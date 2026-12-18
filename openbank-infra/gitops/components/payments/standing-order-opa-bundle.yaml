@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: standing-order-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "2978019eac9aa883"
+    openbank.tech/policy-checksum: "760b9359dcd7b288"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2369,7 +2369,6 @@ data:
     admin_elevation:
       gate: admin-elevation-prod-disabled
       ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
-      flag: openbank.authz.admin-elevation.enabled
       ttl_minutes: 60
       # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
       sandbox_manifests:

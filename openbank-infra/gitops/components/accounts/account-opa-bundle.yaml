@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: account-service
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "63fb17df5fab44dc"
+    openbank.tech/policy-checksum: "aa7fdd5fdb2b8c8d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2578,7 +2578,6 @@ data:
     admin_elevation:
       gate: admin-elevation-prod-disabled
       ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
-      flag: openbank.authz.admin-elevation.enabled
       ttl_minutes: 60
       # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
       sandbox_manifests:

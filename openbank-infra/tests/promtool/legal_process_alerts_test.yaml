@@ -440,7 +440,7 @@ tests:
               team: legal
             exp_annotations:
               absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
-              summary: "External admin-elevation evidence is broken or unavailable"
+              summary: "External admin elevation evidence is broken or unavailable"
               description: "The production verifier reports integrity_failure. Preserve the local log and outbox; investigate audit-service and the external watermark before treating the chain as intact."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorverificationfailed"
 
@@ -468,7 +468,7 @@ tests:
               team: legal
             exp_annotations:
               absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
-              summary: "Admin-elevation evidence is stuck in the relay outbox"
+              summary: "Admin elevation evidence is stuck in the relay outbox"
               description: "The oldest undelivered external-anchor commitment is over 15 minutes old. Inspect last_error and broker connectivity; never rewrite the payload or event id."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchoroutboxstale"
 
@@ -497,7 +497,7 @@ tests:
             exp_annotations:
               absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
               subject_period: 1s
-              summary: "Admin-elevation anchor delivery attempts are failing"
+              summary: "Admin elevation anchor delivery attempts are failing"
               description: "The relay observed 1 failed publish or durable-mark attempts in 15 minutes. Pending rows are retried with their original event id and byte-identical payload."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorrelayfailing"
 
@@ -525,7 +525,7 @@ tests:
               team: legal
             exp_annotations:
               absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
-              summary: "Audit-service watermark lags the legal admin-elevation chain"
+              summary: "Audit-service watermark lags the legal admin elevation chain"
               description: "The durable external watermark is 2 entries behind the intact local chain. Check relay/outbox health and audit-consumer progress before relying on external evidence."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorwatermarklag"
 
@@ -558,8 +558,8 @@ tests:
               severity: warning
               team: legal
             exp_annotations:
-              summary: "Admin-elevation evidence metrics are missing: their alerts are blind"
-              description: "legal-process is up but at least one admin-elevation verification, outbox, relay-failure or watermark-lag series is missing. Check AdminElevationAnchorEvidenceMetrics wiring before relying on the evidence alerts."
+              summary: "Admin elevation evidence metrics are missing: their alerts are blind"
+              description: "legal-process is up but at least one admin elevation verification, outbox, relay-failure or watermark-lag series is missing. Check AdminElevationAnchorEvidenceMetrics wiring before relying on the evidence alerts."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchormetricsabsent"
 
   - interval: 1m

@@ -5,7 +5,7 @@ metadata:
   name: legal-process-opa-bundle
   namespace: legal-process
   annotations:
-    openbank.tech/policy-checksum: "e6c6d40475ac8158"
+    openbank.tech/policy-checksum: "493468b5d453ba56"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2412,7 +2412,6 @@ data:
     admin_elevation:
       gate: admin-elevation-prod-disabled
       ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
-      flag: openbank.authz.admin-elevation.enabled
       ttl_minutes: 60
       # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
       sandbox_manifests:

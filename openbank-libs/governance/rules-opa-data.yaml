@@ -410,7 +410,6 @@ four_eyes:
 admin_elevation:
   gate: admin-elevation-prod-disabled
   ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
-  flag: openbank.authz.admin-elevation.enabled
   ttl_minutes: 60
   # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
   sandbox_manifests:

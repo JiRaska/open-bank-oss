@@ -37,7 +37,7 @@ class ElevationEnabledProfile : QuarkusTestProfile {
     override fun getConfigOverrides() = mapOf(
         "openbank.authz.admin-elevation.enabled" to "true",
         "openbank.authz.admin-elevation.require-approval" to "false",
-        "openbank.deployment.environment" to "sandbox",
+        "openbank.deployment-environment" to "sandbox",
     )
 }
 

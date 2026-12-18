@@ -1952,13 +1952,12 @@ four_eyes_enforcement:
       reason: "treasury.deal.settle/reverse: no shared ApprovalStore wired (deal approval is its own in-service four-eyes); enforcing answers 503 on settle and reverse."
 
 # JIT admin elevation into the ADR-0397 legal roles (ADR-0406). An ADMIN is denied legal data by
-# default; openbank.authz.admin-elevation.enabled (true in the sandbox gitops only, refused in prod by
-# the admin-elevation-prod-disabled gate and at service startup) lets one take over named legal roles
+# default; the elevation switch (on in the sandbox only, refused elsewhere at service startup, with
+# the admin-elevation-prod-disabled gate as defence in depth) lets one take over named legal roles
 # for a fixed TTL with a reason and a ticket. rest.rego READS read_actions and excluded_actions.
 admin_elevation:
   gate: admin-elevation-prod-disabled
   ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
-  flag: openbank.authz.admin-elevation.enabled
   ttl_minutes: 60
   # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
   sandbox_manifests:

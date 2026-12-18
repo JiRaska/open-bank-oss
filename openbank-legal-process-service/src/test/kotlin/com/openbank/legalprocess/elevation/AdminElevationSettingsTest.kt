@@ -3,8 +3,10 @@
 
 package com.openbank.legalprocess.elevation
 
+import io.quarkus.runtime.Startup
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.util.Optional
@@ -31,16 +33,19 @@ class AdminElevationSettingsTest {
     }
 
     @Test
-    fun `enabled with no deployment environment is refused`() {
-        assertThrows(IllegalStateException::class.java) { settings(enabled = true, environment = null) }
-        assertThrows(IllegalStateException::class.java) { settings(enabled = true, environment = " ") }
+    fun `enabled anywhere but exactly sandbox is refused, even against test ISDS`() {
+        val refused = listOf(
+            null, "", " ", "Sandbox", "SANDBOX", " sandbox", "sandbox ", "sandbox\n", "s\u0430ndbox", "sandbox-prod",
+            "production", "prod", "staging",
+        )
+        for (env in refused) {
+            assertThrows(IllegalStateException::class.java, { settings(enabled = true, environment = env) }, "env=[$env]")
+        }
     }
 
     @Test
-    fun `enabled in any non-sandbox environment is refused even against test ISDS`() {
-        for (env in listOf("production", "prod", "staging", "sandbox-prod")) {
-            assertThrows(IllegalStateException::class.java) { settings(enabled = true, environment = env) }
-        }
+    fun `the check runs at boot, not on first use`() {
+        assertTrue(AdminElevationSettings::class.java.isAnnotationPresent(Startup::class.java))
     }
 
     @Test

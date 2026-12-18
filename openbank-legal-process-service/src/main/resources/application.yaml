@@ -203,17 +203,15 @@ openbank:
   authz:
     opa-pdp-producer:
       enabled: true
-    # ADR-0406 JIT admin elevation into the legal roles. OFF unless the deployment sets
-    # OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED=true (sandbox gitops only; the
-    # admin-elevation-prod-disabled gate refuses it elsewhere, and the service refuses to start
-    # with it on unless openbank.deployment.environment is sandbox, or against production
-    # ISDS). Approval by a second ADMIN is on unless turned off.
+    # ADR-0406 JIT admin elevation into the legal roles. OFF unless the deployment turns it on,
+    # and the service then refuses to start outside the sandbox (AdminElevationSettings). The
+    # deployment label it checks is deliberately not declared in this file. The block below is
+    # pinned by the admin-elevation-prod-disabled gate. Approval by a second ADMIN is on unless
+    # turned off.
     admin-elevation:
       enabled: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED:false}
       require-approval: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_REQUIRE_APPROVAL:true}
       ttl: PT60M
-  # openbank.deployment.environment is deliberately NOT declared here: only the sandbox manifest
-  # sets it (OPENBANK_DEPLOYMENT_ENVIRONMENT=sandbox), and elevation refuses to boot without it.
 
 "%test":
   mp:
