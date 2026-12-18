@@ -179,6 +179,7 @@ export const PERMISSION_DESCRIPTIONS = {
   "system:config": {"name": {"cs": "Konfigurace systému", "en": "Configure system"}, "description": {"cs": "Přístup k nastavení systémové konfigurace.", "en": "Access system configuration controls."}},
   "keys:view": {"name": {"cs": "Klíče a certifikáty", "en": "Keys & certificates"}, "description": {"cs": "Přehled klíčů a certifikátů banky, k čemu slouží a kolik dní jim zbývá. Bez jakéhokoli klíčového materiálu.", "en": "Overview of the bank's keys and certificates, what each is for and how many days are left. No key material."}},
   "keys:expert": {"name": {"cs": "Klíče a certifikáty — expert", "en": "Keys & certificates — expert"}, "description": {"cs": "Seznam každého změřeného certifikátu podle namespace, názvu a vydavatele.", "en": "List of every measured certificate by namespace, name and issuer."}},
+  "vulns:detail": {"name": {"cs": "Zranitelnosti — detail", "en": "Vulnerabilities — detail"}, "description": {"cs": "Nálezy podle zóny, součásti a dopadu.", "en": "Findings by zone, component and impact."}},
   "docs:view": {"name": {"cs": "Prohlížení dokumentace", "en": "View documentation"}, "description": {"cs": "Čtení dokumentace a katalogu služeb.", "en": "Read documentation and the service catalog."}},
   "settings:view": {"name": {"cs": "Prohlížení nastavení", "en": "View settings"}, "description": {"cs": "Přístup k osobnímu nastavení a preview přístupů.", "en": "Access personal settings and the access preview."}},
 } satisfies Record<Permission, AccessDescription>

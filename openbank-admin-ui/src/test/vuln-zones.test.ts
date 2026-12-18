@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+import { describe, expect, it } from 'vitest'
+import { parseZoneIndex, summariseZones, workloadKey, zonesOfFinding, type ZoneIndex, type ZonePosture } from '@/lib/security/vulnZones'
+import { zoneBarView, zoneState } from '@/components/security/VulnZones'
+import { badgeView } from '@/components/layout/VulnPostureBadge'
+import type { ImpactIndex } from '@/lib/security/vulnImpact'
+import { foldFindings, type PromSample } from '@/lib/security/vulnPosture'
+
+const ix: ZoneIndex = { generatedAt: '2026-12-18T15:00:00Z', zones: { 'a/ReplicaSet/web': 'internet', 'a/Pod/a-db': 'vault' } }
+const vuln = (id: string, kind: string, name: string, severity = 'Critical'): PromSample =>
+  ({ value: 1, metric: { vuln_id: id, severity, namespace: 'a', resource_kind: kind, resource_name: name, image_repository: name } })
+const box = (pod: string): PromSample => ({ value: 1, metric: { namespace: 'a', pod, container: 'c' } })
+const VEX = { fleet: {}, components: {} }
+const inputs = {
+  vulnerabilityRows: [vuln('CVE-1', 'ReplicaSet', 'web-5d9f7c8b6d'), vuln('CVE-1', 'Pod', 'a-db-1', 'High'), vuln('CVE-2', 'ReplicaSet', 'new-5d9f7c8b6d')],
+  runningContainers: [box('web-5d9f7c8b6d-x'), box('a-db-1'), box('new-5d9f7c8b6d-x')],
+  podOwners: ['web', 'new'].map(n => ({ value: 1, metric: { namespace: 'a', pod: `${n}-5d9f7c8b6d-x`, owner_is_controller: 'true', owner_kind: 'ReplicaSet', owner_name: `${n}-5d9f7c8b6d` } })),
+  reportKeys: [{ value: 1, metric: { namespace: 'a', resource_kind: 'ReplicaSet', resource_name: 'web-5d9f7c8b6d', container_name: 'c' } }],
+  cronJobJobs: [],
+}
+
+describe('vulnerability zones', () => {
+  it('keeps a workload in its zone across rollouts and replicas', () => {
+    expect(workloadKey('a', 'ReplicaSet', 'web-5d9f7c8b6d')).toBe(workloadKey('a', 'ReplicaSet', 'web-7c9d8f5b4x'))
+    expect(workloadKey('a', 'Pod', 'a-db-1')).toBe('a/Pod/a-db')
+    expect(workloadKey('a', 'StatefulSet', 'web-5d9f7c8b6d')).toBe('a/StatefulSet/web-5d9f7c8b6d')
+  })
+  it('counts a CVE in every zone it runs in, at that zone’s severity, and reports unplaced workloads', () => {
+    const s = summariseZones(inputs, VEX, new Set(['CVE-1']), ix)!
+    const z = Object.fromEntries(s.zones.map(x => [x.id, x]))
+    expect(z.internet).toMatchObject({ counts: { critical: 1, high: 0 }, kev: 1, running: 1, scanned: 1 })
+    expect(z.vault).toMatchObject({ counts: { critical: 0, high: 1 }, kev: 1, running: 1, scanned: 0 })
+    expect(s.unplaced).toBe(1)
+  })
+  it('an unreadable KEV catalogue is null, not zero; no index is no zones', () => {
+    expect(summariseZones(inputs, VEX, null, ix)!.zones.every(z => z.kev === null)).toBe(true)
+    expect(summariseZones(inputs, VEX, null, null)).toBeNull()
+    for (const raw of ['', '{}', '{"generatedAt":"x","zones":{}}', '{"generatedAt":"x","zones":{"a":"moon"}}']) expect(parseZoneIndex(raw)).toBeNull()
+  })
+  it('lists the zones of a finding for the page filter', () => {
+    const f = foldFindings(inputs.vulnerabilityRows, VEX, null).findings
+    expect(zonesOfFinding(f.find(x => x.vulnId === 'CVE-1')!, ix)).toEqual(['internet', 'vault'])
+    expect(zonesOfFinding(f.find(x => x.vulnId === 'CVE-2')!, ix)).toEqual([])
+  })
+  it('zero findings is clean only after a complete scan', () => {
+    const z = (running: number, scanned: number): ZonePosture => ({ id: 'staff', counts: { critical: 0, high: 0, medium: 0 }, kev: 0, bundled: 0, unrated: 0, running, scanned })
+    expect(zoneState({ ...z(3, 3), unrated: 4 })).toBe('unrated')
+    expect(zoneState({ ...z(3, 3), unrated: null })).toBe('unchecked')
+    expect([zoneState(z(3, 3)), zoneState(z(3, 2)), zoneState(z(0, 0))]).toEqual(['clean', 'unchecked', 'unchecked'])
+  })
+  it('counts as bundled only what every copy was measured as not loaded, and never KEV', () => {
+    const row = { ...vuln('CVE-1', 'ReplicaSet', 'web-5d9f7c8b6d'), metric: { ...vuln('CVE-1', 'ReplicaSet', 'web-5d9f7c8b6d').metric, image_digest: 'sha256:a', resource: 'lib' } }
+    const second = { ...row, metric: { ...row.metric, image_digest: 'sha256:b' } }
+    const bundled = (rows: PromSample[], ev: ImpactIndex['evidence'], kev = new Set<string>()) =>
+      summariseZones({ ...inputs, vulnerabilityRows: rows }, VEX, kev, ix, ev)!.zones[0].bundled
+    const key = (d: string) => `${row.metric.image_repository}@sha256:${d}`
+    expect(bundled([row], { [key('a')]: { lib: 'not-loaded' } })).toBe(1)
+    expect(bundled([row], { [key('a')]: { lib: 'in-use' } })).toBe(0)
+    expect(bundled([row], {})).toBe(0)
+    expect(bundled([row, second], { [key('a')]: { lib: 'not-loaded' } })).toBe(0)
+    expect(bundled([row], { [key('a')]: { lib: 'not-loaded' } }, new Set(['CVE-1']))).toBe(0)
+  })
+  it('reports unrated findings apart from the counts, and unknown when they cannot be read', () => {
+    const read = summariseZones(inputs, VEX, null, ix, {}, [vuln('CVE-9', 'ReplicaSet', 'web-5d9f7c8b6d', 'Unknown')])!
+    expect(read.zones[0]).toMatchObject({ unrated: 1, counts: { critical: 1 } })
+    expect(summariseZones(inputs, VEX, null, ix)!.zones[0].unrated).toBeNull()
+  })
+  it('splits the public zone by whom it serves', () => {
+    const s = summariseZones(inputs, VEX, new Set(), { ...ix, audience: { 'a/ReplicaSet/web': 'customer' } })!
+    expect(s.audiences.map(a => [a.id, a.counts.critical])).toEqual([['customer', 1], ['tool', 0], ['edge', 0]])
+  })
+  it('the badge shows zones only when well-formed, and never for a stale posture', () => {
+    const zones = summariseZones(inputs, VEX, null, ix)!
+    const ok = { state: 'ok', counts: { critical: 1, high: 0, medium: 0 }, kev: { state: 'ok', count: 0 } }
+    expect(badgeView({ ...ok, zones })).toMatchObject({ kind: 'ok', zones })
+    expect(badgeView(ok)).not.toHaveProperty('zones')
+    expect(zoneBarView({ ...zones, zones: zones.zones.slice(1) })).toBeNull()
+    expect(badgeView({ state: 'stale', zones })).not.toHaveProperty('zones')
+  })
+})

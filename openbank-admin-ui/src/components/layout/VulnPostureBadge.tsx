@@ -13,6 +13,8 @@ import { useEffect, useState } from 'react'
 import { ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import type { PostureSummary } from '@/lib/security/vulnPosture'
+import { VulnZoneBar, zoneBarView } from '@/components/security/VulnZones'
+import type { ZoneSummary } from '@/lib/security/vulnZones'
 
 const REFRESH_MS = 5 * 60 * 1000
 
@@ -26,6 +28,8 @@ export type BadgeView =
 type Counted = {
   critical: number; high: number; medium: number; kev: number | null; observedAt: string | null
   coverage: { running: number; scanned: number } | null
+  /** Per-zone split; null = zones unknown, so only the estate totals are shown. */
+  zones?: ZoneSummary | null
 }
 
 /** Pure mapping from the BFF payload to what the badge may show. Anything unexpected is unknown. */
@@ -40,10 +44,12 @@ export function badgeView(payload: unknown): BadgeView {
   if (!c || ![c.critical, c.high, c.medium].every(n => Number.isInteger(n) && n >= 0)) {
     return { kind: 'unknown', reason: 'malformed-counts' }
   }
+  const zones = zoneBarView((p as { zones?: unknown }).zones)
   return {
     ...(p.state === 'partial' ? { kind: 'partial' as const } : { kind: 'ok' as const }), critical: c.critical, high: c.high, medium: c.medium,
     kev: p.kev?.state === 'ok' && typeof p.kev.count === 'number' ? p.kev.count : null,
     observedAt: p.observedAt ?? null, coverage: cov ?? null,
+    ...(zones ? { zones } : {}),
   }
 }
 
@@ -73,6 +79,10 @@ export function VulnPostureBadge({ canOpenDetail }: { canOpenDetail: boolean }) 
 
   if (view.kind === 'loading') return null
 
+  if ((view.kind === 'ok' || view.kind === 'partial') && view.zones) {
+    return <VulnZoneBar summary={view.zones} canOpenDetail={canOpenDetail} observedAt={view.observedAt} />
+  }
+
   const base: React.CSSProperties = {
     display: 'inline-flex', alignItems: 'center', gap: 4, marginRight: 6,
     fontFamily: 'JetBrains Mono, ui-monospace, monospace', fontSize: 10,
@@ -92,13 +102,13 @@ export function VulnPostureBadge({ canOpenDetail }: { canOpenDetail: boolean }) 
       <span style={chip('rgba(220,38,38,.12)', 'var(--danger, #dc2626)')}>C {ge}{view.critical}</span>
       <span style={chip('rgba(217,119,6,.12)', 'var(--warning, #d97706)')}>H {ge}{view.high}</span>
       <span style={chip('rgba(100,116,139,.12)', 'var(--text-secondary)')}>M {ge}{view.medium}</span>
-      {view.kev !== null && view.kev > 0 && <span style={chip('var(--danger, #dc2626)', '#fff')}>KEV {ge}{view.kev}</span>}
+      {view.kev !== null && view.kev > 0 && <span style={chip('transparent', 'var(--text-primary)')}>KEV {ge}{view.kev}</span>}
     </>
     title = t(
       `Zranitelnosti v běžících image: ${ge}${view.critical} kritických, ${ge}${view.high} vysokých, ${ge}${view.medium} středních`
-        + (view.kev === null ? '; katalog KEV nedostupný' : `; ${ge}${view.kev} aktivně zneužívaných (KEV)`),
+        + (view.kev === null ? '; katalog KEV nedostupný' : `; KEV ${ge}${view.kev}: opravit přednostně`),
       `Vulnerabilities in running images: ${ge}${view.critical} critical, ${ge}${view.high} high, ${ge}${view.medium} medium`
-        + (view.kev === null ? '; KEV catalogue unavailable' : `; ${ge}${view.kev} actively exploited (KEV)`),
+        + (view.kev === null ? '; KEV catalogue unavailable' : `; KEV ${ge}${view.kev}: fix first`),
     ) + (view.observedAt ? `\n${t('Sken', 'Scan')}: ${view.observedAt}` : '')
       + (view.kind === 'partial' && view.coverage
         ? `\n${t('Neúplné pokrytí', 'Incomplete coverage')}: ${view.coverage.scanned}/${view.coverage.running} ${t('kontejnerů naskenováno, počty jsou spodní mez', 'containers scanned, counts are a lower bound')}`

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+import { beforeEach, expect, it, vi } from 'vitest'
+
+const promQuery = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/live-platform-versions', () => ({ promQuery }))
+
+const NOW = Date.parse('2026-12-18T16:00:00Z')
+const sample = (metric: Record<string, string>, value = 1) => ({ metric, value })
+const w = { namespace: 'a', resource_kind: 'Pod', resource_name: 'p' }
+const answer = async (q: string) =>
+  q.startsWith('up') ? [sample({})]
+    : q.includes('timestamp(up') ? [sample({}, NOW / 1000)]
+      : q.startsWith('max by (vuln_id, vuln_title)') ? [sample({ vuln_id: 'CVE-1', vuln_title: 'A title' })]
+        : q.startsWith('max by') ? [sample({ ...w, vuln_id: 'CVE-1', severity: 'High', image_repository: 'i' })]
+          : q.startsWith('count by (namespace') ? [sample({ ...w, container_name: 'c' })]
+            : q.startsWith('kube_pod_container_info') ? [sample({ namespace: 'a', pod: 'p', container: 'c' })]
+              : q.startsWith('kube_') || q.startsWith('count by (vuln_id') ? [] : [sample({}, 1)]
+
+beforeEach(() => { vi.resetModules(); promQuery.mockReset(); vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))) })
+
+it('shares one read for a minute and carries the title', async () => {
+  promQuery.mockImplementation(answer)
+  const { readPosture } = await import('@/lib/security/vulnPostureSource')
+  const [a, b] = await Promise.all([readPosture(NOW), readPosture(NOW + 1000)])
+  const calls = promQuery.mock.calls.length
+  expect(a).toBe(b)
+  expect(a.summary).toMatchObject({ state: 'ok', counts: { high: 1 } })
+  expect(a.findings[0].title).toBe('A title')
+  await readPosture(NOW + 61_000)
+  expect(promQuery.mock.calls.length).toBe(calls * 2)
+})
+
+it('does not keep an unknown posture', async () => {
+  promQuery.mockRejectedValue(new Error('timeout'))
+  const { readPosture } = await import('@/lib/security/vulnPostureSource')
+  expect((await readPosture(NOW)).summary.state).toBe('unknown')
+  promQuery.mockImplementation(answer)
+  expect((await readPosture(NOW + 1000)).summary.state).toBe('ok')
+})

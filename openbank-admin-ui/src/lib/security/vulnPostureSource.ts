@@ -9,9 +9,11 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import { promQuery } from '@/lib/live-platform-versions'
 import {
-  summarisePosture, foldFindings, COVERAGE_GRACE_S,
+  summarisePosture, foldFindings, rateByScore, COVERAGE_GRACE_S,
   type PromSample, type VexIndex, type PostureSummary, type Finding,
 } from './vulnPosture'
+import { parseZoneIndex, summariseZones, zonesOfFinding, type ZoneId, type ZoneIndex, type ZoneSummary } from './vulnZones'
+import { assessImpact, parseImpactIndex, placementsOf, type Impact, type ImpactIndex } from './vulnImpact'
 
 export const KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
 const KEV_TTL_MS = 60 * 60 * 1000
@@ -25,7 +27,12 @@ export const QUERIES = {
   // 2h staleness threshold actually be reached instead of collapsing to "not scraped".
   operatorScrapedAt: 'max(max_over_time(timestamp(up{job="trivy-operator"} == 1)[3h:1m]))',
   inventorySize: 'count(trivy_image_vulnerabilities)',
-  vulnerabilityRows: 'trivy_vulnerability_id{severity=~"Critical|High|Medium"}',
+  // Only the labels the folding reads: the raw series is ~30 MB at today's coverage and grows
+  // with it. Titles repeat per workload, so they come once per CVE.
+  vulnerabilityRows: 'max by (vuln_id, severity, namespace, resource_kind, resource_name, resource, image_registry, image_repository, image_tag, image_digest, fixed_version) (trivy_vulnerability_id{severity=~"Critical|High|Medium"})',
+  titles: 'max by (vuln_id, vuln_title) (trivy_vulnerability_id{severity=~"Critical|High|Medium|Unknown"})',
+  // Findings the operator stored without Trivy's severity; rateByScore places those with a score.
+  unratedRows: 'max by (vuln_id, vuln_score, namespace, resource_kind, resource_name, resource, image_registry, image_repository, image_tag, image_digest, fixed_version) (trivy_vulnerability_id{severity="Unknown"})',
   severityTotal: 'sum(trivy_image_vulnerabilities{severity=~"Critical|High|Medium"})',
   reportKeys: 'count by (namespace, resource_kind, resource_name, container_name) (trivy_image_vulnerabilities)',
   runningContainers: `kube_pod_container_info and on(namespace, pod) (kube_pod_status_phase{phase="Running"} == 1) and on(namespace, pod) (time() - kube_pod_start_time > ${COVERAGE_GRACE_S})`,
@@ -69,21 +76,63 @@ export async function vexIndex(): Promise<VexIndex> {
   }
 }
 
+/** A slow answer must not read as "posture unknown": the series count follows scan coverage. */
+const POSTURE_TIMEOUT_MS = 15_000
+
 async function settle(query: string): Promise<PromSample[] | null> {
-  try { return await promQuery(query) } catch { return null }
+  try { return await promQuery(query, fetch, POSTURE_TIMEOUT_MS) } catch { return null }
 }
 
-export async function readPosture(now = Date.now()): Promise<{ summary: PostureSummary; findings: Finding[] }> {
-  const [operatorUp, operatorScrapedAt, inventorySize, severityTotal, vulnerabilityRows, reportKeys,
-    runningContainers, podOwners, cronJobJobs, vex, kev] = await Promise.all([
+/** Agent-extracted preconditions plus measured runtime evidence; null = not assessed. */
+export async function impactIndex(): Promise<ImpactIndex | null> {
+  try { return parseImpactIndex(await fs.readFile(process.env.OPENBANK_VULN_IMPACT ?? '/config/infra-vulns/vuln-impact.json', 'utf8')) } catch { return null }
+}
+
+/** Measured reachability of each workload; null = zones unknown, the badge falls back to totals. */
+export async function zoneIndex(): Promise<ZoneIndex | null> {
+  try { return parseZoneIndex(await fs.readFile(process.env.OPENBANK_VULN_ZONES ?? '/config/infra-vulns/vuln-zones.json', 'utf8')) } catch { return null }
+}
+
+export type AssessedFinding = Finding & { impact: Impact | null; zones: ZoneId[] }
+
+export interface PostureRead { summary: PostureSummary; findings: AssessedFinding[]; impactAt: string | null; zones: ZoneSummary | null; unrated: number | null }
+
+const READ_TTL_MS = 60_000
+let shared: { at: number; read: Promise<PostureRead> } | null = null
+
+/** One read per minute for everyone: the badge is on every page. A failed posture is not kept. */
+export function readPosture(now = Date.now()): Promise<PostureRead> {
+  if (shared && now - shared.at < READ_TTL_MS) return shared.read
+  const entry = { at: now, read: loadPosture(now) }
+  shared = entry
+  const drop = () => { if (shared === entry) shared = null }
+  entry.read.then(r => { if (r.summary.state === 'unknown') drop() }, drop)
+  return entry.read
+}
+
+async function loadPosture(now: number): Promise<PostureRead> {
+  const [operatorUp, operatorScrapedAt, inventorySize, severityTotal, ratedRows, reportKeys,
+    runningContainers, podOwners, cronJobJobs, vex, kev, noSeverityRows, titles] = await Promise.all([
     settle(QUERIES.operatorUp), settle(QUERIES.operatorScrapedAt), settle(QUERIES.inventorySize),
     settle(QUERIES.severityTotal), settle(QUERIES.vulnerabilityRows), settle(QUERIES.reportKeys),
-    settle(QUERIES.runningContainers), settle(QUERIES.podOwners), settle(QUERIES.cronJobJobs), vexIndex(), kevCatalogue(now),
+    settle(QUERIES.runningContainers), settle(QUERIES.podOwners), settle(QUERIES.cronJobJobs), vexIndex(), kevCatalogue(now), settle(QUERIES.unratedRows), settle(QUERIES.titles),
   ])
+  const { rated, unrated: stillUnrated } = rateByScore(noSeverityRows ?? [])
+  const vulnerabilityRows = ratedRows && [...ratedRows, ...rated]
+  const unratedRows = noSeverityRows && stillUnrated
   const summary = summarisePosture({
     operatorUp, operatorScrapedAt, inventorySize, severityTotal, vulnerabilityRows, reportKeys,
     runningContainers, podOwners, cronJobJobs, vex, kev, now,
   })
-  const findings = (summary.state === 'ok' || summary.state === 'partial') && vulnerabilityRows ? foldFindings(vulnerabilityRows, vex, kev).findings : []
-  return { summary, findings }
+  const counted = summary.state === 'ok' || summary.state === 'partial'
+  const zix = counted ? await zoneIndex() : null
+  const findings = counted && vulnerabilityRows ? foldFindings(vulnerabilityRows, vex, kev).findings : []
+  const titleOf = new Map((titles ?? []).map(r => [r.metric.vuln_id, r.metric.vuln_title]))
+  const ix = counted ? await impactIndex() : null
+  const zones = summariseZones({ vulnerabilityRows, runningContainers, podOwners, reportKeys, cronJobJobs }, vex, kev, zix, ix?.evidence, unratedRows)
+  const places = ix && vulnerabilityRows ? placementsOf(vulnerabilityRows) : null
+  const assessed = findings.map(f => ({ ...f, title: titleOf.get(f.vulnId) || f.title, zones: zix ? zonesOfFinding(f, zix) : [], impact: ix && places ? assessImpact(f, places.get(f.vulnId) ?? [], ix) : null }))
+  // Only an assessed run reorders: act-now first, then the severity order foldFindings produced.
+  if (ix) assessed.sort((a, b) => (a.impact?.priority ?? 9) - (b.impact?.priority ?? 9))
+  return { summary, findings: assessed, impactAt: ix?.generatedAt ?? null, zones, unrated: counted && unratedRows ? new Set(unratedRows.map(r => r.metric.vuln_id)).size : null }
 }

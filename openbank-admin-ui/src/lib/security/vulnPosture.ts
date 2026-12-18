@@ -98,6 +98,23 @@ function imageRef(m: Record<string, string>): string {
 }
 
 /**
+ * Place findings stored without a severity by their CVSS score. The operator writes UNKNOWN when
+ * Trivy names no severity source (aquasecurity/trivy-operator#3022), yet the report holds only
+ * what Trivy itself rated medium or above, so medium is the floor. No score: stays unrated.
+ */
+export function rateByScore(rows: PromSample[]): { rated: PromSample[]; unrated: PromSample[] } {
+  const rated: PromSample[] = []
+  const unrated: PromSample[] = []
+  for (const r of rows) {
+    const score = Number(r.metric.vuln_score)
+    if (!(score > 0)) { unrated.push(r); continue }
+    const severity = score >= 9 ? 'Critical' : score >= 7 ? 'High' : 'Medium'
+    rated.push({ ...r, metric: { ...r.metric, severity } })
+  }
+  return { rated, unrated }
+}
+
+/**
  * Fold per-(workload, container, CVE) samples into one finding per CVE. A CVE is suppressed
  * only when EVERY image carrying it has a not_affected/fixed verdict: one unexplained image
  * keeps it on the board.
@@ -187,6 +204,13 @@ export function coverageOf(runningContainers: PromSample[], podOwners: PromSampl
   cronJobJobs: PromSample[] = []): {
   running: number; scanned: number; missing: string[]
 } {
+  const { required, missing } = coverageKeys(runningContainers, podOwners, reportKeys, cronJobJobs)
+  return { running: required.length, scanned: required.length - missing.length, missing }
+}
+
+/** The `namespace/kind/name/container` keys behind [coverageOf]. */
+export function coverageKeys(runningContainers: PromSample[], podOwners: PromSample[], reportKeys: PromSample[],
+  cronJobJobs: PromSample[] = []): { required: string[]; missing: string[] } {
   const owner = new Map<string, { kind: string; name: string } | null>()
   const cronOwned = new Set(cronJobJobs.filter(j => j.metric.owner_kind === 'CronJob').map(j => `${j.metric.namespace}/${j.metric.job_name}`))
   for (const o of podOwners) {
@@ -209,7 +233,7 @@ export function coverageOf(runningContainers: PromSample[], podOwners: PromSampl
     required.add(`${m.namespace}/${o.kind}/${o.name}/${m.container}`)
   }
   const missing = [...required].filter(k => !reported.has(k)).sort()
-  return { running: required.size, scanned: required.size - missing.length, missing }
+  return { required: [...required], missing }
 }
 
 function unknown(reason: string, kevKnown: boolean, observedAt: string | null = null): PostureSummary {
