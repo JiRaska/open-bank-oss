@@ -282,16 +282,16 @@ class ClientDocumentRetentionIT {
         val markers = List(3) { "marker-${UUID.randomUUID()}" }
         val (reference, fileName, content) = markers
         val key = UUID.randomUUID().toString()
-        val doc = given().header("Idempotency-Key", key).contentType(ContentType.JSON).body(
-            mapOf(
-                "kind" to "IDENTITY_DOCUMENT",
-                "reference" to reference,
-                "fileName" to fileName,
-                "contentType" to "application/pdf",
-                "contentBase64" to Base64.getEncoder().encodeToString(content.toByteArray()),
-            ),
-        ).post("${ProtectedAccountApiIT.PATH}/$request/client-documents").then().statusCode(201)
-            .extract().jsonPath().getString("id").let(UUID::fromString)
+        val body = mapOf(
+            "kind" to "IDENTITY_DOCUMENT",
+            "reference" to reference,
+            "fileName" to fileName,
+            "contentType" to "application/pdf",
+            "contentBase64" to Base64.getEncoder().encodeToString(content.toByteArray()),
+        )
+        fun handOver() = given().header("Idempotency-Key", key).contentType(ContentType.JSON).body(body)
+            .post("${ProtectedAccountApiIT.PATH}/$request/client-documents").then().statusCode(201).extract()
+        val doc = UUID.fromString(handOver().jsonPath().getString("id"))
 
         // control: the scan does find each value while it is stored, and in no second place
         markers.forEach { assertThat(tablesHolding(it)).containsExactly("protected_account_client_documents") }
@@ -305,12 +305,16 @@ class ClientDocumentRetentionIT {
         assertThat(col("reference", doc)).isEqualTo("ERASED")
         markers.forEach { assertThat(tablesHolding(it)).isEmpty() }
         val afterErasure = redisValues()
+        val replay = handOver()
+        assertThat(replay.header("X-Idempotency-Replayed")).isEqualTo("true")
+        assertThat(replay.jsonPath().getString("id")).isEqualTo(doc.toString())
         assertThat(afterErasure.keys).anyMatch { it.contains(key) }
         // soft, so a leak reports the hand-over and the erasure state separately
         SoftAssertions.assertSoftly { softly ->
             markers.forEach { marker ->
                 softly.assertThat(afterHandOver.toString()).describedAs("after hand-over").doesNotContain(marker)
                 softly.assertThat(afterErasure.toString()).describedAs("after erasure").doesNotContain(marker)
+                softly.assertThat(replay.asString()).describedAs("replay after erasure").doesNotContain(marker)
             }
         }
     }

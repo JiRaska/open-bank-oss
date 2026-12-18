@@ -15,13 +15,17 @@ import java.sql.DriverManager
 import java.time.LocalDate
 import java.util.UUID
 
-/** V48 must replace V47's immutable trigger before backfilling a real pre-upgrade row. */
+/**
+ * The erasure migration must replace the table migration's immutable trigger before backfilling a
+ * real pre-upgrade row. Both are found by description, so renumbering cannot test the wrong pair.
+ */
 @Testcontainers
 class ClientDocumentErasureMigrationIT {
 
     @Test
-    fun `V47 document with content upgrades to V48 with its retention deadline backfilled`() {
-        flyway("47").migrate()
+    fun `a document stored before the erasure migration gets its retention deadline backfilled`() {
+        flyway(versionOf(TABLE)).migrate()
+        assertThat(flyway("latest").info().current().description).isEqualTo(TABLE)
         val request = UUID.randomUUID()
         val document = UUID.randomUUID()
         connect().use { c ->
@@ -38,7 +42,8 @@ class ClientDocumentErasureMigrationIT {
             }
         }
 
-        assertThat(flyway("48").migrate().migrationsExecuted).isEqualTo(1)
+        flyway(versionOf(ERASURE)).migrate()
+        assertThat(flyway("latest").info().current().description).isEqualTo(ERASURE)
 
         connect().use { c ->
             c.prepareStatement(
@@ -81,6 +86,9 @@ class ClientDocumentErasureMigrationIT {
     private fun connect(): Connection =
         DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
 
+    private fun versionOf(description: String): String =
+        flyway("latest").info().all().single { it.description == description }.version.version
+
     private fun flyway(target: String): Flyway = Flyway.configure()
         .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
         .locations("classpath:db/migration")
@@ -88,6 +96,9 @@ class ClientDocumentErasureMigrationIT {
         .load()
 
     companion object {
+        const val TABLE = "protected account client documents"
+        const val ERASURE = "protected account client document erasure"
+
         @Container
         @JvmStatic
         val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:18.6-alpine")
