@@ -6,7 +6,6 @@
 #   opa test openbank-libs/governance/policies/rest.rego \
 #            openbank-infra/gitops/components/accounts/account_rest_ext.rego \
 #            openbank-infra/gitops/components/accounts/account_rest_ext_test.rego
-# opa-test-data: real
 
 package openbank.rest_test
 
@@ -486,6 +485,7 @@ test_customer_edge_sa_reaches_nothing_protected if {
 		not rest.allow with input as {"principal": edge_sa, "action": action, "resource": "r"}
 			with data.rules as rules_mock
 	}
+
 	# the classic edge principal carrying ROLE_OPERATOR is still a machine
 	not rest.allow with input as {"principal": edge, "action": "account.protected.status", "resource": "r"}
 		with data.rules as rules_mock
