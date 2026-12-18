@@ -22,6 +22,12 @@ at midnight UTC, deposit v3 attributes and explicit price components. The bankin
 pack creates a draft only. A checker publishes it through the usual catalog
 workflow. Removing a seed entry does not retire an existing revision.
 
+An entry may carry `behaviour`, a product IR document (ADR-0352). Its product code,
+currency and interest rate must match the entry, or the service refuses to start. The
+draft is then publishable only through `publish-ir`, with its simulation and signature.
+`openbank.catalog.deposit-definitions` selects the file. `deposits-sandbox.json` holds
+a synthetic product for a sandbox and is not loaded by default.
+
 Use the specification UUID as the account product ID. The v1 get-by-ID endpoint
 exposes a read-only view only when a revision is effective. The v2 published
 revision lookup uses that same ID for Billing. Interest resolves the offering's

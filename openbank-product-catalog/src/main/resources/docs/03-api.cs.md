@@ -21,6 +21,12 @@ od půlnoci UTC, atributy schématu depozit v3 a cenové položky. Bankovní bal
 vytváří pouze koncept. Revizi publikuje schvalovatel běžným postupem katalogu.
 Odstranění položky ze souboru existující revizi nevyřadí.
 
+Položka může nést `behaviour`, dokument produktového IR (ADR-0352). Kód produktu, měna
+a úroková sazba se musí shodovat s položkou, jinak služba nenastartuje. Koncept pak lze
+publikovat jen přes `publish-ir` se simulací a podpisem. Soubor vybírá
+`openbank.catalog.deposit-definitions`. `deposits-sandbox.json` obsahuje syntetický
+produkt pro sandbox a ve výchozím nastavení se nenačítá.
+
 Jako ID produktu účtu použijte UUID specifikace. Čtení produktu podle ID ve v1
 zpřístupní pouze účinnou revizi a neumožňuje zápis. Billing načte publikovanou
 revizi pod stejným ID ve v2. Interest získá UUID specifikace nabídky z události

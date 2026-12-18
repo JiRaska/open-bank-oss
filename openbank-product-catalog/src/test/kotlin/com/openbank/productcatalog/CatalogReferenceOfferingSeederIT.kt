@@ -112,11 +112,33 @@ class CatalogReferenceOfferingSeederIT {
         assertThat(published.getString("content.prices[0].value").toBigDecimal()).isEqualByComparingTo("2.00")
     }
 
-    private fun depositDraft(): Pair<String, String>? = dataSource.connection.use { connection ->
+    @Test
+    @TestSecurity(user = "test-deposit-checker", roles = ["ROLE_OPERATOR"])
+    fun `file seeded product IR reaches the draft and cannot be published unsigned`() {
+        val deadline = System.nanoTime() + BUDGET_NANOS
+        var draft = depositDraft("DECLARATIVE_IR_SAVINGS_TEST")
+        while (draft == null && System.nanoTime() < deadline) {
+            Thread.sleep(POLL_MILLIS)
+            draft = depositDraft("DECLARATIVE_IR_SAVINGS_TEST")
+        }
+        val (offeringId, revisionId) = requireNotNull(draft)
+
+        given().get("/api/v2/offerings/$offeringId/revisions/$revisionId").then().statusCode(200)
+            .body("content.behaviour.productCode", equalTo("DECLARATIVE_IR_SAVINGS_TEST"))
+            .body("content.behaviour.interest.rate", equalTo("0.0300000000"))
+            .body("makerId", equalTo("system:trusted-pack-seeder"))
+        given().contentType("application/json").header("If-Match", "\"0\"")
+            .body("""{"reason":"plain publish must refuse product IR"}""")
+            .post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish")
+            .then().statusCode(409)
+    }
+
+    private fun depositDraft(code: String = "DECLARATIVE_SAVINGS_TEST"): Pair<String, String>? = dataSource.connection.use { connection ->
         connection.prepareStatement(
             "SELECT o.id, r.id FROM catalog_offerings o JOIN catalog_revisions r ON r.offering_id = o.id " +
-                "WHERE o.code = 'DECLARATIVE_SAVINGS_TEST' AND r.state = 'DRAFT'",
+                "WHERE o.code = ? AND r.state = 'DRAFT'",
         ).use { statement ->
+            statement.setString(1, code)
             statement.executeQuery().use(::readDepositDraft)
         }
     }
