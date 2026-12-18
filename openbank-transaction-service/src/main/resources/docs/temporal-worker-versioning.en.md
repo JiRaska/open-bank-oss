@@ -187,6 +187,12 @@ candidate still require its workers. Do not delete the candidate worker, reset h
 or move them to an incompatible SDK. Retain it until server-side drainage or prepare a
 separately reviewed compatible recovery version.
 
+## Synthetic outbound cover
+
+Both retained payment worker lanes must use the scoped Balance reservation route for an outbound synthetic fixture. The reservation request binds the Idempotency-Key header to the stored transaction reference. The activity requires an explicit synthetic response before posting to Ledger. The reservation ID remains the release activity input. Balance derives origin from the durable reservation.
+
+Use a new candidate image digest for this caller change. Before the pilot, verify the approved synthetic source scope and the synthetic Ledger and Balance projection paths.
+
 ## Subsequent rollout and rollback
 
 Deploy the next immutable version alongside the previous one. Use the Temporal
