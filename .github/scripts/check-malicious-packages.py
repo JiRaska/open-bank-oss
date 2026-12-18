@@ -88,19 +88,21 @@ def parse_npm(text: str) -> set[Package]:
 
 
 # One exact `==` pin, then nothing but a marker or hashes. `===`, `==1.*` and `==1,>0` are refused:
-# read as a version they would be unknown to OSV, and unknown looks the same as clean.
+# read as a version they would be unknown to OSV, and unknown looks the same as clean. So is a
+# `+local` label. OSV itself treats other spellings (1.82.07, 1.82.7.0) as the same version.
 REQUIREMENT_RE = re.compile(
-    r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*==\s*([A-Za-z0-9][A-Za-z0-9.!+_-]*)"
+    r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*==\s*([A-Za-z0-9][A-Za-z0-9.!_-]*)"
     r"\s*(?:;[^\\]*)?(?:--hash=\S+\s*)*\\?$"
 )
-HARMLESS_OPTION_RE = re.compile(r"^--(hash|only-binary|no-binary|require-hashes)\b")
+# pip reads several options from one line, so a hash line may hold nothing else.
+HASH_LINE_RE = re.compile(r"^--hash=\S+\s*\\?$")
 
 
 def parse_requirements(text: str) -> set[Package]:
     out = set()
     for raw in text.splitlines():
         line = re.sub(r"\s+#.*$", "", raw.strip())
-        if not line or line.startswith("#") or HARMLESS_OPTION_RE.match(line):
+        if not line or line.startswith("#") or HASH_LINE_RE.match(line):
             continue
         m = REQUIREMENT_RE.match(line)
         if not m:
@@ -314,7 +316,8 @@ def self_test() -> int:
     expect("gradle components", parse_gradle('<component group="g" name="n" version="1">') == {("Maven", "g:n", "1")})
     expect("go.sum", parse_go("m v1.2.0 h1:x\nm v1.2.0/go.mod h1:y\n") == {("Go", "m", "1.2.0")})
     for line in ("a>=1", "a===1.0", "a==1.*", "a==1.0,>0", "a", "a @ https://e.org/a.whl",
-                 "--requirement other.txt", "-r other.txt"):
+                 "--requirement other.txt", "-r other.txt", "a==1.0+x",
+                 "--hash=sha256:aa -r other.txt", "--no-binary a -r other.txt"):
         refuses(f"must not be skipped or misread: {line}", lambda line=line: parse_requirements(line))
     refuses("an unknown lockfile format must not be skipped", lambda: locked(["x/pnpm-lock.yaml"], lambda p: ""))
     refuses("a Gradle lockfile must not be skipped", lambda: locked(["x/gradle.lockfile"], lambda p: ""))
