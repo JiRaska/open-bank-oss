@@ -100,7 +100,7 @@ class VerifiedRevisionResolver(
         if (stored.revisionHash != identity.revisionHash) return null
         val json = stored.irJson ?: return null
         val signature = stored.signature ?: return null
-        verifiedSource.putIfAbsent(identity, SignedRevisionCopy(json, identity, signature, stored.mlDsa))
+        verifiedSource.putIfAbsent(identity, SignedRevisionCopy(json, identity, signature))
         return identity
     }
 }

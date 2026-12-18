@@ -118,13 +118,6 @@ class ProductRevisionIrEntity : PanacheEntityBase() {
     @Column(name = "signature")
     var signature: String? = null
 
-    /** ADR-0403 D5 (V15): the ML-DSA-87 half's key id; null on a classical-only revision. */
-    @Column(name = "ml_dsa_key_id")
-    var mlDsaKeyId: String? = null
-
-    @Column(name = "ml_dsa_signature")
-    var mlDsaSignature: String? = null
-
     @Column(name = "actual_revision_identity")
     var actualRevisionIdentity: String? = null
 

@@ -62,8 +62,6 @@ data class StoredRevisionIr(
     val signature: IrSignature?,
     val identity: RevisionIdentity? = null,
     val contentHash: String? = null,
-    /** ADR-0403 D5: the ML-DSA-87 half of a dual-signed revision; null on a classical-only one. */
-    val mlDsa: com.openbank.libs.productrevision.MlDsaIrSignature? = null,
 )
 
 /** Interest's immutable local copies of revision IR, keyed by catalog revision id. */
@@ -75,7 +73,7 @@ interface RevisionIrCopyPort {
 }
 
 /** The catalog answered with a revision other than the one asked for. Never stored, never retried. */
-class CatalogRevisionMismatchException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+class CatalogRevisionMismatchException(message: String) : RuntimeException(message)
 
 class CatalogRevisionUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
