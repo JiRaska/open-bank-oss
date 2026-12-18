@@ -1,0 +1,58 @@
+# Sandbox posture scans and EKS access
+
+## Deployment and evidence
+
+Warm the pinned image tag through the existing Docker Hub ECR pull-through cache and
+verify that the cached image index matches the pinned digest. Apply the reviewed
+sandbox platform stack through the Platform OpenTofu workflow on main.
+The CronJob runs daily at 04:23 UTC and uses EKS Pod Identity for AWS configuration reads.
+Its Kubernetes role can read pods in Ledger. The only scanner write permission is
+`PutObject` in the dedicated posture evidence bucket. The bucket blocks public access,
+uses server-side encryption and expires evidence after 30 days. Its policy denies
+report reads from CI roles, including the account-wide read-only plan roles.
+
+From an authorized management path, create a one-off Job from the CronJob after apply.
+Verify the Job completes and use an authorized Identity Center AdministratorAccess session to check for both OCSF
+reports and a complete summary in the same run prefix. An incomplete scan is a Job
+failure. A requested check that returns no findings is also treated as incomplete: the
+OCSF output lists findings only, so a check that ran against zero resources cannot be told
+apart from one that failed silently, and the scan fails closed. The namespace has a
+default-deny ingress NetworkPolicy and enforces the restricted Pod Security level. Prowler findings and scanner errors are evidence even when the Job succeeds
+or fails respectively. GitHub artifacts and job summaries carry no scan results.
+
+## EKS endpoint rollout
+
+The Platform OpenTofu preview and apply jobs use GitHub-hosted runners and connect
+directly to the Kubernetes API through the Kubernetes, Helm and kubectl providers.
+The apply role uses workflow-bound GitHub OIDC. In-cluster Argo CD does not prove that
+these external jobs, or operator workstations, can use a private-only API.
+The existing runner pool accepts PR workloads and does not provide an isolated
+management route for the platform apply identity.
+
+1. Apply the additional control-plane logging independently. The public endpoint
+   remains available while management routes are verified.
+2. Establish an authorized private network route for the platform preview and apply
+   jobs and the operator. Preserve the existing OIDC subjects and role separation
+   when choosing the CI execution environment.
+3. For each of the three identities, use its normal credentials to confirm private
+   DNS resolution and HTTPS reachability, then perform an authenticated Kubernetes
+   read over that private path. For platform preview, also require a successful
+   platform plan. For platform apply, use a read-only preflight with the actual apply
+   identity and verify its required Kubernetes authorization. Record the results
+   privately before changing endpoint access.
+4. Set the repository variable `SANDBOX_EKS_PRIVATE_ENDPOINT_ONLY` to `true` only
+   after those checks pass. Inspect the substrate plan and apply from main. Verify
+   the same three paths again. As a rollback, set the variable to `false` and use
+   Substrate OpenTofu, whose AWS control-plane path is independent of Kubernetes API
+   reachability. Keep concrete network details and execution evidence private.
+
+## Agent integration
+
+Use the existing Temporal devops-agent analysis and human approval path (ADR-0119).
+Feed it deterministic deltas of the projected check counts in `summary.json`.
+Compare complete runs, using provider and check ID as stable keys. Route missing or
+incomplete scans to operational health. Let the model explain a new finding or
+propose a draft change with the check ID and rollout prerequisites. Grant the agent
+access only to the summary projection, with its own identity and a fixed input
+schema. Raw OCSF and scanner logs can contain resource identifiers and untrusted
+strings. Human review remains the approval point for infrastructure changes.
