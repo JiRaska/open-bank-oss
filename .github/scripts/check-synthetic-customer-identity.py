@@ -423,6 +423,8 @@ def self_test() -> int:
         ("nested YAML inside a ConfigMap value",
          f"{config_map}  application.yaml: |\n    openbank:\n      synthetic:\n        trusted-principals: {relay_ok}\n", 1),
         ("variable name inside a ConfigMap value", f"{config_map}  app.env: |\n    {ENV_NAME}={relay_ok}\n", 1),
+        ("property in a resource that is not a ConfigMap",
+         f"kind: Custom\nmetadata: {{name: x, namespace: wealth}}\nspec:\n  settings:\n    {PROPERTY_NAME}: {relay_ok}\n", 1),
         ("variable name only in a comment inside a ConfigMap value", f"{config_map}  p.rego: |\n    # see {ENV_NAME}\n    x := 1\n", 0),
         ("property in a mounted file", f"{config_map}  override.properties: |\n    {PROPERTY_NAME}=alice\n", 1),
     ]

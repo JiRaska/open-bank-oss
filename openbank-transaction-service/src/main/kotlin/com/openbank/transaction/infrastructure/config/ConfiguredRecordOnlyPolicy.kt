@@ -21,7 +21,7 @@ import java.util.UUID
  * factoring may record, for example `CREDIT:<seller>,DEBIT:<debtor>`; absent or blank means none.
  *
  * One malformed pair also means none: factoring is refused as a whole, and interest and billing, which
- * share this bean, go on. The error is logged at boot (@Startup); each refusal counts as
+ * share this bean, go on. An ERROR naming the property and the bad entries is logged at boot (@Startup); each refusal counts as
  * `type_not_allowed` in [com.openbank.transaction.infrastructure.observability.MicrometerRecordOnlyMetrics].
  */
 @Startup
@@ -45,11 +45,15 @@ class ConfiguredRecordOnlyPolicy(
         side: PocketSide,
     ): Boolean = !producer.syntheticOnly || (type.name == side.name && (accountId to type) in factoringPairs)
 
-    private fun parse(bindings: List<String>): Set<Pair<UUID, TransactionType>> = try {
-        bindings.filter { it.isNotBlank() }.map(::parseBinding).toSet()
-    } catch (e: IllegalArgumentException) {
-        log.error("record-only.factoring-bindings is malformed: every factoring record is refused", e)
-        emptySet()
+    private fun parse(bindings: List<String>): Set<Pair<UUID, TransactionType>> {
+        val parsed = bindings.filter { it.isNotBlank() }.associateWith { runCatching { parseBinding(it) } }
+        val malformed = parsed.filterValues { it.isFailure }.keys
+        if (malformed.isEmpty()) return parsed.values.map { it.getOrThrow() }.toSet()
+        log.errorf(
+            "openbank.transaction.record-only.factoring-bindings has malformed entries %s: factoring records are refused",
+            malformed,
+        )
+        return emptySet()
     }
 
     private fun parseBinding(binding: String): Pair<UUID, TransactionType> {
