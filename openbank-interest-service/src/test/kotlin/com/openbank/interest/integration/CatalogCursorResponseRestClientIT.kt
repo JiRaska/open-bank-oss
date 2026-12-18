@@ -93,9 +93,9 @@ class CatalogCursorResponseRestClientIT {
 
     private fun stubBase() = URI.create("http://127.0.0.1:${server.address.port}$PREFIX")
 
-    private fun counts(): Pair<Double, Double> =
-        registry.get(METRIC).tag("status", "401").counter().count() to
-            registry.get(METRIC).tag("status", "403").counter().count()
+    private fun counts(): Pair<Double, Double> = count("401") to count("403")
+
+    private fun count(status: String): Double = registry.get(METRIC).tag("status", status).counter().count()
 
     private fun client(base: URI) = ClosableClient(
         QuarkusRestClientBuilder.newBuilder().baseUri(base).build(ProductCatalogClient::class.java),
