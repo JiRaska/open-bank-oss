@@ -36,7 +36,7 @@
 | `dynamic_creditor_iban` | VARCHAR(34) | **PII** — IBAN příjemce |
 | `dynamic_creditor_name` | VARCHAR(255) | **PII** — jméno příjemce |
 | `dynamic_reference` | VARCHAR(255) | reference platby |
-| `dynamic_device_id` | UUID | odebírané zařízení (jen `DEVICE_REVOCATION`), V18 |
+| `dynamic_device_id` | UUID | odebírané zařízení (jen `DEVICE_REVOCATION`), V18; PII odkaz (pseudonymní identifikátor) |
 | `redirect_url` | TEXT | |
 | `created_at` | TIMESTAMPTZ | `NOW()` |
 
@@ -58,6 +58,7 @@ Standardní outbox tabulka: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_i
 | Pole | Umístění | Klasifikace | Zacházení |
 |---|---|---|---|
 | `party_id` | challenges, devices, outbox aggregate | pseudonymní identifikátor | není přímý identifikátor; rozlišuje se přes `party-service` |
+| `dynamic_device_id` | challenges | pseudonymní identifikátor | není přímý identifikátor; id zařízení v `sca_enrolled_devices`, s osobou spojené přes `party_id` |
 | `dynamic_creditor_iban` / `dynamic_creditor_name` | challenges | PII (platební kontext) | uchováno pro důkaz dynamického provázání; nikdy nelogováno v plain textu |
 | `public_key_spki` | devices | netajné (veřejný klíč) | bezpečné persistovat; odpovídající privátní klíč zůstává na zařízení |
 | OTP | pouze Redis | tajné, přechodné | TTL 300 s, invalidováno při úspěchu, nikdy nepersistováno do Postgresu |

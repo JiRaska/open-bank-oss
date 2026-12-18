@@ -36,7 +36,7 @@
 | `dynamic_creditor_iban` | VARCHAR(34) | **PII** — creditor IBAN |
 | `dynamic_creditor_name` | VARCHAR(255) | **PII** — creditor name |
 | `dynamic_reference` | VARCHAR(255) | payment reference |
-| `dynamic_device_id` | UUID | device to revoke (`DEVICE_REVOCATION` only), V18 |
+| `dynamic_device_id` | UUID | device to revoke (`DEVICE_REVOCATION` only), V18; PII link (pseudonymous identifier) |
 | `redirect_url` | TEXT | |
 | `created_at` | TIMESTAMPTZ | `NOW()` |
 
@@ -58,6 +58,7 @@ Standard outbox table: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_id UUI
 | Field | Location | Classification | Handling |
 |---|---|---|---|
 | `party_id` | challenges, devices, outbox aggregate | pseudonymous identifier | not a direct identifier; resolves via `party-service` |
+| `dynamic_device_id` | challenges | pseudonymous identifier | not a direct identifier; the id of a device in `sca_enrolled_devices`, linked to the person through `party_id` |
 | `dynamic_creditor_iban` / `dynamic_creditor_name` | challenges | PII (payment context) | retained for dynamic-linking evidence; never logged in clear |
 | `public_key_spki` | devices | non-secret (public key) | safe to persist; the matching private key stays on-device |
 | OTP | Redis only | secret, transient | 300 s TTL, invalidated on success, never persisted to Postgres |
