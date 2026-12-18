@@ -43,6 +43,8 @@ Výchozí `LoggingAnalyticsSink` nepotřebuje žádný externí systém, takže 
 
 PII je **maskováno na hranici příjmu** komponentou `PayloadMasker`, ještě před jakýmkoliv trvalým zápisem — bronze vrstva se drží ≥10 let, takže nikdy nesmí obsahovat surové identifikátory (GDPR Art. 25 data-protection-by-design).
 
+Podepsané důkazy (`signatureB64`, `signedPayloadB64`) se nemaskují, ale **vynechávají**, z bronze i z `dead_letter_events`; jejich systémem záznamu je audit-service.
+
 | Název pole (case-insensitive) | Strategie maskování |
 |---|---|
 | `email`, `emailaddress` | `EMAIL` |

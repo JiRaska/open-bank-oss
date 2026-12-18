@@ -50,7 +50,8 @@ private const val CLICKHOUSE_ALTERNATIVE_PRIORITY = 100
  * `ReplacingMergeTree(failed_at)` ordered by `content_hash` collapses a re-delivered or replayed
  * poison message to one row at merge / `FINAL`, so at-least-once delivery cannot inflate the DLQ.
  *
- * [DeadLetterRecord.rawPayload] is written **whole** and unmasked — it is by definition a message the
+ * [DeadLetterRecord.rawPayload] is written untruncated and unmasked, without
+ * signed-evidence fields — it is by definition a message the
  * masking projection could not parse, and a truncated payload is not replayable. The table's 1-year
  * TTL (`V1__analytics_bronze_silver.sql`) bounds that exposure; it is operational quarantine, not the
  * log of record.

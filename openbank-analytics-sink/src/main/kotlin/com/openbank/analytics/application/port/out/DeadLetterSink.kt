@@ -10,7 +10,9 @@ import java.time.Instant
  * A message that could not be projected into an [com.openbank.libs.analytics.AnalyticsEnvelope]
  * (malformed JSON, missing required field, mapping failure).
  *
- * [contentHash] is a stable digest of [rawPayload], so a durable sink can make quarantine idempotent
+ * [rawPayload] is the body without signed-evidence fields
+ * ([com.openbank.analytics.application.PayloadMasker.withoutEvidence]). [contentHash] is a stable
+ * digest of the body as delivered, so a durable sink can make quarantine idempotent
  * — the same poison message re-delivered (at-least-once) or hit again on replay would not create
  * duplicate rows.
  *

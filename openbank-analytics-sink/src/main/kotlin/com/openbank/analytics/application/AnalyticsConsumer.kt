@@ -95,16 +95,18 @@ class AnalyticsConsumer {
     suspend fun consume(message: Message<String>) {
         val payload = message.payload
         val address = EventAddress.of(message)
+        // What a quarantine row or a log line may hold of this body.
+        val storable by lazy { PayloadMasker.withoutEvidence(payload, objectMapper) }
 
         // ---- Un-projectable payload: the poison pill. Quarantine and ACK; a replay fails the same.
         val envelope = try {
             toEnvelope(objectMapper.readTree(payload), address)
         } catch (e: Exception) {
-            log.errorf(e, "Quarantining un-projectable analytics message: %s", payload.take(200))
+            log.errorf(e, "Quarantining un-projectable analytics message: %s", storable.take(200))
             deadLetters.quarantine(
                 DeadLetterRecord(
                     contentHash = sha256(payload),
-                    rawPayload = payload,
+                    rawPayload = storable,
                     error = "${e.javaClass.simpleName}: ${e.message}",
                     failedAt = Instant.now(clock),
                 ),
@@ -121,7 +123,7 @@ class AnalyticsConsumer {
             deadLetters.quarantine(
                 DeadLetterRecord(
                     contentHash = sha256(payload),
-                    rawPayload = payload,
+                    rawPayload = storable,
                     error = "unknown schema ${envelope.eventType}:${envelope.schemaVersion}",
                     failedAt = Instant.now(clock),
                 ),
@@ -137,7 +139,7 @@ class AnalyticsConsumer {
         ) {
             val why = "${envelope.eventType} carries no $PARTY_ID_FIELD"
             log.errorf("Quarantining %s: aggregateId=%s", why, envelope.aggregateId)
-            deadLetters.quarantine(DeadLetterRecord(sha256(payload), payload, why, Instant.now(clock)))
+            deadLetters.quarantine(DeadLetterRecord(sha256(payload), storable, why, Instant.now(clock)))
             if (::freshness.isInitialized) freshness.recordDeadLetter()
             settle(message)
             return
@@ -162,7 +164,7 @@ class AnalyticsConsumer {
             // and #5751 is wiring this one to `openbank.dlq.analytics-sink.analytics-events-in`.
             // Either outcome beats the old behaviour, which was to ack: a halted channel or a parked
             // record is recoverable, a silent hole in a ≥10-year log of record is not.
-            log.errorf(e, "Bronze write failed after retries, nacking: %s", payload.take(200))
+            log.errorf(e, "Bronze write failed after retries, nacking: %s", storable.take(200))
             settle(message, e)
             return
         }

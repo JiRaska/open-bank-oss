@@ -5,6 +5,7 @@
 package com.openbank.analytics.application
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.security.MaskStrategy
@@ -23,6 +24,9 @@ import com.openbank.libs.security.PiiMask
  * unrecognised field passes through structurally (it still carries analytic value), while anything
  * that looks like a direct identifier is masked. Producing services that emit additional PII should
  * either pre-mask or have their key added here (see [PII_KEYS]).
+ *
+ * Signed evidence ([EVIDENCE_KEYS]) is not masked but left out altogether: it has no analytic use, and
+ * audit-service is its system of record.
  */
 object PayloadMasker {
 
@@ -53,15 +57,45 @@ object PayloadMasker {
         "ssn" to MaskStrategy.NATIONAL_ID,
     )
 
-    /** Recursively converts a JSON event body into a masked `Map`, masking any [PII_KEYS] leaf. */
+    /** Field names (lower-cased) that are dropped with their whole value, at any nesting depth. */
+    private val EVIDENCE_KEYS: Set<String> = setOf("signatureb64", "signedpayloadb64")
+
+    /** Stored in place of a raw body that names an [EVIDENCE_KEYS] field and cannot be cleaned by parsing. */
+    const val WITHHELD_BODY = "<withheld: signed evidence in a body that could not be projected>"
+
+    /**
+     * Recursively converts a JSON event body into a masked `Map`, masking any [PII_KEYS] leaf and
+     * leaving out every [EVIDENCE_KEYS] field.
+     */
     fun maskToMap(node: JsonNode?): Map<String, Any?> {
         if (node == null || !node.isObject) return emptyMap()
         return convertObject(node as ObjectNode)
     }
 
+    /**
+     * The form of a raw body that may be quarantined or logged: [raw] unchanged unless it carries an
+     * [EVIDENCE_KEYS] field, otherwise the same JSON without those fields. A body that still names one
+     * afterwards (truncated, malformed, or JSON inside a string) is replaced by [WITHHELD_BODY].
+     */
+    fun withoutEvidence(raw: String, mapper: ObjectMapper): String {
+        val tree = runCatching { mapper.readTree(raw) }.getOrNull()
+        val kept = if (tree != null && removeEvidence(tree)) mapper.writeValueAsString(tree) else raw
+        return if (EVIDENCE_KEYS.any { kept.contains(it, ignoreCase = true) }) WITHHELD_BODY else kept
+    }
+
+    /** Removes evidence fields in place; `true` when at least one was removed. */
+    private fun removeEvidence(node: JsonNode): Boolean {
+        val own = node.fieldNames().asSequence().filter(::isEvidence).toList()
+        if (node is ObjectNode) node.remove(own)
+        // count, not any: every child has to be visited.
+        return own.size + node.count { removeEvidence(it) } > 0
+    }
+
+    private fun isEvidence(field: String): Boolean = field.lowercase() in EVIDENCE_KEYS
+
     private fun convertObject(obj: ObjectNode): Map<String, Any?> {
         val out = LinkedHashMap<String, Any?>(obj.size())
-        obj.fieldNames().forEach { field ->
+        obj.fieldNames().asSequence().filterNot(::isEvidence).forEach { field ->
             val strategy = PII_KEYS[field.lowercase()]
             val child = obj.get(field)
             out[field] = when {

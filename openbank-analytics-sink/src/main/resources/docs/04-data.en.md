@@ -43,6 +43,8 @@ The default `LoggingAnalyticsSink` needs no external system, so the service boot
 
 PII is **masked at the ingestion boundary** by `PayloadMasker`, before anything durable is written — the bronze layer is retained ≥10 years, so it must never hold raw identifiers (GDPR Art. 25 data-protection-by-design).
 
+Signed evidence (`signatureB64`, `signedPayloadB64`) is not masked but **left out**, from bronze as well as from `dead_letter_events`; its system of record is audit-service.
+
 | Field name (case-insensitive) | Masking strategy |
 |---|---|
 | `email`, `emailaddress` | `EMAIL` |
