@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.function.Executable
 import java.time.Duration
 import java.util.Optional
 
@@ -40,7 +41,8 @@ class AdminElevationSettingsTest {
             "production", "prod", "staging",
         )
         for (env in refused) {
-            assertThrows(IllegalStateException::class.java, { settings(enabled = true, environment = env) }, "env=[$env]")
+            val start = Executable { settings(enabled = true, environment = env) }
+            assertThrows(IllegalStateException::class.java, start, "env=[$env]")
         }
     }
 
