@@ -9,6 +9,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.infrastructure.persistence.repository.AccountOutboxRepositoryImpl
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
+import io.quarkus.redis.datasource.ReactiveRedisDataSource
+import io.quarkus.redis.datasource.keys.RedisValueType
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -29,6 +31,8 @@ import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.reset
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Base64
+import java.util.HexFormat
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -72,6 +76,9 @@ class ClientDocumentRetentionIT {
 
     @Inject
     lateinit var objectMapper: ObjectMapper
+
+    @Inject
+    lateinit var redis: ReactiveRedisDataSource
 
     @BeforeEach
     fun resetTestDoubles() {
@@ -257,6 +264,67 @@ class ClientDocumentRetentionIT {
         directErasure(doc, cleared)
         assertThat(col("reference", doc)).isEqualTo("ERASED")
     }
+
+    @Test
+    @TestSecurity(user = "dpo", roles = ["ROLE_COMPLIANCE", "ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "dpo"),
+            Claim(key = "sub", value = "dpo"),
+        ],
+    )
+    fun `after erasure no personal value remains in any table or in redis`() {
+        val request = db.seedPending(UUID.randomUUID(), today)
+        val markers = List(3) { "marker-${UUID.randomUUID()}" }
+        val (reference, fileName, content) = markers
+        val key = UUID.randomUUID().toString()
+        val doc = given().header("Idempotency-Key", key).contentType(ContentType.JSON).body(
+            mapOf(
+                "kind" to "IDENTITY_DOCUMENT",
+                "reference" to reference,
+                "fileName" to fileName,
+                "contentType" to "application/pdf",
+                "contentBase64" to Base64.getEncoder().encodeToString(content.toByteArray()),
+            ),
+        ).post("${ProtectedAccountApiIT.PATH}/$request/client-documents").then().statusCode(201)
+            .extract().jsonPath().getString("id").let(UUID::fromString)
+
+        // control: the scan does find each value while it is stored, and in no second place
+        markers.forEach { assertThat(tablesHolding(it)).containsExactly("protected_account_client_documents") }
+        assertThat(redisValues().filterKeys { it.contains(key) }.values).singleElement().asString().contains("$doc")
+
+        erase(request, doc, "DATA_SUBJECT_REQUEST").then().statusCode(200)
+
+        assertThat(erasureEvents(doc)).hasSize(1)
+        assertThat(col("reference", doc)).isEqualTo("ERASED")
+        markers.forEach { marker ->
+            assertThat(tablesHolding(marker)).isEmpty()
+            assertThat(redisValues().toString()).doesNotContain(marker)
+        }
+    }
+
+    /** Every public table with a row whose text form carries [value], as text or as hex-rendered bytea. */
+    private fun tablesHolding(value: String): List<String> = dataSource.connection.use { c ->
+        val tables = c.createStatement().use { s ->
+            s.executeQuery(
+                "SELECT table_name FROM information_schema.tables " +
+                    "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name",
+            ).use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
+        }
+        assertThat(tables).contains("account_outbox", "protected_account_client_documents")
+        tables.filter { table ->
+            c.prepareStatement("SELECT count(*) FROM \"$table\" t WHERE t::text LIKE ? OR t::text LIKE ?").use { s ->
+                s.setString(1, "%$value%")
+                s.setString(2, "%${HexFormat.of().formatHex(value.toByteArray())}%")
+                s.executeQuery().use { rows -> rows.next() && rows.getLong(1) > 0 }
+            }
+        }
+    }
+
+    private fun redisValues(): Map<String, String?> = redis.key().keys("*").await().indefinitely()
+        .filter { redis.key().type(it).await().indefinitely() == RedisValueType.STRING }
+        .associateWith { redis.value(String::class.java).get(it).await().indefinitely() }
 
     @Test
     @TestSecurity(user = "dpo", roles = ["ROLE_COMPLIANCE"])
