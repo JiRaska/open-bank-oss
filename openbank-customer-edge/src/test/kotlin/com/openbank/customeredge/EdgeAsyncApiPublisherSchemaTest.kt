@@ -178,8 +178,9 @@ class EdgeAsyncApiPublisherSchemaTest {
             val schemaProblems = violations(message.schemaRef, body)
             if (schemaProblems.isNotEmpty()) {
                 val hint = if (message.channel == AUDIT && message.name !in AUDIT_CASES) {
-                    " (generic audit inputs did not satisfy a stricter schema: add a message-specific entry for " +
-                        "'${message.name}' to AUDIT_CASES using the details this message really carries)"
+                    " (generic audit inputs did not satisfy a stricter schema: give " +
+                        "'${message.name}' its own case in produce() with the operation, " +
+                        "resourceId and details its call site really passes)"
                 } else {
                     ""
                 }
@@ -266,8 +267,8 @@ class EdgeAsyncApiPublisherSchemaTest {
             "eventId" to "x",
         )
 
-        // Message-specific audit inputs, keyed by message name. A message whose schema is stricter than
-        // `AuditEvent` must get an entry here that mirrors what its call site really passes.
+        // Message-specific audit details, keyed by message name, mirroring the call site. A message whose schema
+        // also constrains `operation` or `resourceId` needs its own case in produce() instead.
         val AUDIT_CASES: Map<String, Map<String, String?>> = mapOf(
             "CUSTOMER_PAYMENT_INITIATED" to mapOf(
                 "amount" to "100.00",
