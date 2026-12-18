@@ -117,14 +117,14 @@ PROVISIONED_USER_REALMS = {"openbank-customers"}
 
 
 def template_assignments(root: pathlib.Path) -> tuple:
-    """Read user roles, self-registration policy and declared Catalog reader clients.
+    """Read user roles, self-registration policy, Catalog readers and service-account clients.
 
     The registration flag matters: in a realm where anyone may sign up, a live user the template
     does not name is the PRODUCT WORKING, not drift. Reporting each retail customer would bury the
     one finding that matters under dozens that never will — the failure the sibling script calls
     out as "a detector that always fires is a detector nobody reads".
     """
-    out, open_registration, catalog_readers = {}, set(), {}
+    out, open_registration, catalog_readers, service_clients = {}, set(), {}, {}
     for p in sorted(root.glob(REALM_GLOB)):
         doc = json.loads(p.read_text())
         realm = doc.get("realm")
@@ -138,6 +138,11 @@ def template_assignments(root: pathlib.Path) -> tuple:
             if client.get("serviceAccountsEnabled")
             and CATALOG_READ_SCOPE in (client.get("defaultClientScopes") or [])
         )
+        service_clients.setdefault(realm, set()).update(
+            client["clientId"]
+            for client in doc.get("clients", []) or []
+            if client.get("serviceAccountsEnabled")
+        )
         users = {}
         for u in doc.get("users", []) or []:
             name = u.get("username")
@@ -148,7 +153,7 @@ def template_assignments(root: pathlib.Path) -> tuple:
                 roles |= {f"{client}{CLIENT_ROLE_SEP}{r}" for r in client_roles or []}
             users[name] = roles
         out.setdefault(realm, {}).update(users)
-    return out, open_registration, catalog_readers
+    return out, open_registration, catalog_readers, service_clients
 
 
 def load_live(spec: str) -> tuple:
@@ -197,7 +202,8 @@ REMEDIATION = (
 )
 
 
-def compare(realm: str, declared: dict, live: dict, open_registration: bool = False) -> tuple:
+def compare(realm: str, declared: dict, live: dict, open_registration: bool = False,
+            service_clients: frozenset = frozenset()) -> tuple:
     """Return (findings, report-fragment) for one realm. Pure — the whole point of the split."""
     builtins = keycloak_builtins(realm)
     findings, over, under, undeclared, unchecked = [], {}, {}, [], []
@@ -205,7 +211,7 @@ def compare(realm: str, declared: dict, live: dict, open_registration: bool = Fa
     # than assumed, so an older capture degrades to "unchecked" instead of to a false finding.
     saw_service_accounts = any(u.startswith(SERVICE_ACCOUNT_PREFIX) for u in live)
 
-    privileged = []
+    privileged, undeclared_grants = [], {}
     for user in sorted(set(declared) | set(live)):
         want = (declared.get(user) or set()) - builtins
         have = live.get(user)
@@ -254,6 +260,24 @@ def compare(realm: str, declared: dict, live: dict, open_registration: bool = Fa
                     f"declares it — a cold-started realm loses it, and its roles {sorted(have)} "
                     f"are outside git",
                 )
+            # A service account is never a self-registered customer, so it is checked in every
+            # realm. Skipping it hid both customer-edge identities: their clients were declared,
+            # their realm-management roles were not, and a cold start would have lost the grants.
+            if is_sa and have:
+                undeclared_grants[user] = sorted(have)
+                client = user[len(SERVICE_ACCOUNT_PREFIX):]
+                if client in service_clients:
+                    findings.append(
+                        f"::error::[{realm}] service account `{user}` holds {sorted(have)} but the "
+                        f"realm template declares only its client, not the account — a cold-started "
+                        f"realm creates the client without these roles. Add the account under "
+                        f"`users` in the template",
+                    )
+                elif not bad:
+                    findings.append(
+                        f"::warning::[{realm}] service account `{user}` holds {sorted(have)} and "
+                        f"the realm template declares neither the account nor its client",
+                    )
             continue
         extra, missing = sorted(have - want), sorted(want - have)
         if extra:
@@ -289,6 +313,7 @@ def compare(realm: str, declared: dict, live: dict, open_registration: bool = Fa
         "remediation": REMEDIATION,
         "uncheckedPrincipals": sorted(unchecked),
         "privilegedServiceAccountDrift": privileged,
+        "undeclaredServiceAccountGrants": undeclared_grants,
     }
 
 
@@ -420,6 +445,27 @@ def self_test() -> int:
     f, r = compare("openbank", {}, {"service-account-ghost": {"ROLE_ADMIN"}})
     check("undeclared privileged SA must be an error", any(x.startswith("::error::") for x in f))
 
+    # 7e. the live 2026-12-18 shape: client declared, its account's client role not. Must fail the
+    #     job even in the customers realm, where undeclared HUMANS are deliberately not findings.
+    edge = {"service-account-edge": {CLIENT_CAPTURED, "realm-management/manage-users",
+                                     "default-roles-openbank-customers"}}
+    f, r = compare("openbank-customers", {}, edge, open_registration=True,
+                   service_clients=frozenset({"edge"}))
+    check("undeclared SA grant of a declared client must be an error",
+          len(f) == 1 and f[0].startswith("::error::") and "manage-users" in f[0])
+    check("…and is in the report", r["undeclaredServiceAccountGrants"]
+          == {"service-account-edge": ["realm-management/manage-users"]})
+
+    # 7f. same grant on a client the template does not know: visible, but not a job failure
+    f, r = compare("openbank-customers", {}, edge, open_registration=True)
+    check("undeclared SA of an undeclared client is a warning",
+          len(f) == 1 and f[0].startswith("::warning::"))
+
+    # 7g. an undeclared SA holding only built-in roles has nothing a cold start would lose
+    f, r = compare("openbank", {}, {"service-account-edge": {CLIENT_CAPTURED, "default-roles-openbank"}},
+                   service_clients=frozenset({"edge"}))
+    check("undeclared SA with no grants is not a finding", f == [])
+
     # 7c. a non-privileged SA over-grant stays a warning; a HUMAN with ROLE_OPERATOR is not "SA"
     f, r = compare("openbank", {"service-account-x": {"ROLE_API"}},
                    {"service-account-x": {"ROLE_API", "ROLE_VIEWER"}})
@@ -458,7 +504,7 @@ def self_test() -> int:
         sys.stderr.write(f"::error::self-test FAILED: {name}\n")
     if failures:
         return 1
-    print("self-test OK (17/17 cases)")
+    print("self-test OK")
     return 0
 
 
@@ -491,7 +537,7 @@ def main() -> int:
         return self_test()
 
     root = pathlib.Path(args.root).resolve()
-    declared, open_registration, catalog_readers = template_assignments(root)
+    declared, open_registration, catalog_readers, service_clients = template_assignments(root)
     if not declared:
         sys.stderr.write(f"::error::no realm template found under {REALM_GLOB} — cannot run blind\n")
         return 1
@@ -507,7 +553,8 @@ def main() -> int:
             )
             report["realms"][realm] = {"status": "unchecked"}
             continue
-        f, r = compare(realm, declared.get(realm, {}), live[realm], realm in open_registration)
+        f, r = compare(realm, declared.get(realm, {}), live[realm], realm in open_registration,
+                       frozenset(service_clients.get(realm, set())))
         findings += f
         report["realms"][realm] = r
 

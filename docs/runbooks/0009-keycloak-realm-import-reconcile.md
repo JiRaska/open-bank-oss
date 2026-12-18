@@ -116,35 +116,20 @@ survives in it.
    get right once and easy to skip under time pressure the next time:
 
    ```sh
-   ADMINUI_CLIENT_SECRET=... ARGOCD_CLIENT_SECRET=... EDGE_CLIENT_SECRET=... \
-   GLITCHTIP_CLIENT_SECRET=... GOALERT_CLIENT_SECRET=... MCP_OBO_CLIENT_SECRET=... \
-   OPENBAO_CLIENT_SECRET=... SERVICES_CLIENT_SECRET=... DELEGATION_DISCLOSURE_CLIENT_SECRET=... \
-   INTEREST_CLIENT_SECRET=... ADMIN_USER_PASSWORD=... \
-   ACCOUNT_CLIENT_SECRET=... SDD_CLIENT_SECRET=... STANDING_ORDER_CLIENT_SECRET=... \
-   SEPA_PAYMENT_CLIENT_SECRET=... LENDING_CLIENT_SECRET=... CLEARING_CLIENT_SECRET=... \
-   DOMESTIC_PAYMENT_CLIENT_SECRET=... SEPA_INSTANT_CLIENT_SECRET=... SWIFT_CLIENT_SECRET=... \
-   TRANSACTION_CLIENT_SECRET=... SETTLEMENT_CLIENT_SECRET=... FX_CLIENT_SECRET=... KYB_CLIENT_SECRET=... KYC_CLIENT_SECRET=... \
-   ANALYTICS_SINK_CLIENT_SECRET=... BILLING_CLIENT_SECRET=... DOCUMENT_CLIENT_SECRET=... PARTY_CLIENT_SECRET=... \
-   COPILOT_CLIENT_SECRET=... CAMPAIGN_CLIENT_SECRET=... DELEGATION_CLIENT_SECRET=... \
-   AGENT_CLIENT_SECRET=... MCP_CLIENT_SECRET=... STATEMENT_CLIENT_SECRET=... \
-   SYNTHETIC_CATALOG_READ_CLIENT_SECRET=... SYNTHETIC_FX_READ_CLIENT_SECRET=... TREASURY_CLIENT_SECRET=... FINREP_CLIENT_SECRET=... \
-   TAX_REPORTING_CLIENT_SECRET=... LEDGER_PENSION_CO_CLIENT_SECRET=... PENSION_FUND_CLIENT_SECRET=... \
-   SYNTHETIC_LEDGER_SEED_CLIENT_SECRET=... MERGE_RECORDER_CI_CLIENT_SECRET=... REGULATORY_WATCHER_CLIENT_SECRET=... \
-   DEMO_USER_PASSWORD=... COMPLIANCE_USER_PASSWORD=... COMPLIANCE2_USER_PASSWORD=... \
-   MARKETING_USER_PASSWORD=... \
-   ADMIN_HOST=admin.openbank.local \
-     ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh openbank
-
-   CUSTOMER_EDGE_ADMIN_CLIENT_SECRET=... EDGE_WEBAUTHN_CLIENT_SECRET=... \
-     ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh openbank-customers
+   # With no env set, each run refuses and names every variable it needs.
+   ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh openbank
+   ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh openbank-customers
    ```
 
    It fails closed: any placeholder without an env var stops the run before
    anything is written to disk, and the rendered file is a mode-600 temp file
    removed by a trap that fires on every exit path (success, failure, or Ctrl-C) —
-   never a file you have to remember to delete. It resolves the Keycloak version to
-   test against from `keycloak.yaml` itself, boots that version against the
-   rendered file, and reports PASS only on `KC-SERVICES0032: Import finished
+   never a file you have to remember to delete. Supply values raw; the script
+   escapes them, so a value that is itself JSON is safe. It boots the deployed image
+   named in `keycloak.yaml` (log in to its registry first, or set
+   `KEYCLOAK_TEST_IMAGE`) because `openbank-customers` names a provider only our
+   image carries; the public image, its fallback, fails that realm. It runs the
+   rendered file there and reports PASS only on `KC-SERVICES0032: Import finished
    successfully` with zero `ERROR` lines. What it does **not** replace: minting a
    token and inspecting the JWT's roles by hand for at least one client per realm —
    an import that "succeeds" with a dropped role block prints nothing useful, and

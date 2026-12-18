@@ -25,24 +25,27 @@ SCRIPT = REPO / ".github" / "scripts" / "check-realm-user-role-parity.py"
 TEMPLATE = REPO / "openbank-infra/gitops/components/keycloak/realm-template.json"
 
 
-def template_snapshot() -> dict:
+CUSTOMERS_TEMPLATE = TEMPLATE.with_name("customers-realm-template.json")
+
+
+def template_snapshot(template: pathlib.Path = TEMPLATE) -> dict:
     """The live capture shape for a realm that matches its template exactly."""
     out = {}
-    for u in json.loads(TEMPLATE.read_text())["users"]:
+    for u in json.loads(template.read_text())["users"]:
         entry = {"realmRoles": sorted(set(u.get("realmRoles") or []) | {"default-roles-openbank"}),
                  "clientRoles": u.get("clientRoles") or {}}
         out[u["username"]] = entry
     return out
 
 
-def run(openbank_live: dict, scopes: dict | None = None):
+def run(openbank_live: dict, scopes: dict | None = None, customers_live: dict | None = None,
+        root: pathlib.Path = REPO):
     with tempfile.TemporaryDirectory() as d:
         ob = pathlib.Path(d, "ob.json")
         ob.write_text(json.dumps(openbank_live))
         cu = pathlib.Path(d, "cu.json")
-        cu.write_text(json.dumps({"service-account-customer-edge-admin": {"realmRoles": [],
-                                                                           "clientRoles": {}}}))
-        args = [sys.executable, str(SCRIPT), "--root", str(REPO),
+        cu.write_text(json.dumps(customers_live or template_snapshot(CUSTOMERS_TEMPLATE)))
+        args = [sys.executable, str(SCRIPT), "--root", str(root),
                 "--live", f"openbank={ob}", "--live", f"openbank-customers={cu}"]
         if scopes is not None:
             sc = pathlib.Path(d, "sc.json")
@@ -53,6 +56,27 @@ def run(openbank_live: dict, scopes: dict | None = None):
 
 
 class UserRoleParity(unittest.TestCase):
+    def test_edge_service_account_missing_from_the_template_fails(self):
+        """The gap found live on 2026-12-18: the edge clients were declared, their accounts' roles
+        were not, and the job was green. Remove one account from a copy of the template."""
+        live = template_snapshot(CUSTOMERS_TEMPLATE)
+        rel = CUSTOMERS_TEMPLATE.relative_to(REPO)
+        for name in ("service-account-customer-edge-admin", "service-account-openbank-edge-webauthn"):
+            with self.subTest(account=name), tempfile.TemporaryDirectory() as d:
+                target = pathlib.Path(d, rel)
+                target.parent.mkdir(parents=True)
+                (target.parent / TEMPLATE.name).write_text(TEMPLATE.read_text())
+                doc = json.loads(CUSTOMERS_TEMPLATE.read_text())
+                target.write_text(json.dumps(doc))
+                rc, err, _ = run(template_snapshot(), customers_live=live, root=pathlib.Path(d))
+                self.assertEqual(rc, 0, err)  # control: the unmodified copy is clean
+                doc["users"] = [u for u in doc["users"] if u["username"] != name]
+                target.write_text(json.dumps(doc))
+                rc, err, rep = run(template_snapshot(), customers_live=live, root=pathlib.Path(d))
+                self.assertEqual(rc, 1, err)
+                self.assertIn(name, err)
+                self.assertIn(name, rep["realms"]["openbank-customers"]["undeclaredServiceAccountGrants"])
+
     def test_template_shaped_snapshot_is_clean(self):
         rc, err, rep = run(template_snapshot())
         self.assertEqual(rc, 0, err)

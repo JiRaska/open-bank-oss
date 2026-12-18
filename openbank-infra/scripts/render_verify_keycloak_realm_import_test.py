@@ -110,6 +110,21 @@ class SuccessfulRender(unittest.TestCase):
                 )
 
 
+class JsonValueIsEscaped(unittest.TestCase):
+    """A placeholder value can itself be JSON (the developer-memory namespaces claim). Raw
+    substitution put its quotes straight into the document and broke it.
+    """
+
+    def test_values_with_quotes_backslashes_and_newlines_render(self):
+        for realm, template in REALMS.items():
+            with self.subTest(realm=realm), tempfile.TemporaryDirectory() as tmp_home:
+                names = {p.strip("_") for p in _placeholders(template)}
+                env = {n: '["a\\b", "c"]\n' for n in names}
+                result = _run(realm, env, tmp_home)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("no surviving placeholder tokens", result.stdout)
+
+
 class UnknownRealmRejected(unittest.TestCase):
     def test_unknown_realm_argument_fails_fast(self):
         with tempfile.TemporaryDirectory() as tmp_home:
