@@ -20,8 +20,6 @@ dependencies {
     implementation(project(":openbank-libs-temporal"))
     implementation("io.temporal:temporal-sdk:1.25.1")
     implementation(project(":openbank-libs"))
-    // runOnSafeVertxContext: keeps every Temporal-activity continuation on the safe Vert.x context (#18759).
-    implementation(project(":openbank-libs-runtime"))
     // Durable cost-anomaly memory (ADR-0112 / ADR-0148): reactive Panache + Flyway, mirroring
     // devops-agent. Reactive PG for the app; JDBC only so Flyway can run migrations.
     implementation(libs.quarkus.hibernate.reactive.panache)

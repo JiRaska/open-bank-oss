@@ -10,8 +10,12 @@ import com.openbank.govaudit.application.port.out.GitHubProposalPort
 import com.openbank.govaudit.application.port.out.LlmDiagnosisPort
 import com.openbank.govaudit.domain.model.FindingStatus
 import com.openbank.govaudit.domain.model.GovernanceFinding
-import com.openbank.libs.vertx.runOnSafeVertxContext
+import io.quarkus.vertx.VertxContextSupport
+import io.smallrye.mutiny.coroutines.asUni
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 import java.time.Instant
 
@@ -77,5 +81,8 @@ open class DiagnoseAndProposeActivityImpl(
         findingRepository.update(proposed)
     }
 
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
+        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
+    }
 }

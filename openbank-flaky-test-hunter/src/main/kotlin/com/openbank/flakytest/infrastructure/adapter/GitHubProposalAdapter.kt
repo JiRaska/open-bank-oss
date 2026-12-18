@@ -19,7 +19,6 @@ import com.openbank.libs.security.EgressResponse
 import com.openbank.libs.security.SafeHttpClient
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -88,8 +87,6 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
         } catch (failure: GitHubStageFailure) {
             log.warnf("GitHub API request failed: stage=%s category=%s", failure.stage, failure.category)
             null
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (_: Exception) {
             log.warnf("GitHub development PR failed for finding %s", finding.id)
             null
@@ -115,8 +112,6 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
         } catch (failure: GitHubStageFailure) {
             log.warnf("GitHub API request failed: stage=%s category=%s", failure.stage, failure.category)
             null
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (_: Exception) {
             log.warnf("GitHub tracking issue failed for finding %s", finding.id)
             null

@@ -29,8 +29,6 @@ dependencies {
     implementation(project(":openbank-libs-temporal"))
     implementation("io.temporal:temporal-sdk:1.25.1")
     implementation(project(":openbank-libs"))
-    // runOnSafeVertxContext: keeps every Temporal-activity continuation on the safe Vert.x context (#18759).
-    implementation(project(":openbank-libs-runtime"))
     testImplementation("io.temporal:temporal-testing:1.25.1")
     testImplementation("io.grpc:grpc-inprocess:1.68.1")
     testImplementation(libs.quarkus.test.security)
