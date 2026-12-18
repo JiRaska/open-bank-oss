@@ -28,12 +28,12 @@ internal const val OIDC_CUSTOMER_PARTY_ID = "968eabe6-9076-41f0-81d0-ad1ffda3fc4
  * deployed tokens carry.
  *
  * Test-only, and not evidence about the real realms:
- * - clients: `sca-proof-browser` in the staff realm, and password login on `openbank-app`;
- * - users: `sca-oidc-maker`, `sca-oidc-checker` and [OIDC_CUSTOMER_PARTY_ID] in both realms. A customer
- *   has no account in the real staff realm; this one proves the role grants nothing there;
- * - roles: only the three these tests use are declared, and `ROLE_CUSTOMER` does not exist in the real
- *   staff realm;
- * - realm names, client secrets and passwords. All other realm settings are Keycloak's defaults.
+ * - staff realm: the client `sca-proof-browser`; the users `sca-oidc-maker` and `sca-oidc-checker`; and
+ *   the customer [OIDC_CUSTOMER_PARTY_ID] with `ROLE_CUSTOMER`. The real staff realm has neither that
+ *   role nor customer accounts; they are here to prove the role grants nothing;
+ * - customers realm: password login on `openbank-app`, and the same customer as its only user;
+ * - both realms: only the three roles these tests use are declared up front, and realm names, client
+ *   secrets and passwords are invented. All other realm settings are Keycloak's defaults.
  */
 class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
     private var container: GenericContainer<*>? = null

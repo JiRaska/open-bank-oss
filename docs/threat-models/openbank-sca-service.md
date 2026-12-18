@@ -94,13 +94,17 @@ is the **authentication assurance gate** for payments and consent — defeating 
   machine marker counts as a machine, and an edge name without the verified marker gets neither the
   grant nor the exemption. The edge is exempt from the operator approval obligation for this action
   only, because the service always demands the device-signed challenge from it.
-  **Assumption: no person can obtain a token issued to `openbank-edge`.** A human named
-  `service-account-openbank-edge` who logged in through that client would count as the edge. In the realm
-  template the client is confidential, with standard, implicit and password login off and no device, CIBA
-  or token-exchange setting, and its service account holds the username, which Keycloak keeps unique.
-  Enabling any human login flow on that client would break the exemption.
-  `CustomerEdgeClientAssumptionTest` holds the template to this; a change made only in a running realm is
-  not detected.
+  **Assumption: only the edge's service account holds the username `service-account-openbank-edge`.**
+  The edge is recognised by two claims together: `azp` is `openbank-edge` and `preferred_username` is
+  that service-account name. A person logging in through the client carries their own username, so they
+  do not match and get no exemption. The exemption therefore rests on three facts: only the edge's
+  service-account user has that username, that user exists in the running realm, and Keycloak keeps
+  usernames unique. In the realm template `preferred_username` comes from the username alone, users
+  cannot edit it, and self-registration is off, so only a realm administrator could reassign the name.
+  Defence in depth: the client is confidential, with standard, implicit and password login off and no
+  device, CIBA or token-exchange setting, so a person cannot obtain its `azp` either.
+  `CustomerEdgeClientAssumptionTest` holds the template to this. No test sees a change made in a
+  running realm, including a deleted or renamed service-account user.
   **Removed: the direct customer path.** `device-self-revocation` granted a customer token. It was dead
   in deployment: this service trusts the staff realm, and `openbank-app` belongs to the customers realm.
   Its tokens also carry no `preferred_username`, so they would have classified as a machine. Customer

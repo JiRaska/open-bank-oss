@@ -10,9 +10,11 @@ import org.junit.jupiter.api.Test
 import java.nio.file.Path
 
 /**
- * Device revocation exempts the verified customer edge from the staff checker (#19204). That holds only
- * while no person can obtain a token issued to its client, so the realm template may not open a login
- * flow on it. See docs/threat-models/openbank-sca-service.md.
+ * Device revocation exempts the verified customer edge from the staff checker (#19204). The edge is
+ * recognised by `azp` together with the username `service-account-openbank-edge`, so the exemption rests
+ * on that username belonging to the edge's service account alone. The closed login flows are defence in
+ * depth: a person logging in through the client would carry their own username and not match. This reads
+ * the realm template; it cannot see a running realm. See docs/threat-models/openbank-sca-service.md.
  */
 class CustomerEdgeClientAssumptionTest {
     private val realm = ObjectMapper().readTree(
