@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: product-catalog
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "a4a886e11f3acf78"
+    openbank.tech/policy-checksum: "b8a2b9100e9425c0"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1661,6 +1661,30 @@ data:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
+        - tier: write_proposal
+          resources:
+          - draft.ticket
+        deny:
+        - tier: write
+          resources:
+          - '*'
+        - tier: execute
+          resources:
+          - '*'
+    - id: vuln-intel-watcher
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - api.osv.dev
+      tools:
+        allow:
+        - tier: read
+          resources:
+          - prometheus
         - tier: read
           resources:
           - read.public_web

@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import RegulatoryPage from '@/app/regulatory/page'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 
+// These tests count the preview's own requests; the overdue panel has its own suite.
+vi.mock('@/components/regulatory/OverduePanel', () => ({ OverduePanel: () => null }))
+
 // A fresh Response every call — `Response.json()` consumes the body stream once, so a single
 // shared instance answers correctly for exactly one fetch and silently breaks (or throws) every
 // subsequent one, including across tests in this file.

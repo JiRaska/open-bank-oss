@@ -8,7 +8,6 @@ import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.synthetic.SyntheticTaint
 import com.openbank.transaction.it.PostgresRedpandaTestResource
 import io.quarkus.test.common.QuarkusTestResource
-import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
@@ -61,23 +60,9 @@ import javax.sql.DataSource
  * `application.yaml`, which is why it has to be switched off here rather than left alone.)
  */
 @QuarkusTest
-@QuarkusTestResource(TransactionOutboxAtomicityIT.NoDispatchResource::class)
+@QuarkusTestResource(SyntheticTransferRelayConfig::class)
 @QuarkusTestResource(PostgresRedpandaTestResource::class)
 class TransactionOutboxAtomicityIT {
-
-    /**
-     * Config-only resource. Every value is a **literal**: a `QuarkusTestProfile`/resource is loaded
-     * in a different classloader from the test class, so a value computed here would be recomputed
-     * and could hand the application one thing and an assertion another.
-     */
-    class NoDispatchResource : QuarkusTestResourceLifecycleManager {
-        override fun start(): Map<String, String> = mapOf(
-            "openbank.outbox.dispatch-enabled" to "false",
-            "openbank.synthetic.trusted-principals" to EDGE_PRINCIPAL,
-        )
-
-        override fun stop() = Unit
-    }
 
     @Inject
     lateinit var dataSource: DataSource
@@ -122,7 +107,7 @@ class TransactionOutboxAtomicityIT {
             Claim(key = "sub", value = "synthetic-transfer-test-edge"),
         ],
     )
-    fun `a trusted synthetic transfer keeps its origin through initiation and terminal events`() {
+    fun `the ordinary route keeps both outbox events real even with a verified Edge marker`() {
         val payload = transferPayload(UUID.randomUUID())
         val created = submitTransfer(payload, tainted = true)
         assertThat(created.statusCode).isEqualTo(201)
@@ -130,12 +115,14 @@ class TransactionOutboxAtomicityIT {
 
         val events = awaitCompletionEvent(transactionId)
         assertThat(events.keys).containsExactlyInAnyOrder(INITIATED_EVENT, COMPLETED_EVENT)
-        assertThat(events.values.all { it.transactionSynthetic && it.outboxSynthetic }).isTrue()
+        assertThat(events.values).allMatch { !it.transactionSynthetic && !it.outboxSynthetic }
 
         val replayed = submitTransfer(payload, tainted = true)
         assertThat(replayed.statusCode).isEqualTo(201)
         assertThat(replayed.jsonPath().getString("id")).isEqualTo(transactionId.toString())
-        assertThat(submitTransfer(payload, tainted = false).statusCode).isEqualTo(409)
+        val unmarkedReplay = submitTransfer(payload, tainted = false)
+        assertThat(unmarkedReplay.statusCode).isEqualTo(201)
+        assertThat(unmarkedReplay.jsonPath().getString("id")).isEqualTo(transactionId.toString())
     }
 
     @Test
@@ -172,7 +159,9 @@ class TransactionOutboxAtomicityIT {
         val replay = submitCanaryTransfer(body, tainted = true, key = key)
         assertThat(replay.statusCode).isEqualTo(201)
         assertThat(replay.jsonPath().getString("id")).isEqualTo(id.toString())
-        assertThat(awaitCompletionEvent(id).values).allMatch { it.transactionSynthetic && it.outboxSynthetic }
+        val events = awaitCompletionEvent(id)
+        assertThat(events.keys).containsExactlyInAnyOrder(INITIATED_EVENT, COMPLETED_EVENT)
+        assertThat(events.values).allMatch { it.transactionSynthetic && it.outboxSynthetic }
     }
 
     private fun submitCanaryTransfer(payload: String, tainted: Boolean, key: String?): Response = RestAssured.given()
