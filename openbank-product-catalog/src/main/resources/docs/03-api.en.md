@@ -201,7 +201,8 @@ The signer is selected by `openbank.catalog.ir-signing.mode`: `disabled` (the de
 answers 409 and nothing is signed), `openbao` (OpenBao Transit `sign` on a dedicated key; the only
 deployment shape) or `hmac` (a shared-secret adapter accepted only in the dev and test launch modes;
 a production launch with it refuses to boot). Only a verified human may call `publish-ir`; the
-service checks this itself, independently of the OPA decision. A consumer verifies the signature with its own pinned-revision
+service checks this itself, independently of the OPA decision. A request by the draft author is
+refused before simulation or signing. A consumer verifies the signature with its own pinned-revision
 loader before evaluating a revision: it pins all five envelope fields, and any mismatch, missing
 copy or invalid signature fails closed (no evaluation, no posting), each counted as its own
 `outcome` of `openbank_product_revision_load_total` (`identity_mismatch` for a substituted
