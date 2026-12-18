@@ -82,8 +82,8 @@ class RecordOnlyTransactionService(
         // Each producer may record only its own kind of posting: interest cannot book a fee, billing
         // cannot book a transfer. After the ownership checks (a cross-producer replay is a
         // producer_conflict whatever its type), before the ledger is read.
-        // A synthetic-only producer is bound further, to configured (account, type) pairs.
-        val bound = policy.mayRecord(command.producer, command.accountId, command.type)
+        // A synthetic-only producer is bound further, to configured (account, type) pairs on the matching side.
+        val bound = policy.mayRecord(command.producer, command.accountId, command.type, command.side)
         if (command.type !in command.producer.allowedTypes || !bound) {
             reject(
                 command,

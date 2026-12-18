@@ -41,6 +41,15 @@ class RecordOnlyTransactionJournalOriginTest {
     private val seller = UUID.fromString("b0000000-0000-0000-0000-000000000001")
     private val debtor = UUID.fromString("b0000000-0000-0000-0000-000000000002")
     private val pairs = listOf("CREDIT:$seller", "DEBIT:$debtor")
+
+    /** Missing, empty or blank; and lists where one bad entry must also void the good ones next to it. */
+    private val unusable: List<List<String>?> = buildList {
+        add(null)
+        add(emptyList())
+        add(listOf(""))
+        add(listOf("  "))
+        listOf("*", "DEBIT:*", "FEE:$seller", "$seller", "credit:$seller").forEach { add(pairs + it) }
+    }
     private val day = LocalDate.of(2026, 11, 30)
     private val rows = mutableListOf<Transaction>()
     private val registry = SimpleMeterRegistry()
@@ -186,8 +195,13 @@ class RecordOnlyTransactionJournalOriginTest {
         assertThat(result.transaction.synthetic).isTrue()
     }
 
-    /** Records [type] on [account], whose ledger journal is otherwise exactly right, under [bindings]. */
-    private fun factoringBinding(type: TransactionType, account: UUID, bindings: List<String>?): Result<Boolean> {
+    /** Records [type] on [account]; the ledger journal matches the request exactly, [side] included. */
+    private fun factoringBinding(
+        type: TransactionType,
+        account: UUID,
+        bindings: List<String>?,
+        side: PocketSide = PocketSide.valueOf(type.name),
+    ): Result<Boolean> {
         val txId = UUID.randomUUID()
         val svc = service(
             txId,
@@ -195,10 +209,10 @@ class RecordOnlyTransactionJournalOriginTest {
             requireOrigin = false,
             synthetic = true,
             bindings = bindings,
-            line = LedgerJournalLineView(account, type.name, BigDecimal("9.00"), "CZK"),
+            line = LedgerJournalLineView(account, side.name, BigDecimal("9.00"), "CZK"),
         )
         val command = factoringCollection(txId)
-            .copy(type = type, side = PocketSide.valueOf(type.name), accountId = account)
+            .copy(type = type, side = side, accountId = account)
         return runCatching { runBlocking { svc.record(command) }.created }
     }
 
@@ -230,24 +244,39 @@ class RecordOnlyTransactionJournalOriginTest {
     }
 
     @Test
-    fun `factoring without any configured pair is refused`() {
-        listOf(null, emptyList<String>()).forEach {
+    fun `factoring with a side that differs from the type is refused, though the ledger line agrees with it`() {
+        assertNotBound(factoringBinding(TransactionType.CREDIT, seller, pairs, side = PocketSide.DEBIT))
+        assertNotBound(factoringBinding(TransactionType.DEBIT, debtor, pairs, side = PocketSide.CREDIT))
+    }
+
+    @Test
+    fun `factoring without a usable configuration is refused`() {
+        unusable.forEach {
             assertNotBound(factoringBinding(TransactionType.CREDIT, seller, it))
             assertNotBound(factoringBinding(TransactionType.DEBIT, debtor, it))
         }
     }
 
     @Test
-    fun `the pairs bind factoring only, the port default is closed and a malformed pair fails`() {
-        val unset = ConfiguredRecordOnlyPolicy(false, Optional.empty())
-        assertThat(unset.mayRecord(RecordOnlyProducer.INTEREST, pocket, TransactionType.INTEREST)).isTrue()
-        assertThat(unset.mayRecord(RecordOnlyProducer.BILLING, pocket, TransactionType.FEE)).isTrue()
-        assertThat(RecordOnlyPolicy { false }.mayRecord(RecordOnlyProducer.FACTORING, pocket, TransactionType.DEBIT))
-            .isFalse()
-        listOf("*", "DEBIT:*", "FEE:$pocket", "$pocket").forEach {
-            assertThat(runCatching { ConfiguredRecordOnlyPolicy(false, Optional.of(listOf(it))) }.exceptionOrNull())
-                .describedAs(it).isInstanceOf(IllegalArgumentException::class.java)
+    fun `interest and billing record whatever the factoring configuration says`() {
+        unusable.forEach { bindings ->
+            listOf(
+                RecordOnlyProducer.INTEREST to TransactionType.INTEREST,
+                RecordOnlyProducer.BILLING to TransactionType.FEE,
+            ).forEach { (producer, type) ->
+                val txId = UUID.randomUUID()
+                val svc = service(txId, producer.ledgerSubmitter(), requireOrigin = true, bindings = bindings)
+                val result = runBlocking { svc.record(billingFee(txId).copy(producer = producer, type = type)) }
+                assertThat(result.created).describedAs("%s with %s", producer, bindings).isTrue()
+            }
         }
+    }
+
+    @Test
+    fun `the port default is closed for factoring`() {
+        val default = RecordOnlyPolicy { false }
+        assertThat(default.mayRecord(RecordOnlyProducer.FACTORING, seller, TransactionType.CREDIT, PocketSide.CREDIT))
+            .isFalse()
     }
 
     @Test

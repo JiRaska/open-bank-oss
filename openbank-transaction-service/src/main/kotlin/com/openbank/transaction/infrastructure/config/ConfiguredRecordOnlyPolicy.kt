@@ -4,19 +4,27 @@
 
 package com.openbank.transaction.infrastructure.config
 
+import com.openbank.transaction.application.port.`in`.PocketSide
 import com.openbank.transaction.application.port.out.RecordOnlyPolicy
 import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.domain.model.TransactionType
+import io.quarkus.runtime.Startup
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.jboss.logging.Logger
 import java.util.Optional
 import java.util.UUID
 
 /**
  * `require-journal-origin` defaults to false: flipped only after interest and billing both send
  * `origin` (ADR-0392). `factoring-bindings` is the comma-separated closed set of `TYPE:account` pairs
- * factoring may record, for example `CREDIT:<seller>,DEBIT:<debtor>`; absent or empty means none.
+ * factoring may record, for example `CREDIT:<seller>,DEBIT:<debtor>`; absent or blank means none.
+ *
+ * One malformed pair also means none: factoring is refused as a whole, and interest and billing, which
+ * share this bean, go on. The error is logged at boot (@Startup); each refusal counts as
+ * `type_not_allowed` in [com.openbank.transaction.infrastructure.observability.MicrometerRecordOnlyMetrics].
  */
+@Startup
 @ApplicationScoped
 class ConfiguredRecordOnlyPolicy(
     @ConfigProperty(name = "openbank.transaction.record-only.require-journal-origin", defaultValue = "false")
@@ -24,14 +32,25 @@ class ConfiguredRecordOnlyPolicy(
     @ConfigProperty(name = "openbank.transaction.record-only.factoring-bindings")
     factoringBindings: Optional<List<String>>,
 ) : RecordOnlyPolicy {
-    // Parsed at construction, so a malformed pair fails loudly instead of matching nothing.
-    private val factoringPairs: Set<Pair<UUID, TransactionType>> =
-        factoringBindings.orElse(emptyList()).map(::parseBinding).toSet()
+    private val log = Logger.getLogger(ConfiguredRecordOnlyPolicy::class.java)
+
+    private val factoringPairs: Set<Pair<UUID, TransactionType>> = parse(factoringBindings.orElse(emptyList()))
 
     override fun requireJournalOrigin(): Boolean = requireJournalOrigin
 
-    override fun mayRecord(producer: RecordOnlyProducer, accountId: UUID, type: TransactionType): Boolean =
-        !producer.syntheticOnly || (accountId to type) in factoringPairs
+    override fun mayRecord(
+        producer: RecordOnlyProducer,
+        accountId: UUID,
+        type: TransactionType,
+        side: PocketSide,
+    ): Boolean = !producer.syntheticOnly || (type.name == side.name && (accountId to type) in factoringPairs)
+
+    private fun parse(bindings: List<String>): Set<Pair<UUID, TransactionType>> = try {
+        bindings.filter { it.isNotBlank() }.map(::parseBinding).toSet()
+    } catch (e: IllegalArgumentException) {
+        log.error("record-only.factoring-bindings is malformed: every factoring record is refused", e)
+        emptySet()
+    }
 
     private fun parseBinding(binding: String): Pair<UUID, TransactionType> {
         val type = TransactionType.valueOf(binding.substringBefore(':').trim())

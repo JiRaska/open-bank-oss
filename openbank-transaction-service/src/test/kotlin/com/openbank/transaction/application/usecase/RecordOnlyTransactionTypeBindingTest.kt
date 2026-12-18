@@ -45,32 +45,36 @@ class RecordOnlyTransactionTypeBindingTest {
     private val registry = SimpleMeterRegistry()
     private var ledgerReads = 0
 
-    private fun service(txId: UUID, producer: RecordOnlyProducer) = RecordOnlyTransactionService(
-        transactionRepository = Repo(rows),
-        ledgerJournals = object : LedgerJournalPort {
-            override suspend fun findJournal(journalId: UUID): LedgerJournalView {
-                ledgerReads++
-                return LedgerJournalView(
-                    id = journalId,
-                    transactionId = txId,
-                    status = "POSTED",
-                    entryDate = day,
-                    valueDate = day,
-                    lines = listOf(LedgerJournalLineView(pocket, "CREDIT", BigDecimal("1.00"), "CZK")),
-                    originSubmitter = producer.ledgerSubmitter(),
-                    synthetic = producer.syntheticOnly,
-                )
-            }
-        },
-        eventPublisher = Payloads,
-        metrics = MicrometerRecordOnlyMetrics(registry),
-        clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
-        policy = ConfiguredRecordOnlyPolicy(false, Optional.of(listOf("CREDIT:$pocket", "DEBIT:$pocket"))),
-    )
+    private fun sideOf(type: TransactionType) =
+        if (type == TransactionType.DEBIT) PocketSide.DEBIT else PocketSide.CREDIT
+
+    private fun service(txId: UUID, producer: RecordOnlyProducer, side: PocketSide = PocketSide.CREDIT) =
+        RecordOnlyTransactionService(
+            transactionRepository = Repo(rows),
+            ledgerJournals = object : LedgerJournalPort {
+                override suspend fun findJournal(journalId: UUID): LedgerJournalView {
+                    ledgerReads++
+                    return LedgerJournalView(
+                        id = journalId,
+                        transactionId = txId,
+                        status = "POSTED",
+                        entryDate = day,
+                        valueDate = day,
+                        lines = listOf(LedgerJournalLineView(pocket, side.name, BigDecimal("1.00"), "CZK")),
+                        originSubmitter = producer.ledgerSubmitter(),
+                        synthetic = producer.syntheticOnly,
+                    )
+                }
+            },
+            eventPublisher = Payloads,
+            metrics = MicrometerRecordOnlyMetrics(registry),
+            clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
+            policy = ConfiguredRecordOnlyPolicy(false, Optional.of(listOf("CREDIT:$pocket", "DEBIT:$pocket"))),
+        )
 
     private fun command(producer: RecordOnlyProducer, type: TransactionType, txId: UUID) = RecordOnlyTransactionCommand(
         producer = producer, transactionId = txId, journalId = txId, accountId = pocket,
-        side = PocketSide.CREDIT, amount = BigDecimal("1.00"), currencyCode = "CZK",
+        side = sideOf(type), amount = BigDecimal("1.00"), currencyCode = "CZK",
         type = type, description = "posting",
     )
 
@@ -78,7 +82,7 @@ class RecordOnlyTransactionTypeBindingTest {
     @MethodSource("allowed")
     fun `each producer records its allowed types`(producer: RecordOnlyProducer, type: TransactionType) {
         val txId = UUID.randomUUID()
-        val result = runBlocking { service(txId, producer).record(command(producer, type, txId)) }
+        val result = runBlocking { service(txId, producer, sideOf(type)).record(command(producer, type, txId)) }
         assertThat(result.created).isTrue()
         assertThat(result.transaction.type).isEqualTo(type)
         assertThat(result.transaction.isReversal).isEqualTo(type == TransactionType.REVERSAL)

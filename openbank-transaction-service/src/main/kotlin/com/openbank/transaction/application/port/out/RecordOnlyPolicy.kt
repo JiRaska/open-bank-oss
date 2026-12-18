@@ -4,6 +4,7 @@
 
 package com.openbank.transaction.application.port.out
 
+import com.openbank.transaction.application.port.`in`.PocketSide
 import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.domain.model.TransactionType
 import java.util.UUID
@@ -18,9 +19,10 @@ fun interface RecordOnlyPolicy {
     fun requireJournalOrigin(): Boolean
 
     /**
-     * Whether [producer] may record [type] against the customer pocket [accountId]. A synthetic-only
-     * producer is bound to configured (account, type) pairs; without any it may record nothing.
+     * Whether [producer] may record [type] against the [side] line of the customer pocket [accountId].
+     * A synthetic-only producer is bound to configured (account, type) pairs, and its type must name
+     * the side it records; without any pair it may record nothing.
      */
-    fun mayRecord(producer: RecordOnlyProducer, accountId: UUID, type: TransactionType): Boolean =
+    fun mayRecord(producer: RecordOnlyProducer, accountId: UUID, type: TransactionType, side: PocketSide): Boolean =
         !producer.syntheticOnly
 }
