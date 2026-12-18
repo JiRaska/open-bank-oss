@@ -58,18 +58,19 @@ line_evidence AS (
 -- transaction link has no index and deliberately scans every partition: a reversal recorded
 -- under a different entry date must still be found. If that scan exceeds statement_timeout the
 -- script errors (ON_ERROR_STOP) and emits nothing, so a slow database fails closed.
+-- Each branch carries the physical row key (id, entry_date) and both link flags, so UNION
+-- counts a row matching both links once and never re-reads a different row sharing its id.
 incoming_rows AS MATERIALIZED (
-    (SELECT r.id FROM :"ledger_schema".journal_entries r JOIN exact_journal j ON r.reversal_of = j.id LIMIT 2)
+    (SELECT r.id, r.entry_date, true AS journal_link,
+            coalesce(r.origin_reversal_of_transaction_id = j.transaction_id, false) AS transaction_link
+     FROM :"ledger_schema".journal_entries r JOIN exact_journal j ON r.reversal_of = j.id LIMIT 2)
     UNION
-    (SELECT r.id FROM :"ledger_schema".journal_entries r JOIN exact_journal j
+    (SELECT r.id, r.entry_date, coalesce(r.reversal_of = j.id, false) AS journal_link, true AS transaction_link
+     FROM :"ledger_schema".journal_entries r JOIN exact_journal j
          ON r.origin_reversal_of_transaction_id = j.transaction_id LIMIT 2)
 ),
 incoming_matches AS MATERIALIZED (
-    SELECT r.reversal_of = j.id AS journal_link,
-           coalesce(r.origin_reversal_of_transaction_id = j.transaction_id, false) AS transaction_link
-    FROM incoming_rows i JOIN :"ledger_schema".journal_entries r ON r.id = i.id CROSS JOIN exact_journal j
-    ORDER BY r.id
-    LIMIT 2
+    SELECT journal_link, transaction_link FROM incoming_rows ORDER BY id, entry_date LIMIT 2
 ),
 incoming_count AS (
     SELECT count(*) AS matches, count(*) FILTER (WHERE journal_link) AS journal_matches,

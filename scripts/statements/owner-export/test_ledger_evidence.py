@@ -259,6 +259,16 @@ def main():
             "observedCountLowerBound": 1, "journalLinkCountLowerBound": 1,
             "transactionLinkCountLowerBound": 1, "mayHaveMore": False,
         }
+        # A different row that shares the reversal's id on another date is not a reversal and
+        # must not be counted.
+        psql(f"""
+            INSERT INTO journal_entries (id, transaction_id, entry_date, value_date, status, created_by)
+            SELECT id, gen_random_uuid(), '2027-01-04', '2027-01-04', 'POSTED', '{ACCOUNT}'
+            FROM journal_entries WHERE reversal_of='{JOURNAL}';
+        """)
+        assert capture()["incomingReversals"] == reversed_journal["incomingReversals"]
+        psql(f"""DELETE FROM journal_entries WHERE entry_date='2027-01-04'
+                 AND id=(SELECT id FROM journal_entries WHERE reversal_of='{JOURNAL}');""")
         # Deliberately corrupt: V12 has a reversal inherit the original entry date. A row that does
         # not, in a later partition, must still be counted, which is why the query scans by transaction.
         psql(f"""
