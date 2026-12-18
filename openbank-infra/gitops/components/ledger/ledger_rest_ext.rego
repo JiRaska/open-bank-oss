@@ -299,6 +299,17 @@ allowed_reasons contains "service-balance-restriction-permit" if {
 	input.action in {"ledger.restriction.inspect", "ledger.restriction.permit", "ledger.restriction.revoke"}
 }
 
+# Factoring (sandbox) posts balanced funding and collection journals on its own Keycloak client
+# `openbank-factoring` and reads a journal back -> ledger.create + ledger.read. Never reverse, list,
+# trigger, replay, approve or close.
+# LIMITATION: the grant is per action, not per account or journal, because the OPA input does not
+# carry them. ledger-service must narrow it before factoring handles any real receivable.
+allowed_reasons contains "service-factoring-ledger-write" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-factoring")
+	input.action in {"ledger.create", "ledger.read"}
+}
+
 allowed_reasons contains "service-clearing-ledger-post" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-clearing")
@@ -317,6 +328,14 @@ allowed_reasons contains "service-transaction-ledger-write" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-transaction")
 	input.action in {"ledger.create", "ledger.reverse"}
+}
+
+# Record-only producers delegate the already-posted journal check to transaction-service.
+# Its own M2M identity therefore needs exactly ledger.read, never ledger.list or another write.
+allowed_reasons contains "service-transaction-record-only-ledger-read" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-transaction")
+	input.action == "ledger.read"
 }
 
 allowed_reasons contains "service-settlement-ledger-post" if {

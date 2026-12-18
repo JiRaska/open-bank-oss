@@ -1223,3 +1223,39 @@ added: the four eyes happen in legal-process before the call.
 **Effect today.** `openbank.ledger.restriction.legal-enforcement-enabled` stays `false`, so an
 enrolled LEGAL restriction blocks nothing at the ledger until S2b; the projection exercises the
 path and the revision fence only.
+
+## 2026-12-18 — Factoring and transaction identities (sandbox)
+
+**What changed.** `ledger_rest_ext.rego` gains `service-factoring-ledger-write` (`ledger.create` and
+`ledger.read` for `service-account-openbank-factoring`) and `service-transaction-record-only-ledger-read`
+(`ledger.read` for `service-account-openbank-transaction`). The factoring account joins
+`openbank.synthetic.trusted-principals`, and its pods join the ingress allow-list through
+`gen-network-policies.py: OUT_OF_TREE_CALLERS`. Factoring itself is not in this tree. The realm
+template declares its client with `ROLE_API` only, and the secret's source is recorded in
+`keycloak-realm-import-secret-sources.yaml`.
+
+**Elevation.** Both rules bind the account name to the verified client (`machine_named`). Rego tests
+deny factoring every other ledger action (reverse, list, trigger, replay, approve, close,
+restriction) and a token that carries only one half of the identity; dropping either grant, or adding
+an action, reddens the suite. Transaction stays denied on list. The pension-company ledger reuses
+this rule file but prohibits every machine it does not name, so neither grant reaches that book.
+
+**Tampering with the aggregates (the trust entry).** The factoring client marks every request synthetic.
+Without the entry its journals would be booked as real and enter the regulatory aggregates. The entry
+is broader than that use: the Ledger accepts the caller's marking and does not check it against the
+accounts posted to, and `ledger.create` is granted per action, not per account.
+
+This is acceptable only while factoring handles synthetic data only. **Before any real receivable**
+the trust entry must be removed or bound to synthetic accounts, and ledger-service itself must enforce
+which journals this identity may post. `check-synthetic-customer-identity.py` governs the entry: it
+admits the name in `ledger-service.yaml` only and refuses it in every other manifest. The second
+ledger instance (pension company) sets no trusted principals.
+
+**Transport to Temporal.** The factoring namespace may also reach the Temporal frontend. Temporal here
+has no per-namespace authorization for any caller, so an admitted caller can address every Temporal
+namespace. That is an existing limitation, not closed here.
+
+**Information disclosure.** `ledger.read` lets both identities read any journal by id, not only their
+own. The action has no ownership condition, as for settlement and treasury.
+
+**Rollback.** Revert the rules, the trust entry and the caller declaration together. Posted journals stay.

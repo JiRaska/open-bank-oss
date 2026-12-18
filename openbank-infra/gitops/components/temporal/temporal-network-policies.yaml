@@ -75,6 +75,8 @@ spec:
                   - kyb
                   # ADR-0334 S2/S5: pension-service's onboarding, transfer and exit workers poll temporal-frontend:7233.
                   - pension
+                  # factoring-service runs receivable funding and collection workflows.
+                  - factoring
                   - finops-agent
                   - devops-agent
                   - control-liveness-sentinel
