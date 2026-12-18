@@ -108,7 +108,6 @@ export const STATIC_ROUTE_INVENTORY: Record<string, { disposition: StaticRouteDi
   "/legal-process/protected-accounts": { disposition: "sidebar-navigation-smoke", path: "/legal-process/protected-accounts" },
   "/legal-process/replies": { disposition: "sidebar-navigation-smoke", path: "/legal-process/replies" },
   "/lending/compliance-packs": { disposition: "sidebar-navigation-smoke", path: "/lending/compliance-packs" },
-  "/lending/decline-reviews": { disposition: "sidebar-navigation-smoke", path: "/lending/decline-reviews" },
   "/lending": { disposition: "sidebar-navigation-smoke", path: "/lending" },
   "/lending/risk": { disposition: "sidebar-navigation-smoke", path: "/lending/risk" },
   "/loyalty/game": { disposition: "sidebar-navigation-smoke", path: "/loyalty/game" },

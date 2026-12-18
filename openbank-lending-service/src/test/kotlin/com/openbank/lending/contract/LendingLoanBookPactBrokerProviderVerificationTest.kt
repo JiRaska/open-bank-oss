@@ -13,9 +13,11 @@ import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactBroker
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
+import io.quarkus.redis.datasource.RedisDataSource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import jakarta.inject.Inject
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.extension.ExtendWith
  * `@Provider("openbank-lending-service")` class; both use [LoanBookPactState].
  */
 @QuarkusTest
+@TestProfile(DeclineReviewPactState.IntakeEnabled::class)
 @QuarkusTestResource(LendingLoanBookPactProviderVerificationTest.InMemoryKafkaResource::class)
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,
@@ -64,18 +67,28 @@ class LendingLoanBookPactBrokerProviderVerificationTest {
     @Inject
     lateinit var testIdentity: TestIdentityAssociation
 
+    @Inject
+    lateinit var redis: RedisDataSource
+
     /** Same negative-auth handling as the folder twin: no identity for the 401 interaction. */
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
-        if (context?.interaction?.providerStates?.any { it.name == LoanBookPactState.NO_IDENTITY } == true) {
-            testIdentity.setTestIdentity(null)
+        val states = context?.interaction?.providerStates.orEmpty().map { it.name }
+        when {
+            LoanBookPactState.NO_IDENTITY in states -> testIdentity.setTestIdentity(null)
+
+            DeclineReviewPactState.NAME in states ->
+                testIdentity.setTestIdentity(DeclineReviewPactState.edgeIdentity())
         }
         context?.verifyInteraction()
     }
 
     @State(LoanBookPactState.NAME)
     fun oneFixedLoan() = LoanBookPactState.seed()
+
+    @State(DeclineReviewPactState.NAME)
+    fun engineDeclinedApplication() = DeclineReviewPactState.seed(redis)
 
     @State(LoanBookPactState.NO_IDENTITY)
     fun noIdentity() {
