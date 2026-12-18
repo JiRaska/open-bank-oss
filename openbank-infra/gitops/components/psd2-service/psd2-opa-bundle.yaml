@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: psd2-service
     app.kubernetes.io/part-of: psd2
   annotations:
-    openbank.tech/policy-checksum: "90ceb1ae22602e30"
+    openbank.tech/policy-checksum: "4d860d4f729f395b"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1638,6 +1638,30 @@ data:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
+        - tier: write_proposal
+          resources:
+          - draft.ticket
+        deny:
+        - tier: write
+          resources:
+          - '*'
+        - tier: execute
+          resources:
+          - '*'
+    - id: vuln-intel-watcher
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - api.osv.dev
+      tools:
+        allow:
+        - tier: read
+          resources:
+          - prometheus
         - tier: read
           resources:
           - read.public_web

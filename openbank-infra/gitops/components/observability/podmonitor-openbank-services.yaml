@@ -99,6 +99,7 @@ spec:
       - psd2
       - referral
       - regulatory-obligations-watcher
+      - vuln-intel-watcher
       - release-steward
       - risk
       - sanctions

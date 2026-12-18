@@ -1472,6 +1472,7 @@ gates:
       - "openbank-transaction-service/"
       - "openbank-treasury-service/"
       - "openbank-vop-service/"
+      - "openbank-vuln-intel-watcher/"
       - "openbank-wealth-service/"
     selftest: |
       python3 .github/scripts/check-readiness-collectors-agree.py --self-test
@@ -2260,6 +2261,10 @@ gates:
       PostgresNoRecoveryPoint (mcp-synthetic-keycloak-db paged critical for 4 days with the
       annotation present). Re-verified 2026-12-01: self-test passes with the new cases, the real tree is clean (76 subjects), and
       run against origin/main's rules file the gate fails on exactly that cluster.
+      2026-12-17 — fourth rule (vuln-intel-watcher): a kill-switch-gated exemption
+      (KILL_SWITCH_GATED_EXEMPTIONS) holds only while the agent's Deployment sets its kill
+      switch to the literal "false". Self-test covers enabled, env absent and Deployment
+      absent; flipping vuln-intel-watcher's ENABLED to "true" in the real tree exits 1.
     min_subjects: 50
     selftest_inputs: ["openbank-infra/scripts/check-cnpg-backup-declared.py"]
     selftest: python3 openbank-infra/scripts/check-cnpg-backup-declared.py --self-test

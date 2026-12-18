@@ -2572,6 +2572,21 @@
       "pq": null
     },
     {
+      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fvuln-intel-watcher%2Fvuln-intel-watcher.yaml:Deployment%2Fvuln-intel-watcher%20%2F%20vuln-intel-watcher:default",
+      "kind": "verifier-pin",
+      "realm": null,
+      "signer": "bank",
+      "exposure": "internal",
+      "file": "openbank-infra/gitops/components/vuln-intel-watcher/vuln-intel-watcher.yaml",
+      "subject": "Deployment/vuln-intel-watcher / vuln-intel-watcher (env)",
+      "algorithm": "ES256",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
+    },
+    {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fwealth%2Fwealth-service.yaml:Deployment%2Fwealth-service%20%2F%20wealth-service:default",
       "kind": "verifier-pin",
       "realm": null,
