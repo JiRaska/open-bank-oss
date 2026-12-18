@@ -115,11 +115,13 @@ class EdgeAsyncApiPublisherSchemaTest {
                     ),
                 )
             }
+
             "openbank.credit.funnel.events" -> {
                 if (message.name != "credit.funnel.step") return null
                 CreditFunnelPublisher(mapper, emitter, clock, SimpleMeterRegistry())
                     .emit(UUID.fromString(partyId), "QUOTE", "QUOTE_REQUESTED")
             }
+
             "openbank.onboarding.funnel.events" -> {
                 if (message.name != "onboarding.funnel.step") return null
                 val publisher = OnboardingFunnelPublisher(mapper, emitter, clock, SimpleMeterRegistry())
@@ -138,12 +140,14 @@ class EdgeAsyncApiPublisherSchemaTest {
                     ),
                 )
             }
+
             "openbank.feedback.events" -> {
                 if (message.name != "feedback.submitted") return null
                 val publisher = FeedbackPublisher(mapper, emitter, clock, SimpleMeterRegistry())
                 publisher.emit(feedback(full = true))
                 publisher.emit(feedback(full = false))
             }
+
             else -> return null
         }
         return sink
