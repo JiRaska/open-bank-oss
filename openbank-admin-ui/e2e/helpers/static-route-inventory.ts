@@ -149,6 +149,7 @@ export const STATIC_ROUTE_INVENTORY: Record<string, { disposition: StaticRouteDi
   "/security/excellence": { disposition: "sidebar-navigation-smoke", path: "/security/excellence" },
   "/security/keys": { disposition: "sidebar-navigation-smoke", path: "/security/keys" },
   "/security/incidents": { disposition: "static-direct-load-smoke", path: "/security/incidents" },
+  "/security/vulnerabilities": { disposition: "static-direct-load-smoke", path: "/security/vulnerabilities" },
   "/security": { disposition: "sidebar-navigation-smoke", path: "/security" },
   "/segments/new": { disposition: "static-direct-load-smoke", path: "/segments/new" },
   "/segments": { disposition: "sidebar-navigation-smoke", path: "/segments" },
