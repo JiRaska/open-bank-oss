@@ -4,16 +4,8 @@
 
 package com.openbank.finrep.integration
 
-import com.openbank.finrep.application.port.inbound.GetXbrlCsvPreflightQuery
-import com.openbank.finrep.application.usecase.XbrlCsvPreflightService
-import com.openbank.finrep.domain.model.XbrlCsvBlocker
-import com.openbank.finrep.domain.model.XbrlCsvPreflight
-import com.openbank.finrep.domain.model.XbrlCsvPreflightState
 import com.openbank.libs.testing.containers.PostgresTestResource
-import io.mockk.coEvery
-import io.mockk.mockk
 import io.quarkus.test.common.QuarkusTestResource
-import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.restassured.module.kotlin.extensions.Extract
@@ -22,7 +14,11 @@ import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
+import org.hamcrest.Matchers.contains
+import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.everyItem
+import org.hamcrest.Matchers.hasItem
 import org.hamcrest.Matchers.hasSize
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -41,21 +37,7 @@ class SupervisorySubmissionApiIT {
 
     @BeforeEach
     fun preflight() {
-        val mock = mockk<XbrlCsvPreflightService>()
-        coEvery { mock.getPreflight(any()) } answers {
-            val q = firstArg<GetXbrlCsvPreflightQuery>()
-            val blocked = q.templateId == "F01.02"
-            XbrlCsvPreflight(
-                templateId = q.templateId,
-                period = q.asOf,
-                reportingFrameworkVersion = "4.2",
-                dpmVersion = "4.2.1",
-                taxonomyVersion = "4.2.0.0",
-                state = if (blocked) XbrlCsvPreflightState.BLOCKED else XbrlCsvPreflightState.READY_FOR_RENDERING,
-                blockers = if (blocked) listOf(XbrlCsvBlocker("INCOMPLETE_OFFICIAL_MAPPING", "gap")) else emptyList(),
-            )
-        }
-        QuarkusMock.installMockForType(mock, XbrlCsvPreflightService::class.java)
+        SubmissionDoubles.install(setOf("F01.02"))
     }
 
     @Test
@@ -65,16 +47,19 @@ class SupervisorySubmissionApiIT {
 
     @Test
     @TestSecurity(user = "viewer", roles = ["ROLE_VIEWER"])
-    fun `viewer cannot open a submission`() {
+    fun `viewer reads the register but cannot open a submission or read the figures`() {
         Given {
             contentType("application/json")
             body("""{"templateId":"F01.01","referencePeriod":"2026-03-31","revision":1}""")
         } When { post(path) } Then { statusCode(403) }
+        Given { this } When { get("$path/history") } Then { statusCode(200) }
+        // Authorization runs before the lookup, so an unknown id still answers 403, not 404.
+        Given { this } When { get("$path/00000000-0000-0000-0000-000000000099/package") } Then { statusCode(403) }
     }
 
     @Test
     @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
-    fun `open is idempotent, dry-run submit records an attempt and leaves the return PACKAGED`() {
+    fun `open is idempotent, four-eyes gates submit, a dry run leaves the return APPROVED`() {
         val body = """{"templateId":"F01.01","referencePeriod":"2026-06-30","revision":1}"""
         val id: String = Given {
             contentType("application/json")
@@ -95,10 +80,23 @@ class SupervisorySubmissionApiIT {
         Given { this } When { post("$path/$id/package") } Then {
             statusCode(200)
             body("state", equalTo("PACKAGED"))
+            body("packagedBy", equalTo("operator"))
         }
+        // Packaged but not approved: nothing unattested reaches the transport.
+        Given { this } When { post("$path/$id/submit") } Then {
+            statusCode(409)
+            body("code", equalTo("NOT_APPROVED"))
+        }
+        // The packager cannot approve their own package.
+        Given { this } When { post("$path/$id/approve") } Then {
+            statusCode(403)
+            body("message", containsString("segregation of duties"))
+        }
+        SecondPersonApproval.approve(id)
         Given { this } When { post("$path/$id/submit") } Then {
             statusCode(200)
-            body("state", equalTo("PACKAGED"))
+            body("state", equalTo("APPROVED"))
+            body("approvedBy", equalTo("checker"))
         }
         Given { this } When { get("$path/$id/attempts") } Then {
             statusCode(200)
@@ -113,6 +111,59 @@ class SupervisorySubmissionApiIT {
         } When { post("$path/$id/acknowledgement") } Then { statusCode(422) }
 
         assertDryRunRowsPersisted(id)
+    }
+
+    @Test
+    @TestSecurity(user = "checker", roles = ["ROLE_OPERATOR"])
+    fun `a second person approves over HTTP and the register, timeline and frozen package agree`() {
+        val id: String = Given {
+            contentType("application/json")
+            body("""{"templateId":"F01.01","referencePeriod":"2026-06-30","revision":7}""")
+        } When { post(path) } Then { statusCode(201) } Extract { path("id") }
+        val packageHash: String = Given { this } When { post("$path/$id/package") } Then {
+            statusCode(200)
+        } Extract { path("packageHash") }
+        // Someone else packaged it: this principal is the second pair of eyes.
+        jdbc {
+            it.createStatement().use { st ->
+                st.executeUpdate("update finrep_submission set packaged_by = 'maker' where id = '$id'::uuid")
+            }
+        }
+
+        Given { this } When { post("$path/$id/approve") } Then {
+            statusCode(200)
+            body("state", equalTo("APPROVED"))
+            body("approvedBy", equalTo("checker"))
+        }
+        Given {
+            queryParam("state", "APPROVED")
+            queryParam("templateId", "F01.01")
+            queryParam("limit", 200)
+        } When { get("$path/history") } Then {
+            statusCode(200)
+            body("data.id", hasItem(id))
+            body("data.state", everyItem(equalTo("APPROVED")))
+        }
+        Given { this } When { get("$path/$id/timeline") } Then {
+            statusCode(200)
+            body("kind", contains("OPENED", "PACKAGED", "APPROVED"))
+            body("[2].actor", equalTo("checker"))
+        }
+        val download = Given { this } When { get("$path/$id/package") } Then { statusCode(200) } Extract { response() }
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(download.asByteArray())
+            .joinToString("") { "%02x".format(it) }
+        assertThat(sha).isEqualTo(packageHash).isEqualTo(download.header("X-Content-SHA256"))
+        assertThat(download.asString()).startsWith("manifest=F01.01|2026-06-30|7|")
+    }
+
+    @Test
+    @TestSecurity(user = "auditor", roles = ["ROLE_AUDITOR"])
+    fun `an auditor reads the register but can change nothing`() {
+        Given { this } When { get("$path/history") } Then { statusCode(200) }
+        Given { queryParam("state", "FILED") } When { get("$path/history") } Then { statusCode(400) }
+        Given { queryParam("cursor", "garbage") } When { get("$path/history") } Then { statusCode(400) }
+        Given { queryParam("limit", 0) } When { get("$path/history") } Then { statusCode(400) }
+        Given { this } When { post("$path/00000000-0000-0000-0000-000000000099/approve") } Then { statusCode(403) }
     }
 
     @Test
@@ -149,7 +200,7 @@ class SupervisorySubmissionApiIT {
                 st.setString(1, id)
                 st.executeQuery().use { rs ->
                     assertThat(rs.next()).isTrue()
-                    assertThat(rs.getString(1)).isEqualTo("PACKAGED")
+                    assertThat(rs.getString(1)).isEqualTo("APPROVED")
                     assertThat(rs.getString(2)).hasSize(64)
                     assertThat(rs.getString(3)).isEqualTo("DRY_RUN")
                     assertThat(rs.getString(4)).isEqualTo("operator")
@@ -157,7 +208,7 @@ class SupervisorySubmissionApiIT {
                 }
             }
             conn.prepareStatement(
-                "select count(*) from finrep_submission where template_id = 'F01.01' and reference_period = ?",
+                "select count(*) from finrep_submission where template_id = 'F01.01' and reference_period = ? and revision = 1",
             ).use { st ->
                 st.setObject(1, LocalDate.parse("2026-06-30"))
                 st.executeQuery().use { rs ->

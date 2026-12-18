@@ -249,6 +249,9 @@ EXPECTED_CONTROLLERS = {
     ('default', 'Deployment:ledger-service', 'containers', 'c'): 'busybox:1.36',
     ('ledger', 'Deployment:ledger-service', 'containers', 'c'): 'busybox:1.36',
     ('ledger', 'Deployment:redis', 'containers', 'c'): 'busybox:1.36',
+    # ADR-0408 trivy scan-job exclusion: kept in trivy-system, rewritten anywhere else.
+    ('trivy-system', 'trivy-scan', 'containers', 'scanned'): 'ghcr.io/cloudnative-pg/postgresql:18.1',
+    ('default', 'trivy-lookalike', 'containers', 'scanned'): E + 'ghcr/cloudnative-pg/postgresql:18.1',
 }
 WANT = {**V1_IMAGES, **EXPECTED_CONTROLLERS}
 cel = imgs(sys.argv[1])
