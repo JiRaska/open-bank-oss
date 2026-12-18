@@ -167,11 +167,14 @@ export function foldFindings(rows: PromSample[], vex: VexIndex, kev: ReadonlySet
   return { findings, suppressed }
 }
 
-/** Distinct CVEs without any severity: not counted anywhere else, and not cleared by VEX. */
-export function countUnrated(unrated: PromSample[], counted: PromSample[], vex: VexIndex): number {
-  const known = new Set(counted.map(r => r.metric.vuln_id))
+/**
+ * Open CVEs without any severity that `open` does not already hold. Compare with the open
+ * findings, never with the raw rows: a CVE that VEX cleared in one image may be open in another.
+ */
+export function openUnrated(unrated: PromSample[], open: Finding[], vex: VexIndex, kev: ReadonlySet<string> | null): Finding[] {
+  const known = new Set(open.map(f => f.vulnId))
   const rows = unrated.filter(r => !known.has(r.metric.vuln_id)).map(r => ({ ...r, metric: { ...r.metric, severity: 'Medium' } }))
-  return foldFindings(rows, vex, null).findings.length
+  return foldFindings(rows, vex, kev).findings
 }
 
 export interface PostureInputs {
@@ -290,12 +293,13 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   const { rated, unrated } = rateByScore(i.unratedRows)
   const counted = [...i.vulnerabilityRows, ...rated]
   const { findings, suppressed } = foldFindings(counted, i.vex, i.kev)
+  const noSeverity = openUnrated(unrated, findings, i.vex, i.kev)
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0 }
   for (const f of findings) counts[f.severity] += 1
   const complete = cov.scanned === cov.running
   return {
-    state: complete ? 'ok' : 'partial', counts, unrated: countUnrated(unrated, counted, i.vex),
-    kev: kevKnown ? { state: 'ok', count: findings.filter(f => f.kev).length } : { state: 'unknown', count: null },
+    state: complete ? 'ok' : 'partial', counts, unrated: noSeverity.length,
+    kev: kevKnown ? { state: 'ok', count: [...findings, ...noSeverity].filter(f => f.kev).length } : { state: 'unknown', count: null },
     suppressedByVex: suppressed, observedAt, source: 'trivy-operator',
     reason: complete ? null : `${cov.running - cov.scanned}-of-${cov.running}-containers-unscanned`,
     coverage: { running: cov.running, scanned: cov.scanned },

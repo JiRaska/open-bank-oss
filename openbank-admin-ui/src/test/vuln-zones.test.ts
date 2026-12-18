@@ -7,7 +7,7 @@ import { parseZoneIndex, summariseZones, workloadKey, zonesOfFinding, type ZoneI
 import { zoneBarView, zoneState } from '@/components/security/VulnZones'
 import { badgeView } from '@/components/layout/VulnPostureBadge'
 import type { ImpactIndex } from '@/lib/security/vulnImpact'
-import { foldFindings, type PromSample } from '@/lib/security/vulnPosture'
+import { foldFindings, openUnrated, type PromSample } from '@/lib/security/vulnPosture'
 
 const ix: ZoneIndex = { generatedAt: '2026-12-18T15:00:00Z', zones: { 'a/ReplicaSet/web': 'internet', 'a/Pod/a-db': 'vault' } }
 const vuln = (id: string, kind: string, name: string, severity = 'Critical'): PromSample =>
@@ -41,7 +41,7 @@ describe('vulnerability zones', () => {
     const at = (generatedAt: string, zone = 'vault') => JSON.stringify({ generatedAt, zones: { a: zone } })
     const now = Date.parse('2026-12-20T00:00:00Z')
     expect(parseZoneIndex(at('2026-12-18T00:00:00Z'), now)).not.toBeNull()
-    for (const raw of ['', '{}', at('2026-12-18T00:00:00Z', 'moon'), at('x'), at('2026-12-01T00:00:00Z')]) expect(parseZoneIndex(raw, now)).toBeNull()
+    for (const raw of ['', '{}', at('2026-12-18T00:00:00Z', 'moon'), at('x'), at('2026-12-01T00:00:00Z'), at('2099-01-01T00:00:00Z')]) expect(parseZoneIndex(raw, now)).toBeNull()
   })
   it('lists the zones of a finding for the page filter', () => {
     const f = foldFindings(inputs.vulnerabilityRows, VEX, null).findings
@@ -71,6 +71,14 @@ describe('vulnerability zones', () => {
     const cleared = { fleet: { 'CVE-9': 'not_affected' as const }, components: {} }
     const ours = unrated.map(r => ({ ...r, metric: { ...r.metric, image_repository: 'openbank-web' } }))
     expect(summariseZones(inputs, cleared, null, ix, {}, ours)!.zones[0].unrated).toBe(0)
+  })
+  it('a verdict for one image never hides the same CVE, unrated, in another', () => {
+    const at = (name: string, severity: string) => ({ ...vuln('CVE-5', 'ReplicaSet', 'web-5d9f7c8b6d', severity), metric: { ...vuln('CVE-5', 'ReplicaSet', 'web-5d9f7c8b6d', severity).metric, image_repository: name } })
+    const vex = { fleet: {}, components: { 'x-service': { 'CVE-5': 'not_affected' as const } } }
+    const rated = [at('openbank-x-service', 'High')], unrated = [at('openbank-y-service', 'Unknown')]
+    const zone = summariseZones({ ...inputs, vulnerabilityRows: rated }, vex, new Set(['CVE-5']), ix, {}, unrated)!.zones[0]
+    expect(zone).toMatchObject({ counts: { high: 0 }, unrated: 1, kev: 1 })
+    expect(openUnrated(unrated, foldFindings(rated, vex, null).findings, vex, null)).toHaveLength(1)
   })
   it('splits the public zone by whom it serves', () => {
     const s = summariseZones(inputs, VEX, new Set(), { ...ix, audience: { 'a/ReplicaSet/web': 'customer' } })!

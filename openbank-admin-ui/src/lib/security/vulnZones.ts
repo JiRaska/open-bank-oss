@@ -7,7 +7,7 @@
 // must never be added up; the distinct total stays in PostureSummary.counts.
 
 import {
-  countUnrated, coverageKeys, foldFindings,
+  coverageKeys, foldFindings, openUnrated,
   type Finding, type PostureInputs, type PromSample, type Severity, type VexIndex,
 } from './vulnPosture'
 import { imageKey, type ImpactIndex } from './vulnImpact'
@@ -55,7 +55,8 @@ export function parseZoneIndex(raw: string, now = Date.now()): ZoneIndex | null 
   try {
     const j = JSON.parse(raw) as Partial<ZoneIndex>
     if (!j.generatedAt || !j.zones || typeof j.zones !== 'object') return null
-    if (!(now - Date.parse(j.generatedAt) <= ZONE_INDEX_MAX_AGE_MS)) return null
+    const age = now - Date.parse(j.generatedAt)
+    if (!(age >= -5 * 60 * 1000 && age <= ZONE_INDEX_MAX_AGE_MS)) return null
     const entries = Object.entries(j.zones)
     if (entries.length === 0 || entries.some(([, z]) => !ZONE_IDS.includes(z))) return null
     const audience = Object.fromEntries(Object.entries(j.audience ?? {}).filter(([, a]) => AUDIENCES.includes(a)))
@@ -95,13 +96,14 @@ export function summariseZones(
   const group = (has: (workload: string) => boolean): GroupPosture => {
     const rows = all.filter(r => has(keyOf(r.metric)))
     const { findings } = foldFindings(rows, vex, kev)
+    const unrated = openUnrated(unratedRows.filter(r => has(keyOf(r.metric))), findings, vex, kev)
     const byId = new Map<string, PromSample[]>()
     for (const r of rows) byId.set(r.metric.vuln_id, [...(byId.get(r.metric.vuln_id) ?? []), r])
     const own = containers.filter(c => has(c.workload))
     return {
-      counts: countBySeverity(findings), kev: kev ? findings.filter(f => f.kev).length : null,
+      counts: countBySeverity(findings), kev: kev ? [...findings, ...unrated].filter(f => f.kev).length : null,
       bundled: findings.filter(f => bundledOnly(f, byId.get(f.vulnId) ?? [], evidence)).length,
-      unrated: countUnrated(unratedRows.filter(r => has(keyOf(r.metric))), rows, vex),
+      unrated: unrated.length,
       running: own.length, scanned: own.filter(c => c.scanned).length,
     }
   }

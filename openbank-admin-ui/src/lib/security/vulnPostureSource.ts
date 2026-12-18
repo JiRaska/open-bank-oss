@@ -76,8 +76,8 @@ export async function vexIndex(): Promise<VexIndex> {
   }
 }
 
-/** A slow answer must not read as "posture unknown": the series count follows scan coverage. */
-const POSTURE_TIMEOUT_MS = 15_000
+/** A slow answer must not read as "posture unknown": the query reads every CVE of every workload. */
+const POSTURE_TIMEOUT_MS = 30_000
 
 async function settle(query: string): Promise<PromSample[] | null> {
   try { return await promQuery(query, fetch, POSTURE_TIMEOUT_MS) } catch { return null }
@@ -97,17 +97,32 @@ export type AssessedFinding = Finding & { impact: Impact | null; zones: ZoneKey[
 
 export interface PostureRead { summary: PostureSummary; findings: AssessedFinding[]; impactAt: string | null; zones: ZoneSummary | null }
 
-const READ_TTL_MS = 60_000
+/** Reports change at most daily per image and the badge refreshes every 5 minutes. */
+const READ_TTL_MS = 5 * 60_000
+/** Past this age an earlier read is no longer served while a new one runs. */
+const READ_MAX_AGE_MS = 15 * 60_000
 let shared: { at: number; read: Promise<PostureRead> } | null = null
 
-/** One read per minute for everyone: the badge is on every page. A failed posture is not kept. */
+let refreshing: Promise<PostureRead> | null = null
+
+/** One read for everyone: the badge is on every page. Only a counted posture is kept. */
 export function readPosture(now = Date.now()): Promise<PostureRead> {
-  if (shared && now - shared.at < READ_TTL_MS) return shared.read
-  const entry = { at: now, read: loadPosture(now) }
-  shared = entry
-  const drop = () => { if (shared === entry) shared = null }
-  entry.read.then(r => { if (r.summary.state === 'unknown') drop() }, drop)
-  return entry.read
+  const age = shared ? now - shared.at : Infinity
+  if (shared && age < READ_TTL_MS) return shared.read
+  refreshing ??= refresh(now)
+  if (shared && age < READ_MAX_AGE_MS) {
+    refreshing.catch(() => {})
+    return shared.read
+  }
+  return refreshing
+}
+
+async function refresh(now: number): Promise<PostureRead> {
+  try {
+    const read = await loadPosture(now)
+    if (read.summary.counts !== null) shared = { at: now, read: Promise.resolve(read) }
+    return read
+  } finally { refreshing = null }
 }
 
 async function loadPosture(now: number): Promise<PostureRead> {

@@ -22,7 +22,7 @@ const answer = async (q: string) =>
 
 beforeEach(() => { vi.resetModules(); promQuery.mockReset(); vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))) })
 
-it('shares one read for a minute and carries the title', async () => {
+it('shares one read for five minutes and carries the title', async () => {
   promQuery.mockImplementation(answer)
   const { readPosture } = await import('@/lib/security/vulnPostureSource')
   const [a, b] = await Promise.all([readPosture(NOW), readPosture(NOW + 1000)])
@@ -30,8 +30,21 @@ it('shares one read for a minute and carries the title', async () => {
   expect(a).toBe(b)
   expect(a.summary).toMatchObject({ state: 'ok', counts: { critical: 1, high: 1 }, unrated: 1 })
   expect(a.findings.map(f => [f.vulnId, f.title])).toEqual([['CVE-2', null], ['CVE-1', 'A title']])
-  await readPosture(NOW + 61_000)
-  expect(promQuery.mock.calls.length).toBe(calls * 2)
+  expect(await readPosture(NOW + 299_000)).toBe(a)
+  expect(promQuery.mock.calls.length).toBe(calls)
+})
+
+it('serves the earlier read while a new one runs, and only for a while', async () => {
+  promQuery.mockImplementation(answer)
+  const { readPosture } = await import('@/lib/security/vulnPostureSource')
+  const first = await readPosture(NOW)
+  const calls = promQuery.mock.calls.length
+  expect(await readPosture(NOW + 301_000)).toBe(first)
+  await vi.waitFor(() => expect(promQuery.mock.calls.length).toBe(calls * 2))
+  await vi.waitFor(async () => expect(await readPosture(NOW + 302_000)).not.toBe(first))
+  // Prometheus gone for good: after 15 minutes the old answer is not repeated as current.
+  promQuery.mockRejectedValue(new Error('timeout'))
+  expect((await readPosture(NOW + 301_000 + 16 * 60_000)).summary.state).toBe('unknown')
 })
 
 it('does not keep an unknown posture', async () => {
