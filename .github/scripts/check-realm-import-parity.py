@@ -78,7 +78,7 @@
 # WHAT IT DELIBERATELY DOES NOT DO
 #   It does not compare secret VALUES, and it must not: the template carries `__PLACEHOLDER__`
 #   tokens where the import artifact carries real client secrets and passwords. Only names are
-#   read — role names, clientIds, usernames — so this script's output is safe to publish into a
+#   read — role names, clientIds, usernames, authorization policy names and the clientIds they admit — so this script's output is safe to publish into a
 #   ConfigMap. Anything that diffed the documents wholesale would leak credentials into the
 #   drift report.
 #
@@ -128,7 +128,20 @@ BUILTIN_ROLES = frozenset({"offline_access", "uma_authorization", "uma_protectio
 # ---------------------------------------------------------------------------
 IMPORT_BASELINE: dict = {}
 
-DIMENSIONS = ("roles", "clients", "users")
+DIMENSIONS = ("roles", "clients", "users", "authorizations")
+
+
+def _policy_label(client_id: str, policy: dict) -> str:
+    """`client/policy`, and for a client policy also the clientIds it admits.
+
+    Who may act is the security-relevant part, so an artifact admitting one client more has to
+    differ. ClientIds only: no other policy config is published.
+    """
+    label = f"{client_id}/{policy['name']}"
+    if policy.get("type") == "client":
+        admitted = json.loads((policy.get("config") or {}).get("clients") or "[]")
+        label += f" admits {', '.join(sorted(admitted))}"
+    return label
 
 
 def _names(doc: dict) -> dict:
@@ -145,6 +158,12 @@ def _names(doc: dict) -> dict:
         "roles": role_names - BUILTIN_ROLES - {f"default-roles-{doc.get('realm', '').lower()}"},
         "clients": {c["clientId"] for c in (doc.get("clients") or [])} - BUILTIN_CLIENTS,
         "users": {u["username"] for u in (doc.get("users") or [])},
+        # Fine-grained policies and permissions, read off EVERY client: the built-in
+        # realm-management client is ignored above, yet it carries the ones that let customer-edge
+        # mint a passkey session, and an artifact without them breaks that login on a cold start.
+        "authorizations": {
+            _policy_label(c["clientId"], p) for c in (doc.get("clients") or [])
+            for p in ((c.get("authorizationSettings") or {}).get("policies") or [])},
     }
 
 
@@ -350,6 +369,24 @@ def _self_test() -> int:
         check("identical sets must be clean",
               run(_doc("openbank", ["R"], ["c"], ["u"]),
                   _doc("openbank", ["R"], ["c"], ["u"]), None) == 0)
+
+        # 1b. a permission on a BUILT-IN client is compared although the client itself is ignored
+        permitted = _doc("openbank")
+        permitted["clients"] = [{"clientId": "realm-management", "authorizationSettings": {
+            "policies": [{"name": "exchange"}]}}]
+        check("a permission the artifact lacks must be red",
+              run(permitted, _doc("openbank"), None) == 1)
+        def admits(*who):
+            d = _doc("openbank")
+            d["clients"] = [{"clientId": "realm-management", "authorizationSettings": {"policies": [
+                {"name": "p", "type": "client", "config": {"clients": json.dumps(who)}}]}}]
+            return d
+        check("an artifact policy admitting one more client must be red",
+              run(admits("a"), admits("a", "b"), None) == 1)
+        check("the order of admitted clients does not matter",
+              run(admits("a", "b"), admits("b", "a"), None) == 0)
+        check("the same permission on both sides must be clean",
+              run(permitted, permitted, None) == 0)
 
         # 2. an unbaselined realm is held to full parity — a role the artifact lacks is red.
         check("declared-not-imported role must be red without a baseline",

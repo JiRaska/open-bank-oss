@@ -101,7 +101,9 @@ def template_roles(root: pathlib.Path) -> dict:
             raise SystemExit(f"{p}: no `realm` key — cannot tell which realm it describes")
         roles = doc.get("roles", {}) or {}
         names = {r["name"] for r in (roles.get("realm") or [])}
-        for client_roles in (roles.get("client", {}) or {}).values():
+        for client, client_roles in (roles.get("client", {}) or {}).items():
+            if client == "realm-management":  # Keycloak's own roles, which the live capture skips too
+                continue
             names |= {r["name"] for r in client_roles or []}
         out.setdefault(realm, set())
         out[realm] |= names
