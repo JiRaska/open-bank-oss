@@ -80,8 +80,10 @@ revision and lets a consumer load it only after verification.
   `BROKEN_UNSIGNED`. Every verdict is its own `DualIrVerdict` value.
   `ObservedIrMlDsaCutover` is in memory and empty on every boot, so the key
   marker from configuration is the mandatory control; a consumer with a store
-  should derive the cutover from it. No consumer calls this verifier yet:
-  billing, interest and simulation verify the classical half only (#18533).
+  should derive the cutover from it. Consumers reach it through
+  `ConsumerIrSignatureVerifier` (#18533): only configured classical key ids
+  verify, and `PinnedRevisionLoader` passes a copy's ML-DSA half to it, so a
+  revision under a dual-required key without a valid half is refused.
 - `HmacIrSigner` (HMAC-SHA256) is for development and tests only. A shared
   secret cannot show who signed, so a deployment must use the Transit signer.
 - `PinnedRevisionLoader.load(pin)` loads a revision by its full

@@ -423,6 +423,11 @@ openbao:
       issue: 16754
       review_by: 2027-02-19
     - kind: openbao
+      names: [keycloak/vuln-intel-watcher, vuln-intel-watcher]
+      reason: "vuln-intel-watcher (ADR-0408 S4) is new: its Keycloak client secret and its issues-only GitHub token are seeded by the owner when the agent is first deployed; every consuming env ref is optional, so the pod runs blind and files nothing until then"
+      issue: 19202
+      review_by: 2027-03-17
+    - kind: openbao
       names:
         - mcp-synthetic-sandbox/balance-mcp-oidc-trust
         - mcp-synthetic-sandbox/balance-mcp-read-origins

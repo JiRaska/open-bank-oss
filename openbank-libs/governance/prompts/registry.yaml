@@ -168,6 +168,12 @@ charters:
     source: openbank-regulatory-obligations-watcher LlmObligationAssessor (systemPrompt, packaged by build.gradle.kts)
     placeholders: []
 
+  - id: vuln-intel-watcher
+    status: registered
+    prompts: [system.v1]
+    source: openbank-vuln-intel-watcher LlmTriageNoteWriter (systemPrompt, packaged by build.gradle.kts)
+    placeholders: []
+
   - id: treasury-dealing-assistant
     status: pending
     reason: >-

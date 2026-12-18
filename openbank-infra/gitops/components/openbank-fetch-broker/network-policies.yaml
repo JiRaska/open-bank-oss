@@ -47,6 +47,9 @@ spec:
               kubernetes.io/metadata.name: regulatory-obligations-watcher
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: vuln-intel-watcher
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: admin-ui
       ports:
         - protocol: TCP

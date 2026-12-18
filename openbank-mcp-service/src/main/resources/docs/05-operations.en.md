@@ -85,6 +85,8 @@ The masker replaces the entire value of Transaction’s `sourceBookingContext` a
 for ledger reconciliation, and MCP tools do not receive their nested identifiers or attributes.
 Account standing's `restrictionReason` (#18548) passes only as its closed code (`ACCOUNT_RESTRICTED`,
 `ACCOUNT_RESTRICTION_UNKNOWN`). Any free-text value in that field is masked to `***`.
+Transaction's `exchangeLegs` (#19052) passes the amount, currency and `DBIT`/`CRDT` direction of both
+legs of a currency exchange between pockets. Any free-text `direction` is masked to `***`.
 The sanitiser walks every string value and every object key in the result. A key the sanitiser had
 to change is dropped when its cleaned form names another entry, so it can never shadow one. It does not use a list
 of free-text field names, so a field a new tool adds is covered without an edit here. For each

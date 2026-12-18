@@ -139,7 +139,6 @@
 1 openbank-infra/gitops/components/pact-broker/pact-broker.yaml|pactfoundation/pact-broker
 1 openbank-infra/gitops/components/pact-broker/postgres.yaml|ghcr/cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/party/namespace.yaml|cloudnative-pg/postgresql
-1 openbank-infra/gitops/components/party/party-service.yaml|open-feature/flagd
 1 openbank-infra/gitops/components/party/party-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/party/redis.yaml|valkey/valkey
 11 openbank-infra/gitops/components/payments/payments-services.yaml|openpolicyagent/opa
