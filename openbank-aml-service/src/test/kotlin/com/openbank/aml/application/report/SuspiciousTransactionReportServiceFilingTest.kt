@@ -51,9 +51,10 @@ class SuspiciousTransactionReportServiceFilingTest {
         Clock.fixed(now, ZoneOffset.UTC),
     )
 
-    private fun file(reference: String?, filedAt: Instant?, receipt: String? = null): SuspiciousTransactionReport = runBlocking {
-        service.recordFiling(reportId, reference, filedAt, "CONFIRMED_SUSPICION", "carol", receipt)
-    }
+    private fun file(reference: String?, filedAt: Instant?, receipt: String? = null): SuspiciousTransactionReport =
+        runBlocking {
+            service.recordFiling(reportId, reference, filedAt, "CONFIRMED_SUSPICION", "carol", receipt)
+        }
 
     @Test
     fun `missing or blank FAU reference is a 400-class refusal and nothing is saved`() {
