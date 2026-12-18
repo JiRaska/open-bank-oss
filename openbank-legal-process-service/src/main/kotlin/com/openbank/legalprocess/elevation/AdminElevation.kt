@@ -66,8 +66,10 @@ internal data class AdminElevation(
         status == ElevationStatus.PENDING_APPROVAL && now.isBefore(requestedAt.plus(PENDING_TTL))
 }
 
+private const val PENDING_TTL_MINUTES = 60L
+
 /** ADR-0406 D2: how long a request waits for a second admin before it expires. */
-internal val PENDING_TTL: Duration = Duration.ofMinutes(60)
+internal val PENDING_TTL: Duration = Duration.ofMinutes(PENDING_TTL_MINUTES)
 
 /** A request validated against ADR-0406 D1/D2; every failure is a 400 with this message. */
 internal data class ElevationRequest(
