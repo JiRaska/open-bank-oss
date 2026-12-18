@@ -16,6 +16,7 @@ import com.openbank.libs.spend.SpendCategory
 import com.openbank.libs.synthetic.SyntheticTransferDirection
 import com.openbank.libs.web.SYNTHETIC_TAINT_PROPERTY
 import com.openbank.libs.web.SyntheticTaintContext
+import com.openbank.libs.web.SyntheticTaintRelay
 import com.openbank.transaction.application.port.`in`.GetTransactionQuery
 import com.openbank.transaction.application.port.`in`.InitiateTransactionCommand
 import com.openbank.transaction.application.port.`in`.ListTransactionsQuery
@@ -50,6 +51,7 @@ import jakarta.ws.rs.core.Context
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.core.SecurityContext
+import org.eclipse.microprofile.config.Config
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
 import java.math.BigDecimal
@@ -57,6 +59,8 @@ import java.net.URI
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
+
+private const val SYNTHETIC_TRANSFER_RELAY_ENABLED = "openbank.synthetic-transfer.relay-enabled"
 
 /**
  * Access control (K7 / ADR-0018): transaction history is customer financial data, so **no endpoint
@@ -82,6 +86,9 @@ class TransactionResource(
 
     @Inject
     lateinit var clock: Clock
+
+    @Inject
+    lateinit var relayConfig: Config
 
     @GET
     @RolesAllowed(Roles.API, Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN)
@@ -188,6 +195,7 @@ class TransactionResource(
 
     @POST
     @Path("/synthetic-transfer")
+    @SyntheticTaintRelay("openbank-edge", enabledProperty = SYNTHETIC_TRANSFER_RELAY_ENABLED)
     @RolesAllowed(Roles.API, Roles.OPERATOR)
     @Authorize(action = "transaction.create", resource = "")
     @Operation(summary = "Initiate the customer-edge synthetic own-account transfer")
@@ -197,6 +205,12 @@ class TransactionResource(
         @Context securityContext: SecurityContext,
         @Context requestContext: ContainerRequestContext,
     ): Response {
+        val relayEnabled = runCatching {
+            relayConfig.getOptionalValue(SYNTHETIC_TRANSFER_RELAY_ENABLED, Boolean::class.javaObjectType)
+                .orElse(false)
+        }.getOrDefault(false)
+        if (!relayEnabled) throw ForbiddenException("Synthetic transfer relay is disabled")
+
         val trustedSynthetic = taintContext.tainted || requestContext.getProperty(SYNTHETIC_TAINT_PROPERTY) == true
         val client = ServiceAccountIdentity.verifiedClientId(securityContext.userPrincipal)
         if (!trustedSynthetic || client != "openbank-edge") {
@@ -444,7 +458,11 @@ data class TransactionResponse(
     val sourceBookingContext: com.openbank.libs.market.BookingContext? = null,
     @field:JsonInclude(JsonInclude.Include.NON_NULL)
     val targetBookingContext: com.openbank.libs.market.BookingContext? = null,
+    @field:JsonInclude(JsonInclude.Include.NON_NULL)
+    val exchangeLegs: List<ExchangeLegResponse>? = null,
 )
+
+data class ExchangeLegResponse(val currencyCode: String, val amount: BigDecimal, val direction: String)
 
 /**
  * Public identity of the merchant behind a card transaction.
@@ -556,6 +574,7 @@ private fun Transaction.toResponse(
         ?.let { overrides[it] }
         ?.takeIf { SpendCategory.isKnown(it) }
     val resolved = mine ?: merchantCategory ?: catalogue?.category
+    val sameAccount = sourceAccountId != null && sourceAccountId == targetAccountId
     return TransactionResponse(
         id = id,
         referenceNumber = referenceNumber,
@@ -582,6 +601,16 @@ private fun Transaction.toResponse(
         },
         sourceBookingContext = sourceBookingContext,
         targetBookingContext = targetBookingContext,
+        // A pocket exchange has one IBAN for both deposit-control legs. The transaction's
+        // top-level amount is the buy leg; the ledger debits the separately stored sell amount.
+        exchangeLegs = if (type == TransactionType.TRANSFER && sameAccount && baseAmount.currency != amount.currency) {
+            listOf(
+                ExchangeLegResponse(baseAmount.currency.code, baseAmount.amount, "DBIT"),
+                ExchangeLegResponse(amount.currency.code, amount.amount, "CRDT"),
+            )
+        } else {
+            null
+        },
         merchant = catalogue?.toResponse(
             location = parsed?.cityToken?.let { locations["${parsed.key}|$it"] },
         ),

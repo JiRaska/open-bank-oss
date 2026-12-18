@@ -209,6 +209,13 @@ The `providerPactTest` task uses a separate Kotlin compilation for the provider 
 ordinary test compilation, so provider tests can use main's `internal` ISDS fixtures without
 making those fixtures public.
 
+## Observability
+
+The Quarkus OpenTelemetry extension traces service requests. The blocking Agroal datasource also
+sets `quarkus.datasource.jdbc.telemetry: true`, because JDBC spans are opt-in; this makes the SQL
+operations inside request transactions visible in the same trace. The restriction-confirmation
+trace contract covers the business update, both outbox writes, and the audit insert.
+
 ## Test JVM heap budget
 
 The trace-contract IT boots a second Quarkus application in the forked test JVM. Fleet-wide

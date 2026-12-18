@@ -3,6 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.statement.infrastructure.client
 
+import com.openbank.statement.domain.model.CreditDebit
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.helpers.test.UniAssertSubscriber
 import org.assertj.core.api.Assertions.assertThat
@@ -88,6 +89,28 @@ class BookedEntryRestAdapterTest {
 
         assertThat(entries).hasSize(218)
         assertThat(entries).allSatisfy { assertThat(it.currency).isEqualTo("EUR") }
+    }
+
+    @Test
+    fun `exchange prints each booked amount with its own pocket direction`() {
+        val exchange = dto(1, currency = "EUR").copy(
+            targetAccountId = accountId.toString(),
+            exchangeLegs = listOf(
+                ExchangeLegDto("CZK", BigDecimal("251.40"), CreditDebit.DBIT),
+                ExchangeLegDto("EUR", BigDecimal("10.00"), CreditDebit.CRDT),
+            ),
+        )
+        val adapter = BookedEntryRestAdapter(PagingFakeClient(listOf(exchange)))
+
+        val sell = adapter.bookedEntries(accountId, "CZK", from, to).await().indefinitely().single()
+        val buy = adapter.bookedEntries(accountId, "EUR", from, to).await().indefinitely().single()
+        val unrelated = adapter.bookedEntries(accountId, "GBP", from, to).await().indefinitely()
+
+        assertThat(sell.amount).isEqualByComparingTo("251.40")
+        assertThat(sell.creditDebit).isEqualTo(CreditDebit.DBIT)
+        assertThat(buy.amount).isEqualByComparingTo("10.00")
+        assertThat(buy.creditDebit).isEqualTo(CreditDebit.CRDT)
+        assertThat(unrelated).isEmpty()
     }
 
     @Test

@@ -52,6 +52,12 @@ Sdílené knihovny a služby používají Quarkus **3.40.1.1 LTS** ze stejného 
 
 `RedisApprovalStoreProducer` (`ApprovalStore` pro čtyři oči, zapíná `openbank.approval.store: redis`) a `OpaPolicyDecisionPointProducer` (PDP pro OPA sidecar, zapíná `openbank.authz.opa-pdp-producer.enabled: true`) jsou podmíněné `@IfBuildProperty` a bez vlastnosti vypnuté. Ani jeden není `@DefaultBean`: služba, která je zapne a zároveň si ponechá vlastního producenta, neprojde `quarkusBuild` kvůli nejednoznačné závislosti. Na přítomnosti beanu záleží, protože `AuthorizeInterceptor` zapíná čtyři oči, jakmile `ApprovalStore` existuje.
 
+## Volitelný backend úložiště objektů
+
+`PostgresBlobStore` a `ObjectStoreBlobRepository` používají Hibernate Reactive Panache. `openbank-libs-runtime` deklaruje rozšíření Panache pro Kotlin jako `compileOnly`, takže služba s jiným backendem úložiště objektů Panache nepřebírá do runtime classpath. Adaptér i jeho CDI repository se zapnou pouze tehdy, když je build-time vlastnost `openbank.objectstore.backend=postgres` výslovně nastavena (`@IfBuildProperty`, `enableIfMissing=false`). Služba zvolící S3 nemá Postgres repository bean ve svém CDI kontejneru a může běžet bez tříd Panache. ORM může sdílenou entitu přesto indexovat; startup warm-up ji přeskočí, pokud Postgres adaptér není aktivní.
+
+Služba používající Postgres musí přidat runtime závislost Panache a vlastní migraci pro `object_store_blobs`. Document-service volí Postgres a tabulku vytváří migrací `V4__add_object_store_blobs.sql`; customer-edge volí S3 a sama dodává závislost AWS SDK.
+
 ## Trace kontext outboxu
 
 `PanacheOutboxEntityTraced` (libs-runtime) rozšiřuje entitu outboxu v2 o nullable sloupec `trace_context` s W3C `traceparent`, který při zápisu řádku zachytí `TraceparentCapture`. `OutboxEntry.traceparent` ho přenese do dispatcheru a `OutboxKafkaHeaders` ho vydá jako Kafka hlavičku `traceparent`. Služba ho přebírá dobrovolně spolu s migrací `ALTER TABLE ... ADD COLUMN trace_context TEXT`; základy v1 a v2 se nemění, protože namapovaný sloupec, který tabulka nemá, shodí každý SELECT.

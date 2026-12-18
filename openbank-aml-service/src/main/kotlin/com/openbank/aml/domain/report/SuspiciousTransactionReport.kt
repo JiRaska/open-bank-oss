@@ -56,6 +56,8 @@ data class SuspiciousTransactionReport(
     val filedAt: Instant? = null,
     val filingRecordedBy: String? = null,
     val filingRecordedAt: Instant? = null,
+    /** Lower-case hex SHA-256 of the FAÚ filing receipt, when the officer supplied one. */
+    val filingReceiptSha256: String? = null,
     val withdrawnBy: String? = null,
     val withdrawnAt: Instant? = null,
     /** Set when the report closes: on filing and on withdrawal. */
@@ -82,6 +84,8 @@ data class SuspiciousTransactionReport(
     /**
      * Records a filing performed outside the system. [filedAt] is when the officer filed it and may
      * not be in the future or before the approval; [recordedAt] is when it was written down here.
+     * [reference] is the FAÚ submission/registration number; [receiptSha256], when given, is the
+     * hex SHA-256 of the FAÚ receipt document and must be exactly 64 hex characters.
      */
     fun recordFiling(
         reference: String,
@@ -89,6 +93,7 @@ data class SuspiciousTransactionReport(
         officer: String,
         recordedAt: Instant,
         outcome: OutcomeLabel,
+        receiptSha256: String? = null,
     ): SuspiciousTransactionReport {
         requireState(ReportState.APPROVED)
         if (officer.isBlank()) throw MakerCheckerViolation("a filing is recorded by a named officer")
@@ -97,12 +102,16 @@ data class SuspiciousTransactionReport(
         }
         require(!filedAt.isAfter(recordedAt)) { "a filing cannot be recorded before it happened" }
         require(!filedAt.isBefore(checkNotNull(approvedAt))) { "a report cannot be filed before it was approved" }
+        require(receiptSha256 == null || SHA256_HEX.matches(receiptSha256)) {
+            "receiptSha256 must be a hex SHA-256 (64 hex characters)"
+        }
         return copy(
             state = ReportState.FILED,
             filingReference = reference.trim(),
             filedAt = filedAt,
             filingRecordedBy = officer,
             filingRecordedAt = recordedAt,
+            filingReceiptSha256 = receiptSha256?.lowercase(),
             outcome = outcome,
             updatedAt = recordedAt,
         )
@@ -130,6 +139,7 @@ data class SuspiciousTransactionReport(
         const val MAX_NARRATIVE = 8_000
         const val MAX_LINKS = 200
         const val MAX_REFERENCE = 128
+        private val SHA256_HEX = Regex("^[0-9a-fA-F]{64}$")
 
         fun draft(
             id: UUID,

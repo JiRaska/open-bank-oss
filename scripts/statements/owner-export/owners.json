@@ -5,7 +5,13 @@
     "README.md": {"producers": []},
     "test_fixture.py": {"producers": []},
     "billing-assessed-receipt.sql": {"producers": ["openbank-billing-service"]},
+    "billing-assessed-receipt-pair.sql": {"producers": ["openbank-billing-service"]},
     "interest-capitalization-receipt.sql": {"producers": ["openbank-interest-service"]},
+    "ledger-journal-evidence.md": {"producers": []},
+    "test_ledger_evidence.py": {"producers": []},
+    "ledger-journal-evidence.sql": {"producers": ["openbank-ledger-service"]},
+    "ledger-partition-observation.sql": {"producers": ["openbank-ledger-service"]},
+    "interest-capitalization-receipt-pair.sql": {"producers": ["openbank-interest-service"]},
     "statement-registry.sql": {"producers": ["openbank-statement-service"]}
   }
 }

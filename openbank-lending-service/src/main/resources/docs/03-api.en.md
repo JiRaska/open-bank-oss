@@ -1,6 +1,6 @@
 # API
 
-The REST contract is formalized in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version 1.47.0`). Swagger UI is served at `/api/docs`. All paths are versioned under `/api/v1` (ADR-0048: the OpenAPI `major` == `openbank.api.version` == URL `/api/v{N}`).
+The REST contract is formalized in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version 1.47.1`). Swagger UI is served at `/api/docs`. All paths are versioned under `/api/v1` (ADR-0048: the OpenAPI `major` == `openbank.api.version` == URL `/api/v{N}`).
 
 Base path: `/api/v1/lending`. All endpoints require a Keycloak bearer JWT (`bearerAuth`).
 
@@ -94,7 +94,7 @@ their bodies contain no proposer, checker or disburser identity. Status mapping 
 
 ## Human review of an engine decline
 
-GDPR Art. 22(3), EU AI Act Art. 86 and EBA/GL/2020/06 par. 54: a customer whose application the decision engine declined can ask for a person to look at it. A declined application stays `DECLINED` (terminal, ADR-0211 D1); the review is its own record.
+A customer whose application the decision engine declined can request human review, and a person decides it. Not supported yet: expressing a view, contesting the decline with a statement, and receiving a reason for the outcome. A declined application stays `DECLINED` (terminal, ADR-0211 D1); the review is its own record.
 
 | Endpoint | Method | Caller | Notes |
 |---|---|---|---|
@@ -103,11 +103,14 @@ GDPR Art. 22(3), EU AI Act Art. 86 and EBA/GL/2020/06 par. 54: a customer whose 
 | `/decline-reviews/{id}/decision` | `POST` | `ROLE_CREDIT_RISK`, `ROLE_ADMIN` (humans) | `{outcome: CONFIRMED\|OVERTURNED, reason}`. Reason mandatory (10-512 chars). `Idempotency-Key` required (a retry answers 409 `REVIEW_ALREADY_DECIDED`). 409 `REVIEW_ALREADY_DECIDED` / `SELF_REVIEW` (principal name equals the party id only; no staff-to-party mapping exists) / `SUCCESSOR_NOT_ORIGINABLE` (an overturn intake would refuse today; the review stays open). The successor gets a recomputed first due date and today's compliance pack, but keeps the original rate and has no engine evaluation of its own |
 
 - **Only an engine decline is reviewable**: `DECLINED` with a stored engine outcome `DECLINE` and no recorded human decider. A decline a person made or confirmed is never looped back.
+- Replay records are scoped to the customer party. The same key for the same party replays the original response; a fresh key returns the existing review.
 - **At most once per application** (unique in the schema); a repeat returns the existing review. The window is `lending.decline-review.window-days` (env `LENDING_DECLINE_REVIEW_WINDOW_DAYS`, **default 30**), counted from the engine's evaluation time.
-- **The reviewer is not bound by the engine outcome** but sees it: the engine's reason codes and policy versions are snapshotted on the review when it is requested. The reviewer is the JWT subject and must not be the applicant.
+- **The reviewer is not bound by the engine outcome** but sees it: the engine's reason codes and policy versions are snapshotted on the review when it is requested. The reviewer is recorded by the JWT principal name. The only conflict check is that this name must differ from the applicant's party id. Nothing links a member of staff to a party, so a reviewer who is also the applicant is not detected.
 - **CONFIRMED** records the human decision; nothing else changes. **OVERTURNED** does not resurrect the declined application: it opens a *successor* application in `FOUR_EYES` (carried-forward facts, no engine evidence copied), linked both ways (`loan_decline_review.successor_application_id`, `loan_application.predecessor_application_id`) with the reviewer recorded as proposer. The credit decision is then made by the existing four-eyes decision, whose approver must differ from the proposer, so the reviewer cannot approve it.
 - **Events** (outbox, `schemaVersion` 1, identifiers and machine codes only, never the reviewer's free text): `credit.decline_review.requested`, `credit.decline_review.confirmed`, `credit.decline_review.overturned`; an overturn also emits `credit.application.transition` for the successor.
-- **Not yet reachable by a customer**: the customer-edge proxy route and the admin-ui review screen are follow-ups.
+- **What the customer sees**: the review status only. A repeat request with a new key returns the current status.
+- **Before the app offers this**: the customer app must not offer the review until a customer can attach a statement that the reviewer sees.
+- **Clients**: these endpoints serve customer-edge and staff tools. Whether a given environment exposes them to customers or reviewers depends on the customer-edge and admin-ui releases deployed there.
 
 ## Customer-edge caller identity
 
