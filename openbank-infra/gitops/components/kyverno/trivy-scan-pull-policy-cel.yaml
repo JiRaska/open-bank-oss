@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Trivy Operator scan pods may pull the image they scan (ADR-0408 D1).
+#
+# With command=filesystem the operator runs the scanned workload's image with
+# imagePullPolicy Never, but it does not always pin the scan Job to that workload's node.
+# A pod the scheduler places elsewhere then fails ErrImageNeverPull, holds one of the three
+# scan slots until the job times out, and the workload stays unscanned. IfNotPresent keeps
+# the on-node bytes where they exist and pulls with the node's own credentials otherwise.
+# RESIDUAL: a tag without a digest may have moved since the workload pulled it.
+#
+# Pods only: the Job's pod template is immutable. failurePolicy Ignore, so a webhook outage
+# costs scan coverage and never blocks a pod.
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: trivy-scan-pull-policy-cel
+  labels:
+    app.kubernetes.io/part-of: kyverno-policies
+    open-bank.tech/plane: platform
+  annotations:
+    policies.kyverno.io/title: "Let Trivy scan pods pull the scanned image: CEL"
+    policies.kyverno.io/category: "Security"
+    policies.kyverno.io/severity: "low"
+    pod-policies.kyverno.io/autogen-controllers: none
+spec:
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: false
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+  matchConditions:
+    - name: trivy-scan-pod
+      expression: >-
+        request.namespace == 'trivy-system' &&
+        object.metadata.?labels[?'app.kubernetes.io/managed-by'].orValue('') == 'trivy-operator'
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{spec: Object.spec{containers: object.spec.containers
+            .filter(c, c.?imagePullPolicy.orValue('') == 'Never')
+            .map(c, Object.spec.containers{name: c.name, imagePullPolicy: 'IfNotPresent'})}}

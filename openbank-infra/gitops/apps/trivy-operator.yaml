@@ -13,7 +13,8 @@
 #
 # command=filesystem: the scan job runs the workload's own image with node credentials and
 # pull policy Never, so private ECR images scan without the operator holding any registry
-# secret. That is why components/kyverno/ecr-pull-through-rewrite-cel.yaml must not rewrite
+# secret. components/kyverno/trivy-scan-pull-policy-cel.yaml relaxes that to IfNotPresent,
+# because the pod is not always placed on the workload's node. Never is also why components/kyverno/ecr-pull-through-rewrite-cel.yaml must not rewrite
 # scan pods: a rewritten ref names an image the node never pulled under that name.
 # builtInTrivyServer: one vulnerability DB download for the whole cluster, not one per job.
 apiVersion: argoproj.io/v1alpha1
@@ -62,7 +63,9 @@ spec:
           ignoreUnfixed: false
           timeout: 10m0s
           resources:
-            requests: { cpu: 100m, memory: 256M }
+            # Applied to every container of a scan pod, and the pod must fit on the scanned
+            # workload's node: at 256M each, full nodes rejected it with OutOfmemory.
+            requests: { cpu: 10m, memory: 32M }
             limits: { cpu: "1", memory: 1500M }
           server:
             resources:
