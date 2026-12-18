@@ -15,7 +15,7 @@
 #                        The five 20260701_v4_step_* rows it also inserts stay pending on v3 by
 #                        design: only a v4 worker runs them (measured locally). A direct jump to
 #                        the latest v4 is what the guide describes; there is no per-minor stop.
-#   4.50.0 -> 4.101.0    this pin. 92 Prisma and 12 ClickHouse migrations, all additive for the events
+#   4.50.0 -> 4.101.0    this pin. 93 Prisma and 12 ClickHouse migrations, all additive for the events
 #                        tables. Rehearsed on restored copies of both databases first.
 #
 # v4 IN `events_only` (upstream's default, set explicitly below so a reviewer sees it). Writes go
