@@ -33,7 +33,7 @@
   {
     "code": "DECLARATIVE_IR_SAVINGS_TEST",
     "name": "Illustrative test savings with product IR",
-    "effectiveDate": "2026-12-19",
+    "effectiveDate": "2025-01-01",
     "attributes": {
       "currency": "CZK",
       "productType": "SAVINGS",

@@ -20,10 +20,10 @@ Add fixed-rate savings definitions to `catalog-seeds/banking/deposits.json` in
 Product Catalog. The definition includes the code, display name, effective date
 at midnight UTC, deposit v3 attributes and explicit price components. The banking
 pack creates a draft only. A checker publishes it through the usual catalog
-workflow. Removing a seed entry does not retire an existing revision.
+workflow. Removing or editing a seed entry does not change an existing revision.
 
 An entry may carry `behaviour`, a product IR document (ADR-0352). Its product code,
-currency and interest rate must match the entry, or the service refuses to start. The
+currency, interest rate and day count must match the entry, or the service refuses to start. The
 draft is then publishable only through `publish-ir`, with its simulation and signature.
 `openbank.catalog.deposit-definitions` selects the file. `deposits-sandbox.json` holds
 a synthetic product for a sandbox and is not loaded by default.

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.product.ir.IrDayCount
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.productcatalog.application.GenericCatalogService
 import com.openbank.productcatalog.domain.catalog.LocalizedText
@@ -409,10 +410,22 @@ class DeclarativeDepositDefinitions(
             require(ir.interest?.rate?.compareTo(declaredRate) == 0) {
                 "behaviour interest rate ${ir.interest?.rate} contradicts interest.annualRate $declaredRate"
             }
+            val declaredDayCount = attributes.path("interest").path("dayCount").asText()
+            require(ir.interest?.dayCount == IR_DAY_COUNTS[declaredDayCount]) {
+                "behaviour day count ${ir.interest?.dayCount} contradicts interest.dayCount $declaredDayCount"
+            }
         }
     }
 
     companion object {
+        /** The deposit schema's day-count spelling to the IR's: the conventions interest-service accrues with. */
+        private val IR_DAY_COUNTS = mapOf(
+            "ACT_365" to IrDayCount.ACT_365_FIXED,
+            "ACT_360" to IrDayCount.ACT_360,
+            "ACT_ACT" to IrDayCount.ACT_ACT,
+            "THIRTY_360" to IrDayCount.THIRTY_360_BOND_BASIS,
+        )
+
         internal fun parse(mapper: ObjectMapper, stream: InputStream, source: String): List<Definition> {
             val document = stream.use(mapper::readTree)
             require(document != null && document.isArray) { "deposit definitions in $source must be an array" }

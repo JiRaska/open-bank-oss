@@ -19,10 +19,10 @@ Definici spořicího produktu s pevnou sazbou přidejte do
 `catalog-seeds/banking/deposits.json`. Soubor určuje kód, název, datum účinnosti
 od půlnoci UTC, atributy schématu depozit v3 a cenové položky. Bankovní balíček
 vytváří pouze koncept. Revizi publikuje schvalovatel běžným postupem katalogu.
-Odstranění položky ze souboru existující revizi nevyřadí.
+Odstranění ani úprava položky v souboru existující revizi nezmění.
 
-Položka může nést `behaviour`, dokument produktového IR (ADR-0352). Kód produktu, měna
-a úroková sazba se musí shodovat s položkou, jinak služba nenastartuje. Koncept pak lze
+Položka může nést `behaviour`, dokument produktového IR (ADR-0352). Kód produktu, měna,
+úroková sazba a počítání dnů se musí shodovat s položkou, jinak služba nenastartuje. Koncept pak lze
 publikovat jen přes `publish-ir` se simulací a podpisem. Soubor vybírá
 `openbank.catalog.deposit-definitions`. `deposits-sandbox.json` obsahuje syntetický
 produkt pro sandbox a ve výchozím nastavení se nenačítá.

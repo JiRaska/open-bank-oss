@@ -91,6 +91,8 @@ class DeclarativeDepositDefinitionsTest {
         assertThatThrownBy { load { it.put("currency", "EUR") } }.hasMessageContaining("currency")
         assertThatThrownBy { load { (it["interest"] as ObjectNode).put("rate", "0.0400000000") } }
             .hasMessageContaining("interest rate")
+        assertThatThrownBy { load { (it["interest"] as ObjectNode).put("dayCount", "ACT_360") } }
+            .hasMessageContaining("day count")
         assertThatThrownBy { load { it.put("irVersion", 99) } }.isInstanceOf(IllegalArgumentException::class.java)
     }
 
