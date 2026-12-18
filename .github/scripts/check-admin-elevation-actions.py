@@ -232,18 +232,18 @@ def endpoints(path: str, text: str, known: dict[str, set[str]]) -> list[Endpoint
         raise Unreadable("PolicyDecisionPoint used directly: its actions cannot be read from annotations")
     classes, out, seen = [], [], 0
     found = list(blocks(code, mask))
-    for annotations, kind, at in found:
+    for marks, kind, at in found:
         if kind in ("class", "interface", "object"):
             span = body(mask, DECLARATION.match(mask, at).end())
             if span:
-                classes.append((*span, access(annotations, known), kind, dict(annotations)))
+                classes.append((*span, access(marks, known), kind, dict(marks)))
     # A class with no annotation of its own still encloses functions.
     for m in re.finditer(r"^[ \t]*(?:\w+\s+)*(class|interface|object)\s+\w+", mask, re.M):
         span = body(mask, m.end())
         if span and all(span[0] != c[0] for c in classes):
             classes.append((*span, (False, OPEN), m.group(1), {}))
-    for annotations, kind, at in found:
-        names = dict(annotations)
+    for marks, kind, at in found:
+        names = dict(marks)
         if not (set(names) & (AUTH | VERBS)):
             continue
         if kind in ("class", "interface", "object"):
@@ -267,7 +267,7 @@ def endpoints(path: str, text: str, known: dict[str, set[str]]) -> list[Endpoint
             action = m.group(1)
         if len(verbs) != 1:
             raise Unreadable(f"{name}: {len(verbs)} HTTP methods on an endpoint with an access annotation")
-        own, roles = access(annotations, known)
+        own, roles = access(marks, known)
         if not own and owner:
             roles = owner[2][1]
         out.append(Endpoint(where, verbs[0], action, roles))
@@ -407,8 +407,12 @@ def self_test(root: Path) -> int:
     with tempfile.TemporaryDirectory() as td:
         base = Path(td) / "base"
         keep = [RULES, REST, AGENTS, ROLES]
-        keep += [str(p.relative_to(root)) for p in root.glob("openbank-infra/gitops/components/*/*_rest_ext.rego")]
-        for module in services(root):
+        # From the manifests, not services(): that reads every service's configuration, and the
+        # self-test may read only what gates.yaml declares in selftest_inputs.
+        manifests = gatelib.load_yaml(root / RULES)["admin_elevation"]["sandbox_manifests"]
+        keep += [str(p.relative_to(root)) for m in manifests for p in (root / m).parent.glob(
+            Path(m).name.removesuffix(".yaml").removesuffix("-service").replace("-", "_") + "_rest_ext.rego")]
+        for module in ("openbank-" + Path(m).name.removesuffix(".yaml") for m in manifests):
             keep += [str(p.relative_to(root)) for p in (root / module / "src/main").rglob("*")
                      if p.suffix == ".kt" or p.name == "application.yaml"]
         for rel in keep:

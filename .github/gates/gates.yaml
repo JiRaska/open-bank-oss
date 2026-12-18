@@ -4746,7 +4746,7 @@ gates:
       infra pin requirement, the runtime control check or the sandbox manifest cross-check turns the
       matching cases red.
     budget_seconds: 20
-    min_subjects: 23                     # allowlisted files mentioning the flag or the label
+    min_subjects: 24                     # allowlisted files mentioning the flag or the label
     run: |
       python3 .github/scripts/check-admin-elevation-prod-disabled.py
     selftest: python3 .github/scripts/check-admin-elevation-prod-disabled.py --self-test
@@ -4779,7 +4779,18 @@ gates:
       python3 .github/scripts/check-admin-elevation-actions.py
     selftest: python3 .github/scripts/check-admin-elevation-actions.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-admin-elevation-actions.py"]
+    selftest_inputs:
+      - ".github/scripts/check-admin-elevation-actions.py"
+      - "openbank-libs/governance/rules.yaml"
+      - "openbank-libs/governance/policies/rest.rego"
+      - "openbank-infra/opa/policies/agents.rego"
+      - "openbank-libs-domain/src/main/kotlin/com/openbank/libs/security/Roles.kt"
+      - "openbank-legal-process-service/src/main/"
+      - "openbank-account-service/src/main/"
+      - "openbank-balance-service/src/main/"
+      - "openbank-infra/gitops/components/legal-process/legal_process_rest_ext.rego"
+      - "openbank-infra/gitops/components/accounts/account_rest_ext.rego"
+      - "openbank-infra/gitops/components/balances/balance_rest_ext.rego"
 
   # Admin-ui IAOps governance snapshot drift (ADR-0029 D3 / ADR-0031).
   # openbank-admin-ui/ai-governance-snapshot.json is DERIVED from curated rollout prose
