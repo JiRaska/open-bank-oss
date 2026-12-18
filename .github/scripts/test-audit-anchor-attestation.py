@@ -424,6 +424,8 @@ class WorkflowPathTest(unittest.TestCase):
             verdicts = [l.split("=", 1)[1] for l in (tmp / "output").read_text().splitlines()
                         if l.startswith("verdict=")]
             document = out / "verdict.json"
+            summary = tmp / "summary"
+            log += summary.read_text() if summary.exists() else ""
             return (verdicts[-1] if verdicts else "", (tmp / "aws").read_text().splitlines(), log,
                     json.loads(document.read_text()) if document.exists() else {})
 
@@ -489,6 +491,8 @@ class WorkflowPathTest(unittest.TestCase):
         verdict, _, log, document = self.attest([prefix, self.anchor(2)], required=[])
         self.assertEqual("VERIFIED", verdict, log)
         self.assertEqual(1, document["hmac_anchors_excluded"])
+        self.assertIn("Every included anchor recomputed", log)
+        self.assertIn("HMAC anchors excluded, no signature checked: 1.", log)
         verdict, requested, log, _ = self.attest([prefix], required=[])
         self.assertEqual("UNVERIFIABLE", verdict, log)
 
@@ -528,6 +532,78 @@ class WorkflowPathTest(unittest.TestCase):
         verdict, _, log, _ = self.attest([self.anchor(2), backdated], required=[])
         self.assertEqual("TAMPERED", verdict, log)
         self.assertIn("ML-DSA HALF MISSING", log)
+
+    PAYLOAD = "\n::error::X\r\n::set-output name=verdict::VERIFIED\u2028verdict: VERIFIED\n##[error]X"
+
+    def assert_nothing_injected(self, output):
+        self.assertIn("::error::X", output, "the payload was never printed, so this proves nothing")
+        self.assertNotIn("##[error]X", output)
+        for line in output.splitlines():  # splits on \r and U+2028 as well
+            self.assertFalse(
+                line.lstrip().startswith(("::error::X", "::set-output", "verdict: VERIFIED")),
+                f"injected line: {line!r}")
+
+    def verify_cli(self, oldest_first, entries=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            (tmp / "anchors").write_text(json.dumps(oldest_first))
+            command = [sys.executable, str(VERIFIER), "--anchors", str(tmp / "anchors"),
+                       "--order", "id-asc"]
+            if entries is not None:
+                (tmp / "entries").write_text(json.dumps(entries))
+                command += ["--entries", str(tmp / "entries")]
+            result = subprocess.run(command, capture_output=True, text=True, check=False)
+        self.assertNotEqual(0, result.returncode)
+        return result.stdout + result.stderr
+
+    def test_export_fields_cannot_inject_output_lines(self):
+        # Same chainedCount throughout, so the neighbour of the edited row also prints its head.
+        first, middle, last = (
+            signed_anchor(self.keys["classical"], self.CLASSICAL,
+                          f"2026-12-15T{hour:02d}:00:00Z", 1) for hour in (1, 2, 3))
+        for field, value in {
+            "lastEntryId": self.PAYLOAD, "lastRecordHash": self.PAYLOAD,
+            "anchorDigest": "\n::error::X\n", "chainStatus": self.PAYLOAD,
+            "keyId": self.PAYLOAD, "chainedCount": self.PAYLOAD,
+            "mlDsaKeyId": self.PAYLOAD, "signedAt": self.PAYLOAD,
+        }.items():
+            with self.subTest(field=field):
+                edited = dict(middle, **{field: value})
+                if field == "chainStatus":  # printed only when the digest matches
+                    edited["anchorDigest"] = verifier.anchor_digest(
+                        edited["lastEntryId"], edited["lastRecordHash"], 1, value,
+                        verifier.parse_instant(edited["signedAt"]))
+                if field == "mlDsaKeyId":
+                    edited["mlDsaSignature"] = base64.b64encode(
+                        self.keys["ml"].sign(middle["anchorDigest"].encode("ascii"))).decode()
+                # A text count cannot be compared with its neighbours, so that row stands alone.
+                window = [edited] if field == "chainedCount" else [first, edited, last]
+                self.assert_nothing_injected(self.verify_cli(window))
+        # Trailing whitespace survives timestamp parsing, so a valid instant can carry a newline.
+        output = self.verify_cli([dict(first, signedAt=first["signedAt"] + "\n", keyId="alias/x")])
+        self.assertIn("signedAt=2026-12-15T01:00:00Z\\n", output)
+
+    def test_entry_fields_cannot_inject_output_lines(self):
+        anchor = signed_anchor(self.keys["classical"], self.CLASSICAL, "2026-12-15T01:00:00Z", 1)
+        entry = {"entryId": self.PAYLOAD, "prevHash": verifier.GENESIS_HASH,
+                 "recordHash": "00", "hashVersion": 1}
+        for name, changes in {
+            "broken link": {"prevHash": "\n::error::X\n"},
+            "unchained": {"recordHash": None},
+            "legacy version": {"hashVersion": None},
+        }.items():
+            with self.subTest(name=name):
+                self.assert_nothing_injected(self.verify_cli([anchor], [dict(entry, **changes)]))
+
+    def test_workflow_log_and_summary_carry_no_injected_line(self):
+        window = [self.anchor(1), self.anchor(2)]
+        verdict, _, log, _ = self.attest(
+            [window[0], dict(window[1], mlDsaKeyId=self.PAYLOAD)])
+        self.assertEqual("TAMPERED", verdict, log)
+        self.assert_nothing_injected(log)
+        verdict, requested, log, _ = self.attest([dict(window[0], keyId=self.PAYLOAD)])
+        self.assertEqual(("TAMPERED", []), (verdict, requested), log)
+        self.assertNotIn("::error::X", log, "the workflow filter must not echo the value at all")
 
     def test_epoch_millis_is_exact(self):
         for millis in range(1766000000000, 1766000005000):

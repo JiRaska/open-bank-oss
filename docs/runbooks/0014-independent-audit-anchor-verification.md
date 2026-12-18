@@ -182,8 +182,8 @@ python3 .github/scripts/verify-audit-anchors.py --self-test
 ```
 
 Twenty-three offline cases cover four acceptances, fifteen rejections and four distinct
-`UNVERIFIABLE` outcomes. The same enforced gate runs thirty-six live-path tests (`min_subjects: 59`).
-Eleven of them cover the attestation path and its time arithmetic; those that judge a window run the
+`UNVERIFIABLE` outcomes. The same enforced gate runs thirty-nine live-path tests (`min_subjects: 62`).
+Fourteen of them cover the attestation path and its time arithmetic; those that judge a window run the
 workflow's own export, fetch and verify steps with only `curl` and `aws` mocked. They cover `keyId`
 rewritten to an alias ARN, alias, bare id or `file://`, and HMAC relabelling.
 

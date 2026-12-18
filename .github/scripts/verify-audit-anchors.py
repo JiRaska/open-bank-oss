@@ -66,6 +66,20 @@ HMAC_KEY_ID = "local-hmac-sha256"
 KMS_KEY_ARN = re.compile(r"arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+")
 
 
+def safe(value) -> str:
+    """Render export-derived text so it stays on one line and cannot command the CI runner.
+
+    The output goes to a GitHub Actions log and job summary. A raw newline in a field would start a
+    line of its own, such as a `::` workflow command or a fake verdict. Every control, separator,
+    bidi or surrogate character is escaped. `##[` is broken too, because the runner's legacy command
+    syntax is honoured anywhere in a line.
+    """
+    text = "".join(
+        c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in str(value)
+    )
+    return text.replace("##[", "##\\[")
+
+
 # ── canonical forms, re-implemented from the specification, not imported ──────────────────
 
 def java_instant_to_string(instant: dt.datetime) -> str:
@@ -253,10 +267,10 @@ class Findings:
         self.excluded_hmac = 0
 
     def reject(self, message):
-        self.rejections.append(message)
+        self.rejections.append(safe(message))
 
     def cannot_verify(self, message):
-        self.unverifiable.append(message)
+        self.unverifiable.append(safe(message))
 
 
 def is_symmetric_key_id(key_id: str) -> bool:
@@ -583,8 +597,8 @@ def report(findings, code, anchors, entries):
     for message in findings.unverifiable:
         print(f"  UNVERIFIABLE: {message}")
     if code == EXIT_VERIFIED:
-        print("Every anchor recomputed to its stored digest and verified under the supplied "
-              "public key. Note what this does NOT show: that an anchor exists for every period, "
+        print("Every included anchor recomputed to its stored digest and verified under its public "
+              f"key. HMAC anchors excluded, no signature checked: {findings.excluded_hmac}. Note what this does NOT show: that an anchor exists for every period, "
               "and that signedAt is a trustworthy time (it is the producer's own claim).")
 
 
@@ -889,7 +903,7 @@ def load_json(path, what):
     try:
         return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
     except Exception as exc:
-        print(f"cannot read {what} from {path}: {exc}", file=sys.stderr)
+        print(f"cannot read {what} from {path}: {safe(exc)}", file=sys.stderr)
         sys.exit(EXIT_INPUT_ERROR)
 
 
@@ -990,7 +1004,7 @@ def main():
             try:
                 public_keys[key_id] = path.read_text(encoding="utf-8")
             except Exception as exc:
-                print(f"cannot read public key for {key_id} from {path}: {exc}", file=sys.stderr)
+                print(f"cannot read public key for {safe(key_id)} from {safe(path)}: {safe(exc)}", file=sys.stderr)
                 sys.exit(EXIT_INPUT_ERROR)
 
     def load_pins(path, what):
@@ -1025,7 +1039,7 @@ def main():
             args.exclude_hmac_prefix,
         )
     except Exception as exc:
-        print(f"malformed anchor or entry export: {exc}", file=sys.stderr)
+        print(f"malformed anchor or entry export: {safe(exc)}", file=sys.stderr)
         sys.exit(EXIT_INPUT_ERROR)
     report(findings, code, anchors, entries)
     sys.exit(code)
