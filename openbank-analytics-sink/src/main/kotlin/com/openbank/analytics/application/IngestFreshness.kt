@@ -4,6 +4,7 @@
 
 package com.openbank.analytics.application
 
+import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
@@ -13,15 +14,20 @@ import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Ingest freshness / lag telemetry for DORA monitoring and RPO alerting (ADR-0023, F8).
+ * Ingest freshness telemetry for DORA reporting (ADR-0023, F8). Reporting only: nothing here gates
+ * readiness.
  *
  * The analytics layer is eventually consistent, which is acceptable for reporting only if the
- * *staleness is observable*. This bean tracks the lag of the last ingested event (now − occurredAt),
- * the timestamp of the last successful ingest, and a running dead-letter count, and exposes them as
- * Micrometer gauges so alerts can fire when lag exceeds the agreed RPO or the DLQ starts filling.
+ * *staleness is observable*. This bean records the age of the last ingested event (now - occurredAt),
+ * the wall-clock time of the last successful ingest, and a running count of quarantined messages, and
+ * exposes them as Micrometer gauges.
  *
- * The same values back the [com.openbank.analytics.infrastructure.health.IngestHealthCheck] readiness
- * probe, so a stalled or badly-lagging sink is visible to both Prometheus and the platform.
+ * What the lag gauge is NOT: a measure of how far behind the consumer is. It is the age of ONE event
+ * and only changes when another event arrives, so a replayed or late event makes it huge on a sink
+ * that is fully caught up, and a sink that stopped consuming keeps its last small value. Neither can
+ * be told apart from a healthy sink by reading it, which is why readiness no longer uses it (#19268).
+ * A stalled sink is detected from the consumer-group lag (the `AnalyticsSinkConsumerBacklog` alert),
+ * which is the broker's own measure of unconsumed records.
  */
 @ApplicationScoped
 class IngestFreshness {
@@ -30,18 +36,26 @@ class IngestFreshness {
 
     @Inject lateinit var clock: Clock
 
-    /** Lag in seconds of the last ingested event; -1 until the first event is seen. */
+    /** Age in seconds of the last ingested event (now - occurredAt); -1 until the first event is seen. */
     private val lagSeconds = AtomicLong(-1)
 
     /** Epoch millis of the last successful ingest; 0 until the first event. */
     private val lastIngestEpochMs = AtomicLong(0)
+
+    /** Messages quarantined by this process since start; never decreases, resets on restart. */
     private val deadLetterCount = AtomicLong(0)
 
     @PostConstruct
     fun bindGauges() {
-        registry.gauge("openbank_analytics_ingest_lag_seconds", lagSeconds) { it.get().toDouble() }
-        registry.gauge("openbank_analytics_last_ingest_epoch_ms", lastIngestEpochMs) { it.get().toDouble() }
-        registry.gauge("openbank_analytics_dead_letter_total", deadLetterCount) { it.get().toDouble() }
+        Gauge.builder("openbank_analytics_ingest_lag_seconds", lagSeconds) { it.get().toDouble() }
+            .description("Age in seconds of the last ingested event (now - occurredAt); -1 before the first event. Not consumer lag.")
+            .register(registry)
+        Gauge.builder("openbank_analytics_last_ingest_epoch_ms", lastIngestEpochMs) { it.get().toDouble() }
+            .description("Wall-clock epoch millis of the last successful ingest; 0 before the first event.")
+            .register(registry)
+        Gauge.builder("openbank_analytics_dead_letter_total", deadLetterCount) { it.get().toDouble() }
+            .description("Messages quarantined by this process since start; resets on restart.")
+            .register(registry)
     }
 
     fun recordIngest(occurredAt: Instant) {

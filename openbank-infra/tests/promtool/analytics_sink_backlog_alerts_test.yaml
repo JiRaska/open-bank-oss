@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+# AnalyticsSinkConsumerBacklog against the SHIPPED rule file.
+rule_files:
+  - prometheus-rules-analytics-sink.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: stalled sink with a small backlog fires
+    interval: 1m
+    input_series:
+      # 3 unconsumed records on a stuck consumer: far under KafkaConsumerGroupLagStuck's 500.
+      - series: 'kafka_consumergroup_lag{consumergroup="analytics-sink",topic="openbank.analytics.events",partition="0"}'
+        values: '0x10 3x120'
+      - series: 'kafka_consumergroup_lag{consumergroup="analytics-sink",topic="openbank.analytics.events",partition="1"}'
+        values: '0x130'
+    alert_rule_test:
+      # Lag first reaches 3 at minute 10: the 30m window still holds zeros, then 15m of `for`.
+      - eval_time: 30m
+        alertname: AnalyticsSinkConsumerBacklog
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: AnalyticsSinkConsumerBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+              consumergroup: analytics-sink
+            exp_annotations:
+              subject_period: continuous
+              absence: "covered-by:KafkaExporterSeriesAbsent"
+              summary: "analytics-sink is not draining consumer group analytics-sink"
+              description: "Consumer group analytics-sink has had unconsumed records for at least 30 minutes and never reached zero lag, or it reports no lag series at all while the Kafka exporter is up. The sink is stalled, lost its topic access, or cannot write to the warehouse. Records are not lost (they stay on the topic), but analytics goes stale. Readiness does not reflect this on purpose."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-analytics-sink.md"
+
+  - name: quiet and caught-up sink stays silent
+    interval: 1m
+    input_series:
+      # No events for hours: lag is exactly zero the whole time. The sink is idle, not stalled.
+      - series: 'kafka_consumergroup_lag{consumergroup="analytics-sink",topic="openbank.analytics.events",partition="0"}'
+        values: '0x600'
+      # An unrelated group with a backlog must not make this alert fire for the sink.
+      - series: 'kafka_consumergroup_lag{consumergroup="ledger",topic="openbank.payments.events",partition="0"}'
+        values: '9x600'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AnalyticsSinkConsumerBacklog
+        exp_alerts: []
+      - eval_time: 9h
+        alertname: AnalyticsSinkConsumerBacklog
+        exp_alerts: []
+
+  - name: bursts that drain to zero stay silent
+    interval: 1m
+    input_series:
+      # A backlog every few minutes that is consumed again: zero is reached inside every window.
+      - series: 'kafka_consumergroup_lag{consumergroup="analytics-sink",topic="openbank.analytics.events",partition="0"}'
+        values: '0 0 40 12 0 0 0 7 0 0 0 0 0 25 3 0 0 0 0 0 0x300'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AnalyticsSinkConsumerBacklog
+        exp_alerts: []
+      - eval_time: 200m
+        alertname: AnalyticsSinkConsumerBacklog
+        exp_alerts: []
+
+  - name: a backlog that is drained before the window closes does not fire
+    interval: 1m
+    input_series:
+      # Replay of a batch: lag rises, then the consumer catches up. After catch-up no alert.
+      - series: 'kafka_consumergroup_lag{consumergroup="analytics-sink",topic="openbank.analytics.events",partition="0"}'
+        values: '0x5 10x20 0x200'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AnalyticsSinkConsumerBacklog
+        exp_alerts: []
+
+  - name: lag series absent for the group while the exporter is up fires
+    interval: 1m
+    input_series:
+      # The exporter is alive (another group reports) but the sink's own group has no series.
+      - series: 'kafka_consumergroup_lag{consumergroup="ledger",topic="openbank.payments.events",partition="0"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AnalyticsSinkConsumerBacklog
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AnalyticsSinkConsumerBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+              consumergroup: analytics-sink
+            exp_annotations:
+              subject_period: continuous
+              absence: "covered-by:KafkaExporterSeriesAbsent"
+              summary: "analytics-sink is not draining consumer group analytics-sink"
+              description: "Consumer group analytics-sink has had unconsumed records for at least 30 minutes and never reached zero lag, or it reports no lag series at all while the Kafka exporter is up. The sink is stalled, lost its topic access, or cannot write to the warehouse. Records are not lost (they stay on the topic), but analytics goes stale. Readiness does not reflect this on purpose."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-analytics-sink.md"

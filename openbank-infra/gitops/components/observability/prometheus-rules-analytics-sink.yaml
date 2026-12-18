@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+# analytics-sink: a consumer that has stopped draining its topics.
+#
+# The sink's readiness probe no longer looks at event age (#19268), so this is the signal that a
+# sink with unconsumed records is stuck. It reads the broker's own consumer-group lag from the
+# Strimzi Kafka Exporter, not an openbank_* metric: the age of the last event the sink ingested
+# cannot answer the question (it is the age of one event, and a replay makes it huge on a
+# caught-up sink).
+#
+# Deliberately NOT alerting on event age or on time since the last ingest: a quiet period is
+# normal here, and a caught-up sink that has nothing to ingest looks exactly like a dead one by
+# those measures. Consumer-group lag is zero for a quiet sink and positive only when records
+# exist that the sink has not consumed.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-analytics-sink-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.analytics.sink
+      interval: 1m
+      rules:
+        - alert: AnalyticsSinkConsumerBacklog
+          # Why this exists next to KafkaConsumerGroupLagStuck: that rule needs lag > 500 on one
+          # partition, which this low-volume sink can sit under forever with a stuck consumer. This
+          # one asks whether the group EVER reached zero lag in the last 30 minutes. A healthy sink
+          # touches zero between bursts; a wedged one, or one that lost its topic ACL, never does.
+          # A long legitimate catch-up also keeps the lag above zero, which is correct to report.
+          #
+          # Two consumer groups: `analytics-sink` (domain events) and the fallback
+          # `openbank-analytics-sink` (the MCP channel until its group override lands).
+          #
+          # Absence: with the exporter down both series vanish and the first branch is empty, which
+          # is KafkaExporterSeriesAbsent's job (annotation below). The second branch covers the
+          # remaining case, the exporter being up while the `analytics-sink` group has no lag series
+          # at all (group never committed, or offsets expired), so a sink that is not consuming at all
+          # cannot read as healthy.
+          expr: |
+            (
+              min_over_time(
+                sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"(openbank-)?analytics-sink"})[30m:5m]
+              ) > 0
+            )
+            or
+            absent(kafka_consumergroup_lag{consumergroup="analytics-sink"})
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            absence: "covered-by:KafkaExporterSeriesAbsent"
+            summary: "analytics-sink is not draining consumer group {{ $labels.consumergroup }}"
+            description: "Consumer group {{ $labels.consumergroup }} has had unconsumed records for at least 30 minutes and never reached zero lag, or it reports no lag series at all while the Kafka exporter is up. The sink is stalled, lost its topic access, or cannot write to the warehouse. Records are not lost (they stay on the topic), but analytics goes stale. Readiness does not reflect this on purpose."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-analytics-sink.md"

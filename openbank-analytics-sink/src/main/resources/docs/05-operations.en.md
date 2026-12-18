@@ -27,18 +27,19 @@ All external dependencies are **opt-in** via env, defaulting to offline no-op/lo
 | Erasure | `ANALYTICS_ERASURE_BACKEND` (`vault`), `ANALYTICS_VAULT_*` | NoOpCryptoErasure |
 | Customer MCP ingest | `ANALYTICS_MCP_INGEST_ENABLED` | `false`; startup guard requires Vault + durable ClickHouse bindings when on |
 | WORM | `ANALYTICS_WORM_BACKEND` (`s3`), `ANALYTICS_WORM_S3_*` | mirror/logging |
-| Health / RPO | `ANALYTICS_MAX_LAG_SECONDS` (`900`), `ANALYTICS_MAX_DEAD_LETTERS` (`100`) | — |
 | Residency | `ANALYTICS_RESIDENCY_REGION` (`eu-north-1`), `..._ALLOWED`, `..._ENFORCE` (`true`) | enforced |
 | Auth | `OIDC_CLIENT_SECRET` | dev placeholder (blocked in prod) |
 
 ## Deploy & FinOps tier
 
 - **Off the request path** (asynchronous Kafka consumer + low-traffic operator REST), so this service is a **scale-to-zero candidate** under ADR-0057. The FinOps classifier reads measured signals (Kafka consumer lag + active fraction, HTTP idle ratio, CPU/replica utilisation) and recommends a tier; the lever back to `min>0` is a measured p95 SLO miss. Tier is **unclassified/declared in CI**, not hand-asserted (TBD pending classifier output).
-- **Guardrail:** when scaled to zero, Kafka consumer lag must be drained within the RPO; the readiness probe (below) protects against silent lag.
+- **Guardrail:** when scaled to zero, Kafka consumer lag must be drained within the RPO; the `AnalyticsSinkConsumerBacklog` alert (below) reports a sink that is not draining.
 
 ## Health probes
 
-- **Readiness:** `IngestHealthCheck` (`@Readiness`, name `analytics-ingest-freshness`) reports **DOWN** when ingest lag (`now - occurredAt`) exceeds `max-lag-seconds` (default 900s) or the dead-letter count exceeds `max-dead-letters` (default 100). Before the first event it is **UP** (a fresh sink is not "stale").
+- **Readiness:** `IngestHealthCheck` (`@Readiness`, name `analytics-ingest-freshness`) is **UP** whenever the application is running. It answers "can this pod serve and ingest", and it deliberately does not read event age or the quarantine count: the age of the last event is the age of *one* event (a replayed or late event made it huge on a fully caught-up sink and took the only replica to `0/1` until a restart, #19268; a sink that had stopped consuming kept its last small value and stayed Ready), and the quarantine count never decreases within a process. The values are still returned as response data (`lastEventAgeSeconds`, `deadLetters`, `lastIngestEpochMs`).
+- **Stalled or lagging sink (alert, not a probe):** `AnalyticsSinkConsumerBacklog` (`prometheus-rules-analytics-sink.yaml`) fires when the consumer-group lag of `analytics-sink` (and the fallback group `openbank-analytics-sink`) did not reach zero at any point in 30 minutes, or when the group reports no lag series while the Kafka exporter is up. A quiet period (lag exactly zero) never fires it. It uses the broker's own `kafka_consumergroup_lag`, not event age or time since last ingest.
+- **Telemetry (reporting only):** `openbank_analytics_ingest_lag_seconds` is the **age of the last ingested event** (`now - occurredAt`, `-1` before the first event). It is not consumer lag and only changes when another event arrives. `openbank_analytics_last_ingest_epoch_ms` is the wall-clock time of the last ingest, and `openbank_analytics_dead_letter_total` counts messages quarantined by this process since start (resets on restart).
 - **Liveness:** standard SmallRye Health.
 - **Startup:** `DataResidencyValidator` aborts boot if `residency.region` is not on the allow-list (when `enforce=true`).
 - **Endpoints:** management port 8086, root-path `/q` (`/q/health`, `/q/metrics`, `/q/openbank/docs`).
@@ -56,8 +57,8 @@ _These are design-target SLOs for a production-shaped deployment — they are no
 
 | Metric | Target |
 |---|---|
-| Ingest freshness (lag) | p95 ≤ 900 s (RPO; readiness gates above this) |
-| Dead-letter rate | < 100 outstanding (readiness gates above this) |
+| Ingest freshness (consumer-group lag) | zero lag reached at least once per 30 min (`AnalyticsSinkConsumerBacklog` alert) |
+| Dead-letter rate | reported by `openbank_analytics_dead_letter_total` and the DLQ topic alerts; readiness does not gate on it |
 | Reconciliation drift | 0 unexplained per-aggregate version mismatches at the daily run |
 | Availability (operator REST) | best-effort — off the money path |
 
@@ -98,7 +99,7 @@ fallback group and changes offset ownership; it is not a substitute for disablin
 
 ## Runbooks
 
-- **Lag / readiness DOWN:** check Kafka consumer-group `analytics-sink` lag and the ClickHouse sink health; if scaled to zero, ensure the workload woke and is draining. Tune `ANALYTICS_MAX_LAG_SECONDS` only with SRE agreement.
+- **`AnalyticsSinkConsumerBacklog` firing:** check Kafka consumer-group `analytics-sink` lag (`kafka_consumergroup_lag`) and the ClickHouse sink health; check the consumer is assigned partitions and its topic ACLs; if scaled to zero, ensure the workload woke and is draining. Readiness stays UP on purpose, so a Ready pod does not mean the sink is draining. A high `openbank_analytics_ingest_lag_seconds` alone is not a fault (a replayed event is old by definition).
 - **Dead-letters climbing:** inspect `dead_letter_events.error`; the usual cause is a producer emitting an unknown/newer schema. Once the producer is fixed, an operator replays `raw_payload` through the normal mapping path. If `ANALYTICS_SCHEMA_STRICT=true`, also reconcile the schema catalogue (config or Apicurio).
 - **Records parked in `openbank.dlq.analytics-sink.analytics-events-in`:** a persistent sink write failure is NACKed and SmallRye writes the original record there (key and value StringSerializer, explicit in `application.yaml`, proven by `AnalyticsEventsDlqIT`), so the stored value is the producer's bytes. Records parked BEFORE that fix carry a value JSON-encoded a second time: if the stored value starts with a quote, unwrap exactly one JSON string layer before any replay, and read the `eventId` only after unwrapping. See `docs/runbooks/dlq-undrained.md`.
 - **Reconciliation mismatch:** read `GET /api/v1/analytics/reconciliation/last`; raise a **four-eyes backfill** (`POST /backfill/proposals` → approve by a different operator → execute) to refill the gap; the `backfill_audit` row is the evidence.

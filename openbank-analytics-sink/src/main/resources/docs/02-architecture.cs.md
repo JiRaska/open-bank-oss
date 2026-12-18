@@ -38,7 +38,7 @@ Orchestrace, bez vazby na framework I/O:
 - **`SensitiveReloadService`** — životní cyklus recovery loadu na čtyři oči (PROPOSED→APPROVED/REJECTED→EXECUTED) přes stavový automat `Proposal`.
 - **`BackfillService`** — provádí skutečné chunkované reload okno.
 - **`ErasureService`** — aplikuje per-kategorii `RetentionPolicies`; crypto-shredne mazatelná data, odmítne kategorie pod zákonným hold s doloženým právním základem.
-- **`IngestFreshness`** — sleduje ingest lag a počet dead-letterů pro readiness probe.
+- **`IngestFreshness`** — sleduje stáří poslední ingestované události, čas posledního ingestu a počet dead-letterů jako reportingové gauge (žádný neovlivňuje readiness).
 
 ### Aplikační porty (out) — `com.openbank.analytics.application.port.out`
 - `AnalyticsSink` — zápis envelope do bronze vrstvy skladu.
@@ -59,7 +59,7 @@ Adaptéry vázané build-time konfigurací, každý s offline výchozím nastave
 - **worm:** `LoggingWormArchive` / `ClickHouseWormArchive` / `S3WormArchive` (`backend=s3`, S3 Object Lock režim COMPLIANCE).
 - **reconcile:** `ReconciliationJob` (plánovaný cron + manuálně), `NoOpReconciliationPorts`/`HttpReconciliationSource` (fan-out na role-gated reconciliation-summary endpoint každé služby), `NoOpBackfillSource`.
 - **rest:** `BackfillResource`, `ReconciliationResource`, `ErasureResource`, `MakerCheckerExceptionMapper`.
-- **health:** `IngestHealthCheck` (readiness na lag/DLQ).
+- **health:** `IngestHealthCheck` (readiness je UP, dokud aplikace běží; zastavený sink hlídá alert `AnalyticsSinkConsumerBacklog` na consumer-group lag).
 - **`DataResidencyValidator`** — startup guard (boot selže, pokud region není na allow-listu).
 
 ## Tok událost → bronze

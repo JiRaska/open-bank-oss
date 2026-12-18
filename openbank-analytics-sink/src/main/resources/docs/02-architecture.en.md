@@ -38,7 +38,7 @@ Orchestration, no framework I/O coupling:
 - **`SensitiveReloadService`** — four-eyes recovery-load lifecycle (PROPOSED→APPROVED/REJECTED→EXECUTED) over a `Proposal` state machine.
 - **`BackfillService`** — runs the actual chunked reload windows.
 - **`ErasureService`** — applies per-category `RetentionPolicies`; crypto-shreds erasable data, refuses statutory-held categories with a documented legal basis.
-- **`IngestFreshness`** — tracks ingest lag and dead-letter count for the readiness probe.
+- **`IngestFreshness`** — tracks the age of the last ingested event, the last-ingest time and the dead-letter count as reporting gauges (none gates readiness).
 
 ### Application ports (out) — `com.openbank.analytics.application.port.out`
 - `AnalyticsSink` — write an envelope to the warehouse bronze layer.
@@ -59,7 +59,7 @@ Adapters bound by build-time config, each with a zero-infra default so the servi
 - **worm:** `LoggingWormArchive` / `ClickHouseWormArchive` / `S3WormArchive` (`backend=s3`, S3 Object Lock COMPLIANCE mode).
 - **reconcile:** `ReconciliationJob` (scheduled cron + manual), `NoOpReconciliationPorts`/`HttpReconciliationSource` (fans out to each service's role-gated reconciliation-summary endpoint), `NoOpBackfillSource`.
 - **rest:** `BackfillResource`, `ReconciliationResource`, `ErasureResource`, `MakerCheckerExceptionMapper`.
-- **health:** `IngestHealthCheck` (readiness on lag/DLQ).
+- **health:** `IngestHealthCheck` (readiness is UP while the app runs; stall detection is the `AnalyticsSinkConsumerBacklog` alert on consumer-group lag).
 - **`DataResidencyValidator`** — startup guard (boot aborts if region not on allow-list).
 
 ## Event → bronze flow

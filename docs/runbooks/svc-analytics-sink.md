@@ -49,6 +49,13 @@ triaging an incident that starts on `analytics-sink`.
 - **Readiness flapping:** this service holds no datastore, so look outward — an
   upstream dependency below, or the OPA sidecar if `AUTHZ_ENFORCE` is on (with no
   reachable PDP, `@Authorize` fails closed).
+- **`AnalyticsSinkConsumerBacklog` firing:** the sink is Ready but not draining (readiness
+  deliberately ignores event age and backlog, #19268). Check consumer-group `analytics-sink`
+  lag (`kafka_consumergroup_lag`), that the consumer has partitions assigned, its topic ACLs
+  (`kubectl logs -n analytics deploy/analytics-sink`) and the ClickHouse write path. Records stay
+  on the topic, so nothing is lost while it is fixed. A large
+  `openbank_analytics_ingest_lag_seconds` alone is not a fault: it is the age of the last event,
+  and a replayed event is old by definition.
 - **Downstream errors:** verify the upstream dependencies above are healthy before
   assuming the fault is local.
 

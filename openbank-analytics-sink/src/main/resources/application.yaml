@@ -324,10 +324,6 @@ openbank:
         secret-key: ${ANALYTICS_WORM_S3_SECRET_KEY:}
         # Retention applied per sealed anchor; must be >= the bronze minimum (10y) it protects.
         retention-years: ${ANALYTICS_WORM_S3_RETENTION_YEARS:10}
-    health:
-      # Readiness goes DOWN above these thresholds (F8 / DORA RPO). Lag = now - event.occurredAt.
-      max-lag-seconds: ${ANALYTICS_MAX_LAG_SECONDS:900}
-      max-dead-letters: ${ANALYTICS_MAX_DEAD_LETTERS:100}
     residency:
       # Data residency guard checked at startup (F9 / GDPR Art. 44). Boot aborts if region not allowed.
       # eu-north-1 is the estate region decided by ADR-0175 §Decision 1 (NOT by any README — §Decision 2
