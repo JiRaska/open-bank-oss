@@ -881,6 +881,7 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
     if broker_pods and not broker_seen:
         findings.append(f"{BROKER} is deployed but {BROKER_DIR} declares no NetworkPolicy {BROKER_EGRESS}")
     findings += _exemption_structure_findings(docs_by_path)
+    findings += _remote_kustomize_findings(docs_by_path)
     findings += _exemption_namespace_findings(docs_by_path, kns)
     return findings
 
@@ -924,7 +925,7 @@ def _exemption_structure_findings(docs_by_path: dict[str, list[dict] | None]) ->
       (c) no other Application or kustomization references the dir, a recursive parent of it,
           or it through a remote URL to this repo;
       (d) no other Application or kustomization targets the exempt namespace;
-      (e) no remote ref in a kustomization served by an Application into the exempt namespace."""
+      (e) no remote kustomize ref anywhere under gitops (_remote_kustomize_findings)."""
     findings: list[str] = []
     apps = [(path, doc) for path, docs in sorted(docs_by_path.items()) for doc in docs or []
             if isinstance(doc, dict) and doc.get("kind") == "Application"
@@ -989,24 +990,36 @@ def _exemption_structure_findings(docs_by_path: dict[str, list[dict] | None]) ->
             findings.append(f"(b) exactly one Argo Application must source {d_dir} into {d_ns}; found "
                             f"{[f'{p}:{n}' for p, n in bound] or 'none'}")
         # kustomizations: (c) references, (d) namespace, (e) remote refs into the exempt namespace
-        argo = _argo_destinations(docs_by_path)
         for path, k in kusts:
             kdir = posixpath.dirname(path)
             if k.get("namespace") == d_ns:
                 findings.append(f"{path}: (d) kustomization sets namespace {d_ns}, the exempt namespace")
-            served_ns = argo.get(kdir, (None, False))[0]
             for ref in _kustomization_refs(k, keep_remote=True):
                 if _is_remote_ref(ref):
-                    if THIS_REPO in ref.lower():
-                        findings.append(f"{path}: (c) kustomization fetches THIS repository remotely ({ref}) — "
-                                    f"not allowed: it could pull the exemption component past this gate")
-                    elif served_ns == d_ns:
-                        findings.append(f"{path}: (e) remote ref {ref} in a kustomization applied into {d_ns}")
-                    continue
+                    continue  # every remote ref is judged by _remote_kustomize_findings
                 tgt = posixpath.normpath(posixpath.join(kdir, ref))
                 if tgt == d_dir or tgt.startswith(d_dir + "/"):
                     findings.append(f"{path}: (c) kustomization references {ref} inside the exemption "
                                     f"component {d_dir}")
+    return findings
+
+
+# Remote kustomize refs are not judged by URL (encoding and dot segments defeat any matcher of
+# "is this our repo"): ANY remote ref in ANY kustomization under gitops is a finding unless it is
+# listed here verbatim. Measured 2026-12-18: the tree carries none, so the list is empty.
+KUSTOMIZE_REMOTE_ALLOWLIST: frozenset[str] = frozenset()
+
+
+def _remote_kustomize_findings(docs_by_path: dict[str, list[dict] | None]) -> list[str]:
+    findings = []
+    for path, docs in sorted(docs_by_path.items()):
+        if posixpath.basename(path) not in KUSTOMIZATION_FILES:
+            continue
+        for doc in docs or []:
+            for ref in _kustomization_refs(doc, keep_remote=True):
+                if _is_remote_ref(ref) and ref not in KUSTOMIZE_REMOTE_ALLOWLIST:
+                    findings.append(f"{path}: (e) remote kustomize ref {ref!r} is not in KUSTOMIZE_REMOTE_ALLOWLIST "
+                                    f"— remote content is not judged by this gate")
     return findings
 
 
@@ -1548,13 +1561,13 @@ def self_test() -> int:
             "openbank-infra/gitops/apps/all.yaml": [argo_app("openbank-infra/gitops/components", recurse=True, ns="misc")]}, "(c)"),
         ("(c) kustomization with a remote URL to the component", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/components/overlay2/kustomization.yaml": [{"resources": [
-                "https://github.com/JiRaska/open-bank-oss//" + ddir + "?ref=main"]}]}, "fetches THIS repository"),
+                "https://github.com/JiRaska/open-bank-oss//" + ddir + "?ref=main"]}]}, "(e) remote kustomize ref"),
         ("(c) remote ref to THIS repo, any subpath", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/components/overlay3/kustomization.yaml": [{"resources": [
-                "github.com/JiRaska/open-bank-oss/openbank-infra/gitops/components/something-else?ref=main"]}]}, "fetches THIS repository"),
+                "github.com/JiRaska/open-bank-oss/openbank-infra/gitops/components/something-else?ref=main"]}]}, "(e) remote kustomize ref"),
         ("(c) scp-style remote ref to THIS repo", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/components/overlay3/kustomization.yaml": [{"resources": [
-                "git@github.com:JiRaska/open-bank-oss.git//x"]}]}, "fetches THIS repository"),
+                "git@github.com:JiRaska/open-bank-oss.git//x"]}]}, "(e) remote kustomize ref"),
         ("(c) local ref with // and .. normalizing into the component", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/components/overlay4/kustomization.yaml": [{"resources": [
                 "..//x/..//regulatory-obligations-watcher/"]}]}, "(c) kustomization references"),
@@ -1568,9 +1581,16 @@ def self_test() -> int:
             "openbank-infra/gitops/apps/other.yaml": [argo_app("openbank-infra/gitops/components/other")]}, "(d) Application"),
         ("(d) kustomization setting the exempt namespace", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/components/other/kustomization.yaml": [{"namespace": decl_ns, "resources": ["x.yaml"]}]}, "(d) kustomization"),
+        ("(e) encoded self-reference", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/components/overlay5/kustomization.yaml": [{"resources": [
+                "https://github.com/JiRaska/%6Fpen-bank-oss/openbank-infra/gitops/components/x/%2e%2e/regulatory-obligations-watcher"]}]},
+         "(e) remote kustomize ref"),
+        ("(e) unknown remote ref anywhere", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/components/unrelated/kustomization.yaml": [{"resources": ["github.com/someone/else//k?ref=v1"]}]},
+         "(e) remote kustomize ref"),
         ("(e) remote ref in a kustomization applied into the exempt namespace", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/apps/other.yaml": [argo_app("openbank-infra/gitops/components/other")],
-            "openbank-infra/gitops/components/other/kustomization.yaml": [{"resources": ["github.com/someone/repo//x?ref=v1"]}]}, "(e)"),
+            "openbank-infra/gitops/components/other/kustomization.yaml": [{"resources": ["github.com/someone/repo//x?ref=v1"]}]}, "(e) remote kustomize ref"),
         ("unresolved doc elsewhere wearing the exempt label", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/components/elsewhere/x.yaml": [{"apiVersion": "v1", "kind": "ConfigMap",
                 "metadata": {"name": "c", "labels": WLAB}}]},
