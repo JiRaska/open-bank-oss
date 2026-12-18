@@ -5,6 +5,7 @@
 package com.openbank.account.infrastructure.client
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
@@ -100,7 +101,15 @@ data class CatalogRevisionContent(
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class CatalogRevisionAttributes(val currency: String? = null, val capability: String? = null)
+data class CatalogRevisionAttributes(
+    val currency: String? = null,
+    val capability: String? = null,
+    val features: CatalogFeatures = CatalogFeatures(),
+)
+
+/** A raw node, so a missing value, "false" or 0 is never coerced into an explicit JSON false. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class CatalogFeatures(val overdraft: JsonNode? = null)
 
 /** One entry of `GET /api/v2/qualifying-offerings`. */
 @JsonIgnoreProperties(ignoreUnknown = true)

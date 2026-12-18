@@ -167,6 +167,7 @@ class ProductCatalogLookupPactConsumerTest {
                             c.`object`("attributes") { at ->
                                 at.stringValue("currency", "CZK")
                                 at.stringValue("capability", "legal.protected-account")
+                                at.`object`("features") { f -> f.booleanValue("overdraft", false) }
                             }
                         }
                     }
@@ -348,6 +349,7 @@ class ProductCatalogLookupPactConsumerTest {
         assertThat(only.revision.marketCountries).containsExactly("CZ")
         assertThat(only.revision.content.attributes.capability).isEqualTo("legal.protected-account")
         assertThat(only.revision.content.attributes.currency).isEqualTo("CZK")
+        assertThat(only.revision.content.attributes.features.overdraft?.booleanValue()).isFalse()
         assertThat(only.revision.offeringId).isEqualTo(only.offeringId)
     }
 

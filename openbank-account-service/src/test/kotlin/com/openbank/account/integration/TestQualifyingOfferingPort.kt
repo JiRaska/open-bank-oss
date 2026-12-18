@@ -23,15 +23,20 @@ import java.util.UUID
 @ApplicationScoped
 class TestQualifyingOfferingPort : QualifyingOfferingPort {
 
-    enum class Mode { ONE, NONE, TWO, UNAVAILABLE }
+    enum class Mode { ONE, NONE, TWO, DIFFERENT, UNAVAILABLE }
 
-    override suspend fun qualifying(capability: String, country: String, effectiveAt: Instant): QualifyingOfferings =
-        when (mode) {
+    override suspend fun qualifying(capability: String, country: String, effectiveAt: Instant): QualifyingOfferings {
+        // Literals, not the opener's constants: a wrong lookup must fail the test, not move with it.
+        check(capability == "legal.protected-account") { "unexpected capability $capability" }
+        check(country == "CZ") { "unexpected jurisdiction $country" }
+        return when (mode) {
             Mode.ONE -> QualifyingOfferings.Answered(listOf(ONE_OFFERING))
             Mode.NONE -> QualifyingOfferings.Answered(emptyList())
             Mode.TWO -> QualifyingOfferings.Answered(listOf(ONE_OFFERING, SECOND_OFFERING))
+            Mode.DIFFERENT -> QualifyingOfferings.Answered(listOf(SECOND_OFFERING))
             Mode.UNAVAILABLE -> QualifyingOfferings.Unavailable
         }
+    }
 
     companion object {
         @Volatile

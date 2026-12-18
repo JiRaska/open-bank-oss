@@ -6,6 +6,7 @@ package com.openbank.account.application.usecase
 
 import com.openbank.account.application.port.`in`.AccountUseCase
 import com.openbank.account.application.port.`in`.OpenAccountCommand
+import com.openbank.account.application.port.out.AccountRepository
 import com.openbank.account.application.port.out.PartyDirectoryPort
 import com.openbank.account.application.port.out.QualifyingOffering
 import com.openbank.account.application.port.out.QualifyingOfferingPort
@@ -23,6 +24,7 @@ import java.util.UUID
 @ApplicationScoped
 class ProtectedAccountOpener(
     private val accounts: AccountUseCase,
+    private val stored: AccountRepository,
     private val parties: PartyDirectoryPort,
     private val offerings: QualifyingOfferingPort,
     private val clock: Clock,
@@ -36,8 +38,13 @@ class ProtectedAccountOpener(
      *
      * The offering is resolved through the v2 catalog by capability and market (ADR-0405 D6), its
      * published revision is pinned on the opening, and the currency is the revision's own.
+     *
+     * An account this request already opened is returned before the catalog or the directory is
+     * asked: a process that died before recording it must be able to finish within the statutory
+     * deadline whatever the catalog offers now, on the account and pin it already has.
      */
     suspend fun openVerified(request: ProtectedAccountRequest, checker: String): UUID {
+        alreadyOpened(request)?.let { return it }
         val offering = resolveOffering(request.id)
         val product = offering.revision.offeringId
         val directory = parties.find(request.partyId)
@@ -52,8 +59,8 @@ class ProtectedAccountOpener(
         }
         val account = accounts.openAccount(
             OpenAccountCommand(
-                idempotencyKey = "$PROTECTED_ACCOUNT_KEY_PREFIX${request.id}",
-                requestHash = AuditChain.sha256Hex("protected-account:${request.id}:${request.partyId}:$product"),
+                idempotencyKey = openingKey(request),
+                requestHash = fingerprint(request, product),
                 partyId = request.partyId,
                 productId = product,
                 accountType = AccountType.CURRENT,
@@ -78,6 +85,27 @@ class ProtectedAccountOpener(
         }
         return account.id
     }
+
+    /**
+     * The account an interrupted approval of this request opened, or null. The key alone proves
+     * nothing: the account must be the debtor's, and the stored fingerprint must be the one this
+     * request writes for that account's own product. A missing fingerprint is a mismatch.
+     */
+    private suspend fun alreadyOpened(request: ProtectedAccountRequest): UUID? {
+        val key = openingKey(request)
+        val account = stored.findByIdempotencyKey(key) ?: return null
+        if (account.partyId != request.partyId ||
+            stored.findIdempotencyRequestHash(key) != fingerprint(request, account.productId)
+        ) {
+            throw OpenedAccountMismatchException(request.id)
+        }
+        return account.id
+    }
+
+    private fun openingKey(request: ProtectedAccountRequest) = "$PROTECTED_ACCOUNT_KEY_PREFIX${request.id}"
+
+    private fun fingerprint(request: ProtectedAccountRequest, product: UUID) =
+        AuditChain.sha256Hex("protected-account:${request.id}:${request.partyId}:$product")
 
     /** Exactly one published offering must qualify; zero, several or no answer open nothing. */
     private suspend fun resolveOffering(requestId: UUID): QualifyingOffering =

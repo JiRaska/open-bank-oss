@@ -4,6 +4,11 @@
 
 package com.openbank.account.infrastructure.client
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.node.BooleanNode
+import com.fasterxml.jackson.databind.node.IntNode
+import com.fasterxml.jackson.databind.node.NullNode
+import com.fasterxml.jackson.databind.node.TextNode
 import com.openbank.account.application.port.out.QualifyingOfferings
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -31,6 +36,7 @@ class QualifyingOfferingAdapterTest {
         countries: Set<String> = setOf("CZ"),
         declared: String? = capability,
         currency: String? = "CZK",
+        overdraft: JsonNode? = BooleanNode.FALSE,
     ): CatalogQualifyingOfferingResponse {
         val offeringId = UUID.randomUUID().toString()
         return CatalogQualifyingOfferingResponse(
@@ -42,7 +48,9 @@ class QualifyingOfferingAdapterTest {
                 number = 2,
                 state = state,
                 contentHash = "a".repeat(64),
-                content = CatalogRevisionContent(attributes = CatalogRevisionAttributes(currency, declared)),
+                content = CatalogRevisionContent(
+                    attributes = CatalogRevisionAttributes(currency, declared, CatalogFeatures(overdraft)),
+                ),
                 marketCountries = countries,
             ),
         )
@@ -84,6 +92,16 @@ class QualifyingOfferingAdapterTest {
         )) {
             answering(entry(), bad)
             assertThat(adapter.qualifying(capability, "CZ", at)).isEqualTo(QualifyingOfferings.Unavailable)
+        }
+    }
+
+    @Test
+    fun `an offering is refused unless it says overdraft is exactly false`(): Unit = runBlocking {
+        for (overdraft in listOf(BooleanNode.TRUE, null, NullNode.instance, TextNode("false"), IntNode(0))) {
+            answering(entry(overdraft = overdraft))
+            assertThat(adapter.qualifying(capability, "CZ", at))
+                .describedAs("overdraft=%s", overdraft)
+                .isEqualTo(QualifyingOfferings.Unavailable)
         }
     }
 

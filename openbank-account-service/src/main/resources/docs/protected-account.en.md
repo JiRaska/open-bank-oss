@@ -52,7 +52,9 @@ Approval asks product-catalog `GET /api/v2/qualifying-offerings?capability=legal
 and opens the account under the single offering whose PUBLISHED revision qualifies, pinned to that
 revision and in its currency. No configuration names the product. Zero or several qualifying
 offerings answer 409 `PROTECTED_ACCOUNT_PRODUCT_NOT_UNIQUE` and open nothing; an unreachable catalog
-answers 503 `PRODUCT_CATALOG_UNAVAILABLE`. Until the CZ jurisdiction pack leaves `design` and a
+answers 503 `PRODUCT_CATALOG_UNAVAILABLE`. So does an offering that does not explicitly exclude an
+overdraft. An approval interrupted after the account was opened resumes on that account and its
+original pin without asking the catalog again. Until the CZ jurisdiction pack leaves `design` and a
 checker publishes the seeded `CZ_PROTECTED_ACCOUNT` draft, approval stays refused with 409.
 
 ## Re-designation of the enforced account (§304c(4))

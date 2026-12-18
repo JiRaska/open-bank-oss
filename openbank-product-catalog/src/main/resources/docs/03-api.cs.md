@@ -268,3 +268,11 @@ balíčky se při sestavení přibalí z `openbank-libs/governance/legal-process
 produktové studio: `bound`, vazbu a pro každou zemi trhu revizi, stav a SHA-256 balíčku, vybrané
 požadavky a parametry balíčku. Nevázaná nabídka vrací `bound: false`. Referenční seeder zakládá
 `CZ_PROTECTED_ACCOUNT` (CZK, bez poplatků) pouze jako návrh.
+
+`GET /api/v2/qualifying-offerings?capability=&country=[&effectiveAt=]` (`catalog.read`) vrací každou
+nabídku na daném trhu, jejíž revize publikovaná a účinná v daném okamžiku (výchozí je teď) deklaruje
+požadovanou schopnost, vždy i s touto revizí. `capability` a `country` jsou povinné; chybějící nebo
+chybná hodnota vrací `400`. Když nic nevyhovuje, vrací se prázdný seznam. Endpoint nikdy nevybírá:
+co znamená nula nebo více nabídek, rozhoduje volající, a account-service v obou případech účet
+neotevře. Nabídka, která schopnost nedeklaruje, odpověď neovlivní. Uložená nabídka, která ji
+deklaruje, ale nejde načíst, shodí celý požadavek, takže seznam nikdy není potichu kratší.

@@ -16,8 +16,9 @@ import java.util.UUID
  * Adapter over `GET /api/v2/qualifying-offerings` (ADR-0405 D6).
  *
  * It does not trust the endpoint's filter: an entry whose revision is not PUBLISHED, whose market
- * does not include [country], whose `capability` attribute differs, or which carries no currency is
- * a malformed answer, so the whole read is [QualifyingOfferings.Unavailable] — never a silently
+ * does not include [country], whose `capability` attribute differs, which carries no currency, or
+ * which does not say `features.overdraft: false` (credit is forbidden here, ADR-0405 D4) is a
+ * malformed answer, so the whole read is [QualifyingOfferings.Unavailable] — never a silently
  * shortened list, which could turn "two qualify" into "exactly one qualifies".
  */
 @ApplicationScoped
@@ -60,6 +61,10 @@ class QualifyingOfferingAdapter(private val reads: ResilientProductCatalogReads)
         require(revision.content.attributes.capability == capability) { "offering $offeringCode lacks $capability" }
         val currency = requireNotNull(revision.content.attributes.currency) { "offering $offeringCode has no currency" }
         require(CURRENCY.matches(currency)) { "offering $offeringCode has an invalid currency" }
+        val overdraft = revision.content.attributes.features.overdraft
+        require(overdraft != null && overdraft.isBoolean && !overdraft.booleanValue()) {
+            "offering $offeringCode does not exclude an overdraft"
+        }
         require(offeringCode.isNotBlank()) { "offering code must not be blank" }
         return QualifyingOffering(offeringCode, currency, revision.toPublishedRevision())
     }

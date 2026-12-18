@@ -535,6 +535,81 @@ class ProtectedAccountApiIT {
             ), Claim(key = "sub", value = "legal-approver"),
         ],
     )
+    fun `an opening interrupted before it was recorded finishes on its own account and pin`() {
+        for (mode in listOf(
+            TestQualifyingOfferingPort.Mode.TWO,
+            TestQualifyingOfferingPort.Mode.DIFFERENT,
+            TestQualifyingOfferingPort.Mode.UNAVAILABLE,
+        )) {
+            val party = UUID.randomUUID()
+            val id = db.seedPending(party, today)
+            TestQualifyingOfferingPort.mode = TestQualifyingOfferingPort.Mode.ONE
+            val opened = protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(200)
+                .extract().jsonPath().getString("accountId")
+            val pin = db.query(PIN, UUID.fromString(opened))
+            // The state a process leaves when it dies between the opening and recordOpenedAccount.
+            db.sql(
+                "UPDATE protected_account_requests SET status = 'OPENING', opened_account_id = NULL, " +
+                    "account_id = NULL, established_on = NULL WHERE id = ?",
+                id,
+            )
+            TestQualifyingOfferingPort.mode = mode
+
+            val resumed = protectedRequest().post("$PATH/$id/proposal/approve").then()
+
+            assertThat(resumed.extract().statusCode()).describedAs(mode.name).isEqualTo(200)
+            assertThat(resumed.extract().jsonPath().getString("accountId")).describedAs(mode.name).isEqualTo(opened)
+            assertThat(db.status(id)).isEqualTo("ESTABLISHED")
+            assertThat(db.query(PIN, UUID.fromString(opened))).isEqualTo(pin)
+            assertThat(pin).startsWith(TestQualifyingOfferingPort.REVISION_ID.toString())
+            assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", party)).isEqualTo("1")
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = UI,
+            ), Claim(
+                key = "preferred_username",
+                value = "legal-approver",
+            ), Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `a stored key without this request's fingerprint is refused even for the debtor's own account`() {
+        for (hash in listOf(null, "f".repeat(64))) {
+            val party = UUID.randomUUID()
+            val id = db.seedPending(party, today)
+            db.sql(
+                "INSERT INTO account_idempotency (idempotency_key, account_id, request_hash, created_at) " +
+                    "VALUES (?, ?, ?, now())",
+                "protected-account:$id",
+                db.seedAccount(party),
+                hash,
+            )
+
+            protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(422)
+
+            assertThat(db.query("SELECT opened_account_id FROM protected_account_requests WHERE id = ?", id)).isNull()
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = UI,
+            ), Claim(
+                key = "preferred_username",
+                value = "legal-approver",
+            ), Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
     fun `a pre-seeded idempotency key pointing at another party's account is refused, nothing recorded`() {
         val id = db.seedPending(UUID.randomUUID(), today)
         val foreign = db.seedAccount(UUID.randomUUID())
@@ -753,6 +828,8 @@ class ProtectedAccountApiIT {
         const val APPROVER = "ROLE_LEGAL_APPROVER"
         const val UI = "openbank-admin-ui"
         const val PRODUCT = "00000000-2222-0000-0000-0000000000a1"
+        const val PIN = "SELECT concat_ws('|', product_revision_id, product_revision_number, product_offering_id, " +
+            "product_revision_pinned_at) FROM accounts WHERE id = ?"
     }
 }
 

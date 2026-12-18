@@ -100,13 +100,34 @@ class QualifyingOfferingsResourceTest {
     @Test
     fun `an unrelated offering the domain cannot map does not fail the read`() {
         val published = publishedOffering("QO_BESIDE_MALFORMED")
-        seedUnmappableOffering()
+        seedRow("bad-${UUID.randomUUID()}", "CZ", "{}")
 
         query(CAPABILITY, "CZ") Then {
             statusCode(200)
             body("offeringId", hasItem(published.toString()))
         }
     }
+
+    @Test
+    fun `a malformed offering that declares the capability fails the read, never a shorter list`() {
+        val noName = DECLARING_CONTENT.replace("\"name\":{\"en\":\"Qualifying\"},", "")
+        for ((market, code, content, status) in listOf(
+            Malformed("QQ", "bad-${UUID.randomUUID()}", DECLARING_CONTENT, 400),
+            Malformed("QR", "QO_NO_NAME", noName, 500),
+        )) {
+            val sound = seedRow("QO_SOUND_$market", market, DECLARING_CONTENT)
+            query(CAPABILITY, market) Then {
+                statusCode(200)
+                body("offeringId", equalTo(listOf(sound.toString())))
+            }
+
+            seedRow(code, market, content)
+
+            query(CAPABILITY, market) Then { statusCode(status) }
+        }
+    }
+
+    private data class Malformed(val market: String, val code: String, val content: String, val status: Int)
 
     @Test
     fun `missing or malformed parameters are 400, never 500`() {
@@ -143,36 +164,38 @@ class QualifyingOfferingsResourceTest {
         return offeringId
     }
 
-    /** A published CZ row whose lower-case code and empty content both fail domain mapping. */
-    private fun seedUnmappableOffering() = dataSource.connection.use { connection ->
-        val specification = UUID.randomUUID()
-        val offering = UUID.randomUUID()
-        fun insert(sql: String, vararg values: Any) = connection.prepareStatement(sql).use { statement ->
-            values.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
-            statement.executeUpdate()
+    /** A PUBLISHED row written past the API, so its code and content can be ones the domain refuses. */
+    private fun seedRow(code: String, market: String, content: String): UUID = UUID.randomUUID().also { offering ->
+        dataSource.connection.use { connection ->
+            val specification = UUID.randomUUID()
+            fun insert(sql: String, vararg values: Any) = connection.prepareStatement(sql).use { statement ->
+                values.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+                statement.executeUpdate()
+            }
+            insert(
+                "INSERT INTO catalog_specifications (id, code, schema_id, schema_version, created_at) " +
+                    "VALUES (?, ?, '$SCHEMA_ID', 1, CURRENT_TIMESTAMP)",
+                specification,
+                "SPEC_$specification",
+            )
+            insert(
+                "INSERT INTO catalog_offerings (id, specification_id, code, market) VALUES (?, ?, ?, CAST(? AS jsonb))",
+                offering,
+                specification,
+                code,
+                """{"countries":["$market"]}""",
+            )
+            insert(
+                "INSERT INTO catalog_revisions (id, offering_id, revision_no, schema_id, schema_version, state, " +
+                    "content, content_hash, effective_from, maker_id, checker_id, created_at, updated_at) " +
+                    "VALUES (?, ?, 1, '$SCHEMA_ID', 1, 'PUBLISHED', CAST(? AS jsonb), ?, " +
+                    "CURRENT_TIMESTAMP - interval '1 day', 'maker', 'checker', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                UUID.randomUUID(),
+                offering,
+                content,
+                "1".repeat(64),
+            )
         }
-        insert(
-            "INSERT INTO catalog_specifications (id, code, schema_id, schema_version, created_at) " +
-                "VALUES (?, ?, '$SCHEMA_ID', 1, CURRENT_TIMESTAMP)",
-            specification,
-            "SPEC_$specification",
-        )
-        insert(
-            "INSERT INTO catalog_offerings (id, specification_id, code, market) " +
-                "VALUES (?, ?, ?, '{\"countries\":[\"CZ\"]}'::jsonb)",
-            offering,
-            specification,
-            "bad-$offering",
-        )
-        insert(
-            "INSERT INTO catalog_revisions (id, offering_id, revision_no, schema_id, schema_version, state, " +
-                "content, content_hash, effective_from, maker_id, checker_id, created_at, updated_at) " +
-                "VALUES (?, ?, 1, '$SCHEMA_ID', 1, 'PUBLISHED', '{}'::jsonb, ?, " +
-                "CURRENT_TIMESTAMP - interval '1 day', 'maker', 'checker', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-            UUID.randomUUID(),
-            offering,
-            "1".repeat(64),
-        )
     }
 
     private fun draftOffering(code: String): UUID = offering(code).also { revision(it) }
@@ -228,5 +251,8 @@ class QualifyingOfferingsResourceTest {
     private companion object {
         const val SCHEMA_ID = "org.openbank.banking.statutory-protection"
         const val CAPABILITY = "legal.protected-account"
+        const val DECLARING_CONTENT =
+            """{"name":{"en":"Qualifying"},"attributes":{"currency":"CZK","capability":"legal.protected-account",""" +
+                """"features":{"debitCard":true,"overdraft":false,"onlineBanking":true}},"prices":[]}"""
     }
 }
