@@ -171,4 +171,4 @@ Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalS
 | Elevated use in account or balance raises no alert | The `uses` route increments the same counter as the local filter, so `LegalAdminElevationInUse` covers all three services. | `AdminElevationVerificationHttpTest` |
 | Flag off here, elevation honoured elsewhere | Both machine routes answer 404 with the flag off, so account and balance cannot elevate either. | `AdminElevationDisabledHttpTest` |
 
-The sandbox runs without a second approver, so the inbox is inactive there and is proven by tests only.
+The sandbox grants ordinary requests without a second approver, so they never reach the inbox there; tests prove that path.

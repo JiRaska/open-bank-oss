@@ -226,7 +226,8 @@ Human administrators can use these endpoints where the sandbox feature is enable
 | End the caller's pending request or active grant | `POST /api/v1/admin-elevations/current/end` |
 
 A request that nobody decides within 60 minutes expires: it leaves the list, and approving or
-rejecting it returns 409. The sandbox grants requests without approval, so its list stays empty.
+rejecting it returns 409. The sandbox grants ordinary requests without approval, so they
+never appear in its list.
 
 account-service and balance-service verify and record elevations here through
 `GET /api/v1/internal/admin-elevations/live` and `POST /api/v1/internal/admin-elevations/{elevationId}/uses`,

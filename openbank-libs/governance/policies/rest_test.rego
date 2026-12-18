@@ -2460,6 +2460,48 @@ test_elevation_own_grant_ignores_the_elevated_role if {
 	elev_rules_allow(own, matrix)
 }
 
+# A legal or protected-account action never counts as something the admin holds anyway, wherever the
+# word stands in the name. The control is an ordinary action that differs in that word only.
+test_elevation_own_grant_never_covers_legal_names if {
+	every access in ["READ", "WRITE"] {
+		every action in [
+			"legal.secret.read",
+			"account.protected.read",
+			"account.protectedStatus.read",
+			"account.isProtected.read",
+			"account.protected-status.read",
+			"account.legalHold.read",
+			"account.partyLegalHold.read",
+			"legalHold.read",
+		] {
+			person := elev_input(elev_human, action, access, elev_now + 600, ["ROLE_LEGAL_OFFICER"])
+			elev_decides(object.remove(person, ["attributes"]))
+			not elev_decides(person)
+		}
+		elev_decides(elev_input(elev_human, "account.partyStatus.read", access, elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+	}
+}
+
+# The action is listed as READ, so only the check of the list itself can refuse it.
+test_elevation_invalid_write_actions_void_the_block if {
+	every access in ["READ", "WRITE"] {
+		attempt := elev_input(elev_human, "legal.case.inspect", access, elev_now + 600, ["ROLE_LEGAL_OFFICER"])
+		elev_allowed_under(attempt, elev_rules)
+		not elev_allowed_under(attempt, object.remove(elev_rules, ["write_actions"]))
+		every bad in [null, [], "legal.case.create", {"legal.case.create": true}, [42], [""], ["legal.case.create", "Legal.case"], ["legal.*"]] {
+			not elev_allowed_under(attempt, object.union(elev_rules, {"write_actions": bad}))
+		}
+	}
+}
+
+elev_allowed_under(inp, config) if {
+	decision := rest.allow with input as inp
+		with data.rules as rules_real
+		with data.rules.admin_elevation as config
+		with rest.allowed_reasons as {"synthetic-legal-grant"}
+	decision.allow == true
+}
+
 elev_rules_allow(inp, rules) if {
 	decision := rest.allow with input as inp with data.rules as rules
 	decision.allow == true
