@@ -97,6 +97,29 @@ class SupervisorySubmissionConcurrencyIT {
 
     @Test
     @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `a stale read cannot overwrite a newer package with a validation failure`() {
+        val id: String = Given {
+            contentType("application/json")
+            body("""{"templateId":"F01.02","referencePeriod":"2026-09-30","revision":5}""")
+        } When { post(path) } Then { statusCode(201) } Extract { path("id") }
+        val stale = requireNotNull(onVertx { repository.findById(java.util.UUID.fromString(id)) })
+        Given { this } When { post("$path/$id/package") } Then { statusCode(200) }
+
+        val lateFailure = stale.validationFailed(
+            listOf(com.openbank.finrep.domain.model.ValidationFailure("LATE", "stale request")),
+            "operator",
+            java.time.Instant.now(),
+        )
+        val written = onVertx { repository.transition(stale, lateFailure) }
+
+        assertThat(written).isFalse()
+        assertThat(
+            count("select count(*) from finrep_submission where id = '$id'::uuid and state = 'PACKAGED'"),
+        ).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
     fun `two parallel opens of one revision never answer 500 and leave one row`() {
         val body = """{"templateId":"F01.03","referencePeriod":"2026-09-30","revision":7}"""
         val statuses = parallel(2) {

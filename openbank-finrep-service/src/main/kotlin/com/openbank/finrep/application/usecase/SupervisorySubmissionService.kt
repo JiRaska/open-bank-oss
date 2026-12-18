@@ -82,7 +82,9 @@ class SupervisorySubmissionService(
             // error: the write is complete before anything is thrown, so nothing can roll it back.
             val failures = result.blockers.map { ValidationFailure(it.code, it.reason) }
                 .ifEmpty { listOf(ValidationFailure("PREFLIGHT_BLOCKED", "preflight state ${result.state}")) }
-            repository.save(current.validationFailed(failures, actor, clock.instant()))
+            if (!repository.transition(current, current.validationFailed(failures, actor, clock.instant()))) {
+                throw changedConcurrently(current.id)
+            }
             throw ResourceConflictException(
                 "submission ${current.id} preflight BLOCKED: " + failures.joinToString { it.ruleId },
                 code = "PREFLIGHT_BLOCKED",
@@ -96,16 +98,16 @@ class SupervisorySubmissionService(
             canonicalCells(template),
         )
         val hash = sha256(content)
-        return repository.save(
-            current.packaged(
-                result.reportingFrameworkVersion,
-                result.taxonomyVersion,
-                hash,
-                content,
-                actor,
-                clock.instant(),
-            ),
+        val next = current.packaged(
+            result.reportingFrameworkVersion,
+            result.taxonomyVersion,
+            hash,
+            content,
+            actor,
+            clock.instant(),
         )
+        if (!repository.transition(current, next)) throw changedConcurrently(current.id)
+        return get(id)
     }
 
     override suspend fun approve(id: UUID, actor: String): SupervisorySubmission {
@@ -113,7 +115,7 @@ class SupervisorySubmissionService(
         if (current.state == SubmissionState.APPROVED && current.approvedBy == actor) return current
         // The packager approving their own package throws SelfApprovalNotAllowedException → 403 (libs, ADR-0155).
         val next = current.approved(actor, clock.instant())
-        if (!repository.approve(next)) {
+        if (!repository.transition(current, next)) {
             throw ResourceConflictException("submission $id changed while approving; re-read it", "CONFLICT")
         }
         return get(id)
@@ -287,6 +289,9 @@ private fun outcomeUnknown(id: UUID) = ResourceConflictException(
     "submission $id may already have been delivered; an ADMIN must reconcile it before any resubmit",
     "OUTCOME_UNKNOWN",
 )
+
+private fun changedConcurrently(id: UUID) =
+    ResourceConflictException("submission $id changed while packaging; re-read it", "CONFLICT")
 
 private fun inProgress(id: UUID) =
     ResourceConflictException("submission $id is being transmitted by another request", "SUBMISSION_IN_PROGRESS")

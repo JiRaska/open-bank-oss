@@ -56,8 +56,12 @@ interface SupervisorySubmissionRepository {
 
     suspend fun list(templateId: String?): List<SupervisorySubmission>
 
-    /** Conditional PACKAGED -> APPROVED; false when the row moved underneath. */
-    suspend fun approve(next: SupervisorySubmission): Boolean
+    /**
+     * Conditional state change: writes [next] only while the stored row still has [from]'s state
+     * and package hash (row locked FOR UPDATE). False when a concurrent request moved it first, so
+     * a stale read can never overwrite a newer package, approval or validation record.
+     */
+    suspend fun transition(from: SupervisorySubmission, next: SupervisorySubmission): Boolean
 
     /** Upsert of the submission row (application-assigned id). */
     suspend fun save(submission: SupervisorySubmission): SupervisorySubmission

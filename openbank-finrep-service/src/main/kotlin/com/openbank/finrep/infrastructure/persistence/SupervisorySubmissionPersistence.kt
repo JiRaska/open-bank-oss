@@ -191,16 +191,18 @@ class PanacheSupervisorySubmissionRepository(
         }
     }.awaitSuspending().map { it.toDomain() }
 
-    override suspend fun approve(next: SupervisorySubmission): Boolean = Panache.withTransaction {
-        submissions.update(
-            "state = 'APPROVED', approvedBy = ?2, approvedAt = ?3 where id = ?1 and state = 'PACKAGED' " +
-                "and packageHash = ?4",
-            next.id,
-            requireNotNull(next.approvedBy),
-            requireNotNull(next.approvedAt),
-            requireNotNull(next.packageHash),
-        )
-    }.awaitSuspending() == 1
+    override suspend fun transition(from: SupervisorySubmission, next: SupervisorySubmission): Boolean =
+        Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                session.find(SubmissionEntity::class.java, from.id, LockMode.PESSIMISTIC_WRITE).flatMap { row ->
+                    if (row == null || row.state != from.state.name || row.packageHash != from.packageHash) {
+                        Uni.createFrom().item(false)
+                    } else {
+                        session.merge(next.toEntity()).map { true }
+                    }
+                }
+            }
+        }.awaitSuspending()
 
     override suspend fun save(submission: SupervisorySubmission): SupervisorySubmission = Panache.withTransaction {
         Panache.getSession().flatMap { it.merge(submission.toEntity()) }
