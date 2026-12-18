@@ -30,8 +30,7 @@ import java.util.concurrent.atomic.AtomicLong
  * A stalled sink is detected from the consumer-group lag (the `AnalyticsSinkConsumerBacklog` alert),
  * which is the broker's own measure of unconsumed records. Quarantined messages are alerted on by
  * `AnalyticsSinkQuarantinedRecords` (an increase of the dead-letter gauge).
- */
-/**
+ *
  * `@Startup`: ApplicationScoped is lazy, and this bean used to be created by the readiness check; with
  * that gone the gauges would not exist until the first message, so an alert on them could not tell
  * "not registered yet" from "gone". They are registered at 0 / -1 at boot.
@@ -59,7 +58,10 @@ class IngestFreshness {
     @PostConstruct
     fun bindGauges() {
         Gauge.builder("openbank_analytics_ingest_lag_seconds", lagSeconds) { it.get().toDouble() }
-            .description("Age in seconds of the last ingested event (now - occurredAt); -1 before the first event. Not consumer lag.")
+            .description(
+                "Age in seconds of the last ingested event (now - occurredAt); -1 before the first event. " +
+                    "Not consumer lag.",
+            )
             .register(registry)
         Gauge.builder("openbank_analytics_last_ingest_epoch_ms", lastIngestEpochMs) { it.get().toDouble() }
             .description("Wall-clock epoch millis of the last successful ingest; 0 before the first event.")

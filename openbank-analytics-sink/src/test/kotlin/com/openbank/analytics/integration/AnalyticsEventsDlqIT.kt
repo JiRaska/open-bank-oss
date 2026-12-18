@@ -17,7 +17,6 @@ import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.time.Duration
@@ -36,9 +35,10 @@ import java.util.concurrent.TimeUnit
  * JSON string, not an event, to every consumer of the original topic. The sibling `mcp-channel-in`
  * names its serializers explicitly; this channel did not.
  *
- * Tagged `integration` per this module's convention: run with `-PwithDocker`.
+ * Deliberately NOT tagged `integration`: that tag is excluded unless `-PwithDocker`, which no workflow
+ * sets, so a tagged test never runs in CI. It shares [RedpandaTestResource] with the untagged
+ * `AnalyticsSinkBootSmokeIT`, and self-skips (aborted, not failed) when Docker is unavailable.
  */
-@Tag("integration")
 @QuarkusTest
 @TestProfile(AnalyticsEventsDlqIT.EventsProfile::class)
 class AnalyticsEventsDlqIT {
@@ -60,9 +60,8 @@ class AnalyticsEventsDlqIT {
     @Alternative
     @ApplicationScoped
     class AlwaysFailingSink : AnalyticsSink {
-        override suspend fun write(envelope: AnalyticsEnvelope) {
+        override suspend fun write(envelope: AnalyticsEnvelope): Unit =
             throw IOException("test: durable ClickHouse remains unavailable")
-        }
     }
 
     @Test

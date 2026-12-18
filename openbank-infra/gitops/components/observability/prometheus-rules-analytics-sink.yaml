@@ -29,6 +29,12 @@ spec:
           # one asks whether the group EVER reached zero lag in the last 30 minutes. A healthy sink
           # touches zero between bursts; a wedged one, or one that lost its topic ACL, never does.
           # A long legitimate catch-up also keeps the lag above zero, which is correct to report.
+          # clamp_min: the exporter can report -1 for a partition with no committed offset, which
+          # would otherwise cancel a real backlog on a sibling partition inside the sum.
+          #
+          # What this does NOT see: a ClickHouse outage. A failed write is retried and then NACKED to
+          # the channel's DLQ and the offset advances, so lag stays at zero and the outage shows as
+          # DeadLetterTopicGrowing instead. This alert is for a consumer that is not consuming.
           #
           # Two consumer groups: `analytics-sink` (domain events) and the fallback
           # `openbank-analytics-sink` (the MCP channel until its group override lands).
@@ -40,10 +46,13 @@ spec:
           # cannot read as healthy. "Exporter is up" is decided the way KafkaExporterSeriesAbsent
           # decides it, by an exporter-wide series (kafka_topic_partition_current_offset) existing;
           # without that gate this branch would also fire next to KafkaExporterSeriesAbsent.
+          # Limit: the absent branch checks the `analytics-sink` group as a whole. One partition or
+          # topic of it going missing, or the fallback `openbank-analytics-sink` group disappearing,
+          # is not detected; only the lag branch watches those, and only while they report a series.
           expr: |
             (
               min_over_time(
-                sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"(openbank-)?analytics-sink"})[30m:5m]
+                sum by (consumergroup) (clamp_min(kafka_consumergroup_lag{consumergroup=~"(openbank-)?analytics-sink"}, 0))[30m:5m]
               ) > 0
             )
             or
@@ -60,8 +69,8 @@ spec:
             subject_period: continuous
             absence: "covered-by:KafkaExporterSeriesAbsent"
             summary: "analytics-sink is not draining consumer group {{ $labels.consumergroup }}"
-            description: "Consumer group {{ $labels.consumergroup }} has had unconsumed records for at least 30 minutes and never reached zero lag, or it reports no lag series at all while the Kafka exporter is up. The sink is stalled, lost its topic access, or cannot write to the warehouse. Records are not lost (they stay on the topic), but analytics goes stale. Readiness does not reflect this on purpose."
-            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-analytics-sink.md"
+            description: "Consumer group {{ $labels.consumergroup }} has had unconsumed records for at least 30 minutes and never reached zero lag, or it reports no lag series at all while the Kafka exporter is up. The consumer is wedged, has no partitions assigned, or lost its topic access, so analytics goes stale while the pod stays Ready (readiness does not reflect this on purpose). A ClickHouse outage is not this alert: failed writes are retried then nacked to the DLQ and the offset advances, so look at DeadLetterTopicGrowing for that. See the runbook."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/analytics-sink-alerts.md"
         - alert: AnalyticsSinkQuarantinedRecords
           # Only signal for messages the sink parked in `dead_letter_events` and ACKED: an
           # un-projectable payload, an unknown schema, a party-bearing event with no party. They never
@@ -74,15 +83,18 @@ spec:
           # right answers: [5,5,5] -> 0 (old count, silent), [5,0] -> 0 (restart, silent),
           # [5,0,1] -> 1 (a record after a restart, seen). The second branch covers a series whose
           # FIRST sample already carries a record (the bean registers it at 0 at boot, but a scrape
-          # can land after the first increment): positive now, and not present 30m ago. It clears on
-          # its own, 30m after the last increment.
+          # can land after the first increment): positive now, and with no sample at all in the 30m
+          # window that ends 10m ago. A window, not a single offset instant, so a scrape gap on an old
+          # series with a constant non-zero count does not make it look new (that fired falsely about
+          # 30m after an 8m gap). It is true for 10m after a series first appears; the increase branch
+          # carries the alert for the rest of the 30m. It clears on its own, 30m after the last increment.
           #
           # Cold-pod reading: the gauge is registered at 0 at boot (@Startup IngestFreshness), so a
           # fresh pod reads 0, both branches are false, and it cannot fire from a restart alone.
           expr: |
             (increase(openbank_analytics_dead_letter_total[30m]) > 0)
             or
-            (openbank_analytics_dead_letter_total > 0 unless openbank_analytics_dead_letter_total offset 30m)
+            (openbank_analytics_dead_letter_total > 0 unless max_over_time(openbank_analytics_dead_letter_total[30m] offset 10m))
           for: 1m
           labels:
             severity: warning
@@ -92,4 +104,4 @@ spec:
             absence: "not-applicable:the gauge is registered at 0 at boot (@Startup IngestFreshness), so in a running image the series cannot vanish on its own; losing it means losing the analytics-sink scrape or pod, which the fleet TargetDown and DeploymentNoAvailableReplicas alerts cover"
             summary: "analytics-sink quarantined new records on {{ $labels.pod }}"
             description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert clears 30 minutes after the last new record."
-            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-analytics-sink.md"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/analytics-sink-alerts.md"
