@@ -70,11 +70,19 @@ KILL_SWITCH_GATED_EXEMPTIONS = {
 
 
 def kill_switch_values(gitops_dir: pathlib.Path):
-    """(namespace, deployment, env name) -> literal value, for every Deployment env entry."""
+    """(namespace, deployment, env name) -> value, for Deployments naming a gated kill switch.
+
+    Only files that contain a switch's name are parsed: parsing the whole tree a second time
+    doubled this gate's runtime. A file skipped here reads as "not found", which fires.
+    """
+    switches = {env for _, env in KILL_SWITCH_GATED_EXEMPTIONS.values()}
     found = {}
     for path in sorted(gitops_dir.rglob("*.yaml")):
+        text = path.read_text()
+        if not any(env in text for env in switches):
+            continue
         try:
-            docs = list(yaml.safe_load_all(path.read_text()))
+            docs = list(yaml.safe_load_all(text))
         except yaml.YAMLError:
             continue
         for doc in docs:
