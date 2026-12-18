@@ -19,23 +19,27 @@ spec:
     - name: openbank.openbao-tls
       rules:
         - alert: OpenBaoServedCertExpiring
-          expr: (probe_ssl_earliest_cert_expiry{job="openbao-served-cert"} - time()) / 86400 < 21
+          # Seconds: 21 days = 1814400 s. A vanished probe is OpenBaoServedCertMetricsAbsent's job.
+          expr: probe_ssl_earliest_cert_expiry{job="openbao-served-cert"} - time() < 1814400
           for: 1h
           labels:
             severity: warning
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0027-openbao-config-as-code.md
-            summary: "OpenBao serves a listener cert that expires in {{ $value | printf \"%.0f\" }} days ({{ $labels.instance }})"
+            absence: "covered-by:OpenBaoServedCertMetricsAbsent"
+            summary: "OpenBao serves a listener cert that expires in {{ $value | humanizeDuration }} ({{ $labels.instance }})"
             description: "The cert is renewed 30 days before expiry, so the listener did not reload it. Check the tls-reloader sidecar log in vault/openbao-0 and reload by hand (runbook 0027, TLS listener section). When it expires, ESO, the rotation jobs and every service that signs or decrypts through OpenBao lose it."
         - alert: OpenBaoServedCertExpiringCritical
-          expr: (probe_ssl_earliest_cert_expiry{job="openbao-served-cert"} - time()) / 86400 < 7
+          # Seconds: 7 days = 604800 s.
+          expr: probe_ssl_earliest_cert_expiry{job="openbao-served-cert"} - time() < 604800
           for: 15m
           labels:
             severity: critical
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0027-openbao-config-as-code.md
-            summary: "OpenBao listener cert expires in {{ $value | printf \"%.0f\" }} days ({{ $labels.instance }})"
-            description: "Reload the listener now (runbook 0027, TLS listener section). Every OpenBao client fails its handshake once the cert expires."
+            absence: "covered-by:OpenBaoServedCertMetricsAbsent"
+            summary: "OpenBao listener cert expires within 7 days ({{ $labels.instance }})"
+            description: "Expires in {{ $value | humanizeDuration }}. Reload the listener now (runbook 0027, TLS listener section). Every OpenBao client fails its handshake once the cert expires."
         - alert: OpenBaoServedCertStale
           # The handshake's cert expires more than a day before the Secret's: cert-manager renewed,
           # the listener still serves the old one. 2h covers the sidecar's 60 s poll plus the
@@ -48,6 +52,7 @@ spec:
             severity: warning
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0027-openbao-config-as-code.md
+            absence: "covered-by:OpenBaoServedCertMetricsAbsent"
             summary: "OpenBao still serves the previous listener cert after a renewal"
             description: "Secret vault/openbao-tls holds a newer cert than the one OpenBao serves. The tls-reloader sidecar did not deliver SIGHUP, or OpenBao refused the new files. Check the sidecar and server logs in vault/openbao-0."
         - alert: OpenBaoServedCertProbeFailing
@@ -57,14 +62,17 @@ spec:
             severity: warning
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0027-openbao-config-as-code.md
+            absence: "covered-by:OpenBaoServedCertMetricsAbsent"
             summary: "TLS probe of OpenBao failing ({{ $labels.instance }})"
             description: "The blackbox probe cannot complete a TLS 1.3 handshake and a health call. While it fails, the served-cert expiry is not measured."
         - alert: OpenBaoServedCertMetricsAbsent
-          expr: absent(probe_ssl_earliest_cert_expiry{job="openbao-served-cert"})
+          # Either series gone means the probe stopped (or never completes a handshake): the
+          # expiry and probe-failing alerts above would evaluate to nothing.
+          expr: absent(probe_ssl_earliest_cert_expiry{job="openbao-served-cert"}) or absent(probe_success{job="openbao-served-cert"})
           for: 30m
           labels:
             severity: warning
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0027-openbao-config-as-code.md
             summary: "No served-cert expiry for OpenBao"
-            description: "Prometheus has no probe_ssl_earliest_cert_expiry for job openbao-served-cert, so the OpenBao listener cert is unmonitored. Check the openbao-served-cert Probe and the blackbox-exporter."
+            description: "Prometheus has no probe_ssl_earliest_cert_expiry or probe_success for job openbao-served-cert, so the OpenBao listener cert is unmonitored. Check the openbao-served-cert Probe and the blackbox-exporter."
