@@ -5,6 +5,7 @@ BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '10s';
 SET LOCAL lock_timeout = '2s';
 SET LOCAL idle_in_transaction_session_timeout = '10s';
+SET LOCAL search_path = pg_catalog;
 
 WITH scope AS (
     SELECT :'ledger_schema'::text AS schema_name, :'entry_date'::date AS entry_date,
@@ -27,13 +28,14 @@ children AS MATERIALIZED (
            pg_catalog.pg_get_expr(c.relpartbound, c.oid) AS bound
     FROM parent p JOIN pg_catalog.pg_inherits i ON i.inhparent = p.oid
     JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid
+    ORDER BY bound
     LIMIT 257
 ),
 audit_rows AS MATERIALIZED (
-    SELECT y.year, records.action, records.dry_run, records.executed_at
+    SELECT y.year, records.id, records.action, records.dry_run, records.executed_at
     FROM years y
     CROSS JOIN LATERAL (
-        SELECT a.action, a.dry_run, a.executed_at
+        SELECT a.id, a.action, a.dry_run, a.executed_at
         FROM :"ledger_schema".partition_lifecycle_audit a
         WHERE a.parent_table = 'journal_entries' AND a.partition_name = 'journal_entries_' || y.year
         ORDER BY a.executed_at DESC, a.id
@@ -43,10 +45,11 @@ audit_rows AS MATERIALIZED (
 SELECT jsonb_build_object(
     'entryDate', s.entry_date, 'reversalThrough', s.reversal_through,
     'databaseView', pg_current_snapshot()::text,
+    'ledgerSchema', s.schema_name,
     'childrenMayBeTruncated', (SELECT count(*) = 257 FROM children),
     'children', coalesce((SELECT jsonb_agg(jsonb_build_object(
         'kind', kind, 'bound', bound, 'detachPending', detach_pending
-    )) FROM children), '[]'::jsonb),
+    ) ORDER BY bound) FROM children), '[]'::jsonb),
     'candidateTables', coalesce((SELECT jsonb_agg(jsonb_build_object(
         'year', y.year, 'tablePresent', EXISTS (
             SELECT 1 FROM pg_catalog.pg_class c
@@ -57,7 +60,7 @@ SELECT jsonb_build_object(
     'auditMayBeTruncated', EXISTS (SELECT 1 FROM audit_rows GROUP BY year HAVING count(*) = 33),
     'retentionAudit', coalesce((SELECT jsonb_agg(jsonb_build_object(
         'year', year, 'action', action, 'dryRun', dry_run, 'executedAt', executed_at
-    )) FROM audit_rows), '[]'::jsonb)
+    ) ORDER BY year, executed_at DESC, id) FROM audit_rows), '[]'::jsonb)
 ) FROM scope s CROSS JOIN parent p;
 
 COMMIT;

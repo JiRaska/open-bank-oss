@@ -1,4 +1,10 @@
-"""Opt-in contract test using the real Ledger schema in owned disposable PostgreSQL."""
+"""Opt-in contract test over a subset of the Ledger migrations in owned disposable PostgreSQL.
+
+The subset is the tables and columns the owner-export queries read. It deliberately omits V44
+(ADR-0372), whose append-only and balance-at-commit triggers refuse in-place UPDATEs of posted
+journals. The mutation cases below therefore model rows the query must classify, such as rows
+written before V44 or by a defect, not states a current production write path can create.
+"""
 
 import json
 import time
@@ -138,7 +144,7 @@ def main():
         query = (HERE / "ledger-journal-evidence.sql").read_text()
 
         def run(*, role="fixture_owner_reader", check=True, **overrides):
-            params = {"journal_id": JOURNAL, "ledger_entry_date": ENTRY, "account_id": ACCOUNT, "currency": "CZK"}
+            params = {"ledger_schema": "public", "journal_id": JOURNAL, "ledger_entry_date": ENTRY, "account_id": ACCOUNT, "currency": "CZK"}
             setup = "".join(f"\\set {key} '{value}'\n" for key, value in (params | overrides).items())
             return psql(f"SET ROLE {role};\n" + setup + query, check=check)
 
@@ -168,6 +174,7 @@ def main():
             ({"journal_id": ACCOUNT}, "INCOMPLETE_MISSING_JOURNAL"),
             ({"account_id": TRANSACTION}, "INCOMPLETE_POCKET_SCOPE"),
             ({"ledger_entry_date": "2026-09-01"}, "INCOMPLETE_ENTRY_DATE_MISMATCH"),
+            ({"currency": "czk"}, "INCOMPLETE_POCKET_SCOPE"),
         ):
             assert capture(**params) == {"status": status}
 
@@ -186,6 +193,55 @@ def main():
             "EXCLUDED_REVERSAL",
             f"UPDATE journal_entries SET origin_reversal_of_transaction_id=NULL WHERE id='{JOURNAL}';",
         )
+        excluded(
+            f"UPDATE journal_lines SET amount=3, base_amount=3 WHERE journal_id='{JOURNAL}' AND sequence=3;",
+            "EXCLUDED_UNBALANCED",
+            f"UPDATE journal_lines SET amount=2, base_amount=2 WHERE journal_id='{JOURNAL}' AND sequence=3;",
+        )
+        excluded(
+            f"UPDATE journal_entries SET synthetic=true WHERE id='{JOURNAL}';",
+            "EXCLUDED_JOURNAL_STATE",
+            f"UPDATE journal_entries SET synthetic=false WHERE id='{JOURNAL}';",
+        )
+        excluded(
+            f"UPDATE journal_entries SET status='PENDING' WHERE id='{JOURNAL}';",
+            "EXCLUDED_JOURNAL_STATE",
+            f"UPDATE journal_entries SET status='POSTED' WHERE id='{JOURNAL}';",
+        )
+        excluded(
+            f"""UPDATE journal_entries SET origin_kind=NULL, origin_record_id=NULL, origin_submitter=NULL
+                WHERE id='{JOURNAL}';""",
+            "ORIGIN_REVIEW",
+            f"""UPDATE journal_entries SET origin_kind='INTEREST_CAPITALIZATION', origin_record_id='{TRANSACTION}',
+                origin_submitter='service-account-openbank-interest' WHERE id='{JOURNAL}';""",
+        )
+
+        def incomplete_lines(change, reset):
+            psql(change)
+            assert capture() == {"status": "INCOMPLETE_JOURNAL_LINES"}
+            psql(reset)
+            assert capture()["assessment"] == "OWNER_REVIEW_REQUIRED"
+
+        incomplete_lines(  # duplicated sequence
+            f"UPDATE journal_lines SET sequence=2 WHERE journal_id='{JOURNAL}' AND sequence=3;",
+            f"UPDATE journal_lines SET sequence=3 WHERE journal_id='{JOURNAL}' AND sub_account_id IS NULL "
+            f"AND side='C';",
+        )
+        incomplete_lines(  # a GL whose currency is not the base currency
+            f"""INSERT INTO gl_accounts(code,name,type,currency_code) VALUES ('FX-EUR','fixture','LIABILITY','EUR');
+                UPDATE journal_lines SET gl_account_id=(SELECT id FROM gl_accounts WHERE code='FX-EUR')
+                WHERE journal_id='{JOURNAL}' AND sequence=3;""",
+            f"""UPDATE journal_lines SET gl_account_id=(SELECT id FROM gl_accounts WHERE code='2000')
+                WHERE journal_id='{JOURNAL}' AND sequence=3;
+                DELETE FROM gl_accounts WHERE code='FX-EUR';""",
+        )
+        incomplete_lines(  # 33 legs exceed the 32-leg bound, which the query reads one past
+            f"""INSERT INTO journal_lines (journal_id, gl_account_id, side, amount, currency_code,
+                    base_amount, base_currency, sequence)
+                SELECT '{JOURNAL}', g.id, CASE WHEN n % 2 = 0 THEN 'D' ELSE 'C' END, 1, 'CZK', 1, 'CZK', n
+                FROM generate_series(4, 33) n CROSS JOIN gl_accounts g WHERE g.code='4000';""",
+            f"DELETE FROM journal_lines WHERE journal_id='{JOURNAL}' AND sequence > 3;",
+        )
         psql(f"UPDATE journal_lines SET sub_account_id='{ACCOUNT}' WHERE journal_id='{JOURNAL}' AND sequence=3;")
         assert capture() == {"status": "INCOMPLETE_POCKET_SCOPE"}
         psql(f"UPDATE journal_lines SET sub_account_id=NULL WHERE journal_id='{JOURNAL}' AND sequence=3;")
@@ -194,7 +250,7 @@ def main():
             INSERT INTO journal_entries (
                 transaction_id, entry_date, value_date, status, created_by, reversal_of,
                 origin_kind, origin_record_id, origin_submitter, origin_reversal_of_transaction_id
-            ) VALUES (gen_random_uuid(),'2026-09-01','2026-09-01','POSTED','{ACCOUNT}','{JOURNAL}',
+            ) VALUES (gen_random_uuid(),'{ENTRY}','{ENTRY}','POSTED','{ACCOUNT}','{JOURNAL}',
                       'INTEREST_CAPITALIZATION','{ACCOUNT}','service-account-openbank-interest','{TRANSACTION}');
         """)
         reversed_journal = capture()
@@ -203,6 +259,8 @@ def main():
             "observedCountLowerBound": 1, "journalLinkCountLowerBound": 1,
             "transactionLinkCountLowerBound": 1, "mayHaveMore": False,
         }
+        # Deliberately corrupt: V12 has a reversal inherit the original entry date. A row that does
+        # not, in a later partition, must still be counted, which is why the query scans by transaction.
         psql(f"""
             INSERT INTO journal_entries (
                 transaction_id, entry_date, value_date, status, created_by,
@@ -221,7 +279,7 @@ def main():
         """)
         assert capture() == {"status": "INCOMPLETE_AMBIGUOUS_JOURNAL"}
         check_partition_observation(psql)
-        print("Ledger evidence fixture: full legs, scoped access, FX, reversals, ambiguity and partition observations passed")
+        print("Ledger evidence fixture: every classification branch, scoped access, reversals, ambiguity and partitions passed")
     finally:
         docker("rm", "-f", "-v", container)
 

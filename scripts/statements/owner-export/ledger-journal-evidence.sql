@@ -5,16 +5,18 @@ BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '10s';
 SET LOCAL lock_timeout = '2s';
 SET LOCAL idle_in_transaction_session_timeout = '10s';
+-- Every relation below is schema-qualified; an empty search_path makes a missed one fail loudly.
+SET LOCAL search_path = pg_catalog;
 
 WITH scope AS (
-    SELECT :'journal_id'::uuid AS journal_id, :'ledger_entry_date'::date AS entry_date,
+    SELECT :'ledger_schema'::text AS ledger_schema, :'journal_id'::uuid AS journal_id, :'ledger_entry_date'::date AS entry_date,
            :'account_id'::uuid AS account_id, :'currency'::text AS currency
 ),
 journal_matches AS MATERIALIZED (
     SELECT j.id, j.transaction_id, j.entry_date, j.value_date, j.status, j.synthetic,
            j.branch_book_id, j.reversal_of, j.origin_kind, j.origin_record_id,
            j.origin_submitter, j.origin_reversal_of_transaction_id
-    FROM journal_entries j CROSS JOIN scope s
+    FROM :"ledger_schema".journal_entries j CROSS JOIN scope s
     WHERE j.id = s.journal_id
     LIMIT 2
 ),
@@ -29,8 +31,8 @@ bounded_lines AS MATERIALIZED (
     SELECT l.id, l.sequence, l.gl_account_id, g.code AS gl_code, g.type AS gl_type,
            g.currency_code AS gl_currency, l.sub_account_id, l.side, l.currency_code,
            l.amount, l.base_currency, l.base_amount, l.fx_rate
-    FROM journal_lines l JOIN exact_journal j ON l.journal_id = j.id
-    LEFT JOIN gl_accounts g ON g.id = l.gl_account_id
+    FROM :"ledger_schema".journal_lines l JOIN exact_journal j ON l.journal_id = j.id
+    LEFT JOIN :"ledger_schema".gl_accounts g ON g.id = l.gl_account_id
     LIMIT 33
 ),
 line_evidence AS (
@@ -52,11 +54,21 @@ line_evidence AS (
            ) ORDER BY l.sequence, l.id) AS lines
     FROM bounded_lines l CROSS JOIN scope s
 ),
+-- Two lookups instead of one OR, so the journal link can use the reversal_of index. The
+-- transaction link has no index and deliberately scans every partition: a reversal recorded
+-- under a different entry date must still be found. If that scan exceeds statement_timeout the
+-- script errors (ON_ERROR_STOP) and emits nothing, so a slow database fails closed.
+incoming_rows AS MATERIALIZED (
+    (SELECT r.id FROM :"ledger_schema".journal_entries r JOIN exact_journal j ON r.reversal_of = j.id LIMIT 2)
+    UNION
+    (SELECT r.id FROM :"ledger_schema".journal_entries r JOIN exact_journal j
+         ON r.origin_reversal_of_transaction_id = j.transaction_id LIMIT 2)
+),
 incoming_matches AS MATERIALIZED (
     SELECT r.reversal_of = j.id AS journal_link,
-           r.origin_reversal_of_transaction_id = j.transaction_id AS transaction_link
-    FROM journal_entries r CROSS JOIN exact_journal j
-    WHERE r.reversal_of = j.id OR r.origin_reversal_of_transaction_id = j.transaction_id
+           coalesce(r.origin_reversal_of_transaction_id = j.transaction_id, false) AS transaction_link
+    FROM incoming_rows i JOIN :"ledger_schema".journal_entries r ON r.id = i.id CROSS JOIN exact_journal j
+    ORDER BY r.id
     LIMIT 2
 ),
 incoming_count AS (
@@ -86,6 +98,7 @@ SELECT CASE
             ELSE 'OWNER_REVIEW_REQUIRED'
         END,
         'databaseView', pg_current_snapshot()::text,
+        'ledgerSchema', s.ledger_schema,
         'observedAt', statement_timestamp(),
         'accountId', s.account_id, 'currency', s.currency,
         'journal', jsonb_build_object(

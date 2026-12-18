@@ -8,7 +8,7 @@ journal HTTP response or advance a candidate based on this document alone.
 
 Use the Ledger owner's existing managed read-only session, approved for the
 referenced tables and columns in the correct Ledger database and schema. The
-script does not grant access or change roles. Supply `journal_id`,
+script does not grant access or change roles. Supply `ledger_schema`, `journal_id`,
 `ledger_entry_date`, `account_id` and `currency` from the exact candidate in
 a private psql parameter file. Load the parameter file before invoking
 `ledger-journal-evidence.sql`. Use the owner-only file and timeout procedure in
@@ -26,6 +26,15 @@ and more may exist. The script refuses to emit a journal for a missing or
 duplicate ID, wrong entry date, incomplete or oversized leg collection, or
 an ambiguous customer pocket.
 
+Every relation is qualified with `ledger_schema` and the session search path is
+emptied for the transaction, so the read cannot fall through to another schema.
+The output records the schema it read. The incoming-reversal count uses the
+`reversal_of` index for the journal link, but the transaction link has no index
+and scans every attached partition: a reversal recorded under a different entry
+date must still be counted. On a large Ledger that scan is the expensive part.
+If it exceeds the 10 s statement timeout the script errors and emits nothing,
+so a slow database fails closed rather than producing a partial count.
+
 The observation covers the attached Ledger view only. Zero incoming
 reversals or one visible journal does not prove absence or uniqueness in
 detached partitions or an archive. Exclusions for reversal, FX, imbalance and
@@ -42,10 +51,15 @@ The select is read-only. Roll back adoption by ceasing to invoke this
 optional export. No database or application migration is required.
 
 The opt-in fixture uses a cached pinned PostgreSQL image without network or
-published ports and applies the Ledger table migrations needed by this
-contract. It uses synthetic records and tests the projection-role denial,
-exact lines and provenance fields, both reversal directions and count
-bounds, FX, date and pocket mismatch, and duplicate partition identities.
+published ports and applies the subset of Ledger migrations whose tables and
+columns this contract reads. It omits V44, whose append-only triggers refuse
+in-place updates of posted journals, so its mutation cases model rows the query
+must classify rather than states a current write path can create. It uses
+synthetic records and tests the projection-role denial, exact lines and
+provenance fields, both reversal directions and count bounds (including one
+deliberately cross-dated reversal), every assessment and incomplete status, and
+duplicate partition identities. The 257-partition truncation markers are not
+exercised.
 
 ```sh
 python3 scripts/statements/owner-export/test_ledger_evidence.py
