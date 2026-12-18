@@ -4,7 +4,8 @@
 
 - **Primary datastore:** PostgreSQL 16, dedicated database `openbank_sca` (reactive PG client; Flyway runs over the JDBC URL).
 - **Schema generation:** `none` — Flyway is the single source of truth (`migrate-at-start: true`).
-- **Transient state:** Redis (Valkey) holds OTPs, idempotency keys, and decoupled device decisions — none of it is durable; it is keyed by challenge id and bounded by the challenge TTL.
+- **Signed device decisions:** durable, in PostgreSQL table `sca_device_decisions` (V13). Redis has no copy.
+- **Transient state:** Redis (Valkey) holds OTPs and idempotency keys. Neither is durable; each entry expires with its own TTL (OTP: the challenge TTL; idempotency key: `openbank.sca.idempotency-ttl-seconds`, default 300 s and never longer than the challenge TTL).
 
 > Note: `governance.yaml` declares the logical schema name `sca_schema` (ADR-0071 curatorial metadata); the live migrations create tables in the default `public` schema of the `openbank_sca` database.
 
@@ -16,6 +17,7 @@
 | V2 | `V2__create_sca_outbox.sql` | `sca_outbox` table + indexes on `(status, created_at)` and `aggregate_id` |
 | V3 | `V3__hibernate_sequences.sql` | `sca_outbox_seq` sequence (INCREMENT BY 50) — required by Panache id allocation under `generation:none`. Rollback: `DROP SEQUENCE sca_outbox_seq;` |
 | V4 | `V4__enrolled_devices.sql` | `sca_enrolled_devices` table + index on `party_id` (ADR-0021). Rollback: `DROP TABLE IF EXISTS sca_enrolled_devices;` (credentials are re-enrollable from the device) |
+| V13 | `V13__durable_device_decisions.sql` | `sca_device_decisions` table + index on `decided_at`; `challenge_id` is its primary key and a foreign key to `sca_challenges`. Rollback: keep the table and its evidence |
 | V18 | `V18__device_revocation_binding.sql` | `sca_challenges.dynamic_device_id`, the device a `DEVICE_REVOCATION` challenge revokes. Additive; roll the binary back before dropping the column |
 
 **Never rewrite an applied migration** (CLAUDE.md / Flyway gotcha) — add a new versioned migration instead.
@@ -62,7 +64,7 @@ Standard outbox table: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_id UUI
 | `dynamic_creditor_iban` / `dynamic_creditor_name` | challenges | PII (payment context) | retained for dynamic-linking evidence; never logged in clear |
 | `public_key_spki` | devices | non-secret (public key) | safe to persist; the matching private key stays on-device |
 | OTP | Redis only | secret, transient | 300 s TTL, invalidated on success, never persisted to Postgres |
-| device signature | Redis (decision store) | retained for audit, transient | bounded by challenge TTL |
+| signed device decision: `signature_b64`, `signed_payload_b64`, `credential_id`, `deciding_party_id` | `sca_device_decisions` (Postgres); copied into the `SCA_DEVICE_DECIDED` outbox event without `deciding_party_id`, but with the challenge's `partyId` | PII (authentication evidence) | holds the signature and the exact bytes the device signed (Base64, not encrypted). For a payment these include the amount and the creditor IBAN; for a device revocation, the id of the device being removed |
 
 Overall data classification (`governance.yaml`): **restricted**.
 
@@ -70,8 +72,10 @@ Overall data classification (`governance.yaml`): **restricted**.
 
 | Data | Retention |
 |---|---|
-| `sca_challenges`, `sca_enrolled_devices`, `sca_outbox` | **5 years** (`governance.yaml: retentionPolicy`), consistent with PSD2/AMLD authentication-evidence keeping |
-| OTPs / decisions (Redis) | seconds–minutes (challenge TTL, default 300 s) |
+| `sca_device_decisions` | `openbank.sca.decision-retention-days` after `decided_at` (default **1826** days, 5 years), then deleted daily by `DecisionEvidencePurgeScheduler` (`openbank.sca.decision-purge.enabled`, default `true`) |
+| `sca_challenges`, `sca_enrolled_devices` | **5 years** intended (`governance.yaml: retentionPolicy`), consistent with PSD2/AMLD authentication-evidence keeping. **Not enforced yet:** no job deletes these rows (#19286) |
+| `sca_outbox` | `SENT` rows are deleted after **7 days** by default; other rows are never deleted automatically (see below) |
+| OTPs, idempotency keys (Redis) | seconds–minutes (TTL, default 300 s) |
 
 `evidenceExported: true` — authentication-evidence records are exported to the audit/evidence pipeline.
 
