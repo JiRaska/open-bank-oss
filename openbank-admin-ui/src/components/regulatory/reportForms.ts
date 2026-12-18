@@ -71,7 +71,7 @@ export const FINREP_LAYOUTS: Record<string, TemplateLayout> = {
       r('r0020', 'Paid up capital', 1),
       r('r0030', 'Unpaid capital which has been called up', 1),
       r('r0040', 'Share premium'),
-      r('r0070', 'Other equity'),
+      r('r0070', 'Other equity instruments issued'),
       r('r0090', 'Accumulated other comprehensive income'),
       r('r0190', 'Retained earnings'),
       r('r0200', 'Revaluation reserves'),

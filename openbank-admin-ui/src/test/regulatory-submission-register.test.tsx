@@ -42,6 +42,8 @@ describe('stage filter', () => {
     expect(statusesFor('finrep', ['UNCERTAIN']).sort()).toEqual(['OUTCOME_UNKNOWN', 'SUBMITTING'])
     expect(statusesFor('statutory', ['AWAITING_APPROVAL'])).toEqual(['ASSEMBLED'])
     expect(statusesFor('withholding', ['ACCEPTED'])).toEqual([])
+    expect(statusesFor('withholding', ['AWAITING_APPROVAL'])).toEqual(['ASSEMBLED'])
+    expect(statusesFor('withholding', ['APPROVED'])).toEqual(['APPROVED'])
   })
 
   it('never asks a source for everything when the chosen stage does not exist there', async () => {
