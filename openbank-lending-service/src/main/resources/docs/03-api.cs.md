@@ -1,6 +1,6 @@
 # API
 
-REST kontrakt je formalizován v [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version 1.35.0`). Swagger UI je dostupné na `/api/docs`. Všechny cesty jsou verzované pod `/api/v1` (ADR-0048: OpenAPI `major` == `openbank.api.version` == URL `/api/v{N}`).
+REST kontrakt je formalizován v [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version 1.47.1`). Swagger UI je dostupné na `/api/docs`. Všechny cesty jsou verzované pod `/api/v1` (ADR-0048: OpenAPI `major` == `openbank.api.version` == URL `/api/v{N}`).
 
 Základní cesta: `/api/v1/lending`. Všechny endpointy vyžadují Keycloak bearer JWT (`bearerAuth`).
 
@@ -93,7 +93,7 @@ URL cesta `/api/v1/...`; hlavičky `X-API-Version` / `X-Service-Version` a `/api
 
 ## Lidské přezkoumání zamítnutí enginem
 
-GDPR čl. 22 odst. 3, nařízení o AI čl. 86 a EBA/GL/2020/06 bod 54: zákazník, jehož žádost rozhodovací engine zamítl, může požádat o posouzení člověkem. Zamítnutá žádost zůstává `DECLINED` (koncový stav, ADR-0211 D1); přezkum je samostatný záznam.
+Zákazník, jehož žádost rozhodovací engine zamítl, může požádat o posouzení člověkem a rozhodne o něm člověk. Zatím není podporováno: vyjádřit vlastní názor, napadnout zamítnutí vlastním vyjádřením a dostat důvod výsledku. Zamítnutá žádost zůstává `DECLINED` (koncový stav, ADR-0211 D1); přezkum je samostatný záznam.
 
 | Endpoint | Metoda | Volající | Poznámky |
 |---|---|---|---|
@@ -104,7 +104,9 @@ GDPR čl. 22 odst. 3, nařízení o AI čl. 86 a EBA/GL/2020/06 bod 54: zákazn�
 - **Přezkoumat lze jen zamítnutí enginem**: `DECLINED` s uloženým výsledkem enginu `DECLINE` a bez zaznamenaného lidského rozhodovatele. Zamítnutí učiněné nebo potvrzené člověkem se nevrací.
 - Záznam opakování je vázán na stranu zákazníka. Stejný klíč téže strany vrátí původní odpověď, nový klíč vrátí existující přezkum.
 - **Nejvýše jednou na žádost** (unikátní ve schématu); opakování vrátí existující přezkum. Lhůta je `lending.decline-review.window-days` (env `LENDING_DECLINE_REVIEW_WINDOW_DAYS`, **výchozí 30**) od času vyhodnocení enginem.
-- **Posuzovatel není vázán výsledkem enginu**, ale vidí ho: důvody a verze politik se uloží do přezkumu při podání. Posuzovatel je subjekt JWT a nesmí být žadatel.
+- **Posuzovatel není vázán výsledkem enginu**, ale vidí ho: důvody a verze politik se uloží do přezkumu při podání. Posuzovatel se zaznamenává jménem principála z JWT. Jediná kontrola střetu zájmů je, že se toto jméno musí lišit od party id žadatele. Zaměstnance s party nic nespojuje, takže posuzovatel, který je zároveň žadatelem, se nepozná.
 - **CONFIRMED** zaznamená lidské rozhodnutí, nic jiného se nemění. **OVERTURNED** zamítnutou žádost neoživí: otevře *nástupnickou* žádost ve `FOUR_EYES` (přenesená fakta, bez důkazů enginu), propojenou oběma směry (`loan_decline_review.successor_application_id`, `loan_application.predecessor_application_id`), posuzovatel je zapsán jako navrhovatel. Úvěrové rozhodnutí pak činí stávající čtyři oči, jejichž schvalovatel se musí lišit od navrhovatele, takže posuzovatel schvalovat nemůže.
 - **Události** (outbox, `schemaVersion` 1, jen identifikátory a strojové kódy, nikdy volný text posuzovatele): `credit.decline_review.requested`, `.confirmed`, `.overturned`; přehodnocení navíc vydá `credit.application.transition` pro nástupce.
-- **Zákazník zatím nedosáhne**: route v customer-edge a obrazovka v admin-ui jsou navazující práce.
+- **Co vidí zákazník**: jen stav přezkumu. Opakovaná žádost s novým klíčem vrátí aktuální stav.
+- **Než to nabídne aplikace**: zákaznická aplikace nesmí přezkum nabízet, dokud zákazník nemůže připojit vyjádření, které posuzovatel uvidí.
+- **Klienti**: tyto endpointy slouží customer-edge a nástrojům pro zaměstnance. Zda jsou v daném prostředí dostupné zákazníkům nebo posuzovatelům, záleží na tam nasazených verzích customer-edge a admin-ui.

@@ -138,8 +138,6 @@ class StatutoryReturnService(
     suspend fun get(id: UUID): StatutoryReturn =
         repository.findReturn(id) ?: throw StatutoryReturnNotFoundException("No statutory return $id")
 
-    suspend fun list(): List<StatutoryReturn> = repository.listReturns()
-
     /**
      * Every return whose statutory deadline has passed without a SUBMITTED revision.
      *
