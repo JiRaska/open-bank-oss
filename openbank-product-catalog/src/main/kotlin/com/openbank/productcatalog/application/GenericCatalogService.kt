@@ -447,9 +447,7 @@ class GenericCatalogService(
         capability: String,
         country: String,
         effectiveAt: Instant,
-    ): List<Pair<ProductOffering, ProductRevision>> = repository.listOfferings(null)
-        .filter { country in it.market.countries }
-        .sortedBy { it.code }
+    ): List<Pair<ProductOffering, ProductRevision>> = repository.listOfferingsDeclaring(capability, country)
         .mapNotNull { offering ->
             repository.findPublished(offering.id, effectiveAt)
                 ?.takeIf {

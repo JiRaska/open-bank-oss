@@ -98,6 +98,17 @@ class QualifyingOfferingsResourceTest {
     }
 
     @Test
+    fun `an unrelated offering the domain cannot map does not fail the read`() {
+        val published = publishedOffering("QO_BESIDE_MALFORMED")
+        seedUnmappableOffering()
+
+        query(CAPABILITY, "CZ") Then {
+            statusCode(200)
+            body("offeringId", hasItem(published.toString()))
+        }
+    }
+
+    @Test
     fun `missing or malformed parameters are 400, never 500`() {
         Given { this } When { get("/api/v2/qualifying-offerings?country=CZ") } Then { statusCode(400) }
         Given { this } When { get("/api/v2/qualifying-offerings?capability=legal.x") } Then { statusCode(400) }
@@ -130,6 +141,38 @@ class QualifyingOfferingsResourceTest {
             statusCode(200)
         }
         return offeringId
+    }
+
+    /** A published CZ row whose lower-case code and empty content both fail domain mapping. */
+    private fun seedUnmappableOffering() = dataSource.connection.use { connection ->
+        val specification = UUID.randomUUID()
+        val offering = UUID.randomUUID()
+        fun insert(sql: String, vararg values: Any) = connection.prepareStatement(sql).use { statement ->
+            values.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+            statement.executeUpdate()
+        }
+        insert(
+            "INSERT INTO catalog_specifications (id, code, schema_id, schema_version, created_at) " +
+                "VALUES (?, ?, '$SCHEMA_ID', 1, CURRENT_TIMESTAMP)",
+            specification,
+            "SPEC_$specification",
+        )
+        insert(
+            "INSERT INTO catalog_offerings (id, specification_id, code, market) " +
+                "VALUES (?, ?, ?, '{\"countries\":[\"CZ\"]}'::jsonb)",
+            offering,
+            specification,
+            "bad-$offering",
+        )
+        insert(
+            "INSERT INTO catalog_revisions (id, offering_id, revision_no, schema_id, schema_version, state, " +
+                "content, content_hash, effective_from, maker_id, checker_id, created_at, updated_at) " +
+                "VALUES (?, ?, 1, '$SCHEMA_ID', 1, 'PUBLISHED', '{}'::jsonb, ?, " +
+                "CURRENT_TIMESTAMP - interval '1 day', 'maker', 'checker', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+            UUID.randomUUID(),
+            offering,
+            "1".repeat(64),
+        )
     }
 
     private fun draftOffering(code: String): UUID = offering(code).also { revision(it) }

@@ -145,6 +145,24 @@ class PostgresGenericCatalogRepository(
             query.resultList
         }.map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
 
+    override suspend fun listOfferingsDeclaring(capability: String, country: String): List<ProductOffering> =
+        sessions.withSession { session ->
+            session.createNativeQuery(
+                """
+                SELECT o.* FROM catalog_offerings o
+                WHERE o.market -> 'countries' @> to_jsonb(CAST(:country AS text))
+                  AND EXISTS (
+                    SELECT 1 FROM catalog_revisions r
+                    WHERE r.offering_id = o.id
+                      AND r.state IN ('PUBLISHED', 'SUPERSEDED')
+                      AND r.content -> 'attributes' ->> 'capability' = :capability
+                  )
+                ORDER BY o.code, o.id
+                """.trimIndent(),
+                CatalogOfferingEntity::class.java,
+            ).setParameter("country", country).setParameter("capability", capability).resultList
+        }.map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
+
     /**
      * An offering has at most one open draft (V11 `uq_catalog_revisions_single_draft`). The check
      * runs under the offering lock so a double-submitted create answers 409 instead of leaving two
