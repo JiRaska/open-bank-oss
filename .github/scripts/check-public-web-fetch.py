@@ -53,6 +53,11 @@
 #     spec.template.metadata.labels (e.g. ReplicaSet). Pod templates at OTHER paths -- a CRD's
 #     spec.podTemplate and similar -- are NOT inspected; a List wrapper (kind *List or a top-level
 #     `items` list) is a finding, since nothing inside `items` would be judged;
+#   - every declared external-egress component directory is STRUCTURALLY fail-closed
+#     (_exemption_structure_findings): plain manifests only, exactly one plain-directory Argo
+#     Application from this repo into the exempt namespace, nothing else referencing the dir or
+#     targeting that namespace, no remote kustomize refs into it -- so what is judged is what Argo
+#     applies;
 #   - a namespace holding a declared external-egress exemption is fail-closed: only the
 #     (API group, kind) pairs in EXEMPTION_NAMESPACE_KINDS may live there, and the exempt
 #     workload's label may appear only in the bound workload, NetworkPolicy selectors and the
@@ -875,11 +880,132 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
                 findings.append(f"{path}: {name} internet egress must be exactly TCP 443 (no endPort), got {ports or 'all ports'}")
     if broker_pods and not broker_seen:
         findings.append(f"{BROKER} is deployed but {BROKER_DIR} declares no NetworkPolicy {BROKER_EGRESS}")
+    findings += _exemption_structure_findings(docs_by_path)
     findings += _exemption_namespace_findings(docs_by_path, kns)
     return findings
 
 
-def _kustomization_refs(doc) -> list[str]:
+THIS_REPO = "jiraska/open-bank-oss"
+REMOTE_MARKERS = ("://", "//", "?ref=", "git@")
+
+
+def _is_this_repo(url) -> bool:
+    if not isinstance(url, str):
+        return False
+    u = url.lower().rstrip("/")
+    u = u[:-4] if u.endswith(".git") else u
+    return u.endswith(THIS_REPO) and (u.endswith("/" + THIS_REPO) or u.endswith(":" + THIS_REPO))
+
+
+def _app_sources(doc: dict) -> list[dict]:
+    spec = doc.get("spec") if isinstance(doc.get("spec"), dict) else {}
+    return [x for x in [spec.get("source")] + list(spec.get("sources") or []) if isinstance(x, dict)]
+
+
+def _app_dest_ns(doc: dict):
+    spec = doc.get("spec") if isinstance(doc.get("spec"), dict) else {}
+    dest = spec.get("destination") if isinstance(spec.get("destination"), dict) else {}
+    return dest.get("namespace")
+
+
+def _exemption_structure_findings(docs_by_path: dict[str, list[dict] | None]) -> list[str]:
+    """STRUCTURAL rule for every declared external-egress component directory (fail closed).
+    The pod-level checks above judge rendered manifests; these rules keep the rendering itself
+    trivial, so what the gate reads is what Argo applies:
+      (a) the dir holds only plain manifests: no kustomization file, no manifests in subdirs;
+      (b) EXACTLY ONE Argo Application sources it: path == dir, repoURL == this repo,
+          destination.namespace == the exempt namespace, no kustomize/helm/plugin block, no
+          directory options except recurse false/absent;
+      (c) no other Application or kustomization references the dir, a recursive parent of it,
+          or it through a remote URL to this repo;
+      (d) no other Application or kustomization targets the exempt namespace;
+      (e) no remote ref in a kustomization served by an Application into the exempt namespace."""
+    findings: list[str] = []
+    apps = [(path, doc) for path, docs in sorted(docs_by_path.items()) for doc in docs or []
+            if isinstance(doc, dict) and doc.get("kind") == "Application"
+            and str(doc.get("apiVersion", "")).startswith("argoproj.io/")]
+    kusts = [(path, doc) for path, docs in sorted(docs_by_path.items()) for doc in docs or []
+             if posixpath.basename(path) in KUSTOMIZATION_FILES and isinstance(doc, dict)]
+    for (d_dir, d_ns, _name), _v in DECLARED_EXTERNAL_EGRESS.items():
+        present = (any(p.startswith(d_dir + "/") for p in docs_by_path)
+                   or any(_app_dest_ns(a) == d_ns for _p, a in apps)
+                   or any(d_dir in str(src.get("path", "")) for _p, a in apps for src in _app_sources(a)))
+        if not present:
+            continue  # no such component at all: nothing is exempted
+        # (a)
+        for p in docs_by_path:
+            if not p.startswith(d_dir + "/"):
+                continue
+            if posixpath.basename(p) in KUSTOMIZATION_FILES:
+                findings.append(f"{p}: (a) exemption component {d_dir} must hold only plain manifests — no kustomization")
+            elif posixpath.dirname(p) != d_dir:
+                findings.append(f"{p}: (a) exemption component {d_dir} must not have manifests in subdirectories")
+        # (b) + (c) + (d)
+        bound = []
+        for path, a in apps:
+            name = (a.get("metadata") or {}).get("name") if isinstance(a.get("metadata"), dict) else None
+            srcs = _app_sources(a)
+            refs_dir = []
+            for src in srcs:
+                sp = src.get("path")
+                if not isinstance(sp, str):
+                    continue
+                sp = posixpath.normpath(sp.strip("/"))
+                directory = src.get("directory") if isinstance(src.get("directory"), dict) else {}
+                if sp == d_dir:
+                    refs_dir.append(src)
+                elif d_dir.startswith(sp + "/") and directory.get("recurse"):
+                    findings.append(f"{path}: (c) Application {name} recursively sources {sp}, a parent of the "
+                                    f"exemption component {d_dir}")
+            if refs_dir:
+                src = refs_dir[0]
+                directory = src.get("directory")
+                problems = []
+                if len(refs_dir) != 1 or len(srcs) != 1:
+                    problems.append("must have exactly one source")
+                if not _is_this_repo(src.get("repoURL")):
+                    problems.append(f"repoURL {src.get('repoURL')!r} is not this repository")
+                if _app_dest_ns(a) != d_ns:
+                    problems.append(f"destination.namespace {_app_dest_ns(a)!r} != {d_ns}")
+                for k in ("kustomize", "helm", "plugin"):
+                    if k in src:
+                        problems.append(f"source has a {k} block")
+                if directory is not None and (not isinstance(directory, dict)
+                                              or set(directory) - {"recurse"} or directory.get("recurse")):
+                    problems.append(f"directory options {directory!r} (only recurse: false allowed)")
+                if problems:
+                    findings.append(f"{path}: (b) Application {name} sources the exemption component {d_dir} but "
+                                    + "; ".join(problems))
+                bound.append((path, name))
+            elif _app_dest_ns(a) == d_ns:
+                findings.append(f"{path}: (d) Application {name} targets the exempt namespace {d_ns} but is not "
+                                f"the one Application binding {d_dir}")
+        if len(bound) != 1:
+            findings.append(f"(b) exactly one Argo Application must source {d_dir} into {d_ns}; found "
+                            f"{[f'{p}:{n}' for p, n in bound] or 'none'}")
+        # kustomizations: (c) references, (d) namespace, (e) remote refs into the exempt namespace
+        argo = _argo_destinations(docs_by_path)
+        for path, k in kusts:
+            kdir = posixpath.dirname(path)
+            if k.get("namespace") == d_ns:
+                findings.append(f"{path}: (d) kustomization sets namespace {d_ns}, the exempt namespace")
+            served_ns = argo.get(kdir, (None, False))[0]
+            for ref in _kustomization_refs(k, keep_remote=True):
+                if any(m in ref for m in REMOTE_MARKERS):
+                    if THIS_REPO in ref.lower() and d_dir in ref:
+                        findings.append(f"{path}: (c) kustomization references the exemption component {d_dir} "
+                                        f"through a remote URL: {ref}")
+                    if served_ns == d_ns:
+                        findings.append(f"{path}: (e) remote ref {ref} in a kustomization applied into {d_ns}")
+                    continue
+                tgt = posixpath.normpath(posixpath.join(kdir, ref))
+                if (tgt == d_dir or tgt.startswith(d_dir + "/")) and not kdir.startswith(d_dir):
+                    findings.append(f"{path}: (c) kustomization references {ref} inside the exemption "
+                                    f"component {d_dir}")
+    return findings
+
+
+def _kustomization_refs(doc, keep_remote: bool = False) -> list[str]:
     """Paths a kustomization pulls in: resources, components, bases, and patch files."""
     if not isinstance(doc, dict):
         return []
@@ -891,7 +1017,7 @@ def _kustomization_refs(doc) -> list[str]:
                 refs.append(e)
             elif isinstance(e, dict) and isinstance(e.get("path"), str):
                 refs.append(e["path"])
-    return [r for r in refs if "://" not in r]
+    return refs if keep_remote else [r for r in refs if not any(m in r for m in REMOTE_MARKERS)]
 
 
 def _exemption_namespace_findings(docs_by_path: dict[str, list[dict] | None], kns: dict[str, str]) -> list[str]:
@@ -907,16 +1033,7 @@ def _exemption_namespace_findings(docs_by_path: dict[str, list[dict] | None], kn
         for path, docs in sorted(docs_by_path.items()):
             in_dir = posixpath.dirname(path) == d_dir or path.startswith(d_dir + "/")
             if posixpath.basename(path) in KUSTOMIZATION_FILES:
-                # A kustomization that pulls the exemption component in can patch or relabel it
-                # after rendering, out of this gate's sight (the component's own is fine).
-                for doc in docs or []:
-                    for ref in _kustomization_refs(doc):
-                        tgt = posixpath.normpath(posixpath.join(posixpath.dirname(path), ref))
-                        if not in_dir and (tgt == d_dir or tgt.startswith(d_dir + "/")):
-                            findings.append(f"{path}: kustomization references {ref} inside the exemption "
-                                            f"component {d_dir} — a patch or transformer could change what "
-                                            f"this gate judged; not allowed")
-                continue
+                continue  # judged structurally by _exemption_structure_findings
             for doc in docs or []:
                 if not isinstance(doc, dict) or doc.get("kind") == "Namespace":
                     continue
@@ -1075,7 +1192,11 @@ def self_test() -> int:
              "spec": {"podSelector": sel,
                       "policyTypes": ["Egress"],
                       "egress": [{"to": [{"ipBlock": {"cidr": c}} for c in cidrs], "ports": [{"protocol": "TCP", "port": port}]}]}}
-        return {d + "w.yaml": [w, *extra], d + "np.yaml": [p]}
+        app = {"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+               "metadata": {"name": "regulatory-obligations-watcher", "namespace": "argocd"},
+               "spec": {"source": {"repoURL": "git@github.com:JiRaska/open-bank-oss.git", "path": decl_dir.rstrip("/")},
+                        "destination": {"namespace": decl_ns}}}
+        return {d + "w.yaml": [w, *extra], d + "np.yaml": [p], "openbank-infra/gitops/apps/rw-bound.yaml": [app]}
 
     broker_wl = wl(BROKER, "fetch-broker", BROKER)
     good_broker = np(BROKER_EGRESS, "fetch-broker", BROKER, except_=full)
@@ -1401,17 +1522,43 @@ def self_test() -> int:
         ("unnamespaced Strimzi CR in the component dir, resolved via Argo", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/apps/rw.yaml": [argo_app(ddir)], decl_dir + "kafka.yaml": [kafka]},
          "not an allowed kind in " + decl_ns),
-        ("unnamespaced doc in the component dir, no Argo app", {**decl(FIX_CIDRS[:1]),
-            decl_dir + "cm.yaml": [{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "c"}}]},
+        ("unnamespaced doc in the component dir, no Argo app", {k: v for k, v in {**decl(FIX_CIDRS[:1]),
+            decl_dir + "cm.yaml": [{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "c"}}]}.items()
+            if not k.startswith("openbank-infra/gitops/apps/")},
          "namespace cannot be resolved"),
+        # Structural rule (a)-(e) around the exemption component.
+        ("(a) kustomization inside the component", {**decl(FIX_CIDRS[:1]),
+            decl_dir + "kustomization.yaml": [{"resources": ["w.yaml"]}]}, "(a)"),
+        ("(a) manifest in a subdirectory of the component", {**decl(FIX_CIDRS[:1]),
+            decl_dir + "sub/x.yaml": [{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "c", "namespace": decl_ns}}]}, "(a)"),
+        ("(b) a second Application sourcing the component", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/apps/deep/two.yaml": [argo_app(ddir)]}, "(b) exactly one"),
+        ("(b) bound Application with a kustomize block", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
+            .__setitem__("kustomize", {"commonLabels": WLAB}), d)[1])(decl(FIX_CIDRS[:1])), "kustomize block"),
+        ("(b) bound Application from another repo", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
+            .__setitem__("repoURL", "https://github.com/evil/open-bank-oss-fork.git"), d)[1])(decl(FIX_CIDRS[:1])), "not this repository"),
+        ("(b) bound Application with directory.recurse", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
+            .__setitem__("directory", {"recurse": True}), d)[1])(decl(FIX_CIDRS[:1])), "directory options"),
+        ("(c) Application recursively sourcing a parent", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/apps/all.yaml": [argo_app("openbank-infra/gitops/components", recurse=True, ns="misc")]}, "(c)"),
+        ("(c) kustomization with a remote URL to the component", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/components/overlay2/kustomization.yaml": [{"resources": [
+                "https://github.com/JiRaska/open-bank-oss//" + ddir + "?ref=main"]}]}, "(c) kustomization references the exemption component"),
+        ("(d) another Application targeting the exempt namespace", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/apps/other.yaml": [argo_app("openbank-infra/gitops/components/other")]}, "(d) Application"),
+        ("(d) kustomization setting the exempt namespace", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/components/other/kustomization.yaml": [{"namespace": decl_ns, "resources": ["x.yaml"]}]}, "(d) kustomization"),
+        ("(e) remote ref in a kustomization applied into the exempt namespace", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/apps/other.yaml": [argo_app("openbank-infra/gitops/components/other")],
+            "openbank-infra/gitops/components/other/kustomization.yaml": [{"resources": ["github.com/someone/repo//x?ref=v1"]}]}, "(e)"),
         ("unresolved doc elsewhere wearing the exempt label", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/components/elsewhere/x.yaml": [{"apiVersion": "v1", "kind": "ConfigMap",
                 "metadata": {"name": "c", "labels": WLAB}}]},
          "carries the exempt label"),
-        ("kustomization elsewhere pulling in the exemption component", {**decl(FIX_CIDRS[:1]),
+        ("(c) kustomization elsewhere pulling in the exemption component", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/components/overlay/kustomization.yaml": [{"resources": ["../regulatory-obligations-watcher"],
                 "patches": [{"path": "p.yaml"}]}]},
-         "kustomization references"),
+         "(c) kustomization references"),
     ]
     for name, docs, needle in acases:
         _f = evaluate_network(docs, mods, allowlist_loader=fix_loader)
