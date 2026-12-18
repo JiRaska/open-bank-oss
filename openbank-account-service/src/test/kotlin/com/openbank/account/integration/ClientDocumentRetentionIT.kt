@@ -84,7 +84,10 @@ class ClientDocumentRetentionIT {
     /** No stored row or event of this document may still carry the seeded reference or file name. */
     private fun assertNoPersonalText(document: UUID) {
         val row = db.query("SELECT to_jsonb(d)::text FROM protected_account_client_documents d WHERE id = ?", document)
-        val events = db.query("SELECT string_agg(to_jsonb(o)::text, ' ') FROM account_outbox o WHERE aggregate_id = ?", document)
+        val events = db.query(
+            "SELECT string_agg(to_jsonb(o)::text, ' ') FROM account_outbox o WHERE aggregate_id = ?",
+            document,
+        )
         assertThat(events).contains("ClientDocumentErased")
         assertThat(row + events).doesNotContain(REFERENCE, FILE_NAME, "Dlu")
     }
@@ -213,26 +216,31 @@ class ClientDocumentRetentionIT {
         }.hasMessageContaining("append-only")
         assertThatThrownBy { db.sql("DELETE FROM protected_account_client_documents WHERE id = ?", doc) }
             .hasMessageContaining("append-only")
+    }
 
-        // an erasure may not touch any other column
-        val other = seedDocument(request, "now() + interval '10 years'")
-        assertThatThrownBy {
-            db.sql(
-                "UPDATE protected_account_client_documents SET content = NULL, file_name = NULL, reference = 'ERASED', " +
-                    "erased_at = now(), erased_by = 'x', erasure_reason = 'LEGAL_ORDER', supplied_by = 'x' WHERE id = ?",
-                other,
-            )
-        }.hasMessageContaining("append-only")
-        // nor keep the reference or the file name
-        listOf("file_name = NULL", "reference = 'ERASED'", "file_name = NULL, reference = 'rewritten'").forEach { part ->
-            assertThatThrownBy {
-                db.sql(
-                    "UPDATE protected_account_client_documents SET content = NULL, $part, " +
-                        "erased_at = now(), erased_by = 'x', erasure_reason = 'LEGAL_ORDER' WHERE id = ?",
-                    other,
-                )
-            }.describedAs(part).hasMessageContaining("append-only")
+    private fun directErasure(id: UUID, set: String, reason: String = "LEGAL_ORDER") = db.sql(
+        "UPDATE protected_account_client_documents SET content = NULL, erased_at = now(), erased_by = 'x', " +
+            "erasure_reason = '$reason', $set WHERE id = ?",
+        id,
+    )
+
+    @Test
+    fun `the database refuses an erasure that keeps the reference or file name, or touches anything else`() {
+        val request = db.seedPending(UUID.randomUUID(), today)
+        val doc = seedDocument(request, "now() + interval '10 years'")
+        val cleared = "file_name = NULL, reference = 'ERASED'"
+        listOf(
+            "file_name = NULL",
+            "reference = 'ERASED'",
+            "file_name = NULL, reference = 'rewritten'",
+            "$cleared, supplied_by = 'x'",
+        ).forEach { set ->
+            assertThatThrownBy { directErasure(doc, set) }.describedAs(set).hasMessageContaining("append-only")
         }
+        // the retention reason is reserved to expired rows at the database boundary too
+        assertThatThrownBy { directErasure(doc, cleared, "RETENTION_EXPIRED") }.hasMessageContaining("retention has")
+        assertThat(col("content", doc)).isNotNull()
+
         // the table itself refuses a tombstone that keeps either, without the trigger
         listOf("'ERASED', 'x.pdf'", "'x', NULL").forEach { kept ->
             assertThatThrownBy {
@@ -245,17 +253,10 @@ class ClientDocumentRetentionIT {
                 )
             }.describedAs(kept).hasMessageContaining("chk_pa_client_doc_erased_empty")
         }
-        assertThat(col("content", other)).isNotNull()
 
-        // the retention reason is reserved to expired rows at the database boundary too
-        assertThatThrownBy {
-            db.sql(
-                "UPDATE protected_account_client_documents SET content = NULL, erased_at = now(), erased_by = 'x', " +
-                    "erasure_reason = 'RETENTION_EXPIRED' WHERE id = ?",
-                other,
-            )
-        }.hasMessageContaining("retention")
-        assertThat(col("content", other)).isNotNull()
+        // the same statement with both cleared is the one permitted update
+        directErasure(doc, cleared)
+        assertThat(col("reference", doc)).isEqualTo("ERASED")
     }
 
     @Test
