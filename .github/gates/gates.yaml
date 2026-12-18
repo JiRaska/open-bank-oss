@@ -6524,6 +6524,54 @@ gates:
     run: |
       python3 .github/scripts/test-service-ci-path-selection.py
 
+  - id: owner-export-manifest-coverage
+    name: "Owner-export: every tracked file is attributable by owners.json (enforced)"
+    group: gitops
+    mode: enforced
+    rationale: "owners.json is the only source Services CI uses to map owner-export paths to their producer and consumer modules; a tracked file it cannot attribute would make every PR touching it build the full fleet, and a duplicated key would silently drop an owner."
+    review_after: "2027-06-18"
+    budget_seconds: 10
+    min_subjects: 5
+    selftest_inputs: [".github/scripts/owner-export-ownership.py"]
+    selftest: python3 .github/scripts/owner-export-ownership.py --self-test
+    selftest_expect: pass
+    run: |
+      files=$(git ls-files scripts/statements/owner-export | grep -vx 'scripts/statements/owner-export/owners.json')
+      python3 .github/scripts/owner-export-ownership.py --map <<< "$files" >/dev/null
+      echo "SUBJECTS=$(grep -c . <<< "$files")"
+
+  - id: owner-export-postgres-fixtures
+    name: "Owner-export PostgreSQL fixtures run against the real migrations (enforced)"
+    group: gitops
+    mode: enforced
+    selftest_exempt: >-
+      is-a-test-suite — each test_*.py IS the test. It executes the tracked read-only extracts in
+      a network-less PostgreSQL container over the billing, interest and statement migrations and
+      the historical backfill planner; falsified by breaking an extract's column scope or digest,
+      which its own refusal checks assert.
+    rationale: "The fixtures read migrations under three services, the historical planner and its tests; a path-filtered workflow missed those inputs and could not be required, so it runs here on every PR."
+    review_after: "2027-06-18"
+    budget_seconds: 120   # 13 s measured locally 2026-12-18, plus one pinned image pull
+    min_subjects: 1
+    run: |
+      # The fixtures run with --pull=never, so pull the pinned images they name themselves.
+      images=$(grep -ohE 'postgres@sha256:[0-9a-f]{64}' scripts/statements/owner-export/test_*.py | sort -u)
+      [ -n "$images" ] || { echo "no pinned PostgreSQL image found in the fixtures" >&2; exit 1; }
+      for image in $images; do
+        for attempt in 1 2 3; do
+          docker pull --quiet "$image" >/dev/null && break
+          [ "$attempt" = 3 ] && { echo "cannot pull $image" >&2; exit 1; }
+          sleep $((attempt * 15))
+        done
+      done
+      count=0
+      for fixture in scripts/statements/owner-export/test_*.py; do
+        [ -e "$fixture" ] || continue
+        python3 -I "$fixture"
+        count=$((count + 1))
+      done
+      echo "SUBJECTS=$count"
+
   - id: gitops-image-pin-only
     name: "Services CI: image-pin-only GitOps diffs are inert, everything else relevant (enforced)"
     group: gitops
