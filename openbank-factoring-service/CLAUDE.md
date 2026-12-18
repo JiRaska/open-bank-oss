@@ -13,7 +13,7 @@ keep an older image. #19283 tracks the adoption. Before it:
 - Register the Temporal namespace and admit the service at Temporal (separate pull request, merged first).
 - Merge the factoring grants in transaction-service and ledger.
 - Configure and prove a database backup.
-- Build an image from `main` and replace the placeholder pin.
+- Merge the pull request in which auto-deploy replaces the placeholder pin with a build from `main`.
 
 ## Accounting rules
 

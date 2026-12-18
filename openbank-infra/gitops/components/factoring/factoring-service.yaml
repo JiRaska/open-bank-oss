@@ -38,7 +38,7 @@ spec:
       containers:
         - name: factoring-service
           # Placeholder: no image was ever built from a commit on main. The running pods use a hand-made
-          # image. Pin a real build before Argo CD adopts this directory, or the pods cannot start.
+          # image. Auto-deploy replaces this pin after the first build; adopt the directory only then.
           image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-000000000
           imagePullPolicy: IfNotPresent
           ports:
