@@ -14,6 +14,12 @@ Bearer tokens are validated against the identity provider. Reads and state chang
 
 Withholding-remitted events feed the monthly totals. Events with an unexpected type are ignored. Target events that cannot be decoded are counted as malformed and sent to the configured dead-letter topic with their original Kafka key, value, and headers. If a valid remittance cannot be recorded, the write is retried and a persistent failure is also sent there. Both the malformed count and dead-letter backlog need investigation before filing: an affected remittance is absent from the period total until corrected or replayed. The source consumer starts at the latest offset and is not a historical backfill mechanism. A successful application rollout by itself does not prove that a return is complete or submitted.
 
+## Withholding filing lifecycle (§38d)
+
+A monthly filing moves `ASSEMBLED`, `APPROVED`, `FILED`. `POST /api/v1/tax/filings/{period}/approve` records the approver, the time and the SHA-256 hash of the approved figures. The assembler cannot approve (403), and a database CHECK enforces the same rule.
+
+Since API 1.7.0, recording an `ASSEMBLED` filing as filed answers 409 `NOT_APPROVED`. Filing also compares the figures with the approved hash and answers 409 `ATTESTATION_MISMATCH` if they differ. The assembler still cannot record the filing. Filings that were `FILED` before the approval step existed stay valid and carry no approval.
+
 ## Catalogue-defined statutory returns
 
 `/api/v1/statutory-returns/catalogues` exposes the versioned jurisdiction catalogue. The ČNB PSP/PEF definitions specify reporting scope, period, deadline, required figures, and arithmetic checks for pension-fund and pension-company returns. An operator can assemble a completed period, a different operator can approve its content hash, and a submitted return records the external submission reference. Corrections create another revision. `/breaches` includes due returns that were never assembled when a reporting start and the reporting entities are configured, and treats an overdue outstanding correction as a breach even if an earlier revision was submitted. Without the reporting start or fund roster it returns unavailable rather than zero. The hourly deadline sweep publishes the overdue count and a workflow liveness signal only after the complete check succeeds.

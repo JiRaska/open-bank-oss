@@ -99,6 +99,12 @@ A submission moves DRAFT, PACKAGED, APPROVED, SUBMITTING, SUBMITTED, then ACKNOW
 
 `GET /api/v1/finrep/submissions/history` pages the register with a keyset cursor and the filters `templateId`, `state`, `periodFrom` and `periodTo`. `/{id}/timeline` shows who did what, including every transport attempt, and `GET /{id}/package` serves the frozen document; its SHA-256 must equal the `X-Content-SHA256` header. The register is readable by ADMIN, OPERATOR, AUDITOR, VIEWER and COMPLIANCE, and appears in the admin UI under Regulatory, Submission Register.
 
+### Blocked packaging
+
+When the preflight blocks a `package` call, the answer is still 409 `PREFLIGHT_BLOCKED`, but the attempt is committed first: the submission moves to `VALIDATION_FAILED` with the failed rule ids and messages (`validationFailures`), who and when. It appears in the history and the timeline. The state is not terminal. Fix the data and call `package` again on the same revision; the last failure stays on the row after a successful package.
+
+Package, validation-failure and approval writes lock the row and compare its state and package hash with what the request read. If another request changed the row first, the call answers 409 `CONFLICT`; read the submission again before retrying.
+
 ## Offline XBRL-CSV structure check
 
 The local validator checks FINREP9 or COREP OF report-package structure, XBRL-CSV data types and
