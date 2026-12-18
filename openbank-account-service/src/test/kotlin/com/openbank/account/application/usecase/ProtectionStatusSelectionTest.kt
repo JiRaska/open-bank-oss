@@ -73,7 +73,10 @@ class ProtectionStatusSelectionTest {
         assertThat(protected.requestId).isEqualTo(est.requestId)
 
         // otherwise the newest in progress, not the first listed
-        val pending = ProtectedAccountStatusService.selectForAccount(acc, listOf(withdrawn, olderPending, newestPending))
+        val pending = ProtectedAccountStatusService.selectForAccount(
+            acc,
+            listOf(withdrawn, olderPending, newestPending),
+        )
         assertThat(pending.protected).isFalse()
         assertThat(pending.requestId).isEqualTo(newestPending.requestId)
 
