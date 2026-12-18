@@ -17,13 +17,13 @@ const operation = (kind: string, amount: string, status = 'PENDING', failure: st
   ({ id: `op-${kind}`, kind, receivableId: ID, amount, entryDate: '2026-12-18', status, journalId: status === 'RECORDED' ? '11111111-2222-3333-4444-555555555555' : null, failure })
 
 async function mockService(page: Page, start: Partial<typeof base> = {}, operations: Operation[] = []) {
-  const state = { invoice: { ...base, ...start }, operations, posts: [] as { path: string; key: string | undefined }[], queries: [] as string[] }
+  const state = { invoice: { ...base, ...start }, operations, limitsKnown: true, posts: [] as { path: string; key: string | undefined; body: unknown }[], queries: [] as string[] }
   await page.route('**/api/svc/factoring-service/api/v1/factoring/**', async route => {
     const url = new URL(route.request().url())
     const path = url.pathname.split('/api/v1/factoring')[1]
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (route.request().method() === 'POST') {
-      state.posts.push({ path, key: route.request().headers()['idempotency-key'] })
+      state.posts.push({ path, key: route.request().headers()['idempotency-key'], body: route.request().postDataJSON() })
       if (path.endsWith('/verification')) state.invoice = { ...state.invoice, status: 'VERIFIED', verifiedBy: 'eva.operator' }
       else if (path.endsWith('/approval')) state.invoice = { ...state.invoice, status: 'APPROVED', approvedBy: 'petr.riziko' }
       else if (path.endsWith('/funding')) {
@@ -35,10 +35,11 @@ async function mockService(page: Page, start: Partial<typeof base> = {}, operati
       } else if (path.endsWith('/allocations')) {
         state.operations = [...state.operations, operation('COLLECTION', '30000.00')]
         return json({ id: 'allocation-1', amount: '30000.00' })
-      }
+      } else if (path.endsWith('/credit-notes')) state.operations = [...state.operations, operation('CREDIT_NOTE', '1000.00')]
+      else if (path === '/receipts') return json({ id: 'receipt-2' })
       return json(state.invoice)
     }
-    if (path === '/receivables') state.queries.push(url.search)
+    if (path === '/receivables' || path === '/receipts') state.queries.push(url.search)
     if (path === '/overview') {
       return json({
         businessDate: '2026-12-18', accountingFailed: 1, accountingInProgress: 0, overdue: { count: 3, amount: '245000.00' }, unallocatedCash: { count: 2, amount: '41500.00' },
@@ -61,15 +62,16 @@ async function mockService(page: Page, start: Partial<typeof base> = {}, operati
         items: [
           { receivable: state.invoice, accounting: state.operations.find(item => item.status !== 'RECORDED') ?? null },
           { receivable: { ...base, id: 'invoice-2', invoiceNumber: 'FV-2026-0017', sellerId: 'Truhlářství Novák', debtorIco: '87654321', status: 'FUNDED', fundedAmount: '80000.00', dueDate: '2026-11-30' }, accounting: null },
-          { receivable: { ...base, id: 'invoice-3', invoiceNumber: 'FV-2026-0031', status: 'FUNDING_PENDING', fundedAmount: '80000.00' }, accounting: operation('FUNDING', '80000.00', 'FAILED', 'Ledger refused the entry date: accounting day is closed') },
+          { receivable: { ...base, id: 'invoice-3', invoiceNumber: 'FV-2026-0031', status: 'FUNDING_PENDING', fundedAmount: '80000.00' }, accounting: operation('FUNDING', '80000.00', 'FAILED', 'LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED') },
         ],
       })
     }
     if (path === '/receipts') {
-      return json({ hasMore: false, items: [{ id: 'receipt-1', externalId: 'VS 20260042', amount: '30000.00', allocatedAmount: '0.00', reservedAmount: '0.00', availableAmount: '30000.00' }] })
+      return json({ hasMore: false, items: [{ id: 'receipt-1', externalId: 'VS 20260042', amount: '30000.00', allocatedAmount: '0.00', reservedAmount: '0.00', availableAmount: '30000.00', receivedAt: '2026-12-17T09:30:00Z' }] })
     }
     if (path === '/facilities') return json({ hasMore: false, items: [{ id: 'facility-1', sellerId: 'Pekárna U Mlýna', creditLimit: '500000.00', used: '430000.00', advanceRate: 0.8, feeRate: 0.01 }] })
     if (path === '/debtor-limits') return json({ hasMore: false, items: [{ debtorIco: '12345678', creditLimit: '400000.00', used: '80000.00' }] })
+    if (path.endsWith('/availability') && !state.limitsKnown) return json({ message: 'Debtor exposure exceeds its limit' }, 400)
     if (path.endsWith('/availability')) return json({ facilityHeadroom: '420000.00', debtorHeadroom: '320000.00', eligibleAdvance: '80000.00', availableAdvance: '80000.00' })
     if (path.endsWith('/accounting-operations')) return json(state.operations)
     if (path.endsWith('/events')) return json([{ id: 'e-1', aggregateId: ID, type: 'RECEIVABLE_SUBMITTED', actor: 'eva.operator', details: 'seller=Pekárna U Mlýna,value=100000.00 CZK', occurredAt: '2026-12-18T08:00:00Z' }])
@@ -148,10 +150,10 @@ test('an operator verifies but cannot approve; credit risk approves but cannot b
 test('a failed booking shows its cause, is retried, and the screen follows the booking by itself', async ({ page, context, baseURL }) => {
   await signIn(context, baseURL!, ['ROLE_OPERATOR'])
   const service = await mockService(page, { status: 'FUNDING_PENDING', fundedAmount: '80000.00', verifiedBy: 'eva.operator', approvedBy: 'petr.riziko' },
-    [operation('FUNDING', '80000.00', 'FAILED', 'Ledger refused the entry date: accounting day is closed')])
+    [operation('FUNDING', '80000.00', 'FAILED', 'LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED')])
   await page.goto(`/factoring/invoices/${ID}`)
   const main = page.locator('main')
-  await expect(main.getByText('accounting day is closed')).toBeVisible({ timeout: 20_000 })
+  await expect(main.getByText(/Účetní den tohoto zápisu je uzavřený|accounting day of this entry is closed/)).toBeVisible({ timeout: 20_000 })
   await shot(page, 'invoice-failed')
   await expectAccessible(page)
   await main.getByRole('button', { name: /Zopakovat účtování|Retry the booking/ }).click()
@@ -167,6 +169,8 @@ test('a failed booking shows its cause, is retried, and the screen follows the b
   await shot(page, 'match-payment')
   await drawer.getByRole('button', { name: /^(Přiřadit|Match) / }).click()
   expect(service.posts, 'the first click only asks').toHaveLength(1)
+  await expect(drawer.getByText(/Pekárna U Mlýna.*12345678.*70.000,00|Pekárna U Mlýna.*12345678.*70,000\.00/)).toBeVisible()
+  await expect(drawer.getByRole('button', { name: /^(Ne|No)$/ })).toBeFocused()
   await drawer.getByRole('button', { name: /Ano, přiřadit|Yes, match/ }).click()
   await expect(drawer).toHaveCount(0)
   await expect(main.getByRole('heading', { name: /Účtuje se, nic nedělejte|Booking in progress/ })).toBeVisible()
@@ -180,7 +184,64 @@ test('a viewer sees everything and can change nothing', async ({ page, context, 
   const main = page.locator('main')
   await expect(main.getByRole('link', { name: 'FV-2026-0042' })).toBeVisible({ timeout: 20_000 })
   await expect(main.getByRole('button', { name: /Nová faktura|New invoice/ })).toHaveCount(0)
+  await main.getByRole('tab', { name: /Platby|Payments/ }).click()
+  await expect(main.getByText('VS 20260042')).toBeVisible()
+  await expect(main.getByRole('button', { name: /Zaznamenat platbu|Record a payment|Přiřadit|Match/ })).toHaveCount(0)
+  await page.goto(`/factoring/invoices/${ID}`)
+  await expect(main.getByText(/Tento krok dělá: operátor|Done by: an operator/)).toBeVisible({ timeout: 20_000 })
+  await expect(main.getByText(/Dodavatel vystavil dobropis|issued a credit note/)).toHaveCount(0)
+})
 
+test('unknown limits are said, never shown as zero, and hold the advance back', async ({ page, context, baseURL }) => {
+  await signIn(context, baseURL!, ['ROLE_OPERATOR'])
+  const service = await mockService(page, { status: 'APPROVED', verifiedBy: 'eva.operator', approvedBy: 'petr.riziko' })
+  service.limitsKnown = false
+  await page.goto(`/factoring/invoices/${ID}`)
+  const main = page.locator('main')
+  await expect(main.getByText(/Volné limity se nepodařilo zjistit|free limits could not be found out/)).toBeVisible({ timeout: 20_000 })
+  await expect(main.getByRole('button', { name: /Zaúčtovat zálohu|Book the advance/ })).toHaveCount(0)
+  await expect(main.getByText(/nepodařilo se zjistit$|^could not be found out/)).toBeVisible()
+  await shot(page, 'limits-unknown')
+  service.limitsKnown = true
+  await main.getByRole('button', { name: /Načíst znovu|Load again/ }).click()
+  await expect(main.getByRole('button', { name: /Zaúčtovat zálohu|Book the advance/ })).toBeVisible()
+})
+
+test('recording a payment asks first, and clearing the filter clears all of it', async ({ page, context, baseURL }) => {
+  await signIn(context, baseURL!, ['ROLE_OPERATOR'])
+  const service = await mockService(page)
+  await page.goto('/factoring?view=overdue&search=novak')
+  const main = page.locator('main')
+  await main.getByRole('button', { name: /Zrušit filtr|Clear filter/ }).click({ timeout: 20_000 })
+  await expect(page).toHaveURL(/\/factoring$/)
+  await expect.poll(() => service.queries.at(-1)).not.toContain('search')
+
+  await main.getByRole('tab', { name: /Platby|Payments/ }).click()
+  await main.getByRole('textbox', { name: /Hledat platbu|Find a payment/ }).fill('VS 2026')
+  await expect.poll(() => service.queries.at(-1)).toContain('search=VS+2026')
+  await main.getByRole('button', { name: /Zaznamenat platbu|Record a payment/ }).click()
+  const drawer = page.getByRole('dialog')
+  await drawer.getByRole('textbox').first().fill('VS 99')
+  await drawer.getByRole('textbox').nth(1).fill('1 500,50')
+  await drawer.getByRole('button', { name: /Zaznamenat platbu|Record the payment/ }).click()
+  expect(service.posts, 'nothing is sent before the confirmation').toEqual([])
+  await drawer.getByRole('button', { name: /Ano, zaznamenat|Yes, record it/ }).click()
+  await expect(drawer).toHaveCount(0)
+  expect(service.posts[0]).toMatchObject({ path: '/receipts', body: { externalId: 'VS 99', amount: '1500.50' } })
+})
+
+test('a credit note is asked about and then booked', async ({ page, context, baseURL }) => {
+  await signIn(context, baseURL!, ['ROLE_OPERATOR'])
+  const service = await mockService(page, { status: 'FUNDED', fundedAmount: '80000.00' }, [operation('FUNDING', '80000.00', 'RECORDED')])
+  await page.goto(`/factoring/invoices/${ID}`)
+  const main = page.locator('main')
+  await main.getByText(/Dodavatel vystavil dobropis|issued a credit note/).click({ timeout: 20_000 })
+  await main.getByRole('textbox').fill('1000')
+  await main.getByRole('button', { name: /Pokračovat|Continue/ }).click()
+  expect(service.posts).toEqual([])
+  await main.getByRole('button', { name: /Ano, zaúčtovat|Yes, book it/ }).click()
+  await expect(main.getByRole('heading', { name: /Účtuje se, nic nedělejte|Booking in progress/ })).toBeVisible()
+  expect(service.posts[0]).toMatchObject({ path: `/receivables/${ID}/credit-notes`, body: { amount: '1000.00' } })
 })
 
 test('the workbench fits a narrow screen', async ({ page, context, baseURL }) => {

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest'
 import { RECEIVABLE_STATUSES, type Accounting, type Receivable } from '@/components/factoring/contracts'
-import { blockingAccounting, daysOverdue, eventFacts, eventLabel, nextStep, parseAmount, refusalText, steps } from '@/components/factoring/model'
+import { blockingAccounting, daysOverdue, daysText, eventFacts, eventLabel, failureText, lowerAmount, nextStep, parseAmount, refusalText, steps, subtractAmount } from '@/components/factoring/model'
 import { hasPermission, pathAllowedByRoles } from '@/lib/auth/roles'
 
 const en = (_cs: string, text: string) => text
+const cs = (text: string) => text
 const invoice = (over: Partial<Receivable> = {}): Receivable => ({
   id: 'i', facilityId: 'f', sellerId: 'Bakery', debtorIco: '12345678', invoiceNumber: 'A-1', originalValue: '100.00', outstandingValue: '100.00',
   fundedAmount: '0.00', collectedAmount: '0.00', creditedAmount: '0.00', recourseAmount: '0.00', dueDate: '2026-12-01', status: 'SUBMITTED', ...over,
@@ -36,6 +37,14 @@ describe('next step of an invoice', () => {
     expect(nextStep(invoice({ status: 'APPROVED' }), null, eva, en, { ...limits, availableAdvance: '80.00' }).action).toBe('fund')
   })
 
+  it('decides nothing about money while the free limits are unknown, and says so', () => {
+    for (const limits of ['loading', 'failed'] as const) {
+      expect(nextStep(invoice({ status: 'APPROVED' }), null, eva, en, limits)).toMatchObject({ action: undefined, blocked: expect.stringMatching(/free limits/) })
+      expect(nextStep(invoice({ status: 'VERIFIED', verifiedBy: 'eva' }), null, petr, en, limits)).toMatchObject({ action: undefined, blocked: expect.stringMatching(/free limits/) })
+    }
+    expect(nextStep(invoice({ status: 'APPROVED' }), null, viewer, en, 'failed').blocked).toBeUndefined()
+  })
+
   it('puts a booking before everything else: a failed one is retried, a running one is left alone', () => {
     expect(nextStep(invoice({ status: 'FUNDED' }), booking('FAILED'), eva, en).action).toBe('retry')
     expect(nextStep(invoice({ status: 'FUNDED' }), booking('PENDING'), eva, en).action).toBeUndefined()
@@ -49,6 +58,7 @@ describe('next step of an invoice', () => {
       expect(steps(invoice({ status }), null, en).filter(step => step.state === 'current'), status).toHaveLength(closed ? 0 : 1)
     }
     expect(steps(invoice({ status: 'FUNDING_PENDING' }), booking('FAILED'), en)[3].state).toBe('failed')
+    expect(steps(invoice({ status: 'SETTLED' }), booking('FAILED'), en)[4].state, 'the reserve was not paid out').toBe('failed')
   })
 })
 
@@ -62,6 +72,21 @@ describe('what the officer types and reads', () => {
     expect(daysOverdue({ status: 'FUNDED', dueDate: '2026-12-01' }, '2026-12-18')).toBe(17)
     expect(daysOverdue({ status: 'FUNDED', dueDate: '2026-12-18' }, '2026-12-18')).toBe(0)
     expect(daysOverdue({ status: 'SETTLED', dueDate: '2026-12-01' }, '2026-12-18')).toBe(0)
+  })
+
+  it('counts amounts exactly and days in Czech', () => {
+    expect(subtractAmount('999999999999999.99', '0.01')).toBe('999999999999999.98')
+    expect([subtractAmount('1.00', '0.95'), subtractAmount('5.00', '5.00'), lowerAmount('9.00', '10.00')]).toEqual(['0.05', '0.00', '9.00'])
+    expect([1, 3, 5, 21].map(days => daysText(days, cs))).toEqual(['1 den', '3 dny', '5 dní', '21 dní'])
+  })
+
+  it('names the cause it knows and admits the one it does not', () => {
+    expect(failureText('LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED', en).text).toMatch(/accounting day .* closed/)
+    expect(failureText('TRANSACTION_REFUSED:422', en).text).toMatch(/entry is in the ledger.*support/)
+    expect(failureText('LEDGER_REFUSED:403', en).text).toMatch(/not allowed/)
+    for (const old of ['Remote accounting refused: ClientWebApplicationException', '']) {
+      expect(failureText(old, en)).toEqual({ text: expect.stringMatching(/cause is unknown/), code: old })
+    }
   })
 
   it('never calls an unknown outcome a failure', () => {

@@ -10,13 +10,13 @@ import { FileText, Search } from 'lucide-react'
 import { EmptyState, LoadingState, LoadMoreControl, StatusBadge } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { receivablePageSchema } from './contracts'
-import { badge, daysOverdue, rowHint, VIEWS, viewLabel, type View } from './model'
+import { badge, daysOverdue, daysText, rowHint, VIEWS, viewLabel, type View } from './model'
 import { FactoringUnavailable, useFactoringFormat } from './shared'
 import { usePagedList } from './usePagedList'
 import css from './factoring.module.css'
 
-export function InvoiceList({ view, search, businessDate, onView, onSearch }: {
-  view: View; search: string; businessDate: string; onView: (view: View) => void; onSearch: (text: string) => void
+export function InvoiceList({ view, search, businessDate, canOperate, onView, onSearch, onClear }: {
+  view: View; search: string; businessDate: string; canOperate: boolean; onView: (view: View) => void; onSearch: (text: string) => void; onClear: () => void
 }) {
   const { t } = useLanguage()
   const { money, day } = useFactoringFormat()
@@ -37,7 +37,7 @@ export function InvoiceList({ view, search, businessDate, onView, onSearch }: {
         />
         <button type="submit" className="btn btn-secondary btn-sm"><Search size={14} aria-hidden="true" /> {t('Hledat', 'Search')}</button>
         {(search || view !== 'all') && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setText(''); onSearch(''); onView('all') }}>{t('Zrušit filtr', 'Clear filter')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setText(''); onClear() }}>{t('Zrušit filtr', 'Clear filter')}</button>
         )}
       </form>
       {list.unavailable ? (
@@ -47,7 +47,7 @@ export function InvoiceList({ view, search, businessDate, onView, onSearch }: {
       ) : list.items.length === 0 ? (
         <EmptyState
           icon={<FileText size={26} />} title={t('Žádná faktura neodpovídá výběru', 'No invoice matches the selection')}
-          description={view === 'all' && !search ? t('Novou fakturu založíte tlačítkem nahoře.', 'Create an invoice with the button above.') : t('Zkuste zrušit filtr.', 'Try clearing the filter.')}
+          description={view !== 'all' || search ? t('Zkuste zrušit filtr.', 'Try clearing the filter.') : !canOperate ? undefined : t('Novou fakturu založíte tlačítkem nahoře.', 'Create an invoice with the button above.')}
         />
       ) : (
         <>
@@ -79,7 +79,7 @@ export function InvoiceList({ view, search, businessDate, onView, onSearch }: {
                       <td className={css.number}>{money(receivable.outstandingValue)}</td>
                       <td>
                         <div>{day(receivable.dueDate)}</div>
-                        {late > 0 && <div className={css.late}>{t(`${late} dní po splatnosti`, `${late} days overdue`)}</div>}
+                        {late > 0 && <div className={css.late}>{t(`${daysText(late, t)} po splatnosti`, `${daysText(late, t)} overdue`)}</div>}
                       </td>
                       <td><StatusBadge status={receivable.status} {...badge(receivable, row.accounting, t)} /></td>
                       <td className={failed ? css.late : undefined}>{rowHint(row, t)}</td>

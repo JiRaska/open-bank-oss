@@ -22,6 +22,8 @@ describe('attention', () => {
     const none = vi.fn()
     const view = render(<LanguageProvider><Attention overview={overview} view="all" onView={none} onPayments={none} /></LanguageProvider>)
     expect(screen.getByRole('status')).toHaveTextContent(/No problems to solve|Žádný problém/)
+    view.rerender(<LanguageProvider><Attention overview={{ ...overview, accountingInProgress: 3 }} view="all" onView={none} onPayments={none} /></LanguageProvider>)
+    expect(screen.getByRole('status')).toHaveTextContent(/(Being booked now|Právě se účtuje): 3/)
     const onView = vi.fn()
     view.rerender(<LanguageProvider><Attention overview={{ ...overview, accountingFailed: 2 }} view="all" onView={onView} onPayments={none} /></LanguageProvider>)
     expect(screen.getAllByRole('button')).toHaveLength(1)
@@ -49,5 +51,22 @@ describe('commands', () => {
     const keys = fetchMock.mock.calls.map(call => (call[1] as { headers: Record<string, string> }).headers['idempotency-key'])
     expect(keys[0]).toBe(keys[1])
     expect(keys[2]).not.toBe(keys[1])
+  })
+
+  it('take a new key once a reload shows the lost command was done', async () => {
+    const fetchMock = vi.fn(async (..._args: unknown[]) => new Response('', { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useCommand())
+    const credit = (bookings: number) => act(() => result.current('/receivables/i/credit-notes', { amount: '5.00' }, receivableSchema, bookings))
+    await credit(1); await credit(1); await credit(2)
+    const keys = fetchMock.mock.calls.map(call => (call[1] as { headers: Record<string, string> }).headers['idempotency-key'])
+    expect(keys[0]).toBe(keys[1])
+    expect(keys[2]).not.toBe(keys[1])
+  })
+
+  it('say an expired sign-in is not a missing permission', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 401 })))
+    const { result } = renderHook(() => useCommand())
+    expect(await result.current('/receipts', {}, receivableSchema)).toMatchObject({ ok: false, kind: 'signed_out' })
   })
 })

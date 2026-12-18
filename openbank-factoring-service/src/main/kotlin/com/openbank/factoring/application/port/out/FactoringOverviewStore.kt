@@ -8,6 +8,7 @@ import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.domain.model.Receipt
 import com.openbank.factoring.domain.model.Receivable
 import com.openbank.factoring.domain.model.ReceivableStatus
+import java.time.Instant
 import java.time.LocalDate
 
 /** Read-only lists for the operator console. Nothing here changes state. */
@@ -26,7 +27,7 @@ interface FactoringOverviewStore {
     fun accountingOf(receivableId: String): List<AccountingOperation>
     fun facilities(page: PageRequest): List<FacilityUsage>
     fun debtorLimits(page: PageRequest): List<DebtorUsage>
-    fun receipts(onlyUnallocated: Boolean, page: PageRequest): List<ReceiptUsage>
+    fun receipts(onlyUnallocated: Boolean, search: String?, page: PageRequest): List<ReceiptUsage>
 }
 
 data class PageRequest(val offset: Int, val limit: Int)
@@ -53,4 +54,4 @@ data class FacilityUsage(val facility: Facility, val used: Money)
 data class DebtorUsage(val limit: DebtorLimit, val used: Money)
 
 /** [reserved] is cash an allocation already claimed while its journal is not posted yet. */
-data class ReceiptUsage(val receipt: Receipt, val reserved: Money)
+data class ReceiptUsage(val receipt: Receipt, val reserved: Money, val receivedAt: Instant)

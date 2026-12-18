@@ -5,20 +5,20 @@
 'use client'
 
 // One invoice: where it is, the single next step and who does it, the money, the bookings, the history.
-import { use, useCallback, useEffect, useState, type FormEvent } from 'react'
+import { use, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Check, CircleDashed, CircleDot, HandCoins, TriangleAlert } from 'lucide-react'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { factoringUrl, useCommand, type CommandResult } from '@/components/factoring/api'
 import {
   accountingListSchema, accountingSchema, availabilitySchema, eventListSchema, receivableSchema,
-  type Accounting, type Availability, type FactoringEvent, type Receivable,
+  type Accounting, type FactoringEvent, type Receivable,
 } from '@/components/factoring/contracts'
 import css from '@/components/factoring/factoring.module.css'
 import { MatchDrawer } from '@/components/factoring/MatchDrawer'
 import {
-  accountingLabel, accountingState, badge, blockingAccounting, eventFacts, eventLabel, isSystemActor, nextStep, parseAmount,
-  refusalText, steps, type Action,
+  accountingLabel, accountingState, badge, blockingAccounting, eventFacts, eventLabel, failureText, isSystemActor, nextStep,
+  parseAmount, refusalText, steps, type Action, type Limits,
 } from '@/components/factoring/model'
 import { FactoringUnavailable, NoticeCard, useFactoringFormat, type Notice } from '@/components/factoring/shared'
 import type { UnavailableKind } from '@/components/feedback/DataUnavailable'
@@ -46,13 +46,15 @@ function Invoice({ id }: { id: string }) {
   const send = useCommand()
   const path = `/receivables/${encodeURIComponent(id)}`
   const [data, setData] = useState<Loaded | null>(null)
-  const [limits, setLimits] = useState<Availability | null>(null)
+  const [limits, setLimits] = useState<Limits | null>(null)
   const [unavailable, setUnavailable] = useState<UnavailableKind | null>(null)
   const [confirming, setConfirming] = useState<Action | null>(null)
   const [matching, setMatching] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [refreshes, setRefreshes] = useState(0)
+  const [stale, setStale] = useState(false)
+  const shown = useRef(false)
 
   const load = useCallback(async () => {
     const [invoice, operations, events] = await Promise.all([
@@ -60,14 +62,19 @@ function Invoice({ id }: { id: string }) {
       getJson(factoringUrl(`${path}/accounting-operations`), accountingListSchema),
       getJson(factoringUrl(`${path}/events`), eventListSchema),
     ])
-    if (!invoice.ok) { setUnavailable(invoice.kind); return }
+    // One failed refresh must not wipe what the person is reading, nor stop the refreshing.
+    if (!invoice.ok) { if (shown.current) setStale(true); else setUnavailable(invoice.kind); return }
+    shown.current = true
+    setStale(false)
     setUnavailable(null)
     setData({ invoice: invoice.data, operations: operations.ok ? operations.data : null, events: events.ok ? events.data : null })
     const beforeAdvance = ['SUBMITTED', 'VERIFIED', 'APPROVED'].includes(invoice.data.status)
-    const free = beforeAdvance ? await getJson(factoringUrl(`/facilities/${encodeURIComponent(invoice.data.facilityId)}/availability`, {
+    if (!beforeAdvance) { setLimits(null); return }
+    setLimits(previous => previous ?? 'loading')
+    const free = await getJson(factoringUrl(`/facilities/${encodeURIComponent(invoice.data.facilityId)}/availability`, {
       debtorIco: invoice.data.debtorIco, invoiceValue: invoice.data.originalValue,
-    }), availabilitySchema) : null
-    setLimits(free?.ok ? free.data : null)
+    }), availabilitySchema)
+    setLimits(free.ok ? free.data : 'failed')
   }, [path])
   useEffect(() => { void load() }, [load])
 
@@ -75,9 +82,12 @@ function Invoice({ id }: { id: string }) {
   const running = Boolean(blocking && blocking.status !== 'FAILED')
   useEffect(() => {
     if (!running || refreshes >= MAX_REFRESHES) return
-    const timer = setTimeout(() => { setRefreshes(previous => previous + 1); setNotice(null); void load() }, REFRESH_MS)
+    const timer = setTimeout(() => { setRefreshes(previous => previous + 1); void load() }, REFRESH_MS)
     return () => clearTimeout(timer)
   }, [running, refreshes, load])
+  // "Sent for booking" is out of date the moment the booking ends.
+  useEffect(() => (running ? () => setNotice(null) : undefined), [running])
+  const refreshNow = () => { setRefreshes(0); void load() }
 
   const back = <Link href="/factoring" className="btn btn-secondary btn-sm"><ArrowLeft size={14} aria-hidden="true" /> {t('Zpět na faktoring', 'Back to factoring')}</Link>
   if (unavailable === 'not_found') {
@@ -99,7 +109,8 @@ function Invoice({ id }: { id: string }) {
 
   const { invoice, operations, events } = data
   const next = nextStep(invoice, blocking, { actor: principalNameFromToken(auth.accessToken), roles: auth.roles }, t, limits)
-  const advance = limits ? money(limits.eligibleAdvance) : null
+  const known = limits && typeof limits === 'object' ? limits : null
+  const advance = known ? money(known.eligibleAdvance) : null
 
   const finish = (result: CommandResult<unknown>, success: string) => {
     setBusy(false)
@@ -158,21 +169,22 @@ function Invoice({ id }: { id: string }) {
       <section className={`card ${css.next} ${css.edge}`} data-tone={next.tone} aria-labelledby="factoring-next">
         <h2 id="factoring-next" className={css.nextTitle}>{next.title}</h2>
         <p className={css.help}>{next.text}</p>
-        {blocking?.status === 'FAILED' && blocking.failure && (
-          <p className={css.help}><strong>{t('Příčina ze služby: ', 'Cause from the service: ')}</strong><span lang="en">{blocking.failure}</span></p>
-        )}
+        {blocking?.status === 'FAILED' && <FailureCause failure={blocking.failure ?? ''} />}
+        {stale && <p role="status" className={css.late}>{t('Poslední obnovení se nepovedlo, údaje nemusí být aktuální.', 'The last refresh failed, so the data may be out of date.')}</p>}
+        {running && refreshes >= MAX_REFRESHES && <p role="status" className={css.late}>{t('Účtování trvá déle než pět minut. Obrazovka se už sama neobnovuje, zkuste to později nebo to předejte podpoře.', 'The booking has taken more than five minutes. This screen no longer refreshes by itself, try later or pass it on to support.')}</p>}
         {operations === null && <p className={css.help}>{t('Stav účtování se teď nepodařilo načíst, nemusí tu být celý obraz.', 'The booking state could not be loaded, so this may not be the whole picture.')}</p>}
         {next.blocked ? <p role="note" className={css.late}>{next.blocked}</p> : confirming && confirming !== 'allocate' && confirming === next.action ? (
           <div role="group" aria-label={t('Potvrzení kroku', 'Confirm the step')} className={css.actions}>
             <strong>{questions[confirming]}</strong>
-            <button type="button" className="btn btn-primary" autoFocus disabled={busy} onClick={() => void run(confirming)}>{busy ? t('Odesílám…', 'Sending…') : t('Ano, potvrdit', 'Yes, confirm')}</button>
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setConfirming(null)}>{t('Ne, zpět', 'No, go back')}</button>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(confirming)}>{busy ? t('Odesílám…', 'Sending…') : t('Ano, potvrdit', 'Yes, confirm')}</button>
+            <button type="button" className="btn btn-secondary" autoFocus disabled={busy} onClick={() => setConfirming(null)}>{t('Ne, zpět', 'No, go back')}</button>
           </div>
         ) : next.action ? (
           <div className={css.actions}>
             <button type="button" className="btn btn-primary" onClick={() => next.action === 'allocate' ? setMatching(true) : setConfirming(next.action ?? null)}>{labels[next.action]}</button>
           </div>
         ) : next.who && <p className={css.muted}>{t(`Tento krok dělá: ${next.who}.`, `Done by: ${next.who}.`)}</p>}
+        {(stale || limits === 'failed' || (running && refreshes >= MAX_REFRESHES)) && <div><button type="button" className="btn btn-secondary btn-sm" onClick={refreshNow}>{t('Načíst znovu', 'Load again')}</button></div>}
       </section>
 
       <div className={css.columns}>
@@ -181,14 +193,14 @@ function Invoice({ id }: { id: string }) {
           <dl className={css.facts}>
             <Fact name={t('Hodnota faktury', 'Invoice value')} value={money(invoice.originalValue)} />
             {limits
-              ? <Fact name={t('Záloha, kterou dodavatel dostane', 'Advance the supplier will get')} value={money(limits.eligibleAdvance)} />
+              ? <Fact name={t('Záloha, kterou dodavatel dostane', 'Advance the supplier will get')} value={known ? money(known.eligibleAdvance) : limits === 'loading' ? t('načítám', 'loading') : t('nepodařilo se zjistit', 'could not be found out')} />
               : <Fact name={t('Záloha dodavateli', 'Advance to the supplier')} value={money(invoice.fundedAmount)} />}
             <Fact name={t('Zaplatil odběratel', 'Paid by the buyer')} value={money(invoice.collectedAmount)} />
             {Number(invoice.creditedAmount) > 0 && <Fact name={t('Dobropisy', 'Credit notes')} value={money(invoice.creditedAmount)} />}
             {Number(invoice.recourseAmount) > 0 && <Fact name={t('Vráceno dodavateli', 'Returned to the supplier')} value={money(invoice.recourseAmount)} />}
             <Fact name={t('Zbývá zaplatit', 'Still to pay')} value={money(invoice.outstandingValue)} />
-            {limits && <Fact name={t('Volný limit dodavatele', 'Free limit of the supplier')} value={money(limits.facilityHeadroom)} />}
-            {limits && <Fact name={t('Volný limit odběratele', 'Free limit of the buyer')} value={money(limits.debtorHeadroom)} />}
+            {known && <Fact name={t('Volný limit dodavatele', 'Free limit of the supplier')} value={money(known.facilityHeadroom)} />}
+            {known && <Fact name={t('Volný limit odběratele', 'Free limit of the buyer')} value={money(known.debtorHeadroom)} />}
           </dl>
         </section>
         <section className={`card ${css.panel}`} aria-labelledby="factoring-people">
@@ -203,7 +215,7 @@ function Invoice({ id }: { id: string }) {
       </div>
 
       {invoice.status === 'FUNDED' && operations && !blocking && auth.hasPermission('factoring:operate') && (
-        <CreditNote outstanding={invoice.outstandingValue} onSend={amount => send(`${path}/credit-notes`, { amount }, receivableSchema)} onDone={result => finish(result, t('Dobropis je předaný k zaúčtování.', 'The credit note was sent for booking.'))} />
+        <CreditNote outstanding={invoice.outstandingValue} onSend={amount => send(`${path}/credit-notes`, { amount }, receivableSchema, operations.length)} onDone={result => finish(result, t('Dobropis je předaný k zaúčtování.', 'The credit note was sent for booking.'))} />
       )}
 
       <section className="card" aria-labelledby="factoring-bookings">
@@ -248,7 +260,7 @@ function Invoice({ id }: { id: string }) {
                 <li key={event.id}>
                   <strong>{eventLabel(event.type, t)}</strong>{facts.amount && ` · ${money(facts.amount)}`}
                   <div className={css.muted}>{`${moment(event.occurredAt)} · ${isSystemActor(event.actor) ? t('systém', 'system') : event.actor}`}</div>
-                  {facts.reason && <div className={css.late} lang="en">{facts.reason}</div>}
+                  {facts.reason && <div className={css.late}>{failureText(facts.reason, t).text}</div>}
                 </li>
               )
             })}
@@ -258,6 +270,17 @@ function Invoice({ id }: { id: string }) {
 
       {matching && <MatchDrawer invoice={invoice} onClose={() => setMatching(false)} onMatched={text => { setMatching(false); setRefreshes(0); setNotice({ tone: 'success', text }); void load() }} />}
     </div>
+  )
+}
+
+function FailureCause({ failure }: { failure: string }) {
+  const { t } = useLanguage()
+  const { text, code } = failureText(failure, t)
+  return (
+    <p className={css.help}>
+      <strong>{t('Příčina: ', 'Cause: ')}</strong>{text}
+      {code && <span className={css.muted}><br />{t('Kód pro podporu: ', 'Code for support: ')}<span lang="en">{code}</span></span>}
+    </p>
   )
 }
 
@@ -295,8 +318,8 @@ function CreditNote({ outstanding, onSend, onDone }: { outstanding: string; onSe
         {confirming ? (
           <>
             <strong>{t(`Zaúčtovat dobropis ${money(confirming)}? Zápis nelze vzít zpět.`, `Book a credit note of ${money(confirming)}? The entry cannot be taken back.`)}</strong>
-            <button type="button" className="btn btn-primary btn-sm" autoFocus disabled={busy} onClick={() => void confirm(confirming)}>{t('Ano, zaúčtovat', 'Yes, book it')}</button>
-            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setConfirming(null)}>{t('Ne, zpět', 'No, go back')}</button>
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void confirm(confirming)}>{t('Ano, zaúčtovat', 'Yes, book it')}</button>
+            <button type="button" className="btn btn-secondary btn-sm" autoFocus disabled={busy} onClick={() => setConfirming(null)}>{t('Ne, zpět', 'No, go back')}</button>
           </>
         ) : (
           <>

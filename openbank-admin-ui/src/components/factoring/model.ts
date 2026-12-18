@@ -72,6 +72,18 @@ export function stageWorker(status: ReceivableStatus, t: Translate): string {
   }
 }
 
+export function daysText(days: number, t: Translate): string {
+  return t(`${days} ${days === 1 ? 'den' : days < 5 ? 'dny' : 'dní'}`, `${days} ${days === 1 ? 'day' : 'days'}`)
+}
+
+// Amounts are decimal strings with two places, so cents are exact whole numbers.
+const cents = (amount: string) => BigInt(amount.replace('.', ''))
+export function lowerAmount(a: string, b: string): string { return cents(a) <= cents(b) ? a : b }
+export function subtractAmount(a: string, b: string): string {
+  const rest = String(cents(a) - cents(b)).padStart(3, '0')
+  return `${rest.slice(0, -2)}.${rest.slice(-2)}`
+}
+
 export function daysOverdue(receivable: Pick<Receivable, 'status' | 'dueDate'>, businessDate: string): number {
   if (receivable.status !== 'FUNDED') return 0
   return Math.max(0, Math.round((Date.parse(businessDate) - Date.parse(receivable.dueDate)) / 86_400_000))
@@ -90,7 +102,8 @@ export function steps(receivable: Receivable, accounting: Accounting | null, t: 
   const finished: Record<ReceivableStatus, number> = {
     SUBMITTED: 1, VERIFIED: 2, APPROVED: 3, FUNDING_PENDING: 3, FUNDED: 4, RECOURSE_PENDING: 4, RECOURSED: 5, SETTLED: 5,
   }
-  const done = finished[receivable.status]
+  // A closed invoice with an unfinished booking still owes the supplier the rest of the reserve.
+  const done = finished[receivable.status] - (accounting && finished[receivable.status] === labels.length ? 1 : 0)
   return labels.map((label, index) => ({
     label,
     state: index < done ? 'done' : index > done ? 'waiting' : accounting?.status === 'FAILED' ? 'failed' : 'current',
@@ -137,9 +150,12 @@ export type NextStep = {
 
 type Person = { actor: string | null; roles: string[] }
 
+/** Free limits: not read yet, not readable, or known. They decide about money, so unknown is never shown as zero. */
+export type Limits = Availability | 'loading' | 'failed'
+
 /** One sentence about now, one person, one button. The service still decides every command. */
 export function nextStep(
-  receivable: Receivable, accounting: Accounting | null, person: Person, t: Translate, limits?: Availability | null,
+  receivable: Receivable, accounting: Accounting | null, person: Person, t: Translate, limits?: Limits | null,
 ): NextStep {
   const operator = t('operátor', 'an operator')
   const operate = hasPermission(person.roles, 'factoring:operate')
@@ -148,7 +164,7 @@ export function nextStep(
       tone: 'danger', who: operator, action: operate ? 'retry' : undefined,
       title: t('Účtování se zastavilo', 'Booking has stopped'),
       text: t(
-        `${accountingLabel(accounting.kind, t)} se nezaúčtovala. Nejdřív odstraňte příčinu uvedenou níže, potom účtování zopakujte. Opakování dokončí stejný zápis, nic se nezaúčtuje dvakrát. Do té doby nelze k faktuře přiřadit platbu ani dobropis.`,
+        `Zastavil se zápis „${accountingLabel(accounting.kind, t)}“. Nejdřív odstraňte příčinu uvedenou níže, potom účtování zopakujte. Opakování dokončí stejný zápis, nic se nezaúčtuje dvakrát. Do té doby nelze k faktuře přiřadit platbu ani dobropis.`,
         `${accountingLabel(accounting.kind, t)} was not booked. Remove the cause shown below first, then retry. A retry finishes the same entry, nothing is booked twice. Until then the invoice accepts no payment or credit note.`,
       ),
     }
@@ -162,6 +178,11 @@ export function nextStep(
       ),
     }
   }
+  const limitsUnknown = limits === 'loading' ? t('Načítám volné limity.', 'Loading the free limits.')
+    : limits === 'failed' ? t(
+      'Volné limity se nepodařilo zjistit, takže teď nelze rozhodnout. Buď služba neodpověděla, nebo je limit dodavatele či odběratele nižší než už vyplacené zálohy. Limity najdete na záložce Limity.',
+      'The free limits could not be found out, so nothing can be decided now. Either the service did not answer, or the limit of the supplier or the buyer is lower than the advances already paid. See the Limits tab.',
+    ) : undefined
   switch (receivable.status) {
     case 'SUBMITTED':
       return {
@@ -175,8 +196,8 @@ export function nextStep(
       const allowed = hasPermission(person.roles, 'factoring:approve')
       const own = person.actor !== null && person.actor === receivable.verifiedBy
       return {
-        tone: 'warning', who: t('kreditní riziko', 'credit risk'), action: allowed && !own ? 'approve' : undefined,
-        blocked: allowed && own ? t('Fakturu jste ověřili vy, schválit ji musí někdo jiný.', 'You verified this invoice, so somebody else must approve it.') : undefined,
+        tone: 'warning', who: t('kreditní riziko', 'credit risk'), action: allowed && !own && !limitsUnknown ? 'approve' : undefined,
+        blocked: !allowed ? undefined : own ? t('Fakturu jste ověřili vy, schválit ji musí někdo jiný.', 'You verified this invoice, so somebody else must approve it.') : limitsUnknown,
         title: t('Rozhodněte o financování', 'Decide on the financing'),
         text: t(
           `Fakturu ověřil(a) ${receivable.verifiedBy ?? '—'}. Posuďte odběratele, splatnost a volné limity.`,
@@ -185,10 +206,10 @@ export function nextStep(
       }
     }
     case 'APPROVED': {
-      const short = limits ? Number(limits.availableAdvance) < Number(limits.eligibleAdvance) : false
+      const short = limits && typeof limits === 'object' ? Number(limits.availableAdvance) < Number(limits.eligibleAdvance) : false
       return {
-        tone: 'warning', who: operator, action: operate && !short ? 'fund' : undefined,
-        blocked: short ? t(
+        tone: 'warning', who: operator, action: operate && !short && !limitsUnknown ? 'fund' : undefined,
+        blocked: limitsUnknown && operate ? limitsUnknown : short ? t(
           'Volný limit dodavatele nebo odběratele na celou zálohu nestačí. Uvolní se, až odběratel zaplatí jinou fakturu, nebo po navýšení limitu.',
           'The free limit of the supplier or the buyer does not cover the whole advance. It frees up when the buyer pays another invoice, or when the limit is raised.',
         ) : undefined,
@@ -204,7 +225,7 @@ export function nextStep(
     case 'RECOURSED':
       return { tone: 'neutral', who: '', title: t('Faktura je uzavřená', 'The invoice is closed'), text: t('Neuhrazená část se vrátila dodavateli.', 'The unpaid part went back to the supplier.') }
     case 'SETTLED':
-      return { tone: 'success', who: '', title: t('Faktura je uzavřená', 'The invoice is closed'), text: t('Odběratel zaplatil vše, není co dělat.', 'The buyer paid everything, nothing to do.') }
+      return { tone: 'success', who: '', title: t('Faktura je uzavřená', 'The invoice is closed'), text: t('Na faktuře už nic nezbývá k zaplacení, není co dělat.', 'Nothing is left to be paid on the invoice, nothing to do.') }
     default:
       return { tone: 'info', who: t('systém', 'the system'), title: t('Účtuje se, nic nedělejte', 'Booking in progress, nothing to do'), text: t('Zápis do hlavní knihy právě probíhá.', 'The ledger entry is being made.') }
   }
@@ -234,11 +255,17 @@ export function parseAmount(input: string): string | null {
 /** The service explains a refusal in English; a known one is said in the officer's words. */
 export function refusalText(result: Extract<CommandResult<unknown>, { ok: false }>, t: Translate): string {
   if (result.kind === 'forbidden') return t('Na tento krok nemáte oprávnění.', 'You are not allowed to do this step.')
+  if (result.kind === 'signed_out') return t('Přihlášení vypršelo. Přihlaste se znovu a krok zopakujte.', 'Your sign-in has expired. Sign in again and repeat the step.')
   if (result.kind === 'unknown') {
-    return t('Výsledek neznáme, služba neodpověděla. Zkuste to znovu, krok se neprovede dvakrát.', 'The outcome is unknown, the service did not answer. Try again, the step will not run twice.')
+    return t(
+      'Výsledek neznáme, služba neodpověděla. Nejdřív zkontrolujte, jestli se krok neprovedl. Když ne, zopakujte ho tady na stejné obrazovce, neprovede se dvakrát.',
+      'The outcome is unknown, the service did not answer. Check first whether the step was done. If not, repeat it here on the same screen, it will not run twice.',
+    )
   }
   const known: [string, string][] = [
     ['Approver must differ', t('Fakturu nemůže schválit ten, kdo ji ověřil.', 'The person who verified the invoice cannot approve it.')],
+    ['exceeds its limit', t('Limit dodavatele nebo odběratele je nižší než už vyplacené zálohy.', 'The limit of the supplier or the buyer is lower than the advances already paid.')],
+    ['two decimal places', t('Částka může mít nejvýš dvě desetinná místa.', 'An amount has at most two decimal places.')],
     ['headroom', t('Volný limit dodavatele nebo odběratele na zálohu nestačí.', 'The free limit of the supplier or the buyer does not cover the advance.')],
     ['Only a ', t('Faktura je už v jiném stavu. Někdo krok mezitím udělal.', 'The invoice is already in another state. Somebody did the step in the meantime.')],
     ['Only an ', t('Faktura je už v jiném stavu. Někdo krok mezitím udělal.', 'The invoice is already in another state. Somebody did the step in the meantime.')],
@@ -252,6 +279,27 @@ export function refusalText(result: Extract<CommandResult<unknown>, { ok: false 
   ]
   return known.find(([part]) => result.message?.includes(part))?.[1]
     ?? t(`Službě se požadavek nezdá správný: ${result.message ?? 'bez udání důvodu'}`, `The service refused the request: ${result.message ?? 'no reason given'}`)
+}
+
+/**
+ * Why a booking stopped, in the officer's words, plus the code support needs. The service stores
+ * `LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED`; a cause we do not know is called unknown, not guessed.
+ */
+export function failureText(failure: string, t: Translate): { text: string; code: string } {
+  const [, party, status, code] = /^(LEDGER|TRANSACTION|FACTORING)_REFUSED(?::(\d{3})(?::([A-Z0-9_]+))?)?/.exec(failure) ?? []
+  const reasons: Record<string, string> = {
+    ACCOUNTING_DAY_CLOSED: t('Účetní den tohoto zápisu je uzavřený. Obraťte se na účtárnu.', 'The accounting day of this entry is closed. Contact the accounting team.'),
+    ACCOUNTING_PERIOD_FROZEN: t('Účetní období tohoto zápisu je uzamčené. Obraťte se na účtárnu.', 'The accounting period of this entry is frozen. Contact the accounting team.'),
+    ACCOUNTING_YEAR_CLOSED: t('Účetní rok tohoto zápisu je uzavřený. Obraťte se na účtárnu.', 'The accounting year of this entry is closed. Contact the accounting team.'),
+  }
+  const where = party === 'LEDGER' ? t('Hlavní kniha zápis odmítla', 'The ledger refused the entry')
+    : party === 'TRANSACTION' ? t('Zápis v hlavní knize je, ale služba transakcí ho odmítla přidat na účet klienta', 'The entry is in the ledger, but the transaction service refused to add it to the customer account')
+      : party === 'FACTORING' ? t('Zápis neodpovídá současnému stavu faktury', 'The entry does not fit the current state of the invoice')
+        : t('Příčinu neznáme', 'The cause is unknown')
+  const cause = reasons[code ?? ''] ?? (status === '401' || status === '403'
+    ? t('Faktoring k tomu nemá oprávnění. Předejte to podpoře.', 'Factoring is not allowed to do it. Pass it on to support.')
+    : t('Předejte to podpoře i s kódem níže.', 'Pass it on to support with the code below.'))
+  return { text: `${where}. ${cause}`, code: failure }
 }
 
 export function eventLabel(type: string, t: Translate): string {

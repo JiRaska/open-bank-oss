@@ -18,6 +18,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import java.math.BigDecimal
+import java.time.Instant
 import java.time.LocalDate
 
 /** Read-only lists for the operator console. Every command stays in [FactoringResource]. */
@@ -88,9 +89,14 @@ class FactoringOverviewResource @Inject constructor(private val service: Factori
     @Path("/receipts")
     fun receipts(
         @QueryParam("unallocatedOnly") @DefaultValue("false") unallocatedOnly: Boolean,
+        @QueryParam("search") search: String?,
         @QueryParam("offset") @DefaultValue("0") offset: Int,
         @QueryParam("limit") @DefaultValue("25") limit: Int,
-    ): PageResponse<ReceiptUsageResponse> = service.receipts(unallocatedOnly, PageRequest(offset, limit)).toResponse {
+    ): PageResponse<ReceiptUsageResponse> = service.receipts(
+        unallocatedOnly,
+        search,
+        PageRequest(offset, limit),
+    ).toResponse {
         ReceiptUsageResponse(
             it.receipt.id,
             it.receipt.externalId,
@@ -98,6 +104,7 @@ class FactoringOverviewResource @Inject constructor(private val service: Factori
             it.receipt.allocatedAmount.text(),
             it.reserved.text(),
             (it.receipt.unallocated - it.reserved).text(),
+            it.receivedAt,
         )
     }
 
@@ -141,6 +148,7 @@ data class ReceiptUsageResponse(
     val allocatedAmount: String,
     val reservedAmount: String,
     val availableAmount: String,
+    val receivedAt: Instant,
 )
 
 private fun Money.text() = amount.toPlainString()

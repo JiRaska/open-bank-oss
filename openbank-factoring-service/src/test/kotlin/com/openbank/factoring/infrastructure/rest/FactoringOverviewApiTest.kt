@@ -15,6 +15,7 @@ import io.restassured.path.json.JsonPath
 import jakarta.inject.Inject
 import org.hamcrest.CoreMatchers.equalTo
 import org.hamcrest.CoreMatchers.hasItem
+import org.hamcrest.CoreMatchers.notNullValue
 import org.hamcrest.CoreMatchers.nullValue
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -99,6 +100,29 @@ class FactoringOverviewApiTest {
         val second = given().get("/receivables?search=$seed&limit=2&offset=2").then().statusCode(200)
             .body("hasMore", equalTo(false)).extract().jsonPath().getList<String>("items.receivable.id")
         assertEquals(3, (first + second).toSet().size)
+    }
+
+    @Test
+    fun `search finds Czech names and payment numbers whatever their case`() {
+        facility = service.createFacility(
+            "Řeznictví Žáček $seed",
+            Money.czk("500000"),
+            BigDecimal("0.8"),
+            BigDecimal("0.01"),
+            "cz-$seed",
+            "alice",
+        )
+        val invoice = submit("A")
+        val receipt = service.receiveCash("Úhrada $seed", Money.czk("10"), "alice", "cz-r-$seed")
+
+        listOf("řeznictví žáček $seed", "ŘEZNICTVÍ ŽÁČEK $seed").forEach { text ->
+            given().queryParam("search", text).get("/receivables").then().statusCode(200)
+                .body("items.receivable.id", equalTo(listOf(invoice.id)))
+        }
+        given().queryParam("search", "úHRADA $seed").get("/receipts").then().statusCode(200)
+            .body("items.id", equalTo(listOf(receipt.id)))
+            .body("items[0].receivedAt", notNullValue())
+        given().queryParam("search", "x".repeat(65)).get("/receipts").then().statusCode(400)
     }
 
     @Test

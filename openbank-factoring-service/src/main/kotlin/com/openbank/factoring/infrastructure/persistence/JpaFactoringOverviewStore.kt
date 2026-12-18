@@ -80,9 +80,9 @@ class JpaFactoringOverviewStore @Inject constructor(private val em: EntityManage
             parameters["today"] = it
         }
         filter.search?.let {
-            conditions += "(LOWER(r.invoiceNumber) LIKE :search ESCAPE '!' OR r.debtorIco LIKE :search ESCAPE '!' " +
-                "OR LOWER(r.sellerId) LIKE :search ESCAPE '!')"
-            parameters["search"] = "%${it.lowercase().replace(Regex("[!%_]")) { match -> "!${match.value}" }}%"
+            conditions += "(${lower("r.invoiceNumber")} LIKE :search ESCAPE '!' OR r.debtorIco LIKE :search ESCAPE '!' " +
+                "OR ${lower("r.sellerId")} LIKE :search ESCAPE '!')"
+            parameters["search"] = containing(it)
         }
         // Open work first, then by due date; the id keeps the pages stable.
         val query = em.createQuery(
@@ -130,20 +130,30 @@ class JpaFactoringOverviewStore @Inject constructor(private val em: EntityManage
         }
     }
 
-    override fun receipts(onlyUnallocated: Boolean, page: PageRequest): List<ReceiptUsage> {
-        val condition = if (onlyUnallocated) "WHERE c.amount - c.allocatedAmount - $RESERVED > 0" else ""
-        val found = em.createQuery(
-            "SELECT c FROM ReceiptEntity c $condition ORDER BY c.receivedAt DESC, c.id",
+    override fun receipts(onlyUnallocated: Boolean, search: String?, page: PageRequest): List<ReceiptUsage> {
+        val conditions = mutableListOf("1 = 1")
+        if (onlyUnallocated) conditions += "c.amount - c.allocatedAmount - $RESERVED > 0"
+        if (search != null) conditions += "${lower("c.externalId")} LIKE :search ESCAPE '!'"
+        val query = em.createQuery(
+            "SELECT c FROM ReceiptEntity c WHERE ${conditions.joinToString(" AND ")} ORDER BY c.receivedAt DESC, c.id",
             ReceiptEntity::class.java,
-        ).page(page)
+        )
+        search?.let { query.setParameter("search", containing(it)) }
+        val found = query.page(page)
         return found.mapNotNull { row ->
             store.receipt(row.id)?.let { receipt ->
                 val reserved = store.allocationsForReceipt(row.id).filter { it.journalId == null }
                     .fold(Money.ZERO) { sum, item -> sum + item.amount }
-                ReceiptUsage(receipt, reserved)
+                ReceiptUsage(receipt, reserved, row.receivedAt)
             }
         }
     }
+
+    /** The database locale is C, whose LOWER leaves Czech capitals alone, so the collation is named here. */
+    private fun lower(field: String) = "sql('LOWER(? COLLATE \"und-x-icu\")', $field)"
+
+    private fun containing(text: String) =
+        "%${text.lowercase().replace(Regex("[!%_]")) { match -> "!${match.value}" }}%"
 
     /** [field] is one of two constants in this file, never caller input. */
     private fun used(field: String, values: List<String>): Map<String, Money> {

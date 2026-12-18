@@ -152,6 +152,7 @@ paths:
       operationId: listReceipts
       parameters:
         - {name: unallocatedOnly, in: query, schema: {type: boolean, default: false}}
+        - {name: search, in: query, description: Part of the external payment number, schema: {type: string, maxLength: 64}}
         - {$ref: '#/components/parameters/Offset'}
         - {$ref: '#/components/parameters/Limit'}
       responses:
@@ -312,6 +313,7 @@ components:
           description: States with at least one receivable, in lifecycle order
           items:
             type: object
+            required: [status, count, originalValue, outstandingValue, fundedAmount]
             properties:
               status: {$ref: '#/components/schemas/ReceivableStatus'}
               count: {type: integer}
@@ -346,6 +348,7 @@ components:
           type: array
           items:
             type: object
+            required: [id, sellerId, creditLimit, used, advanceRate, feeRate]
             properties:
               id: {type: string}
               sellerId: {type: string}
@@ -362,6 +365,7 @@ components:
           type: array
           items:
             type: object
+            required: [debtorIco, creditLimit, used]
             properties:
               debtorIco: {$ref: '#/components/schemas/Ico'}
               creditLimit: {$ref: '#/components/schemas/Money'}
@@ -375,6 +379,7 @@ components:
           type: array
           items:
             type: object
+            required: [id, externalId, amount, allocatedAmount, reservedAmount, availableAmount, receivedAt]
             properties:
               id: {type: string}
               externalId: {type: string}
@@ -382,6 +387,7 @@ components:
               allocatedAmount: {$ref: '#/components/schemas/Money'}
               reservedAmount: {$ref: '#/components/schemas/Money'}
               availableAmount: {$ref: '#/components/schemas/Money'}
+              receivedAt: {type: string, format: date-time}
     Receipt:
       type: object
       properties: {id: {type: string}, externalId: {type: string}, amount: {$ref: '#/components/schemas/Money'}, allocatedAmount: {$ref: '#/components/schemas/Money'}, unallocated: {$ref: '#/components/schemas/Money'}}
@@ -410,7 +416,12 @@ components:
         status: {type: string, enum: [PENDING, POSTED, RECORDED, FAILED]}
         journalId: {type: string, format: uuid, nullable: true}
         recordOnlyId: {type: string, format: uuid, nullable: true}
-        failure: {type: string, nullable: true}
+        failure:
+          type: string
+          nullable: true
+          description: >-
+            Why the operation stopped: LEDGER_REFUSED or TRANSACTION_REFUSED with the HTTP status and, when the
+            service sent one, its error code (LEDGER_REFUSED:400:VALIDATION_ERROR), or FACTORING_REFUSED with our own rule.
     FactoringEvent:
       type: object
       properties:

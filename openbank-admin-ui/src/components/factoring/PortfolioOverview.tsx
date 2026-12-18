@@ -49,10 +49,11 @@ export function Attention({ overview, view, onView, onPayments }: Props) {
   const { t } = useLanguage()
   const { money } = useFactoringFormat()
   const { accountingFailed: failed, overdue, unallocatedCash: cash } = overview
+  const running = overview.accountingInProgress > 0 && t(`Právě se účtuje: ${overview.accountingInProgress}.`, `Being booked now: ${overview.accountingInProgress}.`)
   if (failed === 0 && overdue.count === 0 && cash.count === 0) {
     return (
       <div role="status" className={`card ${css.panel} ${css.edge}`} data-tone="success">
-        {t('Žádný problém k řešení: účtování běží, nic není po splatnosti a všechny platby jsou přiřazené.', 'No problems to solve: booking runs, nothing is overdue and every payment is matched.')}
+        {t('Žádný problém k řešení: žádné účtování se nezastavilo, nic není po splatnosti a všechny platby jsou přiřazené.', 'No problems to solve: no booking has stopped, nothing is overdue and every payment is matched.')} {running}
       </div>
     )
   }
@@ -82,6 +83,7 @@ export function Attention({ overview, view, onView, onPayments }: Props) {
           </button>
         )}
       </div>
+      {running && <p className={css.help} style={{ marginTop: 8 }}>{running}</p>}
     </section>
   )
 }

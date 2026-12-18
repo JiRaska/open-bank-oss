@@ -61,11 +61,8 @@ class FactoringOverviewService @Inject constructor(
         search: String?,
         page: PageRequest,
     ): Page<ReceivableRow> {
-        val text = search?.trim()?.ifEmpty { null }
-        require(text == null || text.length <= MAX_SEARCH_LENGTH) {
-            "search is limited to $MAX_SEARCH_LENGTH characters"
-        }
-        val filter = ReceivableFilter(status, accountingFailed, if (overdue) factoring.businessDate() else null, text)
+        val filter =
+            ReceivableFilter(status, accountingFailed, if (overdue) factoring.businessDate() else null, text(search))
         val found = paged(page) { store.receivables(filter, it) }
         val blocking = store.unfinishedAccounting(found.items.map { it.id })
             .sortedByDescending { it.status == AccountingStatus.FAILED }
@@ -86,8 +83,18 @@ class FactoringOverviewService @Inject constructor(
     fun debtorLimits(page: PageRequest): Page<DebtorUsage> = paged(page, store::debtorLimits)
 
     @Transactional
-    fun receipts(onlyUnallocated: Boolean, page: PageRequest): Page<ReceiptUsage> =
-        paged(page) { store.receipts(onlyUnallocated, it) }
+    fun receipts(onlyUnallocated: Boolean, search: String?, page: PageRequest): Page<ReceiptUsage> {
+        val text = text(search)
+        return paged(page) { store.receipts(onlyUnallocated, text, it) }
+    }
+
+    private fun text(search: String?): String? {
+        val text = search?.trim()?.ifEmpty { null }
+        require(text == null || text.length <= MAX_SEARCH_LENGTH) {
+            "search is limited to $MAX_SEARCH_LENGTH characters"
+        }
+        return text
+    }
 
     /** Reads one row more than asked, so the caller knows whether another page exists. */
     private fun <T> paged(page: PageRequest, read: (PageRequest) -> List<T>): Page<T> {

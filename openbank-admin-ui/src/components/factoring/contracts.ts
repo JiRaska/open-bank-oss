@@ -62,7 +62,7 @@ export const debtorSchema = z.object({ debtorIco: z.string(), creditLimit: money
 export const debtorPageSchema = page(debtorSchema)
 
 export const receiptSchema = z.object({
-  id: z.string(), externalId: z.string(), amount: money, allocatedAmount: money, reservedAmount: money, availableAmount: money,
+  id: z.string(), externalId: z.string(), amount: money, allocatedAmount: money, reservedAmount: money, availableAmount: money, receivedAt: z.string(),
 })
 export const receiptPageSchema = page(receiptSchema)
 

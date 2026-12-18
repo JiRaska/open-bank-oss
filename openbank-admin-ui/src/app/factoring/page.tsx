@@ -49,7 +49,7 @@ function Workbench() {
   const search = params.get('search') ?? ''
 
   const [overview, setOverview] = useState<Overview | null>(null)
-  const [aging, setAging] = useState<Aging | null>(null)
+  const [aging, setAging] = useState<Aging | 'failed' | null>(null)
   const [unavailable, setUnavailable] = useState<UnavailableKind | null>(null)
   const [creating, setCreating] = useState(false)
   const [version, setVersion] = useState(0)
@@ -61,7 +61,7 @@ function Workbench() {
     if (!totals.ok) { setUnavailable(totals.kind); return }
     setUnavailable(null)
     setOverview(totals.data)
-    setAging(buckets.ok ? buckets.data : null)
+    setAging(buckets.ok ? buckets.data : 'failed')
   }, [])
   useEffect(() => { void load() }, [load])
 
@@ -103,12 +103,14 @@ function Workbench() {
             items={[{ id: 'invoices', label: t('Faktury', 'Invoices') }, { id: 'payments', label: t('Platby', 'Payments') }, { id: 'limits', label: t('Limity', 'Limits') }]}
           />
           <div role="tabpanel" id={`factoring-panel-${tab}`} aria-labelledby={`factoring-tab-${tab}`} key={version}>
-            {tab === 'invoices' && <InvoiceList key={search} view={view} search={search} businessDate={overview.businessDate} onView={next => go({ view: next })} onSearch={text => go({ search: text })} />}
+            {tab === 'invoices' && <InvoiceList key={search} view={view} search={search} businessDate={overview.businessDate} onView={next => go({ view: next })} onSearch={text => go({ search: text })} onClear={() => go({ view: 'all', search: '' })} canOperate={canOperate} />}
             {tab === 'payments' && <Payments canOperate={canOperate} onChanged={() => void load()} />}
             {tab === 'limits' && <Limits />}
           </div>
           </div>
-          {aging && <AgingBars aging={aging} />}
+          {aging === 'failed'
+            ? <p role="status" className={`card ${css.panel} ${css.help}`}>{t('Rozpis podle splatnosti se nepodařilo načíst. Zkuste Obnovit nahoře.', 'The split by due date could not be loaded. Try Refresh above.')}</p>
+            : aging && <AgingBars aging={aging} />}
         </>
       )}
       {creating && <NewInvoice onClose={() => setCreating(false)} onCreated={id => router.push(`/factoring/invoices/${encodeURIComponent(id)}`)} />}
