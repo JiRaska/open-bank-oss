@@ -159,7 +159,7 @@ class FactoringAccountingSafetyTest {
     fun `completing the same operation twice changes nothing`() {
         val invoice = funded()
         val receipt = service.receiveCash("pay", Money.czk("40000"), "carol", "r")
-        val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "a")
+        val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "allocate")
         repeat(2) { service.completeAccounting(allocation.id, "journal", "record") }
         assertEquals(Money.czk("40000"), service.receivable(invoice.id).collectedAmount)
         assertEquals(Money.czk("40000"), service.receipt(receipt.id).allocatedAmount)
