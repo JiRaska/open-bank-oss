@@ -22,6 +22,7 @@ import com.openbank.finrep.domain.model.SubmissionKey
 import com.openbank.finrep.domain.model.SubmissionState
 import com.openbank.finrep.domain.model.SupervisorySubmission
 import com.openbank.finrep.domain.model.TransportOutcome
+import com.openbank.finrep.domain.model.ValidationFailure
 import com.openbank.finrep.domain.model.XbrlCsvPreflightState
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
@@ -71,15 +72,19 @@ class SupervisorySubmissionService(
 
     override suspend fun pkg(id: UUID, actor: String): SupervisorySubmission {
         val current = get(id)
-        val legacyPackage = current.state == SubmissionState.PACKAGED && current.packageContent == null
-        if (current.state != SubmissionState.DRAFT && !legacyPackage) return current
+        if (!current.packageable) return current
         // ONE render: the figures assessed are the figures frozen, never a second fetch that a
         // ledger correction in between could make differ from what passed preflight.
         val template = finrep.getTemplate(GetFinrepTemplateQuery(current.key.templateId, current.key.referencePeriod))
         val result = preflight.assess(template)
         if (result.state != XbrlCsvPreflightState.READY_FOR_RENDERING) {
+            // Record the block FIRST, in its own committed transaction, and only then answer the
+            // error: the write is complete before anything is thrown, so nothing can roll it back.
+            val failures = result.blockers.map { ValidationFailure(it.code, it.reason) }
+                .ifEmpty { listOf(ValidationFailure("PREFLIGHT_BLOCKED", "preflight state ${result.state}")) }
+            repository.save(current.validationFailed(failures, actor, clock.instant()))
             throw ResourceConflictException(
-                "preflight BLOCKED: " + result.blockers.joinToString { it.code },
+                "submission ${current.id} preflight BLOCKED: " + failures.joinToString { it.ruleId },
                 code = "PREFLIGHT_BLOCKED",
             )
         }
@@ -117,7 +122,7 @@ class SupervisorySubmissionService(
     override suspend fun submit(id: UUID, actor: String): SupervisorySubmission {
         val current = get(id)
         when (current.state) {
-            SubmissionState.DRAFT -> throw ResourceConflictException(
+            SubmissionState.DRAFT, SubmissionState.VALIDATION_FAILED -> throw ResourceConflictException(
                 "package the submission before submitting it",
                 "NOT_PACKAGED",
             )

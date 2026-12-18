@@ -4,6 +4,8 @@
 
 package com.openbank.finrep.infrastructure.persistence
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.finrep.application.port.out.SupervisorySubmissionHistoryRepository
 import com.openbank.finrep.application.port.out.SupervisorySubmissionRepository
 import com.openbank.finrep.domain.model.SubmissionAcknowledgement
@@ -12,8 +14,10 @@ import com.openbank.finrep.domain.model.SubmissionHistoryCursor
 import com.openbank.finrep.domain.model.SubmissionHistoryFilter
 import com.openbank.finrep.domain.model.SubmissionKey
 import com.openbank.finrep.domain.model.SubmissionState
+import com.openbank.finrep.domain.model.SubmissionValidationFailure
 import com.openbank.finrep.domain.model.SupervisorySubmission
 import com.openbank.finrep.domain.model.TransportOutcome
+import com.openbank.finrep.domain.model.ValidationFailure
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheEntityBase
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepositoryBase
@@ -104,6 +108,16 @@ class SubmissionEntity : PanacheEntityBase {
 
     @Column(name = "claim_id")
     var claimId: UUID? = null
+
+    /** JSON array of {ruleId, message}: the rules the last blocked package attempt failed. */
+    @Column(name = "validation_failures")
+    var validationFailures: String? = null
+
+    @Column(name = "validation_failed_by")
+    var validationFailedBy: String? = null
+
+    @Column(name = "validation_failed_at")
+    var validationFailedAt: Instant? = null
 }
 
 @Entity
@@ -355,6 +369,19 @@ private fun SupervisorySubmission.toEntity() = SubmissionEntity().also {
     it.ackRecordedAt = acknowledgement?.recordedAt
     it.claimedAt = claimedAt
     it.claimId = claimId
+    it.validationFailures = validationFailure?.let { f -> FAILURES_JSON.writeValueAsString(f.failures) }
+    it.validationFailedBy = validationFailure?.by
+    it.validationFailedAt = validationFailure?.at
+}
+
+private val FAILURES_JSON = jacksonObjectMapper()
+
+private fun SubmissionEntity.validationFailureOrNull(): SubmissionValidationFailure? = validationFailures?.let {
+    SubmissionValidationFailure(
+        failures = FAILURES_JSON.readValue<List<ValidationFailure>>(it),
+        by = requireNotNull(validationFailedBy),
+        at = requireNotNull(validationFailedAt),
+    )
 }
 
 private fun SubmissionEntity.toDomain() = SupervisorySubmission(
@@ -375,6 +402,7 @@ private fun SubmissionEntity.toDomain() = SupervisorySubmission(
     transportReference = transportReference,
     claimedAt = claimedAt,
     claimId = claimId,
+    validationFailure = validationFailureOrNull(),
     acknowledgement = ackReference?.let {
         SubmissionAcknowledgement(
             accepted = requireNotNull(ackAccepted),

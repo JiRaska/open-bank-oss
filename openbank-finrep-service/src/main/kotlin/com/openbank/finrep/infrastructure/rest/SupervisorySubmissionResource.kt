@@ -67,7 +67,12 @@ data class SubmissionResponse(
     val acknowledgementMessage: String?,
     val acknowledgedBy: String?,
     val claimedAt: Instant?,
+    val validationFailures: List<ValidationFailureResponse>?,
+    val validationFailedBy: String?,
+    val validationFailedAt: Instant?,
 )
+
+data class ValidationFailureResponse(val ruleId: String, val message: String)
 
 data class SubmissionEventResponse(val kind: String, val actor: String?, val at: Instant, val detail: String?)
 
@@ -200,6 +205,9 @@ internal fun SupervisorySubmission.toResponse() = SubmissionResponse(
     acknowledgementMessage = acknowledgement?.message,
     acknowledgedBy = acknowledgement?.recordedBy,
     claimedAt = claimedAt,
+    validationFailures = validationFailure?.failures?.map { ValidationFailureResponse(it.ruleId, it.message) },
+    validationFailedBy = validationFailure?.by,
+    validationFailedAt = validationFailure?.at,
 )
 
 internal fun SubmissionAttempt.toResponse() = SubmissionAttemptResponse(
