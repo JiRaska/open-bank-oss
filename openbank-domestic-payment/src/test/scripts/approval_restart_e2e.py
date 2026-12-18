@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
-"""Run the domestic-payment restart proof against disposable local infrastructure."""
+"""Run the domestic-payment restart proof against disposable local infrastructure.
+
+Manual harness: no CI job runs it, so a green build is not evidence of restart or failover.
+"""
 
 import argparse
 import base64

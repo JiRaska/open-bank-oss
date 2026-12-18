@@ -246,9 +246,21 @@ python3 .github/scripts/check-deploy-drift.py --source-revision "$GITOPS_COMMIT"
   --domestic-approval-rollout source-app.json observed-app.json desired-rollout.json observed-rollout.json
 ```
 
-Výsledek `NO_GO` nebo neúplná pozorování znamenají, že přechod musí zůstat pozastavený. `CONVERGENCE_PASS` kontroluje zdrojový repozitář a jeho revizi, generaci nasazení, počet připravených replik a neměnnou referenci obrazu v dodaných exportech. Odmítá výslovné nastavení úložiště v proměnné prostředí, importy proměnných a přepsání příkazu či argumentů kontejneru. V rámci samostatného ověření úložiště zkontrolujte také ostatní zdroje konfigurace včetně připojených souborů a výchozího nastavení obrazu. Před obnovením zápisů samostatně ověřte běžící obraz a podepsaný důkaz varianty sestavené pro PostgreSQL. Uchovejte také důkaz vyprázdnění schválení a ověření výsledků plateb.
+Výsledek `NO_GO` nebo neúplná pozorování znamenají, že přechod musí zůstat pozastavený. `SNAPSHOT_CONSISTENT` znamená, že zdrojový repozitář a jeho revize, generace nasazení, počet připravených replik a neměnná reference obrazu se v dodaných exportech shodují. Neříká, pro které úložiště schválení byl obraz sestaven: obraz sestavený pro Redis dá stejný výsledek. Odmítá výslovné nastavení úložiště v proměnné prostředí, importy proměnných a přepsání příkazu či argumentů kontejneru. V rámci samostatného ověření úložiště zkontrolujte také ostatní zdroje konfigurace včetně připojených souborů a výchozího nastavení obrazu. Před obnovením zápisů samostatně ověřte běžící obraz a podepsaný důkaz varianty sestavené pro PostgreSQL. Uchovejte také důkaz vyprázdnění schválení a ověření výsledků plateb.
 
 Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek. Úklid maže nejvýše 500 záznamů za minutu, pokud jsou více než den po vypršení platnosti. Před širším nasazením ověřte restart a převzetí provozu s čekajícím schválením a jediný zápis v ledgeru po opakování stejné platby.
+
+### Vyhledání vyčerpaných schválení bez změny stavu
+
+Vyčerpání schválení a změna platby se potvrzují ve dvou transakcích, vyčerpání jako první. Pád procesu mezi nimi nebo přechod, který služba odmítne, schválení spotřebuje, aniž se platba změní. Opakovaný požadavek s vyčerpaným ID se neprovede. Služba ho znovu pozastaví a vrátí ID nového schválení.
+
+Dokud je v provozu úložiště PostgreSQL, spouštějte denně následující dotaz nad databází plateb. Dotaz pouze čte. Schválení se mažou den po vypršení platnosti, starší vyčerpání už proto dohledat nelze.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
+```
+
+Každý řádek je vyčerpání starší než pět minut, po kterém se stav platby do pěti minut nezměnil. Porovnejte `payment_status` a `later_status_change_at` se sloupcem `summary`, tedy s požadavkem, který schvalovatel schválil. Je-li změna stále potřeba, zadavatel požadavek odešle znovu a o novém schválení rozhodne druhý operátor. Vyčerpaný záznam nikdy neupravujte. Prázdný výsledek nedokazuje, že se projevilo každé vyčerpání: změna, kterou ve stejných pěti minutách provede workflow platby, ztracenou operaci zakryje.
 
 ### Ověření úložiště schválení v sestaveném balíčku
 
@@ -263,6 +275,8 @@ python3 openbank-domestic-payment/src/test/scripts/approval_build_variant.py --e
 Pro ověření výchozího Redis buildu sestavte službu znovu bez přepínače úložiště, s čerstvým adresářem buildu, a použijte `--expected redis`. Kontrola přečte vygenerované komponenty Arc pro schvalování, znovu ověří doklad SBOM knihoven a vypíše hashe souborů balíčku. Pro doklad vydání uložte pozorování spolu s přesnou revizí zdroje a digestem podepsaného obrazu. Chování běžící služby ověřte samostatně testem restartu.
 
 ### Zopakování lokálního důkazu restartu
+
+`approval_restart_e2e.py` se spouští ručně. Žádná úloha CI ho nespouští, úspěšný build proto o restartu ani převzetí provozu nic nevypovídá. Než se o výsledek opřete, spusťte test nad přesnou revizí a výsledek zaznamenejte. CI ověřuje samotné úložiště na skutečném PostgreSQL: přechody stavů, vypršení platnosti, limit čekajících schválení, vazbu na požadavek, úklid a dohledávací dotaz.
 
 Příkazy spusťte z kořene repozitáře s lokálním Dockerem na unixovém socketu, Javou, OPA a Pythonem s knihovnami PyYAML a cryptography. Nejprve stáhněte obrazy podle digestů, sestavte variantu s PostgreSQL a spusťte test:
 

@@ -48,7 +48,9 @@
 #       python3 .github/scripts/check-deploy-drift.py --root . --offline
 
 import argparse
+import contextlib
 import datetime
+import io
 import json
 import pathlib
 import re
@@ -135,8 +137,16 @@ def parse_sandbox_tag(tag: str):
     return m.group(1) if m else None
 
 
-def domestic_approval_convergence(revision, source_app, app, desired, observed):
-    """Return a static refusal reason, or None for snapshot convergence."""
+# The approval store is chosen when the image is BUILT, so no Application or Rollout snapshot can show
+# it: an image built for Redis satisfies this check too. The verdict names only what was compared.
+DOMESTIC_APPROVAL_VERDICT = (
+    "SNAPSHOT_CONSISTENT the supplied snapshots agree; build variant NOT verified (a Redis-built image "
+    "gives this same result); verify the approval backend, image provenance and approval drain separately"
+)
+
+
+def domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed):
+    """Return a static refusal reason, or None when the supplied snapshots agree with each other."""
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         return "invalid-source-revision"
     try:
@@ -201,17 +211,17 @@ def domestic_approval_convergence(revision, source_app, app, desired, observed):
     return None
 
 
-def run_domestic_approval_convergence(revision, paths):
+def run_domestic_approval_snapshots(revision, paths):
     try:
         source_app, app, desired, observed = (json.loads(path.read_text(encoding="utf-8")) for path in paths)
     except (OSError, UnicodeError, ValueError):
         print("NO_GO unreadable-or-invalid-json")
         return 1
-    refusal = domestic_approval_convergence(revision, source_app, app, desired, observed)
+    refusal = domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed)
     if refusal:
         print(f"NO_GO {refusal}")
         return 1
-    print("CONVERGENCE_PASS snapshot only; verify backend, provenance and approval drain separately")
+    print(DOMESTIC_APPROVAL_VERDICT)
     return 0
 
 
@@ -392,7 +402,7 @@ def _git_fixture(root: pathlib.Path, date: str, *args: str):
                    capture_output=True, env=_git_env(date))
 
 
-def domestic_approval_convergence_cases():
+def domestic_approval_snapshot_cases():
     revision = "a" * 40
     app = {
         "kind": "Application",
@@ -416,7 +426,7 @@ def domestic_approval_convergence_cases():
         "observedGeneration": "2", "phase": "Healthy", "currentPodHash": "rs", "stableRS": "rs",
         "replicas": 1, "updatedReplicas": 1, "readyReplicas": 1, "availableReplicas": 1,
     }
-    yield "approval convergence", domestic_approval_convergence(revision, source_app, app, desired, observed) is None
+    yield "approval snapshots agree", domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed) is None
     cases = (
         (app["spec"]["source"], "targetRevision", "HEAD", "unexpected-application-source"),
         (app["spec"]["source"], "repoURL", "https://example.invalid/other", "application-repository-mismatch"),
@@ -430,37 +440,55 @@ def domestic_approval_convergence_cases():
     for record, field, invalid, reason in cases:
         previous = record[field]
         record[field] = invalid
-        yield f"approval convergence rejects {field}", (
-            domestic_approval_convergence(revision, source_app, app, desired, observed) == reason
+        yield f"approval snapshots reject {field}", (
+            domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed) == reason
         )
         record[field] = previous
 
     container = observed["spec"]["template"]["spec"]["containers"][0]
     image = container["image"]
     container["image"] = image.split("@")[0]
-    yield "approval convergence rejects tag-only image", (
-        domestic_approval_convergence(revision, source_app, app, desired, observed) == "invalid-immutable-image"
+    yield "approval snapshots reject tag-only image", (
+        domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed) == "invalid-immutable-image"
     )
     container["image"] = image[:-1] + "d"
-    yield "approval convergence rejects different digest", (
-        domestic_approval_convergence(revision, source_app, app, desired, observed) == "image-mismatch"
+    yield "approval snapshots reject different digest", (
+        domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed) == "image-mismatch"
     )
     container["image"] = image
     container["env"] = [{"name": "OPENBANK_APPROVAL_STORE", "value": "postgres"}]
-    yield "approval convergence rejects runtime approval setting", (
-        domestic_approval_convergence(revision, source_app, app, desired, observed) == "runtime-approval-store-setting"
+    yield "approval snapshots reject runtime approval setting", (
+        domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed) == "runtime-approval-store-setting"
     )
     del container["env"]
     for field in ("envFrom", "command", "args"):
         container[field] = ["override"]
-        yield f"approval convergence rejects {field}", (
-            domestic_approval_convergence(revision, source_app, app, desired, observed)
+        yield f"approval snapshots reject {field}", (
+            domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed)
             == "unverified-container-overrides"
         )
         del container[field]
-    yield "approval convergence rejects missing evidence", (
-        domestic_approval_convergence(revision, source_app, app, {}, observed) == "invalid-snapshot"
+    yield "approval snapshots reject missing evidence", (
+        domestic_approval_snapshot_refusal(revision, source_app, app, {}, observed) == "invalid-snapshot"
     )
+
+    def run(*records):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [pathlib.Path(tmp) / f"{index}.json" for index in range(len(records))]
+            for path, record in zip(paths, records):
+                path.write_text(json.dumps(record), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = run_domestic_approval_snapshots(revision, paths)
+        return code, out.getvalue()
+
+    code, verdict = run(source_app, app, desired, observed)
+    yield "approval verdict claims snapshot consistency only", (
+        code == 0 and verdict.startswith("SNAPSHOT_CONSISTENT ") and "PASS" not in verdict
+    )
+    yield "approval verdict says the build variant is not verified", "build variant NOT verified" in verdict
+    code, verdict = run(source_app, app, {}, observed)
+    yield "approval verdict refuses inconsistent snapshots", (code, verdict) == (1, "NO_GO invalid-snapshot\n")
 
 
 def self_test() -> int:
@@ -473,7 +501,7 @@ def self_test() -> int:
         else:
             print(f"self-test ok: {name}")
 
-    for label, passed in domestic_approval_convergence_cases():
+    for label, passed in domestic_approval_snapshot_cases():
         expect(label, passed)
 
     # --- pure functions, both directions ----------------------------------
@@ -610,13 +638,14 @@ def main() -> int:
                     help="falsify this checker's own flagging paths and exit")
     ap.add_argument("--domestic-approval-rollout", nargs=4, type=pathlib.Path,
                     metavar=("SOURCE_APP", "OBSERVED_APP", "DESIRED_ROLLOUT", "OBSERVED_ROLLOUT"),
-                    help="offline convergence check using trusted local snapshots")
+                    help="offline consistency check of trusted local snapshots; does not verify "
+                         "which approval store the image was built for")
     ap.add_argument("--source-revision", help="full GitOps source commit for the desired Rollout")
     args = ap.parse_args()
     if args.domestic_approval_rollout:
         if not args.source_revision or args.offline or args.self_test:
             ap.error("--domestic-approval-rollout requires --source-revision and its own mode")
-        return run_domestic_approval_convergence(args.source_revision, args.domestic_approval_rollout)
+        return run_domestic_approval_snapshots(args.source_revision, args.domestic_approval_rollout)
     if args.source_revision:
         ap.error("--source-revision requires --domestic-approval-rollout")
     if args.self_test:

@@ -254,9 +254,21 @@ python3 .github/scripts/check-deploy-drift.py --source-revision "$GITOPS_COMMIT"
   --domestic-approval-rollout source-app.json observed-app.json desired-rollout.json observed-rollout.json
 ```
 
-A `NO_GO` or incomplete observation keeps the cutover on hold. `CONVERGENCE_PASS` checks the source repository and revision, rollout generation, ready replicas and immutable image reference in the supplied snapshots. It refuses explicit approval-store environment entries, environment imports and container command or argument overrides. Inspect other runtime configuration sources, including mounted configuration and the image defaults, as part of separate backend verification. Independently verify the running image and signed PostgreSQL build evidence, and retain the drain and outcome reconciliation before resuming writers.
+A `NO_GO` or incomplete observation keeps the cutover on hold. `SNAPSHOT_CONSISTENT` means that the source repository and revision, rollout generation, ready replicas and immutable image reference agree across the supplied snapshots. It does not say which approval store the image was built for: an image built for Redis gives the same result. It refuses explicit approval-store environment entries, environment imports and container command or argument overrides. Inspect other runtime configuration sources, including mounted configuration and the image defaults, as part of separate backend verification. Independently verify the running image and signed PostgreSQL build evidence, and retain the drain and outcome reconciliation before resuming writers.
 
 The PostgreSQL record retains the original authorization deadline and request binding. Cleanup deletes batches of up to 500 records per minute once they are more than one day past expiry. Before wider rollout, verify restart and failover with a pending approval and one ledger posting when the maker retries the same payment.
+
+### Find consumed approvals without a status change
+
+The claim and the payment change commit in two transactions, claim first. A crash in between, or a transition the service refuses, spends the approval without moving the payment. A retry with the spent approval ID is paused again and returns a new approval ID; it does not execute.
+
+While the PostgreSQL store is in use, run the read-only query daily against the payments database. Approvals are deleted one day after expiry, so an older claim can no longer be found.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
+```
+
+Each row is a claim older than five minutes with no status change of its payment in the five minutes after it. Compare `payment_status` and `later_status_change_at` with `summary`, the request the checker approved. If the change is still needed, the maker sends the request again and a second operator decides the new approval. Never edit the spent record. An empty result is not proof that every claim took effect: a change made by the payment workflow in the same five minutes hides a lost one.
 
 ### Verify the packaged approval backend
 
@@ -271,6 +283,8 @@ python3 openbank-domestic-payment/src/test/scripts/approval_build_variant.py --e
 With the repository defaults and no build-time override, build again from a fresh service build directory and verify with `--expected redis`. The check reads the generated Arc approval beans, revalidates the library SBOM receipt and emits package file hashes. Record this observation with the exact source and signed image digest when using it as release evidence. Verify running behavior separately using the restart proof.
 
 ### Reproduce the local restart proof
+
+`approval_restart_e2e.py` is a manual harness. No CI job runs it, so a green build says nothing about restart or failover. Run it and record the result for the exact revision before relying on it. CI covers the store itself on real PostgreSQL: transitions, expiry, the pending limit, request binding, the purge and the reconciliation query.
 
 Run from the repository root with a local Unix Docker endpoint, Java, OPA and Python with PyYAML and cryptography. Pull the digest-pinned images once, then build the PostgreSQL pilot artifact and run the test:
 
