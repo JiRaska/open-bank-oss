@@ -4,6 +4,7 @@
 
 package com.openbank.sca.integration
 
+import com.openbank.sca.it.OIDC_CUSTOMER_APP
 import com.openbank.sca.it.OIDC_CUSTOMER_PARTY_ID
 import com.openbank.sca.it.PostgresRedisTestResource
 import com.openbank.sca.it.ScaOidcTestResource
@@ -176,16 +177,48 @@ class ScaOidcApprovalIT {
     }
 
     @Test
-    fun `real customer token revokes only the customer credential without staff approval`() {
-        val customer = token(OIDC_CUSTOMER_PARTY_ID)
+    fun `real customer app token revokes the customer credential with a step-up and no staff approval`() {
+        val customer = token(OIDC_CUSTOMER_PARTY_ID, OIDC_CUSTOMER_APP)
+        val otherClient = token(OIDC_CUSTOMER_PARTY_ID)
         val edge = serviceToken("openbank-edge")
         val ownPath = "/api/v1/sca/parties/$OIDC_CUSTOMER_PARTY_ID/devices"
         val foreignPath = "/api/v1/sca/parties/${UUID.randomUUID()}/devices"
-        val ownDevice = enrollFromEdge(edge, ownPath)
+        val keys = es256()
+        val credentialId = "oidc-stepup-${UUID.randomUUID()}"
+        val ownDevice = given().auth().oauth2(edge).contentType("application/json").body(
+            mapOf(
+                "credentialId" to credentialId,
+                "publicKey" to Base64.getEncoder().encodeToString(keys.public.encoded),
+                "algorithm" to "ES256",
+            ),
+        ).post(ownPath).then().statusCode(201).extract().path<String>("id")
         val foreignDevice = enrollFromEdge(edge, foreignPath)
 
         given().auth().oauth2(customer).delete("$foreignPath/$foreignDevice").then().statusCode(403)
-        given().auth().oauth2(customer).delete("$ownPath/$ownDevice").then().statusCode(204)
+        given().auth().oauth2(customer).delete("$ownPath/$ownDevice").then().statusCode(400)
+
+        val request = mapOf(
+            "partyId" to OIDC_CUSTOMER_PARTY_ID,
+            "purpose" to "DEVICE_REVOCATION",
+            "dynamicLinkingData" to mapOf("deviceId" to ownDevice),
+        )
+        // Only the edge raises the challenge; the customer's own token is refused.
+        given().auth().oauth2(customer).contentType("application/json").body(request)
+            .post("/api/v1/sca/challenges").then().statusCode(403)
+        val challenge = given().auth().oauth2(edge).contentType("application/json").body(request)
+            .post("/api/v1/sca/challenges").then().statusCode(201).extract().path<String>("id")
+        val payload = "$challenge|APPROVED|DEVICE_REVOCATION|$ownDevice"
+        signPayload(edge, challenge, credentialId, keys, payload, 403) // enrolled a moment ago
+        execute("UPDATE sca_enrolled_devices SET created_at = now() - interval '73 hours' WHERE id = '$ownDevice'")
+        signPayload(edge, challenge, credentialId, keys, payload, 200)
+
+        // Same person and same approval, but a token issued to another client: refused by policy.
+        given().auth().oauth2(otherClient).header("X-SCA-Challenge-Id", challenge).delete("$ownPath/$ownDevice")
+            .then().statusCode(403)
+        assertThat(count("sca_challenges", "id = '$challenge' AND consumed_at IS NULL")).isEqualTo(1)
+        given().auth().oauth2(customer).header("X-SCA-Challenge-Id", challenge).delete("$ownPath/$ownDevice")
+            .then().statusCode(204)
+        assertThat(count("sca_challenges", "id = '$challenge' AND consumed_at IS NOT NULL")).isEqualTo(1)
 
         assertThat(count("sca_enrolled_devices", "id = '$ownDevice' AND revoked_at IS NOT NULL")).isEqualTo(1)
         assertThat(count("sca_enrolled_devices", "id = '$foreignDevice' AND revoked_at IS NULL")).isEqualTo(1)
@@ -221,8 +254,8 @@ class ScaOidcApprovalIT {
         given().auth().oauth2(edge).contentType("application/json").body(enrollment())
             .post(path).then().statusCode(201).extract().path("id")
 
-    private fun token(user: String): String = given().contentType("application/x-www-form-urlencoded")
-        .formParam("grant_type", "password").formParam("client_id", "sca-proof-browser")
+    private fun token(user: String, client: String = "sca-proof-browser"): String = given().contentType("application/x-www-form-urlencoded")
+        .formParam("grant_type", "password").formParam("client_id", client)
         .formParam("username", user).formParam("password", password)
         .post("$issuer/protocol/openid-connect/token").then().statusCode(200).extract().path("access_token")
 
@@ -242,7 +275,18 @@ class ScaOidcApprovalIT {
         ).post("/api/v1/sca/challenges").then().statusCode(201).extract().path("id")
 
     private fun signDecision(token: String, challenge: String, credentialId: String, keys: KeyPair, expected: Int) {
-        val payload = "$challenge|APPROVED||||"
+        signPayload(token, challenge, credentialId, keys, "$challenge|APPROVED||||", expected)
+    }
+
+    @Suppress("LongParameterList")
+    private fun signPayload(
+        token: String,
+        challenge: String,
+        credentialId: String,
+        keys: KeyPair,
+        payload: String,
+        expected: Int,
+    ) {
         val signature = Signature.getInstance("SHA256withECDSA").run {
             initSign(keys.private)
             update(payload.toByteArray(Charsets.UTF_8))
@@ -263,6 +307,10 @@ class ScaOidcApprovalIT {
                 rows.getLong(1)
             }
         }
+    }
+
+    private fun execute(sql: String) {
+        dataSource.connection.use { connection -> connection.createStatement().use { it.execute(sql) } }
     }
 
     private fun enrollment(): Map<String, String> {

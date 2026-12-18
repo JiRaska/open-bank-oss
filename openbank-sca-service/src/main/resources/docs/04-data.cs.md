@@ -16,6 +16,7 @@
 | V2 | `V2__create_sca_outbox.sql` | tabulka `sca_outbox` + indexy na `(status, created_at)` a `aggregate_id` |
 | V3 | `V3__hibernate_sequences.sql` | sekvence `sca_outbox_seq` (INCREMENT BY 50) — vyžadována alokací id v Panache při `generation:none`. Rollback: `DROP SEQUENCE sca_outbox_seq;` |
 | V4 | `V4__enrolled_devices.sql` | tabulka `sca_enrolled_devices` + index na `party_id` (ADR-0021). Rollback: `DROP TABLE IF EXISTS sca_enrolled_devices;` (credentialy jsou znovu zapsatelné ze zařízení) |
+| V18 | `V18__device_revocation_binding.sql` | `sca_challenges.dynamic_device_id`, zařízení, které výzva `DEVICE_REVOCATION` odebírá. Aditivní; binárku vrať dřív, než sloupec odstraníš |
 
 **Nikdy nepřepisuj aplikovanou migraci** (CLAUDE.md / Flyway gotcha) — přidej novou verzovanou migraci.
 
@@ -35,6 +36,7 @@
 | `dynamic_creditor_iban` | VARCHAR(34) | **PII** — IBAN příjemce |
 | `dynamic_creditor_name` | VARCHAR(255) | **PII** — jméno příjemce |
 | `dynamic_reference` | VARCHAR(255) | reference platby |
+| `dynamic_device_id` | UUID | odebírané zařízení (jen `DEVICE_REVOCATION`), V18 |
 | `redirect_url` | TEXT | |
 | `created_at` | TIMESTAMPTZ | `NOW()` |
 

@@ -433,7 +433,7 @@ class AuthorizeInterceptor {
             extractResource(ctx, annotation, expr)
         }
         val attrs = resolveAttributes(annotation) +
-            customerTokenAttributes(annotation.action, identity.get().principal) +
+            customerTokenAttributes(annotation, identity.get().principal) +
             stepUpTokenAttributes(identity.get().principal)
         return AuthzQuery(principal = principal, action = annotation.action, resource = resource, attributes = attrs)
     }
@@ -518,12 +518,17 @@ private val UNREADABLE_CLAIM = Any()
  * exchanged or delegated (`token_act`, presence of an `act` claim) — added unconditionally so
  * `rest.rego` can tell the customer's own app session from any other customer-realm token
  * (e.g. one issued to a connected MCP client) without each endpoint having to opt in (#16848).
- * Additive: no other action gains a key, and a policy that does not read them is unaffected.
+ * Any other action gains them only by naming `token_azp` or `token_act` in [Authorize.attributes],
+ * as sca-service's customer self-revocation does (#19204). A policy that does not read them is unaffected.
  * An unreadable `azp` is simply absent, which the policy treats as "not the app" (fail closed);
  * an unreadable `act` counts as present, because it can never prove "not delegated".
  */
-internal fun customerTokenAttributes(action: String, principal: java.security.Principal?): Map<String, Any?> {
-    if (!action.startsWith(CUSTOMER_ACTION_PREFIX)) return emptyMap()
+internal fun customerTokenAttributes(
+    annotation: Authorize,
+    principal: java.security.Principal?,
+): Map<String, Any?> {
+    val requested = TOKEN_AZP_ATTRIBUTE in annotation.attributes || TOKEN_ACT_ATTRIBUTE in annotation.attributes
+    if (!requested && !annotation.action.startsWith(CUSTOMER_ACTION_PREFIX)) return emptyMap()
     val jwt = principal as? JsonWebToken ?: return emptyMap()
     val azp = runCatching { jwt.getClaim<Any?>("azp") }.getOrNull() as? String
     val act = runCatching { jwt.getClaim<Any?>("act") }.getOrElse { UNREADABLE_CLAIM }

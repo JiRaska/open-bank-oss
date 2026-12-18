@@ -123,3 +123,20 @@ For a canonical V2 request, its link identifies the exact request. The payload
 carries neither the handoff token nor the signed approval context. The app
 loads that context from the authenticated owner route. Deploy the compatible
 Notification consumer before the SCA producer.
+
+## Customer device revocation (step-up)
+
+A customer revoking one of their own SCA devices presents an approved `DEVICE_REVOCATION` challenge
+in `X-SCA-Challenge-Id`.
+
+- **Who.** Any caller with `ROLE_CUSTOMER` acting on their own party, including one that also holds
+  a staff role. Staff and machine callers need no challenge; one they present is still checked.
+- **Linking.** Initiate requires `dynamicLinkingData.deviceId` and nothing else. The device signs
+  `challengeId|decision|DEVICE_REVOCATION|deviceId`, so an approval for one device cannot revoke
+  another. No other purpose accepts `deviceId`.
+- **One transaction.** The revocation locks the party's credentials in id order, then the challenge,
+  re-checks it, spends it and revokes. If any part fails, nothing is revoked and nothing is spent.
+  The device being revoked may sign its own revocation.
+- **72 h device floor.** The `MCP_CLIENT_CONNECT` rule applies: a device enrolled less than 72 h ago
+  cannot approve.
+- **No other consumer.** `POST /challenges/{id}/consume` refuses the purpose (403).

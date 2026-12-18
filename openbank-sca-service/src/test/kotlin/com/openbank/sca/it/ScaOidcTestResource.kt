@@ -16,6 +16,8 @@ import java.time.Duration
 import java.util.UUID
 import kotlin.io.path.readText
 
+/** The bank's own app client: the only `azp` the customer self-revocation policy accepts. */
+internal const val OIDC_CUSTOMER_APP = "openbank-app"
 internal const val OIDC_CUSTOMER_PARTY_ID = "968eabe6-9076-41f0-81d0-ad1ffda3fc41"
 
 /** Isolated upstream Keycloak at the version/digest used by the deployment's image build. */
@@ -33,12 +35,8 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
             "enabled" to true,
             "roles" to mapOf("realm" to roles),
             "clients" to listOf(
-                mapOf(
-                    "clientId" to "sca-proof-browser",
-                    "publicClient" to true,
-                    "directAccessGrantsEnabled" to true,
-                    "defaultClientScopes" to listOf("profile", "roles"),
-                ),
+                browserClient("sca-proof-browser"),
+                browserClient(OIDC_CUSTOMER_APP),
                 serviceClient("openbank-services", secret),
                 serviceClient("openbank-edge", secret),
             ),
@@ -104,6 +102,13 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
         "emailVerified" to true,
         "realmRoles" to listOf(role),
         "credentials" to listOf(mapOf("type" to "password", "value" to password, "temporary" to false)),
+    )
+
+    private fun browserClient(id: String) = mapOf(
+        "clientId" to id,
+        "publicClient" to true,
+        "directAccessGrantsEnabled" to true,
+        "defaultClientScopes" to listOf("profile", "roles"),
     )
 
     private fun serviceClient(id: String, secret: String) = mapOf(

@@ -30,9 +30,11 @@ import com.openbank.sca.application.port.out.PartyTypeLookup
 import com.openbank.sca.application.port.out.ScaChallengeRepository
 import com.openbank.sca.application.port.out.ScaDecisionStore
 import com.openbank.sca.application.port.out.ScaIdempotencyStore
+import com.openbank.sca.application.port.out.StepUpRevocationOutcome
 import com.openbank.sca.domain.model.ConsumerScope
 import com.openbank.sca.domain.model.DeviceApprovalDecision
 import com.openbank.sca.domain.model.DeviceDecisionType
+import com.openbank.sca.domain.model.DeviceRevocationRefusal
 import com.openbank.sca.domain.model.DynamicLinkingData
 import com.openbank.sca.domain.model.EnrolledDevice
 import com.openbank.sca.domain.model.ReservedNamespace
@@ -112,17 +114,20 @@ class CredentialAlreadyEnrolledException(credentialId: String) :
 class InvalidDeviceAssertionException(id: UUID) : RuntimeException("Invalid device assertion for challenge: $id")
 
 /**
- * ADR-0385 D2.3: a device enrolled less than [MCP_CONNECT_MIN_DEVICE_AGE] ago cannot approve an
- * [ScaPurpose.MCP_CLIENT_CONNECT] — a freshly (re-)enrolled device is what an account takeover
- * produces first, and connecting an assistant is the thing it would do next.
+ * ADR-0385 D2.3: a device enrolled less than [MIN_APPROVING_DEVICE_AGE] ago cannot approve one of
+ * [AGED_DEVICE_PURPOSES] — a freshly (re-)enrolled device is what an account takeover produces first,
+ * and connecting an assistant or revoking the owner's real device is what it would do next.
  */
 class DeviceTooRecentlyEnrolledException(credentialId: String) :
     RuntimeException("Device credential enrolled too recently to approve this operation: $credentialId")
 
-private const val MCP_CONNECT_MIN_DEVICE_AGE_HOURS = 72L
+private const val MIN_APPROVING_DEVICE_AGE_HOURS = 72L
 
-/** Minimum age of the approving device for [ScaPurpose.MCP_CLIENT_CONNECT] (ADR-0385 D2.3). */
-val MCP_CONNECT_MIN_DEVICE_AGE: java.time.Duration = java.time.Duration.ofHours(MCP_CONNECT_MIN_DEVICE_AGE_HOURS)
+/** Minimum age of the approving device for [AGED_DEVICE_PURPOSES] (ADR-0385 D2.3). */
+val MIN_APPROVING_DEVICE_AGE: java.time.Duration = java.time.Duration.ofHours(MIN_APPROVING_DEVICE_AGE_HOURS)
+
+/** Purposes only a device older than [MIN_APPROVING_DEVICE_AGE] may approve. */
+val AGED_DEVICE_PURPOSES: Set<ScaPurpose> = setOf(ScaPurpose.MCP_CLIENT_CONNECT, ScaPurpose.DEVICE_REVOCATION)
 
 /**
  * #10281 item 1: a device credential may only be enrolled to a natural person. Carries the party
@@ -208,6 +213,7 @@ class ScaService(
         if (method in UNDELIVERABLE_METHODS) throw ScaMethodNotDeliverableException(method)
         requireApprovalLinking(command)
         requireMcpConnectLinking(command)
+        requireDeviceRevocationLinking(command)
         // After the shape checks: a malformed request is a 400 whoever sends it.
         requireInitiateScope(command)
         val ttlSeconds = 300L
@@ -402,8 +408,65 @@ class ScaService(
     }
 
     override suspend fun revoke(command: RevokeDeviceCommand) {
+        command.challengeId?.let { return revokeWithStepUp(command, it) }
         if (!enrolledDeviceRepository.revokeWithAudit(command.partyId, command.deviceId, command.actorId)) {
             throw DeviceNotEnrolledException(command.deviceId.toString())
+        }
+    }
+
+    /**
+     * The step-up-gated revocation (#19204). The reads here only choose the answer a refused caller
+     * gets; the repository decides again on locked rows and spends the challenge with the revocation.
+     * The device comes first, so a foreign or unknown one answers 404 whatever the challenge says.
+     */
+    private suspend fun revokeWithStepUp(command: RevokeDeviceCommand, challengeId: UUID) {
+        if (enrolledDeviceRepository.findByPartyId(command.partyId).none { it.id == command.deviceId }) {
+            throw DeviceNotEnrolledException(command.deviceId.toString())
+        }
+        var challenge = repository.findById(challengeId) ?: throw ScaChallengeNotFoundException(challengeId)
+        // As in consume(): promote a signature-verified decision nobody has promoted yet, but only on
+        // a challenge that is otherwise the right one.
+        val now = OffsetDateTime.now(clock)
+        if (challenge.status == ScaStatus.PENDING &&
+            challenge.deviceRevocationRefusal(command.partyId, command.deviceId, now) ==
+            DeviceRevocationRefusal.NOT_APPROVED
+        ) {
+            challenge = verifyDecoupled(challenge, now)
+        }
+        requireRevocationApproved(challenge, command)
+        val outcome = enrolledDeviceRepository
+            .revokeWithStepUp(command.partyId, command.deviceId, command.actorId, challengeId)
+        when (outcome) {
+            StepUpRevocationOutcome.REVOKED -> metrics.scaChallengeResolved(challenge.method.name, "consumed")
+
+            StepUpRevocationOutcome.ALREADY_REVOKED -> Unit
+
+            StepUpRevocationOutcome.NOT_FOUND -> throw DeviceNotEnrolledException(command.deviceId.toString())
+
+            StepUpRevocationOutcome.CHALLENGE_REFUSED -> {
+                // It changed between the read above and the lock; answer from what it is now.
+                val current = repository.findById(challengeId) ?: throw ScaChallengeNotFoundException(challengeId)
+                requireRevocationApproved(current, command)
+                throw ScaChallengeNotApprovedException(challengeId)
+            }
+        }
+    }
+
+    private fun requireRevocationApproved(challenge: ScaChallenge, command: RevokeDeviceCommand) {
+        when (challenge.deviceRevocationRefusal(command.partyId, command.deviceId, OffsetDateTime.now(clock))) {
+            null -> return
+
+            // Another party's challenge is answered exactly like one that does not exist.
+            DeviceRevocationRefusal.OTHER_PARTY -> throw ScaChallengeNotFoundException(challenge.id)
+
+            DeviceRevocationRefusal.NOT_LINKED -> throw ScaDynamicLinkingMismatchException(challenge.id)
+
+            DeviceRevocationRefusal.CONSUMED -> throw ScaChallengeAlreadyConsumedException(challenge.id)
+
+            DeviceRevocationRefusal.EXPIRED -> throw ScaChallengeExpiredException(challenge.id)
+
+            DeviceRevocationRefusal.NOT_APPROVED ->
+                throw ScaChallengeNotApprovedException(challenge.id, challenge.status)
         }
     }
 
@@ -427,9 +490,9 @@ class ScaService(
         if (device.partyId != challenge.partyId) throw DeviceOwnershipMismatchException(command.credentialId)
         // ADR-0385 D2.3: refused BEFORE the signature is checked or anything is recorded, so the
         // challenge stays PENDING for an older device. A denial from any device is still accepted.
-        if (challenge.purpose == ScaPurpose.MCP_CLIENT_CONNECT &&
+        if (challenge.purpose in AGED_DEVICE_PURPOSES &&
             command.decision == DeviceDecisionType.APPROVED &&
-            device.createdAt.isAfter(now.minus(MCP_CONNECT_MIN_DEVICE_AGE))
+            device.createdAt.isAfter(now.minus(MIN_APPROVING_DEVICE_AGE))
         ) {
             throw DeviceTooRecentlyEnrolledException(command.credentialId)
         }
@@ -675,6 +738,25 @@ class ScaService(
         ) { "MCP_CLIENT_CONNECT challenge carries no payment, document or card linking" }
     }
 
+    /**
+     * A DEVICE_REVOCATION challenge names exactly one device and nothing else, and no other purpose
+     * may name one: its canonical form would not sign the field, so accepting it would promise a
+     * binding the device never made.
+     */
+    private fun requireDeviceRevocationLinking(command: InitiateScaCommand) {
+        val dl = command.dynamicLinkingData
+        if (command.purpose != ScaPurpose.DEVICE_REVOCATION) {
+            require(dl?.deviceId == null) { "dynamicLinkingData.deviceId is reserved to DEVICE_REVOCATION" }
+            return
+        }
+        val deviceId = requireNotNull(dl?.deviceId) {
+            "DEVICE_REVOCATION challenge requires dynamicLinkingData.deviceId"
+        }
+        require(dl == DynamicLinkingData(null, null, null, null, null, deviceId = deviceId)) {
+            "DEVICE_REVOCATION challenge carries no linking data but deviceId"
+        }
+    }
+
     private fun buildIdempotencyKey(command: InitiateScaCommand, method: ScaMethod): String {
         val dl = command.dynamicLinkingData
         val base = listOf(
@@ -706,7 +788,9 @@ class ScaService(
         } else {
             emptyList()
         }
-        return (base + cardSegments + approvalSegments).joinToString(":") { it?.toString() ?: "-" }
+        // And for a device revocation: the approval for device A must not be replayed for device B.
+        val deviceSegments = listOfNotNull(dl?.deviceId)
+        return (base + cardSegments + approvalSegments + deviceSegments).joinToString(":") { it?.toString() ?: "-" }
     }
 }
 
@@ -766,4 +850,5 @@ internal val STATIC_PUSH_MESSAGES: Map<ScaPurpose, String> = mapOf(
     // Neutral on purpose (ADR-0385 D3): the app renders the connect screen only from the
     // device-signed context, never from push text.
     ScaPurpose.MCP_CLIENT_CONNECT to "Potvrďte připojení aplikace k vašemu účtu",
+    ScaPurpose.DEVICE_REVOCATION to "Potvrďte odebrání zařízení pro schvalování",
 )

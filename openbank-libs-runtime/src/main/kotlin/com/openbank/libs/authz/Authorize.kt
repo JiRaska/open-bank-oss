@@ -58,6 +58,8 @@ annotation class Authorize(
      *   - `time-of-day`  → ISO instant
      *   - `client-ip`    → `X-Forwarded-For` first hop
      *   - `idempotency-key` → header value (audit correlation)
+     *   - `token_azp` / `token_act` → the verified token's client and whether it was exchanged or
+     *     delegated; either name adds both. `customer.*` actions always carry them.
      * Unrecognised entries are ignored — additive list, no breakage.
      */
     @get:Nonbinding val attributes: Array<String> = [],

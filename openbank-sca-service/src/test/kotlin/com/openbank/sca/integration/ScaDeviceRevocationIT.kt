@@ -76,13 +76,14 @@ class ScaDeviceRevocationIT {
 
     @Test
     @TestSecurity(user = REVOCATION_OWNER, roles = ["ROLE_CUSTOMER"])
-    fun `a customer can revoke their own device but not a different party device`() {
+    fun `a customer reaches only their own device and not without a step-up challenge`() {
         val own = fixture(UUID.fromString(REVOCATION_OWNER))
         val foreign = fixture()
         revoke(foreign, 403)
-        revoke(own, 204)
-        assertThat(count("sca_outbox", "aggregate_id = '${foreign.device}' AND event_type = 'DEVICE_REVOKED'"))
-            .isZero()
+        revoke(own, 400)
+        assertThat(
+            count("sca_enrolled_devices", "id IN ('${foreign.device}', '${own.device}') AND revoked_at IS NULL"),
+        ).isEqualTo(2)
     }
 
     @Test

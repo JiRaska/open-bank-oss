@@ -120,6 +120,9 @@ class AuthorizeInterceptorTest {
     @Authorize(action = "customer.mcp-proposals.decide")
     fun dummyCustomerDecide() = Unit
 
+    @Authorize(action = "device.revoke", attributes = ["token_azp", "token_act"])
+    fun dummyTokenAttributes() = Unit
+
     data class DummyRequest(val granteeId: String, val scopes: List<String>)
 
     data class DummyRequestWithNullableField(val granteeId: String?)
@@ -831,6 +834,17 @@ class AuthorizeInterceptorTest {
         }
         interceptor.authorize(makeCtx(method))
         assertThat(captured.single().attributes["token_act"]).isEqualTo(true)
+    }
+
+    @Test
+    fun `an action that asks for them by name carries the token attributes (#19204)`() {
+        val method = AuthorizeInterceptorTest::class.java.getDeclaredMethod("dummyTokenAttributes")
+        val captured = mutableListOf<AuthzQuery>()
+        capturingPdp(captured)
+        every { identity.principal } returns customerJwt("openbank-app", mapOf("sub" to "x"))
+        interceptor.authorize(makeCtx(method))
+        assertThat(captured.single().attributes)
+            .containsExactlyInAnyOrderEntriesOf(mapOf("token_azp" to "openbank-app", "token_act" to true))
     }
 
     @Test

@@ -8,9 +8,11 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.sca.application.port.out.EnrolledDeviceRepository
+import com.openbank.sca.application.port.out.StepUpRevocationOutcome
 import com.openbank.sca.domain.model.EnrolledDevice
 import com.openbank.sca.domain.model.ScaStatus
 import com.openbank.sca.infrastructure.persistence.entity.EnrolledDeviceEntity
+import com.openbank.sca.infrastructure.persistence.entity.ScaChallengeEntity
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.PanacheRepository
 import io.smallrye.mutiny.Uni
@@ -76,6 +78,54 @@ class EnrolledDeviceRepositoryImpl :
                     }
                 }
         }.awaitSuspending()
+
+    /**
+     * Locks EVERY credential of the party, in id order, before the challenge. The signer is one of
+     * them, so this keeps the credential-before-challenge order, and two devices approving each
+     * other's revocation at the same moment queue instead of deadlocking: the second finds its
+     * approval cancelled, because its signer is gone.
+     */
+    override suspend fun revokeWithStepUp(
+        partyId: UUID,
+        deviceId: UUID,
+        actorId: String,
+        challengeId: UUID,
+    ): StepUpRevocationOutcome = Panache.withTransaction {
+        find("partyId = ?1 order by id", partyId)
+            .withLock<EnrolledDeviceEntity>(LockModeType.PESSIMISTIC_WRITE)
+            .list<EnrolledDeviceEntity>().flatMap { devices: List<EnrolledDeviceEntity> ->
+                val device = devices.find { it.id == deviceId }
+                if (device == null) {
+                    Uni.createFrom().item(StepUpRevocationOutcome.NOT_FOUND)
+                } else {
+                    spendAndRevoke(device, actorId, challengeId)
+                }
+            }
+    }.awaitSuspending()
+
+    private fun spendAndRevoke(
+        device: EnrolledDeviceEntity,
+        actorId: String,
+        challengeId: UUID,
+    ): Uni<StepUpRevocationOutcome> =
+        challenges.find("id", challengeId).withLock<ScaChallengeEntity>(LockModeType.PESSIMISTIC_WRITE)
+            .firstResult<ScaChallengeEntity>().flatMap { challenge ->
+                val now = OffsetDateTime.now(clock)
+                when {
+                    challenge == null ||
+                        challenge.toDomain().deviceRevocationRefusal(device.partyId, device.id, now) != null ->
+                        Uni.createFrom().item(StepUpRevocationOutcome.CHALLENGE_REFUSED)
+
+                    device.revokedAt != null -> Uni.createFrom().item(StepUpRevocationOutcome.ALREADY_REVOKED)
+
+                    else -> {
+                        // Spent first: revokeLocked flushes this before it cancels the device's other
+                        // unconsumed approvals, and the device being revoked may have signed this one.
+                        challenge.consumedAt = now
+                        revokeLocked(device, actorId).replaceWith(StepUpRevocationOutcome.REVOKED)
+                    }
+                }
+            }
 
     private fun revokeLocked(device: EnrolledDeviceEntity, actorId: String): Uni<Boolean> {
         // All decision writers acquire this credential lock before a challenge lock.

@@ -22,8 +22,11 @@ package openbank.rest
 
 import rego.v1
 
-# A customer can revoke their own credential without waiting for a staff checker.
-# Staff who also hold ROLE_CUSTOMER still use the operator approval workflow.
+# A customer can revoke their own credential without waiting for a staff checker, and only from
+# the bank's own app session (customer_app_session in base rest.rego: token_azp, token_act), never
+# with a token issued to another client or an exchanged one. Staff who also hold ROLE_CUSTOMER are
+# classified as staff. The second factor is not decided here: sca-service requires and spends an
+# approved DEVICE_REVOCATION challenge in the revocation transaction.
 allowed_reasons contains "device-self-revocation" if customer_revokes_own_device
 
 four_eyes_exempt if customer_revokes_own_device
@@ -36,6 +39,7 @@ customer_revokes_own_device if {
     not "ROLE_ADMIN" in input.principal.roles
     input.action == "device.revoke"
     input.principal.id == input.resource.id
+    customer_app_session
 }
 
 # Operators and admins may perform ANY SCA challenge lifecycle operation — the ops

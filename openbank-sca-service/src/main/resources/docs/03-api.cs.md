@@ -66,6 +66,12 @@ Autentizováno jako zapsané zařízení/party (*jiný* principal než volajíc�
 ```
 Služba ověří podpis vůči veřejnému klíči zařízení nad `id | decision | amount | currency | creditorIban | reference` (RTS čl. 5 dynamické provázání) před jeho záznamem. Rozhodnutí je **write-once** (druhé volání je odmítnuto, aby DENIED nešlo přepsat na APPROVED).
 
+Výzva `DEVICE_REVOCATION` se podepisuje jako `id | decision | DEVICE_REVOCATION | deviceId`.
+
+## Odebrání zařízení — `DELETE /api/v1/sca/parties/{partyId}/devices/{deviceId}`
+
+Zákazník jednající za vlastní party posílá `X-SCA-Challenge-Id` se schválenou výzvou `DEVICE_REVOCATION` pro toto zařízení; zaměstnanec a strojový volající ji mohou vynechat. `204` při úspěchu i pro již odebrané zařízení (výzva pak zůstane nespotřebovaná). Odmítnutí: `400` chybějící nebo chybná hlavička, případně neschválená výzva (`SCA_CHALLENGE_PENDING`, dokud zařízení nerozhodlo); `404` neznámé nebo cizí zařízení či výzva; `409` výzva už použitá nebo schválená pro něco jiného; `422` expirovaná.
+
 ## Těla odpovědí
 
 **ScaChallengeResponse**: `id`, `partyId`, `purpose`, `method`, `status` (PENDING/COMPLETED/FAILED/EXPIRED/CANCELLED), `expiresAt`, `completedAt`, `attemptCount`, `maxAttempts`.

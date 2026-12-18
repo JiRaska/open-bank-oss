@@ -21,7 +21,10 @@ info:
   # device enrolled < 72 h approving it, and its reserved-namespace consume refusal.
   # 1.19.0 -> 1.20.0 (ADR-0385 D3): delegation-only receipt of consumed MCP connect approval.
   # 1.20.0 -> 1.21.0 (#15682): additive delegation-only statutory approval consume route.
-  version: 1.21.0
+  # 1.21.0 -> 1.22.0 (#19204): additive — DEVICE_REVOCATION purpose bound to
+  # dynamicLinkingData.deviceId, the X-SCA-Challenge-Id header on device revocation (required of a
+  # customer acting on their own party, optional for everyone else) and PendingScaResponse.deviceId.
+  version: 1.22.0
   description: >-
     Strong Customer Authentication — initiate and verify SCA challenges (OTP, TOTP, push,
     biometric). Decoupled device approval per ADR-0021: enrol a device credential and record a
@@ -241,9 +244,21 @@ paths:
         approvals in the same transaction as the audit event. Repeated revocation is a
         successful no-op. Public keys and prior signatures remain as evidence. Customers
         must own the party; the money-path four-eyes policy also applies in enforced mode.
+
+        A customer acting on their own party must present an approved DEVICE_REVOCATION challenge
+        for exactly this device. The challenge is spent in the revocation's transaction: if either
+        fails, neither happens. Revoking an already revoked device spends nothing.
       operationId: revokeScaDevice
       parameters:
         - $ref: '#/components/parameters/approvalId'
+        - name: X-SCA-Challenge-Id
+          in: header
+          required: false
+          description: >-
+            The approved DEVICE_REVOCATION challenge. Required when the caller holds ROLE_CUSTOMER
+            and partyId is their own party, whatever other roles they hold; absent or malformed is
+            then a 400. Optional for staff and machine callers, but always checked when present.
+          schema: {type: string, format: uuid}
         - name: partyId
           in: path
           required: true
@@ -257,14 +272,22 @@ paths:
           $ref: '#/components/responses/PendingApproval'
         '204':
           description: Credential revoked or already revoked
+        '400':
+          description: >-
+            X-SCA-Challenge-Id is missing for a customer caller or malformed, or the challenge is
+            not approved. A challenge no device has decided yet returns code SCA_CHALLENGE_PENDING.
         '401':
           description: Authentication required
         '403':
           description: Ownership or authorization policy rejected the request
         '404':
-          description: No such device belongs to the party
+          description: No such device, or no such challenge, belongs to the party
         '409':
-          description: Revocation transaction conflicted; reconcile before retrying
+          description: >-
+            The challenge was already used, or was approved for another purpose or device; or the
+            revocation transaction conflicted (reconcile before retrying)
+        '422':
+          description: The challenge expired
 
   /api/v1/sca/parties/{partyId}/devices:
     get:
@@ -412,6 +435,7 @@ paths:
             `pension-` is spendable only by pension-service, which may spend nothing else; an
             MCP_CLIENT_CONNECT challenge only by the authorization server's scoped consumer
             (ADR-0385 D3). Statutory delegation approvals use the dedicated consume route.
+            A DEVICE_REVOCATION challenge is never spendable here; the device revocation spends it.
             A refusal never burns the challenge.
         '404':
           description: Challenge not found
@@ -497,7 +521,8 @@ paths:
         '403':
           description: >-
             Device is revoked or does not belong to the challenge party, or (ADR-0385 D2.3) was
-            enrolled less than 72 h ago and tries to approve an MCP_CLIENT_CONNECT challenge.
+            enrolled less than 72 h ago and tries to approve an MCP_CLIENT_CONNECT or
+            DEVICE_REVOCATION challenge.
         '404':
           description: Challenge or device not found
         '409':
@@ -638,7 +663,8 @@ components:
           # valid values; the drift this comment used to describe is corrected as of #5962.
           enum: [PAYMENT_INITIATION, CONSENT_GRANT, LOGIN, AGENT_ACTION, SENSITIVE_DATA_ACCESS,
                  DOCUMENT_SIGNING, CARD_MANAGEMENT, DELEGATION_GRANT, DELEGATION_ACCEPT,
-                 DELEGATION_APPROVAL_GROUP, SAVINGS_WITHDRAW_APPROVAL, APPROVAL, MCP_CLIENT_CONNECT]
+                 DELEGATION_APPROVAL_GROUP, SAVINGS_WITHDRAW_APPROVAL, APPROVAL, MCP_CLIENT_CONNECT,
+                 DEVICE_REVOCATION]
         preferredMethod:
           type: string
         dynamicLinkingData:
@@ -663,6 +689,8 @@ components:
         payloadSha256; a payment approval also carries amount, currency and creditorIban.
         MCP_CLIENT_CONNECT (ADR-0385 D3) requires approvalRequestId `mcp-connect:<PAR request id>`
         and payloadSha256 over the canonical connect context, and carries nothing else.
+        DEVICE_REVOCATION requires deviceId and carries nothing else; the device signs
+        `challengeId|decision|DEVICE_REVOCATION|deviceId` with the id in lower case.
       properties:
         amount: { type: string, nullable: true }
         currency: { type: string, nullable: true }
@@ -682,6 +710,13 @@ components:
           nullable: true
           pattern: '^[0-9a-fA-F]{64}$'
           description: SHA-256 (hex) of the approval request's frozen payload.
+        deviceId:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            The enrolled device to revoke, by its id in the device listing. Only DEVICE_REVOCATION
+            may carry it.
     ConsumeScaRequest:
       type: object
       required: [partyId]
@@ -716,6 +751,11 @@ components:
         approvalRequestId: { type: string, nullable: true }
         payloadSha256: { type: string, nullable: true }
         onBehalfOfPartyId: { type: string, format: uuid, nullable: true }
+        deviceId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The device a DEVICE_REVOCATION challenge revokes.
     VerifyScaRequest:
       type: object
       properties:

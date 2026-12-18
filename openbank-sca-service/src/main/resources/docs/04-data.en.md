@@ -16,6 +16,7 @@
 | V2 | `V2__create_sca_outbox.sql` | `sca_outbox` table + indexes on `(status, created_at)` and `aggregate_id` |
 | V3 | `V3__hibernate_sequences.sql` | `sca_outbox_seq` sequence (INCREMENT BY 50) — required by Panache id allocation under `generation:none`. Rollback: `DROP SEQUENCE sca_outbox_seq;` |
 | V4 | `V4__enrolled_devices.sql` | `sca_enrolled_devices` table + index on `party_id` (ADR-0021). Rollback: `DROP TABLE IF EXISTS sca_enrolled_devices;` (credentials are re-enrollable from the device) |
+| V18 | `V18__device_revocation_binding.sql` | `sca_challenges.dynamic_device_id`, the device a `DEVICE_REVOCATION` challenge revokes. Additive; roll the binary back before dropping the column |
 
 **Never rewrite an applied migration** (CLAUDE.md / Flyway gotcha) — add a new versioned migration instead.
 
@@ -35,6 +36,7 @@
 | `dynamic_creditor_iban` | VARCHAR(34) | **PII** — creditor IBAN |
 | `dynamic_creditor_name` | VARCHAR(255) | **PII** — creditor name |
 | `dynamic_reference` | VARCHAR(255) | payment reference |
+| `dynamic_device_id` | UUID | device to revoke (`DEVICE_REVOCATION` only), V18 |
 | `redirect_url` | TEXT | |
 | `created_at` | TIMESTAMPTZ | `NOW()` |
 

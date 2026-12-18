@@ -100,7 +100,13 @@ interface ConsumeScaUseCase {
     suspend fun consume(command: ConsumeScaCommand): ScaChallenge
 }
 
-data class RevokeDeviceCommand(val partyId: UUID, val deviceId: UUID, val actorId: String)
+data class RevokeDeviceCommand(
+    val partyId: UUID,
+    val deviceId: UUID,
+    val actorId: String,
+    /** The approved step-up challenge; null only for a caller that owes none (staff, machine). */
+    val challengeId: UUID? = null,
+)
 
 interface RevokeDeviceUseCase {
     suspend fun revoke(command: RevokeDeviceCommand)

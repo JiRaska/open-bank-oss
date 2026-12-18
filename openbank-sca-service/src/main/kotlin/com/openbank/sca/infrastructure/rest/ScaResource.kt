@@ -183,6 +183,8 @@ data class PendingScaResponse(
     /** For an APPROVAL challenge: SHA-256 of the frozen payload the signer is shown. */
     val payloadSha256: String? = null,
     val onBehalfOfPartyId: UUID? = null,
+    /** For a DEVICE_REVOCATION challenge: the device the signer is shown and revokes. */
+    val deviceId: UUID? = null,
 ) {
     companion object {
         fun from(c: ScaChallenge) = PendingScaResponse(
@@ -199,6 +201,7 @@ data class PendingScaResponse(
             approvalRequestId = c.dynamicLinkingData?.approvalRequestId,
             payloadSha256 = c.dynamicLinkingData?.payloadSha256,
             onBehalfOfPartyId = c.onBehalfOfPartyId,
+            deviceId = c.dynamicLinkingData?.deviceId,
         )
     }
 }
@@ -379,13 +382,31 @@ class ScaResource(
         return Response.status(201).entity(EnrolledDeviceResponse.from(device)).build()
     }
 
+    /**
+     * Revoke a device credential. A customer acting on their own party must present an approved
+     * DEVICE_REVOCATION challenge for exactly this device (#19204); it is spent in the revocation's
+     * transaction. Holding a staff role as well does not waive it. A challenge presented by any other
+     * caller is never ignored: it is checked and spent the same way.
+     */
     @DELETE
     @Path("/parties/{partyId}/devices/{deviceId}")
     @RolesAllowed("ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_CUSTOMER")
-    @Authorize(action = "device.revoke", resource = "#partyId")
-    suspend fun revoke(@PathParam("partyId") partyId: UUID, @PathParam("deviceId") deviceId: UUID): Response {
+    @Authorize(action = "device.revoke", resource = "#partyId", attributes = ["token_azp", "token_act"])
+    suspend fun revoke(
+        @PathParam("partyId") partyId: UUID,
+        @PathParam("deviceId") deviceId: UUID,
+        @HeaderParam(SCA_CHALLENGE_HEADER) scaChallengeId: String?,
+    ): Response {
         identity.requirePartyOwnership(partyId)
-        revokeDevice.revoke(RevokeDeviceCommand(partyId, deviceId, identity.principal.name))
+        require(scaChallengeId != null || !identity.isCustomerOf(partyId)) {
+            "$SCA_CHALLENGE_HEADER header is required: revoking your own device needs an approved challenge"
+        }
+        val challengeId = scaChallengeId?.let { raw ->
+            requireNotNull(runCatching { UUID.fromString(raw) }.getOrNull()) {
+                "$SCA_CHALLENGE_HEADER header must be a UUID"
+            }
+        }
+        revokeDevice.revoke(RevokeDeviceCommand(partyId, deviceId, identity.principal.name, challengeId))
         return Response.noContent().build()
     }
 
@@ -462,6 +483,7 @@ class ScaResource(
 
     private companion object {
         const val CHALLENGES_PATH = "/api/v1/sca/challenges"
+        const val SCA_CHALLENGE_HEADER = "X-SCA-Challenge-Id"
     }
 }
 
@@ -631,6 +653,10 @@ private fun SecurityIdentity.requirePartyOwnership(partyId: UUID) {
         throw ForbiddenException("Cannot access another party's SCA data")
     }
 }
+
+/** A caller holding ROLE_CUSTOMER whose own party this is, whatever other roles the token carries. */
+private fun SecurityIdentity.isCustomerOf(partyId: UUID): Boolean = hasRole("ROLE_CUSTOMER") &&
+    principal?.name?.let { runCatching { UUID.fromString(it) }.getOrNull() } == partyId
 
 /** ADR-0335 D3: who (the consuming principal) spent whose (the data subject's) approval. */
 internal suspend fun AuditEventPublisher.auditConsume(

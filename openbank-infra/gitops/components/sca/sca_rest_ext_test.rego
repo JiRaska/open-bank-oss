@@ -146,12 +146,45 @@ revocation_rules := object.union(rules_mock, {
 	"four_eyes": {"verbs": ["revoke"], "actions": []},
 })
 
+# The bank's own app session, as AuthorizeInterceptor reports it.
+app_session := {"token_azp": "openbank-app", "token_act": false}
+
+self_revocation(attributes) := {
+	"principal": {"service_account": false, "id": "party-owner", "type": "HUMAN", "roles": ["ROLE_CUSTOMER"]},
+	"action": "device.revoke",
+	"resource": {"id": "party-owner"},
+	"attributes": attributes,
+}
+
+# An exchanged or delegated token, a token issued to another client, or a PEP that reports neither
+# gets no self-revocation grant and no four-eyes exemption.
+test_customer_device_revocation_requires_the_app_session if {
+	every attributes in [
+		{"token_azp": "openbank-app", "token_act": true},
+		{"token_azp": "some-mcp-client", "token_act": false},
+		{"token_azp": "openbank-app"},
+		{"token_act": false},
+		{},
+	] {
+		not rest.allow.allow with input as self_revocation(attributes)
+			with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
+		not rest.four_eyes_exempt with input as self_revocation(attributes)
+			with data.rules as revocation_rules
+	}
+
+	# The control: the same request from the app session is allowed.
+	decision := rest.allow with input as self_revocation(app_session)
+		with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
+	decision.allow == true
+}
+
 # Only customer self-revocation is exempt from the money-path obligation.
 test_customer_can_request_own_device_revocation if {
 	decision := rest.allow with input as {
 		"principal": {"service_account": false, "id": "party-owner", "type": "HUMAN", "roles": ["ROLE_CUSTOMER"]},
 		"action": "device.revoke",
 		"resource": {"id": "party-owner"},
+		"attributes": app_session,
 	}
 		with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
 	decision.allow == true
@@ -162,6 +195,7 @@ test_customer_cannot_request_foreign_device_revocation if {
 		"principal": {"service_account": false, "id": "party-owner", "type": "HUMAN", "roles": ["ROLE_CUSTOMER"]},
 		"action": "device.revoke",
 		"resource": {"id": "party-other"},
+		"attributes": app_session,
 	}
 		with data.rules as revocation_rules
 }
@@ -171,6 +205,7 @@ test_customer_owner_device_revocation_does_not_require_four_eyes if {
 		"principal": {"service_account": false, "id": "party-owner", "type": "HUMAN", "roles": ["ROLE_CUSTOMER"]},
 		"action": "device.revoke",
 		"resource": {"id": "party-owner"},
+		"attributes": app_session,
 	}
 		with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
 	decision.allow == true
@@ -182,6 +217,7 @@ test_staff_with_customer_role_still_requires_four_eyes_for_own_device if {
 		"principal": {"service_account": false, "id": "party-owner", "type": "HUMAN", "roles": ["ROLE_CUSTOMER", "ROLE_OPERATOR"]},
 		"action": "device.revoke",
 		"resource": {"id": "party-owner"},
+		"attributes": app_session,
 	}
 		with data.rules as revocation_rules
 }
@@ -191,6 +227,7 @@ test_service_principal_cannot_revoke_customer_device_via_self_rule if {
 		"principal": {"service_account": true, "client_id": "openbank-services", "id": "party-owner", "type": "HUMAN", "roles": ["ROLE_CUSTOMER"]},
 		"action": "device.revoke",
 		"resource": {"id": "party-owner"},
+		"attributes": app_session,
 	}
 		with data.rules as revocation_rules
 }

@@ -125,3 +125,21 @@ U kanonické žádosti V2 odkaz identifikuje konkrétní žádost. Push neobsahu
 předávací token ani podepisovaný kontext. Aplikace načte kontext přes
 autentizovanou trasu vlastníka. Kompatibilní službu Notification nasaďte dříve
 než odesílatele v SCA.
+
+## Odebrání zařízení zákazníkem (step-up)
+
+Zákazník, který odebírá vlastní SCA zařízení, předkládá schválenou výzvu `DEVICE_REVOCATION`
+v hlavičce `X-SCA-Challenge-Id`.
+
+- **Kdo.** Každý volající s `ROLE_CUSTOMER` jednající za vlastní party, i když má zároveň
+  zaměstnaneckou roli. Zaměstnanec ani strojový volající výzvu nepotřebuje; pokud ji předloží,
+  služba ji přesto ověří.
+- **Vazba.** Inicializace vyžaduje `dynamicLinkingData.deviceId` a nic dalšího. Zařízení podepisuje
+  `challengeId|decision|DEVICE_REVOCATION|deviceId`, takže schválení pro jedno zařízení neodebere
+  jiné. Žádný jiný účel `deviceId` nepřijme.
+- **Jedna transakce.** Odebrání zamkne credentialy party v pořadí podle id, potom výzvu, znovu ji
+  ověří, spotřebuje a credential odebere. Když kterákoli část selže, nic se neodebere ani
+  nespotřebuje. Odebírané zařízení může své odebrání samo podepsat.
+- **Minimální stáří zařízení 72 h.** Platí stejné pravidlo jako pro `MCP_CLIENT_CONNECT`: zařízení
+  zapsané před méně než 72 h nemůže odebrání schválit.
+- **Žádný jiný spotřebitel.** `POST /challenges/{id}/consume` tento účel odmítne (403).

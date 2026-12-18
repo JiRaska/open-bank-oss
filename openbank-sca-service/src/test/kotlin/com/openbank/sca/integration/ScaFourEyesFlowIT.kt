@@ -260,11 +260,21 @@ class ScaFourEyesFlowIT {
     @Test
     @Order(13)
     @TestSecurity(user = "536a4369-2604-439e-bab1-3c681e5a513d", roles = ["ROLE_CUSTOMER"])
-    fun `customer can revoke their own credential but a foreign party is refused`() {
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "536a4369-2604-439e-bab1-3c681e5a513d"),
+            Claim(key = "azp", value = "openbank-app"),
+            Claim(key = "preferred_username", value = "536a4369-2604-439e-bab1-3c681e5a513d"),
+        ],
+    )
+    fun `customer step-up replaces the checker for their own credential but a foreign party is refused`() {
         val owner = UUID.fromString("536a4369-2604-439e-bab1-3c681e5a513d")
         val ownDevice = UUID.randomUUID()
         seedDevices(owner, listOf(ownDevice))
-        given().delete("/api/v1/sca/parties/$owner/devices/$ownDevice").then().statusCode(204)
+        val ownPath = "/api/v1/sca/parties/$owner/devices/$ownDevice"
+        given().delete(ownPath).then().statusCode(400)
+        given().header("X-SCA-Challenge-Id", approvedRevocation(owner, ownDevice)).delete(ownPath)
+            .then().statusCode(204)
         assertThat(revoked(ownDevice)).isTrue()
         given().delete(path(secondDevice)).then().statusCode(403)
     }
@@ -368,6 +378,24 @@ class ScaFourEyesFlowIT {
                     query.setString(3, "flow-$device")
                     assertThat(query.executeUpdate()).isEqualTo(1)
                 }
+            }
+        }
+    }
+
+    private fun approvedRevocation(owner: UUID, device: UUID): UUID = UUID.randomUUID().also { id ->
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "INSERT INTO sca_challenges (id, party_id, purpose, method, status, expires_at, created_at, " +
+                    "attempt_count, max_attempts, dynamic_device_id, decided_by_party_id, decided_by_credential_id) " +
+                    "VALUES (?, ?, 'DEVICE_REVOCATION', 'PUSH_NOTIFICATION', 'COMPLETED', " +
+                    "now() + interval '5 minutes', now(), 0, 3, ?, ?, ?)",
+            ).use { query ->
+                query.setObject(1, id)
+                query.setObject(2, owner)
+                query.setObject(3, device)
+                query.setObject(4, owner)
+                query.setString(5, "flow-$device")
+                assertThat(query.executeUpdate()).isEqualTo(1)
             }
         }
     }
