@@ -233,6 +233,15 @@ const PERSONAS: Record<string, PersonaDefinition> = {
     talents: [{ cs: 'Čtení předpisů', en: 'Reading legislation' }, { cs: 'Ověření lhůt', en: 'Deadline verification' }, { cs: 'Návrh opravy registru', en: 'Register corrections' }],
     accent: '#4338ca', glow: '#c7d2fe', shell: '#eef2ff', variant: 'lens', icon: Scale,
   },
+  // The vuln-intel watcher ships with its kill switch off and writes only comments or issues for
+  // a human; the persona exists so the charter does not render as "Nový kolega".
+  'vuln-intel-watcher': {
+    name: { cs: 'Hlídka', en: 'Sentry' }, role: { cs: 'Hlídač zranitelností', en: 'Vulnerability intel watcher' },
+    purpose: { cs: 'Porovnává nové kritické zranitelnosti z OSV s inventářem běžících obrazů a ke shodám připíše komentář do odpovídajícího VEX triage issue.', en: 'Matches new critical OSV advisories against the inventory of running images and comments on the matching VEX triage issue.' },
+    value: { cs: 'Recenzent dostane k triáži podklady z veřejných zdrojů; dosažitelnost, verdikt i opravu určuje člověk. Bez existujícího triage issue a se zakládáním vypnutým nález jen odloží.', en: 'Gives the reviewer public-source evidence for triage; reachability, the verdict and the fix are a human call. With no triage issue and issue creation off, it defers the finding.' },
+    talents: [{ cs: 'Čtení OSV záznamů', en: 'Reading OSV records' }, { cs: 'Párování s inventářem', en: 'Inventory matching' }, { cs: 'Návrh triáže', en: 'Triage drafts' }],
+    accent: '#b91c1c', glow: '#fecaca', shell: '#fef2f2', variant: 'guard', icon: Radar,
+  },
 }
 
 const FALLBACK: PersonaDefinition = {

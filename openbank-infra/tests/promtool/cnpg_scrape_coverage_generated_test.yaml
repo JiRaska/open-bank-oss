@@ -336,6 +336,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="treasury",pod="treasury-db-2",job="treasury-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-1",job="vulnintel-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-2",job="vulnintel-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-1",job="wealth-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-2",job="wealth-db"}'
@@ -463,6 +467,8 @@ tests:
       - series: 'kube_namespace_created{namespace="tpp-registry"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="treasury"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="vuln-intel-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="wealth"}'
         values: "1600000000+0x40"
@@ -816,6 +822,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="treasury",pod="treasury-db-2",job="treasury-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-1",job="vulnintel-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-2",job="vulnintel-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-1",job="wealth-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-2",job="wealth-db"}'
@@ -943,6 +953,8 @@ tests:
       - series: 'kube_namespace_created{namespace="tpp-registry"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="treasury"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="vuln-intel-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="wealth"}'
         values: "1600000000+0x40"
@@ -1273,6 +1285,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="treasury",pod="treasury-db-2",job="treasury-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-1",job="vulnintel-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-2",job="vulnintel-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-1",job="wealth-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-2",job="wealth-db"}'
@@ -1402,6 +1418,8 @@ tests:
       - series: 'kube_namespace_created{namespace="tpp-registry"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="treasury"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="vuln-intel-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="wealth"}'
         values: "1600000000+0x40"
@@ -1736,6 +1754,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="treasury",pod="treasury-db-2",job="treasury-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-1",job="vulnintel-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-2",job="vulnintel-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-1",job="wealth-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-2",job="wealth-db"}'
@@ -1863,6 +1885,8 @@ tests:
       - series: 'kube_namespace_created{namespace="tpp-registry"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="treasury"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="vuln-intel-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="wealth"}'
         values: "1600000000+0x40"
@@ -2202,6 +2226,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="treasury",pod="treasury-db-2",job="treasury-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-1",job="vulnintel-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-2",job="vulnintel-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-1",job="wealth-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-2",job="wealth-db"}'
@@ -2327,6 +2355,8 @@ tests:
       - series: 'kube_namespace_created{namespace="tpp-registry"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="treasury"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="vuln-intel-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="wealth"}'
         values: "1600000000+0x40"
@@ -2659,6 +2689,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="treasury",pod="treasury-db-2",job="treasury-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-1",job="vulnintel-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="vuln-intel-watcher",pod="vulnintel-db-2",job="vulnintel-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-1",job="wealth-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="wealth",pod="wealth-db-2",job="wealth-db"}'
@@ -2784,6 +2818,8 @@ tests:
       - series: 'kube_namespace_created{namespace="tpp-registry"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="treasury"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="vuln-intel-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="wealth"}'
         values: "1600000000+0x40"
