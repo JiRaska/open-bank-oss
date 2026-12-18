@@ -5,7 +5,9 @@
     "README.md": {"producers": []},
     "test_fixture.py": {"producers": []},
     "billing-assessed-receipt.sql": {"producers": ["openbank-billing-service"]},
+    "billing-assessed-receipt-pair.sql": {"producers": ["openbank-billing-service"]},
     "interest-capitalization-receipt.sql": {"producers": ["openbank-interest-service"]},
+    "interest-capitalization-receipt-pair.sql": {"producers": ["openbank-interest-service"]},
     "statement-registry.sql": {"producers": ["openbank-statement-service"]}
   }
 }

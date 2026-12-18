@@ -53,3 +53,37 @@ manifest to the local run receiver, and requires the existing authenticated Edge
 verification before exiting. It still does not dispatch transfer scenarios. The owner plan and
 private Party-token file remain required; the manifest is not treated as proof of ownership or
 funding.
+
+For a single normal-route write smoke, additionally set:
+
+- `FIXTURE_CUSTOMER_EDGE_WRITE_MODE=true`
+- `FIXTURE_CUSTOMER_EDGE_WRITE_SMOKE=true`
+- `FIXTURE_CUSTOMER_EDGE_URL=http://127.0.0.1:<port>`
+- `FIXTURE_CUSTOMER_TOKENS_FILE` to a private local JSON file
+
+This mode requires the prepared manifest, owner plan, fixture handoff, and successful read-only
+owner/funding verification. It sends exactly one `POST /customer/v1/transfers` through the
+Customer Edge using a per-Party bearer and a fresh `Idempotency-Key`; each selected source and
+target comes from the same verified Party group. The private token file has this shape and must
+contain exactly one locally issued customer token for each Party in the owner plan:
+
+```json
+{
+  "schema_version": 1,
+  "party_tokens": {
+    "<party UUID>": "<locally issued customer bearer>"
+  }
+}
+```
+
+The bearer file must stay outside the repository and fixture handoff. The script refuses only a
+relative path, which would resolve inside the repository; k6 cannot see where the repository is,
+so keeping an absolute path out of it is the operator's responsibility. Never run this mode with `--http-debug`, which prints request headers and so the
+bearer. CLI execution overrides (`--iterations`, `--vus`, `--duration`) are refused in setup.
+Neither check proves the target is disposable. A port-forward to a shared environment is also
+loopback, and owner verification only proves the prepared synthetic Party accounts exist on the
+Edge being written to, which is true of any environment once prepared with that fixture. The
+operator must confirm the target is a disposable local stack before running this mode. Customer Edge still
+enforces its normal `ROLE_CUSTOMER`, OPA, party ownership, and Transaction path; setup does not
+mint, copy, or forward these credentials. The origin must be literal `http://127.0.0.1:<port>`
+and redirects are refused. This one-request smoke is not a capacity measurement or qualification.

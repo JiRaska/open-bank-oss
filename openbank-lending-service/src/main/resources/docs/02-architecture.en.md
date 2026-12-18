@@ -75,6 +75,8 @@ The journal `idempotencyKey` is the economic-event reference (e.g. `loan:<id>:di
 
 `PROVISIONING` is the one **signed** kind (`LendingJournalFactory.buildProvisioningLines`, mirroring the FX-revaluation delta pattern in `openbank-ledger-service`): the ledger line always carries the delta's absolute value, and its sign only selects which account is debited. It never touches Loans Receivable — provisioning is an impairment overlay, not a change to the recognized asset.
 
+When an independent checker approves or declines an application in `FOUR_EYES`, Lending locks the application and commits the decision and its `credit.application.transition` audit event in one transaction. If the event write fails, the decision rolls back and the checker can retry. Lending signals workflow timers after the commit.
+
 ## Outbox → Kafka flow (ADR-0003)
 
 ```
@@ -88,7 +90,13 @@ LendingService ── writes ──► lending_outbox (same TX as state change)
                        mark sent / mark failed (attempt_count, last_error)
 ```
 
-Emitted event types: `loan.disbursed`, `loan.interest_accrued`, `loan.written_off`, `loan.provisioned`.
+Emitted event types: `loan.disbursed`, `loan.interest_accrued`, `loan.written_off`, `loan.provisioned`,
+and `loan.stage_changed`. The stage-changed JSON body carries `eventType: "loan.stage_changed"` as
+well as the outbox's `ce-type` Kafka header, because string-payload consumers route on the body. It
+also carries `loanId`, `partyId`, `previousStage`, `newStage`, integer `daysPastDue`, `period`, `asOf`,
+`occurredAt`, and source/aggregate metadata. Adding the body discriminator is additive: consumers
+that already use it can process the event, while JSON consumers continue to ignore fields they do
+not read. The anacredit consumer pact pins the fields its IFRS 9 projection requires.
 
 ## Servicing posting loop
 

@@ -1,0 +1,82 @@
+{
+  "consumer": {
+    "name": "openbank-billing-service"
+  },
+  "interactions": [
+    {
+      "description": "record a posted billing fee as a transaction",
+      "providerStates": [
+        {
+          "name": "a posted billing fee journal is available"
+        }
+      ],
+      "request": {
+        "body": {
+          "accountId": "12300000-0000-0000-0000-000000000003",
+          "amount": 4.20,
+          "currencyCode": "CZK",
+          "description": "Synthetic billing fee",
+          "journalId": "12300000-0000-0000-0000-000000000002",
+          "side": "DEBIT",
+          "transactionId": "12300000-0000-0000-0000-000000000001",
+          "type": "FEE"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/transactions/record-only"
+      },
+      "response": {
+        "body": {
+          "id": "12300000-0000-0000-0000-000000000001",
+          "journalId": "12300000-0000-0000-0000-000000000002",
+          "producer": "billing"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 201
+      }
+    },
+    {
+      "description": "reject an unauthenticated billing record-only request",
+      "providerStates": [
+        {
+          "name": "no valid M2M identity is presented"
+        }
+      ],
+      "request": {
+        "body": {
+          "accountId": "12300000-0000-0000-0000-000000000003",
+          "amount": 4.20,
+          "currencyCode": "CZK",
+          "description": "Synthetic billing fee",
+          "journalId": "12300000-0000-0000-0000-000000000002",
+          "side": "DEBIT",
+          "transactionId": "12300000-0000-0000-0000-000000000001",
+          "type": "FEE"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/transactions/record-only"
+      },
+      "response": {
+        "status": 401
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-transaction-service"
+  }
+}

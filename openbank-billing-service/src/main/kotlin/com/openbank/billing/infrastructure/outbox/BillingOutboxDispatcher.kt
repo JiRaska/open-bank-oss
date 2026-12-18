@@ -68,8 +68,18 @@ class BillingOutboxDispatcher(
     public override suspend fun dispatchScheduledBatch() = super.dispatchScheduledBatch()
 
     @Bulkhead(BULKHEAD_CONCURRENT_CALLS)
-    @CircuitBreaker(requestVolumeThreshold = CB_VOLUME_THRESHOLD, failureRatio = CB_FAILURE_RATIO, delay = CB_DELAY_MS)
-    @Retry(maxRetries = MAX_RETRIES, delay = RETRY_DELAY_MS, jitter = RETRY_JITTER_MS)
+    @CircuitBreaker(
+        requestVolumeThreshold = CB_VOLUME_THRESHOLD,
+        failureRatio = CB_FAILURE_RATIO,
+        delay = CB_DELAY_MS,
+        skipOn = [BillingRecordOnlyRefused::class],
+    )
+    @Retry(
+        maxRetries = MAX_RETRIES,
+        delay = RETRY_DELAY_MS,
+        jitter = RETRY_JITTER_MS,
+        abortOn = [BillingRecordOnlyRefused::class],
+    )
     @Timeout(PUBLISH_TIMEOUT_MS)
     override suspend fun publishWithResilience(entry: OutboxEntry): Unit = publisher.publish(entry)
 
