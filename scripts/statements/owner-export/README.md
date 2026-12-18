@@ -1,8 +1,8 @@
 # Partial owner-side extracts
 
-These queries project two inputs for the existing [capture contract](../README.md).
+These queries project three inputs for the existing [capture contract](../README.md).
 They use PostgreSQL in a read-only transaction and require separately authorized
-read-only sessions owned by Statement and Billing respectively. Use the existing
+read-only sessions owned by Statement, Billing and Interest. Use the existing
 managed connection process for the correct database and schema. This directory
 contains no connection handles or credentials.
 
@@ -47,13 +47,60 @@ parameter files into the repo, terminal logs, job artifacts, or tickets.
   Amounts remain exact JSON numbers. Posting state, waiver and reversal
   journal ID are retained for the validator to disqualify unsuitable rows.
 
-Neither partial extract authorizes or applies a backfill. Missing receipts or
+- **Interest receipt.** Use the same private parameter format as Billing and
+  invoke `interest-capitalization-receipt.sql` with the Interest owner. The query
+  binds the indexed account ID with exact currency and Ledger journal ID and
+  requires the independently captured Ledger entry date to fall in the window.
+  The capitalization period describes the accrued interest. The stored
+  `capitalized_amount` is the net amount posted for the customer, and the query
+  omits the gross accrual and tax fields. It takes at most two matches and
+  emits no receipt for missing, out-of-window or ambiguous evidence. Append
+  the receipt only on `RECEIPT_EXTRACTED` and retain the same source digest and
+  owner provenance as for Billing.
+
+These partial extracts provide supporting evidence for the separately authorized backfill. Missing receipts or
 incomplete registry evidence must stay incomplete. The capture still requires
 normal diagnostic HTTP collection and independent source-owner confirmation.
 
-The opt-in synthetic contract test uses the tracked Statement and Billing
+The opt-in synthetic contract test uses the tracked Statement, Billing and Interest
 migrations, a cached pinned PostgreSQL image and no published port.
 
 ```sh
 python3 scripts/statements/owner-export/test_fixture.py
 ```
+
+## Whole-row evidence for the source owner
+
+The compact Billing and Interest queries above remain the default. Their
+`sourceDigest` hashes only the projected facts. When the evidence specification
+requires both the complete authoritative source row and that projection, the
+producer owner can explicitly choose `billing-assessed-receipt-pair.sql` or
+`interest-capitalization-receipt-pair.sql`. Use the same private parameter file
+and psql options, plus `source_schema`, the producer's schema. The paired query
+qualifies its relation with it and empties the search path, so it cannot read a
+same-named table elsewhere. The distinct command requires existing authority to read every
+column of the selected producer record. A reader limited to the projection must
+keep using the compact query.
+
+The paired query reads one qualified journal within one read-only repeatable
+read transaction. Match criteria, the two-row ambiguity cap and timeouts are
+the same as in the compact query. Missing, ambiguous and out-of-window results
+return status alone. `PAIR_EXTRACTED` returns the complete `originalRecord` and
+the unchanged `projectionDocument` as JSON strings. Decode each string and
+retain its literal UTF-8 bytes without reserializing the inner JSON or adding a
+newline. Separately record the complete-row SHA-256 and projection-document
+SHA-256 in the approved read receipt, bound to the producer, account, currency,
+journal, independently qualified Ledger entry date, window, execution snapshot
+and contract revision. Retain the original command output privately. The
+complete row includes fields the compact projection intentionally omits.
+Neither the projection digest nor the paired SQL establishes approval or
+proves an earlier historical row version.
+
+These scripts grant no database access and write no rows. To stop using the
+paired capture, omit the paired SQL invocation and use the original compact
+queries. No data migration or rollback is required. Existing capture and
+backfill authorization and the separate owner review continue to apply.
+
+The same opt-in fixture also exercises both variants against pinned isolated
+PostgreSQL using synthetic records. It verifies the complete and projected
+bytes, refusal under the projection-only role, and all three incomplete results.

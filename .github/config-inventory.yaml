@@ -75,6 +75,11 @@ github:
       variables:
         []
   unprovisioned:
+    - kind: secret
+      names: [AI_EVAL_METRICS_TOKEN]
+      reason: "optional credential for the CI metrics gateway; versioned offline evaluation artifacts remain available without live publication"
+      issue: 19160
+      review_by: 2027-01-15
     - kind: variable
       names: [ADR0356_OWNED_TXN_READ_ENABLED]
       reason: "repository-level pilot switch stays unset until an independently approved sandbox fixture is available"

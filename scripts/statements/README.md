@@ -7,7 +7,7 @@ first arrange an authorized, complete historical capture in the owning environme
 The standard 35-day sweep and its WARN lines are insufficient for this historical
 window. The report never authorizes or applies a backfill.
 The [partial owner-side extracts](owner-export/README.md) cover the Statement
-registry snapshot and the Billing assessed-fee receipt.
+registry snapshot, Billing assessed-fee receipt and Interest capitalization receipt.
 
 Run with an owner-only regular JSON file. By default stdout contains aggregate
 counts. `--private-details` includes the account and journal IDs, currency, signed

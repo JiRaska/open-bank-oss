@@ -176,7 +176,7 @@ class AccountClientOutcomeTest {
     fun `the public listing facade forwards limit and cursor to the generated API`() {
         val api = mockk<AccountsApi>()
         every { api.listActiveAccounts(100, "cursor-1") } returns Uni.createFrom().item(
-            rawJson("""{"data":[],"pagination":{"hasMore":false}}"""),
+            rawJson("""{"data":[],"pagination":{"limit":100,"hasNextPage":false}}"""),
         )
 
         val page = AccountClient(api).listActiveAccounts(100, "cursor-1").await().indefinitely()
@@ -200,17 +200,44 @@ class AccountClientOutcomeTest {
     }
 
     @Test
-    fun `a readable ACTIVE page is the listing answer`() {
-        body =
-            """{"data":[{"id":"${UUID.randomUUID()}","productId":"p-1",""" +
-            """"accountType":"CURRENT","currencyCode":"CZK"}],""" +
-            """"pagination":{"hasNextPage":true,"nextCursor":"c-2"}}"""
+    fun `ACTIVE listing binds both pages using the provider cursor and stops at the last page`() {
+        val api = mockk<AccountsApi>()
+        every { api.listActiveAccounts(1, null) } returns Uni.createFrom().item(
+            rawJson(
+                """
+                {
+                  "data":[{"id":"${UUID.randomUUID()}","productId":"p-1","accountType":"CURRENT","currencyCode":"CZK"}],
+                  "pagination":{"limit":1,"hasNextPage":true,"nextCursor":"c-2"}
+                }
+                """.trimIndent(),
+            ),
+        )
+        every { api.listActiveAccounts(1, "c-2") } returns Uni.createFrom().item(
+            rawJson(
+                """
+                {
+                  "data":[{"id":"${UUID.randomUUID()}","productId":"p-1","accountType":"CURRENT","currencyCode":"CZK"}],
+                  "pagination":{"limit":1,"hasNextPage":false}
+                }
+                """.trimIndent(),
+            ),
+        )
 
-        val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
+        val client = AccountClient(api)
+        val first = client.listActiveAccounts(1, null).await().indefinitely()
+        assertThat(first.data).hasSize(1)
+        val firstPagination = requireNotNull(first.pagination)
+        assertThat(firstPagination.limit).isEqualTo(1)
+        assertThat(firstPagination.hasNextPage).isTrue()
+        assertThat(firstPagination.nextCursor).isEqualTo("c-2")
 
-        assertThat(page.data).hasSize(1)
-        assertThat(page.pagination?.hasMore).isTrue()
-        assertThat(page.pagination?.nextCursor).isEqualTo("c-2")
+        val second = client.listActiveAccounts(1, firstPagination.nextCursor).await().indefinitely()
+        assertThat(second.data).hasSize(1)
+        assertThat(second.pagination?.limit).isEqualTo(1)
+        assertThat(second.pagination?.hasNextPage).isFalse()
+        assertThat(second.pagination?.nextCursor).isNull()
+        verify(exactly = 1) { api.listActiveAccounts(1, null) }
+        verify(exactly = 1) { api.listActiveAccounts(1, "c-2") }
     }
 
     @Test
