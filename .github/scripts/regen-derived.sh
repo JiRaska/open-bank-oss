@@ -190,7 +190,7 @@ selftest() {
   # The reverse direction: an entry naming a program that no longer exists is a stale claim, and
   # would fail at run time on the first branch that happened to touch its source.
   for entry in "${GENERATORS[@]}"; do
-    local cmd prog
+    local cmd prog err
     cmd="${entry#*|}"
     cmd="${cmd%%|*}"
     [[ "$cmd" == "__BUNDLES__" ]] && continue
@@ -198,6 +198,19 @@ selftest() {
     if [[ ! -f "$prog" ]]; then
       echo "  [FAIL] stale inventory entry, program does not exist: $prog"
       failures=$((failures + 1))
+      continue
+    fi
+    # The merge train runs this script with PYTHONSAFEPATH=1, which keeps the generator's own
+    # directory off sys.path. A bare sibling import then works on every laptop and stops the train's
+    # regeneration at that generator, so every later derived file stays stale (#19090). Loading the
+    # module without its __main__ block proves the imports resolve and writes nothing.
+    [[ "$prog" == *.py ]] || continue
+    if ! err="$(PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -c \
+      'import runpy, sys; runpy.run_path(sys.argv[1], run_name="regen_import_probe")' "$prog" 2>&1)"; then
+      echo "  [FAIL] does not load under PYTHONSAFEPATH=1 (the merge train's mode): $prog: ${err##*$'\n'}"
+      failures=$((failures + 1))
+    else
+      echo "  [ok] loads under PYTHONSAFEPATH=1: $prog"
     fi
   done
 
