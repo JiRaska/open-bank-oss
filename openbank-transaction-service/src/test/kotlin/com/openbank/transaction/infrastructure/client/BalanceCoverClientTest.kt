@@ -11,6 +11,7 @@ import io.smallrye.mutiny.Uni
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -31,9 +32,40 @@ class BalanceCoverClientTest {
             )
         } returns Uni.createFrom().item(HoldResponse(holdId))
 
-        val result = client.placeHold(accountId, BigDecimal("50.00"), "CZK", "sca-pending", "ref-1", 300L)
+        val result = client.placeHold(
+            accountId,
+            BigDecimal("50.00"),
+            "CZK",
+            "sca-pending",
+            "ref-1",
+            300L,
+            synthetic = false,
+        )
 
         assertThat(result).isEqualTo(holdId)
+    }
+
+    @Test
+    fun `synthetic placeHold rejects missing provenance without retrying as ordinary`(): Unit = runBlocking {
+        val accountId = UUID.randomUUID()
+        val body = PlaceHoldBody(BigDecimal("0.01"), "CZK", "payment fixture", "fixture", 300L)
+        val unclassifiedHold = HoldResponse(UUID.randomUUID())
+        every {
+            restClient.placeSyntheticHold(accountId, body.referenceId, body)
+        } returns Uni.createFrom().item(unclassifiedHold)
+
+        assertThrows<IllegalStateException> {
+            client.placeHold(
+                accountId,
+                body.amount,
+                body.currency,
+                body.reason,
+                body.referenceId,
+                body.ttlSeconds,
+                synthetic = true,
+            )
+        }
+        verify(exactly = 0) { restClient.placeHold(any(), any()) }
     }
 
     @Test

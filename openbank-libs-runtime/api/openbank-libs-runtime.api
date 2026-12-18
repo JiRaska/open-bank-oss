@@ -2609,6 +2609,7 @@ public final class com/openbank/libs/web/SyntheticTaintFilterKt {
 
 public abstract interface annotation class com/openbank/libs/web/SyntheticTaintRelay : java/lang/annotation/Annotation {
 	public abstract fun clientId ()Ljava/lang/String;
+	public abstract fun enabledProperty ()Ljava/lang/String;
 }
 
 public final class com/openbank/libs/web/SyntheticTaintRequestFilter : jakarta/ws/rs/container/ContainerRequestFilter {
