@@ -579,7 +579,10 @@ paths:
         Whether this account is a designated protected account (o.s.ř. §304c). protected is true
         only for an ESTABLISHED request designating this account. Operator, supervisor, the four
         legal roles, compliance or auditor; interactive staff only (admin, viewer and machines are
-        refused). Carries no debtor name and no court-notice detail.
+        refused). Carries no debtor name and no court-notice detail. When several requests
+        designate the account, an ESTABLISHED one wins over any newer request.
+        Any non-2xx answer, including a 500 and one not listed here, means the status is unknown:
+        a caller must not present it as established, nor as the absence of protection.
       operationId: getAccountProtectionStatus
       parameters:
         - $ref: '#/components/parameters/accountId'
@@ -596,6 +599,10 @@ paths:
           description: Caller lacks a permitted role, or is not interactive staff
         '404':
           description: Unknown account
+        '503':
+          description: >-
+            The authorization decision is unavailable (POLICY_DECISION_POINT_UNAVAILABLE); no status
+            was read, so the caller must treat it as unknown
   /api/v1/parties/{partyId}/protection:
     get:
       tags: [ProtectedAccounts]
@@ -604,8 +611,10 @@ paths:
         The party's ESTABLISHED protected account if any; otherwise its newest request still in
         progress (reported with protected=false); otherwise protected=false with no request.
         Same staff roles as the per-account read; interactive staff only (admin, viewer and every
-        machine are refused). Action account.protected.partyStatus. 404 when account-service holds neither an account
-        nor a protected-account request for the party.
+        machine are refused). Action account.protected.partyStatus. 404 when account-service holds
+        neither an account nor a protected-account request for the party.
+        Any non-2xx answer, including a 500 and one not listed here, means the status is unknown:
+        a caller must not present it as established, nor as the absence of protection.
       operationId: getPartyProtectionStatus
       parameters:
         - name: partyId

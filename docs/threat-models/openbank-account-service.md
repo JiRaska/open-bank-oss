@@ -1482,6 +1482,8 @@ this change.
 
 **Residual.** No malware scanning of stored content (no read-back path exists yet; add scanning before any download route). The monthly protected amount of a §304c account is not modelled in account-service, so the status read does not report it.
 
+**Reading a failure.** Both reads answer 503 when no authorization decision can be reached, and a database failure is a 500. Any non-2xx answer means the status is unknown: a caller must not show it as established, nor as "not protected". `openapi.yaml` states this and admin-ui renders "state unknown". In both reads an ESTABLISHED request wins over any newer one, so a later row cannot hide protection.
+
 ## 2026-12-15 — Client-document retention and erasure (follow-up to #18800)
 
 **Surface.** `POST /api/v1/protected-account-requests/{id}/client-documents/{documentId}/erasure`
