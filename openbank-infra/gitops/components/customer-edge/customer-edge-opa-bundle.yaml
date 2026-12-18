@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: customer-edge
     app.kubernetes.io/part-of: customer-edge
   annotations:
-    openbank.tech/policy-checksum: "18b9a3ed6a79a1ae"
+    openbank.tech/policy-checksum: "493314d2364e6123"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -962,6 +962,13 @@ data:
     prohibited if {
         startswith(input.action, "customer.protectedAccount.")
         not mcp_native_app_session
+    }
+
+    # The general customer allowance does not look at the role, so staff and service accounts are
+    # refused here too, not only by the route's @RolesAllowed.
+    prohibited if {
+        startswith(input.action, "customer.protectedAccount.")
+        not "ROLE_CUSTOMER" in input.principal.roles
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0

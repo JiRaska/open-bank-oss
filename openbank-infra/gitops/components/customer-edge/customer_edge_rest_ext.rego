@@ -37,3 +37,10 @@ prohibited if {
 	startswith(input.action, "customer.protectedAccount.")
 	not mcp_native_app_session
 }
+
+# The general customer allowance does not look at the role, so staff and service accounts are
+# refused here too, not only by the route's @RolesAllowed.
+prohibited if {
+	startswith(input.action, "customer.protectedAccount.")
+	not "ROLE_CUSTOMER" in input.principal.roles
+}

@@ -127,3 +127,17 @@ test_protected_account_denies_other_clients_and_delegated_tokens if {
 		not rest.allow with input as connect_input("customer.protectedAccount.read", attrs)
 	}
 }
+
+test_protected_account_denies_staff_and_service_accounts if {
+	every principal in [
+		{"id": "operator-1", "type": "HUMAN", "roles": ["ROLE_OPERATOR"]},
+		{"id": "admin-1", "type": "HUMAN", "roles": ["ROLE_ADMIN"]},
+		{"id": "service-account-openbank-edge", "type": "HUMAN", "roles": ["ROLE_API", "ROLE_OPERATOR"]},
+	] {
+		not rest.allow with input as {
+			"action": "customer.protectedAccount.read",
+			"principal": principal,
+			"attributes": {"token_azp": "openbank-app", "token_act": false},
+		}
+	}
+}
