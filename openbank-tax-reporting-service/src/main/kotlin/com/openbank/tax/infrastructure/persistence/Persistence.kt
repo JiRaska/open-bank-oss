@@ -91,6 +91,15 @@ class TaxFilingEntity : PanacheEntityBase {
     @Column(name = "assembled_by")
     var assembledBy: String? = null
 
+    @Column(name = "approved_at")
+    var approvedAt: Instant? = null
+
+    @Column(name = "approved_by")
+    var approvedBy: String? = null
+
+    @Column(name = "approved_hash", length = 64)
+    var approvedHash: String? = null
+
     @Column(name = "filed_at")
     var filedAt: Instant? = null
 
@@ -193,14 +202,18 @@ class PanacheTaxFilingRepository :
         Panache.withTransaction {
             update(
                 "status = ?1, totalTaxAmount = ?2, remittanceCount = ?3, itemCount = ?4, " +
-                    "assembledAt = ?5, assembledBy = ?6, filedAt = ?7, filedBy = ?8, " +
-                    "filingReference = ?9, version = ?10 where id = ?11 and version = ?12",
+                    "assembledAt = ?5, assembledBy = ?6, approvedAt = ?7, approvedBy = ?8, approvedHash = ?9, " +
+                    "filedAt = ?10, filedBy = ?11, filingReference = ?12, version = ?13 " +
+                    "where id = ?14 and version = ?15",
                 record.status.name,
                 record.totalTaxAmount,
                 record.remittanceCount,
                 record.itemCount,
                 record.assembledAt,
                 record.assembledBy,
+                record.approvedAt,
+                record.approvedBy,
+                record.approvedHash,
                 record.filedAt,
                 record.filedBy,
                 record.filingReference,
@@ -229,6 +242,9 @@ class PanacheTaxFilingRepository :
         it.itemCount = itemCount
         it.assembledAt = assembledAt
         it.assembledBy = assembledBy
+        it.approvedAt = approvedAt
+        it.approvedBy = approvedBy
+        it.approvedHash = approvedHash
         it.filedAt = filedAt
         it.filedBy = filedBy
         it.filingReference = filingReference
@@ -245,6 +261,9 @@ class PanacheTaxFilingRepository :
         itemCount = itemCount,
         assembledAt = assembledAt,
         assembledBy = assembledBy,
+        approvedAt = approvedAt,
+        approvedBy = approvedBy,
+        approvedHash = approvedHash,
         filedAt = filedAt,
         filedBy = filedBy,
         filingReference = filingReference,
