@@ -402,33 +402,6 @@ class KycService {
         RiskLevel.VERY_HIGH -> RiskLevel.VERY_HIGH
     }
 
-    suspend fun approve(caseId: UUID, reviewedBy: String): KycCase {
-        val case = repo.findById(caseId) ?: throw KycCaseNotFoundException(caseId)
-        val updated = case.copy(
-            status = KycCaseStatus.APPROVED,
-            reviewedBy = reviewedBy,
-            reviewedAt = Instant.now(clock),
-            updatedAt = Instant.now(clock),
-        )
-        val saved = repo.update(updated, KycEvents.caseApproved(updated, Instant.now(clock))) ?: case
-        metrics.kycVerdict(caseType(case.subjectType), "approved")
-        return saved
-    }
-
-    suspend fun reject(caseId: UUID, reviewedBy: String, reason: String): KycCase {
-        val case = repo.findById(caseId) ?: throw KycCaseNotFoundException(caseId)
-        val updated = case.copy(
-            status = KycCaseStatus.REJECTED,
-            reviewedBy = reviewedBy,
-            reviewedAt = Instant.now(clock),
-            notes = reason,
-            updatedAt = Instant.now(clock),
-        )
-        val saved = repo.update(updated, KycEvents.caseRejected(updated, Instant.now(clock))) ?: case
-        metrics.kycVerdict(caseType(case.subjectType), "rejected")
-        return saved
-    }
-
     /**
      * Approve a KYC case with a mandatory reason for the regulatory audit trail.
      *

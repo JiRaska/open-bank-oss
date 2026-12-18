@@ -46,10 +46,12 @@ object KycEvents {
 
     fun caseStatusChanged(case: KycCase, at: Instant): KycEvent = lifecycle("KYC_CASE_STATUS_CHANGED", case, at)
 
-    fun caseApproved(case: KycCase, at: Instant, origin: KycDecisionOrigin? = null): KycEvent =
+    // A terminal decision event has no origin default: every caller must say which path decided,
+    // so a new approval/rejection path cannot reach the wire unclassified (#19204).
+    fun caseApproved(case: KycCase, at: Instant, origin: KycDecisionOrigin): KycEvent =
         lifecycle("KYC_CASE_APPROVED", case, at, origin)
 
-    fun caseRejected(case: KycCase, at: Instant, origin: KycDecisionOrigin? = null): KycEvent =
+    fun caseRejected(case: KycCase, at: Instant, origin: KycDecisionOrigin): KycEvent =
         lifecycle("KYC_CASE_REJECTED", case, at, origin)
 
     private fun lifecycle(eventType: String, case: KycCase, at: Instant, origin: KycDecisionOrigin? = null): KycEvent =
