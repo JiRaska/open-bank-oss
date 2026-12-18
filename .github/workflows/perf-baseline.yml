@@ -1,11 +1,11 @@
 # Money-path performance baseline (k6) — SSDLC-audit follow-up 2026-07-06.
 #
 # The platform advertises SLOs (Pyrra) but had no load evidence behind them. This lane
-# runs the read-only k6 baseline (perf/k6/money-path-smoke.js) weekly and on demand,
+# runs the read-only k6 baseline (perf/k6/money-path-smoke.js) nightly and on demand,
 # recording latency percentiles so a regression shows as a trend.
 #
-# The weekly money-path run fails on breached thresholds and retains the summary.
-# The module read baselines use advisory thresholds.
+# The nightly money-path run enforces thresholds and the reviewed p95 baseline.
+# The module read baselines run weekly and on demand with advisory thresholds.
 #
 # Target: the services must already be reachable AND the runner must carry a dedicated,
 # least-privilege read identity. Set the repo/environment variables PERF_LEDGER_URL and
@@ -16,7 +16,8 @@ name: Perf baseline
 
 on:
   schedule:
-    - cron: "0 4 * * 2"   # weekly Tuesday 04:00 UTC (low-traffic window)
+    - cron: "0 4 * * 2"           # Tuesday: money-path and module reads.
+    - cron: "0 4 * * 0,1,3,4,5,6" # Other nights: money-path only.
   workflow_dispatch:
 
 permissions:
@@ -39,6 +40,14 @@ jobs:
       TXN_URL: ${{ vars.PERF_TXN_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Identify the commit that last updated the reviewed baseline.
+          filter: blob:none
+
+      # The collector uses the successful step record as proof of deliberate narrowing.
+      - name: Record money-path-only baseline schedule
+        if: github.event_name == 'schedule' && github.event.schedule == '0 4 * * 0,1,3,4,5,6'
+        run: ':'
 
       - name: Check approved target configuration
         id: target
@@ -56,12 +65,30 @@ jobs:
           docker run --rm "${K6_IMAGE}" version
 
       - name: Run k6 baseline
+        id: baseline
         if: steps.target.outputs.run == 'true'
         run: |
           set -euo pipefail
           python3 .github/scripts/run-k6-advisory-baseline.py \
             --target-env LEDGER_URL --target-env TXN_URL --required-fixtures PERF_ACCOUNT_ID \
             --summary perf-summary.json --definition perf/k6/money-path-smoke.js --fail-thresholds
+
+      - name: Enforce committed p95 baseline
+        if: ${{ !cancelled() && (steps.baseline.outcome == 'success' || steps.baseline.outcome == 'failure') }}
+        run: |
+          set -euo pipefail
+          baseline=perf/baselines/k6-read-baseline.json
+          if python3 .github/scripts/compare-k6-baseline.py \
+            --baseline "$baseline" --summary perf-summary.json \
+            --definition perf/k6/money-path-smoke.js --fail-on-breach; then
+            exit 0
+          else
+            status=$?
+          fi
+          base="$(git log -1 --format=%H -- "$baseline")"
+          head="$(git rev-parse HEAD)"
+          echo "::error::p95 baseline check failed. Review changes since the committed reference: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${base}...${head}"
+          exit "$status"
 
       - name: Require configured money-path target
         if: steps.target.outputs.run != 'true'
@@ -104,6 +131,7 @@ jobs:
   # the shared PERF_READ_TOKEN secret and required seeded fixture vars to light a leg up.
   module-read-baselines:
     name: k6 module read baseline (${{ matrix.id }})
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 4 * * 2'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:

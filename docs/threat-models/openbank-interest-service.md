@@ -85,6 +85,12 @@ feature setting.
 
 ## 6. Change log
 
+- **2026-12-17** — **ACTIVE account discovery uses the published cursor fields (#18989).**
+  The generated Account client reads `hasNextPage` directly. `AccountDirectoryAdapter` follows
+  `nextCursor` when another page is indicated, preventing an accrual sweep from silently stopping
+  at the first page. The caller still uses the read-only Account edge and the same machine identity,
+  authorization scopes and transport. A failed page read still propagates to the accrual run.
+
 - **2026-12-15** — **Account leg rides the generated account-service client (ADR-0319, #13169).**
   The outbound edges to account-service — `AccountServiceClient` (account detail for tax-profile
   resolution) and `AccountDirectoryAdapter` (ACTIVE listing and balances used by the accrual run) —
