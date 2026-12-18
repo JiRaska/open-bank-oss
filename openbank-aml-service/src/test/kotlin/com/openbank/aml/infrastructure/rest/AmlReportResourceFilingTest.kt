@@ -13,6 +13,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.security.identity.SecurityIdentity
+import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -51,7 +52,7 @@ class AmlReportResourceFilingTest {
         }
     }
 
-    private fun post(request: RecordFilingRequest?) = runBlocking { resource.recordFiling(reportId, request) }
+    private fun post(request: RecordFilingRequest?): Response = runBlocking { resource.recordFiling(reportId, request) }
 
     @Test
     fun `an absent body or missing FAU reference is a 400`() {

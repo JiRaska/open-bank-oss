@@ -51,7 +51,7 @@ class SuspiciousTransactionReportServiceFilingTest {
         Clock.fixed(now, ZoneOffset.UTC),
     )
 
-    private fun file(reference: String?, filedAt: Instant?, receipt: String? = null) = runBlocking {
+    private fun file(reference: String?, filedAt: Instant?, receipt: String? = null): SuspiciousTransactionReport = runBlocking {
         service.recordFiling(reportId, reference, filedAt, "CONFIRMED_SUSPICION", "carol", receipt)
     }
 
