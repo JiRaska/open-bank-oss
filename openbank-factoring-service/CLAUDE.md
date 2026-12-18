@@ -5,8 +5,9 @@ Sandbox proof of concept on synthetic data. It posts to the ledger but moves no 
 ## Deployment
 
 The sandbox runs this service in the `factoring` namespace, but its manifests are not yet in
-`openbank-infra/gitops/`. Argo CD does not reconcile it, the fleet runbook generator has no runbook for
-it, and a merge does not change the running pods. #19283 tracks bringing the manifests into Git.
+`openbank-infra/gitops/`. Argo CD does not reconcile it and a merge does not change the running pods.
+The generated runbook (`docs/runbooks/svc-factoring.md`) reads only gitops, so it says the service has
+never run; this file is right. #19283 tracks bringing the manifests into Git.
 
 ## Accounting rules
 

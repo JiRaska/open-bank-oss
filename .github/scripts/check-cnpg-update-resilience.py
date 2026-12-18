@@ -444,6 +444,9 @@ def self_test() -> int:
 
     def run(files: dict[str, str], extra_rules: str = _PLATFORM) -> list[str]:
         global REPO
+        # The fixture has its own rules.yaml; the real exclusions would read as stale against it.
+        declared = dict(NO_DATABASE)
+        NO_DATABASE.clear()
         with tempfile.TemporaryDirectory() as td:
             fake = Path(td)
             d = fake / GITOPS / "components" / "st"
@@ -458,6 +461,7 @@ def self_test() -> int:
                 return check()[0]
             finally:
                 REPO = Path(__file__).resolve().parents[2]
+                NO_DATABASE.update(declared)
 
     good = {
         "db.yaml": _CLUSTER.format(name="pay-db", inst=2, extra=_HA)
