@@ -8,7 +8,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [authz, security, admin-ui, audit]
-summary: "An ADMIN may take over named ADR-0397 legal roles for a fixed 60-minute TTL with a reason and ticket, from a server-side record OPA vetoes via input; every use is hash-chain audited and alerted. Tipping-off scope only via an explicit, second-approved 30-minute restricted flag. Sandbox on, prod off by gate."
+summary: "An ADMIN may take over named legal roles for 60 minutes with a reason and ticket, from an OPA-checked server-side record; every use is audited and alerted. Tipping-off data needs a second-approved 30-minute scope. Sandbox only."
 ---
 
 # ADR-0406 — Just-in-time admin elevation into legal roles
