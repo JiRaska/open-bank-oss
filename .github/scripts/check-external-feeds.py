@@ -347,6 +347,7 @@ NOT_PROBED = [
     ("https://grafana-community.github.io", "Helm chart repository (grafana-community successor charts); deploy-time, a failure blocks the Argo CD sync"),
     ("https://open-telemetry.github.io", "Helm chart repository; deploy-time"),
     ("https://prometheus-community.github.io", "Helm chart repository; deploy-time"),
+    ("https://aquasecurity.github.io/helm-charts/", "Helm chart repository (Trivy Operator, ADR-0408); deploy-time"),
     ("https://argoproj.github.io", "Helm chart repository; deploy-time"),
     ("https://charts.external-secrets.io", "Helm chart repository; deploy-time"),
     ("https://charts.fairwinds.com", "Helm chart repository; deploy-time"),
