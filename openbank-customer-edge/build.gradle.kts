@@ -65,6 +65,11 @@ dependencies {
     // only that the edge agrees with itself (#2269). Replayed by
     // account-service's AccountPactFolderProviderVerificationTest on every PR.
     testImplementation(libs.pact.consumer)
+    // ADR-0006: the AsyncAPI message schemas are validated against what each publisher really
+    // serialises (EdgeAsyncApiPublisherSchemaTest). Same validator/version the fleet already pins.
+    testImplementation("com.networknt:json-schema-validator:1.5.9") {
+        exclude(group = "com.fasterxml.jackson.dataformat", module = "jackson-dataformat-yaml")
+    }
     // Synthesizes the customer JWT (party_id claim) @TestSecurity alone cannot set for a
     // quarkus-oidc-backed resource server — same mechanism openbank-mcp-service already uses.
     testImplementation(libs.quarkus.test.security.oidc)
