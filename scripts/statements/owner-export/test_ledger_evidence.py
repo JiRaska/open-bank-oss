@@ -7,10 +7,14 @@ written before V44 or by a defect, not states a current production write path ca
 """
 
 import json
+import sys
 import time
 import uuid
 from decimal import Decimal
+from pathlib import Path
 
+# The gate runs every fixture with `python3 -I`, which leaves this directory off sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_fixture import HERE, IMAGE, REPO, docker
 
 MIGRATIONS = (
