@@ -36,7 +36,7 @@ Všechny cesty jsou pod `/customer/v1`. Scopy jsou OAuth scopy deklarované v `o
 
 | Metoda & cesta | Scope | Poznámky |
 |---|---|---|
-| `POST /credit-applications/{applicationId}/decline-review` | `accounts:write` | Žádost o lidský přezkum automatického zamítnutí vlastní žádosti. Vyžaduje idempotency klíč. |
+| `POST /credit-applications/{applicationId}/decline-review` | žádný | Žádost o lidský přezkum automatického zamítnutí; žadatelem je volající, nebo firma z `X-Acting-For` s ověřeným mandátem. Vyžaduje idempotency klíč. Text z upstreamu se nepředává: 409 nese kód `reason` a každá nezdokumentovaná odpověď Lendingu je 502. Aplikace to nesmí nabízet před #19273 |
 | `GET /accounts` | `accounts:read` | vypsat účty volajícího; volitelný query parametr `cursor` (beze změny předán account-service). Účty sdílené s volajícím (AKTIVNÍ delegace s právem čtení) se přidají do `data` jen na první stránce (bez `cursor`), mají `sharedWithMe: true` a zvyšují `pagination.totalCount`; jsou mimo kurzorové stránkování |
 | `GET /accounts/{accountId}` | `accounts:read` | 403 pokud není vlastník |
 | `GET /balances/{accountId}` | `accounts:read` | 403 pokud není vlastník; odpověď je `{"balances": [...]}`, položka za měnu (ne holé pole) |

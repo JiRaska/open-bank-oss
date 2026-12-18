@@ -479,4 +479,19 @@ The response is marked no-store. Personal profiles cannot create company signing
 
 ## Customer-requested review of an automated lending decline
 
-The edge admits the authenticated customer role and derives the party from the existing customer identity resolver. It forwards the request to Lending using its service identity and rejects requests without an idempotency key before contacting Lending. Lending determines application ownership and scopes replay records to the customer party. An absent application and an application owned by another party share the same 404. The reply is marked no-store. The audit event records the acting customer and, after a verified mandate, the represented party. It carries the application identifier and upstream outcome.
+- **Identity.** The edge admits the authenticated customer role and takes the applicant from the token.
+  With `X-Acting-For`, the applicant is the named company, and only after party-service confirms an
+  active mandate (fail-closed 403). A representative can therefore request a review of the company's
+  decline. Lending decides whether the application belongs to the applicant.
+- **Replay.** A request without an idempotency key is rejected before Lending is called. Lending scopes
+  replay records to the applicant.
+- **Disclosure.** Lending's answer is reduced to the documented outcomes. Its text is not forwarded, so
+  a refusal written for the edge as a caller does not reach the customer. An absent application and
+  another party's application share one 404. A 404 without Lending's own body, which an older Lending
+  release gives for the missing route, is a 502 and not a statement about the application.
+- **Audit.** The event records the human as the actor and, under a mandate, the represented company. It
+  carries the application identifier and Lending's status. The reply is marked no-store.
+- **Scope.** The route declares no OAuth scope, like `POST /loan-applications`. The edge enforces the
+  customer role, not scopes, and the customers realm issues no lending write scope.
+- **Condition for the app.** The app must not offer this review until a customer can attach a statement
+  that the reviewer sees (#19273). Until then the review rests on the data the engine already had.

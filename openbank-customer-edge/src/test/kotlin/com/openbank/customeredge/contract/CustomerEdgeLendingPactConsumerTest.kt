@@ -92,6 +92,8 @@ class CustomerEdgeLendingPactConsumerTest {
         .body(newJsonBody { }.build())
         .willRespondWith()
         .status(HTTP_NOT_FOUND)
+        // The edge tells a foreign application from a missing route by this text, so it is matched exactly.
+        .body(newJsonBody { refusal -> refusal.stringValue("error", "application not found") }.build())
         .toPact()
 
     @Pact(consumer = "openbank-customer-edge", provider = "openbank-lending-service")

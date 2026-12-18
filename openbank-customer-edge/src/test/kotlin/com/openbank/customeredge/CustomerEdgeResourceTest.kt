@@ -94,12 +94,12 @@ class CustomerEdgeResourceTest {
     """.trimIndent()
 
     @Test
-    fun `decline review forwards the customer identity and request key and preserves the refusal`() {
+    fun `decline review forwards the customer identity and request key and answers the refusal code`() {
         val party = UUID.randomUUID()
         val application = UUID.randomUUID()
         val upstream = mockk<UpstreamClient>()
         val path = "http://lending/api/v1/lending/intake/applications/$application/decline-review"
-        val body = """{"error":"REVIEW_WINDOW_ELAPSED"}"""
+        val body = """{"error":"REVIEW_WINDOW_ELAPSED","message":"the review window has elapsed"}"""
         every { upstream.post(path, party.toString(), "{}", "review-request") } returns
             Response.status(409).entity(body).build()
 
@@ -107,7 +107,8 @@ class CustomerEdgeResourceTest {
             .requestLoanDeclineReview(application, "review-request")
 
         assertThat(response.status).isEqualTo(409)
-        assertThat(response.entity).isEqualTo(body)
+        assertThat(response.entity)
+            .isEqualTo("""{"error":"review could not be requested","reason":"REVIEW_WINDOW_ELAPSED"}""")
         assertThat(response.getHeaderString("Cache-Control")).isEqualTo("no-store")
         verify(exactly = 1) { upstream.post(path, party.toString(), "{}", "review-request") }
     }
@@ -120,8 +121,10 @@ class CustomerEdgeResourceTest {
         val upstream = mockk<UpstreamClient>()
         val audit = mockk<EdgeAuditPublisher>(relaxed = true)
         val path = "http://lending/api/v1/lending/intake/applications/$application/decline-review"
+        val review = """{"id":"${UUID.randomUUID()}","applicationId":"$application","status":"REQUESTED",""" +
+            """"requestedAt":"2026-12-01T10:00:00Z"}"""
         every { upstream.post(path, company.toString(), "{}", "review-request") } returns
-            Response.status(201).entity("{}").build()
+            Response.status(201).entity(review).build()
 
         val response = businessResourceFor(upstream, human, company, audit = audit)
             .apply { lendingServiceUrl = "http://lending" }

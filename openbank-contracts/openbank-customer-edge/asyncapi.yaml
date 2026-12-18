@@ -466,21 +466,24 @@ components:
   schemas:
     LoanDeclineReviewRequestedAudit:
       type: object
+      description: |
+        The flat record `EdgeAuditPublisher.emit` writes, not the analytics envelope below. Details are
+        top-level strings. `result` says whether Lending accepted the request, not what the review decided.
       required: [eventId, eventType, aggregateType, partyId, actorId, actorType, operation, result, resourceId, sourceService, occurredAt, upstreamStatus]
       properties:
         eventId: {type: string, format: uuid}
         eventType: {type: string, enum: [LOAN_DECLINE_REVIEW_REQUESTED]}
         aggregateType: {type: string, enum: [CUSTOMER_ACTION]}
-        partyId: {type: string, format: uuid}
-        actorId: {type: string, format: uuid}
+        partyId: {type: string, format: uuid, description: 'The authenticated human, also when acting for a company'}
+        actorId: {type: string, format: uuid, description: Same value as partyId}
         actorType: {type: string, enum: [CUSTOMER]}
         operation: {type: string, enum: [creditApplications.declineReview]}
         result: {type: string, enum: [SUCCESS, FAILURE]}
         resourceId: {type: string, format: uuid}
         sourceService: {type: string, enum: [customer-edge]}
         occurredAt: {type: string, format: date-time}
-        upstreamStatus: {type: string, pattern: '^[1-5][0-9]{2}$'}
-        actingForPartyId: {type: string, format: uuid}
+        upstreamStatus: {type: string, pattern: '^[1-5][0-9]{2}$', description: 'Status Lending answered to the edge'}
+        actingForPartyId: {type: string, format: uuid, description: 'The represented company; absent on the personal profile'}
     AnalyticsEnvelope:
       type: object
       description: |

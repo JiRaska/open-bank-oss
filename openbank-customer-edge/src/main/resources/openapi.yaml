@@ -76,6 +76,7 @@ info:
   # 1.106.0 -> 1.108.0 (#18043): additive assistant-limits (spending mandate) and grant-validity
   # routes for the first-party app (ADR-0400).
   # 1.108.0 -> 1.109.0 (#15682): additive statutory delegation signing routes.
+  # 1.109.0 -> 1.110.0 (#15751): additive, POST /credit-applications/{applicationId}/decline-review.
   version: 1.110.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
@@ -3386,10 +3387,21 @@ paths:
     post:
       tags: [Lending]
       summary: Request human review of an automated decline of the caller's credit application
+      description: >-
+        The applicant is the token's party, or the company named by a verified X-Acting-For. Lending
+        decides whether the application belongs to that party; an application of another party reads the
+        same as one that does not exist. Upstream error text is not forwarded.
       operationId: requestLoanDeclineReview
       security:
-        - customerOidc: [accounts:write]
+        - customerOidc: []
       parameters:
+        - name: X-Acting-For
+          in: header
+          required: false
+          description: >-
+            Business partyId to act for (ADR-0284 D4, mandate-checked, 403 without one). The company is
+            then the applicant; the audit event keeps the human as the actor.
+          schema: {type: string, format: uuid}
         - {name: applicationId, in: path, required: true, schema: {type: string, format: uuid}}
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
       responses:
@@ -3403,10 +3415,15 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CustomerDeclineReview'}
-        '400': {description: Invalid application identifier or idempotency key}
+        '400': {description: Missing or too long idempotency key}
+        '403': {description: No active mandate for the company in X-Acting-For}
         '404': {description: No such application for this caller}
-        '409': {description: The decline is ineligible for review or the request conflicts with an earlier submission}
-        '502': {description: The lending service is unavailable}
+        '409':
+          description: The decline is ineligible for review or the request conflicts with an earlier submission
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeclineReviewRefusal'}
+        '502': {description: The lending service is unavailable or does not support this request yet}
 
   /loans/{loanId}/schedule:
     get:
@@ -9276,6 +9293,18 @@ components:
             as 0% — which reads to a customer as free credit.
         validUntil: {type: string, format: date-time}
         binding: {type: boolean}
+
+    DeclineReviewRefusal:
+      type: object
+      required: [error, reason]
+      properties:
+        error: {type: string}
+        reason:
+          type: string
+          description: >-
+            NOT_ENGINE_DECLINE and REVIEW_WINDOW_ELAPSED are final. IDEMPOTENCY_KEY_REUSED needs a new key;
+            IDEMPOTENCY_REQUEST_IN_PROGRESS can be retried with the same one.
+          enum: [NOT_ENGINE_DECLINE, REVIEW_WINDOW_ELAPSED, IDEMPOTENCY_KEY_REUSED, IDEMPOTENCY_REQUEST_IN_PROGRESS]
 
     CustomerDeclineReview:
       type: object

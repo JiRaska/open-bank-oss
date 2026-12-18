@@ -21,6 +21,25 @@
         "path": "/api/v1/lending/intake/applications/0190a4c0-0000-7000-8000-0000000a0002/decline-review"
       },
       "response": {
+        "body": {
+          "error": "application not found"
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
         "status": 404
       }
     },

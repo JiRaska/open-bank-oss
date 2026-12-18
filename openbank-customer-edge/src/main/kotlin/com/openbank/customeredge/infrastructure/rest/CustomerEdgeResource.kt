@@ -1143,6 +1143,11 @@ class CustomerEdgeResource(
             .build()
     }
 
+    /**
+     * Ask for a human review of an automated decline. The applicant is the caller, or the company named
+     * by a mandate-checked `X-Acting-For`; Lending decides whether the application is theirs. Only the
+     * outcomes in the contract reach the customer, see [DeclineReviewReply].
+     */
     @POST
     @Path("/credit-applications/{applicationId}/decline-review")
     @Consumes(MediaType.WILDCARD)
@@ -1169,11 +1174,7 @@ class CustomerEdgeResource(
             resourceId = applicationId.toString(),
             details = mapOf("upstreamStatus" to resp.status.toString()) + actingForAuditDetails(customer),
         )
-        return Response.status(resp.status)
-            .entity(resp.entity ?: "{}")
-            .type(MediaType.APPLICATION_JSON)
-            .header("Cache-Control", "no-store")
-            .build()
+        return Response.fromResponse(DeclineReviewReply.of(resp)).header("Cache-Control", "no-store").build()
     }
 
     /**
