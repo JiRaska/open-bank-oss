@@ -42,6 +42,7 @@ function inputs(over: Partial<PostureInputs> = {}): PostureInputs {
     cronJobJobs: [], unratedRows: [],
     vex: NO_VEX,
     kev: new Set<string>(),
+    findingsAt: new Date(NOW - 60_000).toISOString(),
     now: NOW,
     ...over,
   }
@@ -53,6 +54,8 @@ describe('no silent zero (vuln-posture-no-silent-zero)', () => {
     ['one query failed', { vulnerabilityRows: null }, 'unknown'],
     ['coverage query failed', { runningContainers: null }, 'unknown'],
     ['unrated findings query failed', { unratedRows: null }, 'unknown'],
+    ['findings file older than three hours', { findingsAt: new Date(NOW - 3.1 * 3600_000).toISOString() }, 'stale'],
+    ['findings file without a time', { findingsAt: null }, 'unknown'],
     ['cronjob ownership query failed', { cronJobJobs: null }, 'unknown'],
     ['per-CVE metric missing while images report findings', { severityTotal: [{ metric: {}, value: 42 }], vulnerabilityRows: [] }, 'unknown'],
     ['no running inventory to compare against', { runningContainers: [] }, 'unknown'],
@@ -200,4 +203,17 @@ describe('lower-bound marker', () => {
     expect(bareBadge.map(m => m[0])).toEqual([])
     expect(barePage.map(m => m[0])).toEqual([])
   })
+})
+
+it('an unrated CVE stays open when VEX cleared it in another image, and counts as exploited', () => {
+  const s = summarisePosture(inputs({
+    vulnerabilityRows: [row('CVE-5', 'High', 'openbank-x-service')], unratedRows: [row('CVE-5', 'Unknown', 'openbank-y-service')],
+    vex: { fleet: {}, components: { 'x-service': { 'CVE-5': 'not_affected' } } }, kev: new Set(['CVE-5']),
+  }))
+  expect(s).toMatchObject({ counts: { high: 0 }, unrated: 1, kev: { count: 1 }, suppressedByVex: 1 })
+})
+
+it('says the age of the older of scan health and findings', () => {
+  const findingsAt = new Date(NOW - 90 * 60_000).toISOString()
+  expect(summarisePosture(inputs({ findingsAt }))).toMatchObject({ state: 'ok', observedAt: findingsAt })
 })

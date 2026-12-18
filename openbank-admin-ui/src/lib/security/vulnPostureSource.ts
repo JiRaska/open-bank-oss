@@ -29,7 +29,6 @@ export const QUERIES = {
   operatorScrapedAt: 'max(max_over_time(timestamp(up{job="trivy-operator"} == 1)[3h:1m]))',
   inventorySize: 'count(trivy_image_vulnerabilities)',
   severityTotal: 'sum(trivy_image_vulnerabilities{severity=~"Critical|High|Medium"})',
-  reportKeys: 'count by (namespace, resource_kind, resource_name, container_name) (trivy_image_vulnerabilities)',
   runningContainers: `kube_pod_container_info and on(namespace, pod) (kube_pod_status_phase{phase="Running"} == 1) and on(namespace, pod) (time() - kube_pod_start_time > ${COVERAGE_GRACE_S})`,
   podOwners: 'kube_pod_owner{owner_is_controller="true"}',
   cronJobJobs: 'kube_job_owner{owner_kind="CronJob"}',
@@ -126,18 +125,18 @@ async function refresh(now: number): Promise<PostureRead> {
 }
 
 async function loadPosture(now: number): Promise<PostureRead> {
-  const [operatorUp, operatorScrapedAt, inventorySize, severityTotal, file, reportKeys,
+  const [operatorUp, operatorScrapedAt, inventorySize, severityTotal, file,
     runningContainers, podOwners, cronJobJobs, vex, kev] = await Promise.all([
     settle(QUERIES.operatorUp), settle(QUERIES.operatorScrapedAt), settle(QUERIES.inventorySize),
-    settle(QUERIES.severityTotal), findingsFile(now), settle(QUERIES.reportKeys),
+    settle(QUERIES.severityTotal), findingsFile(now),
     settle(QUERIES.runningContainers), settle(QUERIES.podOwners), settle(QUERIES.cronJobJobs), vexIndex(), kevCatalogue(now),
   ])
-  const ratedRows = file?.rated ?? null, noSeverityRows = file?.noSeverity ?? null
+  const ratedRows = file?.rated ?? null, noSeverityRows = file?.noSeverity ?? null, reportKeys = file?.reportKeys ?? null
   const { rated, unrated: unratedRows } = rateByScore(noSeverityRows ?? [])
   const vulnerabilityRows = ratedRows && [...ratedRows, ...rated]
   const summary = summarisePosture({
     operatorUp, operatorScrapedAt, inventorySize, severityTotal, vulnerabilityRows: ratedRows, unratedRows: noSeverityRows, reportKeys,
-    runningContainers, podOwners, cronJobJobs, vex, kev, now,
+    runningContainers, podOwners, cronJobJobs, vex, kev, findingsAt: file?.generatedAt ?? null, now,
   })
   const counted = summary.state === 'ok' || summary.state === 'partial'
   const zix = counted ? await zoneIndex() : null

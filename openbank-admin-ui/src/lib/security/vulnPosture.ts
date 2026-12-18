@@ -187,7 +187,7 @@ export interface PostureInputs {
   severityTotal: PromSample[] | null
   /** One sample per finding and workload, from the findings file. */
   vulnerabilityRows: PromSample[] | null
-  /** Report keys: `count by (namespace,resource_kind,resource_name,container_name) (trivy_image_vulnerabilities)`. */
+  /** Containers with a report, from the same file as the findings: one scanned later is not covered yet. */
   reportKeys: PromSample[] | null
   /** Running, past-grace containers: `kube_pod_container_info` joined to running pods older than the grace. */
   runningContainers: PromSample[] | null
@@ -200,8 +200,13 @@ export interface PostureInputs {
   kev: ReadonlySet<string> | null
   /** Findings stored without a severity, as scraped. [rateByScore] places those with a score. */
   unratedRows: PromSample[] | null
+  /** When the findings file was written. */
+  findingsAt: string | null
   now: number
 }
+
+/** The file is hourly; this leaves room for one missed run. */
+export const FINDINGS_STALE_AFTER_MS = 3 * 60 * 60 * 1000
 
 /** Namespaces the operator is configured not to scan (excludeNamespaces in gitops/apps/trivy-operator.yaml). */
 export const UNSCANNED_NAMESPACES = new Set(['arc-runners', 'kube-node-lease'])
@@ -260,19 +265,21 @@ function unknown(reason: string, kevKnown: boolean, observedAt: string | null = 
 export function summarisePosture(i: PostureInputs): PostureSummary {
   const kevKnown = i.kev !== null
   if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null
-    || i.severityTotal === null || i.reportKeys === null || i.runningContainers === null || i.podOwners === null
+    || i.severityTotal === null || i.runningContainers === null || i.podOwners === null
     || i.cronJobJobs === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
-  if (i.vulnerabilityRows === null || i.unratedRows === null) return unknown('findings-unavailable', kevKnown)
+  if (i.vulnerabilityRows === null || i.unratedRows === null || i.reportKeys === null || i.findingsAt === null) return unknown('findings-unavailable', kevKnown)
   // One state per input (ADR-0408 D3), first match wins:
   //   1. scrape target absent (scaled to 0, removed)   -> unknown
   //   2. target present, no up == 1 sample (failing)   -> stale, whatever the window holds
   //   3. no successful scrape in the 3h window         -> unknown
   //   4. last successful scrape older than 2h          -> stale
+  //   5. findings file older than 3h                   -> stale
   if (i.operatorUp.length === 0) return unknown('operator-not-scraped', kevKnown)
   const scrapedAtSec = i.operatorScrapedAt.length ? Math.max(...i.operatorScrapedAt.map(s => s.value)) : NaN
-  const observedAt = Number.isFinite(scrapedAtSec) ? new Date(scrapedAtSec * 1000).toISOString() : null
+  // What is shown is as old as its oldest part.
+  const observedAt = Number.isFinite(scrapedAtSec) ? new Date(Math.min(scrapedAtSec * 1000, Date.parse(i.findingsAt))).toISOString() : null
   const stale = (reason: string): PostureSummary => ({
     state: 'stale', counts: null, unrated: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
     suppressedByVex: null, observedAt, source: 'trivy-operator', reason, coverage: null,
@@ -280,10 +287,10 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   if (!i.operatorUp.some(s => s.value === 1)) return stale('operator-down')
   if (observedAt === null) return unknown('operator-not-scraped', kevKnown)
   if (i.now - scrapedAtSec * 1000 > STALE_AFTER_MS) return stale('scrape-older-than-2h')
+  if (!(i.now - Date.parse(i.findingsAt) <= FINDINGS_STALE_AFTER_MS)) return stale('findings-older-than-3h')
   const scanned = i.inventorySize.reduce((n, s) => n + s.value, 0)
   if (scanned <= 0) return unknown('no-image-scanned-yet', kevKnown, observedAt)
-  // The per-CVE metric is a separate operator switch (metricsVulnIdEnabled). If images report
-  // findings but no per-CVE series exist, counting the rows would read as a clean zero.
+  // If images report findings but the file has none, counting the rows would read as a clean zero.
   const totalFindings = i.severityTotal.reduce((n, s) => n + s.value, 0)
   if (totalFindings > 0 && i.vulnerabilityRows.length === 0) {
     return unknown('per-cve-metric-missing', kevKnown, observedAt)

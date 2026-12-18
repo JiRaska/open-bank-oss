@@ -18,12 +18,11 @@ const w = { namespace: 'a', resource_kind: 'Pod', resource_name: 'p' }
 const answer = async (q: string) =>
   q.startsWith('up') ? [sample({})]
     : q.includes('timestamp(up') ? [sample({}, NOW / 1000)]
-          : q.startsWith('count by (namespace') ? [sample({ ...w, container_name: 'c' })]
             : q.startsWith('kube_pod_container_info') ? [sample({ namespace: 'a', pod: 'p', container: 'c' })]
               : q.startsWith('kube_') ? [] : [sample({}, 1)]
 
 const cve = (vulnerabilityID: string, severity: string, rest = {}) => ({ vulnerabilityID, severity, resource: 'lib', fixedVersion: '1', ...rest })
-const report = { metadata: { namespace: 'a', labels: { 'trivy-operator.resource.kind': 'Pod', 'trivy-operator.resource.name': 'p' } },
+const report = { metadata: { namespace: 'a', labels: { 'trivy-operator.resource.kind': 'Pod', 'trivy-operator.resource.name': 'p', 'trivy-operator.container.name': 'c' } },
   report: { registry: { server: 'r' }, artifact: { repository: 'i' }, vulnerabilities: [cve('CVE-1', 'HIGH', { title: 'A title' }), cve('CVE-2', 'UNKNOWN', { score: 9.8 }), cve('CVE-3', 'UNKNOWN'), cve('CVE-4', 'LOW')] } }
 // The script the CronJob runs, so that writer and reader are tested against each other.
 const { readFileSync } = await vi.importActual<typeof import('fs')>('fs')
@@ -70,7 +69,7 @@ it('does not keep an unknown posture', async () => {
 
 it('keeps apart images with different findings and refuses an empty or nameless inventory', async () => {
   const { parseFindingsFile } = await import('@/lib/security/vulnFindingsFile')
-  const other = { metadata: { namespace: 'b', labels: { 'trivy-operator.resource.kind': 'Pod', 'trivy-operator.resource.name': 'q' } },
+  const other = { metadata: { namespace: 'b', labels: { 'trivy-operator.resource.kind': 'Pod', 'trivy-operator.resource.name': 'q', 'trivy-operator.container.name': 'c' } },
     report: { artifact: { repository: 'other' }, vulnerabilities: [cve('CVE-9', 'CRITICAL'), cve('CVE-1', 'HIGH', { title: 'A title' })] } }
   const json = { ...JSON.parse(build([report, report, other])), generatedAt: new Date(NOW).toISOString() }
   expect(json.images).toHaveLength(2)
@@ -81,10 +80,16 @@ it('keeps apart images with different findings and refuses an empty or nameless 
   expect(() => build([{ metadata: { namespace: 'a', name: 'x' }, report: {} }])).toThrow()
 })
 
+it('a workload scanned after the file was written is not covered yet, never clean', async () => {
+  promQuery.mockImplementation(async (q: string) => q.startsWith('kube_pod_container_info')
+    ? [sample({ namespace: 'a', pod: 'p', container: 'c' }), sample({ namespace: 'a', pod: 'later', container: 'c' })] : answer(q))
+  const { readPosture } = await import('@/lib/security/vulnPostureSource')
+  expect((await readPosture(NOW)).summary).toMatchObject({ state: 'partial', coverage: { running: 2, scanned: 1 } })
+})
+
 it.each([
   ['missing', async () => { throw new Error('ENOENT') }],
   ['damaged', async () => Buffer.from('not gzip')],
-  ['older than 26 hours', async () => file(NOW - 27 * 3600_000)],
   ['dated in the future', async () => file(NOW + 3600_000)],
 ])('a findings file that is %s reads as unknown, never as clean', async (_, read) => {
   promQuery.mockImplementation(answer)

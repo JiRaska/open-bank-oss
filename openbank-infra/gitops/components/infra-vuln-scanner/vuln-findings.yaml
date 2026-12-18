@@ -125,9 +125,10 @@ data:
             index = images.setdefault((image, steps), len(images))
             name = labels.get("trivy-operator.resource.name") or (meta.get("annotations") or {}).get("trivy-operator.resource.name")
             kind = labels.get("trivy-operator.resource.kind")
-            if not name or not kind:
+            container = labels.get("trivy-operator.container.name")
+            if not name or not kind or not container:
                 raise SystemExit(f"report {meta['namespace']}/{meta['name']} names no workload")
-            workloads.append([meta["namespace"], kind, name, index])
+            workloads.append([meta["namespace"], kind, name, index, container])
         if not workloads:
             raise SystemExit("no vulnerability reports: refusing to publish an empty posture")
         return {"version": 1, "generatedAt": now, "workloads": workloads, "rows": list(rows),
@@ -153,8 +154,8 @@ metadata:
     app.kubernetes.io/name: vuln-findings
     app.kubernetes.io/part-of: admin-ui
   annotations:
-    # Budget for CronJobSuccessStale (prometheus-rules-jobs.yaml): two missed hourly runs plus slack.
-    openbank.tech/max-success-age-seconds: "10800"
+    # Budget for CronJobSuccessStale (prometheus-rules-jobs.yaml): two hourly runs.
+    openbank.tech/max-success-age-seconds: "7200"
 spec:
   schedule: "25 * * * *"
   timeZone: Etc/UTC
@@ -183,7 +184,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: publish
-              image: docker.io/alpine/k8s:1.34.12
+              image: docker.io/alpine/k8s:1.34.12@sha256:d50424976a0a888d2531f13035dce45c004ec2b6f877f233005ba35c0d61be5d
               command: ["/bin/sh", "-ec"]
               args:
                 - |
