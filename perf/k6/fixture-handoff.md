@@ -76,12 +76,14 @@ contain exactly one locally issued customer token for each Party in the owner pl
 }
 ```
 
-The bearer file must stay outside the repository and fixture handoff; the script refuses a
-relative path. Never run this mode with `--http-debug`, which prints request headers and so the
+The bearer file must stay outside the repository and fixture handoff. The script refuses only a
+relative path, which would resolve inside the repository; k6 cannot see where the repository is,
+so keeping an absolute path out of it is the operator's responsibility. Never run this mode with `--http-debug`, which prints request headers and so the
 bearer. CLI execution overrides (`--iterations`, `--vus`, `--duration`) are refused in setup.
-A loopback origin does not prove the stack is disposable: a port-forward to a shared environment
-is also loopback. What stops a write there is owner verification, which must find the prepared
-fixture's synthetic Party accounts through that same Edge before anything is posted. Customer Edge still
+Neither check proves the target is disposable. A port-forward to a shared environment is also
+loopback, and owner verification only proves the prepared synthetic Party accounts exist on the
+Edge being written to, which is true of any environment once prepared with that fixture. The
+operator must confirm the target is a disposable local stack before running this mode. Customer Edge still
 enforces its normal `ROLE_CUSTOMER`, OPA, party ownership, and Transaction path; setup does not
 mint, copy, or forward these credentials. The origin must be literal `http://127.0.0.1:<port>`
 and redirects are refused. This one-request smoke is not a capacity measurement or qualification.

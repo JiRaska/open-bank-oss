@@ -91,7 +91,8 @@ const CUSTOMER_EDGE_WRITE_ENABLED = __ENV.FIXTURE_CUSTOMER_EDGE_WRITE_MODE === "
 const CUSTOMER_EDGE_WRITE_SMOKE = __ENV.FIXTURE_CUSTOMER_EDGE_WRITE_SMOKE === "true";
 if (CUSTOMER_EDGE_WRITE_ENABLED && __ENV.FIXTURE_CUSTOMER_TOKENS_FILE
     && !__ENV.FIXTURE_CUSTOMER_TOKENS_FILE.startsWith("/")) {
-  // A relative path resolves against this script, i.e. inside the public repository.
+  // A relative path resolves against this script, i.e. inside the public repository. An absolute
+  // path inside the repository cannot be detected from k6; the operator keeps it out.
   throw new Error("FIXTURE_CUSTOMER_TOKENS_FILE must be an absolute path outside the repository");
 }
 const CUSTOMER_TOKENS_JSON = CUSTOMER_EDGE_WRITE_ENABLED && __ENV.FIXTURE_CUSTOMER_TOKENS_FILE
