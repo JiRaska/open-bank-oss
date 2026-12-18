@@ -33,7 +33,7 @@ import java.util.UUID
 import javax.sql.DataSource
 
 /**
- * Retention, erasure and real cron behaviour for client-supplied documents (V46). Real HTTP and real
+ * Retention, erasure and real cron behaviour for client-supplied documents (V48). Real HTTP and real
  * database trigger, and the REAL retention cron (shrunk to every second) — calling the
  * `@Scheduled` method directly would supply a Vert.x context the scheduler does not.
  */

@@ -189,6 +189,6 @@ je v hlavičce migrace.
 
 ## Migrace dokumentů chráněného účtu
 
-V45 zaznamenává totožnost pracovníka, který žádost podal. V46 vytváří tabulku klientských dokumentů a V47 přidává uchovávání a řízený výmaz. Migrace se aplikují v tomto pořadí a zachovávají existující historii Flyway.
+V45 zaznamenává totožnost pracovníka, který žádost podal. V47 vytváří tabulku klientských dokumentů a V48 přidává uchovávání a řízený výmaz. Migrace se aplikují v tomto pořadí a zachovávají existující historii Flyway.
 
 Výmaz odstraní obsah, jeho odvozený otisk a název souboru a volný text reference nahradí pevnou hodnotou `ERASED`. V záznamu po výmazu zůstává pracovník, čas a důvod. V téže transakci vzniká auditní událost v outboxu. Návratový postup je v hlavičkách migrací. Vymazaný obsah ze záznamu obnovit nelze.

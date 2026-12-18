@@ -70,7 +70,7 @@ data class ClientSuppliedDocument(
  */
 data class ClientDocumentErasure(val at: Instant, val by: String, val reason: ErasureReason) {
     companion object {
-        /** The only reference a tombstone may carry; V47's trigger and CHECK hold the same literal. */
+        /** The only reference a tombstone may carry; V48's trigger and CHECK hold the same literal. */
         const val ERASED_REFERENCE = "ERASED"
     }
 }
@@ -84,7 +84,7 @@ enum class ClientDocumentKind { COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY
 
 /**
  * Insert-only store with one exception: erasure clears the content, file name and reference and
- * records who, when and why (V47 trigger refuses every other UPDATE and all DELETEs).
+ * records who, when and why (V48 trigger refuses every other UPDATE and all DELETEs).
  */
 interface ClientDocumentRepository {
     suspend fun append(document: ClientSuppliedDocument): ClientSuppliedDocument

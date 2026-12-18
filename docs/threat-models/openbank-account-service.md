@@ -1467,7 +1467,7 @@ this change.
 
 **Surface.** `GET /api/v1/accounts/{accountId}/protection`, `GET /api/v1/parties/{partyId}/protection`
 (actions `account.protected.status` / `account.protected.partyStatus`) and `POST /api/v1/protected-account-requests/{id}/client-documents`
-(action `account.protected.client-document`), table `protected_account_client_documents` (V46, append-only).
+(action `account.protected.client-document`), table `protected_account_client_documents` (V47, append-only).
 
 | Threat | Mitigation |
 |---|---|
@@ -1485,10 +1485,10 @@ this change.
 ## 2026-12-15 — Client-document retention and erasure (follow-up to #18800)
 
 **Surface.** `POST /api/v1/protected-account-requests/{id}/client-documents/{documentId}/erasure`
-(action `account.protected.client-document-erase`), `ClientDocumentRetentionSweep`, migration V47.
+(action `account.protected.client-document-erase`), `ClientDocumentRetentionSweep`, migration V48.
 
-**Correction to V46.** V46's comment and the section above describe the table as append-only, with
-all UPDATE and DELETE refused. From V47, rows are never deleted and the only permitted UPDATE is
+**Correction to V47.** V47's comment and the section above describe the table as append-only, with
+all UPDATE and DELETE refused. From V48, rows are never deleted and the only permitted UPDATE is
 controlled erasure: content and `file_name` set to NULL and `reference` set to the fixed value
 `ERASED`, together with `erased_at`, `erased_by` and `erasure_reason`, every other column unchanged. A tombstone can never change again.
 
@@ -1503,7 +1503,7 @@ controlled erasure: content and `file_name` set to NULL and `reference` set to t
 
 **Residual.** Erasure cannot remove bytes from existing backups; their lifecycle remains governed by
 the platform backup/retention controls. The generated content hash is removed with the bytes, so a
-tombstone cannot prove the exact original content. Rollback restores V46's trigger and drops V47's
+tombstone cannot prove the exact original content. Rollback restores V47's trigger and drops V48's
 columns; erased content, file names and references cannot be restored. The hand-over response,
 including `reference` and `fileName`, also sits in the Redis idempotency record for up to 24 hours
 after the hand-over, so an erasure inside that window leaves that copy until its TTL ends.
