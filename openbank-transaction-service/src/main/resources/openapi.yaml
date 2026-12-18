@@ -1173,8 +1173,9 @@ components:
           type: string
           description: >-
             Open vocabulary: new codes may be added without a new API major. For a code that is not listed
-            here, a client must decide by the HTTP status and `retryable`.
-          x-extensible-enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH, RECORD_ONLY_TYPE_NOT_ALLOWED, RECORD_ONLY_JOURNAL_NOT_OWNED, SERVICE_UNAVAILABLE]
+            here, a client must decide by the HTTP status and `retryable`. The list holds this operation's own
+            codes; a factoring record without a valid configured pair gets the shared `SERVICE_UNAVAILABLE`.
+          x-extensible-enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH, RECORD_ONLY_TYPE_NOT_ALLOWED, RECORD_ONLY_JOURNAL_NOT_OWNED]
         status:
           type: integer
         retryable:
