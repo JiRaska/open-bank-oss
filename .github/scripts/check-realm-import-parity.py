@@ -164,17 +164,29 @@ def _policy_label(client_id: str, policy: dict) -> str:
     return f"{client_id}/{policy['name']} ({'; '.join(parts)})"
 
 
-def _authorizations(client: dict) -> set:
-    """Labels for one client's fine-grained authorization: enforcement, resources, policies."""
+def _owner(resource: str, owners: dict) -> str:
+    prefix = "client.resource."
+    if not resource.startswith(prefix):
+        return ""
+    return f" of {' and '.join(owners.get(resource[len(prefix):], ['no declared client']))}"
+
+
+def _authorizations(client: dict, owners: dict) -> set:
+    """Labels for one client's fine-grained authorization: enforcement, resources, policies.
+
+    `owners` maps a client's `id` to its clientId. Keycloak names a client's resource by that id, so
+    an artifact giving the id to another client moves the permission there with every name unchanged.
+    """
     settings = client.get("authorizationSettings")
     if not settings:
         return set()
     cid = client["clientId"]
-    # DISABLED and PERMISSIVE admit every confidential client, with all policies still in place.
+    # DISABLED admits every confidential client, with all policies still in place.
     enforcement = "; ".join(f"{k}: {settings.get(k)}" for k in (
         "policyEnforcementMode", "decisionStrategy", "allowRemoteResourceManagement"))
     return {f"{cid} (enabled: {client.get('authorizationServicesEnabled')}; {enforcement})"} | {
-        f"{cid}/resource {r['name']} (scopes: {_joined([s['name'] for s in r.get('scopes') or []])})"
+        f"{cid}/resource {r['name']}{_owner(r['name'], owners)} "
+        f"(scopes: {_joined([s['name'] for s in r.get('scopes') or []])})"
         for r in settings.get("resources") or []} | {
         _policy_label(cid, p) for p in settings.get("policies") or []}
 
@@ -200,6 +212,10 @@ def _names(doc: dict) -> dict:
     whole defect class this script exists for is two artifacts nobody compared.
     """
     roles = doc.get("roles", {}) or {}
+    owners = {}
+    for c in doc.get("clients") or []:
+        if c.get("id"):
+            owners.setdefault(c["id"], []).append(c["clientId"])
     role_names = {r["name"] for r in (roles.get("realm") or [])}
     for client_roles in (roles.get("client", {}) or {}).values():
         role_names |= {r["name"] for r in client_roles or []}
@@ -209,7 +225,7 @@ def _names(doc: dict) -> dict:
         "users": {u["username"] for u in (doc.get("users") or [])},
         # Read off EVERY client: the built-in realm-management client is ignored above, yet it
         # carries the permissions that let customer-edge mint a passkey session.
-        "authorizations": {a for c in (doc.get("clients") or []) for a in _authorizations(c)},
+        "authorizations": {a for c in (doc.get("clients") or []) for a in _authorizations(c, owners)},
         "composites": _composites(roles),
     }
 
@@ -458,11 +474,13 @@ def _self_test() -> int:
             "a permission without applyPolicies": granted(lambda c, s, p: p["config"].pop("applyPolicies")),
             "a permission on another scope": granted(lambda c, s, p: p["config"].update(scopes='["view"]')),
             "an affirmative permission": granted(lambda c, s, p: p.update(decisionStrategy="AFFIRMATIVE")),
+            "a permission combined differently": granted(lambda c, s, p: s.update(decisionStrategy="AFFIRMATIVE")),
+            "a policy field git does not declare": granted(owner="x"),
             "a resource missing a scope": granted(lambda c, s, p: s["resources"][0]["scopes"].pop()),
         }.items():
             check(f"an artifact with {label} must be red", run(granted(), weakened, None) == 1)
 
-        unpublished = _authorizations(granted(config={"code": "TEXT"})["clients"][0])
+        unpublished = _authorizations(granted(config={"code": "TEXT"})["clients"][0], {})
         check("other policy settings are published as a digest only",
               not any("TEXT" in a for a in unpublished) and any("sha256:" in a for a in unpublished))
         try:
@@ -470,6 +488,25 @@ def _self_test() -> int:
             failures.append("a client list that is not a list must abort")
         except SystemExit:
             pass
+
+        def client_permission(owner, other="b"):
+            """A permission on the client whose id is X; only the ids differ between variants."""
+            d = granted(lambda c, s, p: s["resources"].append({"name": "client.resource.X", "scopes": []}))
+            d["clients"] += [{"clientId": "app", "id": owner}, {"clientId": "other", "id": other}]
+            return d
+        check("a client permission on the same client must be clean",
+              run(client_permission("X"), client_permission("X"), None) == 0)
+        check("a client permission moved to another client must be red",
+              run(client_permission("X"), client_permission("b", "X"), None) == 1)
+        check("a client permission whose client has another id must be red",
+              run(client_permission("X"), client_permission("c"), None) == 1)
+
+        def realm_composite(*names):
+            d = _doc("openbank", ["R"])
+            d["roles"]["realm"][0]["composites"] = {"realm": list(names)}
+            return d
+        check("a realm role composite gaining a role must be red",
+              run(realm_composite("a"), realm_composite("a", "b"), None) == 1)
 
         def composite(*names):
             d = _doc("openbank")

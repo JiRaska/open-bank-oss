@@ -28,8 +28,8 @@ class PasskeyTokenExchangePermission(unittest.TestCase):
         self.resources = {r["name"]: {s["name"] for s in r["scopes"]} for r in settings["resources"]}
 
     def test_permissions_are_enforced(self):
-        """DISABLED or PERMISSIVE lets every confidential client act for a customer. Keycloak 26.8
-        enforces the block even without authorizationServicesEnabled; the flag states the intent."""
+        """DISABLED lets every confidential client act for a customer. Keycloak 26.8 enforces the
+        block even without authorizationServicesEnabled; the flag states the intent."""
         self.assertIs(self.clients["realm-management"]["authorizationServicesEnabled"], True)
         self.assertEqual(self.settings["policyEnforcementMode"], "ENFORCING")
         self.assertEqual(self.settings["decisionStrategy"], "UNANIMOUS")
