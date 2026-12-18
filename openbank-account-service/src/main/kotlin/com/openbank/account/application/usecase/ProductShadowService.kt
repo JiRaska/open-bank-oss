@@ -16,6 +16,7 @@ import com.openbank.account.application.port.out.ShadowLegacySourcePort
 import com.openbank.account.application.port.out.StoredRevisionIr
 import com.openbank.account.domain.model.ProductRevisionPin
 import com.openbank.libs.product.ir.ProductEvaluationException
+import com.openbank.libs.productrevision.ConsumerIrSignatureVerifier
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.PinnedRevisionLoader
 import com.openbank.libs.productrevision.PinnedRevisionUnavailableException
@@ -59,7 +60,7 @@ data class ProductShadowSources(
  */
 class ProductShadowService(
     private val sources: ProductShadowSources,
-    verifier: IrSignatureVerifierPort?,
+    private val verifier: IrSignatureVerifierPort?,
     private val comparator: OpeningShadowComparator,
     private val recorder: ProductShadowRecorder,
     private val meters: MeterRegistry? = null,
@@ -196,6 +197,7 @@ class ProductShadowService(
         // The copy must be the revision the ACCOUNT is pinned to, never only what the copy claims.
         val (pin, copy) = pinFor(stored, legacy.pin)
             ?: return notComparable(ShadowNotComparable.VERIFICATION_FAILED, label = PIN_MISMATCH)
+        seedStoredCutover(verifier, sources.copies, pin, stored)
         val revision = try {
             loadVerified(loader, inFlight, pin, copy)
         } catch (e: PinnedRevisionUnavailableException) {
@@ -276,6 +278,20 @@ internal fun pinFor(
     val json = stored.irJson ?: return null
     val signature = stored.signature ?: return null
     return identity to SignedRevisionCopy(json, identity, signature, stored.mlDsa)
+}
+
+/**
+ * ADR-0403 D5: restores the dual cutover from account's own store before a revision WITHOUT an ML-DSA half is
+ * verified, so neither a restart nor another pod's first dual revision is forgotten.
+ */
+internal suspend fun seedStoredCutover(
+    verifier: IrSignatureVerifierPort?,
+    copies: RevisionIrCopyPort,
+    pin: RevisionIdentity,
+    stored: StoredRevisionIr,
+) {
+    if (verifier !is ConsumerIrSignatureVerifier || stored.mlDsa != null) return
+    copies.firstDualRevisionNumber(pin.productCode)?.let { verifier.seedCutover(pin.productCode, it) }
 }
 
 /**

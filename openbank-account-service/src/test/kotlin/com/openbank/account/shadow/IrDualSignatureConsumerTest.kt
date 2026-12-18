@@ -20,6 +20,7 @@ import com.openbank.libs.productrevision.RevisionIdentity
 import com.openbank.libs.productrevision.RevisionLoadOutcome
 import com.openbank.libs.productrevision.SignedRevisionCopy
 import io.mockk.mockk
+import io.quarkus.runtime.Startup
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -147,6 +148,17 @@ class IrDualSignatureConsumerTest {
     fun `dual-required key without a trusted ML-DSA key is a configuration error`() {
         assertThatThrownBy { wiring(trusted = null).strictVerifier(io.quarkus.runtime.LaunchMode.TEST) }
             .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    /** [IrVerificationKeys] is `@Startup`: refusing here is refusing to boot, in every verification mode. */
+    @Test
+    fun `an extra accepted key that is not dual-required refuses to start`() {
+        for (dualRequired in listOf(null, "", "  ", ",", "product-ir-publish-v22", LEGACY)) {
+            assertThatThrownBy { wiring(dualRequired = dualRequired) }
+                .describedAs("dual-required-key-ids=%s", dualRequired)
+                .isInstanceOf(IllegalArgumentException::class.java)
+        }
+        assertThat(IrVerificationKeys::class.java.isAnnotationPresent(Startup::class.java)).isTrue()
     }
 
     private companion object {

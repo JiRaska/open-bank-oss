@@ -67,7 +67,12 @@ object IrVerificationMode {
 /**
  * Which keys a product-IR revision signature may be verified under (ADR-0403 D5, #18533). Grouped so the
  * wiring stays one verifier; nothing here is a secret (key ids and PUBLIC keys).
+ *
+ * `@Startup`, so the key set is validated at BOOT in every verification and decision mode: an accepted key
+ * other than `key-id` that is not dual-required (missing, blank or misspelled `dual-required-key-ids`) would
+ * let a revision stripped of its ML-DSA half verify, and nothing later would report it.
  */
+@Startup
 @Singleton
 class IrVerificationKeys(
     @ConfigProperty(name = "openbank.account.product-shadow.verification.key-id", defaultValue = "product-ir-publish")
@@ -85,6 +90,10 @@ class IrVerificationKeys(
     @ConfigProperty(name = "openbank.account.product-shadow.verification.ml-dsa-trusted-keys")
     private val mlDsaTrustedKeys: Optional<String>,
 ) {
+    init {
+        consumerVerifier { IrSignatureVerifierPort { _, _ -> false } }
+    }
+
     /** Absent list = the single [keyId], i.e. exactly the pre-D5 behaviour. */
     fun accepted(): Set<String> = ConsumerIrSignatureVerifier.parseKeyIds(acceptedKeyIds.orElse(keyId))
 
@@ -93,6 +102,7 @@ class IrVerificationKeys(
         classicalByKeyId = accepted().associateWith(perKey),
         trustedMlDsaKeys = ConsumerIrSignatureVerifier.parseTrustedMlDsaKeys(mlDsaTrustedKeys.orElse(null)),
         dualRequiredKeyIds = ConsumerIrSignatureVerifier.parseKeyIds(dualRequiredKeyIds.orElse(null)),
+        classicalOnlyKeyIds = setOf(keyId),
     )
 }
 

@@ -99,7 +99,7 @@ fun interface ProductIrOpeningDecision {
 class IrOpeningDecider(
     private val copies: RevisionIrCopyPort,
     private val catalog: CatalogRevisionIrPort,
-    verifier: IrSignatureVerifierPort?,
+    private val verifier: IrSignatureVerifierPort?,
     /** [OpeningShadowComparator.compare] in production; a function so a test can hand in any rule set. */
     private val compare: (ProductRevisionIr, ShadowLegacyOpening) -> List<OpeningShadowResult>,
     private val meters: MeterRegistry? = null,
@@ -134,6 +134,7 @@ class IrOpeningDecider(
         }
         if (!stored.hasIr) return refused(IrOpeningRefusal.PIN_MISMATCH)
         val (pin, copy) = pinFor(stored, opening.pin) ?: return refused(IrOpeningRefusal.PIN_MISMATCH)
+        seedStoredCutover(verifier, copies, pin, stored)
         val revision: ProductRevisionIr = try {
             loadVerified(loader, inFlight, pin, copy)
         } catch (e: PinnedRevisionUnavailableException) {
