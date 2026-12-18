@@ -33,7 +33,10 @@
 #   - under openbank-infra/gitops, the renderer secret name is referenced by at most one
 #     workload, and that workload is the fetch broker;
 #   - (ADR-0387 D7) no NetworkPolicy selecting an agent-plane pod reaches the internet, except the
-#     broker's own `openbank-fetch-broker-egress`. "Internet" is judged on parsed CIDRs: an ipBlock
+#     broker's own `openbank-fetch-broker-egress` and the policies in DECLARED_EXTERNAL_EGRESS, each
+#     bound to ONE workload and ONE named allowlist file under openbank-libs/governance/
+#     egress-allowlists/ (every public ipBlock must be an exact member, TCP 443 only; the file must
+#     hold only public ranges no wider than /16). "Internet" is judged on parsed CIDRs: an ipBlock
 #     whose cidr-minus-except leaves anything outside RFC 1918 / link-local / loopback / ULA, and
 #     any egress rule with no `to` (which admits every destination). Pod/namespace selector peers,
 #     `namespaceSelector: {}` included, are in-cluster and out of scope here;
@@ -234,24 +237,53 @@ BROKER_EGRESS = f"{BROKER}-egress"
 # of that policy must be exactly TCP 443 and every reachable network must sit inside the declared
 # set. Anything wider -- another range, another port, a rule with no `to` -- is still a finding.
 # regulatory-obligations-watcher files its findings as GitHub issues (draft.ticket), so it needs
-# the GitHub REST API and nothing else outside the cluster. The ranges are the IPv4 `api` entries
-# of https://api.github.com/meta (read 2026-12-01). GitHub can move them; a stale list fails
-# closed (issue filing errors, the fetch path is unaffected) and is fixed by re-reading /meta.
-GITHUB_API_CIDRS = (
-    "192.30.252.0/22", "185.199.108.0/22", "140.82.112.0/20", "143.55.64.0/20",
-    "20.205.243.168/32", "20.87.245.6/32", "4.237.22.34/32", "4.228.31.149/32", "20.207.73.85/32",
-    "20.27.177.116/32", "20.200.245.245/32", "20.175.192.149/32", "20.233.83.146/32", "20.29.134.17/32",
-    "20.199.39.228/32", "20.217.135.0/32", "4.225.11.201/32", "20.250.119.72/32", "4.208.26.200/32",
-    "20.26.156.210/32", "172.182.252.137/32", "4.249.131.166/32", "48.202.248.39/32", "48.204.201.2/32",
-)
-# Key: (directory, exact; namespace; policy name). Value: (workload name, image module, CIDRs).
+# the GitHub REST API and nothing else outside the cluster. Its CIDRs are NOT kept here: they live
+# in a declared, named allowlist file generated from https://api.github.com/meta (`api`, IPv4) by
+# gen-github-api-cidrs.py, re-checked weekly by github-api-cidrs-drift.yml. Every public ipBlock
+# of the bound policy must be a MEMBER of that file (exact CIDR, no `except`) -- a narrower or a
+# wider range is a finding too, so the policy and the pinned source cannot drift apart silently.
+# A stale file fails closed (issue filing errors; the fetch path is unaffected).
+EGRESS_ALLOWLIST_DIR = REPO / "openbank-libs" / "governance" / "egress-allowlists"
+GITHUB_API_ALLOWLIST = EGRESS_ALLOWLIST_DIR / "github-api-cidrs.yaml"
+
+
+class AllowlistError(Exception):
+    pass
+
+
+def load_allowlist(path: pathlib.Path) -> tuple[str, ...]:
+    """The `cidrs` of a declared egress allowlist file; every entry must be a public network."""
+    try:
+        doc = gatelib.load_yaml(path)
+    except Exception as e:  # noqa: BLE001 -- unreadable/unparseable is a finding, not a crash
+        raise AllowlistError(f"{path.name}: cannot read: {e}") from e
+    cidrs = (doc or {}).get("cidrs") if isinstance(doc, dict) else None
+    if not isinstance(cidrs, list) or not cidrs:
+        raise AllowlistError(f"{path.name}: no non-empty `cidrs` list")
+    out = []
+    for c in cidrs:
+        try:
+            n = ipaddress.ip_network(str(c))
+        except ValueError as e:
+            raise AllowlistError(f"{path.name}: {c!r} is not a CIDR: {e}") from e
+        if not n.is_global:
+            raise AllowlistError(f"{path.name}: {n} is not a public range")
+        # 0.0.0.0/0 and other huge blocks read as "global" too; a service's published API
+        # ranges are never wider than a /16 (GitHub's widest today is a /20).
+        if n.prefixlen < (16 if n.version == 4 else 32):
+            raise AllowlistError(f"{path.name}: {n} is wider than /16 (v4) or /32 (v6) — not an API allowlist")
+        out.append(str(n))
+    return tuple(out)
+
+
+# Key: (directory, exact; namespace; policy name). Value: (workload name, image module, allowlist file).
 # The exemption is bound to the WORKLOAD, not only the policy's name: the policy must select by
 # matchLabels app.kubernetes.io/name == that workload (no matchExpressions), and every agent-plane
 # workload it selects must be exactly that one. Otherwise the policy is judged like any other.
 DECLARED_EXTERNAL_EGRESS = {
     ("openbank-infra/gitops/components/regulatory-obligations-watcher",
      "regulatory-obligations-watcher", "regulatory-obligations-watcher-egress-github"):
-        ("regulatory-obligations-watcher", "openbank-regulatory-obligations-watcher", GITHUB_API_CIDRS),
+        ("regulatory-obligations-watcher", "openbank-regulatory-obligations-watcher", GITHUB_API_ALLOWLIST),
 }
 RULES_YAML = REPO / "openbank-libs" / "governance" / "rules.yaml"
 
@@ -465,7 +497,8 @@ def load_baseline(path: pathlib.Path) -> tuple[dict[str, str], list[str]]:
 
 
 def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[str],
-                     baseline: dict[str, str] | None = None) -> list[str]:
+                     baseline: dict[str, str] | None = None,
+                     allowlist_loader=load_allowlist) -> list[str]:
     findings: list[str] = []
     baseline = baseline or {}
     for path, docs in sorted(docs_by_path.items()):
@@ -567,7 +600,7 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
         declared = None
         decl_entry = DECLARED_EXTERNAL_EGRESS.get((posixpath.dirname(path), ns, name))
         if decl_entry is not None and not is_broker and not hits_broker:
-            d_wl, d_mod, d_cidrs = decl_entry
+            d_wl, d_mod, d_file = decl_entry
             selected = [k for _p, _n, wns, wlabels, k in agent_workloads if wns == ns and _selects(sel, wlabels)]
             if ((sel or {}).get("matchExpressions")
                     or ((sel or {}).get("matchLabels") or {}).get("app.kubernetes.io/name") != d_wl):
@@ -577,7 +610,11 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
                 findings.append(f"{path}: {ns}/{name} is declared for {ns}/{d_wl} ({d_mod}) but selects "
                                 f"{selected} — the exemption covers that one workload only")
             else:
-                declared = tuple(ipaddress.ip_network(c) for c in d_cidrs)
+                try:
+                    declared = frozenset(ipaddress.ip_network(c) for c in allowlist_loader(d_file))
+                except AllowlistError as e:
+                    findings.append(f"{path}: {ns}/{name} declared egress allowlist unusable — {e}")
+                    continue
         if declared is not None:
             for nets, ports, open_to in rules:
                 if open_to:
@@ -585,10 +622,10 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
                     continue
                 if _port_set(ports) != {("TCP", 443)}:
                     findings.append(f"{path}: {ns}/{name} declared external egress must be exactly TCP 443, got {ports or 'all ports'}")
-                wide = [str(n) for n in nets if not any(n.version == d.version and n.subnet_of(d) for d in declared)]
+                wide = [str(n) for n in nets if n not in declared]
                 if wide:
-                    findings.append(f"{path}: {ns}/{name} reaches {wide}, outside its declared external egress "
-                                    f"(DECLARED_EXTERNAL_EGRESS, ADR-0387 D7)")
+                    findings.append(f"{path}: {ns}/{name} reaches {wide}, not members of its declared allowlist "
+                                    f"{d_file.name} (DECLARED_EXTERNAL_EGRESS, ADR-0387 D7)")
             continue
         if not is_broker:
             if rules:
@@ -728,6 +765,15 @@ def self_test() -> int:
                          "egress": [{"to": [{"ipBlock": ip}], "ports": [{"protocol": "TCP", "port": port}]}]}}
 
     full = sorted(REQUIRED_EXCEPT)
+    # Hermetic: the declared allowlist file is replaced by a fixture, so the self-test never
+    # depends on (or vouches for) the generated file's current content.
+    FIX_CIDRS = ("192.30.252.0/22", "140.82.112.0/20", "4.237.22.34/32")
+
+    def fix_loader(_path):
+        return FIX_CIDRS
+
+    def broken_loader(path):
+        raise AllowlistError(f"{path.name}: no non-empty `cidrs` list")
     (decl_dir, decl_ns, decl_name), = DECLARED_EXTERNAL_EGRESS
     decl_dir += "/"
 
@@ -766,22 +812,26 @@ def self_test() -> int:
                                                     "x/np.yaml": [np(BROKER_EGRESS, "docs-truth-agent")]}, 1),
         ("non-agent workload internet egress ignored", {"x/w.yaml": [wl("litellm", "ai-platform", "litellm")],
                                                         "x/np.yaml": [np("litellm-egress", "ai-platform", "litellm")]}, 0),
-        ("declared external egress inside its CIDRs", decl(GITHUB_API_CIDRS[:2]), 0),
+        ("declared external egress inside its CIDRs", decl(FIX_CIDRS[:2]), 0),
         ("declared external egress, one wider range", decl(["140.82.0.0/16"]), 1),
-        ("declared external egress on port 80", decl(GITHUB_API_CIDRS[:1], port=80), 1),
+        ("declared external egress on port 80", decl(FIX_CIDRS[:1], port=80), 1),
         ("declared external egress, 0.0.0.0/0", decl(["0.0.0.0/0"]), 1),
-        ("declared name in an undeclared directory", decl(GITHUB_API_CIDRS[:1], d="openbank-infra/gitops/components/other/"), 1),
-        ("declared name in another namespace", decl(GITHUB_API_CIDRS[:1], ns="docs-truth-agent"), 1),
-        ("declared policy selecting another agent", decl(GITHUB_API_CIDRS[:1],
+        ("declared name in an undeclared directory", decl(FIX_CIDRS[:1], d="openbank-infra/gitops/components/other/"), 1),
+        ("declared name in another namespace", decl(FIX_CIDRS[:1], ns="docs-truth-agent"), 1),
+        ("declared policy selecting another agent", decl(FIX_CIDRS[:1],
             sel={"matchLabels": {"app.kubernetes.io/name": "docs-truth-agent"}},
             extra=[wl("docs-truth-agent", decl_ns, "openbank-docs-truth-agent"),
                    np("cover", decl_ns, "regulatory-obligations-watcher", cidr="10.0.0.0/8")]), 1),
-        ("declared policy also selecting a co-located agent", decl(GITHUB_API_CIDRS[:1],
+        ("declared policy also selecting a co-located agent", decl(FIX_CIDRS[:1],
             sel={"matchLabels": {}}, extra=[wl("docs-truth-agent", decl_ns, "openbank-docs-truth-agent")]), 1),
-        ("declared policy by matchExpressions", decl(GITHUB_API_CIDRS[:1],
+        ("declared policy by matchExpressions", decl(FIX_CIDRS[:1],
             sel={"matchExpressions": [{"key": "app.kubernetes.io/name", "operator": "Exists"}]}), 1),
-        ("declared name in a sub-directory of the declared dir", decl(GITHUB_API_CIDRS[:1], d=decl_dir + "sub/"), 1),
-        ("declared name in a prefix-sibling dir", decl(GITHUB_API_CIDRS[:1], d=decl_dir.rstrip("/") + "-x/"), 1),
+        ("declared name in a sub-directory of the declared dir", decl(FIX_CIDRS[:1], d=decl_dir + "sub/"), 1),
+        ("declared name in a prefix-sibling dir", decl(FIX_CIDRS[:1], d=decl_dir.rstrip("/") + "-x/"), 1),
+        # Membership, not containment: a range inside an allowlisted one is still not a member.
+        ("declared external egress, narrower than a member", decl(["140.82.113.0/24"]), 1),
+        ("declared external egress, member with an except", (lambda d: (d[decl_dir + "np.yaml"][0]["spec"]["egress"][0]["to"][0]
+            ["ipBlock"].__setitem__("except", ["192.30.253.0/24"]), d)[1])(decl(FIX_CIDRS[:1])), 1),
         ("agent pod with a private-only ipBlock", {"x/w.yaml": [agent_wl],
                                                    "x/np.yaml": [np("a", "docs-truth-agent", cidr="10.0.0.0/8")]}, 0),
     ]
@@ -922,7 +972,7 @@ def self_test() -> int:
         ("unparseable manifest", {"x/broken.yaml": None}, 1),
     ]
     for name, docs, want in ncases:
-        _f = evaluate_network(docs, mods); got = len(_f)
+        _f = evaluate_network(docs, mods, allowlist_loader=fix_loader); got = len(_f)
         if (got > 0) != (want > 0): print(_f)
         ok = (got > 0) == (want > 0)
         failed += not ok
@@ -948,6 +998,30 @@ def self_test() -> int:
             ok = (len(_f) > 0) == (want > 0)
         failed += not ok
         print(f"  {'ok ' if ok else 'BAD'} baseline/{name}: findings={len(_f)}")
+
+    # The declared allowlist file itself: unusable -> finding; private or malformed entries rejected.
+    _f = evaluate_network(decl(FIX_CIDRS[:1]), mods, allowlist_loader=broken_loader)
+    ok = any("allowlist unusable" in x for x in _f)
+    failed += not ok
+    print(f"  {'ok ' if ok else 'BAD'} allowlist/unusable allowlist file is a finding: findings={len(_f)}")
+    import tempfile
+    tmpd = pathlib.Path(tempfile.mkdtemp())
+    for label, body, want_ok in (("valid public list", "cidrs:\n  - 192.30.252.0/22\n", True),
+                                 ("private entry", "cidrs:\n  - 10.0.0.0/8\n", False),
+                                 ("default route", "cidrs:\n  - 0.0.0.0/0\n", False),
+                                 ("not a CIDR", "cidrs:\n  - api.github.com\n", False),
+                                 ("empty", "cidrs: []\n", False),
+                                 ("missing key", "source: x\n", False)):
+        f = tmpd / "a.yaml"
+        f.write_text(body)
+        try:
+            load_allowlist(f)
+            got_ok = True
+        except AllowlistError:
+            got_ok = False
+        ok = got_ok == want_ok
+        failed += not ok
+        print(f"  {'ok ' if ok else 'BAD'} allowlist/{label}: loaded={got_ok}")
 
     print("self-test:", "PASS" if not failed else f"FAIL ({failed})")
     return 1 if failed else 0
