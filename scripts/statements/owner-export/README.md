@@ -6,6 +6,8 @@ read-only sessions owned by Statement, Billing and Interest. Use the existing
 managed connection process for the correct database and schema. This directory
 contains no connection handles or credentials.
 
+For a separately authorized Ledger read, see the [journal evidence export](ledger-journal-evidence.md).
+
 Use a private working directory outside the repository. Open outputs with
 owner-only permissions (umask 077), and execute psql with `-X -qAt --set=ON_ERROR_STOP=1`.
 Pipe only the query output into the private file. The outer caller must apply its
