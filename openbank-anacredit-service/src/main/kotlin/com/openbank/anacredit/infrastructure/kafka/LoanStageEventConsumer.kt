@@ -15,7 +15,9 @@ import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
 import java.time.Clock
+import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -112,11 +114,18 @@ class LoanStageEventConsumer {
             return
         }
         val daysPastDue = node.path("daysPastDue").asInt(0)
-        // asOf is the business date the transition was assessed as-of; eventTimestamp additionally falls
-        // back to "now" if the payload omits it, so a malformed/older schema never crashes the consumer.
+        // Lending's established wire format is a LocalDate business date. Order by that date at
+        // UTC midnight, never by consumption time: a delayed older transition must remain older.
+        // Continue accepting OffsetDateTime for producers that already supply a precise timestamp;
+        // only an absent or malformed value retains the legacy injected-clock fallback.
+        val asOf = node.path("asOf").asText("")
         val eventTimestamp = runCatching {
-            OffsetDateTime.parse(node.path("asOf").asText())
-        }.getOrDefault(OffsetDateTime.now(clock))
+            LocalDate.parse(asOf).atStartOfDay().atOffset(ZoneOffset.UTC)
+        }.recoverCatching {
+            OffsetDateTime.parse(asOf)
+        }.getOrElse {
+            OffsetDateTime.now(clock)
+        }
 
         apply(
             LoanStageProjection(
