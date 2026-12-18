@@ -226,6 +226,32 @@ class BackfillPlanTest(unittest.TestCase):
                 )
                 self.assertEqual(report["unbackedCandidates"], 0)
 
+    def test_completed_search_requires_amount_in_each_currency(self):
+        for currency in ("CZK", "EUR"):
+            with self.subTest(currency=currency):
+                evidence = fixture()
+                row = transaction(currency=currency)
+                row["bookingDate"] = ENTRY
+                del row["amount"]
+                evidence["pockets"][0]["completedPages"][0]["body"].update(
+                    data=[row], count=1
+                )
+                with self.assertRaisesRegex(
+                    InvalidCapture, "completed transaction amount missing"
+                ):
+                    plan(evidence)
+                for wrong in ("12", None, True):
+                    row["amount"] = wrong
+                    with self.assertRaisesRegex(
+                        InvalidCapture, "amount must be a JSON number"
+                    ):
+                        plan(evidence)
+                row["amount"] = -12
+                with self.assertRaisesRegex(
+                    InvalidCapture, "completed transaction amount must not be negative"
+                ):
+                    plan(evidence)
+
     def test_self_transfer_is_not_assumed_to_have_one_statement_side(self):
         evidence = fixture()
         row = transaction()

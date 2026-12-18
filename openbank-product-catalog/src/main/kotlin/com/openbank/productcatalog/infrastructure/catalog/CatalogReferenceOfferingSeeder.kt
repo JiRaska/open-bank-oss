@@ -8,6 +8,8 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.product.ir.IrDayCount
+import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.productcatalog.application.GenericCatalogService
 import com.openbank.productcatalog.domain.catalog.LocalizedText
 import com.openbank.productcatalog.domain.catalog.MarketContext
@@ -106,6 +108,7 @@ class CatalogReferenceOfferingSeeder(
                     name = LocalizedText(mapOf("en" to offering.name)),
                     attributes = catalogJson.toObject(offering.attributes),
                     prices = offering.prices,
+                    behaviour = offering.behaviour?.let(catalogJson::toObject),
                 ),
                 effectiveFrom = offering.effectiveFrom,
                 effectiveTo = null,
@@ -131,6 +134,7 @@ class CatalogReferenceOfferingSeeder(
                                 definition.attributes,
                                 definition.prices,
                                 definition.effectiveFrom,
+                                definition.behaviour,
                             ),
                         ),
                         id = definition.productId,
@@ -210,6 +214,7 @@ class CatalogReferenceOfferingSeeder(
         val attributes: JsonNode,
         val prices: List<PriceComponent> = emptyList(),
         val effectiveFrom: Instant? = null,
+        val behaviour: JsonNode? = null,
     )
 
     internal data class SpecificationPlan(
@@ -341,6 +346,8 @@ class DeclarativeDepositDefinitions(
         val attributes: JsonNode,
         val prices: List<PriceComponent>,
         val effectiveDate: LocalDate,
+        /** Product IR document (ADR-0352); the seeded draft can then only be published through publish-ir. */
+        val behaviour: JsonNode? = null,
     ) {
         val productId: UUID
             get() = BankV1CatalogMapping.declaredProductId(code)
@@ -388,10 +395,37 @@ class DeclarativeDepositDefinitions(
             if (result is SchemaValidationResult.Invalid) {
                 throw IllegalArgumentException(result.violations.joinToString { it.message })
             }
+            behaviour?.let(::validateBehaviour)
+        }
+
+        private fun validateBehaviour(document: JsonNode) {
+            val ir = ProductIrParser.parse(document.toString())
+            require(ir.productCode == code) { "behaviour productCode '${ir.productCode}' is not the deposit's code" }
+            require(ir.currency == attributes.path("currency").asText()) {
+                "behaviour currency ${ir.currency} contradicts the deposit's currency"
+            }
+            val declaredRate = BankV1CatalogMapping.parseAnnualRate(
+                attributes.path("interest").path("annualRate").asText(),
+            )
+            require(ir.interest?.rate?.compareTo(declaredRate) == 0) {
+                "behaviour interest rate ${ir.interest?.rate} contradicts interest.annualRate $declaredRate"
+            }
+            val declaredDayCount = attributes.path("interest").path("dayCount").asText()
+            require(ir.interest?.dayCount == IR_DAY_COUNTS[declaredDayCount]) {
+                "behaviour day count ${ir.interest?.dayCount} contradicts interest.dayCount $declaredDayCount"
+            }
         }
     }
 
     companion object {
+        /** The deposit schema's day-count spelling to the IR's: the conventions interest-service accrues with. */
+        private val IR_DAY_COUNTS = mapOf(
+            "ACT_365" to IrDayCount.ACT_365_FIXED,
+            "ACT_360" to IrDayCount.ACT_360,
+            "ACT_ACT" to IrDayCount.ACT_ACT,
+            "THIRTY_360" to IrDayCount.THIRTY_360_BOND_BASIS,
+        )
+
         internal fun parse(mapper: ObjectMapper, stream: InputStream, source: String): List<Definition> {
             val document = stream.use(mapper::readTree)
             require(document != null && document.isArray) { "deposit definitions in $source must be an array" }

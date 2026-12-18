@@ -8,12 +8,19 @@ import com.openbank.billing.application.port.out.AccountBilling
 import com.openbank.billing.application.port.out.AccountContextPort
 import com.openbank.billing.application.port.out.AccountingClassSource
 import com.openbank.billing.application.port.out.BillingAssessmentRepository
+import com.openbank.billing.application.port.out.LedgerPostingPort
 import com.openbank.billing.application.port.out.ProductRevisionPort
 import com.openbank.billing.application.port.out.RevisionTerms
 import com.openbank.billing.domain.BillableFee
+import com.openbank.billing.domain.FeeJournalCommand
+import com.openbank.billing.domain.FeeLedgerProtocol
+import com.openbank.billing.domain.FeeReversalCommand
+import com.openbank.billing.infrastructure.outbox.BillingRecordOnlyOutbox
+import com.openbank.billing.infrastructure.outbox.LedgerOutboxEventPublisher
 import com.openbank.billing.it.PostgresRedisTestResource
+import com.openbank.libs.messaging.SyntheticTaintKafkaRail
+import com.openbank.libs.persistence.outbox.OutboxRepository
 import com.openbank.libs.product.FeeContext
-import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -33,6 +40,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.sql.DataSource
 
 /**
@@ -85,12 +93,17 @@ import javax.sql.DataSource
  */
 @QuarkusTest
 @TestProfile(BillingOutboxAtomicityIT.ChargeableFeeNoDispatchProfile::class)
-@QuarkusTestResource(PostgresRedisTestResource::class)
 class BillingOutboxAtomicityIT {
 
     class ChargeableFeeNoDispatchProfile : QuarkusTestProfile {
+        override fun disableGlobalTestResources() = true
+
+        override fun testResources(): List<QuarkusTestProfile.TestResourceEntry> =
+            listOf(QuarkusTestProfile.TestResourceEntry(PostgresRedisTestResource::class.java))
+
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "openbank.outbox.dispatch-enabled" to "false",
+            "openbank.billing.record-only-enabled" to "false",
             // A profile forces this class its own Quarkus boot, and billing's `%test` leaves
             // `quarkus.http.test-port` at the fixed default 8081. Measured: the restart re-binds
             // that port before the outgoing instance has released it and the boot dies with
@@ -102,7 +115,7 @@ class BillingOutboxAtomicityIT {
         )
 
         override fun getEnabledAlternatives(): Set<Class<*>> =
-            setOf(ResolvingAccountContext::class.java, OneChargeableFeeCatalog::class.java)
+            setOf(ResolvingAccountContext::class.java, OneChargeableFeeCatalog::class.java, CapturingLedger::class.java)
     }
 
     /** account-service + balance-service stand-in: always resolves, so nothing is skipped. */
@@ -145,11 +158,39 @@ class BillingOutboxAtomicityIT {
         )
     }
 
+    @Alternative
+    @ApplicationScoped
+    class CapturingLedger : LedgerPostingPort {
+        val charges = ConcurrentHashMap<String, FeeJournalCommand>()
+        val reversals = ConcurrentHashMap<String, FeeReversalCommand>()
+        val reversalTaint = ConcurrentHashMap<String, Boolean>()
+
+        override suspend fun post(command: FeeJournalCommand): UUID {
+            charges[command.idempotencyKey] = command
+            return UUID.nameUUIDFromBytes("posted:${command.idempotencyKey}".toByteArray(Charsets.UTF_8))
+        }
+
+        override suspend fun postReversal(command: FeeReversalCommand): UUID {
+            reversals[command.originalIdempotencyKey] = command
+            reversalTaint[command.originalIdempotencyKey] = SyntheticTaintKafkaRail.currentlyTainted()
+            return UUID.nameUUIDFromBytes(command.idempotencyKey.toByteArray(Charsets.UTF_8))
+        }
+    }
+
     @Inject
     lateinit var dataSource: DataSource
 
     @Inject
     lateinit var repository: BillingAssessmentRepository
+
+    @Inject
+    lateinit var publisher: LedgerOutboxEventPublisher
+
+    @Inject
+    lateinit var outbox: OutboxRepository
+
+    @Inject
+    lateinit var ledger: CapturingLedger
 
     @Test
     @TestSecurity(user = ACTOR_ID, roles = ["ROLE_OPERATOR"])
@@ -229,6 +270,71 @@ class BillingOutboxAtomicityIT {
                 postIntent.feeXmin,
             )
             .isNotEqualTo(postIntent.feeXmin)
+
+        dispatchReversal(idempotencyKey)
+        val command = ledger.reversals.getValue(idempotencyKey)
+        assertThat(command.ledgerProtocol).isEqualTo(FeeLedgerProtocol.LEGACY)
+        assertThat(command.originalJournalId).isNull()
+        assertThat(ledger.reversalTaint.getValue(idempotencyKey)).isFalse()
+        assertThat(recordOnlyRowsOf(idempotencyKey)).isEmpty()
+    }
+
+    @Test
+    @TestSecurity(user = ACTOR_ID, roles = ["ROLE_OPERATOR"])
+    fun `fee receipt and record-only command commit together and replay is idempotent`() {
+        val cycleId = "it-record-only-${System.nanoTime()}"
+        val accountId = UUID.randomUUID().toString()
+        assessAndPost(cycleId, accountId)
+        val feeKey = "fee-$cycleId-$accountId-$FEE_ID-$CURRENCY"
+        // A charge intent already queued when the flag was enabled is replayed after disablement.
+        seedPreviouslyQueuedTypedCharge(feeKey)
+        dispatchFeeIntent(feeKey, POST_INTENT)
+        assertThat(ledger.charges.getValue(feeKey).ledgerProtocol).isEqualTo(FeeLedgerProtocol.TYPED)
+        val journalId = checkNotNull(onVertxContext { repository.findFeeByIdempotencyKey(feeKey)?.journalId })
+        val row = recordOnlyRowsOf(feeKey).single()
+        assertThat(row.outboxXmin).isEqualTo(row.feeXmin)
+        assertThat(row.eventType).isEqualTo(BillingRecordOnlyOutbox.EVENT_TYPE)
+
+        dispatchFeeIntent(feeKey, POST_INTENT)
+        assertThat(recordOnlyRowsOf(feeKey)).containsExactly(row)
+
+        reverse(feeKey)
+        repeat(2) { dispatchReversal(feeKey) }
+        val command = ledger.reversals.getValue(feeKey)
+        assertThat(command.ledgerProtocol).isEqualTo(FeeLedgerProtocol.TYPED)
+        assertThat(command.originalJournalId).isEqualTo(journalId)
+        assertThat(ledger.reversalTaint.getValue(feeKey)).isFalse()
+
+        val rows = recordOnlyRowsOf(feeKey)
+        assertThat(rows).hasSize(2)
+        assertThat(rows.last().outboxXmin).isEqualTo(rows.last().feeXmin)
+        assertThat(rows.first().outboxXmin).isNotEqualTo(rows.last().feeXmin)
+    }
+
+    @Test
+    @TestSecurity(user = ACTOR_ID, roles = ["ROLE_OPERATOR"])
+    fun `a clean reversal request inherits confirmed synthetic fee provenance`() {
+        val cycleId = "it-tainted-fee-${System.nanoTime()}"
+        val accountId = UUID.randomUUID().toString()
+        assessAndPost(cycleId, accountId)
+        val feeKey = "fee-$cycleId-$accountId-$FEE_ID-$CURRENCY"
+        seedPreviouslyQueuedTypedCharge(feeKey, synthetic = true)
+        dispatchFeeIntent(feeKey, POST_INTENT)
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "DELETE FROM billing_outbox WHERE event_type = ? AND payload::jsonb ->> 'idempotencyKey' = ?",
+            ).use { statement ->
+                statement.setString(1, POST_INTENT)
+                statement.setString(2, feeKey)
+                assertThat(statement.executeUpdate()).isEqualTo(1)
+            }
+        }
+
+        reverse(feeKey)
+        assertThat(reversalRowsOf(feeKey).single().synthetic).isTrue()
+        repeat(2) { dispatchReversal(feeKey) }
+        assertThat(ledger.reversalTaint.getValue(feeKey)).isTrue()
+        assertThat(recordOnlyRowsOf(feeKey).map { it.synthetic }).containsExactly(true, true)
     }
 
     /**
@@ -247,6 +353,7 @@ class BillingOutboxAtomicityIT {
         val feeXmin: String,
         val outboxXmin: String,
         val eventType: String,
+        val synthetic: Boolean,
     )
 
     private fun postIntentRowsOf(cycleId: String, accountId: String): List<WriterRow> = query(POST_INTENT_SQL) {
@@ -257,17 +364,54 @@ class BillingOutboxAtomicityIT {
     private fun reversalRowsOf(idempotencyKey: String): List<WriterRow> =
         query(REVERSAL_SQL) { it.setString(1, idempotencyKey) }
 
+    private fun recordOnlyRowsOf(idempotencyKey: String): List<WriterRow> =
+        query(RECORD_ONLY_SQL) { it.setString(1, idempotencyKey) }
+
     private fun query(sql: String, bind: (java.sql.PreparedStatement) -> Unit): List<WriterRow> =
         dataSource.connection.use { connection ->
             connection.prepareStatement(sql).use { statement ->
                 bind(statement)
                 statement.executeQuery().use { rows ->
                     generateSequence { if (rows.next()) rows else null }
-                        .map { WriterRow(it.getString(1), it.getString(2), it.getString(3), it.getString(4)) }
+                        .map {
+                            WriterRow(
+                                it.getString(1),
+                                it.getString(2),
+                                it.getString(3),
+                                it.getString(4),
+                                it.getBoolean(5),
+                            )
+                        }
                         .toList()
                 }
             }
         }
+
+    private fun dispatchReversal(feeKey: String) = dispatchFeeIntent(feeKey, REVERSAL_INTENT)
+
+    private fun dispatchFeeIntent(feeKey: String, eventType: String) = onVertxContext {
+        val selected = outbox.listProcessable(100).single {
+            it.eventType == eventType && it.payload.contains(feeKey)
+        }
+        publisher.publish(selected)
+    }
+
+    private fun seedPreviouslyQueuedTypedCharge(feeKey: String, synthetic: Boolean = false) {
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                UPDATE billing_outbox
+                SET payload = jsonb_set(payload::jsonb, '{ledgerProtocol}', '"TYPED"')::text, synthetic = ?
+                WHERE event_type = ? AND payload::jsonb ->> 'idempotencyKey' = ?
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setBoolean(1, synthetic)
+                statement.setString(2, POST_INTENT)
+                statement.setString(3, feeKey)
+                assertThat(statement.executeUpdate()).isEqualTo(1)
+            }
+        }
+    }
 
     private fun assessAndPost(cycleId: String, accountId: String) {
         val posted = Given {
@@ -316,7 +460,7 @@ class BillingOutboxAtomicityIT {
         const val REVERSAL_INTENT = "billing.fee.reversal-intent.v1"
 
         val POST_INTENT_SQL = """
-            SELECT a.xmin::text, f.xmin::text, o.xmin::text, o.event_type
+            SELECT a.xmin::text, f.xmin::text, o.xmin::text, o.event_type, o.synthetic
             FROM billing_cycle_assessment a
             JOIN assessed_fee f ON f.assessment_id = a.id
             JOIN billing_outbox o ON o.aggregate_id = f.id AND o.event_type = '$POST_INTENT'
@@ -324,8 +468,17 @@ class BillingOutboxAtomicityIT {
             ORDER BY o.id
         """.trimIndent()
 
+        val RECORD_ONLY_SQL = """
+            SELECT a.xmin::text, f.xmin::text, o.xmin::text, o.event_type, o.synthetic
+            FROM assessed_fee f
+            JOIN billing_cycle_assessment a ON a.id = f.assessment_id
+            JOIN billing_outbox o ON o.aggregate_id = f.id AND o.event_type = '${BillingRecordOnlyOutbox.EVENT_TYPE}'
+            WHERE f.idempotency_key = ?
+            ORDER BY o.id
+        """.trimIndent()
+
         val REVERSAL_SQL = """
-            SELECT a.xmin::text, f.xmin::text, o.xmin::text, o.event_type
+            SELECT a.xmin::text, f.xmin::text, o.xmin::text, o.event_type, o.synthetic
             FROM assessed_fee f
             JOIN billing_cycle_assessment a ON a.id = f.assessment_id
             JOIN billing_outbox o ON o.aggregate_id = f.id AND o.event_type = '$REVERSAL_INTENT'

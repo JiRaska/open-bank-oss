@@ -6,11 +6,15 @@ package com.openbank.billing.infrastructure.outbox
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.billing.application.port.out.BillingAssessmentRepository
+import com.openbank.billing.application.port.out.BillingPocketPostingReceipt
 import com.openbank.billing.application.port.out.FeeRebillPort
 import com.openbank.billing.application.port.out.LedgerPostingPort
 import com.openbank.billing.domain.FeeJournalCommand
+import com.openbank.billing.domain.FeeLedgerProtocol
 import com.openbank.billing.domain.FeeReversalCommand
+import com.openbank.billing.infrastructure.client.BillingJournalFactory
 import com.openbank.billing.infrastructure.scheduler.BillingCloseJobs
+import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -24,6 +28,7 @@ import jakarta.ws.rs.WebApplicationException
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Message
+import java.util.UUID
 
 /**
  * The billing outbox's [OutboxEventPublisher]: unlike Kafka-publishing services (interest,
@@ -53,6 +58,7 @@ class LedgerOutboxEventPublisher @Inject constructor(
     @Channel("billing-events-out") private val emitter: MutinyEmitter<String>,
     private val meters: MeterRegistry,
     private val rebills: FeeRebillPort,
+    private val recordOnly: BillingRecordOnlyOutbox? = null,
 ) : OutboxEventPublisher {
 
     /**
@@ -70,6 +76,7 @@ class LedgerOutboxEventPublisher @Inject constructor(
 
     override suspend fun publish(entry: OutboxEntry) {
         when (entry.eventType) {
+            BillingRecordOnlyOutbox.EVENT_TYPE -> checkNotNull(recordOnly).record(entry)
             REVERSAL_INTENT_EVENT_TYPE -> publishReversal(entry)
             ANNUAL_FEE_SUMMARY_EVENT_TYPE -> publishAnnualFeeSummary(entry)
             else -> publishCharge(entry)
@@ -87,6 +94,7 @@ class LedgerOutboxEventPublisher @Inject constructor(
             currency = payload.currency,
             description = payload.description,
             accountingClass = accountingClassOf(payload.accountingClass, payload.idempotencyKey),
+            ledgerProtocol = payload.ledgerProtocol ?: FeeLedgerProtocol.LEGACY,
         )
         // A re-bill (runbook 0033) posts under its OWN new key but settles the ORIGINAL fee row - but
         // only when that pairing was approved and recorded. An outbox row is just text: a hand-written
@@ -105,13 +113,25 @@ class LedgerOutboxEventPublisher @Inject constructor(
         }
         val feeKey = rebillOf ?: payload.idempotencyKey
         val journalId = try {
-            ledger.post(command)
+            SyntheticTaintKafkaRail.withTaint(entry.synthetic) { ledger.post(command) }
         } catch (e: WebApplicationException) {
             if (!BillingCloseJobs.isClosedDayRejection(e)) throw e
             refuseClosedDay(feeKey)
             return
         }
-        assessments.markPosted(feeKey, journalId)
+        if (command.ledgerProtocol == FeeLedgerProtocol.TYPED) {
+            assessments.savePocketPostingReceipt(
+                BillingPocketPostingReceipt(
+                    feeIdempotencyKey = feeKey,
+                    ledgerTransactionId = BillingJournalFactory.transactionId(command.idempotencyKey),
+                    journalId = journalId,
+                    reversal = false,
+                    synthetic = entry.synthetic,
+                ),
+            )
+        } else {
+            assessments.markPosted(feeKey, journalId)
+        }
     }
 
     /**
@@ -140,9 +160,23 @@ class LedgerOutboxEventPublisher @Inject constructor(
             currency = payload.currency,
             reason = payload.reason,
             accountingClass = accountingClassOf(payload.accountingClass, payload.idempotencyKey),
+            ledgerProtocol = payload.ledgerProtocol ?: FeeLedgerProtocol.LEGACY,
+            originalJournalId = payload.originalJournalId,
         )
-        val reversalJournalId = ledger.postReversal(command)
-        assessments.markReversed(payload.originalIdempotencyKey, reversalJournalId)
+        val reversalJournalId = SyntheticTaintKafkaRail.withTaint(entry.synthetic) { ledger.postReversal(command) }
+        if (command.ledgerProtocol == FeeLedgerProtocol.TYPED) {
+            assessments.savePocketPostingReceipt(
+                BillingPocketPostingReceipt(
+                    feeIdempotencyKey = command.originalIdempotencyKey,
+                    ledgerTransactionId = BillingJournalFactory.transactionId(command.idempotencyKey),
+                    journalId = reversalJournalId,
+                    reversal = true,
+                    synthetic = entry.synthetic,
+                ),
+            )
+        } else {
+            assessments.markReversed(payload.originalIdempotencyKey, reversalJournalId)
+        }
     }
 
     /**
@@ -212,6 +246,7 @@ private data class FeePostIntentPayload(
      * the ledger refused into a closed day. [idempotencyKey] is then the new, recorded key.
      */
     val rebillOf: String? = null,
+    val ledgerProtocol: FeeLedgerProtocol? = null,
 )
 
 /** The `billing.fee.reversal-intent.v1` outbox payload shape (written by `BillingAssessmentRepositoryImpl`). */
@@ -226,4 +261,6 @@ private data class FeeReversalIntentPayload(
     val currency: String,
     val reason: String,
     val accountingClass: String? = null,
+    val ledgerProtocol: FeeLedgerProtocol? = null,
+    val originalJournalId: UUID? = null,
 )

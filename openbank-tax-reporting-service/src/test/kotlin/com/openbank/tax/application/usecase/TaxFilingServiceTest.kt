@@ -4,6 +4,7 @@
 
 package com.openbank.tax.application.usecase
 
+import com.openbank.libs.approval.SelfApprovalNotAllowedException
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.tax.application.port.out.ObservedRemittanceRepository
 import com.openbank.tax.application.port.out.RemittanceTotals
@@ -159,6 +160,62 @@ class TaxFilingServiceTest {
     }
 
     @Nested
+    inner class MakerChecker {
+
+        private fun assembledJuly(by: String = "maker") = TaxFilingRecord.open(july, "CZK")
+            .assemble(BigDecimal("4115"), 1, 160, by, Instant.parse("2026-08-02T06:00:00Z"))
+
+        @Test
+        fun `a second operator approves, then filing succeeds`(): Unit = runBlocking {
+            val stored = slot<TaxFilingRecord>()
+            coEvery { filings.findByPeriod(july) } returns assembledJuly()
+            coEvery { filings.save(capture(stored), 1L) } answers { stored.captured }
+
+            val approved = service.approve(july, by = "checker")
+
+            assertThat(approved.status).isEqualTo(FilingStatus.APPROVED)
+            assertThat(approved.approvedBy).isEqualTo("checker")
+            assertThat(approved.approvedAt).isEqualTo(Instant.now(clock))
+            assertThat(approved.approvedHash).isEqualTo(approved.contentHash)
+
+            coEvery { filings.findByPeriod(july) } returns approved
+            coEvery { filings.save(any(), 2L) } answers { firstArg() }
+
+            val filed = service.markFiled(july, "FU-2026-07-001", by = "checker")
+            assertThat(filed.status).isEqualTo(FilingStatus.FILED)
+            assertThat(filed.filingReference).isEqualTo("FU-2026-07-001")
+        }
+
+        @Test
+        fun `the assembler approving their own filing is refused and nothing is saved`(): Unit = runBlocking {
+            coEvery { filings.findByPeriod(july) } returns assembledJuly(by = "maker")
+
+            assertThatThrownBy { runBlocking { service.approve(july, by = "maker") } }
+                .isInstanceOf(SelfApprovalNotAllowedException::class.java)
+            coVerify(exactly = 0) { filings.save(any(), any()) }
+        }
+
+        @Test
+        fun `filing an assembled but unapproved period is refused with NOT_APPROVED`(): Unit = runBlocking {
+            coEvery { filings.findByPeriod(july) } returns assembledJuly()
+
+            assertThatThrownBy { runBlocking { service.markFiled(july, "FU-2026-07-001", by = "checker") } }
+                .isInstanceOfSatisfying(TaxConflictException::class.java) {
+                    assertThat(it.code).isEqualTo(TaxConflictException.NOT_APPROVED)
+                }
+            coVerify(exactly = 0) { filings.save(any(), any()) }
+        }
+
+        @Test
+        fun `approving an unknown period is a not-found`(): Unit = runBlocking {
+            coEvery { filings.findByPeriod(july) } returns null
+
+            assertThatThrownBy { runBlocking { service.approve(july, by = "checker") } }
+                .isInstanceOf(TaxFilingNotFoundException::class.java)
+        }
+    }
+
+    @Nested
     inner class Overdue {
 
         @Test
@@ -166,6 +223,7 @@ class TaxFilingServiceTest {
             val may = FilingPeriod(2026, 5) // due 2026-06-30 — long past on the fixed clock
             val filedMay = TaxFilingRecord.open(may, "CZK")
                 .assemble(BigDecimal("1"), 1, 1, "maker", Instant.parse("2026-07-01T06:00:00Z"))
+                .approve("checker", Instant.parse("2026-07-01T07:00:00Z"))
                 .markFiled("FU-2026-05", "checker", Instant.parse("2026-07-02T06:00:00Z"))
             val june = FilingPeriod(2026, 6) // due 2026-07-31 — past, unfiled
             val openJune = TaxFilingRecord.open(june, "CZK")

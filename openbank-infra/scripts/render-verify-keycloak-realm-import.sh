@@ -31,32 +31,15 @@
 #       its own output — a human reading a decoded JWT still has to.
 #
 # USAGE
-#   # openbank realm — every __PLACEHOLDER__ in realm-template.json needs its env var
-#   ADMINUI_CLIENT_SECRET=... ARGOCD_CLIENT_SECRET=... EDGE_CLIENT_SECRET=... \
-#   GLITCHTIP_CLIENT_SECRET=... GOALERT_CLIENT_SECRET=... MCP_OBO_CLIENT_SECRET=... \
-#   OPENBAO_CLIENT_SECRET=... SERVICES_CLIENT_SECRET=... DELEGATION_DISCLOSURE_CLIENT_SECRET=... \
-#   INTEREST_CLIENT_SECRET=... ADMIN_USER_PASSWORD=... \
-#   ACCOUNT_CLIENT_SECRET=... SDD_CLIENT_SECRET=... STANDING_ORDER_CLIENT_SECRET=... \
-#   SEPA_PAYMENT_CLIENT_SECRET=... LENDING_CLIENT_SECRET=... CLEARING_CLIENT_SECRET=... \
-#   DOMESTIC_PAYMENT_CLIENT_SECRET=... SEPA_INSTANT_CLIENT_SECRET=... SWIFT_CLIENT_SECRET=... \
-#   TRANSACTION_CLIENT_SECRET=... SETTLEMENT_CLIENT_SECRET=... FX_CLIENT_SECRET=... KYB_CLIENT_SECRET=... KYC_CLIENT_SECRET=... \
-#   ANALYTICS_SINK_CLIENT_SECRET=... BILLING_CLIENT_SECRET=... DOCUMENT_CLIENT_SECRET=... PARTY_CLIENT_SECRET=... \
-#   COPILOT_CLIENT_SECRET=... CAMPAIGN_CLIENT_SECRET=... DELEGATION_CLIENT_SECRET=... \
-#   AGENT_CLIENT_SECRET=... MCP_CLIENT_SECRET=... STATEMENT_CLIENT_SECRET=... CARD_ISSUANCE_CLIENT_SECRET=... \
-#   SYNTHETIC_CATALOG_READ_CLIENT_SECRET=... SYNTHETIC_FX_READ_CLIENT_SECRET=... TREASURY_CLIENT_SECRET=... FINREP_CLIENT_SECRET=... \
-#   TAX_REPORTING_CLIENT_SECRET=... LEDGER_PENSION_CO_CLIENT_SECRET=... PENSION_FUND_CLIENT_SECRET=... \
-#   SYNTHETIC_LEDGER_SEED_CLIENT_SECRET=... MERGE_RECORDER_CI_CLIENT_SECRET=... REGULATORY_WATCHER_CLIENT_SECRET=... \
-#   DEMO_USER_PASSWORD=... COMPLIANCE_USER_PASSWORD=... COMPLIANCE2_USER_PASSWORD=... \
-#   MARKETING_USER_PASSWORD=... \
-#   KUBERNETES_OIDC_ISSUER=https://<cluster service-account-issuer> \
-#   KUBERNETES_OIDC_CLIENT_SECRET=<JWKS client credential, any non-empty value if the API \
-#     server does not authenticate JWKS clients> \
-#   ADMIN_HOST=admin.openbank.local \
+#   # Every __PLACEHOLDER__ in the template needs the env var of the same name. Run it once
+#   # with none set: it refuses and names each missing one. The list is not repeated here
+#   # because a hand-kept copy goes stale. Pass values RAW: the script JSON-escapes them.
 #     ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh openbank
-#
-#   # openbank-customers realm
-#   CUSTOMER_EDGE_ADMIN_CLIENT_SECRET=... EDGE_WEBAUTHN_CLIENT_SECRET=... \
 #     ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh openbank-customers
+#
+#   # The boot test uses the deployed image from keycloak.yaml, so log in to its registry
+#   # first, or name another image that carries our providers:
+#     KEYCLOAK_TEST_IMAGE=<image> ./openbank-infra/scripts/render-verify-keycloak-realm-import.sh ...
 #
 #   # Keep the verified render just long enough to run `vault kv put` yourself —
 #   # otherwise a PASS shreds it and there is nothing left to point the write at:
@@ -159,6 +142,8 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 python3 - "$TEMPLATE" "$TMPFILE" "${PLACEHOLDERS[@]}" <<'PYEOF'
+import json
+import os
 import sys
 
 template_path, out_path = sys.argv[1], sys.argv[2]
@@ -166,10 +151,10 @@ placeholders = sys.argv[3:]
 
 text = open(template_path, encoding="utf-8").read()
 for ph in placeholders:
-    envname = ph.strip("_")
-    import os
-
-    text = text.replace(ph, os.environ[envname])
+    # Every placeholder sits inside a JSON string, so the value has to be escaped as one: a claim
+    # value that is itself JSON (quotes) would otherwise break the document. Supply env vars RAW.
+    value = json.dumps(os.environ[ph.strip("_")], ensure_ascii=False)[1:-1]
+    text = text.replace(ph, value)
 
 with open(out_path, "w", encoding="utf-8") as f:
     f.write(text)
@@ -218,9 +203,26 @@ if [[ -z "$KC_VERSION" ]]; then
     "against — an import test against the wrong version is worse than no test." >&2
   exit 1
 fi
-echo "Cluster runs openbank-keycloak:${CLUSTER_TAG} -> testing against public" \
-  "quay.io/keycloak/keycloak:${KC_VERSION} (the private ECR image cannot be pulled" \
-  "from an arbitrary machine; same upstream version, same import code path)."
+# The deployed image carries our own providers (openbank-infra/docker/keycloak/extension), and the
+# customers realm names one of them, so it can only be imported by that image. Prefer it; fall back
+# to the public image of the same version when it cannot be pulled. The fallback is safe: a realm
+# that needs our providers fails there, it never passes.
+PUBLIC_IMAGE="quay.io/keycloak/keycloak:${KC_VERSION}"
+CLUSTER_IMAGE="$(grep -oE '[^[:space:]"]+/openbank-keycloak:[0-9][^[:space:]"]*' "$KEYCLOAK_MANIFEST" \
+  | head -1 || true)"
+TEST_IMAGE="${KEYCLOAK_TEST_IMAGE:-}"
+if [[ -z "$TEST_IMAGE" ]]; then
+  if [[ -n "$CLUSTER_IMAGE" ]] && { docker image inspect "$CLUSTER_IMAGE" >/dev/null 2>&1 \
+      || docker pull -q "$CLUSTER_IMAGE" >/dev/null 2>&1; }; then
+    TEST_IMAGE="$CLUSTER_IMAGE"
+  else
+    TEST_IMAGE="$PUBLIC_IMAGE"
+    echo "WARN: cannot pull the deployed Keycloak image (log in to its registry, or set" \
+      "KEYCLOAK_TEST_IMAGE). Falling back to ${PUBLIC_IMAGE}, which lacks our providers:" \
+      "openbank-customers will FAIL there." >&2
+  fi
+fi
+echo "Cluster runs openbank-keycloak:${CLUSTER_TAG} -> testing against ${TEST_IMAGE}."
 
 IMPORT_LOG="$(mktemp "${TMPDIR:-/tmp}/ob-realm-import-log.XXXXXX")"
 trap 'cleanup; rm -f "$IMPORT_LOG"' EXIT INT TERM
@@ -228,8 +230,8 @@ trap 'cleanup; rm -f "$IMPORT_LOG"' EXIT INT TERM
 set +e
 docker run --rm \
   -v "${TMPFILE}:/opt/keycloak/data/import/realm.json:ro" \
-  "quay.io/keycloak/keycloak:${KC_VERSION}" \
-  start-dev --import-realm \
+  "$TEST_IMAGE" \
+  start-dev --db=dev-file --import-realm \
   >"$IMPORT_LOG" 2>&1 &
 DOCKER_PID=$!
 
@@ -263,7 +265,7 @@ echo "--- end import log ---"
 case "$STATUS" in
   imported)
     echo "PASS: ${REALM} rendered template imported cleanly against" \
-      "quay.io/keycloak/keycloak:${KC_VERSION}, zero ERROR lines."
+      "${TEST_IMAGE}, zero ERROR lines."
     echo
     if [[ "$REALM" == "openbank" ]]; then
       VAULT_KEY="openbank/keycloak-realm-import"

@@ -1,10 +1,10 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-14T23:37:55.000Z",
-  "inputFingerprint": "sha256:613472e6f061fa2c71514866d4551e7716faebb0f469937d8030b3cff41e15a8",
+  "generatedAt": "2026-12-18T00:12:54.000Z",
+  "inputFingerprint": "sha256:f72f115d004367413c6f7db225d8f9f7a2ae25773a5ee7c03a1a7915c0448187",
   "counts": {
-    "namespaces": 90,
+    "namespaces": 91,
     "networkPolicies": 178,
     "externalSecrets": 291,
     "clusterPolicies": 0
@@ -831,6 +831,15 @@
       "declared": true
     },
     {
+      "name": "trivy-system",
+      "group": "domain",
+      "role": {
+        "cs": "trivy-system",
+        "en": "trivy-system"
+      },
+      "declared": true
+    },
+    {
       "name": "vault",
       "group": "identity",
       "role": {
@@ -1160,8 +1169,8 @@
         "en": "Technical separation of workloads and legal entities"
       },
       "reality": {
-        "cs": "90 namespaců",
-        "en": "90 namespaces"
+        "cs": "91 namespaců",
+        "en": "91 namespaces"
       },
       "status": "live"
     },

@@ -208,4 +208,5 @@ HTTP authentication fixtures exercise interactive staff JWT claims alongside the
 
 - An unknown `outcomeCode` answers 400. The codes are data (`aml/decision-outcomes.provisional.json`), not an enum in the API.
 - The service submits nothing to any authority. `FILED` means a named officer recorded a filing.
+- The filing record is the FAU evidence: `filingReference` is the FAU registration number, `filedAt` the FAU submission time (not in the future, not before approval), and the optional `receiptSha256` the hex SHA-256 of the FAU receipt document (64 hex characters, stored lower-case, read back as `filingReceiptSha256`; anything else is a 400).
 - `aml.report.state_changed.v1` on `openbank.aml.events` carries `reportId`, `state` and `occurredAt` only.

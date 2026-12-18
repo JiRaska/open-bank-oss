@@ -48,6 +48,9 @@ quarkus:
     jdbc:
       url: ${JDBC_URL:jdbc:postgresql://localhost:5432/openbank_legal_process}
       max-size: 8
+      # Blocking Agroal pool: unlike the reactive clients, JDBC spans are opt-in. Without this
+      # the service emits no db.sql.table spans at all and its ADR-0273 trace evidence is empty.
+      telemetry: true
   flyway:
     migrate-at-start: true
     connect-retries: 10
