@@ -886,15 +886,20 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
 
 
 THIS_REPO = "jiraska/open-bank-oss"
-REMOTE_MARKERS = ("://", "//", "?ref=", "git@")
+# Exact canonical forms only (host + path case-insensitive); anything else is NOT this repo.
+_THIS_REPO_URL = re.compile(r"(?:https://github\.com/|git@github\.com:)jiraska/open-bank-oss(?:\.git)?", re.I)
+_HOSTLIKE = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:\d+)?/")
 
 
 def _is_this_repo(url) -> bool:
-    if not isinstance(url, str):
-        return False
-    u = url.lower().rstrip("/")
-    u = u[:-4] if u.endswith(".git") else u
-    return u.endswith(THIS_REPO) and (u.endswith("/" + THIS_REPO) or u.endswith(":" + THIS_REPO))
+    return isinstance(url, str) and _THIS_REPO_URL.fullmatch(url) is not None
+
+
+def _is_remote_ref(ref: str) -> bool:
+    """A kustomize ref that is fetched rather than read from this checkout: a URL scheme, an scp-
+    style git@ address, a ?ref= query, or a host-like first segment (github.com/...)."""
+    return ("://" in ref or ref.startswith("git@") or "?ref=" in ref or "?version=" in ref
+            or _HOSTLIKE.match(ref) is not None)
 
 
 def _app_sources(doc: dict) -> list[dict]:
@@ -991,15 +996,15 @@ def _exemption_structure_findings(docs_by_path: dict[str, list[dict] | None]) ->
                 findings.append(f"{path}: (d) kustomization sets namespace {d_ns}, the exempt namespace")
             served_ns = argo.get(kdir, (None, False))[0]
             for ref in _kustomization_refs(k, keep_remote=True):
-                if any(m in ref for m in REMOTE_MARKERS):
-                    if THIS_REPO in ref.lower() and d_dir in ref:
-                        findings.append(f"{path}: (c) kustomization references the exemption component {d_dir} "
-                                        f"through a remote URL: {ref}")
-                    if served_ns == d_ns:
+                if _is_remote_ref(ref):
+                    if THIS_REPO in ref.lower():
+                        findings.append(f"{path}: (c) kustomization fetches THIS repository remotely ({ref}) — "
+                                    f"not allowed: it could pull the exemption component past this gate")
+                    elif served_ns == d_ns:
                         findings.append(f"{path}: (e) remote ref {ref} in a kustomization applied into {d_ns}")
                     continue
                 tgt = posixpath.normpath(posixpath.join(kdir, ref))
-                if (tgt == d_dir or tgt.startswith(d_dir + "/")) and not kdir.startswith(d_dir):
+                if tgt == d_dir or tgt.startswith(d_dir + "/"):
                     findings.append(f"{path}: (c) kustomization references {ref} inside the exemption "
                                     f"component {d_dir}")
     return findings
@@ -1017,7 +1022,7 @@ def _kustomization_refs(doc, keep_remote: bool = False) -> list[str]:
                 refs.append(e)
             elif isinstance(e, dict) and isinstance(e.get("path"), str):
                 refs.append(e["path"])
-    return refs if keep_remote else [r for r in refs if not any(m in r for m in REMOTE_MARKERS)]
+    return refs if keep_remote else [r for r in refs if not _is_remote_ref(r)]
 
 
 def _exemption_namespace_findings(docs_by_path: dict[str, list[dict] | None], kns: dict[str, str]) -> list[str]:
@@ -1543,7 +1548,22 @@ def self_test() -> int:
             "openbank-infra/gitops/apps/all.yaml": [argo_app("openbank-infra/gitops/components", recurse=True, ns="misc")]}, "(c)"),
         ("(c) kustomization with a remote URL to the component", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/components/overlay2/kustomization.yaml": [{"resources": [
-                "https://github.com/JiRaska/open-bank-oss//" + ddir + "?ref=main"]}]}, "(c) kustomization references the exemption component"),
+                "https://github.com/JiRaska/open-bank-oss//" + ddir + "?ref=main"]}]}, "fetches THIS repository"),
+        ("(c) remote ref to THIS repo, any subpath", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/components/overlay3/kustomization.yaml": [{"resources": [
+                "github.com/JiRaska/open-bank-oss/openbank-infra/gitops/components/something-else?ref=main"]}]}, "fetches THIS repository"),
+        ("(c) scp-style remote ref to THIS repo", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/components/overlay3/kustomization.yaml": [{"resources": [
+                "git@github.com:JiRaska/open-bank-oss.git//x"]}]}, "fetches THIS repository"),
+        ("(c) local ref with // and .. normalizing into the component", {**decl(FIX_CIDRS[:1]),
+            "openbank-infra/gitops/components/overlay4/kustomization.yaml": [{"resources": [
+                "..//x/..//regulatory-obligations-watcher/"]}]}, "(c) kustomization references"),
+        ("(c) prefix-sibling dir kustomization referencing the component", {**decl(FIX_CIDRS[:1]),
+            ddir + "-x/kustomization.yaml": [{"resources": ["../regulatory-obligations-watcher"]}]}, "(c) kustomization references"),
+        ("(b) bound Application from a look-alike repoURL", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
+            .__setitem__("repoURL", "https://evil.example/x/jiraska/open-bank-oss.git"), d)[1])(decl(FIX_CIDRS[:1])), "not this repository"),
+        ("(b) bound Application, canonical https form accepted", (lambda d: (d["openbank-infra/gitops/apps/rw-bound.yaml"][0]["spec"]["source"]
+            .__setitem__("repoURL", "https://github.com/JiRaska/open-bank-oss"), d)[1])(decl(FIX_CIDRS[:1])), None),
         ("(d) another Application targeting the exempt namespace", {**decl(FIX_CIDRS[:1]),
             "openbank-infra/gitops/apps/other.yaml": [argo_app("openbank-infra/gitops/components/other")]}, "(d) Application"),
         ("(d) kustomization setting the exempt namespace", {**decl(FIX_CIDRS[:1]),
@@ -1562,7 +1582,7 @@ def self_test() -> int:
     ]
     for name, docs, needle in acases:
         _f = evaluate_network(docs, mods, allowlist_loader=fix_loader)
-        ok = any(needle in x for x in _f)
+        ok = (not _f) if needle is None else any(needle in x for x in _f)
         failed += not ok
         print(f"  {'ok ' if ok else 'BAD'} argo/{name}: findings={len(_f)}")
     # The Argo layer itself: own dir always, subdirs only with directory.recurse; meta wins.
