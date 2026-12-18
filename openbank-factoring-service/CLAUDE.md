@@ -12,7 +12,14 @@ keep an older image. #19283 tracks the adoption. Before it:
   two values. Otherwise the ExternalSecret fails or replaces a working secret.
 - Register the Temporal namespace and admit the service at Temporal (separate pull request, merged first).
 - Merge the factoring grants in transaction-service and ledger.
+- Scale the database to two instances before the manifests merge. Merging makes the alert rules expect two, and
+  the critical `PostgresClusterDegraded` fires while the sandbox runs one.
 - Configure and prove a database backup.
+- Delete the hand-made PodMonitor `factoring-service`. The fleet monitor covers the namespace, so both together
+  count every request twice.
+- Scale the old deployment to zero before the first rollout. V3 makes `invoice_key` mandatory and adds operation
+  kinds, and the old version can neither write the first nor read the second.
+- On a new cluster create the namespace first. The admin-ui manifests bind a role in it.
 - Apply `networkpolicy-factoring-egress.yaml` together with the new version. The hand-made policy in the cluster allows
   ledger and transaction-service only on plain HTTP, and this version calls both over mTLS on 8443. It also needs the
   `factoring-internal-tls` certificate mounted, so do not roll it onto the hand-made deployment.
@@ -33,7 +40,7 @@ keep an older image. #19283 tracks the adoption. Before it:
 ## Failed accounting operation
 
 `GET /api/v1/factoring/receivables/{id}/events` shows an `ACCOUNTING_FAILED` event with the operation id
-and the reason. Fix the cause first (closed accounting day, refused record-only binding). Then a human
+and the reason, for example `LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED`. Fix the cause first (closed accounting day, refused record-only binding). Then a human
 operator calls `POST /api/v1/factoring/accounting-operations/{id}/retry`, which finishes the same journal
 under the same idempotency key. Until then the receivable accepts no cash, credit note or recourse.
 Never edit the operation in the database.

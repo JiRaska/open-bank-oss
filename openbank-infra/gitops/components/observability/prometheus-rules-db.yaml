@@ -328,9 +328,11 @@ spec:
             namespace: vuln-intel-watcher
             cluster: vulnintel-db
             reason: rebuildable-watcher-state-pending-backup
+        # factoring proof of concept (#19283): synthetic data only. Its state cannot be rebuilt, so a
+        # backup must be proven before Argo CD adopts the directory or any real data arrives.
         - record: openbank:cnpg_backup_exempt
           expr: vector(1)
           labels:
             namespace: factoring
             cluster: factoring-db
-            reason: rebuildable-watcher-state-pending-backup
+            reason: synthetic-poc-pending-backup

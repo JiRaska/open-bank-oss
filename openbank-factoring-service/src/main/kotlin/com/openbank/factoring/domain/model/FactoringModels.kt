@@ -5,7 +5,6 @@
 package com.openbank.factoring.domain.model
 
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
@@ -33,7 +32,10 @@ value class Money private constructor(val amount: BigDecimal) : Comparable<Money
 
         operator fun invoke(amount: String, currency: String): Money {
             require(currency == "CZK") { "PoC supports CZK only" }
-            return Money(BigDecimal(amount).setScale(SCALE, RoundingMode.HALF_UP))
+            val value = BigDecimal(amount)
+            // Rounding here would silently change what somebody typed; a calculation rounds before it gets here.
+            require(value.stripTrailingZeros().scale() <= SCALE) { "Money has at most two decimal places" }
+            return Money(value.setScale(SCALE))
         }
 
         fun czk(amount: String): Money = Money(amount, "CZK")

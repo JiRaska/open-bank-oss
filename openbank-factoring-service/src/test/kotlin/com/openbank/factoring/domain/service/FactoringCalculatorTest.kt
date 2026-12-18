@@ -25,6 +25,12 @@ class FactoringCalculatorTest {
     }
 
     @Test
+    fun `an amount with a third decimal is refused instead of rounded`() {
+        assertThrows<IllegalArgumentException> { Money.czk("0.005") }
+        assertEquals(Money.czk("1.50"), Money.czk("1.500"))
+    }
+
+    @Test
     fun `rounds once using currency minor units`() {
         val quote = FactoringCalculator.quote(Money.czk("100.05"), terms)
 
