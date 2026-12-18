@@ -134,12 +134,12 @@ class ClientDocumentRepositoryImpl(
                 Array<Any?>::class.java,
             ).setParameter("request", requestId).resultList
         }
-    }.awaitSuspending().map { (id, kind, suppliedAt, erasedAt) ->
+    }.awaitSuspending().map { row ->
         ClientDocumentInventoryItem(
-            id = id as UUID,
-            kind = ClientDocumentKind.valueOf(kind as String),
-            suppliedAt = suppliedAt as Instant,
-            erasedAt = erasedAt as Instant?,
+            id = row[InventoryCol.ID] as UUID,
+            kind = ClientDocumentKind.valueOf(row[InventoryCol.KIND] as String),
+            suppliedAt = row[InventoryCol.SUPPLIED_AT].asInstant()!!,
+            erasedAt = row[InventoryCol.ERASED_AT].asInstant(),
         )
     }
 
@@ -199,6 +199,14 @@ class ClientDocumentRepositoryImpl(
             query.resultList
         }
     }.awaitSuspending().map { RetentionExpiredDocument(it[0] as UUID, it[1] as Instant) }
+}
+
+/** Column positions of the [ClientDocumentRepositoryImpl.inventory] projection. */
+private object InventoryCol {
+    const val ID = 0
+    const val KIND = 1
+    const val SUPPLIED_AT = 2
+    const val ERASED_AT = 3
 }
 
 /** Column positions of the [ClientDocumentRepositoryImpl.find] projection. */

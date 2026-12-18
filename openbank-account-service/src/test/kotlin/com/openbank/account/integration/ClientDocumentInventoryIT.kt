@@ -93,10 +93,13 @@ class ClientDocumentInventoryIT {
     }
 
     @Test
-    @TestSecurity(user = "other-staff", roles = [
-        "ROLE_OPERATOR", "ROLE_SUPERVISOR", "ROLE_ADMIN", "ROLE_VIEWER", "ROLE_AUDITOR",
-        "ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER",
-    ])
+    @TestSecurity(
+        user = "other-staff",
+        roles = [
+            "ROLE_OPERATOR", "ROLE_SUPERVISOR", "ROLE_ADMIN", "ROLE_VIEWER", "ROLE_AUDITOR",
+            "ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER",
+        ],
+    )
     @OidcSecurity(
         claims = [
             Claim(key = "azp", value = UI),
