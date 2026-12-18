@@ -11,6 +11,8 @@ ARG INGRESS_NGINX_VERSION=v1.15.1
 
 FROM registry.k8s.io/ingress-nginx/controller:${INGRESS_NGINX_VERSION}@sha256:594ceea76b01c592858f803f9ff4d2cb40542cae2060410b2c95f75907d659e1
 
+# Build steps only; the image ends as the unprivileged user below.
+# nosemgrep: dockerfile-root-user
 USER root
 RUN apk upgrade --no-cache
 

@@ -17,6 +17,8 @@ ARG GLITCHTIP_VERSION=6.2.3
 
 FROM docker.io/glitchtip/glitchtip:${GLITCHTIP_VERSION}@sha256:95e0e2d6b1bc18446902ae0cb47910cc55d7c0d6756ee901b0cd8dce9f8ef5a9
 
+# Build steps only; the image ends as the unprivileged user below.
+# nosemgrep: dockerfile-root-user
 USER root
 COPY requirements.txt /tmp/requirements.txt
 RUN set -eu; \

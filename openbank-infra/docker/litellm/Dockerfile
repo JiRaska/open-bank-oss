@@ -24,6 +24,9 @@ FROM ghcr.io/berriai/litellm:${LITELLM_VERSION}@sha256:625981c83410a3ea68eb06975
 # No `USER root` needed: the upstream image already builds and runs as root; the last line of
 # this file is what drops to uid 1000.
 
+# Distribution packages: upstream does not rebuild a released version, so take Alpine's current ones.
+RUN apk upgrade --no-cache
+
 # PyJWT: v1.99.4 shipped 2.13.0 and this file force-installed a hashed 2.14.0 wheel for
 # CVE-2026-102268. Upstream v1.104.0 ships 2.15.0 in /app/.venv, so the override is gone; the
 # assertion below keeps the floor so a future base cannot silently regress below the fix.
