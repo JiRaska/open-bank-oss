@@ -823,10 +823,11 @@ paths:
       tags: [ProtectedAccounts]
       summary: Erase the content of a client-supplied document
       description: >
-        GDPR erasure (data-subject request or legal order). The stored content and file
-        name are nulled and the stored reference is replaced by a fixed value; the row stays as a
-        tombstone recording erasedAt, erasedBy and erasureReason, and is never deleted. Compliance or legal counsel, interactive staff only. Erasing an erased document returns the existing
-        tombstone. RETENTION_EXPIRED is recorded only by the retention sweep.
+        GDPR erasure (data-subject request or legal order). The stored content and file name are
+        nulled and the stored reference is replaced by a fixed value; the row stays as a tombstone
+        recording erasedAt, erasedBy and erasureReason, and is never deleted. Compliance or legal
+        counsel, interactive staff only. Erasing an erased document returns the existing tombstone.
+        RETENTION_EXPIRED is recorded only by the retention sweep.
       operationId: eraseProtectedAccountClientDocument
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'

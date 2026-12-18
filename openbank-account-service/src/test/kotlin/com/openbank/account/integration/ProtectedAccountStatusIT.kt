@@ -196,7 +196,8 @@ class ProtectedAccountStatusIT {
         repeat(50) { index ->
             val pending = db.seedPending(party, today)
             db.sql(
-                "UPDATE protected_account_requests SET created_at = now() - interval '1 hour' + (? * interval '1 second') WHERE id = ?",
+                "UPDATE protected_account_requests SET created_at = " +
+                    "now() - interval '1 hour' + (? * interval '1 second') WHERE id = ?",
                 index,
                 pending,
             )

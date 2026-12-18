@@ -118,7 +118,8 @@ class ClientDocumentRetentionIT {
 
     private fun erasureEvents(documentId: UUID): List<JsonNode> = dataSource.connection.use { connection ->
         connection.prepareStatement(
-            "SELECT payload FROM account_outbox WHERE aggregate_id = ? AND event_type = 'ClientDocumentErased' ORDER BY created_at",
+            "SELECT payload FROM account_outbox WHERE aggregate_id = ? " +
+                "AND event_type = 'ClientDocumentErased' ORDER BY created_at",
         ).use { statement ->
             statement.setObject(1, documentId)
             statement.executeQuery().use { rows ->
@@ -216,7 +217,8 @@ class ClientDocumentRetentionIT {
         }.hasMessageContaining("append-only")
         assertThatThrownBy {
             db.sql(
-                "UPDATE protected_account_client_documents SET erased_at = NULL, erased_by = NULL, erasure_reason = NULL WHERE id = ?",
+                "UPDATE protected_account_client_documents SET erased_at = NULL, " +
+                    "erased_by = NULL, erasure_reason = NULL WHERE id = ?",
                 doc,
             )
         }.hasMessageContaining("append-only")

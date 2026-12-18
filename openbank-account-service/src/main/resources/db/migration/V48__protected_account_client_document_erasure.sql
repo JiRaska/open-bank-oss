@@ -4,8 +4,8 @@
 -- a retention period or a lawful erasure. This keeps DELETE refused (the hand-over record stays as
 -- a tombstone) and admits exactly ONE kind of UPDATE: erasure, which nulls the content and the file
 -- name, replaces the free-text reference with the fixed value 'ERASED' (either may name a person)
--- and records when, by whom and why. Every other column must stay identical, and an erased row can never change
--- again. The generated content_sha256 becomes NULL with the content; size and type stay as evidence
+-- and records when, by whom and why. Every other column must stay identical, and an erased row can
+-- never change again. The generated content_sha256 becomes NULL with the content; size and type stay as evidence
 -- of what was handed over.
 --
 -- retain_until: supplied_at + 7 years, aligned with governance.yaml retentionPolicy (the service
