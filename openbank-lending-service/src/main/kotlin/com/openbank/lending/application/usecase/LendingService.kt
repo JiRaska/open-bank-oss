@@ -2251,6 +2251,13 @@ class LendingService @Inject constructor(
         }
 
     /**
+     * `eventType` is duplicated INTO the body on purpose: anacredit-service's `LoanStageEventConsumer`
+     * reads `eventType` via `readTree(payload)` from the message BODY, and the outbox publisher puts
+     * the type only in the `ce-type` Kafka header (`OutboxKafkaHeaders`), which a String-payload
+     * consumer never sees — without the in-body copy every `loan.stage_changed` was classified
+     * IGNORED and the IFRS 9 projection never updated (caught by the anacredit→lending Pact contract,
+     * ADR-0063). Same convention as `credit.loan.transition` (TerminationService) and `loan.disbursed`.
+     *
      * partyId added for ADR-0220 D6's arrears exclusion (engagement-service's
      * LendingArrearsEventConsumer) — additive field, existing consumers (anacredit-service's
      * LoanStageEventConsumer) parse via readTree and ignore unknown fields, so this cannot break
@@ -2262,7 +2269,7 @@ class LendingService @Inject constructor(
         snapshot: ProvisioningSnapshot,
         period: String,
         record: LoanProvisioningRecord,
-    ): String = """{"aggregateType":"LOAN","aggregateId":"${loan.id.value}",""" +
+    ): String = """{"eventType":"loan.stage_changed","aggregateType":"LOAN","aggregateId":"${loan.id.value}",""" +
         """"loanId":"${loan.id.value}","partyId":"${loan.partyId}",""" +
         """"previousStage":"${prior.stage}","newStage":"${snapshot.stage}",""" +
         """"daysPastDue":${snapshot.daysPastDue},"period":"$period","asOf":"${snapshot.asOf}",""" +
