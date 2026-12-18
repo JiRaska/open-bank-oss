@@ -82,7 +82,7 @@ interface RevisionIrCopyPort {
 }
 
 /** The catalog answered with a revision other than the one asked for. Never stored, never retried. */
-class CatalogRevisionMismatchException(message: String) : RuntimeException(message)
+class CatalogRevisionMismatchException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
 /** The catalog does not know the revision (HTTP 404): permanent, completed rather than retried. */
 class CatalogRevisionNotFoundException(message: String) : RuntimeException(message)

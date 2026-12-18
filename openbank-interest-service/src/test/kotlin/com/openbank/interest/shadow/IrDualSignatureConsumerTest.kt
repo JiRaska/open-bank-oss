@@ -7,6 +7,7 @@ package com.openbank.interest.shadow
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.interest.application.port.out.CatalogRevisionMismatchException
 import com.openbank.interest.infrastructure.adapter.RestCatalogRevisionIrPort
+import com.openbank.interest.infrastructure.shadow.IrVerificationKeys
 import com.openbank.interest.infrastructure.shadow.ProductShadowWiring
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.productrevision.HmacIrSigner
@@ -51,10 +52,12 @@ class IrDualSignatureConsumerTest {
         trusted: String? = "$ML_DSA:${Base64.getEncoder().encodeToString(mlDsa.publicKey.encoded)}",
     ) = ProductShadowWiring(
         mode = "hmac",
-        keyId = LEGACY,
-        acceptedKeyIds = Optional.ofNullable(accepted),
-        dualRequiredKeyIds = Optional.ofNullable(dualRequired),
-        mlDsaTrustedKeys = Optional.ofNullable(trusted),
+        keys = IrVerificationKeys(
+            keyId = LEGACY,
+            acceptedKeyIds = Optional.ofNullable(accepted),
+            dualRequiredKeyIds = Optional.ofNullable(dualRequired),
+            mlDsaTrustedKeys = Optional.ofNullable(trusted),
+        ),
         hmacSecret = Optional.of(SECRET),
         baoAddress = "https://openbao.invalid:8203",
         role = "unused",

@@ -64,11 +64,12 @@ object IrVerificationMode {
         mode != HMAC || launchMode == LaunchMode.DEVELOPMENT || launchMode == LaunchMode.TEST
 }
 
-/** Wires the opening shadow. libs-runtime registers no beans (ADR-0320 rule 1); the producers live here. */
-@ApplicationScoped
-class ProductShadowWiring(
-    @ConfigProperty(name = IrVerificationMode.PROPERTY, defaultValue = IrVerificationMode.DISABLED)
-    private val mode: String,
+/**
+ * Which keys a product-IR revision signature may be verified under (ADR-0403 D5, #18533). Grouped so the
+ * wiring stays one verifier; nothing here is a secret (key ids and PUBLIC keys).
+ */
+@Singleton
+class IrVerificationKeys(
     @ConfigProperty(name = "openbank.account.product-shadow.verification.key-id", defaultValue = "product-ir-publish")
     private val keyId: String,
     /**
@@ -83,6 +84,24 @@ class ProductShadowWiring(
     /** ADR-0403 D5: trusted ML-DSA-87 public keys, `keyId:base64,...` (raw FIPS 204 or SPKI). */
     @ConfigProperty(name = "openbank.account.product-shadow.verification.ml-dsa-trusted-keys")
     private val mlDsaTrustedKeys: Optional<String>,
+) {
+    /** Absent list = the single [keyId], i.e. exactly the pre-D5 behaviour. */
+    fun accepted(): Set<String> = ConsumerIrSignatureVerifier.parseKeyIds(acceptedKeyIds.orElse(keyId))
+
+    /** Routes each accepted key id to [perKey] and enforces the ML-DSA-87 half per configuration. */
+    fun consumerVerifier(perKey: (String) -> IrSignatureVerifierPort) = ConsumerIrSignatureVerifier(
+        classicalByKeyId = accepted().associateWith(perKey),
+        trustedMlDsaKeys = ConsumerIrSignatureVerifier.parseTrustedMlDsaKeys(mlDsaTrustedKeys.orElse(null)),
+        dualRequiredKeyIds = ConsumerIrSignatureVerifier.parseKeyIds(dualRequiredKeyIds.orElse(null)),
+    )
+}
+
+/** Wires the opening shadow. libs-runtime registers no beans (ADR-0320 rule 1); the producers live here. */
+@ApplicationScoped
+class ProductShadowWiring(
+    @ConfigProperty(name = IrVerificationMode.PROPERTY, defaultValue = IrVerificationMode.DISABLED)
+    private val mode: String,
+    private val keys: IrVerificationKeys,
     @ConfigProperty(name = "openbank.account.product-shadow.verification.hmac-secret")
     private val hmacSecret: Optional<String>,
     @ConfigProperty(
@@ -125,27 +144,25 @@ class ProductShadowWiring(
         check(IrVerificationMode.permitted(parsed, launchMode)) {
             "${IrVerificationMode.PROPERTY}=hmac is refused in launch mode $launchMode (ADR-0352 §4)"
         }
-        if (parsed == IrVerificationMode.DISABLED) return null
-        val accepted = ConsumerIrSignatureVerifier.parseKeyIds(acceptedKeyIds.orElse(keyId))
-        val classical: Map<String, IrSignatureVerifierPort> = if (parsed == IrVerificationMode.OPENBAO) {
-            val transport = OpenBaoTransport(
-                URI.create(baoAddress),
-                caFile.map { OpenBaoTransport.pemTrustSslContext(Path.of(it)) }.orElse(null),
-            )
-            // One login and token for every accepted key: the role holds verify on each of them.
-            val tokens = CachingOpenBaoTokenSource(OpenBaoKubernetesLogin(transport, role, Path.of(saTokenPath))::login)
-            accepted.associateWith { id -> OpenBaoTransitIrSigner(transport, id, tokens) }
-        } else {
-            val secret = hmacSecret.orElseThrow {
-                IllegalStateException("${IrVerificationMode.PROPERTY}=hmac needs a verification.hmac-secret")
-            }.toByteArray(Charsets.UTF_8)
-            accepted.associateWith { id -> HmacIrSigner(secret, id) }
+        return when (parsed) {
+            IrVerificationMode.DISABLED -> null
+            IrVerificationMode.OPENBAO -> {
+                val transport = OpenBaoTransport(
+                    URI.create(baoAddress),
+                    caFile.map { OpenBaoTransport.pemTrustSslContext(Path.of(it)) }.orElse(null),
+                )
+                // One login and token for every accepted key: the role holds verify on each of them.
+                val login = OpenBaoKubernetesLogin(transport, role, Path.of(saTokenPath))
+                val tokens = CachingOpenBaoTokenSource(login::login)
+                keys.consumerVerifier { id -> OpenBaoTransitIrSigner(transport, id, tokens) }
+            }
+            else -> {
+                val secret = hmacSecret.orElseThrow {
+                    IllegalStateException("${IrVerificationMode.PROPERTY}=hmac needs a verification.hmac-secret")
+                }.toByteArray(Charsets.UTF_8)
+                keys.consumerVerifier { id -> HmacIrSigner(secret, id) }
+            }
         }
-        return ConsumerIrSignatureVerifier(
-            classicalByKeyId = classical,
-            trustedMlDsaKeys = ConsumerIrSignatureVerifier.parseTrustedMlDsaKeys(mlDsaTrustedKeys.orElse(null)),
-            dualRequiredKeyIds = ConsumerIrSignatureVerifier.parseKeyIds(dualRequiredKeyIds.orElse(null)),
-        )
     }
 
     /** The verifier for `decision-mode: ir`: any misconfiguration throws instead of degrading to null. */

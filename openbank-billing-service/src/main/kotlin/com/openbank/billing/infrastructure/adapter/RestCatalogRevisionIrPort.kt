@@ -83,6 +83,6 @@ class RestCatalogRevisionIrPort(@RestClient private val catalog: ProductCatalogR
             sig?.get("mlDsaSignature")?.takeIf(JsonNode::isTextual)?.asText(),
         )
     } catch (e: IllegalArgumentException) {
-        throw CatalogRevisionMismatchException("catalog answered a malformed ML-DSA half: ${e.message}")
+        throw CatalogRevisionMismatchException("catalog answered a malformed ML-DSA half", e)
     }
 }

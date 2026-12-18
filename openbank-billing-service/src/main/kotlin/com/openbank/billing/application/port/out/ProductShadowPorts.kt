@@ -72,7 +72,7 @@ interface RevisionIrCopyPort {
  * The catalog answered with a revision other than the one asked for. Never stored, never retried: the
  * copy would be filed under an id it does not belong to.
  */
-class CatalogRevisionMismatchException(message: String) : RuntimeException(message)
+class CatalogRevisionMismatchException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
 /** The catalog could not answer (transport, HTTP status or an unreadable body); the input is retried. */
 class CatalogRevisionUnavailableException(message: String, cause: Throwable) : RuntimeException(message, cause)
