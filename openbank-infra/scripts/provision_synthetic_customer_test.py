@@ -54,6 +54,7 @@ printf '%s\n' "$*" >>"$CALLS"
 case "$*" in
   *"config current-context"*) echo "$TEST_CONTEXT" ;;
   *port-forward*) exec /bin/sleep 15 ;;
+  *'get secret openbao-tls'*) printf '%s' LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg== ;;
   *'get pods'*) echo keycloak-mock ;;
   *'config credentials'*) cat >/dev/null ;;
   *'get clients/transfer-client/service-account-user'*'--fields id'*) echo transfer-user ;;
@@ -84,6 +85,8 @@ printf 'bao %s\n' "$*" >>"$CALLS"
 case "$*" in
   'login '*) echo mock-login-token ;;
   'kv get '*|'kv put '*)
+    # #18710: the local CLI reaches OpenBao over TLS, verifying against the listener's CA.
+    if [[ "${BAO_ADDR:-}" == http://* ]] || { [[ -n "${BAO_ADDR:-}" ]] && ! grep -q 'BEGIN CERTIFICATE' "${BAO_CACERT:-/dev/null}"; }; then exit 93; fi
     [[ "${BAO_TOKEN:-}" == "$EXPECTED_BAO_TOKEN" ]] || exit 96
     case "$*" in
       'kv get '*)
