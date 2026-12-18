@@ -146,22 +146,8 @@ class PostgresGenericCatalogRepository(
         }.map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
 
     override suspend fun listOfferingsDeclaring(capability: String, country: String): List<ProductOffering> =
-        sessions.withSession { session ->
-            session.createNativeQuery(
-                """
-                SELECT o.* FROM catalog_offerings o
-                WHERE o.market -> 'countries' @> to_jsonb(CAST(:country AS text))
-                  AND EXISTS (
-                    SELECT 1 FROM catalog_revisions r
-                    WHERE r.offering_id = o.id
-                      AND r.state IN ('PUBLISHED', 'SUPERSEDED')
-                      AND r.content -> 'attributes' ->> 'capability' = :capability
-                  )
-                ORDER BY o.code, o.id
-                """.trimIndent(),
-                CatalogOfferingEntity::class.java,
-            ).setParameter("country", country).setParameter("capability", capability).resultList
-        }.map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
+        sessions.withSession { it.offeringsDeclaring(capability, country) }
+            .map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
 
     /**
      * An offering has at most one open draft (V11 `uq_catalog_revisions_single_draft`). The check
@@ -621,6 +607,23 @@ class PostgresGenericCatalogRepository(
         approvalPolicy = policy,
     )
 
+    private fun ProductSpecification.toEntity() = CatalogSpecificationEntity().also {
+        it.id = id
+        it.code = code
+        it.schemaId = schemaRef.id
+        it.schemaVersion = schemaRef.version
+        it.createdAt = createdAt
+        it.revision = revision
+    }
+
+    private fun CatalogSpecificationEntity.toDomain() = ProductSpecification(
+        id = id,
+        code = code,
+        schemaRef = SchemaRef(schemaId, schemaVersion),
+        createdAt = createdAt,
+        revision = revision,
+    )
+
     private fun ProductOffering.toEntity() = CatalogOfferingEntity().also {
         it.id = id
         it.specificationId = specificationId
@@ -681,4 +684,14 @@ class PostgresGenericCatalogRepository(
     )
 
     private fun SchemaRef.key(): String = "$id:$version"
+
+    private fun eventHeaders(event: CatalogChangeEvent): JsonObject = JsonObject(
+        mapOf(
+            "ce_specversion" to "1.0",
+            "ce_id" to event.eventId.toString(),
+            "ce_source" to "openbank-product-catalog",
+            "ce_type" to event.eventType,
+            "content-type" to "application/json",
+        ),
+    )
 }
