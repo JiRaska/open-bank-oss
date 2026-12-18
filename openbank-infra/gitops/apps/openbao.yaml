@@ -34,8 +34,9 @@ spec:
       valuesObject:
         global:
           # #18710 phase 2: every listener is TLS. The chart derives the scheme of
-          # BAO_ADDR / BAO_API_ADDR, the liveness httpGet probe and the Service port
-          # NAMES (`https`, `https-rep`) from this switch. No ingress — ClusterIP only.
+          # BAO_ADDR / BAO_API_ADDR and the Service port NAMES (`https`, `https-rep`) from
+          # this switch; the readiness probe follows BAO_ADDR. No liveness probe is rendered.
+          # No ingress — ClusterIP only.
           tlsDisable: false
         injector:
           enabled: false
@@ -127,8 +128,9 @@ spec:
                 }
 
                 service_registration "kubernetes" {}
-          # In-pod `bao` (the readiness probe, `kubectl exec openbao-0 -- bao ...`) verifies the
-          # listener against the issuing CA; the cert carries localhost + 127.0.0.1 SANs.
+          # In-pod `bao` (`kubectl exec openbao-0 -- bao ...`) verifies the listener against the
+          # issuing CA; the cert carries localhost + 127.0.0.1 SANs. The chart's readiness probe
+          # passes -tls-skip-verify, so it does not check the certificate.
           extraEnvironmentVars:
             BAO_CACERT: /openbao/tls/ca.crt
           # #18710 phase 2: OpenBao reads the listener cert only at start and on SIGHUP, and the
