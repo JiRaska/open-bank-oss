@@ -178,6 +178,47 @@ test_customer_device_revocation_requires_the_app_session if {
 	decision.allow == true
 }
 
+# Both realm clients, with and without the PEP's marker, holding every role a realm gives them.
+machine_callers := [principal |
+	some client in ["openbank-edge", "openbank-services", "openbank-pension"]
+	some marker in [{"service_account": true, "client_id": client}, {}]
+	principal := object.union(
+		{"id": sprintf("service-account-%s", [client]), "type": "HUMAN", "roles": ["ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN"]},
+		marker,
+	)
+]
+
+test_no_machine_revokes_a_device if {
+	count(machine_callers) == 6
+	every principal in machine_callers {
+		not rest.allow.allow with input as {"principal": principal, "action": "device.revoke", "resource": {"id": "party-owner"}}
+			with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
+	}
+}
+
+test_edge_still_enrolls_and_lists_devices if {
+	every action in {"device.enroll", "device.list"} {
+		decision := rest.allow with input as {"principal": machine_callers[0], "action": action, "resource": {"id": "party-owner"}}
+			with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
+		decision.allow == true
+	}
+}
+
+test_people_still_revoke_devices if {
+	every role in {"ROLE_OPERATOR", "ROLE_ADMIN"} {
+		decision := rest.allow with input as {
+			"principal": {"service_account": false, "id": "alice", "type": "HUMAN", "roles": [role]},
+			"action": "device.revoke",
+			"resource": {"id": "party-owner"},
+		}
+			with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
+		decision.allow == true
+	}
+	customer := rest.allow with input as self_revocation(app_session)
+		with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
+	customer.allow == true
+}
+
 # Only customer self-revocation is exempt from the money-path obligation.
 test_customer_can_request_own_device_revocation if {
 	decision := rest.allow with input as {

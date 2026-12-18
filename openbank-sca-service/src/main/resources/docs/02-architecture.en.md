@@ -129,8 +129,9 @@ Notification consumer before the SCA producer.
 A customer revoking one of their own SCA devices presents an approved `DEVICE_REVOCATION` challenge
 in `X-SCA-Challenge-Id`.
 
-- **Who.** Any caller that is the party itself, whatever roles its token holds. For staff and
-  machine callers nothing changes: the header is ignored, neither validated nor spent.
+- **Who.** Any caller that is the party itself, whatever roles its token holds. For staff
+  nothing changes: the header is ignored, neither validated nor spent. Machine identities,
+  customer-edge included, are refused by policy (403); they still enrol and list devices.
 - **Linking.** Initiate requires `dynamicLinkingData.deviceId` and nothing else. The device signs
   `challengeId|decision|DEVICE_REVOCATION|deviceId`, so an approval for one device cannot revoke
   another. No other purpose accepts `deviceId`.

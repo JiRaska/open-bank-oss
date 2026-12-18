@@ -132,7 +132,8 @@ Zákazník, který odebírá vlastní SCA zařízení, předkládá schválenou 
 v hlavičce `X-SCA-Challenge-Id`.
 
 - **Kdo.** Každý volající, který je sám danou party, bez ohledu na role v tokenu. Pro zaměstnance
-  a strojové volající se nic nemění: hlavičku služba ignoruje, neověřuje ji ani nespotřebuje.
+  se nic nemění: hlavičku služba ignoruje, neověřuje ji ani nespotřebuje. Strojové identity včetně
+  customer-edge odmítne politika (403); zapisovat a vypisovat zařízení mohou dál.
 - **Vazba.** Inicializace vyžaduje `dynamicLinkingData.deviceId` a nic dalšího. Zařízení podepisuje
   `challengeId|decision|DEVICE_REVOCATION|deviceId`, takže schválení pro jedno zařízení neodebere
   jiné. Žádný jiný účel `deviceId` nepřijme.

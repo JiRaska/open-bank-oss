@@ -385,7 +385,8 @@ class ScaResource(
     /**
      * Revoke a device credential. A caller that IS the party must present an approved
      * DEVICE_REVOCATION challenge for exactly this device (#19204), whatever roles the token holds; it
-     * is spent in the revocation's transaction. For every other caller the header is not read at all.
+     * is spent in the revocation's transaction. For staff the header is not read at all,
+     * and policy refuses machine identities (`sca_rest_ext.rego`).
      */
     @DELETE
     @Path("/parties/{partyId}/devices/{deviceId}")

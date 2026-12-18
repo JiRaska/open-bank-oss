@@ -11,7 +11,8 @@
 #   scaChallenge.consume  — spend an approved challenge (ADR-0021 settlement gate)
 #   device.enroll         — enrol a device credential (#partyId)
 #   device.list           — list a party's device credentials (#partyId)
-#   device.revoke         — revoke a credential and cancel its unconsumed approvals (#partyId)
+#   device.revoke         — revoke a credential and cancel its unconsumed approvals (#partyId);
+#                           people only, refused to every machine below
 #
 # Base rest.rego already grants: operator-read-any / compliance-read-any for
 # *.read + *.list, party-self-service for device.list when the JWT sub equals
@@ -40,6 +41,16 @@ customer_revokes_own_device if {
     input.action == "device.revoke"
     input.principal.id == input.resource.id
     customer_app_session
+}
+
+# No machine revokes a device (#19204). Base edge-service-notification grants the edge the whole
+# device.* family, and sca-service ignores the step-up header for a caller that is not the party, so
+# without this veto an edge route could revoke a customer's device with no second factor. Enrolling
+# and listing stay granted. principal_is_machine, not machine_grant_ok: an input without the
+# service_account marker counts as a machine here, so a missing marker refuses instead of admitting.
+prohibited if {
+    input.action == "device.revoke"
+    principal_is_machine
 }
 
 # Operators and admins may perform ANY SCA challenge lifecycle operation — the ops

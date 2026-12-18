@@ -84,8 +84,8 @@ is the **authentication assurance gate** for payments and consent — defeating 
   failure spends and revokes nothing; (4) a device enrolled less than 72 h ago cannot approve, the
   rule `MCP_CLIENT_CONNECT` already has; (5) the generic consume endpoint refuses the purpose for
   every caller. Unknown and foreign devices answer the same 404 and leave the challenge unspent,
-  and so do unknown and foreign challenges. Staff and machine callers behave as before: the header
-  is ignored for them, neither validated nor spent. Evidence: `DEVICE_REVOKED` names the challenge
+  and so do unknown and foreign challenges. Staff behave as before: the header is
+  ignored for them, neither validated nor spent. Evidence: `DEVICE_REVOKED` names the challenge
   and the approving credential (null for staff), and spending one emits the same audit event as the
   consume endpoint, after the commit.
   **Policy.** `device-self-revocation` now also requires the bank's own app session
@@ -93,6 +93,10 @@ is the **authentication assurance gate** for payments and consent — defeating 
   token or one issued to another client is refused. `AuthorizeInterceptor` reports the two claims
   for this action because the endpoint asks for them. The clause exempts only this caller from the
   operator approval obligation.
+  **Machines are refused.** `edge-service-notification` granted customer-edge the whole `device.*`
+  family, so an edge route could have revoked a customer's device with no second factor. Policy now
+  prohibits `device.revoke` to every machine identity, and an input without the machine marker
+  counts as a machine. Enrolling and listing stay granted to the edge. No caller used the grant.
   **Staff four-eyes is wired but inactive.** `authz.four-eyes.enforce` defaults to false and no
   sca-service manifest sets it, so today one operator can revoke a customer's device alone. The
   two-principal path is exercised only by tests that switch it on.
@@ -106,9 +110,9 @@ is the **authentication assurance gate** for payments and consent — defeating 
   **Residuals.** Enrolment still needs only a token; the 72 h floor delays a thief who enrols a
   device but does not stop one who keeps the token and goes unnoticed that long. A customer whose
   only device is lost or younger than 72 h must go through support. This service trusts the staff
-  realm only, and customer-edge calls it with its own identity, for which the header is ignored. So an
-  edge route that revoked with that identity would bypass this control. No such route exists today
-  and none may be added until this service can enforce the step-up for it. Reachability, read from
+  realm only, and policy refuses customer-edge's own identity, so no customer can reach this
+  operation yet. A future customer route must carry the customer's own token, or a newly designed
+  proof of the customer's approval, never the edge's identity alone. Reachability, read from
   the GitOps manifests: no public route names this service and its NetworkPolicy admits only listed
   in-cluster callers; no caller in this repository revokes a device on a customer's behalf.
   Rollback: V18 is additive and must be retained; let open `DEVICE_REVOCATION` challenges expire

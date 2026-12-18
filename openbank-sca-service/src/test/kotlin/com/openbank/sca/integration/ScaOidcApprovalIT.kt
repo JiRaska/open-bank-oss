@@ -223,6 +223,11 @@ class ScaOidcApprovalIT {
         execute("UPDATE sca_enrolled_devices SET created_at = now() - interval '73 hours' WHERE id = '$ownDevice'")
         signPayload(edge, challenge, credentialId, keys, payload, 200)
 
+        // No machine revokes, with or without the approval: policy refuses the edge's own identity,
+        // which the same token just enrolled the device with.
+        given().auth().oauth2(edge).delete("$ownPath/$ownDevice").then().statusCode(403)
+        given().auth().oauth2(edge).header("X-SCA-Challenge-Id", challenge).delete("$ownPath/$ownDevice")
+            .then().statusCode(403)
         // With the valid approval in hand, the token itself is still refused by the OPA policy.
         refused.forEach {
             given().auth().oauth2(it).header("X-SCA-Challenge-Id", challenge).delete("$ownPath/$ownDevice")

@@ -248,7 +248,8 @@ paths:
         must own the party; the money-path four-eyes policy also applies in enforced mode.
 
         Since 1.22.0 a caller that is the party itself must present an approved DEVICE_REVOCATION
-        challenge for exactly this device; before, its token was enough. The challenge is spent in the revocation's transaction: if either
+        challenge for exactly this device; before, its token was enough. Machine identities are
+        refused by policy (403): a customer route must carry the customer's own token. The challenge is spent in the revocation's transaction: if either
         fails, neither happens. Revoking an already revoked device spends nothing.
       operationId: revokeScaDevice
       parameters:
@@ -258,8 +259,8 @@ paths:
           required: false
           description: >-
             The approved DEVICE_REVOCATION challenge (a UUID). Required when the caller is the party
-            itself, whatever roles it holds; absent or malformed is then a 400. For staff and
-            machine callers the header is ignored: neither validated nor spent.
+            itself, whatever roles it holds; absent or malformed is then a 400. For staff the header is
+            ignored: neither validated nor spent.
           schema: {type: string}
         - name: partyId
           in: path
@@ -281,7 +282,7 @@ paths:
         '401':
           description: Authentication required
         '403':
-          description: Ownership or authorization policy rejected the request
+          description: Ownership or authorization policy rejected the request; always for a machine identity
         '404':
           description: No such device, or no such challenge, belongs to the party
         '409':
