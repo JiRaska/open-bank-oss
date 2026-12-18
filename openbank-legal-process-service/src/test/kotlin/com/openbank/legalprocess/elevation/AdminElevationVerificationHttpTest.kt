@@ -5,6 +5,7 @@ package com.openbank.legalprocess.elevation
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.legalprocess.LegalInboxDatabase
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.common.http.TestHTTPResource
@@ -48,6 +49,9 @@ class AdminElevationVerificationHttpTest {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    lateinit var registry: MeterRegistry
+
     @TestHTTPResource("/api/v1/internal/admin-elevations")
     lateinit var api: URI
 
@@ -85,12 +89,15 @@ class AdminElevationVerificationHttpTest {
         assertEquals(id.toString(), json.readTree(found.body())["id"].asText())
         assertEquals(false, json.readTree(found.body()).has("reason"), "the reason never leaves legal-process")
 
+        val before = admitted("WRITE")
         assertEquals(200, use(id, TARGET_SUB).statusCode())
         assertEquals(1L, uses(id, "account-service:%"), "the use is chained with the calling service")
+        assertEquals(before + 1, admitted("WRITE"), "a remote use feeds the in-use alert")
 
         assertEquals(409, use(id, OTHER_SUB).statusCode(), "a spoofed id of another admin is refused")
         assertEquals(409, use(UUID.randomUUID(), TARGET_SUB).statusCode(), "an unknown id is refused")
         assertEquals(1L, uses(id, "%"), "refused uses do not chain")
+        assertEquals(before + 1, admitted("WRITE"), "refused uses are not counted")
 
         store.end(TARGET_SUB)
         assertEquals(404, live(TARGET_SUB).statusCode(), "ended: nothing to elevate")
@@ -209,6 +216,9 @@ class AdminElevationVerificationHttpTest {
         assertEquals(before + 1, headSeq(), "the failed append burned no number; audit-service rejects a gap")
         assertHeadMatchesLog()
     }
+
+    private fun admitted(access: String): Double =
+        registry.get("openbank.legal.admin.elevation.requests").tag("access", access).counter().count()
 
     private fun headSeq(): Long = dataSource.connection.use { db ->
         db.createStatement().use { st ->

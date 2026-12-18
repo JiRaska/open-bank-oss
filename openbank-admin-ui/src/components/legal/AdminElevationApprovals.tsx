@@ -12,10 +12,12 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { EmptyState, LoadingState, StatusBadge } from '@/components/ui'
 import { canDecideElevation, pendingElevationSchema, type PendingElevation } from '@/lib/legal/elevation'
 import { postJson } from '@/lib/legal/ui'
+import { ageSeconds, formatRelativeAge } from '@/lib/test-intelligence-last-run'
+import { formatDate } from '@/lib/utils'
 import { z } from 'zod'
 
 type Decision = 'approve' | 'reject'
-type Load = PendingElevation[] | null | 'unavailable'
+type Load = { rows: PendingElevation[]; readAt: number } | null | 'unavailable'
 
 export async function fetchPendingElevations(): Promise<PendingElevation[] | 'unavailable'> {
   try {
@@ -29,14 +31,16 @@ export async function fetchPendingElevations(): Promise<PendingElevation[] | 'un
 }
 
 export function AdminElevationApprovalsView({
-  pending, busy, message, onDecide,
+  pending, now, busy, message, onDecide,
 }: {
   pending: PendingElevation[]
+  /** When the list was read: ages are as of that moment. */
+  now: number
   busy: string | null
   message: string
   onDecide: (id: string, decision: Decision) => void
 }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   if (pending.length === 0) {
     return <EmptyState title={t('Žádné žádosti nečekají na schválení', 'No requests awaiting approval')} />
   }
@@ -47,6 +51,7 @@ export function AdminElevationApprovalsView({
         <thead>
           <tr>
             <th scope="col">{t('Žadatel', 'Requester')}</th>
+            <th scope="col">{t('Požádáno', 'Requested')}</th>
             <th scope="col">{t('Role', 'Roles')}</th>
             <th scope="col">{t('Rozsah', 'Access')}</th>
             <th scope="col">{t('Důvod', 'Reason')}</th>
@@ -57,7 +62,14 @@ export function AdminElevationApprovalsView({
         <tbody>
           {pending.map(p => (
             <tr key={p.id} data-testid={`pending-elevation-${p.id}`}>
-              <td>{p.requestedByCaller ? t('Vy', 'You') : p.subject}</td>
+              <td>
+                <div>{p.username ?? t('Jméno neznámé', 'Name unknown')}{p.requestedByCaller && ` (${t('vy', 'you')})`}</div>
+                <code>{p.subject}</code>
+              </td>
+              <td>
+                <time dateTime={p.requestedAt}>{formatDate(p.requestedAt)}</time>
+                <div>{t('Stáří', 'Age')}: {formatRelativeAge(ageSeconds(p.requestedAt, now), language)}</div>
+              </td>
               <td>{p.roles.join(', ')}</td>
               <td><StatusBadge status={p.access} tone={p.access === 'WRITE' ? 'warning' : 'info'} label={p.access === 'WRITE' ? t('Zápis', 'Write') : t('Čtení', 'Read')} /></td>
               <td>{p.reason}</td>
@@ -94,7 +106,7 @@ export function AdminElevationApprovals() {
 
   useEffect(() => {
     let live = true
-    void fetchPendingElevations().then(rows => { if (live) setPending(rows) })
+    void fetchPendingElevations().then(rows => { if (live) setPending(rows === 'unavailable' ? rows : { rows, readAt: Date.now() }) })
     return () => { live = false }
   }, [version])
 
@@ -103,7 +115,7 @@ export function AdminElevationApprovals() {
     try {
       const response = await postJson(`/api/admin-elevation/${id}/${decision}`)
       if (response.ok) setMessage(decision === 'approve' ? t('Žádost schválena.', 'Request approved.') : t('Žádost zamítnuta.', 'Request rejected.'))
-      else if (response.status === 409) setMessage(t('Žádost již nečeká, nebo jde o vaši vlastní.', 'The request is no longer pending, or it is your own.'))
+      else if (response.status === 409) setMessage(t('Žádost již nečeká, vypršela, nebo jde o vaši vlastní.', 'The request is no longer pending, has expired, or is your own.'))
       else if (response.status === 403) setMessage(t('Rozhodnutí není povoleno.', 'Decision not permitted.'))
       else setMessage(t('Služba je nedostupná.', 'Service unavailable.'))
       setVersion(v => v + 1)
@@ -114,5 +126,5 @@ export function AdminElevationApprovals() {
 
   if (pending === null) return <LoadingState label={t('Načítání…', 'Loading…')} />
   if (pending === 'unavailable') return <EmptyState title={t('Služba je nedostupná', 'Service unavailable')} />
-  return <AdminElevationApprovalsView pending={pending} busy={busy} message={message} onDecide={(id, d) => void decide(id, d)} />
+  return <AdminElevationApprovalsView pending={pending.rows} now={pending.readAt} busy={busy} message={message} onDecide={(id, d) => void decide(id, d)} />
 }

@@ -42,6 +42,8 @@ internal data class ElevationConfig(
 internal data class PendingElevation(
     val id: UUID,
     val subject: String,
+    /** Display only, as the requester's token named them then; null on rows written before V16. */
+    val username: String?,
     val roles: List<String>,
     val access: ElevationAccess,
     val reason: String,
@@ -53,6 +55,7 @@ internal data class PendingElevation(
         fun of(e: AdminElevation, caller: String) = PendingElevation(
             e.id,
             e.subject,
+            e.username,
             e.roles,
             e.access,
             e.reason,
@@ -115,7 +118,15 @@ internal class AdminElevationResource(
         return conflictAware {
             Response.status(
                 Response.Status.CREATED,
-            ).entity(store.request(subject, request, settings.requireApproval, settings.ttl))
+            ).entity(
+                store.request(
+                    subject,
+                    request,
+                    settings.requireApproval,
+                    settings.ttl,
+                    elevationUsername(identity),
+                ),
+            )
         }
     }
 
@@ -188,5 +199,4 @@ internal class AdminElevationResource(
     }
 }
 
-private fun noStore(builder: Response.ResponseBuilder): Response =
-    builder.header("Cache-Control", "no-store").build()
+private fun noStore(builder: Response.ResponseBuilder): Response = builder.header("Cache-Control", "no-store").build()

@@ -61,6 +61,7 @@ internal class AdminElevationVerificationResource(
     private val settings: AdminElevationSettings,
     private val store: PostgresAdminElevationStore,
     private val identity: SecurityIdentity,
+    private val metrics: AdminElevationMetrics,
 ) {
     @GET
     @Path("/live")
@@ -86,6 +87,7 @@ internal class AdminElevationVerificationResource(
         if (!settings.enabled) return noStore(Response.status(Response.Status.NOT_FOUND))
         val admitted = store.recordRemoteUse(id, sub, service, method, path)
             ?: return noStore(Response.status(Response.Status.CONFLICT))
+        metrics.admitted(admitted.access)
         return noStore(Response.ok(LiveElevation.of(admitted)))
     }
 

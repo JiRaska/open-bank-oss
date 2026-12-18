@@ -17,6 +17,7 @@ import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
 import java.net.URI
 import java.net.http.HttpClient
@@ -28,7 +29,10 @@ import javax.sql.DataSource
 
 /** Flag ON with second-person approval (the default when the flag is on). */
 class ElevationApprovalProfile : QuarkusTestProfile {
-    override fun getConfigOverrides() = mapOf("openbank.authz.admin-elevation.enabled" to "true")
+    override fun getConfigOverrides() = mapOf(
+        "openbank.authz.admin-elevation.enabled" to "true",
+        "openbank.deployment-environment" to "sandbox",
+    )
 }
 
 private const val APPROVER_SUB = "approver-admin-sub"
@@ -83,6 +87,8 @@ class AdminElevationApprovalHttpTest {
         val byId = inbox.associateBy { it["id"].asText() }
         assertEquals(false, byId.getValue(first.toString())["requestedByCaller"].asBoolean())
         assertEquals(true, byId.getValue(own.toString())["requestedByCaller"].asBoolean(), "bound to sub")
+        assertEquals("$REQUESTER_SUB-name", byId.getValue(first.toString())["username"].asText())
+        assertNotNull(byId.getValue(first.toString())["requestedAt"].asText())
 
         val approved = post("/$first/approve")
         assertEquals(200, approved.statusCode(), approved.body())
@@ -93,7 +99,8 @@ class AdminElevationApprovalHttpTest {
         assertEquals(200, rejected.statusCode(), rejected.body())
         assertEquals("ENDED", json.readTree(rejected.body())["status"].asText())
         assertEquals(null, store.live("third-admin-sub"), "a rejected request never goes live")
-        assertEquals(1L, ended(second, APPROVER_SUB), "the rejection is chained with the rejector")
+        assertEquals(1L, logged(second, "REJECTED", APPROVER_SUB), "the rejection is chained with the rejector")
+        assertEquals(0L, logged(second, "ENDED", APPROVER_SUB), "and is not mistaken for a withdrawal")
 
         assertEquals(409, post("/$second/approve").statusCode(), "a rejected request cannot then be approved")
         assertEquals(409, post("/$first/reject").statusCode(), "an active elevation is not pending")
@@ -131,6 +138,30 @@ class AdminElevationApprovalHttpTest {
         assertEquals(403, post("/$pending/reject").statusCode())
     }
 
+    @Test
+    @TestSecurity(user = "requester-admin", roles = [ROLE_ADMIN])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = REQUESTER_SUB),
+            Claim(key = "preferred_username", value = "requester-admin"),
+        ],
+    )
+    fun `a request stores the requester's username from the token, beside the sub`() {
+        val created = client.send(
+            HttpRequest.newBuilder(api).header("Content-Type", "application/json").POST(
+                HttpRequest.BodyPublishers.ofString(
+                    """{"reason":"Repair a protected account for issue triage","ticketRef":"#18908",""" +
+                        """"roles":["ROLE_LEGAL_OFFICER"],"access":"READ"}""",
+                ),
+            ).build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+        assertEquals(201, created.statusCode(), created.body())
+        val row = json.readTree(get("/pending").body()).single()
+        assertEquals("requester-admin", row["username"].asText())
+        assertEquals(REQUESTER_SUB, row["subject"].asText())
+    }
+
     private fun pending(subject: String): UUID = store.request(
         subject,
         ElevationRequest.validate(
@@ -141,14 +172,16 @@ class AdminElevationApprovalHttpTest {
         ),
         requireApproval = true,
         ttl = Duration.ofMinutes(60),
+        username = "$subject-name",
     ).id
 
-    private fun ended(id: UUID, actor: String): Long = dataSource.connection.use { db ->
+    private fun logged(id: UUID, event: String, actor: String): Long = dataSource.connection.use { db ->
         db.prepareStatement(
-            "SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = ? AND event = 'ENDED' AND actor_subject = ?",
+            "SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = ? AND event = ? AND actor_subject = ?",
         ).use {
             it.setObject(1, id)
-            it.setString(2, actor)
+            it.setString(2, event)
+            it.setString(3, actor)
             it.executeQuery().use { rs ->
                 rs.next()
                 rs.getLong(1)

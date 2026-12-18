@@ -221,7 +221,16 @@ Human administrators can use these endpoints where the sandbox feature is enable
 | Read the caller's current request or grant | `GET /api/v1/admin-elevations/current` |
 | Request specific legal roles and read or write access, with a reason and ticket | `POST /api/v1/admin-elevations` |
 | Approve another administrator's request where approval is required | `POST /api/v1/admin-elevations/{elevationId}/approve` |
+| Reject another administrator's pending request | `POST /api/v1/admin-elevations/{elevationId}/reject` |
+| List requests waiting for a second administrator | `GET /api/v1/admin-elevations/pending` |
 | End the caller's pending request or active grant | `POST /api/v1/admin-elevations/current/end` |
+
+A request that nobody decides within 60 minutes expires: it leaves the list, and approving or
+rejecting it returns 409. The sandbox grants requests without approval, so its list stays empty.
+
+account-service and balance-service verify and record elevations here through
+`GET /api/v1/internal/admin-elevations/live` and `POST /api/v1/internal/admin-elevations/{elevationId}/uses`,
+which accept only those two service accounts. While this service is unavailable, no elevation works there.
 
 The expiry starts at grant. Application requests under an elevation require a live grant for the
 authenticated caller and an audit entry before the resource handler runs. A revoked or expired

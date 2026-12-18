@@ -35,6 +35,8 @@ export type Elevation = z.infer<typeof elevationSchema>
 export const pendingElevationSchema = z.object({
   id: z.string(),
   subject: z.string(),
+  // Display only, captured at request time; null on requests stored before the service recorded it.
+  username: z.string().nullable(),
   roles: z.array(z.string()),
   access: z.enum(['READ', 'WRITE']),
   reason: z.string(),

@@ -35,7 +35,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-statement-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "1a19acc9adb4aa64"
+        openbank.tech/policy-checksum: "ded5ca3f623c20f5"
       labels:
         app.kubernetes.io/name: statement-service
         app.kubernetes.io/part-of: statements

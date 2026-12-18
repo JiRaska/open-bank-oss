@@ -518,3 +518,20 @@ test_machine_with_elevation_attributes_cannot_release if {
 	)
 		with data.rules as elev_rules_mock
 }
+
+# A READ elevation neither removes the admin's ordinary reads nor lets any write through.
+test_read_elevation_keeps_ordinary_reads_and_denies_writes if {
+	person := elevated_admin("ROLE_LEGAL_SUPERVISOR")
+	every action in ["balance.read", "balance.movements.read", "balance.reconciliation.read"] {
+		rest.allow.allow with input as elev_input({"service_account": false, "type": "HUMAN", "id": "u-admin", "roles": ["ROLE_ADMIN"]}, action, {})
+			with data.rules as elev_rules_mock
+		every access in ["READ", "WRITE"] {
+			rest.allow.allow with input as elev_input(person, action, elev_attrs("ROLE_LEGAL_SUPERVISOR", access, elev_now + 600))
+				with data.rules as elev_rules_mock
+		}
+	}
+	every action in ["balance.credit", "balance.debit", "balance.overdraftLimit", "balance.legal.release.request"] {
+		not rest.allow.allow with input as elev_input(person, action, elev_attrs("ROLE_LEGAL_SUPERVISOR", "READ", elev_now + 600))
+			with data.rules as elev_rules_mock
+	}
+}

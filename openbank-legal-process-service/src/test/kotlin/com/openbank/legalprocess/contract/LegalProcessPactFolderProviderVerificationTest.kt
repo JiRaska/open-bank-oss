@@ -52,7 +52,8 @@ import javax.sql.DataSource
 @Provider("openbank-legal-process-service")
 @PactFolder("../pacts")
 // LegalProcessNegativeAuthProviderVerificationTest replays the 403 interaction with a non-account identity.
-@PactFilter("^(?!" + LEGAL_NEGATIVE_AUTH_STATE + "\$).*\$")
+// LegalProcessElevationPactFolderProviderVerificationTest replays the elevation interactions.
+@PactFilter("^(?!" + LEGAL_NEGATIVE_AUTH_STATE + "\$|.*" + ELEVATION_STATE + ").*\$")
 @IgnoreNoPactsToVerify(ignoreIoErrors = "true")
 class LegalProcessPactFolderProviderVerificationTest {
     @Inject

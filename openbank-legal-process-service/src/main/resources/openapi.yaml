@@ -798,7 +798,7 @@ paths:
         "401": {description: Authentication required}
         "403": {description: Flag off or not a human ADMIN}
         "404": {description: Approval not required here, or no such elevation}
-        "409": {description: Not pending, or the requester tried to approve their own}
+        "409": {description: Not pending, older than 60 minutes (now closed), or the requester tried to approve their own}
   /api/v1/admin-elevations/pending:
     get:
       operationId: listPendingAdminElevations
@@ -806,7 +806,7 @@ paths:
       description: Empty when approval is not required here. requestedByCaller marks the caller's own requests, which they cannot decide.
       responses:
         "200":
-          description: Pending elevations, oldest first
+          description: Pending elevations less than 60 minutes old, oldest first
           content:
             application/json:
               schema:
@@ -832,7 +832,7 @@ paths:
         "401": {description: Authentication required}
         "403": {description: Flag off or not a human ADMIN}
         "404": {description: Approval not required here, or no such elevation}
-        "409": {description: Not pending, or the requester tried to decide their own}
+        "409": {description: Not pending, older than 60 minutes (now closed), or the requester tried to decide their own}
   /api/v1/internal/admin-elevations/live:
     get:
       operationId: verifyLiveAdminElevation
@@ -938,6 +938,9 @@ components:
       properties:
         id: {type: string, format: uuid}
         subject: {type: string}
+        username:
+          type: [string, "null"]
+          description: Requester's username at request time, for display only; every check uses subject
         roles: {type: array, items: {type: string}}
         access: {type: string, enum: [READ, WRITE]}
         reason: {type: string}
@@ -953,6 +956,9 @@ components:
       properties:
         id: {type: string, format: uuid}
         subject: {type: string}
+        username:
+          type: [string, "null"]
+          description: Requester's username at request time, for display only; every check uses subject
         roles: {type: array, items: {type: string}}
         access: {type: string, enum: [READ, WRITE]}
         reason: {type: string}
