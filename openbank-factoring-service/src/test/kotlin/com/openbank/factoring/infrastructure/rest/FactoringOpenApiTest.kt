@@ -24,6 +24,7 @@ class FactoringOpenApiTest {
             "/api/v1/factoring/receipts/{id}:",
             "/api/v1/factoring/receipts/{id}/allocations:",
             "/api/v1/factoring/facilities/{id}/availability:",
+            "/api/v1/factoring/accounting-operations/{id}/retry:",
             "/api/v1/factoring/reports/aging:",
             "/api/v1/factoring/facilities/{id}/dilution:",
             "/api/v1/factoring/ai/intake-proposals:",

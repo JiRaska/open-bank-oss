@@ -17,7 +17,7 @@ import java.util.UUID
 
 class FactoringAccountingSignalTest {
     private val store = InMemoryFactoringStore()
-    private val service = FactoringService(store, Clock.systemUTC())
+    private val service = FactoringService(store, Clock.systemUTC(), true)
     private val signals = mutableListOf<Pair<String, String>>()
     private val workflow = object : FactoringWorkflowPort {
         override fun stateEntered(receivableId: String, state: String) = Unit

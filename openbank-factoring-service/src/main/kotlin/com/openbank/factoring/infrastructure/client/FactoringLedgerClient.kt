@@ -6,6 +6,7 @@ import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.Facility
 import com.openbank.factoring.domain.model.Receivable
 import com.openbank.factoring.domain.service.FactoringCalculator
+import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.Consumes
@@ -28,6 +29,7 @@ class FactoringSyntheticRequestFilter : ClientRequestFilter {
 
 @RegisterRestClient(configKey = "ledger-service")
 @RegisterProvider(FactoringSyntheticRequestFilter::class)
+@RegisterProvider(SyntheticTaintClientFilter::class)
 @OidcClientFilter("m2m")
 @Path("/api/v1")
 @Produces(MediaType.APPLICATION_JSON)
@@ -40,6 +42,7 @@ interface FactoringLedgerClient {
 
 /** Separate REST roots keep one verified M2M identity and two explicit server config keys. */
 @RegisterRestClient(configKey = "transaction-service")
+@RegisterProvider(SyntheticTaintClientFilter::class)
 @OidcClientFilter("m2m")
 @Path("/api/v1/transactions/record-only")
 @Produces(MediaType.APPLICATION_JSON)

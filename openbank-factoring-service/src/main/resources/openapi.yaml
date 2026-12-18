@@ -98,6 +98,7 @@ paths:
       operationId: recourseReceivable
       description: >-
         Starts handing the unpaid part back to the seller (RECOURSE_PENDING). RECOURSED once the ledger has the journal.
+        409 while recourse accounting is not enabled in this environment.
       parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       responses:
         '200': {$ref: '#/components/responses/Receivable'}

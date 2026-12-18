@@ -11,6 +11,7 @@ import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.domain.model.Receipt
 import com.openbank.factoring.domain.model.Receivable
 import com.openbank.factoring.domain.model.ReceivableStatus
+import com.openbank.factoring.domain.model.invoiceKey
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -21,7 +22,7 @@ import java.time.LocalDate
 
 class FactoringServiceTest {
     private val store = InMemoryFactoringStore()
-    private val service = FactoringService(store, Clock.systemUTC())
+    private val service = FactoringService(store, Clock.systemUTC(), true)
 
     @Test
     fun `funds within limits and replays the exact idempotency key`() {
@@ -184,7 +185,7 @@ class InMemoryFactoringStore : FactoringStore {
             it.sellerId ==
                 sellerId &&
                 it.debtorIco == debtorIco &&
-                it.invoiceNumber == invoiceNumber
+                invoiceKey(it.invoiceNumber) == invoiceKey(invoiceNumber)
         }
     override fun saveReceivable(receivable: Receivable) {
         receivables[receivable.id] = receivable
@@ -192,7 +193,7 @@ class InMemoryFactoringStore : FactoringStore {
     override fun activeReceivables() = receivables.values.filter {
         it.status == ReceivableStatus.FUNDING_PENDING ||
             it.status == ReceivableStatus.FUNDED ||
-            it.status == ReceivableStatus.RECOURSED
+            it.status == ReceivableStatus.RECOURSE_PENDING
     }
     override fun receipt(id: String) = receipts[id]
     override fun receiptByExternalId(externalId: String) = receipts.values.find { it.externalId == externalId }
@@ -209,6 +210,7 @@ class InMemoryFactoringStore : FactoringStore {
         accounting[operation.id] = operation
     }
     override fun accounting(id: String) = accounting[id]
+    override fun lockAccounting(id: String) = accounting[id]
     override fun accountingFor(kind: String, aggregateId: String) =
         accounting.values.find { it.kind.name == kind && it.aggregateId == aggregateId }
     override fun hasUnfinishedAccounting(receivableId: String) =

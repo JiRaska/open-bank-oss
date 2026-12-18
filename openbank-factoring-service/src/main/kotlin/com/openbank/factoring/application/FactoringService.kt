@@ -23,6 +23,7 @@ import com.openbank.libs.domain.error.ResourceNotFoundException
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.transaction.Transactional
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.math.BigDecimal
 import java.security.MessageDigest
 import java.time.Clock
@@ -42,11 +43,23 @@ private const val AGING_MEDIUM_MAX_DAYS = 60L
 private const val AGING_LONG_MAX_DAYS = 90L
 private const val DILUTION_SCALE = 6
 private const val WORKER = "accounting-worker"
+private const val MAX_FAILURE_LENGTH = 500
+private val COMPLETED_FUNDING = setOf(
+    ReceivableStatus.FUNDED,
+    ReceivableStatus.RECOURSE_PENDING,
+    ReceivableStatus.RECOURSED,
+    ReceivableStatus.SETTLED,
+)
 private val BUSINESS_ZONE: ZoneId = ZoneId.of("Europe/Prague")
 
 @Suppress("TooManyFunctions") // Single application boundary for the compact factoring PoC workflow.
 @ApplicationScoped
-class FactoringService @Inject constructor(private val store: FactoringStore, private val clock: Clock) {
+class FactoringService @Inject constructor(
+    private val store: FactoringStore,
+    private val clock: Clock,
+    @ConfigProperty(name = "openbank.factoring.recourse.enabled", defaultValue = "false")
+    private val recourseEnabled: Boolean,
+) {
     @Transactional
     fun createFacility(
         sellerId: String,
@@ -211,6 +224,8 @@ class FactoringService @Inject constructor(private val store: FactoringStore, pr
 
     @Transactional
     fun recourse(receivableId: String, identity: String, key: String): Receivable {
+        // The journal would be posted but its customer side refused, so refuse before posting anything.
+        if (!recourseEnabled) throw FactoringConflictException("Recourse accounting is not enabled")
         val fingerprint = hash("RECOURSE", receivableId, identity)
         return command(key, fingerprint, "RECEIVABLE", store::receivable) {
             store.lockReceivable(receivableId)
@@ -241,7 +256,8 @@ class FactoringService @Inject constructor(private val store: FactoringStore, pr
         }
         allocation?.let { store.lockReceipt(it.receiptId) }
         store.lockReceivable(requested.receivableId)
-        val operation = findAccounting(operationId)
+        // Fresh under the lock: another attempt may have finished while this one waited.
+        val operation = lockAccounting(operationId)
         if (operation.status == AccountingStatus.RECORDED) return
         val current = getReceivable(operation.receivableId)
         val updated = conflict { applied(operation, current, journalId, recordOnlyId) }
@@ -254,6 +270,25 @@ class FactoringService @Inject constructor(private val store: FactoringStore, pr
         if (operation.kind != AccountingKind.RESERVE_RELEASE && updated.status == ReceivableStatus.SETTLED) {
             requestReserveRelease(updated)
         }
+    }
+
+    /** Keeps the proof of a posted journal. A finished operation never goes back. */
+    @Transactional
+    fun journalPosted(operationId: String, journalId: String, transactionId: String) {
+        val operation = lockAccounting(operationId)
+        check(operation.transactionId == transactionId) { "Ledger returned another transaction id" }
+        if (operation.status == AccountingStatus.RECORDED) return
+        store.saveAccounting(operation.copy(status = AccountingStatus.POSTED, journalId = journalId))
+    }
+
+    /** Stops an operation for an operator, with the reason in the receivable's event trail. */
+    @Transactional
+    fun failAccounting(operationId: String, reason: String) {
+        val operation = lockAccounting(operationId)
+        if (operation.status == AccountingStatus.RECORDED) return
+        val failure = reason.take(MAX_FAILURE_LENGTH)
+        store.saveAccounting(operation.copy(status = AccountingStatus.FAILED, failure = failure))
+        record(operation.receivableId, "ACCOUNTING_FAILED", WORKER, "operation=${operation.id},reason=$failure")
     }
 
     private fun applied(
@@ -304,12 +339,16 @@ class FactoringService @Inject constructor(private val store: FactoringStore, pr
         if (store.hasUnfinishedAccounting(receivable.id)) {
             throw FactoringConflictException("Another accounting operation on this receivable is not finished")
         }
+        reserveBalance(receivable)
     }
 
     private fun reserveBalance(receivable: Receivable): Money {
         val facility = store.facility(receivable.facilityId) ?: throw FactoringNotFoundException("Facility not found")
-        return FactoringCalculator.reserveBalance(receivable, facility.terms)
+        return conflict { FactoringCalculator.reserveBalance(receivable, facility.terms) }
     }
+
+    private fun lockAccounting(id: String) =
+        store.lockAccounting(id) ?: throw FactoringNotFoundException("Accounting operation not found")
 
     private fun findAccounting(id: String) =
         store.accounting(id) ?: throw FactoringNotFoundException("Accounting operation not found")
@@ -318,7 +357,7 @@ class FactoringService @Inject constructor(private val store: FactoringStore, pr
     fun retryAccounting(id: String, identity: String, key: String): AccountingOperation {
         val fingerprint = hash("RETRY_ACCOUNTING", id, identity)
         return command(key, fingerprint, "ACCOUNTING", store::accounting) {
-            val current = findAccounting(id)
+            val current = lockAccounting(id)
             if (current.status != AccountingStatus.FAILED) {
                 throw FactoringConflictException("Only a FAILED accounting operation can be retried")
             }
@@ -404,7 +443,7 @@ class FactoringService @Inject constructor(private val store: FactoringStore, pr
     fun dilution(facilityId: String): BigDecimal {
         val completed = store.allReceivables().filter {
             it.facilityId == facilityId &&
-                it.status in setOf(ReceivableStatus.FUNDED, ReceivableStatus.RECOURSED, ReceivableStatus.SETTLED)
+                it.status in COMPLETED_FUNDING
         }
         val original = completed.fold(BigDecimal.ZERO) { sum, item -> sum + item.originalValue.amount }
         if (original.signum() == 0) return BigDecimal.ZERO

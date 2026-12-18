@@ -4,6 +4,8 @@
 
 plugins {
     id("openbank.quarkus-service")
+    // Inline version, so enabling mutation testing stays scoped to this service.
+    id("info.solidsoft.pitest") version "1.19.0"
 }
 
 dependencies {
@@ -50,4 +52,17 @@ kover {
             }
         }
     }
+}
+
+// Mutation testing (ADR-0063): the domain holds the advance, reserve and status rules.
+pitest {
+    junit5PluginVersion = "1.2.3"
+    targetClasses = setOf("com.openbank.factoring.domain.*")
+    targetTests = setOf("com.openbank.factoring.domain.*", "com.openbank.factoring.application.*")
+    // Advisory: pitest.yml owns the threshold.
+    mutationThreshold = 0
+    outputFormats = setOf("XML", "HTML")
+    timestampedReports = false
+    threads = 4
+    excludedClasses = setOf("com.openbank.factoring.domain.*Kt")
 }

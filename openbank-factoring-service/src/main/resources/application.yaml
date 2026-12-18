@@ -71,6 +71,8 @@ quarkus:
     factoring:
       worker:
         enabled: false
+      recourse:
+        enabled: true
 
 "%prod":
   quarkus:
@@ -95,6 +97,9 @@ openbank:
   factoring:
     accounting:
       enabled: ${FACTORING_ACCOUNTING_ENABLED:false}
+    # Enable only once transaction-service may record a DEBIT on the seller account for factoring.
+    recourse:
+      enabled: ${FACTORING_RECOURSE_ENABLED:false}
     ai:
       mode: SUGGEST
       enabled: false

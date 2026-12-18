@@ -6,6 +6,7 @@ import com.openbank.factoring.application.InMemoryFactoringStore
 import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.Money
+import com.openbank.factoring.domain.model.ReceivableStatus
 import io.smallrye.mutiny.Uni
 import io.temporal.failure.ApplicationFailure
 import jakarta.ws.rs.ProcessingException
@@ -23,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class FactoringAccountingWorkerTest {
     private val store = InMemoryFactoringStore()
-    private val service = FactoringService(store, Clock.systemUTC())
+    private val service = FactoringService(store, Clock.systemUTC(), true)
     private val journalId = UUID.randomUUID()
     private val ledgerCalls = AtomicInteger()
     private val recordCalls = AtomicInteger()
@@ -138,6 +139,15 @@ class FactoringAccountingWorkerTest {
         assertEquals(1, recordCalls.get())
         assertEquals(AccountingStatus.RECORDED, store.accounting(credit.id)?.status)
         assertEquals(Money.czk("1000"), service.receivable(funding.receivableId).creditedAmount)
+    }
+
+    @Test
+    fun `a completion that breaks our own rules stops for an operator`() {
+        val operation = approvedFunding()
+        val journal = activities().postJournal(operation.id)
+        store.saveReceivable(service.receivable(operation.receivableId).copy(status = ReceivableStatus.SETTLED))
+        assertThrows(ApplicationFailure::class.java) { activities().recordJournal(operation.id, journal) }
+        assertEquals(AccountingStatus.FAILED, store.accounting(operation.id)?.status)
     }
 
     private fun approvedFunding(): AccountingOperation {

@@ -19,7 +19,7 @@ import java.util.UUID
 class FactoringAccountingTest {
     private val store = InMemoryFactoringStore()
     private val clock = Clock.fixed(Instant.parse("2026-07-01T23:30:00Z"), ZoneOffset.UTC)
-    private val service = FactoringService(store, clock)
+    private val service = FactoringService(store, clock, true)
 
     @Test
     fun `accounting day and event timestamps come from the shared clock`() {

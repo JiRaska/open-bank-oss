@@ -82,6 +82,8 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
         em.merge(operation.toEntity(createdAt))
     }
     override fun accounting(id: String) = em.find(AccountingOperationEntity::class.java, id)?.toDomain()
+    override fun lockAccounting(id: String) = em.find(AccountingOperationEntity::class.java, id)
+        ?.also { em.refresh(it, LockModeType.PESSIMISTIC_WRITE) }?.toDomain()
     override fun accountingFor(kind: String, aggregateId: String) = em.createQuery(
         "SELECT a FROM AccountingOperationEntity a WHERE a.kind = :kind AND a.aggregateId = :aggregate",
         AccountingOperationEntity::class.java,

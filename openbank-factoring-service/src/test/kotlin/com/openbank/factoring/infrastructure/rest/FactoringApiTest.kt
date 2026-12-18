@@ -36,6 +36,12 @@ class FactoringApiTest {
     @jakarta.inject.Inject
     lateinit var store: com.openbank.factoring.application.port.out.FactoringStore
 
+    @Inject
+    lateinit var em: jakarta.persistence.EntityManager
+
+    @Inject
+    lateinit var transaction: jakarta.transaction.UserTransaction
+
     private lateinit var invoice: Receivable
 
     @BeforeEach
@@ -156,6 +162,42 @@ class FactoringApiTest {
             .then().statusCode(200).extract().path<String>("id")
         given().get("/receivables/$id/events").then()
             .body("find { it.type == 'RECEIVABLE_SUBMITTED' }.actor", equalTo("bob"))
+    }
+
+    @Test
+    fun `two attempts that both waited for the lock apply a credit note once`() {
+        service.approve(invoice.id, "bob", "race-approve-${invoice.id}")
+        service.fund(invoice.id, "bob", "race-fund-${invoice.id}")
+        completeFunding(invoice.id)
+        service.creditNote(invoice.id, Money.czk("5000"), "bob", "race-credit-${invoice.id}")
+        val credit = store.pendingAccounting().single { it.receivableId == invoice.id }
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            transaction.begin()
+            store.lockReceivable(invoice.id)
+            val attempts = (1..2).map {
+                executor.submit { service.completeAccounting(credit.id, UUID.randomUUID().toString(), null) }
+            }
+            waitForBlockedAttempts(2)
+            transaction.commit()
+            attempts.forEach { it.get(30, TimeUnit.SECONDS) }
+            assertEquals(Money.czk("5000"), service.receivable(invoice.id).creditedAmount)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    /** Both attempts must already have read the unfinished operation, or the race is not tested. */
+    private fun waitForBlockedAttempts(expected: Int) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        val waiting = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() " +
+            "AND wait_event_type = 'Lock'"
+        while ((em.createNativeQuery(waiting).singleResult as Number).toInt() < expected) {
+            check(System.nanoTime() < deadline) { "The attempts never reached the lock" }
+            // pg_stat_activity is frozen per transaction.
+            em.createNativeQuery("SELECT 1 FROM pg_stat_clear_snapshot()").resultList
+            Thread.sleep(100)
+        }
     }
 
     @Test

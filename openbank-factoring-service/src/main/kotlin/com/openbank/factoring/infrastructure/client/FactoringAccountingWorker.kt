@@ -44,26 +44,15 @@ class FactoringAccountingState @Inject constructor(
     @Transactional
     fun facility(id: String) = store.facility(id)
 
-    @Transactional
-    fun posted(id: String, journalId: String, transactionId: String) {
-        val operation = requireNotNull(store.accounting(id))
-        check(operation.transactionId == transactionId) { "Ledger returned another transaction id" }
-        store.saveAccounting(operation.copy(status = AccountingStatus.POSTED, journalId = journalId))
-    }
+    fun posted(id: String, journalId: String, transactionId: String) =
+        service.journalPosted(id, journalId, transactionId)
 
     fun complete(operation: AccountingOperation, journalId: String, recordOnlyId: String?) =
         service.completeAccounting(operation.id, journalId, recordOnlyId)
 
-    @Transactional
-    fun failed(id: String, reason: String) {
-        val operation = requireNotNull(store.accounting(id))
-        store.saveAccounting(
-            operation.copy(status = AccountingStatus.FAILED, failure = reason.take(MAX_FAILURE_LENGTH)),
-        )
-    }
+    fun failed(id: String, reason: String) = service.failAccounting(id, reason)
 
     private companion object {
-        const val MAX_FAILURE_LENGTH = 500
         const val MAX_BATCH_SIZE = 20
     }
 }
@@ -79,8 +68,8 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
     override fun postJournal(operationId: String): String {
         val operation = state.operation(operationId)
         operation.journalId?.let { return it }
-        val request = journal(operation)
         try {
+            val request = journal(operation)
             val response = ledger.postJournal(request).ifNoItem().after(TIMEOUT).fail().await().indefinitely()
             require(response.status == "POSTED" && response.transactionId == UUID.fromString(operation.transactionId)) {
                 "Ledger response does not prove this posting"
@@ -114,7 +103,11 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
     private fun journal(operation: AccountingOperation): FactoringJournalRequest {
         val receivable = requireNotNull(state.receivable(operation.receivableId))
         val facility = requireNotNull(state.facility(receivable.facilityId))
-        return FactoringJournalFactory.journal(operation, receivable, facility, config.ledger())
+        return try {
+            FactoringJournalFactory.journal(operation, receivable, facility, config.ledger())
+        } catch (e: IllegalArgumentException) {
+            throw FactoringConflictException(e.message ?: "The journal cannot be built")
+        }
     }
 
     /** Records the journal's customer account line; a journal without one has nothing to show a customer. */

@@ -34,6 +34,9 @@ interface FactoringStore {
     fun allocation(id: String): Allocation?
     fun saveAccounting(operation: AccountingOperation)
     fun accounting(id: String): AccountingOperation?
+
+    /** Locks the operation and returns its committed state, not one read earlier in this transaction. */
+    fun lockAccounting(id: String): AccountingOperation?
     fun accountingFor(kind: String, aggregateId: String): AccountingOperation?
     fun pendingAccounting(): List<AccountingOperation>
 

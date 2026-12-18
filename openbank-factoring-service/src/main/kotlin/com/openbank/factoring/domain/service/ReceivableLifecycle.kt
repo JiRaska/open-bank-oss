@@ -39,6 +39,7 @@ object ReceivableLifecycle {
         require(available.availableAdvance == available.eligibleAdvance) {
             "Insufficient facility or cross-client debtor headroom"
         }
+        require(available.eligibleAdvance > Money.ZERO) { "The advance rounds to zero" }
         return receivable.copy(status = ReceivableStatus.FUNDING_PENDING, fundedAmount = available.eligibleAdvance)
     }
 

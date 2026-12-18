@@ -24,7 +24,7 @@ import java.util.UUID
 /** Nothing may reach the ledger that factoring could later fail to complete, and every balance must end at zero. */
 class FactoringAccountingSafetyTest {
     private val store = InMemoryFactoringStore()
-    private val service = FactoringService(store, Clock.systemUTC())
+    private val service = FactoringService(store, Clock.systemUTC(), true)
     private val config = FactoringLedgerConfig(
         receivable = UUID.randomUUID(),
         feeIncome = UUID.randomUUID(),
@@ -117,6 +117,42 @@ class FactoringAccountingSafetyTest {
         service.recourse(invoice.id, "carol", "rec")
         post()
         assertLedger(seller = "89000", debtor = "-90000", fee = "1000")
+    }
+
+    @Test
+    fun `recourse is refused before posting while its accounting is not enabled`() {
+        val invoice = funded()
+        val closed = FactoringService(store, Clock.systemUTC(), false)
+        assertThrows<FactoringConflictException> { closed.recourse(invoice.id, "carol", "rec") }
+        assertTrue(store.pendingAccounting().isEmpty())
+        assertEquals(ReceivableStatus.FUNDED, service.receivable(invoice.id).status)
+    }
+
+    @Test
+    fun `a pending recourse stays in exposure and in dilution`() {
+        val invoice = funded()
+        service.creditNote(invoice.id, Money.czk("10000"), "carol", "c")
+        post()
+        service.recourse(invoice.id, "carol", "rec")
+        assertEquals(listOf(invoice.id), store.activeReceivables().map { it.id })
+        assertEquals(0, BigDecimal("0.1").compareTo(service.dilution(invoice.facilityId)))
+    }
+
+    @Test
+    fun `a late failure or posting cannot reopen a finished operation`() {
+        val invoice = funded()
+        val funding = requireNotNull(service.accounting(invoice.id))
+        service.failAccounting(invoice.id, "late")
+        service.journalPosted(invoice.id, "other", funding.transactionId)
+        assertEquals(funding, service.accounting(invoice.id))
+    }
+
+    @Test
+    fun `a failure is visible in the event trail`() {
+        val invoice = funded()
+        service.creditNote(invoice.id, Money.czk("1"), "carol", "c")
+        service.failAccounting(store.pendingAccounting().single().id, "closed day")
+        assertTrue(store.events.last().run { type == "ACCOUNTING_FAILED" && details.endsWith("reason=closed day") })
     }
 
     @Test
