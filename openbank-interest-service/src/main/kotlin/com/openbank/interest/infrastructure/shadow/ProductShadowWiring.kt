@@ -65,9 +65,10 @@ object IrVerificationMode {
  * Which keys a product-IR revision signature may be verified under (ADR-0403 D5, #18533). Grouped so the
  * wiring stays one verifier; nothing here is a secret (key ids and PUBLIC keys).
  *
- * `@Startup`, so the key set is validated at BOOT in every verification and decision mode: an accepted key
- * other than `key-id` that is not dual-required (missing, blank or misspelled `dual-required-key-ids`) would
- * let a revision stripped of its ML-DSA half verify, and nothing later would report it.
+ * `@Startup`, so the key set is validated at BOOT in every verification and decision mode, `disabled`
+ * included: an accepted key that is neither dual-required (missing, blank or misspelled
+ * `dual-required-key-ids`) nor DECLARED legacy (`legacy-key-ids`) would let a revision stripped of its ML-DSA
+ * half verify, and nothing later would report it. `key-id` alone never makes a key classical-only.
  */
 @Startup
 @Singleton
@@ -86,6 +87,12 @@ class IrVerificationKeys(
     /** ADR-0403 D5: trusted ML-DSA-87 public keys, `keyId:base64,...` (raw FIPS 204 or SPKI). */
     @ConfigProperty(name = "openbank.interest.product-shadow.verification.ml-dsa-trusted-keys")
     private val mlDsaTrustedKeys: Optional<String>,
+    /** ADR-0403 D5: the classical-only keys, named like product-catalog's. Never list the dual format's key. */
+    @ConfigProperty(
+        name = "openbank.interest.product-shadow.verification.legacy-key-ids",
+        defaultValue = "product-ir-publish",
+    )
+    private val legacyKeyIds: Optional<String>,
 ) {
     init {
         consumerVerifier { IrSignatureVerifierPort { _, _ -> false } }
@@ -99,7 +106,7 @@ class IrVerificationKeys(
         classicalByKeyId = accepted().associateWith(perKey),
         trustedMlDsaKeys = ConsumerIrSignatureVerifier.parseTrustedMlDsaKeys(mlDsaTrustedKeys.orElse(null)),
         dualRequiredKeyIds = ConsumerIrSignatureVerifier.parseKeyIds(dualRequiredKeyIds.orElse(null)),
-        classicalOnlyKeyIds = setOf(keyId),
+        classicalOnlyKeyIds = ConsumerIrSignatureVerifier.parseKeyIds(legacyKeyIds.orElse(null)),
     )
 }
 
@@ -216,6 +223,7 @@ object ProductIrDecisionMode {
  * Boot-time validation (`@Startup`: an `@ApplicationScoped` bean's `init` would otherwise run on first
  * use): an unknown verification mode, HMAC in a production launch, or any decision mode other than
  * `shadow` fails the boot instead of reaching a scheduler.
+ * A bad key list is refused separately, by [IrVerificationKeys], in every mode.
  */
 @Startup
 @ApplicationScoped

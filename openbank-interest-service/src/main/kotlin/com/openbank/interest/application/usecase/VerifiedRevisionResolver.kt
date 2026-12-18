@@ -22,7 +22,6 @@ import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jboss.logging.Logger
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Resolves the product IR of the revision an account is pinned to, and returns it only after the
@@ -48,9 +47,8 @@ class VerifiedRevisionResolver(
         ) : Resolution
     }
 
-    /** The loader's source: copies read from interest's own table or the catalog, by full identity. */
-    private val verifiedSource = ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>()
-    private val loader = verifier?.let { PinnedRevisionLoader({ pin -> verifiedSource[pin] }, it, meters) }
+    /** No source: every load names the exact copy it verifies. */
+    private val loader = verifier?.let { PinnedRevisionLoader({ null }, it, meters) }
     private val log = Logger.getLogger(VerifiedRevisionResolver::class.java)
 
     /** True when a verifier is configured; without one every resolution is VERIFICATION_DISABLED. */
@@ -68,13 +66,13 @@ class VerifiedRevisionResolver(
             return Resolution.Refused(ShadowNotComparable.NO_IR)
         }
         val loader = loader ?: return Resolution.Refused(ShadowNotComparable.VERIFICATION_DISABLED)
-        val pin = pinFor(stored, pinnedContentHash, revisionId)
+        val (pin, copy) = pinFor(stored, pinnedContentHash, revisionId)
             ?: return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED, label = "PIN_MISMATCH")
         seedStoredCutover(pin, stored)
         val revision = try {
             // The first load of a revision verifies over HTTP (OpenBao Transit) and blocks; off the event loop.
             // Only the pure loader runs on the IO dispatcher: no reactive session is touched inside it.
-            withContext(Dispatchers.IO) { loader.load(pin) }
+            withContext(Dispatchers.IO) { loader.load(pin, copy) }
         } catch (e: PinnedRevisionUnavailableException) {
             return if (e.outcome == RevisionLoadOutcome.VERIFIER_UNAVAILABLE) {
                 Resolution.Refused(ShadowNotComparable.VERIFIER_UNAVAILABLE, retry = true)
@@ -82,7 +80,8 @@ class VerifiedRevisionResolver(
                 Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)
             }
         }
-        // Verified: only now may the immutable local copy be written (or must it equal what is there).
+        // Verified, and exactly this copy.
+        // Only now may the immutable local copy be written (or must it equal what is there).
         if (copies.store(stored) != stored) return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)
         return Resolution.Loaded(revision)
     }
@@ -104,14 +103,17 @@ class VerifiedRevisionResolver(
         null
     }
 
-    private fun pinFor(stored: StoredRevisionIr, pinnedContentHash: String?, revisionId: String): RevisionIdentity? {
+    private fun pinFor(
+        stored: StoredRevisionIr,
+        pinnedContentHash: String?,
+        revisionId: String,
+    ): Pair<RevisionIdentity, SignedRevisionCopy>? {
         val identity = stored.identity ?: return null
         if (identity.revisionId.toString() != revisionId || stored.revisionId != revisionId) return null
         if (pinnedContentHash == null || stored.contentHash != pinnedContentHash) return null
         if (stored.revisionHash != identity.revisionHash) return null
         val json = stored.irJson ?: return null
         val signature = stored.signature ?: return null
-        verifiedSource.putIfAbsent(identity, SignedRevisionCopy(json, identity, signature, stored.mlDsa))
-        return identity
+        return identity to SignedRevisionCopy(json, identity, signature, stored.mlDsa)
     }
 }
