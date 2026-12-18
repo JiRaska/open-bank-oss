@@ -159,7 +159,6 @@
 1 openbank-infra/gitops/components/referral/postgres.yaml|cloudnative-pg/postgresql
 3 openbank-infra/gitops/components/registry-cache/registry-cache.yaml|library/registry
 1 openbank-infra/gitops/components/release-steward/postgres.yaml|ghcr/cloudnative-pg/postgresql
-1 openbank-infra/gitops/components/reposilite/reposilite.yaml|dzikoysk/reposilite
 1 openbank-infra/gitops/components/risk/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/risk/risk-engine.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/sanctions-service/postgres.yaml|cloudnative-pg/postgresql
