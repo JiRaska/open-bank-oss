@@ -1,5 +1,19 @@
 # Changelog
 
+## [4.48.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.48.0...admin-ui-v4.48.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **admin-ui:** seed only applicable Product Studio draft fields ([#19177](https://github.com/JiRaska/open-bank-oss/issues/19177)) ([e770d38](https://github.com/JiRaska/open-bank-oss/commit/e770d387a39e2e2474e78f96098cd6e8c7e879b2))
+
+## [4.48.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.2...admin-ui-v4.48.0) (2026-12-17)
+
+
+### Features
+
+* **observability:** add engineering pulse and evidence views ([#19161](https://github.com/JiRaska/open-bank-oss/issues/19161)) ([4212375](https://github.com/JiRaska/open-bank-oss/commit/4212375149d13c074605251a213fbbc5e0350522))
+
 ## [4.47.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.1...admin-ui-v4.47.2) (2026-12-16)
 
 

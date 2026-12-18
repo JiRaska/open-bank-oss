@@ -7,10 +7,13 @@ package com.openbank.tax.infrastructure.persistence
 import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.tax.application.port.out.StatutoryReturnHistoryRepository
 import com.openbank.tax.application.port.out.StatutoryReturnRepository
 import com.openbank.tax.domain.model.TaxConflictException
 import com.openbank.tax.domain.returns.Periodicity
 import com.openbank.tax.domain.returns.ReportingPeriod
+import com.openbank.tax.domain.returns.ReturnHistoryCursor
+import com.openbank.tax.domain.returns.ReturnHistoryFilter
 import com.openbank.tax.domain.returns.ReturnLine
 import com.openbank.tax.domain.returns.ReturnStatus
 import com.openbank.tax.domain.returns.StatutoryReturn
@@ -257,7 +260,11 @@ class PanacheStatutoryReturnRepository(
 
     // Values are stored as strings so a JSON number round-trip cannot alter the scale or precision
     // of a figure whose hash was attested.
-    private fun StatutoryReturnEntity.toDomain(lines: List<ReturnLine>) = StatutoryReturn(
+    private fun StatutoryReturnEntity.toDomain(lines: List<ReturnLine>) = toStatutoryReturn(objectMapper, lines)
+}
+
+internal fun StatutoryReturnEntity.toStatutoryReturn(objectMapper: ObjectMapper, lines: List<ReturnLine>) =
+    StatutoryReturn(
         id = id,
         catalogueId = catalogueId,
         catalogueVersion = catalogueVersion,
@@ -286,7 +293,72 @@ class PanacheStatutoryReturnRepository(
         version = version,
     )
 
-    private companion object {
-        val STRING_MAP = object : TypeReference<Map<String, String>>() {}
+private val STRING_MAP = object : TypeReference<Map<String, String>>() {}
+
+/** The register read side: headers only, never lines, so a long CRS return costs one row. */
+@ApplicationScoped
+class PanacheStatutoryReturnHistoryRepository(private val objectMapper: ObjectMapper) :
+    StatutoryReturnHistoryRepository,
+    PanacheRepositoryBase<StatutoryReturnEntity, UUID> {
+
+    override suspend fun history(
+        filter: ReturnHistoryFilter,
+        after: ReturnHistoryCursor?,
+        limit: Int,
+    ): List<StatutoryReturn> {
+        val clauses = mutableListOf<String>()
+        val params = mutableMapOf<String, Any>()
+        filter.catalogueId?.let {
+            clauses += "catalogueId = :catalogueId"
+            params["catalogueId"] = it
+        }
+        filter.returnCode?.let {
+            clauses += "returnCode = :returnCode"
+            params["returnCode"] = it
+        }
+        filter.entityId?.let {
+            clauses += "entityId = :entityId"
+            params["entityId"] = it
+        }
+        if (filter.statuses.isNotEmpty()) {
+            clauses += "status in :statuses"
+            params["statuses"] = filter.statuses.map { it.name }
+        }
+        filter.periodFrom?.let {
+            clauses += "periodEnd >= :periodFrom"
+            params["periodFrom"] = it
+        }
+        filter.periodTo?.let {
+            clauses += "periodEnd <= :periodTo"
+            params["periodTo"] = it
+        }
+        after?.let {
+            clauses += "(assembledAt < :afterAt or (assembledAt = :afterAt and id < :afterId))"
+            params["afterAt"] = it.assembledAt
+            params["afterId"] = it.id
+        }
+        val where = if (clauses.isEmpty()) "" else clauses.joinToString(" and ")
+        val entities = Panache.withSession {
+            find("$where order by assembledAt desc, id desc".trim(), params).page(0, limit).list()
+        }.awaitSuspending()
+        return entities.map { it.toHeader() }
     }
+
+    override suspend fun revisions(
+        catalogueId: String,
+        returnCode: String,
+        entityId: String,
+        period: ReportingPeriod,
+    ): List<StatutoryReturn> = Panache.withSession {
+        find(
+            "catalogueId = ?1 and returnCode = ?2 and entityId = ?3 and periodicity = ?4 and periodEnd = ?5 order by revision asc",
+            catalogueId,
+            returnCode,
+            entityId,
+            period.periodicity.name,
+            period.endDate,
+        ).list()
+    }.awaitSuspending().map { it.toHeader() }
+
+    private fun StatutoryReturnEntity.toHeader() = toStatutoryReturn(objectMapper, emptyList())
 }
