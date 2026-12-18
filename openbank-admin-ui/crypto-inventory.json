@@ -16,7 +16,7 @@
       "compliant": 0,
       "interim-ok": 35,
       "gap": 90,
-      "unknown-default": 80
+      "unknown-default": 81
     },
     "at-rest": {
       "compliant": 98,
@@ -3111,6 +3111,22 @@
       "kind": "postgres-server",
       "file": "openbank-infra/gitops/components/treasury/postgres.yaml",
       "subject": "treasury/treasury-db",
+      "algorithm": "server default groups",
+      "cnsaStatus": "unknown-default",
+      "basis": "no ssl_groups/ssl_ecdh_curve: the Postgres build's default list decides",
+      "acknowledged": {
+        "reason": "No CNPG cluster sets ssl_groups or ssl_ecdh_curve, so the server build's default group list decides. Not yet measured live.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-03-31"
+      }
+    },
+    {
+      "id": "postgres-server:openbank-infra%2Fgitops%2Fcomponents%2Fvuln-intel-watcher%2Fpostgres.yaml:vuln-intel-watcher%2Fvulnintel-db",
+      "category": "key-exchange",
+      "kind": "postgres-server",
+      "file": "openbank-infra/gitops/components/vuln-intel-watcher/postgres.yaml",
+      "subject": "vuln-intel-watcher/vulnintel-db",
       "algorithm": "server default groups",
       "cnsaStatus": "unknown-default",
       "basis": "no ssl_groups/ssl_ecdh_curve: the Postgres build's default list decides",
