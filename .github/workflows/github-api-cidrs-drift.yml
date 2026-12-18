@@ -45,7 +45,8 @@ jobs:
       - name: Self-test the verdicts
         run: python3 .github/scripts/gen-github-api-cidrs.py --self-test
 
-  # Schedule / dispatch only (main's code): the one job allowed to open or refresh the issue.
+  # Schedule / dispatch only, never pull_request: the one job allowed to open or refresh the issue.
+  # A schedule runs the default branch; workflow_dispatch runs whichever ref the dispatcher selects.
   drift:
     name: github-api-cidrs
     if: ${{ github.event_name != 'pull_request' }}

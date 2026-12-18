@@ -84,9 +84,12 @@ socket or a provider token.
    files issues, so its pod may reach TCP 443 on exactly GitHub's published `api` IPv4 ranges,
    pinned in `openbank-libs/governance/egress-allowlists/github-api-cidrs.yaml` and drift-checked
    weekly against `https://api.github.com/meta`. The allowance is IP-level, not host-level: TCP 443
-   to those ranges reaches every GitHub host served from them (github.com, raw, codeload, Pages),
-   not only api.github.com, so the residual control on what the pod can do there is the GitHub
-   token's scope (issues, this repository). `check-public-web-fetch.py` fails any public
+   to those ranges reaches any host served from these addresses (not enumerated here), not only
+   api.github.com. On the PR lane the allowlist's provenance is self-consistency only: a PR that
+   rewrites `source_api`, `cidrs` and `fetched` consistently passes the gate; the controls on
+   that are CODEOWNERS review of `egress-allowlists/` and the weekly live `--check`. The GitHub
+   token's scope is a control configured outside this repository (OpenBao / GitHub) and is not
+   verified here. `check-public-web-fetch.py` fails any public
    ipBlock of that policy that is not a member of the file, and any other agent-plane internet
    egress. Agent-plane workloads with no egress NetworkPolicy at all are a finding too; those
    that predate the check are baselined in `.github/gates/agent-egress-netpol-baseline.txt`

@@ -274,7 +274,7 @@ def load_allowlist(path: pathlib.Path) -> tuple[str, ...]:
     gen = _allowlist_generator()
     try:
         cidrs = gen.load(path)["cidrs"]
-    except (gen.AllowlistFormatError, OSError) as e:
+    except (gen.AllowlistFormatError, OSError, UnicodeDecodeError) as e:
         raise AllowlistError(f"{path.name}: {e}") from e
     if not cidrs:
         raise AllowlistError(f"{path.name}: no non-empty `cidrs` list")
@@ -334,6 +334,17 @@ def agent_plane_pods(docs: list[dict], modules: set[str]) -> list[tuple[str, dic
             ns = (doc.get("metadata") or {}).get("namespace", "default")
             out.append((ns, (tpl.get("metadata") or {}).get("labels") or {}))
     return out
+
+
+def _bare_pod(doc: dict) -> tuple[dict, dict] | None:
+    """(pod labels, pod spec) of a non-WORKLOAD_KINDS manifest that runs pods, else None:
+    a bare Pod (metadata.labels) or anything carrying spec.template.metadata.labels."""
+    if doc.get("kind") == "Pod":
+        return ((doc.get("metadata") or {}).get("labels") or {}), (doc.get("spec") or {})
+    tpl = (doc.get("spec") or {}).get("template") if isinstance(doc.get("spec"), dict) else None
+    if isinstance(tpl, dict) and (tpl.get("metadata") or {}).get("labels"):
+        return (tpl["metadata"]["labels"]), (tpl.get("spec") or {})
+    return None
 
 
 def _selects(selector: dict | None, labels: dict) -> bool:
@@ -532,6 +543,9 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
     # Image identity = its openbank-* modules (sidecars such as OPA are not the workload's identity).
     all_workloads: list[tuple[str, str, str, dict, frozenset]] = []  # (path, name, ns, labels, app modules)
     policies: list[tuple[str, dict, str]] = []  # (path, doc, ns)
+    # Non-agent pod-bearing manifests whose namespace cannot be resolved: invisible to every
+    # namespace-scoped check, so a declared exemption whose selector matches one is a finding.
+    unresolved_pods: list[tuple[str, str, str, dict]] = []  # (path, kind, name, labels)
     for path, docs in sorted(docs_by_path.items()):
         for doc in docs or []:
             if not isinstance(doc, dict):
@@ -551,6 +565,23 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
                 policies.append((path, doc, ns))
                 continue
             if kind not in WORKLOAD_KINDS:
+                # Any OTHER manifest that runs pods (a bare Pod, a ReplicaSet, a PodTemplate-bearing
+                # CRD) is still a pod a NetworkPolicy selector can match. It is not judged as
+                # agent-plane here, but it counts for the exact-one binding of a declared
+                # external-egress exemption, so a look-alike cannot inherit it.
+                bare = _bare_pod(doc)
+                if bare is None:
+                    continue
+                b_labels, b_spec = bare
+                b_mods = {_image_module(str(c.get("image", ""))) for c in
+                          (b_spec.get("containers") or []) + (b_spec.get("initContainers") or []) if isinstance(c, dict)}
+                b_ns = _resolve_ns(path, meta, kns)
+                if b_ns is None:
+                    unresolved_pods.append((path, kind, str(meta.get("name")), b_labels))
+                    continue
+                all_other_pods.append((b_ns, b_labels))
+                all_workloads.append((path, str(meta.get("name")), b_ns, b_labels,
+                                      frozenset(m for m in b_mods if m.startswith("openbank-"))))
                 continue
             tpl = _pod_template(doc)
             labels = (tpl.get("metadata") or {}).get("labels") or {}
@@ -565,6 +596,8 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
                 if is_agent:
                     findings.append(f"{path}: {kind}/{meta.get('name')} is agent-plane and has no resolvable namespace "
                                     f"(no metadata.namespace, no kustomization namespace:) — cannot be judged")
+                else:
+                    unresolved_pods.append((path, kind, str(meta.get("name")), labels))
                 continue
             if path.startswith(BROKER_DIR) and meta.get("name") == BROKER and app_mods == {BROKER}:
                 broker_pods.append((ns, labels))
@@ -625,6 +658,10 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
             # identified by manifest directory, metadata.name and image module.
             selected = [f"{wns}/{wn} {','.join(sorted(wm)) or '-'} ({posixpath.dirname(wp)})"
                         for wp, wn, wns, wlabels, wm in all_workloads if wns == ns and _selects(sel, wlabels)]
+            ghosts = [f"{up}: {uk}/{un}" for up, uk, un, ul in unresolved_pods if _selects(sel, ul)]
+            if ghosts:
+                findings.append(f"{path}: {ns}/{name} is a declared external-egress policy and its selector matches "
+                                f"{ghosts}, whose namespace cannot be resolved — it might be {ns} and inherit the exemption")
             if ((sel or {}).get("matchExpressions")
                     or ((sel or {}).get("matchLabels") or {}).get("app.kubernetes.io/name") != d_wl):
                 findings.append(f"{path}: {ns}/{name} is a declared external-egress policy and must select by "
@@ -853,6 +890,18 @@ def self_test() -> int:
             extra=[{**wl("sidecar-x", decl_ns, "busybox"), "spec": {"template": {"metadata": {"labels":
                     {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
                     "spec": {"containers": [{"image": "docker.io/library/busybox:1"}]}}}}]), 1),
+        ("declared policy also selecting a bare Pod with the watcher label", decl(FIX_CIDRS[:1],
+            extra=[{"kind": "Pod", "metadata": {"name": "p", "namespace": decl_ns,
+                    "labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
+                    "spec": {"containers": [{"image": "docker.io/library/busybox:1"}]}}]), 1),
+        ("declared policy also selecting a bare ReplicaSet with the watcher label", decl(FIX_CIDRS[:1],
+            extra=[{"kind": "ReplicaSet", "metadata": {"name": "rs", "namespace": decl_ns},
+                    "spec": {"template": {"metadata": {"labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
+                                          "spec": {"containers": [{"image": "docker.io/library/busybox:1"}]}}}}]), 1),
+        ("declared policy selector matches an unnamespaced labelled workload",
+            (lambda d: {**d, "openbank-infra/gitops/components/stray/w.yaml": [{"kind": "Deployment", "metadata": {"name": "stray"},
+                "spec": {"template": {"metadata": {"labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
+                                      "spec": {"containers": [{"image": "docker.io/library/busybox:1"}]}}}}]})(decl(FIX_CIDRS[:1])), 1),
         ("declared policy also selecting the watcher label in another component dir",
             (lambda d: {**d, "openbank-infra/gitops/components/other/w.yaml":
                         [wl("regulatory-obligations-watcher", decl_ns, "openbank-regulatory-obligations-watcher")]})(decl(FIX_CIDRS[:1])), 1),
@@ -1056,7 +1105,7 @@ def self_test() -> int:
                                  ("empty", "", False),
                                  *variants]:
         f = tmpd / "a.yaml"
-        f.write_text(body)
+        f.write_bytes(body.encode("utf-8", "surrogateescape"))
         try:
             load_allowlist(f)
             got_ok = True

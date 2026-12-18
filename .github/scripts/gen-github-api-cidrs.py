@@ -114,7 +114,11 @@ def load(path: Path = OUT) -> dict:
     `source_api` and `fetched`. One reader, one grammar — check-public-web-fetch.py calls this
     too, so no YAML trick (duplicate key, second document, extra line, quoting or whitespace
     variant) can make the gate and the generator see different content."""
-    text = path.read_text()
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8")  # strict: invalid UTF-8 is a format error, not a crash
+    except UnicodeDecodeError as e:
+        raise AllowlistFormatError(f"{path.name}: not valid UTF-8: {e}") from e
     lines = text.split("\n")
     fetched = [m.group(1) for m in (_FETCHED.fullmatch(x) for x in lines) if m]
     if len(fetched) != 1:
@@ -134,7 +138,8 @@ def load(path: Path = OUT) -> dict:
         expected = render(api, fetched[0])
     except ValueError as e:
         raise AllowlistFormatError(f"{path.name}: recorded source_api cannot be rendered: {e}") from e
-    if text != expected:
+    # Bytes, not text: read_text() would translate CRLF / lone CR to \n and hide them.
+    if raw != expected.encode("utf-8"):
         bad = next((n + 1 for n, (x, y) in enumerate(zip(lines, expected.split("\n"))) if x != y),
                    min(len(lines), len(expected.split("\n"))))
         raise AllowlistFormatError(f"{path.name}: not byte-identical to render() of its own source_api "
@@ -168,6 +173,9 @@ def tamper_variants(text: str) -> list[tuple[str, str]]:
         ("a duplicate `cidrs:` key", text + "cidrs:\n  - 20.1.0.0/16\n"),
         ("a `---` second document", text + "---\ncidrs:\n  - 20.1.0.0/16\n"),
         ("an extra unknown line", text.replace("field: api\n", "field: api\nextra: 1\n")),
+        ("CRLF line endings", text.replace("\n", "\r\n")),
+        ("a lone CR", text.replace("field: api\n", "field: api\r", 1)),
+        ("invalid UTF-8", text + "\udcff"),
         ("a whitespace variant", text.replace("cidrs:\n  - ", "cidrs:\n  -  ", 1)),
         ("a quoting variant", re.sub(r"(\ncidrs:\n  - )([^\n]+)", r"\1'\2'", text, count=1)),
         ("an unquoted source_api entry", re.sub(r'(\nsource_api:\n  - )"([^"\n]+)"', r"\1\2", text, count=1)),
@@ -190,7 +198,7 @@ def self_test() -> int:
     ]
     # Parser differential: each variant must be REJECTED by load() (a YAML reader would accept it).
     for label, body in tamper_variants(text):
-        tmp.write_text(body)
+        tmp.write_bytes(body.encode("utf-8", "surrogateescape"))
         try:
             load(tmp)
             cases.append((f"load rejects {label}", False))
