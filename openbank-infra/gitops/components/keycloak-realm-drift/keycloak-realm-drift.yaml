@@ -398,12 +398,12 @@ spec:
                       "%Y-%m-%dT%H:%M:%SZ")
                   report["checkScope"] = (
                       "keycloak realm ROLE EXISTENCE + ROLE ASSIGNMENTS, template vs live; "
-                      "plus ROLE/CLIENT/USER/AUTHORIZATION POLICY NAMES, template vs the import "
-                      "artifact (#3246)")
+                      "plus ROLE/CLIENT/USER NAMES, role composites and fine-grained AUTHORIZATION "
+                      "(enforcement, scopes, policies), template vs the import artifact (#3246)")
                   report["doesNotVerify"] = (
                       "client-role assignments of HUMAN users (service accounts are checked, "
                       "#10486); group membership; secret VALUES in the import "
-                      "artifact (names only, deliberately — the artifact holds real credentials)")
+                      "artifact (never compared, deliberately — the artifact holds real credentials)")
                   findings = pathlib.Path("/work/findings.txt")
                   report["findings"] = findings.read_text().splitlines() if findings.is_file() else []
                   users_raw = pathlib.Path("/work/final-users.json")
