@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.openbank.factoring.application.port.out
+
+import com.openbank.factoring.domain.model.AccountingOperation
+import com.openbank.factoring.domain.model.Allocation
+import com.openbank.factoring.domain.model.DebtorLimit
+import com.openbank.factoring.domain.model.Facility
+import com.openbank.factoring.domain.model.FactoringEvent
+import com.openbank.factoring.domain.model.Receipt
+import com.openbank.factoring.domain.model.Receivable
+
+data class CommandReservation(val acquired: Boolean, val resultRef: String? = null)
+
+@Suppress("TooManyFunctions") // Cohesive store contract for this deliberately compact PoC.
+interface FactoringStore {
+    fun facility(id: String): Facility?
+    fun facilityBySeller(sellerId: String): Facility?
+    fun saveFacility(facility: Facility)
+    fun debtorLimit(ico: String): DebtorLimit?
+    fun saveDebtorLimit(limit: DebtorLimit)
+    fun receivable(id: String): Receivable?
+    fun receivableByInvoice(sellerId: String, debtorIco: String, invoiceNumber: String): Receivable?
+    fun saveReceivable(receivable: Receivable)
+    fun activeReceivables(): List<Receivable>
+    fun allReceivables(): List<Receivable>
+    fun lockReceivable(id: String) {}
+    fun lockBorrowingBase(facilityId: String, debtorIco: String) {}
+    fun receipt(id: String): Receipt?
+    fun receiptByExternalId(externalId: String): Receipt?
+    fun saveReceipt(receipt: Receipt)
+    fun lockReceipt(id: String) {}
+    fun allocationsForReceipt(receiptId: String): List<Allocation>
+    fun saveAllocation(allocation: Allocation)
+    fun allocation(id: String): Allocation?
+    fun saveAccounting(operation: AccountingOperation)
+    fun accounting(id: String): AccountingOperation?
+    fun accountingFor(kind: String, aggregateId: String): AccountingOperation?
+    fun pendingAccounting(): List<AccountingOperation>
+    fun tryLockAccountingDispatch(): Boolean = true
+    fun appendEvent(event: FactoringEvent)
+    fun events(aggregateId: String): List<FactoringEvent>
+    fun beginCommand(key: String, fingerprint: String): CommandReservation
+    fun completeCommand(key: String, fingerprint: String, result: String)
+    fun abandonCommand(key: String, fingerprint: String)
+}

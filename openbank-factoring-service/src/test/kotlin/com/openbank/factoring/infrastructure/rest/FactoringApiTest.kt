@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.openbank.factoring.infrastructure.rest
+
+import com.openbank.factoring.application.FactoringService
+import com.openbank.factoring.domain.model.Money
+import com.openbank.factoring.domain.model.Receivable
+import com.openbank.factoring.infrastructure.client.FactoringAccountingState
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
+import io.restassured.RestAssured.given
+import io.restassured.http.ContentType
+import jakarta.inject.Inject
+import org.hamcrest.CoreMatchers.equalTo
+import org.hamcrest.CoreMatchers.notNullValue
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.math.absoluteValue
+
+@QuarkusTest
+@QuarkusTestResource(FactoringPostgresResource::class)
+@TestSecurity(user = "bob", roles = ["ROLE_OPERATOR"])
+class FactoringApiTest {
+    @Inject
+    lateinit var service: FactoringService
+
+    @Inject
+    lateinit var accountingState: FactoringAccountingState
+
+    private lateinit var invoice: Receivable
+
+    @BeforeEach
+    fun seed() {
+        io.restassured.RestAssured.basePath = "/api/v1/factoring"
+        val seed = UUID.randomUUID().toString()
+        val ico = (UUID.randomUUID().mostSignificantBits % 100000000).absoluteValue.toString().padStart(8, '0')
+        val facility = service.createFacility(
+            "seller-$seed",
+            Money.czk("100000"),
+            BigDecimal("0.8"),
+            BigDecimal("0.01"),
+            "f-$seed",
+        )
+        service.setDebtorLimit(ico, Money.czk("100000"), "l-$seed")
+        invoice =
+            service.submitReceivable(
+                facility.id,
+                ico,
+                "INV-$seed",
+                Money.czk("100000"),
+                LocalDate.parse("2027-01-31"),
+                "s-$seed",
+            )
+        service.verify(invoice.id, "alice", "v-$seed")
+    }
+
+    @Test
+    fun `runs persisted verify approve fund cash credit and recourse flow`() {
+        post("/approval", "approve-${invoice.id}").statusCode(200).body("status", equalTo("APPROVED"))
+        post("/funding", "fund-${invoice.id}").statusCode(200).body("fundedAmount", equalTo("80000.00"))
+        post("/funding", "fund-${invoice.id}").statusCode(200).body("id", equalTo(invoice.id))
+        completeFunding(invoice.id)
+        val receiptId = given().contentType(ContentType.JSON).header("Idempotency-Key", "receipt-${invoice.id}")
+            .body("""{"externalId":"bank-${invoice.id}","amount":"30000.00"}""").post("/receipts")
+            .then().statusCode(200).body("unallocated", equalTo("30000.00")).extract().path<String>("id")
+        given().contentType(ContentType.JSON).header("Idempotency-Key", "allocate-${invoice.id}")
+            .body("""{"receivableId":"${invoice.id}"}""").post("/receipts/$receiptId/allocations")
+            .then().statusCode(200).body("amount", equalTo("30000.00")).extract().path<String>("id")
+            .let { service.completeAllocation(it, UUID.randomUUID().toString(), it) }
+        post(
+            "/credit-notes",
+            "credit-${invoice.id}",
+            """{"amount":"10000.00"}""",
+        ).statusCode(200).body("outstandingValue", equalTo("60000.00"))
+        post("/recourse", "recourse-${invoice.id}").statusCode(200).body("status", equalTo("RECOURSED"))
+        given().get("/receivables/${invoice.id}").then().statusCode(200).body("collectedAmount", equalTo("30000.00"))
+    }
+
+    @Test
+    fun `operator retries only a failed accounting operation over HTTP`() {
+        post("/approval", "approve-${invoice.id}").statusCode(200)
+        post("/funding", "fund-${invoice.id}").statusCode(200)
+        val original = service.accounting(invoice.id)!!
+        accountingState.failed(invoice.id, "closed day")
+
+        given().contentType(ContentType.JSON).header("Idempotency-Key", "retry-${invoice.id}")
+            .body("{}").post("/accounting-operations/${invoice.id}/retry").then()
+            .statusCode(200).body("status", equalTo("PENDING"))
+            .body("idempotencyKey", equalTo(original.idempotencyKey))
+            .body("transactionId", equalTo(original.transactionId))
+        given().contentType(ContentType.JSON).header("Idempotency-Key", "retry-again-${invoice.id}")
+            .body("{}").post("/accounting-operations/${invoice.id}/retry").then().statusCode(409)
+        given().get("/receivables/${invoice.id}/events").then()
+            .body("find { it.type == 'ACCOUNTING_RETRY_REQUESTED' }.actor", equalTo("bob"))
+    }
+
+    @Test
+    fun `missing idempotency key and unknown receivable have stable status codes`() {
+        given().contentType(
+            ContentType.JSON,
+        ).body("{}").post("/receivables/${UUID.randomUUID()}/funding").then().statusCode(400)
+        postOnUnknown().statusCode(404)
+        given().contentType(ContentType.JSON).body("{}").post("/ai/intake-proposals").then().statusCode(400)
+    }
+
+    @Test
+    @TestSecurity(user = "nobody", roles = [])
+    fun `rejects a caller without an allowed role`() {
+        given().auth().none().get("/receivables/${invoice.id}").then().statusCode(403)
+    }
+
+    @Test
+    fun `concurrent funding has exactly one winner`() {
+        service.approve(invoice.id, "different-checker", "concurrent-approve-${invoice.id}")
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val responses = (1..2).map { attempt ->
+                executor.submit<Int> {
+                    post("/funding", "concurrent-fund-${invoice.id}-$attempt").extract().statusCode()
+                }
+            }.map { it.get(30, TimeUnit.SECONDS) }
+            org.junit.jupiter.api.Assertions.assertEquals(listOf(200, 409), responses.sorted())
+            assertEquals(Money.czk("80000"), service.receivable(invoice.id).fundedAmount)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `AI is offline and returns explicit abstention`() {
+        given().contentType(ContentType.JSON).body("""{"documentReference":"document-1"}""")
+            .post("/ai/intake-proposals").then().statusCode(200).body("reason", notNullValue())
+    }
+
+    private fun completeFunding(id: String) =
+        service.completeFunding(id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+
+    private fun post(action: String, key: String, body: String = "{}") = given().contentType(
+        ContentType.JSON,
+    ).header("Idempotency-Key", key).body(body).post("/receivables/${invoice.id}$action").then()
+    private fun postOnUnknown() = given().contentType(
+        ContentType.JSON,
+    ).header(
+        "Idempotency-Key",
+        "unknown-${UUID.randomUUID()}",
+    ).body("{}").post("/receivables/${UUID.randomUUID()}/funding").then()
+}

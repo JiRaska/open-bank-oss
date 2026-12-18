@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+plugins {
+    id("openbank.quarkus-service")
+}
+
+dependencies {
+    implementation(project(":openbank-libs-runtime"))
+    implementation(project(":openbank-libs-temporal"))
+    implementation(libs.temporal.sdk)
+    implementation("io.quarkus:quarkus-hibernate-orm")
+    // libs-runtime's shared entity hierarchy references these classes; reactive datasource stays off.
+    implementation(libs.quarkus.hibernate.reactive.panache)
+    implementation(libs.quarkus.flyway)
+    implementation(libs.quarkus.jdbc.postgresql)
+    implementation(libs.quarkus.scheduler)
+    implementation(libs.quarkus.opentelemetry)
+    implementation(libs.quarkus.smallrye.fault.tolerance)
+    implementation(libs.quarkus.rest.client.reactive)
+    implementation(libs.quarkus.rest.client.reactive.jackson)
+    implementation(libs.quarkus.oidc.client.reactive.filter)
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.coroutines.reactive)
+    implementation("io.quarkus:quarkus-oidc")
+    implementation("io.quarkus:quarkus-smallrye-health")
+    implementation("io.quarkus:quarkus-micrometer-registry-prometheus")
+    implementation(libs.jackson.module.kotlin)
+    implementation(libs.jackson.datatype.jsr310)
+
+    testImplementation(libs.quarkus.test.security)
+    testImplementation("io.quarkus:quarkus-junit5-mockito")
+    testImplementation(libs.mockk)
+    testImplementation(libs.temporal.testing)
+    testImplementation(libs.grpc.inprocess)
+    testImplementation(libs.testcontainers)
+    testImplementation(libs.testcontainers.junit)
+    testImplementation(libs.testcontainers.postgresql)
+}
+
+kover {
+    reports {
+        verify {
+            rule {
+                bound {
+                    minValue = 60
+                    coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.LINE
+                }
+            }
+        }
+    }
+}

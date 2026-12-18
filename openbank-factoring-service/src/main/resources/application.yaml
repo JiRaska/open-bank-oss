@@ -1,0 +1,100 @@
+quarkus:
+  application:
+    name: openbank-factoring-service
+  http:
+    port: 8160
+    limits:
+      max-body-size: 1M
+  management:
+    port: 8085
+  micrometer:
+    export:
+      prometheus:
+        enabled: true
+  datasource:
+    reactive: false
+    db-kind: postgresql
+    username: openbank
+    password: ${POSTGRES_PASSWORD:CHANGE_ME_LOCAL_DEV_ONLY}
+    jdbc:
+      url: jdbc:postgresql://localhost:5432/openbank_factoring
+  flyway:
+    migrate-at-start: true
+    locations: db/migration
+  hibernate-orm:
+    schema-management:
+      strategy: none
+  oidc:
+    enabled: false
+  oidc-client:
+    m2m:
+      auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+      client-id: openbank-factoring
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+      grant:
+        type: client
+  rest-client:
+    ledger-service:
+      url: ${LEDGER_SERVICE_URL:http://localhost:8101}
+      connect-timeout: 2000
+      read-timeout: 5000
+    transaction-service:
+      url: ${TRANSACTION_SERVICE_URL:http://localhost:8102}
+      connect-timeout: 2000
+      read-timeout: 5000
+  log:
+    level: INFO
+
+"%test":
+  quarkus:
+    otel:
+      sdk:
+        disabled: true
+    datasource:
+      jdbc:
+        url: jdbc:postgresql://localhost:5433/openbank_factoring_test
+    scheduler:
+      enabled: false
+    oidc-client:
+      enabled: false
+    rest-client:
+      ledger-service:
+        url: http://localhost:8101
+      transaction-service:
+        url: http://localhost:8102
+  authz:
+    enforce: false
+  openbank:
+    temporal:
+      enabled: false
+    factoring:
+      worker:
+        enabled: false
+
+"%prod":
+  quarkus:
+    oidc:
+      enabled: true
+      auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL}
+      client-id: openbank-factoring
+      token:
+        signature-algorithm: ES256
+  authz:
+    enforce: true
+    opa-url: ${OPA_URL:http://127.0.0.1:8181}
+
+openbank:
+  temporal:
+    enabled: ${OPENBANK_TEMPORAL_ENABLED:true}
+    server-url: ${OPENBANK_TEMPORAL_SERVER_URL:localhost:7233}
+    namespace: ${OPENBANK_TEMPORAL_NAMESPACE:openbank-factoring}
+    task-queue: ${OPENBANK_TEMPORAL_TASK_QUEUE:openbank-factoring-receivable}
+  api:
+    version: "1"
+  factoring:
+    accounting:
+      enabled: ${FACTORING_ACCOUNTING_ENABLED:false}
+    ai:
+      mode: SUGGEST
+      enabled: false
