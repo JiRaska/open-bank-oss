@@ -119,6 +119,7 @@ Trust boundaries:
 | E-8 | A JOINT representative moves company money alone, a co-signature is replayed onto another instruction, the initiator counts twice, or a held payment reaches the rail twice (#10281) | With `openbank.edge.business-approvals.enforce` on, every payment POST under `X-Acting-For` (domestic, SEPA, SCT Inst, SWIFT) asks delegation-service to evaluate the entity's signing policy first. When it needs more than one signature, the initiator's SCA is consumed (amount/currency/creditor-linked), an approval request carries the frozen rail body, and the edge answers 202 without calling the rail. If the policy cannot be evaluated, the edge refuses with 503 and does not fall back to one signature. `required == 1` is byte-identical to before (`BusinessPaymentSingleSignatureRegressionTest`). The signer is always the token's human, and a consume whose recorded decider is someone else is refused. Signing consumes an APPROVAL challenge linked to approvalId + payloadSha256 (+ amount/currency/creditor for a payment). A payment's initiator cannot co-sign, nobody signs twice, and a policy or payee change takes no co-signature until its initiator has signed it (AWAITING_INITIATOR). Release takes a single-use claim and calls the rail once, with `Idempotency-Key` = approval id. A lost claim never reaches the rail, and a rail refusal is reported as RELEASE_FAILED. The rail URL comes from a closed enum, never from the payload. | Medium: the hold is OFF by default until delegation-service serves the signing API. While it is off, a JOINT mandate is still enforceable only by policy, as before. The edge relies on delegation-service's live mandate re-check and its compare-and-set release claim. |
 | E-9 | Customer reads, revalues or withdraws ANOTHER party's declared holding by guessing or replaying its id (#11966) | wealth-service acts on a holding id alone and trusts its M2M caller, so the edge enforces ownership: every `/customer/v1/holdings/{holdingId}` route first reads the holding and answers 404 unless `ownerPartyId` equals the caller's resolved party (token claim, merge-followed, verified `X-Acting-For`). An unknown id, a malformed id and another party's id give the same 404, and nothing is written in any of them. Only the canonical UUID goes upstream. Upstream error bodies are never forwarded (one names the pledging loan). Proven by `CustomerHoldingsResourceTest`; removing the ownership check fails it. | Low — enforced by the edge only; a direct M2M caller bypasses it, the same class as the open risk on account/balance-service below |
 | E-10 | A customer writes their own `party_id` (account console, registration, update-profile) and so receives an MCP token, and an MCP-connect consume, for another party (ADR-0385, review of #16672) | `party_id` is a declared customers-realm user-profile attribute with `view` and `edit` both `["admin"]` and no input type, so no user-facing form can set it; the edge's M2M service account (realm-management `manage-users`) remains the only writer. Held by `check-mcp-client-realm-parity.py` and proven live by `test_customer_cannot_set_party_id`. | Low — any holder of `manage-users` in the customers realm can still set it; that is E-2's exposure |
+| E-11 | The secret of `openbank-edge-webauthn`, the customers-realm client behind passkey login, leaks | Held in OpenBao and one Kubernetes Secret, never in git. Only this client may exchange for a customer session (`customers_realm_token_exchange_test.py`), and the nightly drift job compares the import artifact's enforcement mode, policies and admitted clients with git. `/admin` is blocked at the gateway and the network policy limits in-cluster callers. See [Leak of the passkey exchange secret](#leak-of-the-passkey-exchange-secret). | High: the public token endpoint accepts the secret, so a holder can act for a customer until rotation |
 ---
 
 Company delegation acceptance (#10247) sends the verified human actor and acting-for principal
@@ -131,7 +132,7 @@ current Party mandate evidence for company acceptance.
 | Risk | Severity | Owner | Target |
 |------|----------|-------|--------|
 | Defense-in-depth: account/balance-service do not self-enforce party ownership (read scoped by id; rely on edge + `ROLE_*` gating). A direct caller holding a `ROLE_SERVICE`/`OPERATOR` token bypasses the edge guard. | Medium | Platform | Phase 2 OPA (ADR-0034) + NetworkPolicy so customers reach these services only via the edge |
-| M2M client secret rotation SLA (E-2): no defined rotation schedule | High | SecOps | Before GA — define in runbook |
+| M2M client secret rotation SLA (E-2, E-11): no defined rotation schedule | High | SecOps | Before GA — define in runbook |
 | `/onboarding/start` CAPTCHA / proof-of-work (D-1): IP rate-limit alone insufficient for distributed flood | Medium | Platform | Phase 2 — behind feature flag |
 | Request body PII logging (I-3): no automated PII scan of log payloads | Medium | Platform | Structured logging policy before GA |
 | Mobile certificate pinning (T-1): Phase 2 only | Low | Mobile | ADR-0064 Phase F2 |
@@ -160,6 +161,8 @@ current Party mandate evidence for company acceptance.
 | Mobile certificate pinning | 🔲 ADR-0064 Phase F2 |
 
 ## 6. Change log
+
+- **2026-12-18** — **Passkey exchange secret documented (#19247).** New E-11 and a section on what a leak of the `openbank-edge-webauthn` secret allows, what limits it and how to rotate it. The import parity check now also compares the enforcement mode, resource scopes, policy bindings and role composites, so an artifact with enforcement disabled fails the drift job.
 
 - **2026-12-02** — **Customer MCP connection activity (#16650).** New route `GET /mcp/connections/{connectionId}/activity` and two optional fields on `GET /mcp/connections` (`clientName`, `lastUsedAtEpochSecond`), read from delegation-service.
   - **Elevation of privilege / spoofing.** New OPA action `customer.mcp-native-connect.connections.activity.read` joins the native-connect set: only a first-party app session (`azp` `openbank-app` or `openbank-edge-webauthn`, no `act`). Staff, service-account and assistant tokens are denied in rego (`customer_edge_rest_ext_test.rego`) and again in the handler (403 before any upstream call).
@@ -440,6 +443,53 @@ Edge validates the returned duration and expiry and retains its 72-hour default 
 policy is available. The synthetic per-party policy has precedence. The new site switches
 default off independently of the original synthetic setting. Disable the Edge site switch to
 revert immediately after its pods restart, then disable Party and Admin UI.
+
+## Leak of the passkey exchange secret
+
+After a passkey ceremony the edge asks Keycloak for a token of that customer, authenticating as
+`openbank-edge-webauthn` (E-11). Keycloak sees only the client secret. It cannot tell whether a
+passkey was verified.
+
+**What a holder can do**
+
+- From the internet: obtain a session for any customer whose Keycloak id or username is known. That
+  session passes the edge's own token checks, so it reads what the customer reads and can start
+  enrolment of a new passkey or SCA device for that customer.
+- From a pod the Keycloak network policy admits: also call the Admin API as this account. It holds
+  `manage-users`, `view-users` and `impersonation` in the customers realm, so it can create users
+  and change their credentials.
+
+**What limits it**
+
+- The secret works only in the customers realm. Staff accounts live in a separate realm.
+- The client has no browser or password flow, and no other client holds the exchange permission.
+- A payment still needs an SCA decision signed by an enrolled device. This is a weak limit while
+  enrolment itself is not SCA-gated (see the sca-service threat model): a holder could enrol their own.
+- Access tokens last 5 minutes. The refresh token is an offline token with a 30-day idle limit, and
+  refreshing it needs the same client secret.
+
+**Detection:** Keycloak stores `TOKEN_EXCHANGE` events with the client and source address for 30
+days. An exchange from any address other than the edge pods is misuse. No alert watches for this yet.
+
+**Rotation**
+
+There is no overlap period: passkey login, enrolment and session refresh fail from step 1 until
+step 3 finishes. Hosted login is not affected.
+
+1. In the customers realm regenerate the secret of `openbank-edge-webauthn`. The old one stops
+   working at once.
+2. Write the new value to OpenBao `openbank/customer-edge-webauthn`, property `kc-client-secret`,
+   with `bao kv patch`. A `put` would drop `enrollment-ticket-secret`, which shares the path.
+3. Force the sync of the `customer-edge-webauthn` ExternalSecret, then restart customer-edge
+   (`kubectl argo rollouts restart customer-edge -n customer-edge`). The pods read the value from an environment variable, so a synced Secret alone changes nothing.
+4. Check that a passkey login succeeds and that the old secret answers 401.
+5. Write the same value into the customers realm import artifact (runbook 0009). Otherwise a rebuilt
+   realm brings the leaked secret back. The drift job does not compare secret values.
+
+**After a leak, rotation is not enough.** It does not undo what was done with the secret. Review the
+exchange events, the `SCA_DEVICE_ENROLLED` audit events and the realm's admin events since the
+suspected leak. For each affected customer end the Keycloak sessions, and remove passkeys, device
+sessions, SCA devices and credentials the customer does not recognise.
 
 ## Business domestic approval recovery
 
