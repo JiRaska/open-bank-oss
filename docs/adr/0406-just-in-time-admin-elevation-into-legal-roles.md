@@ -63,9 +63,10 @@ A pending request expires 60 minutes after it was made. From then on it is absen
 inbox and both decisions are refused (409), checked under the row lock. The first decision, read or
 new request that meets an expired one closes it as `system:expiry`, so it never blocks a new request.
 
-`READ` limits what the elevation adds, not what the admin already has. A read action the same person
-may perform without the elevated roles stays allowed. Legal and protected-account actions never
-qualify for that exception, and neither does any write.
+`READ` limits what the elevation adds, not what the admin already has. An action named `.read`,
+`.list` or `.search` that the same person may perform without the elevated roles stays allowed. Any
+other action is refused unless `admin_elevation.read_actions` lists it, even one that only reads
+(`account.gsft.roster`). Legal and protected-account actions never qualify for the exception.
 
 ### D3. A server-side record, checked by OPA via input — never a Keycloak role
 

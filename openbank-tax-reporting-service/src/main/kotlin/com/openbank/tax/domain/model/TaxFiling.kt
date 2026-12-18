@@ -4,8 +4,10 @@
 
 package com.openbank.tax.domain.model
 
+import com.openbank.libs.approval.SelfApprovalNotAllowedException
 import com.openbank.libs.domain.identifiers.Ids
 import java.math.BigDecimal
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -14,8 +16,19 @@ import java.util.UUID
 /** Domain validation failure (422). */
 class TaxValidationException(message: String) : RuntimeException(message)
 
-/** Domain conflict / invariant violation (409). */
-class TaxConflictException(message: String) : RuntimeException(message)
+/**
+ * Domain conflict / invariant violation (409). [code] is a stable machine-readable reason (e.g.
+ * [NOT_APPROVED]) for the cases a client is expected to branch on; null for the rest.
+ */
+class TaxConflictException(message: String, val code: String? = null) : RuntimeException(message) {
+    companion object {
+        /** Filing was attempted before a second operator approved the assembled return. */
+        const val NOT_APPROVED = "NOT_APPROVED"
+
+        /** The figures no longer hash to what the approver attested. */
+        const val ATTESTATION_MISMATCH = "ATTESTATION_MISMATCH"
+    }
+}
 
 inline fun requireValid(condition: Boolean, lazyMessage: () -> String) {
     if (!condition) throw TaxValidationException(lazyMessage())
@@ -100,6 +113,9 @@ data class ObservedRemittance(
  *                 reach an operator rather than be re-totalled underneath a return they may
  *                 already have submitted. The correction path is a dodatečné vyúčtování, not a
  *                 quiet recompute.
+ * - [APPROVED]  — a second operator (never the assembler) has checked the assembled figures and
+ *                 attested their content hash. Maker-checker, the same shape as a statutory
+ *                 return's ASSEMBLED → APPROVED step (ADR-0336).
  * - [FILED]     — the operator has submitted the return through the EPO portal or datová schránka
  *                 and recorded the reference. This service is the system of record for *what was
  *                 filed*, not a transport.
@@ -110,6 +126,7 @@ data class ObservedRemittance(
 enum class FilingStatus {
     OPEN,
     ASSEMBLED,
+    APPROVED,
     FILED,
     ;
 
@@ -134,6 +151,10 @@ data class TaxFilingRecord(
     val itemCount: Int,
     val assembledAt: Instant? = null,
     val assembledBy: String? = null,
+    val approvedAt: Instant? = null,
+    val approvedBy: String? = null,
+    /** The [contentHash] the approver attested; filing is refused if the figures no longer match it. */
+    val approvedHash: String? = null,
     val filedAt: Instant? = null,
     val filedBy: String? = null,
     val filingReference: String? = null,
@@ -173,24 +194,75 @@ data class TaxFilingRecord(
     }
 
     /**
-     * ASSEMBLED → FILED. [reference] is the FÚ/EPO submission reference — required, because a
+     * SHA-256 over the canonical figures of the return — what an approver attests and what filing
+     * re-checks. Amounts use their plain string form after stripping trailing zeros, so a value
+     * read back from NUMERIC(20,6) hashes the same as the one assembled.
+     */
+    val contentHash: String
+        get() {
+            val canonical = listOf(
+                period.label,
+                currency,
+                totalTaxAmount.stripTrailingZeros().toPlainString(),
+                remittanceCount.toString(),
+                itemCount.toString(),
+            ).joinToString("|")
+            return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        }
+
+    /**
+     * ASSEMBLED → APPROVED. Maker-checker: the approver must differ from the assembler
+     * ([SelfApprovalNotAllowedException], 403), and an assembly with no recorded author can never be
+     * approved — without a maker there is nothing to separate the checker from. Approval pins the
+     * [contentHash] as the attestation.
+     */
+    fun approve(by: String, at: Instant): TaxFilingRecord {
+        checkConflict(status == FilingStatus.ASSEMBLED) {
+            "Filing ${period.label} is not ASSEMBLED (status=$status)"
+        }
+        requireValid(by.isNotBlank()) { "Approval requires an actor" }
+        checkConflict(assembledBy != null) {
+            "Filing ${period.label} has no recorded assembler — cannot approve (four-eyes)"
+        }
+        if (assembledBy == by) throw SelfApprovalNotAllowedException(by)
+        return copy(
+            status = FilingStatus.APPROVED,
+            approvedAt = at,
+            approvedBy = by,
+            approvedHash = contentHash,
+            version = version + 1,
+        )
+    }
+
+    /**
+     * APPROVED → FILED. [reference] is the FÚ/EPO submission reference — required, because a
      * filing recorded without one cannot be evidenced later, which defeats the point of recording it.
      *
-     * Four-eyes (maker != checker): the actor who filed must differ from the one who assembled, and
-     * an assembly with no recorded author can never be filed. Same control as the ledger's
-     * fiscal-year attestation — without a maker there is nothing to separate the checker from.
+     * Filing straight from ASSEMBLED is refused with [TaxConflictException.NOT_APPROVED]: the
+     * four-eyes check happens at approval. The assembler still may not file, and the figures must
+     * still hash to what the approver attested.
      */
     fun markFiled(reference: String, by: String, at: Instant): TaxFilingRecord {
-        checkConflict(status == FilingStatus.ASSEMBLED) {
-            "Filing ${period.label} is not ASSEMBLED (status=$status) — assemble it before filing"
+        if (status == FilingStatus.ASSEMBLED) {
+            throw TaxConflictException(
+                "Filing ${period.label} is ASSEMBLED but not APPROVED — a second operator must approve it before filing",
+                TaxConflictException.NOT_APPROVED,
+            )
+        }
+        checkConflict(status == FilingStatus.APPROVED) {
+            "Filing ${period.label} is not APPROVED (status=$status) — assemble and approve it before filing"
         }
         requireValid(reference.isNotBlank()) { "A filing reference is required to record a submission" }
         requireValid(by.isNotBlank()) { "Filing requires an actor" }
-        checkConflict(assembledBy != null) {
-            "Filing ${period.label} has no recorded assembler — cannot file (four-eyes)"
-        }
         checkConflict(assembledBy != by) {
             "Four-eyes violation: $by assembled ${period.label} and may not also file it"
+        }
+        if (approvedHash != contentHash) {
+            throw TaxConflictException(
+                "Filing ${period.label} figures no longer match what was approved",
+                TaxConflictException.ATTESTATION_MISMATCH,
+            )
         }
         return copy(
             status = FilingStatus.FILED,

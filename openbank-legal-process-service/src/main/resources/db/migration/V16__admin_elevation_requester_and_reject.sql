@@ -7,7 +7,7 @@
 -- rows written before this column. It is not part of the hash-chained log.
 -- The event name was always hashed, so existing rows and their hashes are unchanged.
 --
--- V15 is claimed by the restricted-scope branch; this file takes V16 so neither collides.
+-- V15 is deliberately unused: never add it later, it would be out of order.
 --
 -- Rollback: revert the writer and leave both in place. Never narrow the event check again once a
 -- REJECTED row exists: the log is audit evidence.

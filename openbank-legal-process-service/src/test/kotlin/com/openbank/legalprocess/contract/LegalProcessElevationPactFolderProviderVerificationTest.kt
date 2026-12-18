@@ -23,9 +23,14 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.extension.ExtendWith
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import javax.sql.DataSource
 
 /**
@@ -70,8 +75,20 @@ class LegalProcessElevationPactFolderProviderVerificationTest {
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext) {
+        // The same state answers any other service's machine identity with 403, so a pass below is
+        // down to the consumer's own identity.
+        testIdentityAssociation.setTestIdentity(pactCallerIdentity("openbank-other"))
+        assertEquals(403, readAsCurrentIdentity())
+
         testIdentityAssociation.setTestIdentity(pactCallerIdentity(pactClientOf(context.consumer.name)))
         context.verifyInteraction()
+    }
+
+    private fun readAsCurrentIdentity(): Int {
+        val uri = URI("http://localhost:$testPort/api/v1/internal/admin-elevations/live?subject=pact-elevated-admin")
+        return HttpClient.newHttpClient()
+            .send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.discarding())
+            .statusCode()
     }
 
     @State("a live admin elevation for the requested admin")
