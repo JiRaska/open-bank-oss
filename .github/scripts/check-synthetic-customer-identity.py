@@ -23,6 +23,7 @@
 #      a caller drop real activity out of the regulatory aggregates by sending one header.
 #      The value must be a literal in the container's `env`. One supplied through valueFrom,
 #      envFrom or a mounted property file cannot be read here, so it fails instead of passing.
+#      One principal is trusted only until a date (LEDGER_DATED_PRINCIPALS).
 #
 # WHAT IT DOES NOT DO
 #   It reads the committed realm template and standalone transfer persona. The live realm is
@@ -32,6 +33,9 @@
 #
 # Exit: 0 clean; 2 findings; prints SUBJECTS=<n>.
 import argparse
+import contextlib
+import datetime as dt
+import io
 import json
 import pathlib
 import sys
@@ -61,11 +65,18 @@ RELAY_PRINCIPALS = {"service-account-openbank-edge"}
 # deliberately one name long and lives next to the ledger manifest it guards.
 LEDGER_MANIFEST = "openbank-infra/gitops/components/ledger/ledger-service.yaml"
 LEDGER_SEED_PRINCIPALS = {"service-account-openbank-synthetic-ledger-seed"}
-# The sandbox factoring identity marks every journal it posts synthetic. Refusing the claim would
-# book those journals as real, so ledger-service (and only ledger-service) trusts it. Unlike the seed
-# it posts recurring journals. Acceptable only while factoring handles synthetic data only: remove
-# the name, or bind it to synthetic accounts, before any real receivable (ledger threat model).
-LEDGER_FACTORING_PRINCIPALS = {"service-account-openbank-factoring"}
+# Dated exceptions: principals ledger-service (and only ledger-service) may trust for a limited time.
+# Each needs `expires` (ISO date, last valid day) and `reason`. After that day this gate fails while the
+# manifest still names the principal: remove the name, bind it to synthetic accounts, or renew the date
+# in a reviewed change. A ::warning:: is printed on every run in the last EXPIRY_WARN_DAYS.
+LEDGER_DATED_PRINCIPALS = {
+    "service-account-openbank-factoring": {
+        "expires": "2027-01-31",
+        "reason": "sandbox proof of concept, synthetic data only; account binding in ledger-service follows "
+                  "and must be in place before real use",
+    },
+}
+EXPIRY_WARN_DAYS = 14
 FLOWS_OFF = ("standardFlowEnabled", "implicitFlowEnabled", "directAccessGrantsEnabled")
 
 
@@ -220,7 +231,32 @@ def _env_from(node):
             yield from _env_from(v)
 
 
-def check(root: pathlib.Path) -> tuple[list[str], int]:
+def dated_exceptions(used: set[str], today: dt.date, entries: dict[str, dict]) -> tuple[list[str], list[str]]:
+    """(findings, warnings) about the dated exceptions the ledger manifest actually uses."""
+    findings: list[str] = []
+    warnings: list[str] = []
+    for name in sorted(used & entries.keys()):
+        entry = entries[name]
+        if not str(entry.get("reason") or "").strip():
+            findings.append(f"dated exception {name}: no reason")
+        try:
+            expires = dt.date.fromisoformat(str(entry.get("expires")))
+        except ValueError:
+            findings.append(f"dated exception {name}: expires must be YYYY-MM-DD, is {entry.get('expires')!r}")
+            continue
+        if today > expires:
+            findings.append(f"{LEDGER_MANIFEST}: the exception for {name} expired {expires}; remove the name, "
+                            "bind it to synthetic accounts, or renew the date in a reviewed change")
+        elif (expires - today).days <= EXPIRY_WARN_DAYS:
+            warnings.append(f"the exception for {name} expires {expires}; after that day this gate fails for every PR")
+    return findings, warnings
+
+
+def check(
+    root: pathlib.Path, today: dt.date | None = None, dated: dict[str, dict] | None = None,
+) -> tuple[list[str], int]:
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    dated = LEDGER_DATED_PRINCIPALS if dated is None else dated
     realm_path = root / REALM
     if not realm_path.is_file():
         return [f"{REALM}: missing — cannot check the synthetic identity"], 0
@@ -241,8 +277,12 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             allowed = canaries
             role = "a declared openbank-synthetic-* client"
         elif in_ledger:
-            allowed = RELAY_PRINCIPALS | LEDGER_SEED_PRINCIPALS | LEDGER_FACTORING_PRINCIPALS
-            role = "customer-edge's relay identity, the ledger fixture-seed identity (#14058) or the sandbox factoring identity"
+            allowed = RELAY_PRINCIPALS | LEDGER_SEED_PRINCIPALS | dated.keys()
+            expiry_findings, warnings = dated_exceptions(set(principals), today, dated)
+            findings.extend(expiry_findings)
+            for w in warnings:
+                print(f"::warning::synthetic-customer-identity: {w}")
+            role = "customer-edge's relay identity, the ledger fixture-seed identity (#14058) or a dated exception"
         else:
             allowed = RELAY_PRINCIPALS
             role = "customer-edge's relay identity"
@@ -327,14 +367,36 @@ def self_test() -> int:
         ok = got == want
         failed += 0 if ok else 1
         print(f"  {'ok  ' if ok else 'FAIL'} {name}: {'finding' if got else 'clean'} (want {'finding' if want else 'clean'})")
+    # Pinned, so the cases do not change verdict when the real exception expires.
+    factoring = "service-account-openbank-factoring"
+    today = dt.date(2027, 1, 1)
     for name, ledger_env, want in ledger_cases:
         other_env = ledger_env if name.startswith("downstream") else None
         with tempfile.TemporaryDirectory() as d:
-            findings, _ = check(_tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, None, other_env, ledger_env))
+            findings, _ = check(_tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, None, other_env, ledger_env), today)
         got = 1 if findings else 0
         ok = got == want
         failed += 0 if ok else 1
         print(f"  {'ok  ' if ok else 'FAIL'} {name}: {'finding' if got else 'clean'} (want {'finding' if want else 'clean'})")
+    good = {"expires": "2027-01-31", "reason": "r"}
+    for name, entry, day, trusts, want, want_warning in (
+        ("dated exception, valid", good, "2027-01-16", factoring, 0, False),
+        ("dated exception, 14 days left warns", good, "2027-01-17", factoring, 0, True),
+        ("dated exception, last valid day warns", good, "2027-01-31", factoring, 0, True),
+        ("dated exception, expired", good, "2027-02-01", factoring, 1, False),
+        ("dated exception, expired but the name is gone", good, "2027-02-01", relay_ok, 0, False),
+        ("dated exception without an expiry", {"reason": "r"}, "2027-01-01", factoring, 1, False),
+        ("dated exception with a malformed expiry", {**good, "expires": "soon"}, "2027-01-01", factoring, 1, False),
+        ("dated exception without a reason", {"expires": "2027-01-31"}, "2027-01-01", factoring, 1, False),
+        ("the committed exception, valid", LEDGER_DATED_PRINCIPALS[factoring], "2027-01-01", factoring, 0, False),
+    ):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(out):
+            root = _tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, None, None, trusts)
+            findings, _ = check(root, dt.date.fromisoformat(day), {factoring: entry})
+        ok = len(findings) == want and ("::warning::" in out.getvalue()) == want_warning
+        failed += 0 if ok else 1
+        print(f"  {'ok  ' if ok else 'FAIL'} {name}: {findings or 'clean'}")
     # The value must be readable: every indirect way to set it is a finding.
     config_map = "kind: ConfigMap\nmetadata: {name: cm, namespace: wealth}\ndata:\n"
     pod = "\n---\nkind: Deployment\nmetadata: {name: w, namespace: wealth}\nspec:\n  containers:\n  - name: c\n"

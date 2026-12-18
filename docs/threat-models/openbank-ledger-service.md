@@ -1240,16 +1240,15 @@ restriction) and a token that carries only one half of the identity; dropping ei
 an action, reddens the suite. Transaction stays denied on list. The pension-company ledger reuses
 this rule file but prohibits every machine it does not name, so neither grant reaches that book.
 
-**Tampering with the aggregates (the trust entry).** The factoring client marks every request synthetic.
-Without the entry its journals would be booked as real and enter the regulatory aggregates. The entry
-is broader than that use: the Ledger accepts the caller's marking and does not check it against the
-accounts posted to, and `ledger.create` is granted per action, not per account.
+**Synthetic marking (the trust entry).** The factoring client marks every request synthetic. The entry
+makes the Ledger book its journals as synthetic, outside the regulatory aggregates.
 
-This is acceptable only while factoring handles synthetic data only. **Before any real receivable**
-the trust entry must be removed or bound to synthetic accounts, and ledger-service itself must enforce
-which journals this identity may post. `check-synthetic-customer-identity.py` governs the entry: it
-admits the name in `ledger-service.yaml` only and refuses it in every other manifest. The second
-ledger instance (pension company) sets no trusted principals.
+This is for synthetic data only, in the sandbox. Binding factoring's journals to synthetic accounts in
+ledger-service follows in a separate change and must be in place before any real use. The entry is an
+exception with an end date: `check-synthetic-customer-identity.py` admits the name in
+`ledger-service.yaml` only, refuses it in every other manifest, and fails after that date until the
+name is removed, bound or consciously renewed. The second ledger instance (pension company) sets no
+trusted principals.
 
 **Transport to Temporal.** The factoring namespace may also reach the Temporal frontend. Temporal here
 has no per-namespace authorization for any caller, so an admitted caller can address every Temporal
