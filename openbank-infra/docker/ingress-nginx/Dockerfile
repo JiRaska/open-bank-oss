@@ -19,7 +19,7 @@ RUN apk upgrade --no-cache
 # Guard: a package update must not leave nginx or a dynamic module with an unresolved library.
 # ldd exits 0 for a module whose nginx symbols are missing by design, so match the library line.
 RUN set -eu; \
-    /usr/bin/nginx -V 2>&1 | head -n 1; \
+    /usr/bin/nginx -V > /dev/null 2>&1; \
     find /etc/nginx/modules /usr/local/lib -name '*.so*' -type f > /tmp/libs; \
     test -s /tmp/libs; \
     while read -r f; do \

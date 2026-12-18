@@ -3,7 +3,7 @@ name: Platform images
 # Build, scan, sign, attest and push the platform images this repo owns but that are not
 # Quarkus services — openbank-keycloak (the cluster IdP), openbank-litellm (the ai-platform LLM
 # gateway), and upstream releases rebuilt with current packages (openbank-glitchtip,
-# openbank-ingress-nginx, openbank-presidio-*) — and open the GitOps PR that pins the new digest.
+# openbank-ingress-nginx) — and open the GitOps PR that pins the new digest.
 #
 # WHY THIS EXISTS. Both images were built only by a human running a script from a laptop
 # (openbank-infra/scripts/build-push-keycloak.sh). That made every Keycloak CVE bump a
@@ -44,8 +44,6 @@ on:
       - openbank-infra/docker/litellm/**
       - openbank-infra/docker/glitchtip/**
       - openbank-infra/docker/ingress-nginx/**
-      - openbank-infra/docker/presidio-analyzer/**
-      - openbank-infra/docker/presidio-anonymizer/**
       - e2e/mcp-harness/**
       - .github/workflows/platform-images.yml
   push:
@@ -55,8 +53,6 @@ on:
       - openbank-infra/docker/litellm/**
       - openbank-infra/docker/glitchtip/**
       - openbank-infra/docker/ingress-nginx/**
-      - openbank-infra/docker/presidio-analyzer/**
-      - openbank-infra/docker/presidio-anonymizer/**
       - e2e/mcp-harness/**
       - .github/workflows/platform-images.yml
   schedule:
@@ -66,7 +62,7 @@ on:
       image:
         description: Which image to rebuild
         type: choice
-        options: [all, keycloak, litellm, mcp-harness, glitchtip, ingress-nginx, presidio-analyzer, presidio-anonymizer]
+        options: [all, keycloak, litellm, mcp-harness, glitchtip, ingress-nginx]
         default: all
 
 permissions:
@@ -86,6 +82,7 @@ env:
 jobs:
   plan:
     name: Plan
+    if: github.event_name != 'schedule' || (vars.PLATFORM_IMAGES_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -110,9 +107,7 @@ jobs:
             {"name":"litellm","context":"openbank-infra/docker/litellm","repo":"openbank-litellm","version_arg":"LITELLM_VERSION","suffix":"","refresh":true},
             {"name":"mcp-harness","context":"e2e/mcp-harness","repo":"openbank-mcp-harness","version_arg":"PLAYWRIGHT_VERSION","suffix":""},
             {"name":"glitchtip","context":"openbank-infra/docker/glitchtip","repo":"openbank-glitchtip","version_arg":"GLITCHTIP_VERSION","suffix":"","refresh":true},
-            {"name":"ingress-nginx","context":"openbank-infra/docker/ingress-nginx","repo":"openbank-ingress-nginx","version_arg":"INGRESS_NGINX_VERSION","suffix":"","refresh":true},
-            {"name":"presidio-analyzer","context":"openbank-infra/docker/presidio-analyzer","repo":"openbank-presidio-analyzer","version_arg":"PRESIDIO_VERSION","suffix":"","refresh":true},
-            {"name":"presidio-anonymizer","context":"openbank-infra/docker/presidio-anonymizer","repo":"openbank-presidio-anonymizer","version_arg":"PRESIDIO_VERSION","suffix":"","refresh":true}
+            {"name":"ingress-nginx","context":"openbank-infra/docker/ingress-nginx","repo":"openbank-ingress-nginx","version_arg":"INGRESS_NGINX_VERSION","suffix":"","refresh":true}
           ]'
           case "$EVENT" in
             schedule)
@@ -296,7 +291,9 @@ jobs:
     name: Gitops PR
     needs: build
     # always(): one image failing its CVE gate must not stop the other's pin.
-    if: always() && github.event_name != 'pull_request' && needs.build.result != 'skipped'
+    if: >-
+      (github.event_name != 'schedule' || (vars.PLATFORM_IMAGES_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')) &&
+      (always() && github.event_name != 'pull_request' && needs.build.result != 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Read-only GITHUB_TOKEN: the branch push and the PR are made with the GitOps App
@@ -378,7 +375,9 @@ jobs:
           add-paths: |
             openbank-infra/gitops/**
           base: main
-          branch: chore/platform-images-${{ github.sha }}
+          # One standing branch for the weekly run: a newer refresh replaces the open PR instead of
+          # leaving an older one that would pin an older digest.
+          branch: chore/platform-images-${{ github.event_name == 'schedule' && 'weekly' || github.sha }}
           delete-branch: true
           commit-message: "chore(gitops): pin platform images built from ${{ github.sha }}"
           title: "chore(gitops): pin platform images @ ${{ github.sha }}"
@@ -389,8 +388,8 @@ jobs:
 
             ${{ steps.rewrite.outputs.summary }}
 
-            **Auto-merge is deliberately NOT armed** — these are the cluster IdP and the LLM
-            egress gateway. Merge after checking the rollout plan; ArgoCD syncs on merge.
+            **Auto-merge is deliberately NOT armed** — these are shared platform components (sign-in,
+            ingress, LLM gateway, error tracking). Merge after checking the rollout plan; ArgoCD syncs on merge.
 
             ## Linked issues
 
