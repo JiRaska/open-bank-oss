@@ -6040,18 +6040,6 @@ signing_algorithm_exceptions:
       reason: "short-lived client assertion/DPoP to the bank's own Keycloak; waits for Keycloak + OpenBao Transit ML-DSA (ADR-0403 D7)"
       owner: platform-security
       issue: "#18533"
-    - id: "code-signer:openbank-billing-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fbilling%2Finfrastructure%2Fpersistence%2Fentity%2FProductShadowEntities.kt"
-      pq_status: dual
-      evidence: "openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/shadow/ProductShadowWiring.kt"
-      reason: "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with billing's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing."
-      owner: platform-security
-      issue: "#18533"
-    - id: "code-signer:openbank-interest-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Finterest%2Finfrastructure%2Fpersistence%2Fentity%2FProductShadowEntities.kt"
-      pq_status: dual
-      evidence: "openbank-interest-service/src/main/kotlin/com/openbank/interest/infrastructure/shadow/ProductShadowWiring.kt"
-      reason: "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with interest's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing."
-      owner: platform-security
-      issue: "#18533"
     - id: "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FPinnedHostedVendorAuthentication.kt"
       pq_status: classical-exception
       counterparty: "hosted-bank vendor authorization server"
@@ -6085,6 +6073,12 @@ signing_algorithm_exceptions:
       counterparty: "EUDI wallet issuers (ISO 18013-5 / SD-JWT VC)"
       review_date: "2027-06-30"
       reason: "Verifies wallet credentials in the algorithms the EUDI profile permits."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-billing-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fbilling%2Finfrastructure%2Fpersistence%2Fentity%2FProductShadowEntities.kt"
+      pq_status: dual
+      evidence: "openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/shadow/ProductShadowWiring.kt"
+      reason: "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with billing's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fcrypto%2FMdocVerifier.kt"

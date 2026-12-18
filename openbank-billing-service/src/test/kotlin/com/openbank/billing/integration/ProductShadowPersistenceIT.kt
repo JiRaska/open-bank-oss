@@ -182,7 +182,7 @@ class ProductShadowPersistenceIT {
                 mlDsa = MlDsaIrSignature("ml-dsa", "aGFsZg=="),
             )
         copies.store(first)
-        // V15: the ML-DSA half survives the database, so a copy re-read after a restart still verifies.
+        // V17: the ML-DSA half survives the database, so a copy re-read after a restart still verifies.
         assertThat(copies.find(revisionId)).isEqualTo(first)
         val racing = copies.store(first.copy(irJson = "{}"))
         assertThat(racing.irJson).isEqualTo(ShadowFixtures.IR)
