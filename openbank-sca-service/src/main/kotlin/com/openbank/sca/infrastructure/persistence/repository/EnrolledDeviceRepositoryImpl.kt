@@ -122,12 +122,16 @@ class EnrolledDeviceRepositoryImpl :
                         // Spent first: revokeLocked flushes this before it cancels the device's other
                         // unconsumed approvals, and the device being revoked may have signed this one.
                         challenge.consumedAt = now
-                        revokeLocked(device, actorId).replaceWith(StepUpRevocationOutcome.REVOKED)
+                        revokeLocked(device, actorId, challenge).replaceWith(StepUpRevocationOutcome.REVOKED)
                     }
                 }
             }
 
-    private fun revokeLocked(device: EnrolledDeviceEntity, actorId: String): Uni<Boolean> {
+    private fun revokeLocked(
+        device: EnrolledDeviceEntity,
+        actorId: String,
+        stepUp: ScaChallengeEntity? = null,
+    ): Uni<Boolean> {
         // All decision writers acquire this credential lock before a challenge lock.
         // Cancellation's version bump fences a verifier holding an earlier snapshot.
         device.revokedAt = OffsetDateTime.now(clock)
@@ -142,11 +146,16 @@ class EnrolledDeviceRepositoryImpl :
                     device.credentialId,
                 )
             }.flatMap { cancelled ->
-                outboxRepo.persistInTransaction(revocationEvent(device, actorId, cancelled))
+                outboxRepo.persistInTransaction(revocationEvent(device, actorId, cancelled, stepUp))
             }.replaceWith(true)
     }
 
-    private fun revocationEvent(device: EnrolledDeviceEntity, actorId: String, cancelled: Int): OutboxMessage {
+    private fun revocationEvent(
+        device: EnrolledDeviceEntity,
+        actorId: String,
+        cancelled: Int,
+        stepUp: ScaChallengeEntity?,
+    ): OutboxMessage {
         val eventId = Ids.newId()
         return OutboxMessage(
             eventId = eventId,
@@ -166,6 +175,9 @@ class EnrolledDeviceRepositoryImpl :
                     "actorType" to "AUTHENTICATED_PRINCIPAL",
                     "occurredAt" to device.revokedAt.toString(),
                     "cancelledChallenges" to cancelled,
+                    // Both null when nobody owed a step-up (staff, machine).
+                    "challengeId" to stepUp?.id?.toString(),
+                    "approvingCredentialId" to stepUp?.decidedByCredentialId,
                 ),
             ),
         )

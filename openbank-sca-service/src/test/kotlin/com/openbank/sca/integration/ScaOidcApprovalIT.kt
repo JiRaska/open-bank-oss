@@ -4,8 +4,11 @@
 
 package com.openbank.sca.integration
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.sca.it.OIDC_CUSTOMER_APP
 import com.openbank.sca.it.OIDC_CUSTOMER_PARTY_ID
+import com.openbank.sca.it.OIDC_DELEGATED_SCOPE
 import com.openbank.sca.it.PostgresRedisTestResource
 import com.openbank.sca.it.ScaOidcTestResource
 import com.openbank.sca.it.ScaOpaTestResource
@@ -179,7 +182,15 @@ class ScaOidcApprovalIT {
     @Test
     fun `real customer app token revokes the customer credential with a step-up and no staff approval`() {
         val customer = token(OIDC_CUSTOMER_PARTY_ID, OIDC_CUSTOMER_APP)
-        val otherClient = token(OIDC_CUSTOMER_PARTY_ID)
+        // The same person: a token issued to another client, and an app token carrying `act`.
+        val refused = listOf(
+            token(OIDC_CUSTOMER_PARTY_ID),
+            token(OIDC_CUSTOMER_PARTY_ID, OIDC_CUSTOMER_APP, OIDC_DELEGATED_SCOPE),
+        )
+        assertThat(claims(refused[0])["azp"].asText()).isEqualTo("sca-proof-browser")
+        assertThat(claims(refused[1])["azp"].asText()).isEqualTo(OIDC_CUSTOMER_APP)
+        assertThat(claims(refused[1])["act"]["sub"].asText()).isEqualTo("agent")
+        assertThat(claims(customer)["act"]).isNull()
         val edge = serviceToken("openbank-edge")
         val ownPath = "/api/v1/sca/parties/$OIDC_CUSTOMER_PARTY_ID/devices"
         val foreignPath = "/api/v1/sca/parties/${UUID.randomUUID()}/devices"
@@ -212,9 +223,11 @@ class ScaOidcApprovalIT {
         execute("UPDATE sca_enrolled_devices SET created_at = now() - interval '73 hours' WHERE id = '$ownDevice'")
         signPayload(edge, challenge, credentialId, keys, payload, 200)
 
-        // Same person and same approval, but a token issued to another client: refused by policy.
-        given().auth().oauth2(otherClient).header("X-SCA-Challenge-Id", challenge).delete("$ownPath/$ownDevice")
-            .then().statusCode(403)
+        // With the valid approval in hand, the token itself is still refused by the OPA policy.
+        refused.forEach {
+            given().auth().oauth2(it).header("X-SCA-Challenge-Id", challenge).delete("$ownPath/$ownDevice")
+                .then().statusCode(403)
+        }
         assertThat(count("sca_challenges", "id = '$challenge' AND consumed_at IS NULL")).isEqualTo(1)
         given().auth().oauth2(customer).header("X-SCA-Challenge-Id", challenge).delete("$ownPath/$ownDevice")
             .then().statusCode(204)
@@ -254,10 +267,17 @@ class ScaOidcApprovalIT {
         given().auth().oauth2(edge).contentType("application/json").body(enrollment())
             .post(path).then().statusCode(201).extract().path("id")
 
-    private fun token(user: String, client: String = "sca-proof-browser"): String = given().contentType("application/x-www-form-urlencoded")
-        .formParam("grant_type", "password").formParam("client_id", client)
+    private fun token(
+        user: String,
+        client: String = "sca-proof-browser",
+        scope: String = "openid",
+    ): String = given().contentType("application/x-www-form-urlencoded")
+        .formParam("grant_type", "password").formParam("client_id", client).formParam("scope", scope)
         .formParam("username", user).formParam("password", password)
         .post("$issuer/protocol/openid-connect/token").then().statusCode(200).extract().path("access_token")
+
+    private fun claims(token: String): JsonNode =
+        ObjectMapper().readTree(Base64.getUrlDecoder().decode(token.split('.')[1]))
 
     private fun serviceToken(client: String): String = given().contentType("application/x-www-form-urlencoded")
         .formParam("grant_type", "client_credentials").formParam("client_id", client)

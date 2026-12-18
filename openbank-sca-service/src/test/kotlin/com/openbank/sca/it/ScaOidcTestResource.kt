@@ -18,6 +18,9 @@ import kotlin.io.path.readText
 
 /** The bank's own app client: the only `azp` the customer self-revocation policy accepts. */
 internal const val OIDC_CUSTOMER_APP = "openbank-app"
+
+/** Requesting it makes Keycloak put an RFC 8693 `act` claim in the token, as an exchange would. */
+internal const val OIDC_DELEGATED_SCOPE = "delegated"
 internal const val OIDC_CUSTOMER_PARTY_ID = "968eabe6-9076-41f0-81d0-ad1ffda3fc41"
 
 /** Isolated upstream Keycloak at the version/digest used by the deployment's image build. */
@@ -34,9 +37,28 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
             "realm" to REALM,
             "enabled" to true,
             "roles" to mapOf("realm" to roles),
+            // A realm that declares any client scope gets none of Keycloak's own, so name them all.
+            "clientScopes" to listOf(
+                clientScope("basic", "oidc-sub-mapper", emptyMap()),
+                clientScope(
+                    "profile",
+                    "oidc-usermodel-attribute-mapper",
+                    mapOf("user.attribute" to "username", "claim.name" to "preferred_username"),
+                ),
+                clientScope(
+                    "roles",
+                    "oidc-usermodel-realm-role-mapper",
+                    mapOf("claim.name" to "realm_access.roles", "multivalued" to "true"),
+                ),
+                clientScope(
+                    OIDC_DELEGATED_SCOPE,
+                    "oidc-hardcoded-claim-mapper",
+                    mapOf("claim.name" to "act", "claim.value" to "{\"sub\":\"agent\"}", "jsonType.label" to "JSON"),
+                ),
+            ),
             "clients" to listOf(
                 browserClient("sca-proof-browser"),
-                browserClient(OIDC_CUSTOMER_APP),
+                browserClient(OIDC_CUSTOMER_APP) + ("optionalClientScopes" to listOf(OIDC_DELEGATED_SCOPE)),
                 serviceClient("openbank-services", secret),
                 serviceClient("openbank-edge", secret),
             ),
@@ -104,11 +126,24 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
         "credentials" to listOf(mapOf("type" to "password", "value" to password, "temporary" to false)),
     )
 
+    private fun clientScope(name: String, mapper: String, config: Map<String, String>) = mapOf(
+        "name" to name,
+        "protocol" to "openid-connect",
+        "protocolMappers" to listOf(
+            mapOf(
+                "name" to name,
+                "protocol" to "openid-connect",
+                "protocolMapper" to mapper,
+                "config" to mapOf("jsonType.label" to "String", "access.token.claim" to "true") + config,
+            ),
+        ),
+    )
+
     private fun browserClient(id: String) = mapOf(
         "clientId" to id,
         "publicClient" to true,
         "directAccessGrantsEnabled" to true,
-        "defaultClientScopes" to listOf("profile", "roles"),
+        "defaultClientScopes" to DEFAULT_SCOPES,
     )
 
     private fun serviceClient(id: String, secret: String) = mapOf(
@@ -116,7 +151,7 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
         "secret" to secret,
         "publicClient" to false,
         "serviceAccountsEnabled" to true,
-        "defaultClientScopes" to listOf("profile", "roles"),
+        "defaultClientScopes" to DEFAULT_SCOPES,
     )
 
     private fun serviceUser(id: String) = mapOf(
@@ -127,6 +162,7 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
     )
 
     private companion object {
+        val DEFAULT_SCOPES = listOf("basic", "profile", "roles")
         const val REALM = "sca-approval-proof"
         const val HTTP_PORT = 8080
     }

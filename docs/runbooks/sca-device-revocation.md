@@ -9,7 +9,7 @@ allow decision. Follow [the SCA operator approval flow](sca-operator-approvals.m
 
 A customer acting on their own party must also send `X-SCA-Challenge-Id` with an approved
 `DEVICE_REVOCATION` challenge for that device. It is spent in the revocation transaction.
-Staff and machine callers need none. A refused challenge revokes nothing:
+For staff and machine callers the header is ignored. A refused challenge revokes nothing:
 
 | Answer | Meaning | What to do |
 |---|---|---|

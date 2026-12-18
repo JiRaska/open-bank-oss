@@ -70,7 +70,7 @@ Výzva `DEVICE_REVOCATION` se podepisuje jako `id | decision | DEVICE_REVOCATION
 
 ## Odebrání zařízení — `DELETE /api/v1/sca/parties/{partyId}/devices/{deviceId}`
 
-Zákazník jednající za vlastní party posílá `X-SCA-Challenge-Id` se schválenou výzvou `DEVICE_REVOCATION` pro toto zařízení; zaměstnanec a strojový volající ji mohou vynechat. `204` při úspěchu i pro již odebrané zařízení (výzva pak zůstane nespotřebovaná). Odmítnutí: `400` chybějící nebo chybná hlavička, případně neschválená výzva (`SCA_CHALLENGE_PENDING`, dokud zařízení nerozhodlo); `404` neznámé nebo cizí zařízení či výzva; `409` výzva už použitá nebo schválená pro něco jiného; `422` expirovaná.
+Zákazník jednající za vlastní party posílá `X-SCA-Challenge-Id` se schválenou výzvou `DEVICE_REVOCATION` pro toto zařízení; u zaměstnance a strojového volajícího se ignoruje. `204` při úspěchu i pro již odebrané zařízení (výzva pak zůstane nespotřebovaná). Odmítnutí: `400` chybějící nebo chybná hlavička, případně neschválená výzva (`SCA_CHALLENGE_PENDING`, dokud zařízení nerozhodlo); `404` neznámé nebo cizí zařízení či výzva; `409` výzva už použitá nebo schválená pro něco jiného; `422` expirovaná.
 
 ## Těla odpovědí
 

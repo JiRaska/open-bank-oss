@@ -407,11 +407,17 @@ class ScaService(
         }
     }
 
-    override suspend fun revoke(command: RevokeDeviceCommand) {
-        command.challengeId?.let { return revokeWithStepUp(command, it) }
+    override suspend fun revoke(command: RevokeDeviceCommand): Boolean {
+        if (command.callerOwnsDevice) {
+            val challengeId = requireNotNull(command.challengeId) {
+                "Revoking your own device needs an approved DEVICE_REVOCATION challenge"
+            }
+            return revokeWithStepUp(command, challengeId)
+        }
         if (!enrolledDeviceRepository.revokeWithAudit(command.partyId, command.deviceId, command.actorId)) {
             throw DeviceNotEnrolledException(command.deviceId.toString())
         }
+        return false
     }
 
     /**
@@ -419,7 +425,7 @@ class ScaService(
      * gets; the repository decides again on locked rows and spends the challenge with the revocation.
      * The device comes first, so a foreign or unknown one answers 404 whatever the challenge says.
      */
-    private suspend fun revokeWithStepUp(command: RevokeDeviceCommand, challengeId: UUID) {
+    private suspend fun revokeWithStepUp(command: RevokeDeviceCommand, challengeId: UUID): Boolean {
         if (enrolledDeviceRepository.findByPartyId(command.partyId).none { it.id == command.deviceId }) {
             throw DeviceNotEnrolledException(command.deviceId.toString())
         }
@@ -439,7 +445,7 @@ class ScaService(
         when (outcome) {
             StepUpRevocationOutcome.REVOKED -> metrics.scaChallengeResolved(challenge.method.name, "consumed")
 
-            StepUpRevocationOutcome.ALREADY_REVOKED -> Unit
+            StepUpRevocationOutcome.ALREADY_REVOKED -> return false
 
             StepUpRevocationOutcome.NOT_FOUND -> throw DeviceNotEnrolledException(command.deviceId.toString())
 
@@ -450,6 +456,7 @@ class ScaService(
                 throw ScaChallengeNotApprovedException(challengeId)
             }
         }
+        return true
     }
 
     private fun requireRevocationApproved(challenge: ScaChallenge, command: RevokeDeviceCommand) {

@@ -22,8 +22,10 @@ info:
   # 1.19.0 -> 1.20.0 (ADR-0385 D3): delegation-only receipt of consumed MCP connect approval.
   # 1.20.0 -> 1.21.0 (#15682): additive delegation-only statutory approval consume route.
   # 1.21.0 -> 1.22.0 (#19204): additive — DEVICE_REVOCATION purpose bound to
-  # dynamicLinkingData.deviceId, the X-SCA-Challenge-Id header on device revocation (required of a
-  # customer acting on their own party, optional for everyone else) and PendingScaResponse.deviceId.
+  # dynamicLinkingData.deviceId, the X-SCA-Challenge-Id header on device revocation (required when the
+  # caller is the party itself, ignored for everyone else) and PendingScaResponse.deviceId. Stricter
+  # for a customer calling this DELETE directly. Minor, because no such caller exists: customer-edge
+  # has no route to it, no consumer pact names it, and no public route reaches this service.
   version: 1.22.0
   description: >-
     Strong Customer Authentication — initiate and verify SCA challenges (OTP, TOTP, push,
@@ -245,8 +247,8 @@ paths:
         successful no-op. Public keys and prior signatures remain as evidence. Customers
         must own the party; the money-path four-eyes policy also applies in enforced mode.
 
-        A customer acting on their own party must present an approved DEVICE_REVOCATION challenge
-        for exactly this device. The challenge is spent in the revocation's transaction: if either
+        Since 1.22.0 a caller that is the party itself must present an approved DEVICE_REVOCATION
+        challenge for exactly this device; before, its token was enough. The challenge is spent in the revocation's transaction: if either
         fails, neither happens. Revoking an already revoked device spends nothing.
       operationId: revokeScaDevice
       parameters:
@@ -255,10 +257,10 @@ paths:
           in: header
           required: false
           description: >-
-            The approved DEVICE_REVOCATION challenge. Required when the caller holds ROLE_CUSTOMER
-            and partyId is their own party, whatever other roles they hold; absent or malformed is
-            then a 400. Optional for staff and machine callers, but always checked when present.
-          schema: {type: string, format: uuid}
+            The approved DEVICE_REVOCATION challenge (a UUID). Required when the caller is the party
+            itself, whatever roles it holds; absent or malformed is then a 400. For staff and
+            machine callers the header is ignored: neither validated nor spent.
+          schema: {type: string}
         - name: partyId
           in: path
           required: true
@@ -274,8 +276,8 @@ paths:
           description: Credential revoked or already revoked
         '400':
           description: >-
-            X-SCA-Challenge-Id is missing for a customer caller or malformed, or the challenge is
-            not approved. A challenge no device has decided yet returns code SCA_CHALLENGE_PENDING.
+            The caller is the party itself and X-SCA-Challenge-Id is missing or malformed, or the
+            challenge is not approved. A challenge no device has decided yet returns code SCA_CHALLENGE_PENDING.
         '401':
           description: Authentication required
         '403':

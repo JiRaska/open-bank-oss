@@ -61,7 +61,9 @@ class ScaDeviceRevocationStepUpIT {
                 "d.id = '${target.id}' AND d.revoked_at IS NOT NULL AND o.event_type = 'DEVICE_REVOKED' " +
                     "AND c.consumed_at IS NOT NULL AND c.status = 'COMPLETED' " +
                     "AND c.decided_by_credential_id = '${signer.credential}' " +
-                    "AND d.xmin = o.xmin AND c.xmin = d.xmin",
+                    "AND d.xmin = o.xmin AND c.xmin = d.xmin " +
+                    "AND o.payload::jsonb ->> 'challengeId' = c.id::text " +
+                    "AND o.payload::jsonb ->> 'approvingCredentialId' = '${signer.credential}'",
             ),
         ).isEqualTo(1)
         assertActive(signer)
@@ -93,10 +95,18 @@ class ScaDeviceRevocationStepUpIT {
 
     @Test
     @TestSecurity(user = CUSTOMER, roles = ["ROLE_CUSTOMER", "ROLE_OPERATOR"])
-    fun `a staff role on the customer's own token does not waive the step-up`() {
+    fun `a staff role on the customer's own token does not waive the step-up`() = assertStepUpRequired()
+
+    @Test
+    @TestSecurity(user = CUSTOMER, roles = ["ROLE_OPERATOR"])
+    fun `the party itself owes a step-up even with only a staff role`() = assertStepUpRequired()
+
+    private fun assertStepUpRequired() {
         val target = device()
         given().delete(path(target)).then().statusCode(400)
         assertActive(target)
+        revoke(target, approved(target, target)).statusCode(204)
+        assertRevokedOnce(target)
     }
 
     @Test
@@ -297,12 +307,31 @@ class ScaDeviceRevocationStepUpIT {
         given().contentType("application/json").body(mapOf("partyId" to customer))
             .post("/api/v1/sca/challenges/$challenge/consume").then().statusCode(403)
         assertUnspent(challenge)
-        // A challenge an operator does present is checked, not ignored.
-        revoke(target, UUID.randomUUID()).statusCode(404)
-        assertActive(target)
 
         given().delete(path(target)).then().statusCode(204)
         assertRevokedOnce(target)
+        assertThat(
+            count(
+                "sca_outbox",
+                "aggregate_id = '${target.id}' AND payload::jsonb @> " +
+                    "'{\"challengeId\": null, \"approvingCredentialId\": null}'",
+            ),
+        ).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = "stepup-operator", roles = ["ROLE_OPERATOR"])
+    fun `the challenge header is ignored for an operator`() {
+        val signer = device()
+        val target = device()
+        val valid = challenge("DEVICE_REVOCATION", target.id).also { complete(it, signer) }
+        revoke(target, valid).statusCode(204)
+        assertRevokedOnce(target)
+        assertUnspent(valid)
+
+        val another = device()
+        given().header("X-SCA-Challenge-Id", "not-a-uuid").delete(path(another)).then().statusCode(204)
+        assertRevokedOnce(another)
     }
 
     private fun path(device: StepUpDevice) = "/api/v1/sca/parties/$customer/devices/${device.id}"

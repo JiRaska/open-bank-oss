@@ -75,16 +75,19 @@ is the **authentication assurance gate** for payments and consent — defeating 
 
 - **2026-12-18** — **Customer device self-revocation requires step-up (#15748, #19204).**
   Threat: a stolen customer token alone could revoke the customer's real device, as the first step
-  of replacing it. Controls: (1) a caller with `ROLE_CUSTOMER` acting on their own party must
-  present an approved `DEVICE_REVOCATION` challenge (`X-SCA-Challenge-Id`), and also holding a staff
-  role does not waive it; (2) the approving device signs the id of the device being revoked, so an
+  of replacing it. Controls: (1) a caller that is the party itself must present an approved
+  `DEVICE_REVOCATION` challenge (`X-SCA-Challenge-Id`) whatever roles the token holds; the resource
+  and the use case both refuse without one; (2) the approving device signs the id of the device being revoked, so an
   approval for one device cannot revoke another, and no other purpose may carry that id; (3) the
   challenge is re-checked on its locked row (party, purpose, device, approved by that party's
   device, unexpired, unspent) and spent in the revocation transaction, so it works once and a
   failure spends and revokes nothing; (4) a device enrolled less than 72 h ago cannot approve, the
   rule `MCP_CLIENT_CONNECT` already has; (5) the generic consume endpoint refuses the purpose for
   every caller. Unknown and foreign devices answer the same 404 and leave the challenge unspent,
-  and so do unknown and foreign challenges.
+  and so do unknown and foreign challenges. Staff and machine callers behave as before: the header
+  is ignored for them, neither validated nor spent. Evidence: `DEVICE_REVOKED` names the challenge
+  and the approving credential (null for staff), and spending one emits the same audit event as the
+  consume endpoint, after the commit.
   **Policy.** `device-self-revocation` now also requires the bank's own app session
   (`token_azp == "openbank-app"`, `token_act == false`, as `customer_app_session`), so an exchanged
   token or one issued to another client is refused. `AuthorizeInterceptor` reports the two claims
@@ -103,9 +106,11 @@ is the **authentication assurance gate** for payments and consent — defeating 
   **Residuals.** Enrolment still needs only a token; the 72 h floor delays a thief who enrols a
   device but does not stop one who keeps the token and goes unnoticed that long. A customer whose
   only device is lost or younger than 72 h must go through support. This service trusts the staff
-  realm only and customer-edge calls it with its own identity, which needs no challenge here: an
-  edge route for revocation must therefore require the header from the customer and forward it.
-  No such route exists yet.
+  realm only, and customer-edge calls it with its own identity, for which the header is ignored. So an
+  edge route that revoked with that identity would bypass this control. No such route exists today
+  and none may be added until this service can enforce the step-up for it. Reachability, read from
+  the GitOps manifests: no public route names this service and its NetworkPolicy admits only listed
+  in-cluster callers; no caller in this repository revokes a device on a customer's behalf.
   Rollback: V18 is additive and must be retained; let open `DEVICE_REVOCATION` challenges expire
   and delete them before an older binary runs. Tests: `ScaDeviceRevocationStepUpIT`,
   `DeviceRevocationLinkingTest`, `DeviceRevocationInitiateTest`, `ScaOidcApprovalIT` (real Keycloak

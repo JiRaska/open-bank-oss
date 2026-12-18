@@ -104,12 +104,21 @@ data class RevokeDeviceCommand(
     val partyId: UUID,
     val deviceId: UUID,
     val actorId: String,
-    /** The approved step-up challenge; null only for a caller that owes none (staff, machine). */
-    val challengeId: UUID? = null,
+    /**
+     * Whether the caller IS the party that owns the device. No default on purpose: an owner must
+     * present a challenge, so every caller of this use case has to say which case it is.
+     */
+    val callerOwnsDevice: Boolean,
+    /** The owner's approved step-up challenge. Never read for any other caller (staff, machine). */
+    val challengeId: UUID?,
 )
 
 interface RevokeDeviceUseCase {
-    suspend fun revoke(command: RevokeDeviceCommand)
+    /**
+     * @return true when this call spent the owner's challenge; false when none was owed or the
+     * device had been revoked before.
+     */
+    suspend fun revoke(command: RevokeDeviceCommand): Boolean
 }
 
 data class ListDevicesQuery(val partyId: UUID)
