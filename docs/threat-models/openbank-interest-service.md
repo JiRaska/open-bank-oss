@@ -92,7 +92,9 @@ feature setting.
   the metric. It does not read or change the OIDC client, transport, authorization or cursor
   behavior. Use it as evidence of a received response. Pre-dispatch failures and successful
   synchronization require their own evidence. Roll back by removing the observer and its
-  registration.
+  registration. Both status series are registered at startup and read `0` on a cold pod, and the
+  events path is matched by suffix so a prefixed base URL is counted; alert on growth, never on
+  an absent series.
 
 - **2026-12-17** — **ACTIVE account discovery uses the published cursor fields (#18989).**
   The generated Account client reads `hasNextPage` directly. `AccountDirectoryAdapter` follows

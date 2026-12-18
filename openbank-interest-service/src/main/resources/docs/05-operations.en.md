@@ -60,8 +60,13 @@ Interest exposes `openbank_interest_catalog_cursor_auth_responses_total` on its 
 `/q/metrics` endpoint (port 8085). The counter records received HTTP `401` and `403` responses
 to `GET /api/v2/events` with the fixed label `status="401"` or `status="403"`.
 Use the Interest scrape target and compare the increase by status over the same interval as
-the catalog snapshot scheduler's failures. Check scrape availability before interpreting an
-absent series.
+the catalog snapshot scheduler's failures. The suffix of the request path is matched, so a
+base URL with a path prefix is counted too.
+
+Both series are registered at startup and read `0` on a cold pod. Alert on growth, for example
+`increase(openbank_interest_catalog_cursor_auth_responses_total{status=~"401|403"}[15m]) > 0`,
+never on the series being absent: absence means the scrape target is missing, not that the
+Catalog accepted the token.
 
 Failures before dispatch, such as token acquisition errors, do not increment the counter.
 A received status identifies the response to that request. It does not identify the IAM cause

@@ -60,8 +60,13 @@ Interest vystavuje metriku `openbank_interest_catalog_cursor_auth_responses_tota
 provozním endpointu `/q/metrics` (port 8085). Čítač zaznamenává přijaté odpovědi HTTP
 `401` a `403` na `GET /api/v2/events` s pevným štítkem `status="401"` nebo `status="403"`.
 Použijte sběr metrik služby Interest a porovnejte přírůstek podle stavu za stejné
-období jako selhání plánovače snímků katalogu. Pokud řada chybí, nejdřív ověřte, že
-sběr metrik funguje.
+období jako selhání plánovače snímků katalogu. Porovnává se konec cesty požadavku, takže
+se započítá i základní URL s předponou cesty.
+
+Obě řady se registrují při startu a na čerstvém podu mají hodnotu `0`. Alertujte na jejich
+růst, například
+`increase(openbank_interest_catalog_cursor_auth_responses_total{status=~"401|403"}[15m]) > 0`,
+nikdy na chybějící řadu: chybějící řada znamená nedostupný sběr metrik, ne přijatý token.
 
 Chyby před odesláním požadavku, například při získávání tokenu, se nezapočítávají.
 Přijatý stav dokládá odpověď na tento požadavek. Příčinu v IAM ani úspěšnou

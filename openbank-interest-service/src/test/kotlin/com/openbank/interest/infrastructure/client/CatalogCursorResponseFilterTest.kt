@@ -17,13 +17,15 @@ import java.net.URI
 
 internal class CatalogCursorResponseFilterTest {
     private val registry = SimpleMeterRegistry()
-    private val filter = CatalogCursorResponseFilter(registry)
+    private val filter = CatalogCursorResponseFilter(CatalogCursorResponseMetrics(registry))
 
     @Test
     fun `records only received denied cursor responses under fixed status labels`() {
         respond(401)
         respond(403)
         respond(403, "/api/v2/events?after=fixture-cursor")
+        respond(401, "/catalog-proxy/api/v2/events")
+        respond(401, "/api/v2/events-archive")
         respond(200)
         respond(500)
         respond(401, "/api/v2/revisions/fixture")
@@ -31,7 +33,7 @@ internal class CatalogCursorResponseFilterTest {
 
         assertThat(registry.meters.map { it.id.getTag("status") }).containsExactlyInAnyOrder("401", "403")
         val metric = "openbank.interest.catalog.cursor.auth.responses"
-        assertThat(registry.get(metric).tag("status", "401").counter().count()).isEqualTo(1.0)
+        assertThat(registry.get(metric).tag("status", "401").counter().count()).isEqualTo(2.0)
         assertThat(registry.get(metric).tag("status", "403").counter().count()).isEqualTo(2.0)
         assertThat(registry.meters).allSatisfy {
             assertThat(it.id.tags.map { tag -> tag.key }).containsExactly("status")
