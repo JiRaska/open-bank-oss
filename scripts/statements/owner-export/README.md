@@ -76,7 +76,9 @@ The compact Billing and Interest queries above remain the default. Their
 requires both the complete authoritative source row and that projection, the
 producer owner can explicitly choose `billing-assessed-receipt-pair.sql` or
 `interest-capitalization-receipt-pair.sql`. Use the same private parameter file
-and psql options. The distinct command requires existing authority to read every
+and psql options, plus `source_schema`, the producer's schema. The paired query
+qualifies its relation with it and empties the search path, so it cannot read a
+same-named table elsewhere. The distinct command requires existing authority to read every
 column of the selected producer record. A reader limited to the projection must
 keep using the compact query.
 

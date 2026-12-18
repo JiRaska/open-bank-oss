@@ -4,16 +4,18 @@ BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '10s';
 SET LOCAL lock_timeout = '2s';
 SET LOCAL idle_in_transaction_session_timeout = '10s';
+-- The producer relation is qualified by source_schema; an empty search path makes any miss fail.
+SET LOCAL search_path = pg_catalog;
 
 WITH scope AS (
-    SELECT :'account_id'::uuid AS account_id, :'journal_id'::uuid AS journal_id,
+    SELECT :'source_schema'::text AS source_schema, :'account_id'::uuid AS account_id, :'journal_id'::uuid AS journal_id,
            :'currency'::text AS currency, :'ledger_entry_date'::date AS entry_date,
            :'window_from'::date AS window_from, :'window_to'::date AS window_to
 ),
 bounded AS MATERIALIZED (
     SELECT to_jsonb(f)::text AS original_record, f.id, f.account_id, f.currency, f.journal_id, f.idempotency_key, f.fee_name,
            f.charged_amount, f.posting_status, f.waived, f.reversal_journal_id
-    FROM assessed_fee f CROSS JOIN scope s
+    FROM :"source_schema".assessed_fee f CROSS JOIN scope s
     WHERE f.account_id = s.account_id::text AND f.currency = s.currency
       AND f.journal_id = s.journal_id AND s.entry_date BETWEEN s.window_from AND s.window_to
     LIMIT 2
@@ -27,7 +29,7 @@ receipts AS (
     FROM bounded
 ),
 result AS (
-    SELECT count(*) AS matches, jsonb_agg(original_record) AS original_records,
+    SELECT count(*) AS matches, jsonb_agg(original_record ORDER BY original_record) AS original_records,
            jsonb_agg(jsonb_build_object(
         'journalId', journal_id, 'producer', 'billing', 'facts', facts,
         'sourceDigest', encode(sha256(convert_to(facts::text, 'UTF8')), 'hex')

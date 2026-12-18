@@ -19,6 +19,7 @@ FIXTURES = runpy.run_path(
 )
 ACCOUNT, JOURNAL = (FIXTURES[key] for key in ("ACCOUNT", "JOURNAL"))
 PARAMETERS = {
+    "source_schema": "public",
     "account_id": ACCOUNT,
     "journal_id": JOURNAL,
     "currency": "CZK",
@@ -51,7 +52,7 @@ def check_pair(psql, name, table, hidden_column, projection_sql, projection_role
         run(pair_sql, "\\set VERBOSITY verbose\n" + projection_role)
     except subprocess.CalledProcessError as error:
         assert not error.stdout
-        assert "42501" in error.stderr
+        assert "42501" in error.stderr, error.stderr
     else:
         raise AssertionError("projection-only role obtained a full source row")
 
@@ -70,6 +71,23 @@ def check_pair(psql, name, table, hidden_column, projection_sql, projection_role
     assert json.loads(run(pair_sql, owner_role, window_to="2026-08-30")) == {
         "status": "INCOMPLETE_WINDOW"
     }
+    # The transaction must refuse writes: append a write before COMMIT and run as the superuser,
+    # so a missing READ ONLY cannot hide behind a privilege error.
+    write_attempt = pair_sql.replace("COMMIT;", f"UPDATE public.{table} SET id = id;\nCOMMIT;")
+    assert write_attempt != pair_sql
+    try:
+        run(write_attempt, "\\set VERBOSITY verbose\n")
+    except subprocess.CalledProcessError as error:
+        assert "25006" in error.stderr, error.stderr
+    else:
+        raise AssertionError("paired query transaction accepted a write")
+    # Every relation must be qualified: with an empty search path an unqualified one fails.
+    try:
+        run(pair_sql, owner_role, source_schema="pg_catalog")
+    except subprocess.CalledProcessError as error:
+        assert "42P01" in error.stderr or "does not exist" in error.stderr, error.stderr
+    else:
+        raise AssertionError("paired query read a relation outside source_schema")
     return lambda: json.loads(run(pair_sql, owner_role))
 
 
