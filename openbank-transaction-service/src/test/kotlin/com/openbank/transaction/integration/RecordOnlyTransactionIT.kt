@@ -172,8 +172,9 @@ class RecordOnlyTransactionIT {
             Claim(key = "preferred_username", value = "service-account-openbank-factoring"),
         ],
     )
-    fun `factoring records only its own synthetic journal, with the origin grace switched off`() {
-        val (tx, journal, pocket) = Triple(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())
+    fun `factoring records only its own synthetic journal on a configured pocket, with no origin grace`() {
+        val (tx, journal) = UUID.randomUUID() to UUID.randomUUID()
+        val pocket = UUID.fromString(LedgerWireMockResource.FACTORING_POCKET)
         val synthetic = ",\"synthetic\":true"
         val own = ",\"origin\":{\"kind\":\"OTHER\",\"submitter\":\"service-account-openbank-factoring\"}"
         val other = ",\"origin\":{\"kind\":\"OTHER\",\"submitter\":\"service-account-openbank-billing\"}"
@@ -188,6 +189,13 @@ class RecordOnlyTransactionIT {
             assertThat(refusal.jsonPath().getString("code")).isEqualTo(code)
             assertThat(rows(tx)).isZero()
         }
+
+        val unlisted = UUID.randomUUID()
+        stubJournal(journal, tx, unlisted, syntheticField = "$synthetic$own")
+        val refusal = record(tx, journal, unlisted, "CREDIT")
+        assertThat(refusal.statusCode).isEqualTo(422)
+        assertThat(refusal.jsonPath().getString("code")).isEqualTo("RECORD_ONLY_LEDGER_MISMATCH")
+        assertThat(rows(tx)).isZero()
 
         stubJournal(journal, tx, pocket, syntheticField = "$synthetic$own")
         assertThat(record(tx, journal, pocket, "CREDIT").statusCode).isEqualTo(201)

@@ -16,6 +16,7 @@ import com.openbank.transaction.domain.model.RecordOnlyFailureReason
 import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.TransactionType
+import com.openbank.transaction.infrastructure.config.ConfiguredRecordOnlyPolicy
 import com.openbank.transaction.infrastructure.observability.MicrometerRecordOnlyMetrics
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
@@ -29,6 +30,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.Optional
 import java.util.UUID
 
 /**
@@ -63,7 +65,7 @@ class RecordOnlyTransactionTypeBindingTest {
         eventPublisher = Payloads,
         metrics = MicrometerRecordOnlyMetrics(registry),
         clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
-        policy = { false },
+        policy = ConfiguredRecordOnlyPolicy(false, Optional.of(listOf(pocket.toString()))),
     )
 
     private fun command(producer: RecordOnlyProducer, type: TransactionType, txId: UUID) = RecordOnlyTransactionCommand(

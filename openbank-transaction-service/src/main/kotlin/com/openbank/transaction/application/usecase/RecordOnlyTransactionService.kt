@@ -89,6 +89,9 @@ class RecordOnlyTransactionService(
                 "${command.producer} may not record ${command.type}",
             )
         }
+        if (!policy.mayRecordAgainst(command.producer, command.accountId)) {
+            reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "account is outside the producer's configured set")
+        }
         val journal = readJournal(command)
         val originMissing = verifyJournal(journal, command)
 

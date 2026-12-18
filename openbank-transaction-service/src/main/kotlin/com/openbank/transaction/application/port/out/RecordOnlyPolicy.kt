@@ -4,6 +4,9 @@
 
 package com.openbank.transaction.application.port.out
 
+import com.openbank.transaction.domain.model.RecordOnlyProducer
+import java.util.UUID
+
 /**
  * ADR-0392 journal-origin enforcement. While false, a journal the ledger stored WITHOUT an origin
  * is accepted and counted as `journal_origin_missing` (the producers do not send one yet); once all
@@ -12,4 +15,10 @@ package com.openbank.transaction.application.port.out
  */
 fun interface RecordOnlyPolicy {
     fun requireJournalOrigin(): Boolean
+
+    /**
+     * Whether [producer] may record against the customer pocket [accountId]. A synthetic-only
+     * producer is bound to a configured closed set; without one it may record nothing.
+     */
+    fun mayRecordAgainst(producer: RecordOnlyProducer, accountId: UUID): Boolean = !producer.syntheticOnly
 }

@@ -385,7 +385,8 @@ paths:
         `origin.submitter`; a journal with no origin is accepted and counted until
         `openbank.transaction.record-only.require-journal-origin` is true; factoring is synthetic-only, so
         its journal must always have an origin, else 422 `RECORD_ONLY_JOURNAL_NOT_OWNED`, and be marked
-        synthetic by the ledger, else 422 `RECORD_ONLY_LEDGER_MISMATCH`), carry the same `transactionId`,
+        synthetic by the ledger, and `accountId` must be in its configured account set, else 422
+        `RECORD_ONLY_LEDGER_MISMATCH`), carry the same `transactionId`,
         and have a line whose `subAccountId`, `side`, `amount` and `currencyCode` equal the
         request. Booking and value date are taken from the journal. Idempotent on the composite
         (producer, `transactionId`), the producer being the authenticated machine identity (a

@@ -11,11 +11,13 @@ import com.openbank.transaction.application.port.`in`.RecordOnlyTransactionComma
 import com.openbank.transaction.application.port.out.LedgerJournalLineView
 import com.openbank.transaction.application.port.out.LedgerJournalPort
 import com.openbank.transaction.application.port.out.LedgerJournalView
+import com.openbank.transaction.application.port.out.RecordOnlyPolicy
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
 import com.openbank.transaction.domain.model.RecordOnlyFailureReason
 import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.TransactionType
+import com.openbank.transaction.infrastructure.config.ConfiguredRecordOnlyPolicy
 import com.openbank.transaction.infrastructure.observability.MicrometerRecordOnlyMetrics
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
@@ -26,6 +28,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.Optional
 import java.util.UUID
 
 /**
@@ -45,6 +48,7 @@ class RecordOnlyTransactionJournalOriginTest {
         requireOrigin: Boolean,
         failSave: Boolean = false,
         synthetic: Boolean = false,
+        pockets: Set<UUID> = setOf(pocket),
     ) = RecordOnlyTransactionService(
         transactionRepository = Repo(rows, failSave),
         ledgerJournals = object : LedgerJournalPort {
@@ -62,7 +66,7 @@ class RecordOnlyTransactionJournalOriginTest {
         eventPublisher = Payloads,
         metrics = MicrometerRecordOnlyMetrics(registry),
         clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
-        policy = { requireOrigin },
+        policy = ConfiguredRecordOnlyPolicy(requireOrigin, Optional.of(pockets.map { it.toString() })),
     )
 
     private fun billingFee(txId: UUID) = RecordOnlyTransactionCommand(
@@ -176,6 +180,36 @@ class RecordOnlyTransactionJournalOriginTest {
         val result = runBlocking { svc.record(factoringCollection(txId)) }
         assertThat(result.created).isTrue()
         assertThat(result.transaction.synthetic).isTrue()
+    }
+
+    @Test
+    fun `factoring against an account outside the configured set is refused, and an empty set refuses all`() {
+        listOf(setOf(UUID.randomUUID()), emptySet()).forEach { pockets ->
+            val txId = UUID.randomUUID()
+            val svc = service(
+                txId,
+                "service-account-openbank-factoring",
+                requireOrigin = false,
+                synthetic = true,
+                pockets = pockets,
+            )
+            val e = runCatching { runBlocking { svc.record(factoringCollection(txId)) } }
+                .exceptionOrNull() as? RecordOnlyRejectedException
+            assertThat(e?.reason).isEqualTo(RecordOnlyFailureReason.LEDGER_MISMATCH)
+            assertThat(DomainExceptionMapper().toResponse(e!!).status).isEqualTo(422)
+        }
+        assertThat(rows).isEmpty()
+    }
+
+    @Test
+    fun `the account set binds factoring only, and an unset or malformed one never opens it`() {
+        val unset = ConfiguredRecordOnlyPolicy(false, Optional.empty())
+        assertThat(unset.mayRecordAgainst(RecordOnlyProducer.FACTORING, pocket)).isFalse()
+        assertThat(unset.mayRecordAgainst(RecordOnlyProducer.INTEREST, pocket)).isTrue()
+        assertThat(unset.mayRecordAgainst(RecordOnlyProducer.BILLING, pocket)).isTrue()
+        assertThat(RecordOnlyPolicy { false }.mayRecordAgainst(RecordOnlyProducer.FACTORING, pocket)).isFalse()
+        assertThat(runCatching { ConfiguredRecordOnlyPolicy(false, Optional.of(listOf("*"))) }.exceptionOrNull())
+            .isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test
