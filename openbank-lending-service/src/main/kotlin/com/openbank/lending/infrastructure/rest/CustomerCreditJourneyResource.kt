@@ -157,11 +157,12 @@ class CustomerCreditJourneyResource(
     }
 
     /**
-     * The applicant's request for human review of a decision-engine decline (GDPR Art. 22(3),
-     * EU AI Act Art. 86, EBA/GL/2020/06 par. 54). The party is the edge-vouched header, never a body
-     * field; a foreign application id reads as not found. One review per application, so a repeat
-     * answers 200 with the existing review and the first request 201; the `Idempotency-Key` is
-     * required like the neighbouring money-path POSTs and replays the stored answer for a retry.
+     * The applicant's request for human review of a decision-engine decline. A person decides
+     * it. The request takes no statement from the customer, and the answer carries the status without
+     * a reason for the outcome. The party is the edge-vouched header, never a body field; a foreign
+     * application id reads as not found. One review per application, so a repeat answers 200
+     * with the existing review and the first request 201; the `Idempotency-Key` is required like the
+     * neighbouring money-path POSTs and replays the stored answer for a retry.
      * Refusals are 409 with a stable code: NOT_ENGINE_DECLINE, REVIEW_WINDOW_ELAPSED.
      */
     @POST

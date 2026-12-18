@@ -31,7 +31,11 @@ info:
   # packager) moves PACKAGED -> APPROVED and only APPROVED can be submitted. Additive read routes:
   # GET /history (filtered, cursor-paged), /{id}/timeline, /{id}/package (the frozen document,
   # SHA-256 == packageHash). AUDITOR, VIEWER and COMPLIANCE (the reporting officer) may read every submission route.
-  version: 1.18.0
+  # 1.19.0: VALIDATION_FAILED. A package attempt the preflight blocks still answers 409
+  # PREFLIGHT_BLOCKED (the message now names the submission id), but is committed as state
+  # VALIDATION_FAILED with validationFailures/validationFailedBy/validationFailedAt; the same
+  # revision can be packaged again (VALIDATION_FAILED -> PACKAGED). New response enum value + fields.
+  version: 1.19.0
 tags:
   - name: FINREP
   - name: COREP
@@ -324,7 +328,7 @@ paths:
           description: Repeatable or comma-separated lifecycle states
           schema:
             type: array
-            items: { type: string, enum: [DRAFT, PACKAGED, APPROVED, SUBMITTING, OUTCOME_UNKNOWN, SUBMITTED, ACKNOWLEDGED, REJECTED] }
+            items: { type: string, enum: [DRAFT, VALIDATION_FAILED, PACKAGED, APPROVED, SUBMITTING, OUTCOME_UNKNOWN, SUBMITTED, ACKNOWLEDGED, REJECTED] }
         - { name: periodFrom, in: query, description: Inclusive lower bound on the reference period, schema: { type: string, format: date } }
         - { name: periodTo, in: query, description: Inclusive upper bound on the reference period, schema: { type: string, format: date } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
@@ -438,12 +442,15 @@ paths:
 
     post:
       tags: [Submissions]
-      summary: Package a DRAFT return once the XBRL-CSV preflight is READY_FOR_RENDERING
+      summary: Package a DRAFT or VALIDATION_FAILED return once the XBRL-CSV preflight is READY_FOR_RENDERING
       description: >-
         Renders the template once, runs the preflight over THAT rendering and freezes it: the package
         document is a manifest line (identity plus framework/DPM/taxonomy versions) followed by one
         canonical line per cell, and packageHash is its SHA-256. No XBRL-CSV archive is rendered.
-        Idempotent: an already-packaged submission is returned as is.
+        Idempotent: an already-packaged submission is returned as is. A BLOCKED preflight is
+        committed before the 409 is answered: the submission moves to VALIDATION_FAILED with the
+        failed rules (validationFailures), who and when, and appears in the history and timeline.
+        A VALIDATION_FAILED submission is packaged again by the same call once the data is fixed.
       operationId: packageFinrepSubmission
       parameters:
         - name: id
@@ -457,7 +464,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SupervisorySubmission' }
         '409':
-          description: Preflight BLOCKED; the blocker codes are in the message
+          description: >-
+            Preflight BLOCKED (code PREFLIGHT_BLOCKED); the message names the submission id and the
+            failed rule ids. The submission is now VALIDATION_FAILED; read it for the details. Or the
+            submission changed while packaging, for example by a parallel package call (code
+            CONFLICT); nothing was written, read the submission again before retrying.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApiError' }
@@ -663,7 +674,7 @@ components:
         templateId: { type: string }
         referencePeriod: { type: string, format: date }
         revision: { type: integer }
-        state: { type: string, enum: [DRAFT, PACKAGED, APPROVED, SUBMITTING, OUTCOME_UNKNOWN, SUBMITTED, ACKNOWLEDGED, REJECTED] }
+        state: { type: string, enum: [DRAFT, VALIDATION_FAILED, PACKAGED, APPROVED, SUBMITTING, OUTCOME_UNKNOWN, SUBMITTED, ACKNOWLEDGED, REJECTED] }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
         reportingFrameworkVersion: { type: string, nullable: true }
@@ -681,6 +692,19 @@ components:
         acknowledgementMessage: { type: string, nullable: true }
         acknowledgedBy: { type: string, nullable: true }
         claimedAt: { type: string, format: date-time, nullable: true }
+        validationFailures:
+          type: array
+          nullable: true
+          description: Rules the most recent blocked package attempt failed; kept after a later successful package
+          items: { $ref: '#/components/schemas/ValidationFailure' }
+        validationFailedBy: { type: string, nullable: true }
+        validationFailedAt: { type: string, format: date-time, nullable: true }
+    ValidationFailure:
+      type: object
+      required: [ruleId, message]
+      properties:
+        ruleId: { type: string, example: UNCLASSIFIED_GL_ACCOUNT }
+        message: { type: string }
     SubmissionHistoryPage:
       type: object
       required: [data, pagination]
@@ -699,7 +723,7 @@ components:
       type: object
       required: [kind, at]
       properties:
-        kind: { type: string, description: 'OPENED, PACKAGED, APPROVED or ATTEMPT_<outcome>' }
+        kind: { type: string, description: 'OPENED, VALIDATION_FAILED, PACKAGED, APPROVED or ATTEMPT_<outcome>' }
         actor: { type: string, nullable: true }
         at: { type: string, format: date-time }
         detail: { type: string, nullable: true }

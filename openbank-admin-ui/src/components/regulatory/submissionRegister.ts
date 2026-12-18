@@ -28,11 +28,11 @@ export type Stage = 'PREPARING' | 'AWAITING_APPROVAL' | 'APPROVED' | 'FILED' | '
 const STAGE_BY_STATUS: Record<RegisterSource, Record<string, Stage>> = {
   statutory: { ASSEMBLED: 'AWAITING_APPROVAL', APPROVED: 'APPROVED', SUBMITTED: 'FILED', ACKNOWLEDGED: 'ACCEPTED', REJECTED: 'REJECTED' },
   finrep: {
-    DRAFT: 'PREPARING', PACKAGED: 'AWAITING_APPROVAL', APPROVED: 'APPROVED', SUBMITTING: 'UNCERTAIN',
+    DRAFT: 'PREPARING', VALIDATION_FAILED: 'PREPARING', PACKAGED: 'AWAITING_APPROVAL', APPROVED: 'APPROVED', SUBMITTING: 'UNCERTAIN',
     OUTCOME_UNKNOWN: 'UNCERTAIN', SUBMITTED: 'FILED', ACKNOWLEDGED: 'ACCEPTED', REJECTED: 'REJECTED',
   },
   aml: { DRAFT: 'AWAITING_APPROVAL', APPROVED: 'APPROVED', FILED: 'FILED', WITHDRAWN: 'WITHDRAWN' },
-  withholding: { OPEN: 'PREPARING', ASSEMBLED: 'APPROVED', FILED: 'FILED' },
+  withholding: { OPEN: 'PREPARING', ASSEMBLED: 'AWAITING_APPROVAL', APPROVED: 'APPROVED', FILED: 'FILED' },
 }
 
 /** Which native statuses a stage selects in a source; a stage a source does not have selects nothing. */
@@ -118,6 +118,7 @@ const amlSchema = z.object({
   filedAt: z.string().nullable().optional(),
   filingRecordedBy: z.string().nullable().optional(),
   filingRecordedAt: z.string().nullable().optional(),
+  filingReceiptSha256: z.string().nullable().optional(),
   withdrawnBy: z.string().nullable().optional(),
   withdrawnAt: z.string().nullable().optional(),
   outcome: z.string().nullable().optional(),
@@ -132,6 +133,9 @@ const withholdingSchema = z.object({
   currency: z.string(),
   assembledAt: z.string().nullable().optional(),
   assembledBy: z.string().nullable().optional(),
+  approvedAt: z.string().nullable().optional(),
+  approvedBy: z.string().nullable().optional(),
+  approvedHash: z.string().nullable().optional(),
   filedAt: z.string().nullable().optional(),
   filedBy: z.string().nullable().optional(),
   filingReference: z.string().nullable().optional(),
@@ -250,7 +254,8 @@ function fromAml(r: z.infer<typeof amlSchema>): RegisterEntry {
     source: 'aml', id: r.reportId, code: 'STR', subject: r.partyId, period: (r.draftedAt ?? '').slice(0, 10),
     revision: null, status: r.state, stage: stageOf('aml', r.state), dueDate: null, preparedBy: r.draftedBy ?? null,
     preparedAt: r.draftedAt ?? null, approvedBy: r.approvedBy ?? null, reference: r.filingReference ?? null,
-    answer: r.outcome ?? null, hash: null,
+    // The FAU receipt hash is the evidence behind FILED; there is no artefact to download here.
+    answer: r.outcome ?? null, hash: r.filingReceiptSha256 ?? null,
     rowEvents: events([
       ['DRAFTED', r.draftedBy, r.draftedAt, null],
       ['APPROVED', r.approvedBy, r.approvedAt, null],
@@ -264,10 +269,11 @@ function fromWithholding(r: z.infer<typeof withholdingSchema>): RegisterEntry {
   return {
     source: 'withholding', id: r.id, code: '§38d', subject: `${r.totalTaxAmount} ${r.currency}`, period: r.period,
     revision: null, status: r.status, stage: stageOf('withholding', r.status), dueDate: r.dueDate,
-    preparedBy: r.assembledBy ?? null, preparedAt: r.assembledAt ?? null, approvedBy: null,
-    reference: r.filingReference ?? null, answer: null, hash: null,
+    preparedBy: r.assembledBy ?? null, preparedAt: r.assembledAt ?? null, approvedBy: r.approvedBy ?? null,
+    reference: r.filingReference ?? null, answer: null, hash: r.approvedHash ?? null,
     rowEvents: events([
       ['ASSEMBLED', r.assembledBy, r.assembledAt, `${r.totalTaxAmount} ${r.currency}`],
+      ['APPROVED', r.approvedBy, r.approvedAt, r.approvedHash ?? null],
       ['FILED', r.filedBy, r.filedAt, r.filingReference ?? null],
     ]),
   }
@@ -373,6 +379,12 @@ export async function runFinrepAction(action: FinrepAction): Promise<{ ok: true 
   } catch {
     return { ok: false, status: 0, message: null }
   }
+}
+
+/** The submission as it is now; null when it cannot be read. */
+export async function loadFinrepEntry(id: string): Promise<RegisterEntry | null> {
+  const res = await getParsed(url('finrep', `/api/v1/finrep/submissions/${id}`), finrepSchema)
+  return res.ok ? fromFinrep(res.data) : null
 }
 
 export async function openFinrepSubmission(templateId: string, referencePeriod: string, revision: number): Promise<{ ok: true; id: string } | Failure> {
