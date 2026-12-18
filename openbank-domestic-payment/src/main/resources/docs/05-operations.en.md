@@ -247,7 +247,7 @@ If a complete aggregate observation is unavailable, the expiration window must c
 
 A rollout must use a single approval backend across all replicas. Apply the same drain and reconciliation before rolling back, retain the PostgreSQL table, and preserve consumed decisions to prevent replay.
 
-Keep writers quiesced until the sandbox rollout has converged. From the repository root, run the offline drift check below. Use a freshly exported Payments Argo Application and observed Domestic Payment Rollout from the same authorized sandbox, and the desired Domestic Payment Rollout rendered from the independently established full GitOps source commit. Render the declared Payments Application as `source-app.json` from the same authoritative checkout. Keep these snapshots outside the repository.
+Keep writers quiesced until the snapshots report `SNAPSHOT_CONSISTENT` with the expected number of ready replicas. From the repository root, run the offline drift check below. Use a freshly exported Payments Argo Application and observed Domestic Payment Rollout from the same authorized sandbox, and the desired Domestic Payment Rollout rendered from the independently established full GitOps source commit. Render the declared Payments Application as `source-app.json` from the same authoritative checkout. Keep these snapshots outside the repository.
 
 ```sh
 python3 .github/scripts/check-deploy-drift.py --source-revision "$GITOPS_COMMIT" \
@@ -256,19 +256,21 @@ python3 .github/scripts/check-deploy-drift.py --source-revision "$GITOPS_COMMIT"
 
 A `NO_GO` or incomplete observation keeps the cutover on hold. `SNAPSHOT_CONSISTENT` means that the source repository and revision, rollout generation, ready replicas and immutable image reference agree across the supplied snapshots. It does not say which approval store the image was built for: an image built for Redis gives the same result. It refuses explicit approval-store environment entries, environment imports and container command or argument overrides. Inspect other runtime configuration sources, including mounted configuration and the image defaults, as part of separate backend verification. Independently verify the running image and signed PostgreSQL build evidence, and retain the drain and outcome reconciliation before resuming writers.
 
-The PostgreSQL record retains the original authorization deadline and request binding. Cleanup deletes batches of up to 500 records per minute once they are more than one day past expiry. Before wider rollout, verify restart and failover with a pending approval and one ledger posting when the maker retries the same payment.
+The PostgreSQL record retains the original authorization deadline and request binding. Cleanup runs on every replica. Each one deletes up to 500 records per minute once they are more than one day past expiry. Before wider rollout, verify restart and failover with a pending approval and one ledger posting when the maker retries the same payment.
 
 ### Find consumed approvals without a status change
 
 The claim and the payment change commit in two transactions, claim first. A crash in between, or a transition the service refuses, spends the approval without moving the payment. A retry with the spent approval ID is paused again and returns a new approval ID; it does not execute.
 
-While the PostgreSQL store is in use, run the read-only query daily against the payments database. Approvals are deleted one day after expiry, so an older claim can no longer be found.
+While the PostgreSQL store is in use, run the read-only query daily against the payments database. Approvals are deleted one day after expiry, about two days after creation, and an older claim can no longer be found.
+
+> **Limit to resolve before PostgreSQL becomes the default store.** This check is manual. Nothing schedules it and no alert reports a lost claim, so a claim nobody looks for within about two days disappears. Enabling the store by default requires a scheduled check that raises an alert.
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
 ```
 
-Each row is a claim older than five minutes with no status change of its payment in the five minutes after it. Compare `payment_status` and `later_status_change_at` with `summary`, the request the checker approved. If the change is still needed, the maker sends the request again and a second operator decides the new approval. Never edit the spent record. An empty result is not proof that every claim took effect: a change made by the payment workflow in the same five minutes hides a lost one.
+Each row is a claim older than five minutes that no status change names. The service records the approval ID with the change it authorized, so a replacement request or a change by the payment workflow does not hide a lost claim. Compare `payment_status` and `next_status_change_at` with `summary`, the request the checker approved. If the change is still needed, the maker sends the request again and a second operator decides the new approval. Never edit the spent record. An empty result covers only claims older than five minutes that have not yet been purged.
 
 ### Verify the packaged approval backend
 

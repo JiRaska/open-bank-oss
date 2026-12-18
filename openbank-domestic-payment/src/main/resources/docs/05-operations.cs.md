@@ -239,7 +239,7 @@ Pokud úplný souhrn nelze získat, vyčkejte nejdelší ověřenou dobu platnos
 
 Všechny repliky musí používat stejné úložiště schválení. Před návratem zopakujte vyprázdnění a ověření výsledků, zachovejte tabulku PostgreSQL a uchovejte vyčerpaná rozhodnutí, aby nemohla být použita znovu.
 
-Zápisy ponechte pozastavené, dokud se nasazení v sandboxu neustálí. Z kořene repozitáře spusťte následující offline kontrolu. Použijte čerstvý export aplikace Payments z Argo CD a pozorovaného objektu Rollout služby Domestic Payment ze stejného autorizovaného sandboxu. Požadovaný objekt Rollout vyrenderujte z nezávisle ověřeného plného commitu GitOps. Deklaraci aplikace Payments vyrenderujte ze stejného ověřeného checkoutu jako `source-app.json`. Exporty uchovávejte mimo repozitář.
+Zápisy ponechte pozastavené, dokud kontrola exportů nevrátí `SNAPSHOT_CONSISTENT` s očekávaným počtem připravených replik. Z kořene repozitáře spusťte následující offline kontrolu. Použijte čerstvý export aplikace Payments z Argo CD a pozorovaného objektu Rollout služby Domestic Payment ze stejného autorizovaného sandboxu. Požadovaný objekt Rollout vyrenderujte z nezávisle ověřeného plného commitu GitOps. Deklaraci aplikace Payments vyrenderujte ze stejného ověřeného checkoutu jako `source-app.json`. Exporty uchovávejte mimo repozitář.
 
 ```sh
 python3 .github/scripts/check-deploy-drift.py --source-revision "$GITOPS_COMMIT" \
@@ -248,19 +248,21 @@ python3 .github/scripts/check-deploy-drift.py --source-revision "$GITOPS_COMMIT"
 
 Výsledek `NO_GO` nebo neúplná pozorování znamenají, že přechod musí zůstat pozastavený. `SNAPSHOT_CONSISTENT` znamená, že zdrojový repozitář a jeho revize, generace nasazení, počet připravených replik a neměnná reference obrazu se v dodaných exportech shodují. Neříká, pro které úložiště schválení byl obraz sestaven: obraz sestavený pro Redis dá stejný výsledek. Odmítá výslovné nastavení úložiště v proměnné prostředí, importy proměnných a přepsání příkazu či argumentů kontejneru. V rámci samostatného ověření úložiště zkontrolujte také ostatní zdroje konfigurace včetně připojených souborů a výchozího nastavení obrazu. Před obnovením zápisů samostatně ověřte běžící obraz a podepsaný důkaz varianty sestavené pro PostgreSQL. Uchovejte také důkaz vyprázdnění schválení a ověření výsledků plateb.
 
-Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek. Úklid maže nejvýše 500 záznamů za minutu, pokud jsou více než den po vypršení platnosti. Před širším nasazením ověřte restart a převzetí provozu s čekajícím schválením a jediný zápis v ledgeru po opakování stejné platby.
+Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek. Úklid běží na každé replice. Každá maže nejvýše 500 záznamů za minutu, pokud jsou více než den po vypršení platnosti. Před širším nasazením ověřte restart a převzetí provozu s čekajícím schválením a jediný zápis v ledgeru po opakování stejné platby.
 
 ### Vyhledání vyčerpaných schválení bez změny stavu
 
 Vyčerpání schválení a změna platby se potvrzují ve dvou transakcích, vyčerpání jako první. Pád procesu mezi nimi nebo přechod, který služba odmítne, schválení spotřebuje, aniž se platba změní. Opakovaný požadavek s vyčerpaným ID se neprovede. Služba ho znovu pozastaví a vrátí ID nového schválení.
 
-Dokud je v provozu úložiště PostgreSQL, spouštějte denně následující dotaz nad databází plateb. Dotaz pouze čte. Schválení se mažou den po vypršení platnosti, starší vyčerpání už proto dohledat nelze.
+Dokud je v provozu úložiště PostgreSQL, spouštějte denně následující dotaz nad databází plateb. Dotaz pouze čte. Schválení se mažou den po vypršení platnosti, tedy asi dva dny po založení. Starší vyčerpání už dohledat nelze.
+
+> **Omezení, které je nutné vyřešit, než se PostgreSQL stane výchozím úložištěm.** Kontrola je ruční. Nic ji nespouští pravidelně a žádné upozornění ztracené vyčerpání neohlásí. Pokud ho nikdo zhruba do dvou dnů nevyhledá, zmizí. Výchozí zapnutí úložiště vyžaduje pravidelnou kontrolu s upozorněním.
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
 ```
 
-Každý řádek je vyčerpání starší než pět minut, po kterém se stav platby do pěti minut nezměnil. Porovnejte `payment_status` a `later_status_change_at` se sloupcem `summary`, tedy s požadavkem, který schvalovatel schválil. Je-li změna stále potřeba, zadavatel požadavek odešle znovu a o novém schválení rozhodne druhý operátor. Vyčerpaný záznam nikdy neupravujte. Prázdný výsledek nedokazuje, že se projevilo každé vyčerpání: změna, kterou ve stejných pěti minutách provede workflow platby, ztracenou operaci zakryje.
+Každý řádek je vyčerpání starší než pět minut, na které neodkazuje žádná změna stavu. Služba ukládá ID schválení spolu se změnou, kterou povolilo, takže ztracené vyčerpání nezakryje ani náhradní požadavek, ani změna provedená workflow platby. Porovnejte `payment_status` a `next_status_change_at` se sloupcem `summary`, tedy s požadavkem, který schvalovatel schválil. Je-li změna stále potřeba, zadavatel požadavek odešle znovu a o novém schválení rozhodne druhý operátor. Vyčerpaný záznam nikdy neupravujte. Prázdný výsledek pokrývá jen vyčerpání starší než pět minut, která ještě nebyla smazána.
 
 ### Ověření úložiště schválení v sestaveném balíčku
 

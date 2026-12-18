@@ -83,7 +83,7 @@ enforcement is switched on (see ADR-0155).
 |---|---|---|
 | Record | Redis hash, shared libs-runtime store | Row in `domestic_operator_approvals` (V26, created with either store and empty under `redis`) |
 | Expiry | 24 h pending; a decision starts a new 24 h | 24 h from creation, kept through the decision; checked on every read, decision and claim |
-| Removal | Redis TTL | Scheduled purge, once a minute, at most 500 rows, one day after expiry |
+| Removal | Redis TTL | Scheduled purge one day after expiry: each replica deletes at most 500 rows a minute |
 | Transitions | Lua scripts | Row lock (`PESSIMISTIC_WRITE`) in one transaction |
 | Restart or failover | As durable as the Redis instance | As durable as the payments database |
 
@@ -96,7 +96,7 @@ Neither store is a permanent audit trail.
 | **T**ampering | A stale, mismatched, or already-consumed `X-Approval-Id` is replayed to unlock a different request | `AuthorizeInterceptor` requires the approval's `action` + `resourceId` + `makerId` + request fingerprint to match the CURRENT request exactly, `status == APPROVED`, and marks it `EXECUTED` (one-time use) before the handler runs; any mismatch leaves the approval unconsumed and re-issues a fresh pending approval instead of proceeding. The fingerprint is a SHA-256 over the intercepted method and the canonical JSON of every business argument (`ApprovalRequestBindings`), here the payment id, target status, reject reason and reject detail, so an approval to cancel cannot be spent on another transition. An approval without a fingerprint never satisfies a request |
 | **T**ampering | Two operators decide the same request at once, or the maker sends the approved request twice in parallel | Decision and claim are each one atomic transition: exactly one caller succeeds, the other gets 409 or, if it arrives after the claim, is paused again. In the `postgres` store the status check and the write happen under the row lock |
 | **T**ampering / **A**vailability | The process dies after the approval is marked `EXECUTED` and before the status change commits: the approval is spent and nothing happened | Accepted window, see *Claim before effect* below |
-| **R**epudiation | No record of who approved a gated transition | `PendingApproval.decidedBy` + `decidedAt` recorded in the approval record itself. Bounded in both stores and not a permanent audit trail (ADR-0155 Negative consequences): `redis` drops it by TTL, `postgres` deletes it one day after expiry, about two days after creation. The `domestic.payment.status-changed` event names neither the approval nor the checker, so once the record is gone the checker cannot be recovered from this service |
+| **R**epudiation | No record of who approved a gated transition | `PendingApproval.decidedBy` + `decidedAt` recorded in the approval record itself. Bounded in both stores and not a permanent audit trail (ADR-0155 Negative consequences): `redis` drops it by TTL, `postgres` deletes it one day after expiry, about two days after creation. The `domestic.payment.status-changed` event names neither the approval nor the checker, so once the record is gone the checker cannot be recovered from this service. The outbox row keeps the approval id in a column that is never published, until outbox retention deletes it |
 | **I**nfo disclosure | Approval id enumeration reveals payment/action metadata to an unauthorized caller | `find`/`decide` require the caller to already hold a valid, role-gated session; the id itself is a UUID, random in `RedisApprovalStore` and time-ordered in the `postgres` store. The latter is easier to narrow down, so the role gate and the OPA check on every call are the control, not the id |
 | **I**nfo disclosure | The `postgres` store puts operator ids and the request summary at rest in the payments database, its replicas and backups | The summary is capped at 1024 characters and redacts credential-like fields only, so a free-text reject detail is stored as typed. Live rows go with the purge; copies in backups last as long as the backup |
 | **I**nfo disclosure | (issue #5679) `GET /api/v1/domestic-payments/approvals` lists every pending four-eyes request with its `makerId` and age | Role-gated `ROLE_OPERATOR`/`ROLE_ADMIN`/`ROLE_PAYMENTS` + `@Authorize(action = "domestic-payment.approval.read")`; the payload carries approval metadata only — the action name, the resource id and who asked — never payment/account details, which stay behind the existing read-role gate (I1 above). Limit clamped to 200 — an unbounded query parameter over a Redis scan is a trivially reachable amplification. Deliberately NOT filtered to exclude the caller's own requests: hiding a maker's request from them would not stop them attempting it (the guard is in the store's `decide`, server-side) and would only make the queue lie about its own depth |
@@ -113,11 +113,15 @@ change. Both stores have this window.
   must never be set back to `APPROVED`.
 - **Detection, `postgres` only.** The read-only query
   `openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql`
-  lists claims with no `domestic.payment.status-changed` outbox row for their payment in the five
-  minutes after the claim. An operator runs it; no alert does. It sees a claim only until the purge.
-- **Residual risk.** The event names no approval, so a transition by the rail's own workflow inside
-  those five minutes hides a lost claim. An empty result is not proof that every claim took effect.
-  With `redis` there is no query: the maker's failed or unanswered request is the only signal.
+  lists claims older than five minutes that no status change names. The transaction that changes the
+  status also writes the spent approval's id to `domestic_payment_outbox.consumed_approval_id`, so the
+  match is exact: neither the maker's replacement nor a transition by the payment workflow hides a
+  lost claim. The column is null for a change made without an approval and is not in the event.
+- **Residual risk.** Detection is manual and time-limited. No schedule or alert runs the query, and
+  the purge deletes a claim about two days after the approval was created; a loss nobody looked for
+  by then leaves no trace. **This limit must be resolved, with a scheduled check that raises an alert,
+  before the `postgres` store becomes the default.** With `redis` there is no query: the maker's
+  failed or unanswered request is the only signal.
 
 **DFD update:** adds `Operator (checker) → GET /api/v1/domestic-payments/approvals → approval store`
 and `Operator (checker) → PATCH /api/v1/domestic-payments/approvals/{id} → approval store`
@@ -199,7 +203,9 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
   by TTL in Redis, by a purge one day after expiry in the `postgres` store. A requirement for
   "who approved what, forever" needs an additional store; none is implemented.
 - **A four-eyes approval can be spent without effect** by a crash between claim and status change
-  (§4a, *Claim before effect*). Accepted: it fails safe and the remedy is a new approval.
+  (§4a, *Claim before effect*). Accepted while the `postgres` store is a dormant pilot: it fails safe
+  and the remedy is a new approval. A scheduled check with an alert is a precondition for making that
+  store the default, because the evidence is purged after about two days.
 - **Restart and failover of the `postgres` approval store are not proven in CI.** The harness
   `approval_restart_e2e.py` is run by hand; CI covers the store's transitions on real PostgreSQL only.
 
@@ -210,7 +216,8 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
   `openbank.approval.store=postgres`; the default stays `redis` and enforcement stays off, so no
   deployed behavior changes. §4a now covers both stores: expiry, retention, request binding,
   self-approval refused in code and by a table CHECK, and the accepted window between claim and
-  effect with its reconciliation query. New data at rest: operator ids and request summaries, for
+  effect with its reconciliation query. The outbox gains a nullable, unpublished column naming the
+  approval a status change spent. New data at rest: operator ids and request summaries, for
   about two days. Rollback: build with `redis` after draining approvals; keep the table.
 - **2026-12-03** — **Agent-origin reference on payments (ADR-0400 D7).** `initiationOrigin`
   (channel `MCP_PROPOSAL`, proposal id, MCP client id, mandate id + revision) is accepted on create

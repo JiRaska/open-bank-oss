@@ -4,6 +4,8 @@
 
 package com.openbank.domestic.integration
 
+import com.openbank.domestic.application.port.out.DomesticPaymentRepository
+import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.infrastructure.approval.PostgresApprovalStore
 import com.openbank.libs.approval.ApprovalLimitExceededException
 import com.openbank.libs.approval.ApprovalRequestBinding
@@ -15,6 +17,7 @@ import com.openbank.libs.approval.SelfApprovalNotAllowedException
 import com.openbank.libs.authz.AuthzDecision
 import com.openbank.libs.authz.AuthzQuery
 import com.openbank.libs.authz.PolicyDecisionPoint
+import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import com.openbank.libs.vertx.runOnSafeVertxContext
 import io.quarkus.test.common.QuarkusTestResource
@@ -35,6 +38,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.sql.SQLException
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -84,6 +88,9 @@ class DurableApprovalStoreIT {
 
     @Inject
     lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var payments: DomesticPaymentRepository
 
     @BeforeEach
     fun `start from an empty postgres store`() {
@@ -293,22 +300,67 @@ class DurableApprovalStoreIT {
         val orphan = approvedTransition(payment, "CANCELLED").also { claim(it) }
         // A second claim that stays recent: the query must not report a request that may still be running.
         approvedTransition(payment, "CANCELLED").also { claim(it) }
-        assertThat(unreconciledClaims()).describedAs("every claim is still inside the window").isEmpty()
+        assertThat(unreconciledClaims()).describedAs("every claim is still recent").isEmpty()
 
-        // The healthy pair moves back as a unit, so the orphan has an earlier change that is not its own.
-        update(
-            "UPDATE domestic_payment_outbox SET created_at = created_at - interval '30 minutes' WHERE aggregate_id = ?",
-            payment,
-        )
+        backdateChanges(payment, "30 minutes")
         backdateClaim(healthy, "30 minutes")
         backdateClaim(orphan, "10 minutes")
 
+        assertThat(approvalsOfStatusChanges(payment)).containsExactly(healthy)
         assertThat(unreconciledClaims()).containsExactly(UnreconciledClaim(orphan, payment, "VALIDATED", false))
+    }
 
-        // The operator's remedy: a new approval. The lost claim stays listed, with the later change beside it.
-        val replacement = approvedTransition(payment, "CANCELLED")
+    @Test
+    @TestSecurity(user = MAKER, roles = ["ROLE_PAYMENTS"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = MAKER),
+            Claim(key = "preferred_username", value = MAKER),
+        ],
+    )
+    fun `a replacement approved and executed within minutes does not hide the lost claim`() {
+        val payment = createPayment()
+        val lost = approvedTransition(payment, "CANCELLED").also { claim(it) }
+        val replacement = assertPausedAgain(transition(payment, "CANCELLED", lost), lost)
+        decide(replacement, CHECKER, approve = true)
         assertThat(transition(payment, "CANCELLED", replacement).statusCode).isEqualTo(200)
-        assertThat(unreconciledClaims()).containsExactly(UnreconciledClaim(orphan, payment, "CANCELLED", true))
+
+        // The remedy as it really happens: the second attempt lands a minute after the lost one.
+        backdateClaim(lost, "11 minutes")
+        backdateClaim(replacement, "10 minutes")
+        backdateChanges(payment, "10 minutes")
+
+        assertThat(approvalsOfStatusChanges(payment)).containsExactly(replacement)
+        assertThat(unreconciledClaims()).containsExactly(UnreconciledClaim(lost, payment, "CANCELLED", true))
+    }
+
+    @Test
+    @TestSecurity(user = MAKER, roles = ["ROLE_PAYMENTS"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = MAKER),
+            Claim(key = "preferred_username", value = MAKER),
+        ],
+    )
+    fun `a status change by the payment workflow names no approval and does not hide the lost claim`() {
+        val payment = createPayment()
+        val lost = approvedTransition(payment, "CANCELLED").also { claim(it) }
+        // The write every workflow activity makes: the same event, through the port, with no approval.
+        runOnSafeVertxContext {
+            val current = checkNotNull(payments.findById(payment))
+            payments.update(
+                current.transitionTo(DomesticPaymentStatus.VALIDATED, clock = Clock.systemUTC()),
+                OutboxMessage(aggregateId = payment, eventType = STATUS_CHANGED, payload = "{}"),
+            )
+        }
+
+        backdateClaim(lost, "11 minutes")
+        backdateChanges(payment, "10 minutes")
+
+        assertThat(approvalsOfStatusChanges(payment)).containsExactly(null)
+        assertThat(unreconciledClaims()).containsExactly(UnreconciledClaim(lost, payment, "VALIDATED", true))
     }
 
     // --- fixture -----------------------------------------------------------------------------
@@ -399,6 +451,26 @@ class DurableApprovalStoreIT {
         UUID.fromString(id),
     )
 
+    private fun backdateChanges(payment: UUID, by: String) = update(
+        "UPDATE domestic_payment_outbox SET created_at = created_at - ?::interval WHERE aggregate_id = ?",
+        by,
+        payment,
+    )
+
+    /** The approval recorded with each status change of [payment], oldest first; null where none was spent. */
+    private fun approvalsOfStatusChanges(payment: UUID): List<String?> = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT consumed_approval_id FROM domestic_payment_outbox " +
+                "WHERE aggregate_id = ? AND event_type = ? ORDER BY id",
+        ).use { statement ->
+            statement.setObject(1, payment)
+            statement.setString(2, STATUS_CHANGED)
+            statement.executeQuery().use { rows ->
+                buildList { while (rows.next()) add(rows.getString(1)) }
+            }
+        }
+    }
+
     private fun storedStatus(id: String): String? =
         single("SELECT status FROM domestic_operator_approvals WHERE id = ?", UUID.fromString(id))
 
@@ -408,7 +480,7 @@ class DurableApprovalStoreIT {
     private fun statusChanges(payment: UUID): Int = checkNotNull(
         single(
             "SELECT count(*) FROM domestic_payment_outbox " +
-                "WHERE aggregate_id = ? AND event_type = 'domestic.payment.status-changed'",
+                "WHERE aggregate_id = ? AND event_type = '$STATUS_CHANGED'",
             payment,
         ),
     ).toInt()
@@ -417,7 +489,7 @@ class DurableApprovalStoreIT {
         val approval: String,
         val payment: UUID,
         val paymentStatus: String,
-        val changedLater: Boolean,
+        val changedSince: Boolean,
     )
 
     /** Runs the shipped operator query as is, in a read-only transaction. */
@@ -433,7 +505,7 @@ class DurableApprovalStoreIT {
                             it.getString("approval_id"),
                             UUID.fromString(it.getString("payment_id")),
                             it.getString("payment_status"),
-                            it.getObject("later_status_change_at") != null,
+                            it.getObject("next_status_change_at") != null,
                         )
                     }.toList()
                 }
@@ -460,6 +532,7 @@ class DurableApprovalStoreIT {
 
     private companion object {
         const val GATED_ACTION = "domestic-payment.transitionStatus"
+        const val STATUS_CHANGED = "domestic.payment.status-changed"
         const val MAKER = "00000000-0000-0000-0000-000000000099"
         const val CHECKER = "00000000-0000-0000-0000-000000000098"
         const val RECONCILIATION_QUERY = "/db/reconciliation/approval-claims-without-status-change.sql"

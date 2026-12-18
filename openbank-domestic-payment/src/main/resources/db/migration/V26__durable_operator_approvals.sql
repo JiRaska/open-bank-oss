@@ -29,3 +29,8 @@ CREATE INDEX idx_domestic_operator_approvals_maker_pending ON domestic_operator_
     WHERE status = 'PENDING';
 
 CREATE INDEX idx_domestic_operator_approvals_retention ON domestic_operator_approvals (expires_at, id);
+
+-- The four-eyes approval a status change spent, written in the transaction of the change itself. Null
+-- for every change made without one, which includes every transition by the payment workflow. Never
+-- published. Rollback: keep the nullable column; earlier images ignore it.
+ALTER TABLE domestic_payment_outbox ADD COLUMN consumed_approval_id UUID;
