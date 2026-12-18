@@ -175,7 +175,7 @@ class EnrolledDeviceRepositoryImpl :
                     "actorType" to "AUTHENTICATED_PRINCIPAL",
                     "occurredAt" to device.revokedAt.toString(),
                     "cancelledChallenges" to cancelled,
-                    // Both null when nobody owed a step-up (staff, machine).
+                    // Both null when staff revoked: no step-up was owed.
                     "challengeId" to stepUp?.id?.toString(),
                     "approvingCredentialId" to stepUp?.decidedByCredentialId,
                 ),
