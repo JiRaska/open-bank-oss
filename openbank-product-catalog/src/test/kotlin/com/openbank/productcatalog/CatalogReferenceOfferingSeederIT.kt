@@ -11,11 +11,15 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.notNullValue
 import org.junit.jupiter.api.Test
+import java.util.UUID
 import javax.sql.DataSource
 
 /**
@@ -78,7 +82,7 @@ class CatalogReferenceOfferingSeederIT {
     @Test
     @TestSecurity(user = "test-deposit-checker", roles = ["ROLE_OPERATOR"])
     fun `file seeded deposit has one identity across the account and revision reads after approval`() {
-        val productId = java.util.UUID.fromString("e1237e4f-b065-3bf3-a579-d3f98893a9f2")
+        val productId = UUID.fromString("e1237e4f-b065-3bf3-a579-d3f98893a9f2")
         val deadline = System.nanoTime() + BUDGET_NANOS
         var draft = depositDraft()
         while (draft == null && System.nanoTime() < deadline) {
@@ -112,14 +116,59 @@ class CatalogReferenceOfferingSeederIT {
         assertThat(published.getString("content.prices[0].value").toBigDecimal()).isEqualByComparingTo("2.00")
     }
 
-    private fun depositDraft(): Pair<String, String>? = dataSource.connection.use { connection ->
-        connection.prepareStatement(
-            "SELECT o.id, r.id FROM catalog_offerings o JOIN catalog_revisions r ON r.offering_id = o.id " +
-                "WHERE o.code = 'DECLARATIVE_SAVINGS_TEST' AND r.state = 'DRAFT'",
-        ).use { statement ->
-            statement.executeQuery().use(::readDepositDraft)
+    @Test
+    @TestSecurity(user = "test-deposit-checker", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "u-deposit-checker"),
+            Claim(key = "preferred_username", value = "test-deposit-checker"),
+        ],
+    )
+    fun `file seeded product IR is signed by a human checker and becomes openable`() {
+        val deadline = System.nanoTime() + BUDGET_NANOS
+        var draft = depositDraft("DECLARATIVE_IR_SAVINGS_TEST")
+        while (draft == null && System.nanoTime() < deadline) {
+            Thread.sleep(POLL_MILLIS)
+            draft = depositDraft("DECLARATIVE_IR_SAVINGS_TEST")
         }
+        val (offeringId, revisionId) = requireNotNull(draft)
+
+        given().get("/api/v2/offerings/$offeringId/revisions/$revisionId").then().statusCode(200)
+            .body("content.behaviour.productCode", equalTo("DECLARATIVE_IR_SAVINGS_TEST"))
+            .body("content.behaviour.interest.rate", equalTo("0.0300000000"))
+            .body("makerId", equalTo("system:trusted-pack-seeder"))
+        given().contentType("application/json").header("If-Match", "\"0\"")
+            .body("""{"reason":"plain publish must refuse product IR"}""")
+            .post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish")
+            .then().statusCode(409)
+
+        given().contentType("application/json").header("If-Match", "\"0\"")
+            .body("""{"reason":"approved synthetic savings behaviour"}""")
+            .post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish-ir")
+            .then().log().ifValidationFails().statusCode(200).body("state", equalTo("PUBLISHED"))
+
+        // The two reads account-service makes before it pins a revision.
+        val productId = UUID.nameUUIDFromBytes("declarative-deposit:DECLARATIVE_IR_SAVINGS_TEST".toByteArray())
+        given().get("/api/v1/products/$productId").then().statusCode(200)
+            .body("status", equalTo("ACTIVE"))
+            .body("currency", equalTo("CZK"))
+        given().get("/api/v2/legacy-products/$productId/published-revision").then().statusCode(200)
+            .body("id", equalTo(revisionId))
+            .body("content.behaviour.productCode", equalTo("DECLARATIVE_IR_SAVINGS_TEST"))
+            .body("irSignature.revisionHash", notNullValue())
     }
+
+    private fun depositDraft(code: String = "DECLARATIVE_SAVINGS_TEST"): Pair<String, String>? =
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "SELECT o.id, r.id FROM catalog_offerings o JOIN catalog_revisions r ON r.offering_id = o.id " +
+                    "WHERE o.code = ? AND r.state = 'DRAFT'",
+            ).use { statement ->
+                statement.setString(1, code)
+                statement.executeQuery().use(::readDepositDraft)
+            }
+        }
 
     private fun readDepositDraft(rows: java.sql.ResultSet): Pair<String, String>? =
         if (rows.next()) rows.getString(1) to rows.getString(2) else null
