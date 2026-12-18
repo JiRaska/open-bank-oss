@@ -40,6 +40,8 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.sql.Connection
+import java.sql.ResultSet
 import java.sql.SQLException
 import java.time.Clock
 import java.time.Duration
@@ -490,16 +492,12 @@ class DurableApprovalStoreIT {
 
     /** The approval recorded with each status change of [payment], oldest first; null where none was spent. */
     private fun approvalsOfStatusChanges(payment: UUID): List<String?> = dataSource.connection.use { connection ->
-        connection.prepareStatement(
+        connection.readRows(
             "SELECT consumed_approval_id FROM domestic_payment_outbox " +
                 "WHERE aggregate_id = ? AND event_type = ? ORDER BY id",
-        ).use { statement ->
-            statement.setObject(1, payment)
-            statement.setString(2, STATUS_CHANGED)
-            statement.executeQuery().use { rows ->
-                buildList { while (rows.next()) add(rows.getString(1)) }
-            }
-        }
+            payment,
+            STATUS_CHANGED,
+        ) { it.getString(1) }
     }
 
     /** The status change as the real outbox dispatcher hands it to the Kafka channel. */
@@ -542,17 +540,13 @@ class DurableApprovalStoreIT {
         connection.autoCommit = false
         connection.isReadOnly = true
         try {
-            connection.createStatement().use { statement ->
-                statement.executeQuery(sql).use { rows ->
-                    generateSequence { if (rows.next()) rows else null }.map {
-                        UnreconciledClaim(
-                            it.getString("approval_id"),
-                            UUID.fromString(it.getString("payment_id")),
-                            it.getString("payment_status"),
-                            it.getObject("next_status_change_at") != null,
-                        )
-                    }.toList()
-                }
+            connection.readRows(sql) {
+                UnreconciledClaim(
+                    it.getString("approval_id"),
+                    UUID.fromString(it.getString("payment_id")),
+                    it.getString("payment_status"),
+                    it.getObject("next_status_change_at") != null,
+                )
             }
         } finally {
             connection.rollback()
@@ -568,11 +562,16 @@ class DurableApprovalStoreIT {
     }
 
     private fun single(sql: String, argument: UUID): String? = dataSource.connection.use { connection ->
-        connection.prepareStatement(sql).use { statement ->
-            statement.setObject(1, argument)
-            statement.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
-        }
+        connection.readRows(sql, argument) { it.getString(1) }.firstOrNull()
     }
+
+    private fun <T> Connection.readRows(sql: String, vararg arguments: Any, read: (ResultSet) -> T): List<T> =
+        prepareStatement(sql).use { statement ->
+            arguments.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+            statement.executeQuery().use { rows ->
+                generateSequence { if (rows.next()) rows else null }.map(read).toList()
+            }
+        }
 
     private companion object {
         const val GATED_ACTION = "domestic-payment.transitionStatus"

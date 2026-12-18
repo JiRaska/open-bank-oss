@@ -475,7 +475,7 @@ def domestic_approval_snapshot_cases():
     def run(*records):
         with tempfile.TemporaryDirectory() as tmp:
             paths = [pathlib.Path(tmp) / f"{index}.json" for index in range(len(records))]
-            for path, record in zip(paths, records):
+            for path, record in zip(paths, records, strict=True):
                 path.write_text(json.dumps(record), encoding="utf-8")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
