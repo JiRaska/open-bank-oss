@@ -1,6 +1,6 @@
 {
   "name": "openbank-admin-ui",
-  "version": "4.48.1",
+  "version": "5.0.0",
   "private": true,
   "type": "module",
   "scripts": {
