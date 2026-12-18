@@ -4730,7 +4730,8 @@ gates:
 
   # JIT admin elevation into the legal roles (ADR-0406 D5). The flag is ON only in the declared
   # sandbox manifests: a service default of true, a %prod profile enabling it, or any other gitops
-  # file enabling it fails. The service also refuses to start with it on against production ISDS.
+  # file enabling it fails. The service also refuses to start with it on unless its deployment
+  # environment is sandbox.
   - id: admin-elevation-prod-disabled
     name: "admin legal elevation is off outside the declared sandbox manifests (ADR-0406, enforced)"
     group: registry
@@ -4738,10 +4739,13 @@ gates:
     rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the flag is the only thing keeping that a sandbox-only debugging aid."
     review_after: "2027-06-30"
     verified: >-
-      The repository and 20 self-test cases passed on 2026-12-13. Cases cover the default,
-      production profiles, direct and indirect sandbox configuration, multiple documents,
-      malformed and over-deep input, and missing declarations. Setting the service default
-      to true makes the repository check fail.
+      The repository and 37 self-test cases passed on 2026-12-18. The gate is fail-closed: any
+      spelling of the flag assigned anything but a literal false, in any text file outside the
+      sandbox allow-list, is a finding, as is an index-addressed env value patch for a service
+      declaring the flag. One self-test case per known bypass (profile-prefixed flat keys,
+      application.properties, profile env vars, -D options, whitespace-separated properties,
+      value-only JSON6902 patches, template extensions) fails as expected. Stubbing out the text
+      scan fails 19 cases; stubbing out the patch check fails both patch cases.
     budget_seconds: 20
     min_subjects: 1                      # application.yaml files declaring the flag, 1 at introduction (legal-process)
     run: |

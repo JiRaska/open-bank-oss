@@ -37,6 +37,7 @@ class ElevationEnabledProfile : QuarkusTestProfile {
     override fun getConfigOverrides() = mapOf(
         "openbank.authz.admin-elevation.enabled" to "true",
         "openbank.authz.admin-elevation.require-approval" to "false",
+        "openbank.deployment.environment" to "sandbox",
     )
 }
 
@@ -160,6 +161,41 @@ class AdminElevationHttpTest {
     @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
     @OidcSecurity(
         claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `an audit write failure refuses the elevated request with 503 and serves nothing unaudited`() {
+        val created = post("/admin-elevations", VALID_BODY)
+        assertEquals(201, created.statusCode(), created.body())
+        val elevationId = UUID.fromString(json.readTree(created.body())["id"].asText())
+        execute(
+            """
+            CREATE OR REPLACE FUNCTION test_refuse_elevation_request_audit() RETURNS trigger AS $$
+            BEGIN
+              IF NEW.event = 'REQUEST' THEN RAISE EXCEPTION 'audit store unavailable (test)'; END IF;
+              RETURN NEW;
+            END $$ LANGUAGE plpgsql
+            """.trimIndent(),
+        )
+        execute(
+            "CREATE TRIGGER test_refuse_elevation_request_audit BEFORE INSERT ON legal_admin_elevation_log " +
+                "FOR EACH ROW EXECUTE FUNCTION test_refuse_elevation_request_audit()",
+        )
+        try {
+            assertEquals(503, get("/legal-cases").statusCode(), "an unauditable elevated request must not be served")
+        } finally {
+            execute("DROP TRIGGER IF EXISTS test_refuse_elevation_request_audit ON legal_admin_elevation_log")
+            execute("DROP FUNCTION IF EXISTS test_refuse_elevation_request_audit()")
+        }
+        assertEquals(0L, auditCount(elevationId, "REQUEST", pathPattern = "%legal-cases%"), "nothing was recorded")
+        assertEquals(200, get("/legal-cases").statusCode(), "the same elevation is served once auditing works again")
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
             Claim(
                 key = "azp",
                 value = "openbank-admin-ui",
@@ -256,6 +292,10 @@ class AdminElevationHttpTest {
                 it.getLong(1)
             }
         }
+    }
+
+    private fun execute(sql: String) = dataSource.connection.use { db ->
+        db.createStatement().use { it.execute(sql) }
     }
 
     private fun auditCount(
