@@ -10,6 +10,7 @@ import com.openbank.interest.application.port.out.CatalogRevisionUnavailableExce
 import com.openbank.interest.application.port.out.RevisionIrCopyPort
 import com.openbank.interest.application.port.out.StoredRevisionIr
 import com.openbank.libs.product.ir.ProductRevisionIr
+import com.openbank.libs.productrevision.ConsumerIrSignatureVerifier
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.PinnedRevisionLoader
 import com.openbank.libs.productrevision.PinnedRevisionUnavailableException
@@ -35,7 +36,7 @@ import java.util.concurrent.ConcurrentHashMap
 class VerifiedRevisionResolver(
     private val copies: RevisionIrCopyPort,
     private val catalog: CatalogRevisionIrPort,
-    verifier: IrSignatureVerifierPort?,
+    private val verifier: IrSignatureVerifierPort?,
     meters: MeterRegistry? = null,
 ) {
     sealed interface Resolution {
@@ -69,6 +70,7 @@ class VerifiedRevisionResolver(
         val loader = loader ?: return Resolution.Refused(ShadowNotComparable.VERIFICATION_DISABLED)
         val pin = pinFor(stored, pinnedContentHash, revisionId)
             ?: return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED, label = "PIN_MISMATCH")
+        seedStoredCutover(pin, stored)
         val revision = try {
             // The first load of a revision verifies over HTTP (OpenBao Transit) and blocks; off the event loop.
             // Only the pure loader runs on the IO dispatcher: no reactive session is touched inside it.
@@ -83,6 +85,15 @@ class VerifiedRevisionResolver(
         // Verified: only now may the immutable local copy be written (or must it equal what is there).
         if (copies.store(stored) != stored) return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)
         return Resolution.Loaded(revision)
+    }
+
+    /**
+     * ADR-0403 D5: restores the dual cutover from interest's own store before a revision WITHOUT an ML-DSA half
+     * is verified, so neither a restart nor another pod's first dual revision is forgotten.
+     */
+    private suspend fun seedStoredCutover(pin: RevisionIdentity, stored: StoredRevisionIr) {
+        if (verifier !is ConsumerIrSignatureVerifier || stored.mlDsa != null) return
+        copies.firstDualRevisionNumber(pin.productCode)?.let { verifier.seedCutover(pin.productCode, it) }
     }
 
     /** The local copy, or the catalog's answer (stored only once verified); null when the catalog cannot answer. */
@@ -100,7 +111,7 @@ class VerifiedRevisionResolver(
         if (stored.revisionHash != identity.revisionHash) return null
         val json = stored.irJson ?: return null
         val signature = stored.signature ?: return null
-        verifiedSource.putIfAbsent(identity, SignedRevisionCopy(json, identity, signature))
+        verifiedSource.putIfAbsent(identity, SignedRevisionCopy(json, identity, signature, stored.mlDsa))
         return identity
     }
 }

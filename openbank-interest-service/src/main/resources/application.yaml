@@ -279,6 +279,14 @@ openbank:
       verification:
         mode: "${INTEREST_PRODUCT_SHADOW_VERIFICATION_MODE:disabled}"
         key-id: "${INTEREST_PRODUCT_SHADOW_VERIFICATION_KEY_ID:product-ir-publish}"
+        # ADR-0403 D5 (#18533). Optional, deliberately no empty default here (unset = classical-only on key-id):
+        #   accepted-key-ids       comma list of classical key ids a revision may be signed under
+        #                          (env OPENBANK_INTEREST_PRODUCT_SHADOW_VERIFICATION_ACCEPTED_KEY_IDS); any other id is invalid
+        #   dual-required-key-ids  the key marker: accepted ids whose revisions MUST carry a valid ML-DSA-87 half
+        #                          (env OPENBANK_INTEREST_PRODUCT_SHADOW_VERIFICATION_DUAL_REQUIRED_KEY_IDS)
+        #   ml-dsa-trusted-keys    keyId:base64 ML-DSA-87 public keys, comma separated, verified locally
+        #                          (env OPENBANK_INTEREST_PRODUCT_SHADOW_VERIFICATION_ML_DSA_TRUSTED_KEYS); required when
+        #                          dual-required-key-ids is set
         openbao:
           address: "${INTEREST_PRODUCT_SHADOW_VERIFICATION_OPENBAO_ADDRESS:https://openbao.vault.svc:8203}"
   rate-limit:
