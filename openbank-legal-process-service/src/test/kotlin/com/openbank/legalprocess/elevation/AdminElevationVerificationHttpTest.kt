@@ -180,6 +180,7 @@ class AdminElevationVerificationHttpTest {
     fun `a failed append rolls back whole - the caller gets an error, and the next use chains cleanly`() {
         val id = grant(TARGET_SUB)
         assertEquals(200, use(id, TARGET_SUB).statusCode())
+        val before = headSeq()
         execute(
             """
             CREATE OR REPLACE FUNCTION test_refuse_remote_use() RETURNS trigger AS $$
@@ -189,7 +190,7 @@ class AdminElevationVerificationHttpTest {
             END $$ LANGUAGE plpgsql
             """.trimIndent(),
         )
-        // AFTER, so the row and its sequence value exist when the failure rolls them back.
+        // AFTER, so the row and its number exist when the failure rolls them back.
         execute(
             "CREATE TRIGGER test_refuse_remote_use AFTER INSERT ON legal_admin_elevation_log " +
                 "FOR EACH ROW EXECUTE FUNCTION test_refuse_remote_use()",
@@ -205,7 +206,17 @@ class AdminElevationVerificationHttpTest {
 
         assertEquals(200, use(id, TARGET_SUB).statusCode())
         assertEquals(2L, uses(id, "%"))
+        assertEquals(before + 1, headSeq(), "the failed append burned no number; audit-service rejects a gap")
         assertHeadMatchesLog()
+    }
+
+    private fun headSeq(): Long = dataSource.connection.use { db ->
+        db.createStatement().use { st ->
+            st.executeQuery("SELECT last_seq FROM legal_admin_elevation_chain_head").use {
+                it.next()
+                it.getLong(1)
+            }
+        }
     }
 
     private fun assertHeadMatchesLog() = dataSource.connection.use { db ->

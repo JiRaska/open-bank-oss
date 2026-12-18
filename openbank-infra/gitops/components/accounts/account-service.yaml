@@ -222,6 +222,8 @@ spec:
             # elevation verified against legal-process's record (never a client header); the
             # admin-elevation-prod-disabled gate allows this only in a declared sandbox manifest,
             # and the service refuses to boot with elevation on unless the label says sandbox.
+            # SANDBOX ONLY: there is no per-environment overlay here, so reusing this path for another
+            # cluster turns elevation ON there. Delete these two entries first (the default is off).
             - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED, value: "true"}
             - {name: OPENBANK_DEPLOYMENT_ENVIRONMENT, value: sandbox}
             # #686 / #2945: load the party-events-in / delegation-events-in group.id override

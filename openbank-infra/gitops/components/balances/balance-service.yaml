@@ -187,6 +187,8 @@ spec:
             # elevation verified against legal-process's record (never a client header); the
             # admin-elevation-prod-disabled gate allows this only in a declared sandbox manifest,
             # and the service refuses to boot with elevation on unless the label says sandbox.
+            # SANDBOX ONLY: there is no per-environment overlay here, so reusing this path for another
+            # cluster turns elevation ON there. Delete these two entries first (the default is off).
             - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED, value: "true"}
             - {name: OPENBANK_DEPLOYMENT_ENVIRONMENT, value: sandbox}
             # legal-process-service's private-CA mTLS listener (8443, client auth REQUIRED); client
