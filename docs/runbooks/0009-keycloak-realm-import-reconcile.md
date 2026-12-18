@@ -397,7 +397,9 @@ scope in the token's `scope` claim, without obtaining a workload token.
                  elif ($include | ascii_downcase) == "true" then "enabled"
                  else "disabled" end
              end)
-        }'
+        }
+      | if .profileDefault and .rolesDefault and .catalogReadDefault then .
+        else error("Interest client lacks a required default scope: \(.)") end'
 )
 ```
 
