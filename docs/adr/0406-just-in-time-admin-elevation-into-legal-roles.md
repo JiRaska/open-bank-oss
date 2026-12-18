@@ -93,6 +93,15 @@ returns 503. Requests admitted by this filter increment
 `openbank_legal_admin_elevation_requests_total{access}` before the resource authorization and
 handler run. An increase triggers `LegalAdminElevationInUse` at warning severity.
 
+Quarkus refuses a caller without the method's `@RolesAllowed` role before any request filter runs.
+Those attempts are recorded from the authorization-failure event, after the refusal, with the case id
+when the elevation is restricted and the URL names a case. Nothing was
+served, so a failed write there is logged and cannot turn into a 503.
+
+A sequence number is the locked head plus one, so an append that rolls back leaves no gap.
+audit-service records every link it accepts: a redelivery of any of them is a no-op, and a
+different link at a used position is refused and goes to the dead-letter topic.
+
 ### D5. Sandbox on, production off
 
 `openbank.authz.admin-elevation.enabled` defaults to `false`. The sandbox legal-process manifest
@@ -110,8 +119,14 @@ explicit allowlist, and the configuration files on it are pinned to their exact 
 
 Neither control covers someone deliberately labelling a production deployment `sandbox` and
 enabling the flag there. That is left to review of the manifest and access to the cluster. The gate
-alone also cannot see configuration outside this repository, names assembled at run time or
-compressed content; the runtime check still applies to those.
+alone also cannot see configuration outside this repository, names assembled at run time, other
+encodings or compressed content; the runtime check still applies to those.
+
+**Reuse of the sandbox path.** The legal-process component is one plain manifest directory without
+a per-environment overlay, so the three settings (flag on, label `sandbox`, approval off) sit in it.
+Pointing another cluster at that path would enable elevation there and also satisfy the runtime
+check. Today one Argo CD application uses it. Before a second environment does, these three entries
+must move to a sandbox-only overlay or be removed; a comment beside them says so.
 
 ### D6. Admin-ui
 
@@ -151,12 +166,32 @@ stay closed to an ordinary elevation, READ or WRITE. They open only under a sepa
 `admin_elevation.restricted.actions` lists the excluded actions the scope re-opens; a READ
 restricted scope additionally reaches `admin_elevation.restricted.read_actions`.
 
+**Restricted receipt visibility: a working default, not an owner decision.** This is the one place
+that states the rule; `restrictedAccess` in `LegalInboxResource.kt` implements it, and changing it
+means changing those two. In the legal inbox a receipt triaged as restricted is visible only to:
+
+1. a holder of `legal:restricted` without an admin elevation. No realm role carries it yet, so today
+   this admits nobody;
+2. `ROLE_LEGAL_COUNSEL` and `ROLE_LEGAL_SUPERVISOR`, until a realm role carries that permission;
+3. the person who triaged it as restricted: the same token `sub`, while holding
+   `ROLE_LEGAL_INTAKE` directly. Receipts triaged before the `sub` was recorded do not qualify.
+
+No role-based rule applies through an admin elevation: rules 1 to 3 are not read under one, and a
+triage made under one records no triager. The **one exception** is the restricted scope above: under an
+elevation the server-side record alone decides, and it admits the admin only when it is marked
+restricted and was approved by a different ADMIN. Any other elevation, READ or WRITE, into any role
+sees no restricted receipt. Each admitted inbox request is logged with the receipt id in its path;
+these URLs carry no case id, so that column stays empty. For everyone else the receipt does not exist: 404, and absent from the list, its pages and their counts. Cases,
+replies and court notifications still require `legal:restricted` itself.
+
 ## Open questions
 
 1. ~~**Tipping-off and AML scopes (owner decision).** Should an elevation ever reach
    `legal:restricted` or AML-sourced restrictions?~~ Resolved by the owner on 2026-12-18: include
    them, under the separate restricted scope of D7 (explicit flag, second approver in every
    environment, 30-minute TTL, critical alert, case-id audit).
+   The owner should also confirm or replace the D7 rule for who sees a restricted receipt; only the
+   approved-restricted-elevation exception in it follows from this decision.
 2. ~~Should the log also be forwarded into audit-service's ADR-0133 chain?~~ Resolved by D4:
    every post-V14 commitment is chained and watermarked there; legacy chains without an exact
    independent watermark deliberately fail verification rather than being silently blessed.

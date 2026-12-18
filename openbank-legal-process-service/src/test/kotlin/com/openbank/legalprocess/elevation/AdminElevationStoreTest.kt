@@ -3,6 +3,7 @@
 
 package com.openbank.legalprocess.elevation
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.legalprocess.MigratedPostgres
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -208,6 +209,45 @@ class AdminElevationStoreTest {
     }
 
     @Test
+    fun `an append that rolls back leaves no gap for the external anchor`() {
+        MigratedPostgres().use { isolatedDb ->
+            val store = PostgresAdminElevationStore(isolatedDb.dataSource, TestExternalAnchor(isolatedDb))
+            store.request("before-failure", request, requireApproval = false, ttl = Duration.ofMinutes(5))
+            // Fails AFTER the log row was inserted, so anything the insert allocated is rolled back.
+            isolatedDb.execute("ALTER TABLE legal_admin_elevation_anchor_outbox ADD CONSTRAINT refuse CHECK (seq < 3)")
+            assertThrows(SQLException::class.java) {
+                store.request("failed", request, requireApproval = false, ttl = Duration.ofMinutes(5))
+            }
+            isolatedDb.execute("ALTER TABLE legal_admin_elevation_anchor_outbox DROP CONSTRAINT refuse")
+            store.request("after-failure", request, requireApproval = false, ttl = Duration.ofMinutes(5))
+
+            assertEquals(listOf(1L, 2L, 3L, 4L), acceptedByAnchor(isolatedDb))
+            assertNull(store.verifyChain())
+        }
+    }
+
+    /** Applies audit-service's acceptance rule (next sequence, matching previous hash) to the real payloads. */
+    private fun acceptedByAnchor(database: MigratedPostgres): List<Long> = database.dataSource.connection.use { db ->
+        db.createStatement().use { statement ->
+            statement.executeQuery("SELECT payload FROM legal_admin_elevation_anchor_outbox ORDER BY seq").use { rows ->
+                var head = 0L to GENESIS
+                buildList {
+                    while (rows.next()) {
+                        val link = jacksonObjectMapper().readTree(rows.getString(1))
+                        if (link["seq"].asLong() != head.first + 1 || link["prevHash"].asText() != head.second) break
+                        head = link["seq"].asLong() to link["hash"].asText()
+                        add(head.first)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun MigratedPostgres.execute(sql: String) = dataSource.connection.use { connection ->
+        connection.createStatement().use { it.execute(sql) }
+    }
+
+    @Test
     fun `an empty audit chain is intact`() {
         MigratedPostgres().use { emptyDb ->
             assertNull(PostgresAdminElevationStore(emptyDb.dataSource, TestExternalAnchor(emptyDb)).verifyChain())
@@ -361,9 +401,10 @@ class AdminElevationStoreTest {
             connection.prepareStatement(
                 """
                 INSERT INTO legal_admin_elevation_log
-                  (elevation_id, event, actor_subject, roles, access, reason, ticket_ref, expires_at,
+                  (seq, elevation_id, event, actor_subject, roles, access, reason, ticket_ref, expires_at,
                    recorded_at, prev_hash, record_hash)
-                VALUES (?, ?, 'legacy', ARRAY['ROLE_LEGAL_APPROVER'], 'READ', ?, '#18805', ?, ?, ?, ?)
+                VALUES ((SELECT COALESCE(max(seq), 0) + 1 FROM legal_admin_elevation_log), ?, ?, 'legacy',
+                        ARRAY['ROLE_LEGAL_APPROVER'], 'READ', ?, '#18805', ?, ?, ?, ?)
                 """.trimIndent(),
             ).use {
                 it.setObject(1, elevationId)

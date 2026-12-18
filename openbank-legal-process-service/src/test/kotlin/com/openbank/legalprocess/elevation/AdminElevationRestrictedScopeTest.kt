@@ -277,6 +277,31 @@ class AdminElevationRestrictedScopeTest {
     }
 
     @Test
+    fun `the database refuses a case id on an ordinary log row`() {
+        MigratedPostgres().use { isolated ->
+            val store = PostgresAdminElevationStore(isolated.dataSource) { null }
+            store.request("maker", request(false), requireApproval = false, ttl = Duration.ofMinutes(60))
+            val error = assertThrows(SQLException::class.java) {
+                isolated.dataSource.connection.use { c ->
+                    c.createStatement().use {
+                        it.executeUpdate(
+                            """
+                            INSERT INTO legal_admin_elevation_log
+                              (seq, elevation_id, event, actor_subject, http_method, path, roles, access, reason,
+                               ticket_ref, expires_at, recorded_at, prev_hash, record_hash, case_id)
+                            SELECT seq + 1000, elevation_id, 'REQUEST', actor_subject, 'GET', '/x', roles, access, reason,
+                                   ticket_ref, expires_at, recorded_at, prev_hash, record_hash, gen_random_uuid()
+                            FROM legal_admin_elevation_log ORDER BY seq LIMIT 1
+                            """.trimIndent(),
+                        )
+                    }
+                }
+            }
+            assertTrue(error.message.orEmpty().contains("legal_admin_elevation_log_case_only_restricted"), error.message)
+        }
+    }
+
+    @Test
     fun `rewriting the audited case id breaks the chain`() {
         MigratedPostgres().use { isolated ->
             val store = PostgresAdminElevationStore(isolated.dataSource) { anchor(isolated) }

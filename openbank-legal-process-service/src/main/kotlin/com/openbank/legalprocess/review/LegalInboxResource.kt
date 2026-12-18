@@ -5,7 +5,12 @@ package com.openbank.legalprocess.review
 
 import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.openbank.legalprocess.elevation.AdminElevation
+import com.openbank.legalprocess.elevation.ELEVATION_RECORD_ATTRIBUTE
+import com.openbank.legalprocess.elevation.elevationSubject
 import com.openbank.legalprocess.isds.PostgresIsdsPoll
+import com.openbank.legalprocess.reply.LEGAL_RESTRICTED
+import com.openbank.libs.authz.ADMIN_ELEVATION_IDENTITY_ATTRIBUTE
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
@@ -151,7 +156,7 @@ internal class LegalInboxResource(
         val mailboxes = inboxMailboxNamespaces(mailboxKeys.orElse(emptyList()))
         val subject = identity.principal.name
         if (mailboxes.isEmpty() || subject.isBlank() || subject.length > MAX_SUBJECT_LENGTH) throw ForbiddenException()
-        return InboxOperator(subject, mailboxes)
+        return InboxOperator(subject, mailboxes, restrictedAccess(identity))
     }
 
     private fun handle(block: () -> Response.ResponseBuilder): Response {
@@ -176,6 +181,32 @@ internal class LegalInboxResource(
         const val PAGE_SIZE = 50
         const val MAX_SUBJECT_LENGTH = 255
     }
+}
+
+/**
+ * THE rule for who sees a restricted receipt in the inbox (ADR-0406 D7, a working default the owner
+ * may change; change it here and there). An elevation only ever adds role names to an ADMIN, so under
+ * one no role is read at all. The one exception is a stored record marked restricted and approved by
+ * a second person (owner decision 2026-12-18). The triager exception needs the same token `sub` and
+ * an intake role held directly now.
+ */
+internal fun restrictedAccess(identity: SecurityIdentity): RestrictedAccess {
+    if (identity.getAttribute<Any>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) != null) {
+        val record = identity.getAttribute<AdminElevation>(ELEVATION_RECORD_ATTRIBUTE)
+        return if (record?.restrictedGranted() == true) RestrictedAccess.ALL else RestrictedAccess.NONE
+    }
+    if (CLEARED.any(identity::hasRole)) return RestrictedAccess.ALL
+    return RestrictedAccess(all = false, triagerSub = triagerSub(identity))
+}
+
+/** ADR-0406 D7 rules 1 and 2: roles that see every restricted receipt when held directly. */
+private val CLEARED = setOf(LEGAL_RESTRICTED, LEGAL_COUNSEL, LEGAL_SUPERVISOR)
+
+/** The verified `sub` of a person holding intake directly; null under an elevation or without one. */
+internal fun triagerSub(identity: SecurityIdentity): String? = elevationSubject(identity)?.takeIf {
+    identity.hasRole(LEGAL_INTAKE) &&
+        identity.getAttribute<Any>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) == null &&
+        ServiceAccountIdentity.isHumanStaff(identity)
 }
 
 private val MAILBOX = Regex("[a-z0-9][a-z0-9._:-]{0,122}")

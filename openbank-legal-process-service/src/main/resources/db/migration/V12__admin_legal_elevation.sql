@@ -9,8 +9,8 @@
 --
 -- Rollback: additive only. Set openbank.authz.admin-elevation.enabled=false (the augmentor then
 -- grants nothing and every elevated request is a plain ADMIN request, i.e. denied), then revert the
--- writer. Both tables are audit evidence: never drop, update or truncate the log, and never
--- disable its trigger to "fix" a row.
+-- writer. The nullable triager_sub column can stay. Both new tables are audit evidence: never drop,
+-- update or truncate the log, and never disable its trigger to "fix" a row.
 
 CREATE TABLE legal_admin_elevation (
     elevation_id UUID PRIMARY KEY,
@@ -45,12 +45,20 @@ CREATE TABLE legal_admin_elevation (
     )
 );
 
+-- ADR-0406 D7: who may still see a receipt they triaged as restricted. The verified token's sub, since
+-- a username can be re-issued to another person. NULL means nobody: rows written before this column,
+-- and triage by a machine, under an admin elevation or without a directly held intake role.
+ALTER TABLE legal_receipt_classification ADD COLUMN triager_sub VARCHAR(256) CHECK (length(btrim(triager_sub)) > 0);
+
 -- At most one open elevation per admin.
 CREATE UNIQUE INDEX legal_admin_elevation_one_open
     ON legal_admin_elevation (subject) WHERE status IN ('PENDING_APPROVAL', 'ACTIVE');
 
 CREATE TABLE legal_admin_elevation_log (
-    seq BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    -- Assigned by the writer as chain head + 1 (V13) under the chain lock. Never an identity or a
+    -- sequence: those skip a number when an append rolls back, and audit-service then rejects every
+    -- later commitment as a gap.
+    seq BIGINT PRIMARY KEY CHECK (seq > 0),
     elevation_id UUID NOT NULL REFERENCES legal_admin_elevation (elevation_id),
     event VARCHAR(16) NOT NULL CHECK (event IN ('REQUESTED', 'APPROVED', 'GRANTED', 'ENDED', 'REQUEST')),
     actor_subject VARCHAR(256) NOT NULL,

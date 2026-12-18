@@ -18,7 +18,10 @@ import org.jboss.logging.Logger
  * before authorization and the resource run. Admitted requests are counted. Fail closed: a stale
  * or unbound elevation is refused, and an audit-write failure never serves the request unaudited.
  */
-/** Before authorization filters, so even a request later refused is on record as attempted. */
+/**
+ * Before authorization filters, so a request OPA later refuses is on record as attempted. `@RolesAllowed`
+ * runs earlier still; [AdminElevationRefusalAudit] covers its refusals.
+ */
 private const val AUDIT_FILTER_PRIORITY = Priorities.AUTHORIZATION - 10
 
 @Provider

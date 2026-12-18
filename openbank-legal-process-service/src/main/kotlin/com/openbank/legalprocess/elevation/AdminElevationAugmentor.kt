@@ -64,5 +64,5 @@ internal class AdminElevationAugmentor(
     }
 }
 
-/** The full record, for the audit filter only (never sent to OPA). */
+/** The full record, for the audit and the restricted-receipt rule only (never sent to OPA). */
 internal const val ELEVATION_RECORD_ATTRIBUTE = "openbank.admin-elevation.record"

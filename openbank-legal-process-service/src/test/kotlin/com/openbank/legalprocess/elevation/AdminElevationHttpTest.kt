@@ -43,6 +43,25 @@ class ElevationEnabledProfile : QuarkusTestProfile {
 }
 
 private const val ADMIN = "elevation-admin"
+internal const val PLANTED_SUBJECT = "off-sub"
+
+/** Writes a live officer elevation for [PLANTED_SUBJECT] directly, bypassing the service. */
+internal fun plantLiveElevation(dataSource: DataSource) {
+    dataSource.connection.use { db ->
+        db.prepareStatement(
+            """
+            INSERT INTO legal_admin_elevation
+              (elevation_id, subject, roles, access, reason, ticket_ref, status, granted_at, expires_at)
+            VALUES (?, ?, ARRAY['ROLE_LEGAL_OFFICER'], 'WRITE', 'Repair a stuck legal case for issue triage', '#1',
+                    'ACTIVE', now(), now() + interval '1 hour')
+            """.trimIndent(),
+        ).use {
+            it.setObject(1, UUID.randomUUID())
+            it.setString(2, PLANTED_SUBJECT)
+            it.executeUpdate()
+        }
+    }
+}
 private const val VALID_BODY =
     """{"reason":"Repair a stuck legal case for issue triage","ticketRef":"#18800","roles":["ROLE_LEGAL_OFFICER"],"access":"WRITE"}"""
 
@@ -197,6 +216,48 @@ class AdminElevationHttpTest {
         }
         assertEquals(0L, auditCount(elevationId, "REQUEST", pathPattern = "%legal-cases%"), "nothing was recorded")
         assertEquals(200, get("/legal-cases").statusCode(), "the same elevation is served once auditing works again")
+        assertNull(verifyChainAgainstCommittedOutbox(), "the failed append left the chain intact")
+        assertEquals(
+            0L,
+            scalar("SELECT max(seq) - count(*) FROM legal_admin_elevation_anchor_outbox"),
+            "the rolled-back append left no gap; audit-service accepts only head + 1",
+        )
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `an elevated request refused by RolesAllowed before any filter is audited too`() {
+        val created = post("/admin-elevations", VALID_BODY)
+        assertEquals(201, created.statusCode(), created.body())
+        val elevationId = UUID.fromString(json.readTree(created.body())["id"].asText())
+        // Triage needs intake or counsel; this elevation holds officer only.
+        assertEquals(403, post("/legal-inbox/${UUID.randomUUID()}/classification", "{}").statusCode())
+
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        fun recorded() = auditCount(elevationId, "REQUEST", pathPattern = "%/classification")
+        while (recorded() == 0L && System.nanoTime() < deadline) Thread.sleep(50)
+        assertEquals(1L, recorded(), "the refused attempt is recorded once")
+    }
+
+    /** The positive control for AdminElevationDisabledHttpTest: the same record, with the flag on. */
+    @Test
+    @TestSecurity(user = "off-admin", roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = PLANTED_SUBJECT),
+            Claim(key = "preferred_username", value = "off-admin"),
+        ],
+    )
+    fun `flag on - a live record planted in the database elevates its subject`() {
+        assertEquals(403, get("/legal-cases").statusCode())
+        plantLiveElevation(dataSource)
+        assertEquals(200, get("/legal-cases").statusCode())
     }
 
     @Test
@@ -240,7 +301,7 @@ class AdminElevationHttpTest {
         assertEquals(403, post("/admin-elevations", VALID_BODY).statusCode())
         assertEquals(
             0L,
-            scalar("SELECT count(*) FROM legal_admin_elevation WHERE subject = 'service-account-openbank-services'"),
+            scalar("SELECT count(*) FROM legal_admin_elevation WHERE subject = 'm2m-sub'"),
         )
     }
 
@@ -328,6 +389,31 @@ class AdminElevationHttpTest {
         val id = grantRestricted()
         val caseId = UUID.randomUUID()
         get("/legal-cases/$caseId")
+        assertEquals(
+            1L,
+            scalar("SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = '$id' AND case_id = '$caseId'"),
+        )
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `a restricted request refused by RolesAllowed is audited with the case id`() {
+        val id = grantRestricted()
+        val caseId = UUID.randomUUID()
+        // Confirmation needs approver or supervisor; this elevation holds officer only.
+        val path = "/legal-cases/$caseId/restrictions/${UUID.randomUUID()}/confirmation"
+        assertEquals(403, post(path, "{}").statusCode())
+
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (auditCount(id, "REQUEST", "%/confirmation") == 0L && System.nanoTime() < deadline) Thread.sleep(50)
+        assertEquals(1L, auditCount(id, "REQUEST", "%/confirmation"), "control: the refusal is recorded once")
         assertEquals(
             1L,
             scalar("SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = '$id' AND case_id = '$caseId'"),
