@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+package com.openbank.delegation.infrastructure.client
+
+import com.openbank.delegation.application.port.out.GrantorAuthorityVerdict
+import com.openbank.delegation.application.port.out.OwnershipVerdict
+import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.it.PostgresTestResource
+import com.sun.net.httpserver.HttpServer
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
+import io.quarkus.test.junit.QuarkusTest
+import jakarta.inject.Inject
+import jakarta.ws.rs.NotFoundException
+import kotlinx.coroutines.runBlocking
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.catchThrowable
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.util.UUID
+
+/**
+ * A 404 from the owning service is a definite "no", and every other failure is "could not tell".
+ *
+ * The answer has to cross real HTTP. The REST client reports a 404 as a `ClientWebApplicationException`,
+ * never as a `NotFoundException`, so a mocked client that throws the latter passes against code that
+ * turns every unknown id into an outage (#19315).
+ */
+@QuarkusTest
+@QuarkusTestResource(PostgresTestResource::class)
+@QuarkusTestResource(StatusByIdServer::class, restrictToAnnotatedClass = true)
+class DownstreamNotFoundIT {
+    @Inject
+    lateinit var authority: RestGrantorAuthorityClient
+
+    @Inject
+    lateinit var ownership: RestResourceOwnershipClient
+
+    @Inject
+    lateinit var sca: ResilientScaChallengeClient
+
+    @Test
+    fun `an unknown grantor is denied and a failing party-service is unverifiable`() {
+        assertThat(runBlocking { authority.authorityFor(UNKNOWN, UNKNOWN) }.verdict)
+            .isEqualTo(GrantorAuthorityVerdict.DENIED)
+        assertThat(runBlocking { authority.authorityFor(FAILING, FAILING) }.verdict)
+            .isEqualTo(GrantorAuthorityVerdict.UNVERIFIABLE)
+        assertThat(runBlocking { authority.authorityFor(FORBIDDEN, FORBIDDEN) }.verdict)
+            .isEqualTo(GrantorAuthorityVerdict.UNVERIFIABLE)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DelegationResourceType::class, names = ["ACCOUNT", "SAVINGS_GOAL", "CARD", "DOCUMENT"])
+    fun `an unknown resource is not owned and a failing owner service is unverifiable`(type: DelegationResourceType) {
+        assertThat(runBlocking { ownership.verifyOwnership(GRANTOR, type, UNKNOWN) })
+            .isEqualTo(OwnershipVerdict.NOT_OWNED)
+        assertThat(runBlocking { ownership.verifyOwnership(GRANTOR, type, FAILING) })
+            .isEqualTo(OwnershipVerdict.UNVERIFIABLE)
+        assertThat(runBlocking { ownership.verifyOwnership(GRANTOR, type, FORBIDDEN) })
+            .isEqualTo(OwnershipVerdict.UNVERIFIABLE)
+    }
+
+    @Test
+    fun `an unknown challenge is reported as not found and a failing sca-service is not`() {
+        assertThat(catchThrowable { runBlocking { sca.getChallenge(UNKNOWN) } })
+            .isInstanceOf(NotFoundException::class.java)
+        assertThat(catchThrowable { runBlocking { sca.getChallenge(FAILING) } })
+            .isNotNull()
+            .isNotInstanceOf(NotFoundException::class.java)
+    }
+
+    private companion object {
+        val GRANTOR: UUID = UUID.fromString("00000200-0000-4000-8000-000000000001")
+        val UNKNOWN: UUID = UUID.fromString("00000404-0000-4000-8000-000000000001")
+        val FAILING: UUID = UUID.fromString("00000500-0000-4000-8000-000000000001")
+        val FORBIDDEN: UUID = UUID.fromString("00000403-0000-4000-8000-000000000001")
+    }
+}
+
+/** Answers every request with the status written in the first block of the id in its path. */
+class StatusByIdServer : QuarkusTestResourceLifecycleManager {
+    private var server: HttpServer? = null
+
+    override fun start(): Map<String, String> {
+        val http = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        http.createContext("/") { exchange ->
+            val status = ID.find(exchange.requestURI.path)?.groupValues?.get(1)?.toInt() ?: NO_ID
+            val body = """{"status":$status}""".toByteArray()
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(status, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        http.start()
+        server = http
+        return SERVICES.associate { "quarkus.rest-client.$it.url" to "http://127.0.0.1:${http.address.port}" }
+    }
+
+    override fun stop() {
+        server?.stop(0)
+    }
+
+    private companion object {
+        val ID = Regex("/00000(\\d{3})-")
+        const val NO_ID = 500
+        val SERVICES =
+            listOf("party-service", "account-service", "card-issuance-service", "document-service", "sca-service")
+    }
+}

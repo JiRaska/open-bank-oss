@@ -14,7 +14,6 @@ import io.quarkus.oidc.client.filter.OidcClientFilter
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.GET
-import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
@@ -76,11 +75,13 @@ class RestGrantorAuthorityClient @Inject constructor(@RestClient private val cli
             displayName = principal.legalName?.trim()?.takeIf { it.isNotEmpty() },
             partyType = principal.partyType,
         )
-    } catch (e: NotFoundException) {
-        GrantorAuthority(GrantorAuthorityVerdict.DENIED)
     } catch (e: Exception) {
-        Log.errorf(e, "grantor authority lookup for principal %s failed — refusing", principalPartyId)
-        GrantorAuthority(GrantorAuthorityVerdict.UNVERIFIABLE)
+        if (e.isDownstreamNotFound()) {
+            GrantorAuthority(GrantorAuthorityVerdict.DENIED)
+        } else {
+            Log.errorf(e, "grantor authority lookup for principal %s failed — refusing", principalPartyId)
+            GrantorAuthority(GrantorAuthorityVerdict.UNVERIFIABLE)
+        }
     }
 
     private suspend fun organizationAuthority(principalPartyId: UUID, actorPartyId: UUID): GrantorAuthority {

@@ -283,6 +283,15 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-delegation-service.d/ — do not edit between markers) -->
 
+- **2026-12-18: a downstream 404 is a refusal, not an outage (#19315).** The authority and ownership
+  lookups caught `NotFoundException`, which the REST client never throws, so an unknown principal or
+  resource became `UNVERIFIABLE`. They now test the status: 404 maps to `DENIED` / `NOT_OWNED`; every
+  other status, a timeout and a connection failure stay `UNVERIFIABLE`.
+  - *Elevation:* none. Both verdicts refuse; no path to `OWNED` or to an authority is added.
+  - *Information disclosure:* reduced. An unknown id answered 503 while an existing foreign one was
+    refused, so the two could be told apart; both now get the same refusal.
+  - *Availability:* `null` inside `rules` or `memberPartyIds` is a 400, previously a 500.
+
 - **2026-12-18: receipt v2 signing ON in sandbox (ADR-0403 D3 step 2, #18533).** The sandbox
   manifest moves the receipt signer from `none` to `kms` and the format to `v2`: ES256 under a FRESH
   key that never signed v1 (no v1 receipt was ever signed in sandbox; the signer was `none`), the
