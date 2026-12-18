@@ -56,15 +56,15 @@ internal data class InboxOperator(
 )
 
 /**
- * Which receipts triaged as tipping-off restricted the operator may see. Any other restricted
- * receipt is indistinguishable from a missing one: 404, and absent from lists, counts and pages.
+ * Which receipts triaged as tipping-off restricted the operator may see: [all], or those triaged by
+ * the person with token subject [triagerSub]. Any other restricted receipt is indistinguishable from
+ * a missing one: 404, and absent from lists, counts and pages. Decided in [restrictedAccess].
  */
-internal enum class RestrictedAccess {
-    NONE,
-
-    /** Only receipts this person triaged as restricted: they already know the content. */
-    OWN_TRIAGE,
-    ALL,
+internal data class RestrictedAccess(val all: Boolean, val triagerSub: String?) {
+    companion object {
+        val NONE = RestrictedAccess(all = false, triagerSub = null)
+        val ALL = RestrictedAccess(all = true, triagerSub = null)
+    }
 }
 
 internal class ReceiptMissing : RuntimeException()
@@ -302,8 +302,8 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
     @Suppress("MagicNumber") // JDBC parameter positions.
     private fun PreparedStatement.bindVisibility(db: Connection, operator: InboxOperator): Int {
         setArray(1, db.createArrayOf("text", operator.mailboxes.toTypedArray()))
-        setBoolean(2, operator.restricted == RestrictedAccess.ALL)
-        setString(3, operator.subject.takeIf { operator.restricted == RestrictedAccess.OWN_TRIAGE })
+        setBoolean(2, operator.restricted.all)
+        setString(3, operator.restricted.triagerSub)
         return 4
     }
 
@@ -380,7 +380,7 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
                 )
                 OR EXISTS (
                     SELECT 1 FROM legal_receipt_classification c
-                    WHERE c.receipt_id = i.receipt_id AND c.restricted AND c.classified_by = ?
+                    WHERE c.receipt_id = i.receipt_id AND c.restricted AND c.triager_sub = ?
                 )
               )
         """

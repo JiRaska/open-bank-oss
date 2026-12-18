@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 
 private const val TRIAGER = "triage-person"
+private const val TRIAGER_SUB = "triage-sub"
 
 /** Tipping-off: a receipt triaged restricted does not exist for anyone without clearance (ADR-0406 D7). */
 @QuarkusTest
@@ -69,8 +70,9 @@ class RestrictedReceiptHttpTest {
         restricted = import()
         newer = import()
         execute(
-            "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by) " +
-                "VALUES ('$restricted', true, ARRAY['FINANCIAL_INTELLIGENCE_UNIT'], 'test', '$TRIAGER')",
+            "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by, " +
+                "triager_sub) VALUES ('$restricted', true, ARRAY['FINANCIAL_INTELLIGENCE_UNIT'], 'test', '$TRIAGER', " +
+                "'$TRIAGER_SUB')",
         )
     }
 
@@ -104,18 +106,33 @@ class RestrictedReceiptHttpTest {
         assertHidden()
     }
 
-    /** An elevated admin may triage; that must not buy the triager's own access. */
+    /** Same person, same sub, and the elevation adds the intake role: still not a directly held one. */
     @Test
     @TestSecurity(user = TRIAGER, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
     @OidcSecurity(
         claims = [
-            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "tip-sub"),
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = TRIAGER_SUB),
             Claim(key = "preferred_username", value = TRIAGER),
         ],
     )
-    fun `an elevated admin does not see even a receipt they triaged`() {
+    fun `the triager does not see it through an elevation`() {
         elevate("WRITE")
         assertHidden()
+    }
+
+    @Test
+    @TestSecurity(user = "tip-admin", roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "tip-sub"),
+            Claim(key = "preferred_username", value = "tip-admin"),
+        ],
+    )
+    fun `triage under an elevation records no triager`() {
+        elevate("WRITE")
+        assertEquals(201, post("/legal-inbox/$newer/classification", TRIAGE).statusCode())
+        assertEquals(1L, count("$TRIAGES_OF '$newer' AND triager_sub IS NULL"))
+        assertEquals(404, get("/legal-inbox/$newer").statusCode())
     }
 
     @Test
@@ -128,7 +145,56 @@ class RestrictedReceiptHttpTest {
 
     @Test
     @TestSecurity(user = TRIAGER, roles = [LEGAL_INTAKE])
-    fun `the intake person who triaged it keeps access`() = assertVisible()
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = TRIAGER_SUB),
+            Claim(key = "preferred_username", value = TRIAGER),
+        ],
+    )
+    fun `the intake person who triaged it keeps access`() {
+        assertVisible()
+        // The same through the API, so the recorded sub is the one the read compares.
+        assertEquals(201, post("/legal-inbox/$newer/classification", TRIAGE).statusCode())
+        assertEquals(1L, count("$TRIAGES_OF '$newer' AND triager_sub = '$TRIAGER_SUB'"))
+        assertEquals(200, get("/legal-inbox/$newer").statusCode())
+    }
+
+    @Test
+    @TestSecurity(user = TRIAGER, roles = [LEGAL_INTAKE])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "another-person"),
+            Claim(key = "preferred_username", value = TRIAGER),
+        ],
+    )
+    fun `another person given the triager's username does not inherit access`() = assertHidden()
+
+    @Test
+    @TestSecurity(user = TRIAGER, roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = TRIAGER_SUB),
+            Claim(key = "preferred_username", value = TRIAGER),
+        ],
+    )
+    fun `the triager loses access once they no longer hold the intake role`() = assertHidden()
+
+    @Test
+    @TestSecurity(user = TRIAGER, roles = [LEGAL_INTAKE])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = TRIAGER_SUB),
+            Claim(key = "preferred_username", value = TRIAGER),
+        ],
+    )
+    fun `a triage recorded without a sub gives nobody the triager exception`() {
+        val legacy = import()
+        execute(
+            "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by) " +
+                "VALUES ('$legacy', true, ARRAY['FINANCIAL_INTELLIGENCE_UNIT'], 'test', '$TRIAGER')",
+        )
+        assertEquals(404, get("/legal-inbox/$legacy").statusCode())
+    }
 
     @Test
     @TestSecurity(user = "counsel", roles = [LEGAL_COUNSEL])
@@ -226,6 +292,8 @@ class RestrictedReceiptHttpTest {
 
     private companion object {
         const val FIRST_MESSAGE = 918_000
+        const val TRIAGE = """{"restricted":true,"allowedBases":["FINANCIAL_INTELLIGENCE_UNIT"],"reason":"test"}"""
+        const val TRIAGES_OF = "SELECT count(*) FROM legal_receipt_classification WHERE receipt_id ="
         val next = AtomicInteger()
     }
 }

@@ -140,17 +140,25 @@ service remains the control.
 `rules.yaml: admin_elevation.excluded_actions` (today `legal.court-notification.unmatched.read`)
 is refused even under a WRITE elevation. See Open questions.
 
-In the legal inbox a receipt triaged as restricted does not exist (404, absent from the list, pages
-and their counts) for an elevated admin and for ordinary legal staff. It stays visible to a holder of
-`legal:restricted`; to counsel and the legal supervisor, because no realm role carries that
-permission yet; and to the person who triaged it. An elevation never qualifies through those roles
-or through its own triage.
+**Restricted receipt visibility: a working default, not an owner decision.** This is the one place
+that states the rule; `restrictedAccess` in `LegalInboxResource.kt` implements it, and changing it
+means changing those two. In the legal inbox a receipt triaged as restricted is visible only to:
+
+1. a holder of `legal:restricted`. No realm role carries it yet, so today this admits nobody;
+2. `ROLE_LEGAL_COUNSEL` and `ROLE_LEGAL_SUPERVISOR`, until a realm role carries that permission;
+3. the person who triaged it as restricted: the same token `sub`, while holding
+   `ROLE_LEGAL_INTAKE` directly. Receipts triaged before the `sub` was recorded do not qualify.
+
+Rules 2 and 3 never apply under an admin elevation, nor to a triage made under one. For everyone
+else the receipt does not exist: 404, and absent from the list, its pages and their counts. Cases,
+replies and court notifications still require `legal:restricted` itself.
 
 ## Open questions
 
 1. **Tipping-off and AML scopes (owner decision).** Should an elevation ever reach
    `legal:restricted` or AML-sourced restrictions? Default here: no. Admitting them would need a
    separate, stricter elevation (mandatory second approver in every environment, shorter TTL).
+   The owner should also confirm or replace the D7 rule for who sees a restricted receipt.
 2. ~~Should the log also be forwarded into audit-service's ADR-0133 chain?~~ Resolved by D4:
    every post-V14 commitment is chained and watermarked there; legacy chains without an exact
    independent watermark deliberately fail verification rather than being silently blessed.
