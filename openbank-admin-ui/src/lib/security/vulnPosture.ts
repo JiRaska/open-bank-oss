@@ -4,8 +4,7 @@
 
 // ADR-0408 D3: one live vulnerability count for the whole running estate.
 //
-// Source: the Trivy Operator's per-CVE metric (`trivy_vulnerability_id`) scraped by the
-// cluster Prometheus, i.e. what RUNS, not what was released. A finding is a distinct CVE id
+// Source: the Trivy Operator's reports, folded hourly into a file (vulnFindingsFile.ts), i.e. what RUNS, not what was released. A finding is a distinct CVE id
 // present in at least one running image, counted once at its highest severity, minus CVEs a
 // human VEX verdict (`not_affected` / `fixed`) suppresses for every image it appears in.
 //
@@ -186,7 +185,7 @@ export interface PostureInputs {
   inventorySize: PromSample[] | null
   /** `sum(trivy_image_vulnerabilities{severity=~"Critical|High|Medium"})`: the per-image totals. */
   severityTotal: PromSample[] | null
-  /** `trivy_vulnerability_id` samples. */
+  /** One sample per finding and workload, from the findings file. */
   vulnerabilityRows: PromSample[] | null
   /** Report keys: `count by (namespace,resource_kind,resource_name,container_name) (trivy_image_vulnerabilities)`. */
   reportKeys: PromSample[] | null
@@ -260,11 +259,12 @@ function unknown(reason: string, kevKnown: boolean, observedAt: string | null = 
 /** Decide the posture. Pure: every input is passed in, so each state is unit-testable. */
 export function summarisePosture(i: PostureInputs): PostureSummary {
   const kevKnown = i.kev !== null
-  if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null || i.vulnerabilityRows === null
+  if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null
     || i.severityTotal === null || i.reportKeys === null || i.runningContainers === null || i.podOwners === null
-    || i.cronJobJobs === null || i.unratedRows === null) {
+    || i.cronJobJobs === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
+  if (i.vulnerabilityRows === null || i.unratedRows === null) return unknown('findings-unavailable', kevKnown)
   // One state per input (ADR-0408 D3), first match wins:
   //   1. scrape target absent (scaled to 0, removed)   -> unknown
   //   2. target present, no up == 1 sample (failing)   -> stale, whatever the window holds

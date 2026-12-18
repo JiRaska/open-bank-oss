@@ -2,9 +2,14 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+import { execFileSync } from 'child_process'
+import { gzipSync } from 'zlib'
+import { parseAllDocuments } from 'yaml'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const promQuery = vi.hoisted(() => vi.fn())
+const readFile = vi.hoisted(() => vi.fn())
+vi.mock('fs', () => ({ promises: { readFile }, default: { promises: { readFile } } }))
 vi.mock('@/lib/live-platform-versions', () => ({ promQuery }))
 
 const NOW = Date.parse('2026-12-18T16:00:00Z')
@@ -13,14 +18,22 @@ const w = { namespace: 'a', resource_kind: 'Pod', resource_name: 'p' }
 const answer = async (q: string) =>
   q.startsWith('up') ? [sample({})]
     : q.includes('timestamp(up') ? [sample({}, NOW / 1000)]
-      : q.startsWith('max by (vuln_id, vuln_title)') ? [sample({ vuln_id: 'CVE-1', vuln_title: 'A title' })]
-        : q.startsWith('max by (vuln_id, vuln_score') ? [sample({ ...w, vuln_id: 'CVE-2', severity: 'Unknown', vuln_score: '9.8', image_repository: 'i' }), sample({ ...w, vuln_id: 'CVE-3', severity: 'Unknown', image_repository: 'i' })]
-        : q.startsWith('max by') ? [sample({ ...w, vuln_id: 'CVE-1', severity: 'High', image_repository: 'i' })]
           : q.startsWith('count by (namespace') ? [sample({ ...w, container_name: 'c' })]
             : q.startsWith('kube_pod_container_info') ? [sample({ namespace: 'a', pod: 'p', container: 'c' })]
               : q.startsWith('kube_') ? [] : [sample({}, 1)]
 
-beforeEach(() => { vi.resetModules(); promQuery.mockReset(); vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))) })
+const cve = (vulnerabilityID: string, severity: string, rest = {}) => ({ vulnerabilityID, severity, resource: 'lib', fixedVersion: '1', ...rest })
+const report = { metadata: { namespace: 'a', labels: { 'trivy-operator.resource.kind': 'Pod', 'trivy-operator.resource.name': 'p' } },
+  report: { registry: { server: 'r' }, artifact: { repository: 'i' }, vulnerabilities: [cve('CVE-1', 'HIGH', { title: 'A title' }), cve('CVE-2', 'UNKNOWN', { score: 9.8 }), cve('CVE-3', 'UNKNOWN'), cve('CVE-4', 'LOW')] } }
+// The script the CronJob runs, so that writer and reader are tested against each other.
+const { readFileSync } = await vi.importActual<typeof import('fs')>('fs')
+const script = parseAllDocuments(readFileSync('../openbank-infra/gitops/components/infra-vuln-scanner/vuln-findings.yaml', 'utf8'))
+  .map(d => d.toJS()).find(d => d.metadata.name === 'vuln-findings-script').data['build.py'] as string
+const build = (items: unknown[]) => execFileSync('python3', ['-c', `${script.split('if __name__')[0]}\nprint(json.dumps(build(json.load(sys.stdin), "")))`], { input: JSON.stringify(items), stdio: ['pipe', 'pipe', 'ignore'] }).toString()
+const built = JSON.parse(build([report]))
+const file = (at = NOW) => gzipSync(JSON.stringify({ ...built, generatedAt: new Date(at).toISOString() }))
+
+beforeEach(() => { readFile.mockReset(); readFile.mockImplementation(async (p: string) => { if (p.endsWith('vuln-findings.json.gz')) return file(); throw new Error('ENOENT') }); vi.resetModules(); promQuery.mockReset(); vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))) })
 
 it('shares one read for five minutes and carries the title', async () => {
   promQuery.mockImplementation(answer)
@@ -53,4 +66,29 @@ it('does not keep an unknown posture', async () => {
   expect((await readPosture(NOW)).summary.state).toBe('unknown')
   promQuery.mockImplementation(answer)
   expect((await readPosture(NOW + 1000)).summary.state).toBe('ok')
+})
+
+it('keeps apart images with different findings and refuses an empty or nameless inventory', async () => {
+  const { parseFindingsFile } = await import('@/lib/security/vulnFindingsFile')
+  const other = { metadata: { namespace: 'b', labels: { 'trivy-operator.resource.kind': 'Pod', 'trivy-operator.resource.name': 'q' } },
+    report: { artifact: { repository: 'other' }, vulnerabilities: [cve('CVE-9', 'CRITICAL'), cve('CVE-1', 'HIGH', { title: 'A title' })] } }
+  const json = { ...JSON.parse(build([report, report, other])), generatedAt: new Date(NOW).toISOString() }
+  expect(json.images).toHaveLength(2)
+  const read = parseFindingsFile(gzipSync(JSON.stringify(json)), NOW)!
+  expect(read.rated.map(r => `${r.metric.namespace} ${r.metric.image_repository} ${r.metric.vuln_id} ${r.metric.severity}`))
+    .toEqual(['a i CVE-1 High', 'a i CVE-1 High', 'b other CVE-1 High', 'b other CVE-9 Critical'])
+  expect(() => build([])).toThrow()
+  expect(() => build([{ metadata: { namespace: 'a', name: 'x' }, report: {} }])).toThrow()
+})
+
+it.each([
+  ['missing', async () => { throw new Error('ENOENT') }],
+  ['damaged', async () => Buffer.from('not gzip')],
+  ['older than 26 hours', async () => file(NOW - 27 * 3600_000)],
+  ['dated in the future', async () => file(NOW + 3600_000)],
+])('a findings file that is %s reads as unknown, never as clean', async (_, read) => {
+  promQuery.mockImplementation(answer)
+  readFile.mockImplementation(read)
+  const { readPosture } = await import('@/lib/security/vulnPostureSource')
+  expect((await readPosture(NOW)).summary).toMatchObject({ state: 'unknown', counts: null, reason: 'findings-unavailable' })
 })

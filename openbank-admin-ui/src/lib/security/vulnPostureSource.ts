@@ -2,8 +2,8 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-// Server-only I/O for ADR-0408 D3: Prometheus reads, the baked VEX index and the CISA KEV
-// catalogue. All egress happens here, in the BFF (ADR-0056); the browser never sees it.
+// Server-only I/O for ADR-0408 D3: Prometheus for scanner health and coverage, the findings file,
+// the baked VEX index and the CISA KEV catalogue. All egress happens here, in the BFF (ADR-0056); the browser never sees it.
 
 import { promises as fs } from 'fs'
 import path from 'path'
@@ -13,6 +13,7 @@ import {
   type PromSample, type VexIndex, type PostureSummary, type Finding,
 } from './vulnPosture'
 import { parseZoneIndex, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary } from './vulnZones'
+import { parseFindingsFile, type FindingsRead } from './vulnFindingsFile'
 import { assessImpact, parseImpactIndex, placementsOf, type Impact, type ImpactIndex } from './vulnImpact'
 
 export const KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
@@ -27,12 +28,6 @@ export const QUERIES = {
   // 2h staleness threshold actually be reached instead of collapsing to "not scraped".
   operatorScrapedAt: 'max(max_over_time(timestamp(up{job="trivy-operator"} == 1)[3h:1m]))',
   inventorySize: 'count(trivy_image_vulnerabilities)',
-  // Only the labels the folding reads: the raw series is ~30 MB at today's coverage and grows
-  // with it. Titles repeat per workload, so they come once per CVE.
-  vulnerabilityRows: 'max by (vuln_id, severity, namespace, resource_kind, resource_name, resource, image_registry, image_repository, image_tag, image_digest, fixed_version) (trivy_vulnerability_id{severity=~"Critical|High|Medium"})',
-  titles: 'max by (vuln_id, vuln_title) (trivy_vulnerability_id{severity=~"Critical|High|Medium|Unknown"})',
-  // Findings the operator stored without Trivy's severity; rateByScore places those with a score.
-  unratedRows: 'max by (vuln_id, vuln_score, namespace, resource_kind, resource_name, resource, image_registry, image_repository, image_tag, image_digest, fixed_version) (trivy_vulnerability_id{severity="Unknown"})',
   severityTotal: 'sum(trivy_image_vulnerabilities{severity=~"Critical|High|Medium"})',
   reportKeys: 'count by (namespace, resource_kind, resource_name, container_name) (trivy_image_vulnerabilities)',
   runningContainers: `kube_pod_container_info and on(namespace, pod) (kube_pod_status_phase{phase="Running"} == 1) and on(namespace, pod) (time() - kube_pod_start_time > ${COVERAGE_GRACE_S})`,
@@ -76,11 +71,16 @@ export async function vexIndex(): Promise<VexIndex> {
   }
 }
 
-/** A slow answer must not read as "posture unknown": the query reads every CVE of every workload. */
-const POSTURE_TIMEOUT_MS = 30_000
+/** A slow answer must not read as "posture unknown". */
+const POSTURE_TIMEOUT_MS = 15_000
 
 async function settle(query: string): Promise<PromSample[] | null> {
   try { return await promQuery(query, fetch, POSTURE_TIMEOUT_MS) } catch { return null }
+}
+
+/** Every finding of every workload; null = unknown, never "none". */
+async function findingsFile(now: number): Promise<FindingsRead | null> {
+  try { return parseFindingsFile(await fs.readFile(process.env.OPENBANK_VULN_FINDINGS ?? '/config/infra-vulns/vuln-findings.json.gz'), now) } catch { return null }
 }
 
 /** Agent-extracted preconditions plus measured runtime evidence; null = not assessed. */
@@ -126,12 +126,13 @@ async function refresh(now: number): Promise<PostureRead> {
 }
 
 async function loadPosture(now: number): Promise<PostureRead> {
-  const [operatorUp, operatorScrapedAt, inventorySize, severityTotal, ratedRows, reportKeys,
-    runningContainers, podOwners, cronJobJobs, vex, kev, noSeverityRows, titles] = await Promise.all([
+  const [operatorUp, operatorScrapedAt, inventorySize, severityTotal, file, reportKeys,
+    runningContainers, podOwners, cronJobJobs, vex, kev] = await Promise.all([
     settle(QUERIES.operatorUp), settle(QUERIES.operatorScrapedAt), settle(QUERIES.inventorySize),
-    settle(QUERIES.severityTotal), settle(QUERIES.vulnerabilityRows), settle(QUERIES.reportKeys),
-    settle(QUERIES.runningContainers), settle(QUERIES.podOwners), settle(QUERIES.cronJobJobs), vexIndex(), kevCatalogue(now), settle(QUERIES.unratedRows), settle(QUERIES.titles),
+    settle(QUERIES.severityTotal), findingsFile(now), settle(QUERIES.reportKeys),
+    settle(QUERIES.runningContainers), settle(QUERIES.podOwners), settle(QUERIES.cronJobJobs), vexIndex(), kevCatalogue(now),
   ])
+  const ratedRows = file?.rated ?? null, noSeverityRows = file?.noSeverity ?? null
   const { rated, unrated: unratedRows } = rateByScore(noSeverityRows ?? [])
   const vulnerabilityRows = ratedRows && [...ratedRows, ...rated]
   const summary = summarisePosture({
@@ -141,11 +142,10 @@ async function loadPosture(now: number): Promise<PostureRead> {
   const counted = summary.state === 'ok' || summary.state === 'partial'
   const zix = counted ? await zoneIndex() : null
   const findings = counted && vulnerabilityRows ? foldFindings(vulnerabilityRows, vex, kev).findings : []
-  const titleOf = new Map((titles ?? []).map(r => [r.metric.vuln_id, r.metric.vuln_title]))
   const ix = counted ? await impactIndex() : null
   const zones = summariseZones({ vulnerabilityRows, runningContainers, podOwners, reportKeys, cronJobJobs }, vex, kev, zix, ix?.evidence, unratedRows)
   const places = ix && vulnerabilityRows ? placementsOf(vulnerabilityRows) : null
-  const assessed = findings.map(f => ({ ...f, title: titleOf.get(f.vulnId) || f.title, zones: zix ? zonesOfFinding(f, zix) : [], impact: ix && places ? assessImpact(f, places.get(f.vulnId) ?? [], ix) : null }))
+  const assessed = findings.map(f => ({ ...f, title: file?.titles.get(f.vulnId) || f.title, zones: zix ? zonesOfFinding(f, zix) : [], impact: ix && places ? assessImpact(f, places.get(f.vulnId) ?? [], ix) : null }))
   // Only an assessed run reorders: act-now first, then the severity order foldFindings produced.
   if (ix) assessed.sort((a, b) => (a.impact?.priority ?? 9) - (b.impact?.priority ?? 9))
   return { summary, findings: assessed, impactAt: ix?.generatedAt ?? null, zones }
