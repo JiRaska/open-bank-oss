@@ -8,6 +8,7 @@ import com.openbank.account.application.port.out.ClientDocumentErasure
 import com.openbank.account.application.port.out.ClientDocumentRepository
 import com.openbank.account.application.port.out.ClientSuppliedDocument
 import com.openbank.account.application.port.out.ErasureReason
+import com.openbank.account.application.port.out.RetentionExpiredDocument
 import com.openbank.account.domain.event.ClientDocumentErasedEvent
 import com.openbank.libs.domain.error.ResourceNotFoundException
 import jakarta.enterprise.context.ApplicationScoped
@@ -24,9 +25,9 @@ data class ClientDocumentErasureResult(
 )
 
 /**
- * GDPR retention and erasure of client-supplied protected-account documents. Erasure nulls the
- * content and keeps the row as a tombstone recording who erased it, when and why; nothing is ever
- * deleted. Erasing an already-erased document is a no-op that returns the existing tombstone.
+ * GDPR retention and erasure of client-supplied protected-account documents. Erasure clears the
+ * content, file name and reference and keeps the row as a tombstone recording who erased it, when
+ * and why; nothing is ever deleted. Erasing an already-erased document is a no-op that returns the existing tombstone.
  */
 @ApplicationScoped
 class ClientDocumentErasureService(private val documents: ClientDocumentRepository) {
@@ -63,7 +64,14 @@ class ClientDocumentErasureService(private val documents: ClientDocumentReposito
         return ClientDocumentErasureResult(stored, erased)
     }
 
-    suspend fun retentionExpired(limit: Int): List<UUID> = documents.findRetentionExpired(Instant.now(clock), limit)
+    /** One page of the expired work list; [asOf] is fixed per run so the list cannot grow under it. */
+    suspend fun retentionExpired(
+        asOf: Instant,
+        limit: Int,
+        after: RetentionExpiredDocument?,
+    ): List<RetentionExpiredDocument> = documents.findRetentionExpired(asOf, limit, after)
+
+    fun now(): Instant = Instant.now(clock)
 
     /** True when this call erased the content; false when it was already gone. */
     suspend fun eraseExpired(documentId: UUID): Boolean {

@@ -130,8 +130,10 @@ prohibited if {
 }
 
 # The ONE machine exception: customer-edge's own client reads a party's protection status to show
-# a customer their own protected account (the edge enforces party ownership). Identity-pinned via
-# machine_named; the per-account read, the request surface and every other machine stay vetoed.
+# a customer their own protected account. Caller: CustomerProtectedAccountResource, which takes the
+# party only from the customer's token; contract: pacts/openbank-customer-edge-openbank-account-service.json.
+# Identity-pinned via machine_named; the per-account read, the request surface and every other
+# machine stay vetoed.
 edge_party_protection_status if {
 	machine_named("service-account-openbank-edge")
 	input.action == "account.protected.partyStatus"

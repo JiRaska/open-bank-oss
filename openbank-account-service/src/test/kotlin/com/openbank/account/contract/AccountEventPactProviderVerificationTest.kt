@@ -289,11 +289,11 @@ class AccountEventPactProviderVerificationTest {
         return objectMapper.writeValueAsString(request)
     }
 
-    /** Mirror of the git-pact twin's handler — see there for why the findById guard is needed. */
     /** customer-edge's protected-account status read (see [CustomerEdgeProtectionReplay]). */
     @State(CustomerEdgeProtectionReplay.STATE)
     fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
 
+    /** Mirror of the git-pact twin's handler — see there for why the findById guard is needed. */
     @State("an account owned by a known party exists")
     fun accountOwnedByKnownParty() {
         runBlocking {

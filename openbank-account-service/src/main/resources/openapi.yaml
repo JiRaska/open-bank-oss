@@ -38,7 +38,9 @@ info:
   # 1.35 -> 1.36 (#18989): document the pagination fields already returned on the wire.
   # 1.36 -> 1.37: add protected-account status reads and client-document hand-over and
   # erasure endpoints, including retention and tombstone fields.
-  version: 1.37.0
+  # 1.37 -> 1.38: additive authorization — customer-edge's own client may read a party's
+  # protected-account status (and no other protected-account operation).
+  version: 1.38.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -629,7 +631,9 @@ paths:
         '404':
           description: Unknown party
         '503':
-          description: Protection status is temporarily unavailable; the caller must treat it as unknown
+          description: >-
+            The authorization decision is unavailable (POLICY_DECISION_POINT_UNAVAILABLE); no status
+            was read, so the caller must treat it as unknown
   /api/v1/protected-account-requests/{id}/client-documents:
     post:
       tags: [ProtectedAccounts]
@@ -813,8 +817,9 @@ paths:
       tags: [ProtectedAccounts]
       summary: Erase the content of a client-supplied document
       description: >
-        GDPR erasure (data-subject request or legal order). The content is nulled; the row stays as
-        a tombstone recording erasedAt, erasedBy and erasureReason, and is never deleted. Compliance
+        GDPR erasure (data-subject request or legal order). The content and fileName are nulled and
+        reference becomes the fixed value ERASED; the row stays as a tombstone recording erasedAt,
+        erasedBy and erasureReason, and is never deleted. Compliance
         or legal counsel, interactive staff only. Erasing an erased document returns the existing
         tombstone. RETENTION_EXPIRED is recorded only by the retention sweep.
       operationId: eraseProtectedAccountClientDocument

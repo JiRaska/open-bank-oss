@@ -67,9 +67,9 @@ import java.util.UUID
  * class to run silently drops the others. A wrong path there answers 404, which the edge renders
  * as "not protected" — a debtor told they have no protected account while they do.
  *
- * Provider replay is supplied by #18800 together with the provider endpoint and the edge's M2M
- * grant: `AccountPactFolderProviderVerificationTest` (`@PactFolder`, runs on every PR) gets the
- * `@State` seed for the fixed UUIDs below, and its broker twin carries the same state handler.
+ * Provider replay: `AccountPactFolderProviderVerificationTest` (`@PactFolder`, runs on every PR).
+ * Its `@State` seeds and the fixed UUIDs below must stay in step, and the broker twin
+ * `AccountEventPactProviderVerificationTest` carries the same state handlers.
  */
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-account-service", pactVersion = PactSpecVersion.V3)

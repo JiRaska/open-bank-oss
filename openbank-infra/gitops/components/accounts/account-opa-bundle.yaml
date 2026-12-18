@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: account-service
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "bb69e11cfd5a1d63"
+    openbank.tech/policy-checksum: "20498410f1f69f87"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1055,8 +1055,10 @@ data:
     }
 
     # The ONE machine exception: customer-edge's own client reads a party's protection status to show
-    # a customer their own protected account (the edge enforces party ownership). Identity-pinned via
-    # machine_named; the per-account read, the request surface and every other machine stay vetoed.
+    # a customer their own protected account. Caller: CustomerProtectedAccountResource, which takes the
+    # party only from the customer's token; contract: pacts/openbank-customer-edge-openbank-account-service.json.
+    # Identity-pinned via machine_named; the per-account read, the request surface and every other
+    # machine stay vetoed.
     edge_party_protection_status if {
     	machine_named("service-account-openbank-edge")
     	input.action == "account.protected.partyStatus"

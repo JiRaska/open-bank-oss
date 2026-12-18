@@ -2,8 +2,9 @@
 --
 -- V46 made the table append-only by refusing every UPDATE and DELETE, which left no way to honour
 -- a retention period or a lawful erasure. This keeps DELETE refused (the hand-over record stays as
--- a tombstone) and admits exactly ONE kind of UPDATE: erasure, which nulls the content and records
--- when, by whom and why. Every other column must stay identical, and an erased row can never change
+-- a tombstone) and admits exactly ONE kind of UPDATE: erasure, which nulls the content and the file
+-- name, replaces the free-text reference with the fixed value 'ERASED' (either may name a person)
+-- and records when, by whom and why. Every other column must stay identical, and an erased row can never change
 -- again. The generated content_sha256 becomes NULL with the content; size and type stay as evidence
 -- of what was handed over.
 --
@@ -12,7 +13,7 @@
 -- retention sweep erases.
 --
 -- Rollback: restore V46's trigger function body (refuse all UPDATE/DELETE), drop the erasure
--- constraints and columns. Erased content cannot be restored by a rollback.
+-- constraints and columns. Erased content, file names and references cannot be restored by a rollback.
 ALTER TABLE protected_account_client_documents
     ADD COLUMN retain_until   TIMESTAMPTZ,
     ADD COLUMN erased_at      TIMESTAMPTZ,
@@ -35,7 +36,8 @@ ALTER TABLE protected_account_client_documents
         num_nonnulls(erased_at, erased_by, erasure_reason) IN (0, 3)),
     ADD CONSTRAINT chk_pa_client_doc_erasure_reason CHECK (
         erasure_reason IS NULL OR erasure_reason IN ('RETENTION_EXPIRED', 'DATA_SUBJECT_REQUEST', 'LEGAL_ORDER')),
-    ADD CONSTRAINT chk_pa_client_doc_erased_empty CHECK (erased_at IS NULL OR content IS NULL);
+    ADD CONSTRAINT chk_pa_client_doc_erased_empty CHECK (
+        erased_at IS NULL OR (content IS NULL AND file_name IS NULL AND reference = 'ERASED'));
 
 CREATE INDEX idx_pa_client_documents_retention ON protected_account_client_documents (retain_until)
     WHERE erased_at IS NULL;
@@ -56,8 +58,8 @@ BEGIN
         AND NEW.id = OLD.id
         AND NEW.request_id = OLD.request_id
         AND NEW.document_kind = OLD.document_kind
-        AND NEW.reference = OLD.reference
-        AND NEW.file_name IS NOT DISTINCT FROM OLD.file_name
+        AND NEW.reference = 'ERASED'
+        AND NEW.file_name IS NULL
         AND NEW.content_type IS NOT DISTINCT FROM OLD.content_type
         AND NEW.size_bytes IS NOT DISTINCT FROM OLD.size_bytes
         AND NEW.verification = OLD.verification

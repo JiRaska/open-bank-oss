@@ -1473,7 +1473,7 @@ this change.
 |---|---|
 | The status read widens who learns that a debtor is in enforcement | Response is five fields (protected, requestId, status, designatedAccountId, designatedAt) — no debtor name, no court reference, no actor names. Roles are front-line operator/supervisor, the four legal roles, compliance and auditor; `@RolesAllowed` and `account_rest_ext.rego` carry the identical set. |
 | Admin or viewer read it through the generic `*.read` grant | The action is deliberately `account.protected.status`, not `*.read`/`*.list`, so base `operator-read-any` never matches; ADR-0397 D5 keeps admin and viewer out. OPA tests and `ProtectedAccountStatusIT` assert 403 for both. |
-| customer-edge reads a party's status (customers see their own protected account) | One machine only: `service-account-openbank-edge`, identity-pinned with `machine_named` on its own action `account.protected.partyStatus`; the resource also requires `verifiedClientId == openbank-edge`. The per-account read, the request surface and the hand-over stay vetoed for every machine (OPA tests + IT). customer-edge enforces party ownership before calling. |
+| customer-edge reads a party's status (customers see their own protected account) | One machine only: `service-account-openbank-edge`, identity-pinned with `machine_named` on its own action `account.protected.partyStatus`; the resource also requires `verifiedClientId == openbank-edge`. Every other `account.protected.*` action stays vetoed for it, and this one for every other machine (OPA tests enumerate the grant table, plus IT). Landed with its caller (`CustomerProtectedAccountResource`), which takes the party only from the customer token, and its pact, replayed by `AccountPactFolderProviderVerificationTest` under the edge identity. Residual: account-service trusts the edge's ownership check, so a stolen edge client credential could read the status of any party id it can name. |
 | A machine credential reads status or hands over a document | `isHumanStaff` on every endpoint; the existing `prohibited` veto on `account.protected.*` for any machine applies; IT asserts 403 for a service account holding operator and legal roles. |
 | Probing by id enumerates parties | Unknown account / party is 404, same body shape as any unknown resource; staff-only surface, every call audited by the authz interceptor. |
 | Front-line uses the hand-over to advance a request or launder a court notice | The hand-over writes only the new table: no status, escalation, `operationalDueBy` or version change and no outbox event; it never touches `court_notice_source_message_id`, so it cannot reserve a court message. Every row is `UNVERIFIED` (CHECK). Recording the notice stays `account.protected.notice` (intake/counsel); IT asserts the operator still gets 403 there and that the request row is byte-identical before and after. |
@@ -1489,20 +1489,30 @@ this change.
 
 **Correction to V46.** V46's comment and the section above describe the table as append-only, with
 all UPDATE and DELETE refused. From V47, rows are never deleted and the only permitted UPDATE is
-controlled erasure: content set to NULL together with `erased_at`, `erased_by` and `erasure_reason`,
-every other column unchanged. A tombstone can never change again.
+controlled erasure: content and `file_name` set to NULL and `reference` set to the fixed value
+`ERASED`, together with `erased_at`, `erased_by` and `erasure_reason`, every other column unchanged. A tombstone can never change again.
 
 | Threat | Mitigation |
 |---|---|
 | Client copies are kept forever | `retain_until` defaults to seven years, aligned with `governance.yaml` (2 557 days for new rows; calendar-year backfill). The daily `suspend` scheduler erases expired content. Liveness and failure/erased counters expose the run. |
 | A data-subject or legal erasure cannot be honoured | Human compliance/legal counsel only (`@RolesAllowed`, OPA and machine veto). Reasons are `DATA_SUBJECT_REQUEST` or `LEGAL_ORDER`; `RETENTION_EXPIRED` is sweep-only and the trigger rejects it before expiry even via direct SQL. |
+| A tombstone still names a person | `reference` and `file_name` are typed by staff or taken from the client's file and may carry a name or an identifier. Erasure clears both; the trigger and the `chk_pa_client_doc_erased_empty` CHECK refuse a tombstone that keeps either. `ClientDocumentErased` carries ids, actor, time and reason only, and the hand-over emits no event (`ClientDocumentRetentionIT`). |
+| Documents whose erasure keeps failing starve the rest | Each run pages the whole expired list by keyset (`retain_until`, `id`), so a failing row is passed and retried on the next run. Failures are counted and withhold the liveness success. |
 | Erasure destroys accountability | The row remains as a tombstone; erasure actor/time/reason are stored and a `ClientDocumentErased` audit event is written to `account_outbox` in the same transaction. A failed audit write rolls back the erasure so the request or sweep can retry; an already-erased replay writes no second event. `ClientDocumentRetentionIT` covers the real HTTP/PostgreSQL rollback, retry and winning-actor cases. DELETE remains forbidden. |
 | The old fixed-window status read loses an established request | The query returns all party requests, newest first, before priority selection; an IT covers 50 newer pending requests. |
 
 **Residual.** Erasure cannot remove bytes from existing backups; their lifecycle remains governed by
 the platform backup/retention controls. The generated content hash is removed with the bytes, so a
 tombstone cannot prove the exact original content. Rollback restores V46's trigger and drops V47's
-columns; erased content cannot be restored.
+columns; erased content, file names and references cannot be restored. The hand-over response,
+including `reference` and `fileName`, also sits in the Redis idempotency record for up to 24 hours
+after the hand-over, so an erasure inside that window leaves that copy until its TTL ends.
+
+**Open question for counsel (undecided).** On what legal basis, and for how long, may the bank keep
+copies handed over as `IDENTITY_DOCUMENT`? The seven-year default is the service-wide retention in
+`governance.yaml`, applied to every document kind; it is not a finding that the basis covers copies
+of identity documents. Until counsel answers, no basis is claimed here, and a per-kind retention
+period, or refusing that kind at hand-over, may follow from the answer.
 
 ## 2026-12-13 — Protected account: front-line staff file and read, legal decides
 

@@ -302,15 +302,15 @@ class AccountPactFolderProviderVerificationTest {
         return objectMapper.writeValueAsString(request)
     }
 
+    /** customer-edge's protected-account status read (see [CustomerEdgeProtectionReplay]). */
+    @State(CustomerEdgeProtectionReplay.STATE)
+    fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
+
     /**
      * Seeds the account delegation-service's ownership gate asks about (ADR-0232 D7). Guarded by a
      * `findById`: `AccountRepositoryImpl.save` calls `persist` on an application-assigned id, so a
      * second call for the same account would fail on the primary key rather than upsert.
      */
-    /** customer-edge's protected-account status read (see [CustomerEdgeProtectionReplay]). */
-    @State(CustomerEdgeProtectionReplay.STATE)
-    fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
-
     @State("an account owned by a known party exists")
     fun accountOwnedByKnownParty() {
         runBlocking {
