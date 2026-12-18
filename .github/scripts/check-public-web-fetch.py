@@ -53,6 +53,11 @@
 #     spec.template.metadata.labels (e.g. ReplicaSet). Pod templates at OTHER paths -- a CRD's
 #     spec.podTemplate and similar -- are NOT inspected; a List wrapper (kind *List or a top-level
 #     `items` list) is a finding, since nothing inside `items` would be judged;
+#   - a namespace holding a declared external-egress exemption is fail-closed: only the
+#     (API group, kind) pairs in EXEMPTION_NAMESPACE_KINDS may live there, and the exempt
+#     workload's label may appear only in the bound workload, NetworkPolicy selectors and the
+#     non-pod positions in EXEMPTION_LABEL_POSITIONS -- this is what covers operator CRs whose
+#     pod templates sit at paths the parser above does not inspect;
 #   - namespaces are resolved from the nearest ancestor kustomization.yaml `namespace:` (which
 #     overrides metadata.namespace), else metadata.namespace; an agent-plane workload or a
 #     NetworkPolicy with neither is a finding — never assumed `default`;
@@ -304,6 +309,28 @@ DECLARED_EXTERNAL_EGRESS = {
      "regulatory-obligations-watcher", "regulatory-obligations-watcher-egress-github"):
         ("regulatory-obligations-watcher", "openbank-regulatory-obligations-watcher", GITHUB_API_ALLOWLIST),
 }
+# A namespace holding a declared external-egress exemption is fail-closed on KIND: an operator CR
+# (Strimzi, a CRD with spec.podTemplate, ...) can create pods carrying the exempt workload's label
+# that no pod-template parser here would find. Only the (API group, kind) pairs present in that
+# namespace today are allowed; anything else is a finding naming the kind. Grow this list only
+# with a reviewed reason. CNPG `Cluster` pods carry cnpg.io labels; the label scan below still
+# flags the exempt label anywhere in a Cluster (e.g. spec.inheritedMetadata.labels).
+EXEMPTION_NAMESPACE_KINDS = {
+    "regulatory-obligations-watcher": frozenset({
+        ("", "ServiceAccount"), ("", "Service"), ("", "ConfigMap"), ("apps", "Deployment"),
+        ("networking.k8s.io", "NetworkPolicy"), ("external-secrets.io", "ExternalSecret"),
+        ("postgresql.cnpg.io", "Cluster"), ("monitoring.coreos.com", "PodMonitor"),
+    }),
+}
+# Where the exempt workload's selector labels may legitimately appear in that namespace (positions
+# that label or select a NON-pod object). Anywhere else -- a nested pod template, a CR's labels
+# that an operator propagates to its pods -- is a finding. The bound workload's own manifest and
+# NetworkPolicy selectors are allowed in full.
+EXEMPTION_LABEL_POSITIONS = {
+    "ServiceAccount": {".metadata.labels"}, "ConfigMap": {".metadata.labels"},
+    "Service": {".metadata.labels", ".spec.selector"}, "ExternalSecret": {".metadata.labels"},
+    "PodMonitor": {".metadata.labels", ".spec.selector.matchLabels"},
+}
 RULES_YAML = REPO / "openbank-libs" / "governance" / "rules.yaml"
 
 
@@ -330,8 +357,11 @@ def agent_plane_pods(docs: list[dict], modules: set[str]) -> list[tuple[str, dic
     for doc in docs:
         if doc.get("kind") not in WORKLOAD_KINDS:
             continue
-        tpl = _pod_template(doc)
-        pspec = tpl.get("spec") or {}
+        try:
+            labels_, pspec = _workload_pod(doc)
+        except PodShapeError:
+            continue  # reported as a finding by evaluate_network
+        tpl = {"metadata": {"labels": labels_}}
         images = [c.get("image", "") for c in (pspec.get("containers") or []) + (pspec.get("initContainers") or [])
                   if isinstance(c, dict)]
         if any(_image_module(str(i)) in modules for i in images):
@@ -367,6 +397,45 @@ def _bare_pod(doc: dict) -> tuple[dict, dict] | None:
         if not labels:
             return None
         pspec = _map(tpl.get("spec"), "spec.template.spec")
+    for key in ("containers", "initContainers"):
+        if pspec.get(key) is not None and not isinstance(pspec.get(key), list):
+            raise PodShapeError(f"pod spec {key} is {type(pspec.get(key)).__name__}, not a list")
+    return labels, pspec
+
+
+def _group(api_version) -> str | None:
+    """API group of an apiVersion ("" for the core group), None when absent or malformed."""
+    if not isinstance(api_version, str) or not api_version:
+        return None
+    return api_version.rsplit("/", 1)[0] if "/" in api_version else ""
+
+
+def _label_positions(obj, match: dict, pos: str = ""):
+    """Dotted positions of every mapping in obj that contains ALL of `match`'s pairs."""
+    if isinstance(obj, dict):
+        if match and all(obj.get(k) == v for k, v in match.items()):
+            yield pos
+        for k, v in obj.items():
+            yield from _label_positions(v, match, f"{pos}.{k}")
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            yield from _label_positions(v, match, f"{pos}[{i}]")
+
+
+def _workload_pod(doc: dict) -> tuple[dict, dict]:
+    """(pod labels, pod spec) of a WORKLOAD_KINDS manifest; malformed shapes raise PodShapeError."""
+    def _map(v, what):
+        if v is None:
+            return {}
+        if not isinstance(v, dict):
+            raise PodShapeError(f"{what} is {type(v).__name__}, not a mapping")
+        return v
+    spec = _map(doc.get("spec"), "spec")
+    if doc.get("kind") == "CronJob":
+        spec = _map(_map(spec.get("jobTemplate"), "spec.jobTemplate").get("spec"), "spec.jobTemplate.spec")
+    tpl = _map(spec.get("template"), "spec.template")
+    labels = _map(_map(tpl.get("metadata"), "spec.template.metadata").get("labels"), "pod labels")
+    pspec = _map(tpl.get("spec"), "pod spec")
     for key in ("containers", "initContainers"):
         if pspec.get(key) is not None and not isinstance(pspec.get(key), list):
             raise PodShapeError(f"pod spec {key} is {type(pspec.get(key)).__name__}, not a list")
@@ -614,9 +683,11 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
                     continue
                 labels, pspec = bare
             else:
-                tpl = _pod_template(doc)
-                labels = (tpl.get("metadata") or {}).get("labels") or {}
-                pspec = tpl.get("spec") or {}
+                try:
+                    labels, pspec = _workload_pod(doc)
+                except PodShapeError as e:
+                    findings.append(f"{path}: {kind}/{meta.get('name')}: {e} — cannot be judged")
+                    continue
             mods = {_image_module(str(c.get("image", ""))) for c in
                     (pspec.get("containers") or []) + (pspec.get("initContainers") or []) if isinstance(c, dict)}
             app_mods = {m for m in mods if m.startswith("openbank-")}
@@ -750,6 +821,42 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
                 findings.append(f"{path}: {name} internet egress must be exactly TCP 443 (no endPort), got {ports or 'all ports'}")
     if broker_pods and not broker_seen:
         findings.append(f"{BROKER} is deployed but {BROKER_DIR} declares no NetworkPolicy {BROKER_EGRESS}")
+    findings += _exemption_namespace_findings(docs_by_path, kns)
+    return findings
+
+
+def _exemption_namespace_findings(docs_by_path: dict[str, list[dict] | None], kns: dict[str, str]) -> list[str]:
+    """Fail-closed kind allowlist + exempt-label scan for every namespace holding a declared
+    external-egress exemption (see EXEMPTION_NAMESPACE_KINDS)."""
+    findings: list[str] = []
+    for (d_dir, d_ns, d_name), (d_wl, _mod, _file) in DECLARED_EXTERNAL_EGRESS.items():
+        allowed = EXEMPTION_NAMESPACE_KINDS.get(d_ns)
+        if allowed is None:
+            findings.append(f"DECLARED_EXTERNAL_EGRESS {d_ns}/{d_name} has no EXEMPTION_NAMESPACE_KINDS entry")
+            continue
+        match = {"app.kubernetes.io/name": d_wl}
+        for path, docs in sorted(docs_by_path.items()):
+            for doc in docs or []:
+                if not isinstance(doc, dict) or doc.get("kind") == "Namespace":
+                    continue
+                meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
+                if _resolve_ns(path, meta, kns) != d_ns:
+                    continue
+                kind, name = str(doc.get("kind") or ""), meta.get("name")
+                gk = (_group(doc.get("apiVersion")), kind)
+                if gk not in allowed:
+                    findings.append(f"{path}: {doc.get('apiVersion')}/{kind or '?'} {name} is not an allowed kind in "
+                                    f"{d_ns}, which holds a declared external-egress exemption (fail closed: an "
+                                    f"operator CR could create pods wearing {match}) — EXEMPTION_NAMESPACE_KINDS")
+                    continue
+                if kind == "NetworkPolicy" or (kind == "Deployment" and name == d_wl
+                                               and posixpath.dirname(path) == d_dir):
+                    continue
+                ok = EXEMPTION_LABEL_POSITIONS.get(kind, set())
+                bad = [p for p in _label_positions(doc, match) if p not in ok]
+                if bad:
+                    findings.append(f"{path}: {kind}/{name} in {d_ns} carries the exempt label {match} at {bad} — "
+                                    f"only the bound workload may (pods made from it would inherit GitHub egress)")
     return findings
 
 
@@ -843,7 +950,7 @@ def self_test() -> int:
     mods = {"openbank-docs-truth-agent", "openbank-regulatory-obligations-watcher", BROKER}
 
     def wl(name, ns, module):
-        return {"kind": "Deployment", "metadata": {"name": name, "namespace": ns},
+        return {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": name, "namespace": ns},
                 "spec": {"template": {"metadata": {"labels": {"app.kubernetes.io/name": name}},
                                       "spec": {"containers": [{"image": f"reg.example/{module}:sandbox-1@sha256:ab"}]}}}}
 
@@ -852,7 +959,7 @@ def self_test() -> int:
         if except_ is not None:
             ip["except"] = except_
         sel = {"matchLabels": {"app.kubernetes.io/name": app}} if app else {}
-        return {"kind": "NetworkPolicy", "metadata": {"name": name, "namespace": ns},
+        return {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": {"name": name, "namespace": ns},
                 "spec": {"podSelector": sel, "policyTypes": ["Egress"],
                          "egress": [{"to": [{"ipBlock": ip}], "ports": [{"protocol": "TCP", "port": port}]}]}}
 
@@ -872,7 +979,7 @@ def self_test() -> int:
     def decl(cidrs, port=443, d=decl_dir, ns=decl_ns, sel=None, extra=()):
         w = wl("regulatory-obligations-watcher", ns, "openbank-regulatory-obligations-watcher")
         sel = sel or {"matchLabels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}}
-        p = {"kind": "NetworkPolicy", "metadata": {"name": decl_name, "namespace": ns},
+        p = {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": {"name": decl_name, "namespace": ns},
              "spec": {"podSelector": sel,
                       "policyTypes": ["Egress"],
                       "egress": [{"to": [{"ipBlock": {"cidr": c}} for c in cidrs], "ports": [{"protocol": "TCP", "port": port}]}]}}
@@ -930,6 +1037,32 @@ def self_test() -> int:
             extra=[{"kind": "ReplicaSet", "metadata": {"name": "rs", "namespace": decl_ns},
                     "spec": {"template": {"metadata": {"labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
                                           "spec": {"containers": [{"image": "docker.io/library/busybox:1"}]}}}}]), 1),
+        # Exemption namespace: fail-closed kinds + exempt-label scan.
+        ("exemption ns: Strimzi-like CR with nested pod template labels", decl(FIX_CIDRS[:1],
+            extra=[{"apiVersion": "kafka.strimzi.io/v1beta2", "kind": "Kafka", "metadata": {"name": "k", "namespace": decl_ns},
+                    "spec": {"kafka": {"template": {"pod": {"metadata": {"labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}}}}}}}]), 1),
+        ("exemption ns: CRD with spec.podTemplate labels", decl(FIX_CIDRS[:1],
+            extra=[{"apiVersion": "example.io/v1", "kind": "Runner", "metadata": {"name": "r", "namespace": decl_ns},
+                    "spec": {"podTemplate": {"metadata": {"labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}}}}}]), 1),
+        ("exemption ns: unknown kind without the label", decl(FIX_CIDRS[:1],
+            extra=[{"apiVersion": "example.io/v1", "kind": "Widget", "metadata": {"name": "w", "namespace": decl_ns}}]), 1),
+        ("exemption ns: CNPG Cluster inheriting the watcher label", decl(FIX_CIDRS[:1],
+            extra=[{"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": {"name": "db", "namespace": decl_ns},
+                    "spec": {"inheritedMetadata": {"labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}}}}]), 1),
+        ("exemption ns: ConfigMap whose DATA embeds the label map", decl(FIX_CIDRS[:1],
+            extra=[{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "c", "namespace": decl_ns},
+                    "data": {"x": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}}}]), 1),
+        ("exemption ns: allowed kinds, label only where allowed", decl(FIX_CIDRS[:1],
+            extra=[{"apiVersion": "v1", "kind": "Service", "metadata": {"name": "s", "namespace": decl_ns, "labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
+                    "spec": {"selector": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}}},
+                   {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "c", "namespace": decl_ns, "labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}}},
+                   {"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": {"name": "db", "namespace": decl_ns},
+                    "spec": {"instances": 1}}]), 0),
+        ("Deployment whose spec is a list", {"x/d.yaml": [{"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "d", "namespace": "docs-truth-agent"}, "spec": ["x"]}]}, 1),
+        ("Deployment whose containers is a string", {"x/d.yaml": [{"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "d", "namespace": "docs-truth-agent"},
+            "spec": {"template": {"metadata": {"labels": {"a": "b"}}, "spec": {"containers": "x"}}}}]}, 1),
         ("a List wrapping a watcher-labelled Pod", decl(FIX_CIDRS[:1],
             extra=[{"apiVersion": "v1", "kind": "List", "items": [{"kind": "Pod", "metadata": {"name": "p", "namespace": decl_ns,
                     "labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
