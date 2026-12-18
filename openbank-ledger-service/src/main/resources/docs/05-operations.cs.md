@@ -188,5 +188,14 @@ Rozhraní je ve výchozím stavu vypnuté. Vyžaduje ověřeného klienta billin
 oprávnění `ledger.billing.fee` a zapnutí vyhrazeného rozhraní. Obecné rozhraní pro zápis
 žurnálu tohoto klienta odmítá. Úmysl před zaúčtováním rezervuje datum, mapování účtů a při
 stornu jediný slot pro původní žurnál. Opakování musí použít stejný klíč i obsah. Po ztrátě
-odpovědi dohledá zaúčtování registr idempotence. Pokud čekající úmysl přežije otevřený účetní den,
-před použitím dalšího klíče prověřte původní zápis s vlastníkem účetnictví.
+odpovědi dohledá zaúčtování registr idempotence. Pokud se rezervovaný účetní den uzavře dřív,
+než žurnál vznikne, obě operace se liší:
+
+- Storno opakované se stejným klíčem přesune úmysl na otevřený účetní den a zaúčtuje se v něm. Pokud
+  zatím není otevřený žádný pozdější den, vrátí `409` a stejný klíč uspěje po jeho otevření. Ruční zásah
+  není potřeba.
+- Účtování poplatku zůstává odmítnuté s `409 ACCOUNTING_DAY_CLOSED`. Billing označí poplatek za
+  neúspěšný a ten se znovu naúčtuje pod novým schváleným klíčem (runbook 0033). Původní klíč
+  nikdy neopakujte ve snaze zápis vynutit.
+
+Úmysl, ke kterému existuje žurnál, své datum nikdy nemění.

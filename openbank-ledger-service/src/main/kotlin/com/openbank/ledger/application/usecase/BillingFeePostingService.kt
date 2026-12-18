@@ -15,6 +15,7 @@ import com.openbank.ledger.domain.model.JournalOrigin
 import com.openbank.ledger.domain.model.JournalOriginKind
 import com.openbank.ledger.domain.model.JournalSide
 import com.openbank.ledger.domain.model.JournalStatus
+import com.openbank.ledger.domain.model.LedgerConflictException
 import com.openbank.ledger.domain.model.checkConflict
 import com.openbank.ledger.domain.model.requireValid
 import com.openbank.libs.domain.calendar.AccountingClock
@@ -41,7 +42,14 @@ class BillingFeePostingService(
     private val classes: AccountingClassService,
     private val intents: BillingFeeIntentPort,
     private val ledger: LedgerUseCase,
+    private val dayLock: AccountingDayLock,
 ) {
+    /**
+     * A charge keeps its reserved date even when that day closes before the journal exists. Billing
+     * treats `ACCOUNTING_DAY_CLOSED` as final: it marks the fee FAILED and re-bills it under a new,
+     * separately approved key. If the old key could later post on another day, a late delivery of it
+     * would charge the customer twice.
+     */
     suspend fun charge(request: BillingFeeCharge, synthetic: Boolean): JournalEntry {
         requireBankAndKey(request.key, reversal = false)
         requireValid(request.accountingClass in DEPOSIT_CLASSES) { "Unsupported fee pocket accounting class" }
@@ -106,7 +114,46 @@ class BillingFeePostingService(
             line(intent.pocketGlId, JournalSide.CREDIT, amount, currency, pocket.subAccountId),
             line(intent.incomeGlId, JournalSide.DEBIT, amount, currency),
         )
-        return post(key, intent, lines, synthetic, original.transactionId)
+        return postOnOpenDay(key, intent) { post(key, it, lines, synthetic, original.transactionId) }
+    }
+
+    /**
+     * Unlike a charge, a reversal has no other way out: its original has one reversal slot, so a new
+     * key is refused, and the generic reversal refuses these journals. While no journal exists, a
+     * reserved date that has closed therefore moves forward to the open day.
+     */
+    private suspend fun postOnOpenDay(
+        key: String,
+        reserved: BillingFeeIntent,
+        post: suspend (BillingFeeIntent) -> JournalEntry,
+    ): JournalEntry {
+        var intent = reserved
+        repeat(MAX_POST_ATTEMPTS) {
+            intent = try {
+                return post(intent)
+            } catch (closed: ClosedAccountingDayException) {
+                moveForward(key, intent, closed)
+            } catch (frozen: FrozenPeriodException) {
+                moveForward(key, intent, frozen)
+            } catch (attested: ClosedFiscalPeriodException) {
+                moveForward(key, intent, attested)
+            } catch (conflict: LedgerConflictException) {
+                // A concurrent retry may have moved the intent, and even posted, since it was read here.
+                intents.find(key)?.takeIf { it.postingDate != intent.postingDate } ?: throw conflict
+            }
+        }
+        throw LedgerConflictException("Billing fee reversal is being moved to the open accounting day, retry")
+    }
+
+    private suspend fun moveForward(
+        key: String,
+        intent: BillingFeeIntent,
+        refusal: RuntimeException,
+    ): BillingFeeIntent {
+        val openDay = dayLock.forwardCorrectionDate()
+        // No later day is open yet: keep the refusal, the same key succeeds once one is.
+        if (!openDay.isAfter(intent.postingDate)) throw refusal
+        return intents.moveReversal(key, intent.postingDate, openDay)
     }
 
     private fun isDedicatedCharge(entry: JournalEntry, synthetic: Boolean): Boolean {
@@ -184,19 +231,23 @@ class BillingFeePostingService(
         return this
     }
 
-    private fun line(gl: UUID, side: JournalSide, amount: BigDecimal, currency: String, pocket: UUID? = null) =
-        JournalLineRequest(gl, side, amount, currency, null, amount, currency, pocket)
-
-    private fun fingerprint(vararg fields: Any): String {
-        val bytes = fields.joinToString("|").toByteArray(Charsets.UTF_8)
-        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
-    }
-
     companion object {
         const val BILLING_PRINCIPAL = "service-account-openbank-billing"
         private const val LEDGER_INTEGER_DIGITS = 14
-        private val KEY = Regex("fee-[A-Za-z0-9._:-]{1,251}")
+        private const val MAX_POST_ATTEMPTS = 4
+
+        // Billing builds keys from a free-text cycle id, so any printable ASCII is valid. '?' is not:
+        // HTTP clients substitute it for characters a header cannot carry, which could merge two cycles.
+        private val KEY = Regex("fee-[ ->@-~]{1,251}")
         private val DEPOSIT_CLASSES =
             setOf("CUSTOMER_DEPOSIT_DEMAND", "CUSTOMER_DEPOSIT_SAVINGS", "CUSTOMER_DEPOSIT_TERM")
     }
 }
+
+private fun fingerprint(vararg fields: Any): String {
+    val bytes = fields.joinToString("|").toByteArray(Charsets.UTF_8)
+    return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+}
+
+private fun line(gl: UUID, side: JournalSide, amount: BigDecimal, currency: String, pocket: UUID? = null) =
+    JournalLineRequest(gl, side, amount, currency, null, amount, currency, pocket)

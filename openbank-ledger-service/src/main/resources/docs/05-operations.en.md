@@ -204,5 +204,12 @@ grant for `ledger.billing.fee` and the dedicated endpoint switch are required to
 The generic journal route refuses the named billing client. An intent reserves the original
 booking date and account mappings before posting, including a unique reversal slot. Retries
 must use the same key and payload. The journal idempotency registry recovers a successful
-posting if the response is lost. If a pending intent outlives its open accounting day, investigate
-the existing journal and resolve the intent with the books owner before issuing a substitute key.
+posting if the response is lost. If the reserved accounting day closes
+before a journal exists, the two actions differ:
+
+- A reversal retried with the same key moves its intent to the open accounting day and posts there. If no
+  later day is open yet, it returns `409` and the same key succeeds once one is. No manual step is needed.
+- A charge stays refused with `409 ACCOUNTING_DAY_CLOSED`. Billing marks the fee as failed and it is
+  re-billed under a new approved key (runbook 0033). Never repeat the original key to force it through.
+
+An intent with a journal never changes its date.

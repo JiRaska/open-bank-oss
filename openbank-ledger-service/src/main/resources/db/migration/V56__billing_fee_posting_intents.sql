@@ -1,4 +1,6 @@
 -- ADR-0392: bind a reviewed fee or a single reversal before attempting its journal.
+-- posting_date is fixed for a charge. For a reversal without a journal it moves forward to the open
+-- accounting day when the reserved day has closed; it never changes once the journal exists.
 -- Rollback: disable the dedicated callers and keep this table and its uniqueness constraint.
 -- Dropping the table after use would remove the replay and one-reversal ownership evidence.
 CREATE TABLE ledger_billing_fee_intents (

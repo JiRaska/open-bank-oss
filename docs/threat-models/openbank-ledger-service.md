@@ -149,6 +149,17 @@ intent per original journal. Identical retries return the same journal. Altered 
 closed, including changes in synthetic provenance. Rollback disables the route and retains the
 intent table and unique constraints so replay evidence survives.
 
+A reserved accounting day can close before its journal exists. A reversal has only one slot and no
+other route, so its retry moves the intent forward to the open day and posts there. The move and the
+journal insert lock the same intent row. A date cannot move while a journal is being inserted or after
+one exists, and an attempt holding an outdated date writes nothing. The key, the fingerprint and the
+original journal stay bound. A charge is never moved: billing treats the closed-day refusal as final
+and re-bills under a new approved key, so a late delivery of the old key must not post a second charge.
+
+The idempotency key accepts printable ASCII because billing cycle ids are free text. Control
+characters are refused, and so is the question mark that HTTP clients substitute for characters a
+header cannot carry, because that substitution could merge the keys of two cycles.
+
 ## 5. Open items / follow-ups
 
 - ~~Read endpoints `@PermitAll`~~ — **closed (K7 / ADR-0018):** reads role-gated; declarative contract

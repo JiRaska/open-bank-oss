@@ -370,7 +370,9 @@ paths:
         '404':
           description: The dedicated endpoint is disabled
         '409':
-          description: Posting key conflicts with an existing journal or changed fee facts
+          description: >-
+            Posting key conflicts with an existing journal or changed fee facts, or the accounting day
+            reserved for this key has closed (code ACCOUNTING_DAY_CLOSED, final for this key)
         '422':
           description: Fee facts are invalid or the required accounting classes cannot be resolved
   /api/v1/journals/billing-fees/{journalId}/reversal:
@@ -378,7 +380,9 @@ paths:
       tags: [Ledger]
       operationId: postBillingFeeReversal
       summary: Post the exact opposite of an existing dedicated billing fee
-      description: The stored fee controls the amount, accounts and currency. One reversal is allowed per fee.
+      description: >-
+        The stored fee controls the amount, accounts and currency. One reversal is allowed per fee.
+        A retry whose reserved accounting day has closed before a journal existed posts on the open day.
       security:
         - bearerAuth: []
       parameters:
@@ -1974,9 +1978,11 @@ components:
       name: Idempotency-Key
       in: header
       required: true
+      description: Key of billing-service for this fee or reversal. Printable ASCII except a question mark.
       schema:
         type: string
         maxLength: 255
+        pattern: '^fee-[ ->@-~]{1,251}$'
     FiscalYearPath:
       name: fiscalYear
       in: path
