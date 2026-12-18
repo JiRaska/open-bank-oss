@@ -43,7 +43,13 @@ class AdminElevationRestrictedScopeTest {
     @Test
     fun `restricted is never implied by WRITE or by a legal role`() {
         assertFalse(request(restricted = false, access = "WRITE").restricted)
-        assertFalse(ElevationRequest.validate("Review a restricted seizure for issue triage", "OB-77", listOf("ROLE_LEGAL_COUNSEL"), "WRITE").restricted)
+        val counsel = ElevationRequest.validate(
+            "Review a restricted seizure for issue triage",
+            "OB-77",
+            listOf("ROLE_LEGAL_COUNSEL"),
+            "WRITE",
+        )
+        assertFalse(counsel.restricted)
         assertTrue(request(restricted = true).restricted)
     }
 
@@ -59,7 +65,12 @@ class AdminElevationRestrictedScopeTest {
     @Test
     fun `the store refuses to self-grant a restricted elevation`() {
         assertThrows(IllegalStateException::class.java) {
-            store().request("maker-${UUID.randomUUID()}", request(true), requireApproval = false, ttl = Duration.ofMinutes(30))
+            store().request(
+                "maker-${UUID.randomUUID()}",
+                request(true),
+                requireApproval = false,
+                ttl = Duration.ofMinutes(30),
+            )
         }
     }
 
@@ -86,8 +97,15 @@ class AdminElevationRestrictedScopeTest {
         store.end(maker)
 
         val ordinaryMaker = "maker-${UUID.randomUUID()}"
-        val ordinary = store.request(ordinaryMaker, request(false), requireApproval = true, ttl = Duration.ofMinutes(60))
-        assertThrows(NoSuchElementException::class.java) { store.approve(ordinary.id, "checker", settings(requireApproval = false)) }
+        val ordinary = store.request(
+            ordinaryMaker,
+            request(false),
+            requireApproval = true,
+            ttl = Duration.ofMinutes(60),
+        )
+        assertThrows(NoSuchElementException::class.java) {
+            store.approve(ordinary.id, "checker", settings(requireApproval = false))
+        }
         store.end(ordinaryMaker)
     }
 
@@ -119,7 +137,11 @@ class AdminElevationRestrictedScopeTest {
         val store = store()
         val maker = "maker-${UUID.randomUUID()}"
         val pending = store.request(maker, request(true), requireApproval = true, ttl = Duration.ofMinutes(30))
-        val active = store.approve(pending.id, "checker", settings(requireApproval = true, ttl = Duration.ofMinutes(60)))
+        val active = store.approve(
+            pending.id,
+            "checker",
+            settings(requireApproval = true, ttl = Duration.ofMinutes(60)),
+        )
         assertEquals(Duration.ofMinutes(30), Duration.between(active.grantedAt, active.expiresAt))
         val original = store.clock
         try {
@@ -155,7 +177,11 @@ class AdminElevationRestrictedScopeTest {
         assertThrows(IllegalStateException::class.java) {
             AdminElevationSettings(true, true, Duration.ofMinutes(60), Duration.ofMinutes(31), "PUBLIC_TEST", false)
         }
-        assertEquals(Duration.ofMinutes(20), settings(true, ttl = Duration.ofMinutes(20)).ttlFor(true), "never longer than the ordinary TTL")
+        assertEquals(
+            Duration.ofMinutes(20),
+            settings(true, ttl = Duration.ofMinutes(20)).ttlFor(true),
+            "never longer than the ordinary TTL",
+        )
     }
 
     // --- the role the augmentor adds ------------------------------------------------------------
@@ -173,10 +199,11 @@ class AdminElevationRestrictedScopeTest {
 
     @Test
     fun `legal restricted is added only for an approved restricted record`() {
-        assertTrue(AdminElevationAugmentor.elevate(admin, elevation(true, "checker")).hasRole(LEGAL_RESTRICTED))
-        assertFalse(AdminElevationAugmentor.elevate(admin, elevation(true, null)).hasRole(LEGAL_RESTRICTED), "unapproved")
-        assertFalse(AdminElevationAugmentor.elevate(admin, elevation(true, "admin-sub")).hasRole(LEGAL_RESTRICTED), "self-approved")
-        assertFalse(AdminElevationAugmentor.elevate(admin, elevation(false, "checker")).hasRole(LEGAL_RESTRICTED), "no flag")
+        fun restrictedRole(e: AdminElevation) = AdminElevationAugmentor.elevate(admin, e).hasRole(LEGAL_RESTRICTED)
+        assertTrue(restrictedRole(elevation(true, "checker")))
+        assertFalse(restrictedRole(elevation(true, null)), "unapproved")
+        assertFalse(restrictedRole(elevation(true, "admin-sub")), "self-approved")
+        assertFalse(restrictedRole(elevation(false, "checker")), "no flag")
         val attrs = AdminElevationAugmentor.elevate(admin, elevation(true, null))
             .getAttribute<Map<String, Any?>>(ELEVATION_ATTRIBUTE)
         assertEquals(true, attrs["restricted"])
@@ -216,6 +243,7 @@ class AdminElevationRestrictedScopeTest {
         assertNull(store.verifyChain())
     }
 
+    @Suppress("NestedBlockDepth")
     private fun caseOf(id: UUID): UUID? = db.dataSource.connection.use { c ->
         c.prepareStatement(
             "SELECT case_id FROM legal_admin_elevation_log WHERE elevation_id = ? AND event = 'REQUEST'",
@@ -225,9 +253,10 @@ class AdminElevationRestrictedScopeTest {
         }
     }
 
+    @Suppress("NestedBlockDepth")
     private fun anchor(): AdminElevationAnchor? = db.dataSource.connection.use { c ->
         c.createStatement().use { st ->
-            st.executeQuery("SELECT seq, hash FROM legal_admin_elevation_anchor_outbox ORDER BY seq DESC LIMIT 1").use { rs ->
+            st.executeQuery(ANCHOR_SQL).use { rs ->
                 if (rs.next()) AdminElevationAnchor(rs.getLong(1), rs.getString(2)) else null
             }
         }
@@ -248,11 +277,13 @@ class AdminElevationRestrictedScopeTest {
             "azp" -> azp
             "preferred_username" -> username
             else -> null
-        } as T?
+        } as? T
     }
 
     companion object {
         private val db = MigratedPostgres()
+        private const val ANCHOR_SQL =
+            "SELECT seq, hash FROM legal_admin_elevation_anchor_outbox ORDER BY seq DESC LIMIT 1"
 
         @JvmStatic
         @AfterAll

@@ -152,28 +152,27 @@ internal class PostgresAdminElevationStore(
         method: String,
         path: String,
         caseId: UUID? = null,
-    ): Boolean =
-        transaction { db ->
-            val current = byId(db, elevation.id, forUpdate = true) ?: return@transaction false
-            if (current != elevation || current.subject != callerSubject) return@transaction false
-            if (!current.liveAt(Instant.now(clock))) {
-                if (current.status == ElevationStatus.ACTIVE) {
-                    // This is an attempted use discovered expired at admission: retain the audit row,
-                    // then close the grant and refuse the request before its handler runs.
-                    append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH), caseId)
-                    close(db, current, "system:expiry")
-                }
-                return@transaction false
-            }
-            append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH), caseId)
-            // append() may wait for the chain-wide advisory lock. Recheck after it so such a wait
-            // cannot admit a grant that expired meanwhile; the request attempt remains audited.
-            if (!current.liveAt(Instant.now(clock))) {
+    ): Boolean = transaction { db ->
+        val current = byId(db, elevation.id, forUpdate = true) ?: return@transaction false
+        if (current != elevation || current.subject != callerSubject) return@transaction false
+        if (!current.liveAt(Instant.now(clock))) {
+            if (current.status == ElevationStatus.ACTIVE) {
+                // This is an attempted use discovered expired at admission: retain the audit row,
+                // then close the grant and refuse the request before its handler runs.
+                append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH), caseId)
                 close(db, current, "system:expiry")
-                return@transaction false
             }
-            true
+            return@transaction false
         }
+        append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH), caseId)
+        // append() may wait for the chain-wide advisory lock. Recheck after it so such a wait
+        // cannot admit a grant that expired meanwhile; the request attempt remains audited.
+        if (!current.liveAt(Instant.now(clock))) {
+            close(db, current, "system:expiry")
+            return@transaction false
+        }
+        true
+    }
 
     /**
      * Recomputes every hash under the writer lock, then requires the exact head to be durably

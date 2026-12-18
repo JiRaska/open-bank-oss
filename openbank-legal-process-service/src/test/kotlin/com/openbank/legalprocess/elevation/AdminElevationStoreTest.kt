@@ -174,6 +174,8 @@ class AdminElevationStoreTest {
             setAuditTriggerEnabled(false, legacyDb)
             deleteNewestAuditRow(legacyDb)
             applyMigration(legacyDb, "V13__admin_elevation_chain_head.sql")
+            // The current reader expects V15's columns; adding them leaves legacy hashes unchanged.
+            applyMigration(legacyDb, "V15__admin_elevation_restricted_scope.sql")
 
             assertNotNull(PostgresAdminElevationStore(legacyDb.dataSource) { null }.verifyChain())
         }

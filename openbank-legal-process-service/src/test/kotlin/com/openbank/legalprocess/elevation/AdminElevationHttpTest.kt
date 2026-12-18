@@ -256,7 +256,11 @@ class AdminElevationHttpTest {
         val created = post("/admin-elevations", VALID_BODY.replace("}", ""","restricted":true}"""))
         assertEquals(201, created.statusCode(), created.body())
         val record = json.readTree(created.body())
-        assertEquals("PENDING_APPROVAL", record["status"].asText(), "require-approval=false does not apply to restricted")
+        assertEquals(
+            "PENDING_APPROVAL",
+            record["status"].asText(),
+            "require-approval=false does not apply to restricted",
+        )
         assertEquals(true, record["restricted"].asBoolean())
         val id = UUID.fromString(record["id"].asText())
         assertEquals(403, get("/legal-cases").statusCode(), "pending restricted grants nothing")
@@ -293,7 +297,10 @@ class AdminElevationHttpTest {
         get("/legal-cases/${UUID.randomUUID()}")
         assertEquals(
             0L,
-            scalar("SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = '${created["id"].asText()}' AND case_id IS NOT NULL"),
+            scalar(
+                "SELECT count(*) FROM legal_admin_elevation_log " +
+                    "WHERE elevation_id = '${created["id"].asText()}' AND case_id IS NOT NULL",
+            ),
         )
     }
 
