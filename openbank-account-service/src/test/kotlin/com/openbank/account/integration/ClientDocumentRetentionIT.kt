@@ -24,6 +24,7 @@ import io.smallrye.mutiny.Uni
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.SoftAssertions
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.doAnswer
@@ -276,7 +277,7 @@ class ClientDocumentRetentionIT {
             Claim(key = "sub", value = "dpo"),
         ],
     )
-    fun `after erasure no personal value remains in any table or in redis`() {
+    fun `redis never holds a personal value and after erasure no table does either`() {
         val request = db.seedPending(UUID.randomUUID(), today)
         val markers = List(3) { "marker-${UUID.randomUUID()}" }
         val (reference, fileName, content) = markers
@@ -294,15 +295,23 @@ class ClientDocumentRetentionIT {
 
         // control: the scan does find each value while it is stored, and in no second place
         markers.forEach { assertThat(tablesHolding(it)).containsExactly("protected_account_client_documents") }
-        assertThat(redisValues().filterKeys { it.contains(key) }.values).singleElement().asString().contains("$doc")
+        // control: the replay record is there and readable, so an absent marker means something
+        val afterHandOver = redisValues()
+        assertThat(afterHandOver.filterKeys { it.contains(key) }.values).singleElement().asString().contains("$doc")
 
         erase(request, doc, "DATA_SUBJECT_REQUEST").then().statusCode(200)
 
         assertThat(erasureEvents(doc)).hasSize(1)
         assertThat(col("reference", doc)).isEqualTo("ERASED")
-        markers.forEach { marker ->
-            assertThat(tablesHolding(marker)).isEmpty()
-            assertThat(redisValues().toString()).doesNotContain(marker)
+        markers.forEach { assertThat(tablesHolding(it)).isEmpty() }
+        val afterErasure = redisValues()
+        assertThat(afterErasure.keys).anyMatch { it.contains(key) }
+        // soft, so a leak reports the hand-over and the erasure state separately
+        SoftAssertions.assertSoftly { softly ->
+            markers.forEach { marker ->
+                softly.assertThat(afterHandOver.toString()).describedAs("after hand-over").doesNotContain(marker)
+                softly.assertThat(afterErasure.toString()).describedAs("after erasure").doesNotContain(marker)
+            }
         }
     }
 
@@ -324,9 +333,11 @@ class ClientDocumentRetentionIT {
         }
     }
 
-    private fun redisValues(): Map<String, String?> = redis.key().keys("*").await().indefinitely()
-        .filter { redis.key().type(it).await().indefinitely() == RedisValueType.STRING }
-        .associateWith { redis.value(String::class.java).get(it).await().indefinitely() }
+    /** Every key with its value; a key of another type fails the scan instead of being skipped. */
+    private fun redisValues(): Map<String, String?> = redis.key().keys("*").await().indefinitely().associateWith {
+        assertThat(redis.key().type(it).await().indefinitely()).describedAs(it).isEqualTo(RedisValueType.STRING)
+        redis.value(String::class.java).get(it).await().indefinitely()
+    }
 
     @Test
     @TestSecurity(user = "dpo", roles = ["ROLE_COMPLIANCE"])

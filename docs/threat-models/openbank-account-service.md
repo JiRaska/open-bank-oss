@@ -1507,9 +1507,9 @@ controlled erasure: content and `file_name` set to NULL and `reference` set to t
 the platform backup/retention controls. The generated content hash is removed with the bytes, so a
 tombstone cannot prove the exact original content. Rollback restores V47's trigger and drops V48's
 columns; erased content, file names and references cannot be restored. The hand-over response
-is kept in Redis for idempotent replay for up to 24 hours, so it omits `reference` and `fileName`; that
-record holds only a SHA-256 fingerprint of the whole request. `ClientDocumentRetentionIT` scans every table
-and Redis for the original values after an erasure.
+is kept in Redis for idempotent replay for up to 24 hours. It is written without `reference` and
+`fileName`, but until the Redis scan in `ClientDocumentRetentionIT` has passed, a copy there that outlives
+an erasure remains a listed risk.
 
 **Open question for counsel and the DPO (undecided).** On what legal basis, and for how long, may the bank keep
 copies handed over as `IDENTITY_DOCUMENT`? The seven-year default is the service-wide retention in
