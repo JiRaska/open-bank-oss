@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+'use client'
+
+import Link from 'next/link'
+import { useCallback, useEffect, useState } from 'react'
+import { useSession } from 'next-auth/react'
+import { Can } from '@/components/auth/AuthGuard'
+import { PageHeader } from '@/components/ui/PageHeader'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
+import {
+  downloadArtefact, EMPTY_FILTER, hasArtefact, loadRegisterPage, loadRevisions, loadTimeline, REGISTER_SOURCES,
+  runFinrepAction, toCsv,
+  type Artefact, type Failure, type FinrepAction, type RegisterEntry, type RegisterFilter, type RegisterSource,
+  type Stage, type TimelineEvent,
+} from '@/components/regulatory/submissionRegister'
+
+const STAGES: { id: Stage; cs: string; en: string }[] = [
+  { id: 'PREPARING', cs: 'Rozpracováno', en: 'Preparing' },
+  { id: 'AWAITING_APPROVAL', cs: 'Čeká na schválení', en: 'Awaiting approval' },
+  { id: 'APPROVED', cs: 'Schváleno', en: 'Approved' },
+  { id: 'FILED', cs: 'Podáno', en: 'Filed' },
+  { id: 'ACCEPTED', cs: 'Přijato regulátorem', en: 'Accepted' },
+  { id: 'REJECTED', cs: 'Zamítnuto regulátorem', en: 'Rejected' },
+  { id: 'UNCERTAIN', cs: 'Výsledek nejistý', en: 'Outcome uncertain' },
+  { id: 'WITHDRAWN', cs: 'Staženo', en: 'Withdrawn' },
+]
+
+type Loaded = { status: 'failed'; failure: Failure } | {
+  status: 'ready'; entries: RegisterEntry[]; nextCursor: string | null; complete: boolean; loadingMore: boolean
+}
+type Rows = { status: 'loading' } | Loaded
+
+export default function SubmissionRegisterPage() {
+  const { t } = useLanguage()
+  const [source, setSource] = useState<RegisterSource>('statutory')
+  const [draft, setDraft] = useState<RegisterFilter>(EMPTY_FILTER)
+  const [filter, setFilter] = useState<RegisterFilter>(EMPTY_FILTER)
+  const [reloads, setReloads] = useState(0)
+  const reload = useCallback(() => setReloads(n => n + 1), [])
+  // Results are keyed by the request that produced them, so a stale answer reads as loading.
+  const requestKey = JSON.stringify([source, filter, reloads])
+  const [loaded, setLoaded] = useState<{ key: string; rows: Loaded } | null>(null)
+  const rows: Rows = loaded?.key === requestKey ? loaded.rows : { status: 'loading' }
+  const [picked, setPicked] = useState<RegisterEntry | null>(null)
+  const selected = picked?.source === source ? picked : null
+  const setSelected = setPicked
+
+  useEffect(() => {
+    let active = true
+    loadRegisterPage(source, filter, null).then(page => {
+      if (!active) return
+      setLoaded({
+        key: requestKey,
+        rows: page.ok
+          ? { status: 'ready', entries: page.entries, nextCursor: page.nextCursor, complete: page.complete, loadingMore: false }
+          : { status: 'failed', failure: page },
+      })
+    })
+    return () => { active = false }
+  }, [source, filter, requestKey])
+
+  const loadMore = async () => {
+    if (rows.status !== 'ready' || !rows.nextCursor) return
+    setLoaded({ key: requestKey, rows: { ...rows, loadingMore: true } })
+    const page = await loadRegisterPage(source, filter, rows.nextCursor)
+    setLoaded({
+      key: requestKey,
+      rows: page.ok
+        ? { status: 'ready', entries: [...rows.entries, ...page.entries], nextCursor: page.nextCursor, complete: page.complete, loadingMore: false }
+        : { status: 'failed', failure: page },
+    })
+  }
+
+  const exportCsv = () => {
+    if (rows.status !== 'ready') return
+    saveText(`registr-podani-${source}-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(rows.entries), 'text/csv;charset=utf-8')
+  }
+
+  const meta = REGISTER_SOURCES.find(s => s.id === source)!
+  return (
+    <div>
+      <PageHeader
+        title={t('Registr podání', 'Submission register')}
+        subtitle={t('Historie všech regulatorních podání: kdo sestavil, kdo schválil, co přesně odešlo a co odpověděl regulátor',
+          'Every regulatory filing: who prepared it, who approved it, exactly what was filed and what the regulator answered')}
+        breadcrumb={<Link href="/regulatory">{t('Regulatorní výkaznictví', 'Regulatory reporting')}</Link>}
+      />
+
+      <div role="tablist" aria-label={t('Zdroj podání', 'Filing source')} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        {REGISTER_SOURCES.map(s => (
+          <button key={s.id} role="tab" type="button" aria-selected={s.id === source}
+            className={s.id === source ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setSource(s.id)}>
+            {t(s.label.cs, s.label.en)}
+          </button>
+        ))}
+      </div>
+
+      <form className="card" style={{ padding: 16, marginBottom: 16, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end' }}
+        aria-label={t('Filtr registru', 'Register filter')}
+        onSubmit={e => { e.preventDefault(); setFilter(draft) }}>
+        <fieldset style={{ border: 0, padding: 0, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <legend>{t('Stav', 'Stage')}</legend>
+          {STAGES.map(stage => (
+            <label key={stage.id} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+              <input type="checkbox" checked={draft.stages.includes(stage.id)}
+                onChange={e => setDraft({ ...draft, stages: e.target.checked ? [...draft.stages, stage.id] : draft.stages.filter(s => s !== stage.id) })} />
+              {t(stage.cs, stage.en)}
+            </label>
+          ))}
+        </fieldset>
+        <label>{t('Období od', 'Period from')}
+          <input type="date" value={draft.periodFrom} onChange={e => setDraft({ ...draft, periodFrom: e.target.value })} />
+        </label>
+        <label>{t('Období do', 'Period to')}
+          <input type="date" value={draft.periodTo} onChange={e => setDraft({ ...draft, periodTo: e.target.value })} />
+        </label>
+        {(source === 'statutory' || source === 'finrep') && (
+          <label>{source === 'statutory' ? t('Kód výkazu', 'Return code') : t('Šablona', 'Template')}
+            <input value={draft.code} placeholder={source === 'statutory' ? 'CEUSIFE10' : 'F01.01'}
+              onChange={e => setDraft({ ...draft, code: e.target.value.trim() })} />
+          </label>
+        )}
+        <button type="submit" className="btn btn-primary">{t('Filtrovat', 'Apply')}</button>
+        <button type="button" className="btn btn-secondary" onClick={() => { setDraft(EMPTY_FILTER); setFilter(EMPTY_FILTER) }}>
+          {t('Zrušit filtr', 'Clear')}
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={exportCsv} disabled={rows.status !== 'ready' || rows.entries.length === 0}>
+          {t('Export CSV (zobrazené řádky)', 'Export CSV (rows shown)')}
+        </button>
+      </form>
+
+      <section className="card" style={{ padding: 16, marginBottom: 16 }} aria-labelledby="register-heading">
+        <h2 id="register-heading">{t(meta.label.cs, meta.label.en)} · {t(meta.regulator.cs, meta.regulator.en)}</h2>
+        {source === 'finrep' && <Can permission="finrep-submissions:operate"><p>
+          {t('Nové podání FINREP/COREP se zakládá v ', 'A new FINREP/COREP submission is opened from ')}
+          <Link href="/regulatory">{t('náhledu šablon', 'the template preview')}</Link>.
+        </p></Can>}
+        {rows.status === 'loading' && <p role="status">{t('Načítání…', 'Loading…')}</p>}
+        {rows.status === 'failed' && <SourceFailure failure={rows.failure} service={meta.service} />}
+        {rows.status === 'ready' && <>
+          {!rows.complete && <p role="status">{t('Zdroj nestránkuje; zobrazeno prvních 500 záznamů na stav. Zužte filtr.', 'This source does not page; the first 500 per state are shown. Narrow the filter.')}</p>}
+          {rows.entries.length === 0
+            ? <p>{t('Filtru neodpovídá žádné podání.', 'No filing matches the filter.')}</p>
+            : <RegisterTable entries={rows.entries} selected={selected} onSelect={setSelected} />}
+          {rows.nextCursor && (
+            <button type="button" className="btn btn-secondary" onClick={() => void loadMore()} disabled={rows.loadingMore}>
+              {rows.loadingMore ? t('Načítání…', 'Loading…') : t('Načíst další', 'Load more')}
+            </button>
+          )}
+        </>}
+      </section>
+
+      {selected && <EntryDetail key={`${selected.source}/${selected.id}/${reloads}`} entry={selected} onChanged={reload} onClose={() => setSelected(null)} />}
+    </div>
+  )
+}
+
+function SourceFailure({ failure, service }: { failure: Failure; service: string }) {
+  const { t } = useLanguage()
+  const reason = failure.status === 401 || failure.status === 403
+    ? t('Vaše role nemá k tomuto zdroji přístup.', 'Your role has no access to this source.')
+    : failure.status === 0 ? t(`Služba ${service} je nedostupná.`, `${service} is unreachable.`)
+    : failure.status === 400 || failure.status === 422 ? t('Služba filtr odmítla.', 'The service rejected the filter.')
+    : t(`Služba ${service} odpověděla chybou ${failure.status}.`, `${service} answered ${failure.status}.`)
+  return <p role="alert">{reason} {t('Nejde o potvrzení, že žádné podání neexistuje.', 'This is not a confirmation that no filing exists.')}
+    {failure.message ? ` (${failure.message})` : ''}</p>
+}
+
+function RegisterTable({ entries, selected, onSelect }: { entries: RegisterEntry[]; selected: RegisterEntry | null; onSelect: (e: RegisterEntry) => void }) {
+  const { t } = useLanguage()
+  const today = new Date().toISOString().slice(0, 10)
+  return (
+    <table className="table">
+      <thead>
+        <tr>
+          <th>{t('Výkaz', 'Return')}</th>
+          <th>{t('Subjekt', 'Subject')}</th>
+          <th>{t('Období', 'Period')}</th>
+          <th>{t('Revize', 'Rev.')}</th>
+          <th>{t('Stav', 'Status')}</th>
+          <th>{t('Termín', 'Due')}</th>
+          <th>{t('Připravil / schválil', 'Prepared / approved')}</th>
+          <th>{t('Reference podání', 'Filing reference')}</th>
+          <th>{t('Odpověď regulátora', 'Regulator answer')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {entries.map(entry => {
+          const overdue = entry.dueDate !== null && entry.dueDate < today && !['FILED', 'ACCEPTED'].includes(entry.stage ?? '')
+          return (
+            <tr key={entry.id} aria-selected={selected?.id === entry.id} data-testid={`register-row-${entry.id}`}>
+              <td><button type="button" className="btn btn-link" onClick={() => onSelect(entry)}>{entry.code}</button></td>
+              <td>{entry.subject}</td>
+              <td>{entry.period}</td>
+              <td>{entry.revision ?? '—'}</td>
+              <td>{entry.status}</td>
+              <td>{entry.dueDate ?? '—'}{overdue ? ` · ${t('po termínu', 'overdue')}` : ''}</td>
+              <td>{entry.preparedBy ?? '—'} / {entry.approvedBy ?? '—'}</td>
+              <td>{entry.reference ?? '—'}</td>
+              <td>{entry.answer ?? '—'}</td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onChanged: () => void; onClose: () => void }) {
+  const { t } = useLanguage()
+  const [timeline, setTimeline] = useState<TimelineEvent[] | Failure | null>(null)
+  const [revisions, setRevisions] = useState<RegisterEntry[] | null>(null)
+  const [artefact, setArtefact] = useState<Artefact | Failure | null>(null)
+
+  useEffect(() => {
+    let active = true
+    loadTimeline(entry).then(r => { if (active) setTimeline(r.ok ? r.events : r) })
+    loadRevisions(entry).then(r => { if (active) setRevisions(r.ok ? r.revisions : null) })
+    return () => { active = false }
+  }, [entry])
+
+  const download = async () => {
+    const result = await downloadArtefact(entry)
+    setArtefact(result.ok ? result.artefact : result)
+    if (result.ok) saveText(result.artefact.fileName, result.artefact.text, 'text/plain;charset=utf-8')
+  }
+
+  return (
+    <section className="card" style={{ padding: 16 }} aria-labelledby="detail-heading">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <h2 id="detail-heading">{entry.code} · {entry.period}{entry.revision !== null ? ` · ${t('revize', 'revision')} ${entry.revision}` : ''}</h2>
+        <button type="button" className="btn btn-secondary" onClick={onClose}>{t('Zavřít', 'Close')}</button>
+      </div>
+      <p>{t('Stav', 'Status')}: <strong>{entry.status}</strong>{entry.hash ? <> · SHA-256 <code>{entry.hash}</code></> : null}</p>
+
+      {hasArtefact(entry) && <div style={{ marginBottom: 12 }}>
+        <button type="button" className="btn btn-secondary" onClick={() => void download()}>
+          {t('Stáhnout přesně to, co bylo schváleno', 'Download exactly what was approved')}
+        </button>
+        {artefact && ('ok' in artefact
+          ? <p role="alert">{t('Stažení selhalo', 'Download failed')} ({artefact.status}){artefact.message ? `: ${artefact.message}` : ''}</p>
+          : <p role="status">{artefact.verified
+            ? t('Otisk souboru odpovídá schválenému otisku.', 'The file hash matches the attested hash.')
+            : artefact.sha256 === null
+            ? t('Prohlížeč zde nemůže spočítat otisk (chybí Web Crypto); soubor NENÍ ověřen.', 'This browser cannot hash here (no Web Crypto); the file is NOT verified.')
+            : t(`POZOR: otisk staženého souboru (${artefact.sha256}) neodpovídá schválenému (${artefact.expected ?? 'neuveden'}).`,
+              `WARNING: the downloaded file hash (${artefact.sha256}) does not match the attested one (${artefact.expected ?? 'none'}).`)}</p>)}
+      </div>}
+
+      <h3>{t('Auditní stopa', 'Audit trail')}</h3>
+      {timeline === null ? <p role="status">{t('Načítání…', 'Loading…')}</p>
+        : 'ok' in timeline ? <SourceFailure failure={timeline} service={entry.source} />
+        : timeline.length === 0 ? <p>{t('Bez záznamu.', 'No record.')}</p>
+        : <ol>{timeline.map((e, i) => (
+          <li key={`${e.kind}-${i}`}>
+            <time dateTime={e.at}>{e.at.replace('T', ' ').slice(0, 19)}</time> · <strong>{e.kind}</strong>
+            {e.actor ? ` · ${e.actor}` : ''}{e.detail ? ` · ${e.detail}` : ''}
+          </li>))}</ol>}
+
+      {revisions && revisions.length > 1 && <>
+        <h3>{t('Revize téhož výkazu a období (opravy)', 'Revisions of the same return and period (corrections)')}</h3>
+        <ul>{revisions.map(r => (
+          <li key={r.id} aria-current={r.id === entry.id}>
+            {t('revize', 'revision')} {r.revision} · {r.status}{r.reference ? ` · ${r.reference}` : ''}{r.answer ? ` · ${r.answer}` : ''}
+            {r.id === entry.id ? ` · ${t('(tato)', '(this one)')}` : ''}
+          </li>))}</ul>
+      </>}
+
+      {entry.source === 'finrep' && <Can permission="finrep-submissions:operate"><FinrepActions entry={entry} onChanged={onChanged} /></Can>}
+      {entry.source === 'statutory' && <p>
+        <Link href="/regulatory/statutory-returns">{t('Schválení a záznam podání statutárních výkazů', 'Approve and record statutory returns')}</Link>
+      </p>}
+    </section>
+  )
+}
+
+/** FINREP/COREP lifecycle: package → a second person approves → submit → regulator's answer. */
+function FinrepActions({ entry, onChanged }: { entry: RegisterEntry; onChanged: () => void }) {
+  const { t } = useLanguage()
+  const { data: session } = useSession()
+  const [busy, setBusy] = useState(false)
+  const [outcome, setOutcome] = useState<string | null>(null)
+  const [reference, setReference] = useState('')
+  const [message, setMessage] = useState('')
+  const me = [session?.user?.id, session?.user?.name].filter(Boolean)
+  const isPackager = Boolean(entry.preparedBy && me.includes(entry.preparedBy))
+
+  const run = async (action: FinrepAction) => {
+    setBusy(true)
+    const result = await runFinrepAction(action)
+    setBusy(false)
+    if (result.ok) { setOutcome(t('Hotovo.', 'Done.')); onChanged(); return }
+    const why = result.status === 403 ? t('Odmítnuto: chybí oprávnění, nebo jste balíček sami připravili (čtyři oči).', 'Refused: no permission, or you packaged it yourself (four eyes).')
+      : result.status === 409 ? t('Odmítnuto stavem podání.', 'Refused by the submission state.')
+      : t('Akce selhala.', 'Action failed.')
+    setOutcome(`${why}${result.message ? ` ${result.message}` : ''}`)
+  }
+
+  let controls: React.ReactNode = null
+  switch (entry.status) {
+    case 'DRAFT':
+      controls = <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run({ kind: 'package', id: entry.id })}>
+        {t('Zmrazit čísla a zabalit', 'Freeze figures and package')}</button>
+      break
+    case 'PACKAGED':
+      controls = isPackager
+        ? <p>{t('Balíček jste připravili vy; schválit ho musí jiná osoba (čtyři oči).', 'You packaged this; another person must approve it (four eyes).')}</p>
+        : <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run({ kind: 'approve', id: entry.id })}>
+          {t('Schválit (druhá osoba)', 'Approve (second person)')}</button>
+      break
+    case 'APPROVED':
+      controls = <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run({ kind: 'submit', id: entry.id })}>
+        {t('Odeslat regulátorovi', 'Submit to the regulator')}</button>
+      break
+    case 'SUBMITTED':
+      controls = <>
+        <input aria-label={t('Reference odpovědi ČNB', 'ČNB answer reference')} value={reference} onChange={e => setReference(e.target.value)} />
+        <input aria-label={t('Zpráva regulátora', 'Regulator message')} value={message} onChange={e => setMessage(e.target.value)} />
+        <button type="button" className="btn btn-secondary" disabled={busy || !reference.trim()}
+          onClick={() => void run({ kind: 'acknowledgement', id: entry.id, accepted: true, reference: reference.trim(), message })}>{t('Přijato', 'Accepted')}</button>
+        <button type="button" className="btn btn-secondary" disabled={busy || !reference.trim()}
+          onClick={() => void run({ kind: 'acknowledgement', id: entry.id, accepted: false, reference: reference.trim(), message })}>{t('Zamítnuto', 'Rejected')}</button>
+      </>
+      break
+    case 'OUTCOME_UNKNOWN':
+      controls = <p role="status">{t('Výsledek přenosu je nejistý. Ověřte u ČNB a nechte administrátora podání sesouhlasit; znovu odeslat nelze.',
+        'The transmission outcome is uncertain. Check with ČNB and have an administrator reconcile it; it cannot be resubmitted.')}</p>
+      break
+  }
+  if (!controls) return null
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, alignItems: 'center' }}>
+      {controls}
+      {outcome && <p role="status" style={{ flexBasis: '100%' }}>{outcome}</p>}
+    </div>
+  )
+}
+
+function saveText(fileName: string, text: string, type: string) {
+  const href = URL.createObjectURL(new Blob([text], { type }))
+  const a = document.createElement('a')
+  a.href = href
+  a.download = fileName
+  a.click()
+  URL.revokeObjectURL(href)
+}

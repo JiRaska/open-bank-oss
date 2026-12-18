@@ -154,6 +154,7 @@ class SubmissionTransmitter(
         reportingFrameworkVersion = requireNotNull(reportingFrameworkVersion),
         taxonomyVersion = requireNotNull(taxonomyVersion),
         packageHash = requireNotNull(packageHash),
+        content = requireNotNull(packageContent) { "an approved package always carries its frozen content" },
     )
 
     private suspend fun reload(id: UUID): SupervisorySubmission = requireNotNull(repository.findById(id))
