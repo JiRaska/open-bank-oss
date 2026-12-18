@@ -53,6 +53,9 @@ duplicate openbank-party-service PartyStatus  # #13441
 duplicate openbank-party-service PartyType  # #13441
 duplicate openbank-product-catalog CardNetwork  # #13438
 duplicate openbank-regulatory-obligations-watcher SourceOutcome  # #16754
+duplicate openbank-vuln-intel-watcher FindingDisposition  # #19202
+duplicate openbank-regulatory-obligations-watcher FindingDisposition  # #19202
+duplicate openbank-vuln-intel-watcher SourceOutcome  # #19202
 duplicate openbank-release-steward FindingStatus  # #13441
 duplicate openbank-risk-engine CurveIndex  # #13434
 duplicate openbank-tax-reporting-service ReturnEventKind  # #13441

@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.3](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.2...transaction-service-v2.5.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **transaction:** show both booked FX legs in statements ([#19052](https://github.com/JiRaska/open-bank-oss/issues/19052)) ([8472688](https://github.com/JiRaska/open-bank-oss/commit/84726881a4d56923b768c715f684824ed6ba5d08))
+
 ## [2.5.2](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.1...transaction-service-v2.5.2) (2026-12-15)
 
 

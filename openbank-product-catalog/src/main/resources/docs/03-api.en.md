@@ -20,7 +20,13 @@ Add fixed-rate savings definitions to `catalog-seeds/banking/deposits.json` in
 Product Catalog. The definition includes the code, display name, effective date
 at midnight UTC, deposit v3 attributes and explicit price components. The banking
 pack creates a draft only. A checker publishes it through the usual catalog
-workflow. Removing a seed entry does not retire an existing revision.
+workflow. Removing or editing a seed entry does not change an existing revision.
+
+An entry may carry `behaviour`, a product IR document (ADR-0352). Its product code,
+currency, interest rate and day count must match the entry, or the service refuses to start. The
+draft is then publishable only through `publish-ir`, with its simulation and signature.
+`openbank.catalog.deposit-definitions` selects the file. `deposits-sandbox.json` holds
+a synthetic product for a sandbox and is not loaded by default.
 
 Use the specification UUID as the account product ID. The v1 get-by-ID endpoint
 exposes a read-only view only when a revision is effective. The v2 published
@@ -201,7 +207,8 @@ The signer is selected by `openbank.catalog.ir-signing.mode`: `disabled` (the de
 answers 409 and nothing is signed), `openbao` (OpenBao Transit `sign` on a dedicated key; the only
 deployment shape) or `hmac` (a shared-secret adapter accepted only in the dev and test launch modes;
 a production launch with it refuses to boot). Only a verified human may call `publish-ir`; the
-service checks this itself, independently of the OPA decision. A consumer verifies the signature with its own pinned-revision
+service checks this itself, independently of the OPA decision. A request by the draft author is
+refused before simulation or signing. A consumer verifies the signature with its own pinned-revision
 loader before evaluating a revision: it pins all five envelope fields, and any mismatch, missing
 copy or invalid signature fails closed (no evaluation, no posting), each counted as its own
 `outcome` of `openbank_product_revision_load_total` (`identity_mismatch` for a substituted

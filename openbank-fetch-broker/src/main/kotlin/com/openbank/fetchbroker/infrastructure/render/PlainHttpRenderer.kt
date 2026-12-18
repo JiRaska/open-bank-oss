@@ -22,7 +22,12 @@ import java.nio.charset.Charset
 /**
  * Default renderer (ADR-0387 D3): GET via [SafeHttpClient][com.openbank.libs.security.SafeHttpClient],
  * redirects followed only while every hop stays on the charter allowlist, robots.txt checked on
- * every hop, text extracted in-cluster (HTML, PDF, plain text).
+ * every hop, text extracted in-cluster (HTML, PDF, plain text, JSON).
+ *
+ * JSON (`application/json`, or any `+json` type) is passed through as text, never parsed or
+ * evaluated here: it is untrusted data exactly like page text and is wrapped in the same envelope.
+ * It exists for structured public advisory APIs such as OSV (ADR-0408 D4); the per-charter host
+ * allowlist, GET-only rule and no-query-string rule are unchanged, so it widens no reach.
  */
 class PlainHttpRenderer(
     private val transport: HttpTransport,
@@ -73,10 +78,16 @@ class PlainHttpRenderer(
                 extractor.extract(resp.body) ?: return RenderResult.NotRenderable("unreadable pdf")
             }
             contentType.startsWith("text/plain") -> decode(resp, contentType)
+            isJson(contentType) -> decode(resp, contentType)
             else -> return RenderResult.NotRenderable("unsupported content type")
         }
         if (text.isBlank()) return RenderResult.NotRenderable("no extractable text")
         return RenderResult.Rendered(uri.toString(), resp.body, text.replace("\u0000", ""))
+    }
+
+    private fun isJson(contentType: String): Boolean {
+        val mime = contentType.substringBefore(';').trim()
+        return mime == "application/json" || (mime.startsWith("application/") && mime.endsWith("+json"))
     }
 
     private fun decode(resp: EgressResponse, contentType: String): String {
@@ -91,6 +102,7 @@ class PlainHttpRenderer(
         private const val MAX_HOPS = 5
         private const val HTTP_OK = 200
         private val REDIRECTS = setOf(301, 302, 303, 307, 308)
-        private const val ACCEPT = "text/html,application/xhtml+xml,application/pdf,text/plain;q=0.8"
+        private const val ACCEPT =
+            "text/html,application/xhtml+xml,application/pdf,application/json,text/plain;q=0.8"
     }
 }

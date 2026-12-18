@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import RegulatoryPage from '@/app/regulatory/page'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 
+// These tests count the preview's own requests; the overdue panel has its own suite.
+vi.mock('@/components/regulatory/OverduePanel', () => ({ OverduePanel: () => null }))
+
 function finrepResponse(templateId: string) {
   const cellsByTemplate: Record<string, Array<{ rowRef: string; colRef: string; value: number; currency: string }>> = {
     'F01.01': [{ rowRef: 'r0380', colRef: 'c0010', value: 1250.5, currency: 'CZK' }],
