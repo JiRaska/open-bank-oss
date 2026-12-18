@@ -35,7 +35,8 @@ info:
   # 1.34 -> 1.35: additive authorization — front-line staff (ROLE_OPERATOR, ROLE_SUPERVISOR) may
   # read protected-account requests, file one for the client and record the client's withdrawal;
   # the court notice and every decision stay with the legal roles.
-  version: 1.35.0
+  # 1.35 -> 1.36 (#18989): document the pagination fields already returned on the wire.
+  version: 1.36.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -2527,12 +2528,18 @@ components:
 
     CursorPagination:
       type: object
+      required: [limit, hasNextPage]
       properties:
+        limit:
+          type: integer
+          minimum: 1
+          description: Effective page size after applying the operation's limits.
+        hasNextPage:
+          type: boolean
+          description: Whether another page is available.
         nextCursor:
           type: string
-          nullable: true
-        hasMore:
-          type: boolean
+          description: Opaque cursor for the following page, omitted on the last page.
 
     ApiError:
       type: object

@@ -380,7 +380,11 @@ select_modules() {
       # step left to exercise) -- exercising the entire recipe on a single job.
       # Skip the canary if a real service is already in the matrix (it validates
       # the recipe too).
-      if [ -z "${CHANGED// /}" ] && recipe_path_changed "$FILES"; then
+      if grep -Fxq '.github/scripts/service-ci-steps/prewarm-public-images.sh' <<< "$FILES"; then
+        # The generic library canary never executes the hosted image pre-warm step.
+        echo "Decision: hosted image pre-warm changed -> build canary openbank-statement-service."
+        CHANGED="$CHANGED openbank-statement-service"
+      elif [ -z "${CHANGED// /}" ] && recipe_path_changed "$FILES"; then
         echo "Decision: recipe-only change -> build canary openbank-libs."
         CHANGED="openbank-libs"
       fi
@@ -586,6 +590,76 @@ self_test() {
   sg_do add e2e/mcp-harness/example.unknown && sg_do commit -q -m unknown-harness-input || return 1
   expect pr-unknown-mcp-harness-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
   expect push-unknown-mcp-harness-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-benchmark-tooling || return 1
+  mkdir -p "$repo/perf/"{profiles,scripts,tests}
+  printf '%s\n' '# Soak schedule' > "$repo/perf/profiles/soak.md"
+  printf '%s\n' 'print("schedule")' > "$repo/perf/scripts/soak.py"
+  printf '%s\n' 'import unittest' > "$repo/perf/tests/test_soak.py"
+  sg_do add perf/profiles/soak.md perf/scripts/soak.py perf/tests/test_soak.py &&
+    sg_do commit -q -m benchmark-tooling || return 1
+  expect pr-benchmark-tooling-no-jvm-reader "" "$(run pull_request)"
+  expect push-benchmark-tooling-no-jvm-reader "" "$(run push)"
+  printf '%s\n' 'val fixture = File("../perf/profiles/soak.md").readText()' >> "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
+  printf '%s\n' 'tasks.named("processResources") { from(rootProject.file(".")) { include("perf/scripts/*.py") } }' > "$repo/openbank-b-service/build.gradle.kts"
+  expect pr-benchmark-tooling-preserves-jvm-readers "openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-benchmark-tooling-preserves-jvm-readers "openbank-b-service openbank-c-service " "$(run push)"
+  printf '%s\n' 'tasks.named("processResources") { from(rootProject.file(dynamicPath)) }' > "$repo/openbank-b-service/build.gradle.kts"
+  local benchmark_event
+  for benchmark_event in pull_request push; do
+    if fixture_select "$benchmark_event" || [ -e "$out/changed.txt" ]; then
+      echo "SELF-TEST FAIL: unreadable benchmark resource scope emitted a $benchmark_event matrix"
+      rc=1
+    else
+      echo "ok: unreadable benchmark resource scope rejected on $benchmark_event"
+    fi
+  done
+  sg_do restore openbank-b-service/build.gradle.kts openbank-c-service/src/test/kotlin/Scan.kt || return 1
+  echo 'profile: unknown' > "$repo/perf/profiles/nested.yaml"
+  sg_do add perf/profiles/nested.yaml && sg_do commit -q -m unknown-benchmark-input || return 1
+  expect pr-unknown-benchmark-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-unknown-benchmark-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-owned-transaction-read-perf || return 1
+  mkdir -p "$repo/perf/k6" "$repo/perf/profiles"
+  for f in perf/k6/owned-transaction-read.js perf/k6/owned-transaction-read.test.cjs \
+    perf/profiles/adr-0356-owned-transaction-read.md; do
+    echo x > "$repo/$f"
+    sg_do add "$f" || return 1
+  done
+  sg_do commit -q -m owned-transaction-read-perf || return 1
+  expect pr-owned-transaction-read-perf-builds-no-gradle-module "" "$(run pull_request)"
+  expect push-owned-transaction-read-perf-builds-no-gradle-module "" "$(run push)"
+  printf '%s\n' 'val perf = java.io.File("../perf/k6/owned-transaction-read.js")' >> "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
+  expect pr-owned-transaction-read-perf-selects-direct-reader "openbank-c-service " "$(run pull_request)"
+  expect push-owned-transaction-read-perf-selects-direct-reader "openbank-c-service " "$(run push)"
+  sg_do restore openbank-c-service/src/test/kotlin/Scan.kt || return 1
+  echo x > "$repo/perf/k6/unknown.cjs"
+  sg_do add perf/k6/unknown.cjs && sg_do commit -q -m unknown-perf-input || return 1
+  expect pr-unknown-perf-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-unknown-perf-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-historical-statement-tools || return 1
+  mkdir -p "$repo/scripts/statements/owner-export"
+  printf '%s\n' 'SELECT 1;' > "$repo/scripts/statements/owner-export/statement-registry.sql"
+  printf '%s\n' '# Standalone planner' > "$repo/scripts/statements/historical_backfill_plan.py"
+  sg_do add scripts/statements/historical_backfill_plan.py scripts/statements/owner-export/statement-registry.sql &&
+    sg_do commit -q -m historical-tools || return 1
+  expect pr-historical-tools-no-jvm-reader "" "$(run pull_request)"
+  expect push-historical-tools-no-jvm-reader "" "$(run push)"
+  printf '%s\n' 'val fixture = File("../scripts/statements/historical_backfill_plan.py").readText()' >> "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
+  printf '%s\n' 'tasks.named("processResources") { from(rootProject.file(".")) { include("scripts/statements/owner-export/*.sql") } }' > "$repo/openbank-b-service/build.gradle.kts"
+  expect pr-historical-tools-preserve-readers "openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-historical-tools-preserve-readers "openbank-b-service openbank-c-service " "$(run push)"
+  sg_do restore openbank-b-service/build.gradle.kts openbank-c-service/src/test/kotlin/Scan.kt || return 1
+  rm "$repo/scripts/statements/historical_backfill_plan.py"
+  ln -s owner-export/statement-registry.sql "$repo/scripts/statements/historical_backfill_plan.py"
+  sg_do add scripts/statements/historical_backfill_plan.py && sg_do commit -q -m historical-tool-symlink || return 1
+  expect pr-historical-tool-symlink-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-historical-tool-symlink-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-unknown-historical-statement-tool || return 1
+  mkdir -p "$repo/scripts/statements/owner-export"
+  printf '%s\n' 'SELECT 1;' > "$repo/scripts/statements/owner-export/unknown.sql"
+  sg_do add scripts/statements/owner-export/unknown.sql && sg_do commit -q -m unknown-historical-tool || return 1
+  expect pr-unknown-historical-tool-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-unknown-historical-tool-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
   # Negative control: .dockerignore is an image input and stays full-fleet.
   pr_from_base pr-dockerignore || return 1
   echo x >> "$repo/.dockerignore"; sg_do commit -q -am di || return 1
@@ -606,7 +680,7 @@ self_test() {
   echo y >> "$repo/.gitleaks.toml"; sg_do commit -q -am glr || return 1
   expect pr-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run pull_request)"
   expect push-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run push)"
-  echo "SUBJECTS=25  # scenarios exercised"
+  echo "SUBJECTS=53  # scenarios exercised"
   return $rc
 }
 

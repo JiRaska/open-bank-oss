@@ -50,7 +50,7 @@ class AccountDirectoryAdapter : AccountDirectoryPort {
                         currency = row.currencyCode ?: missingField("currencyCode"),
                     )
                 },
-                nextCursor = page.pagination?.nextCursor?.takeIf { page.pagination?.hasMore == true },
+                nextCursor = page.pagination?.nextCursor?.takeIf { page.pagination?.hasNextPage == true },
             )
         }
             // NOT fail-open: an empty page is only a valid answer to a SUCCESSFUL call. Swallowing

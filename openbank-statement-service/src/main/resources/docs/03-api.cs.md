@@ -59,7 +59,7 @@ Ad-hoc, **bez sekvence informativní** export pro libovolný rozsah dat (právn�
 Nedávné plánované/manuální close runs, nejnovější první. Query `limit` (výchozí 20). `200` → pole `CloseRun`.
 
 ### `POST /api/v1/statements/close-runs`
-Spustí manuální dohánějící průchod uzávěrkou nyní (operátorský retry). Provede plný self-healing průchod; selhání per-kapsa jsou izolována, zaznamenána a emitována jako `period.close_failed`. `202` → provedený `CloseRun`.
+Spustí manuální dohánějící průchod uzávěrkou nyní (operátorský retry). Provede plný self-healing průchod; selhání per-kapsa jsou izolována, zaznamenána a emitována jako `period.close_failed`. `202` → provedený `CloseRun`. Pokud se měsíc nepodaří uzavřít, novější měsíce stejné měnové složky počkají na další běh. Ostatní složky se zpracují dál.
 
 ### `GET /api/v1/statements/close-runs/latest`
 Nejnovější close run. `200` → `CloseRun`; `204` → kadence nikdy neběžela.

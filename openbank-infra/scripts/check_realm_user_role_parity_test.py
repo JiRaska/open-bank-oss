@@ -85,13 +85,29 @@ class UserRoleParity(unittest.TestCase):
 
     def test_live_edge_without_profile_scope_fails(self):
         scopes = {"openbank-edge": ["openid", "roles"], "openbank-services": ["openid", "profile"],
-                  "openbank-interest": ["openid", "profile"]}
+                  "openbank-interest": ["openid", "profile", "catalog:read"]}
         rc, err, rep = run(template_snapshot(), scopes)
         self.assertEqual(rc, 1, err)
         self.assertEqual(rep["clientScopes"]["openbank"]["missingProfileScope"], ["openbank-edge"])
         scopes["openbank-edge"].append("profile")
         rc, err, _ = run(template_snapshot(), scopes)
         self.assertEqual(rc, 0, err)
+
+    def test_live_interest_without_exact_catalog_default_scope_fails(self):
+        scopes = {"openbank-interest": ["profile", "roles", "catalog:read-extra"],
+                  "openbank-services": ["profile", "roles"]}
+        rc, err, rep = run(template_snapshot(), scopes)
+        self.assertEqual(rc, 1, err)
+        self.assertIn("client `openbank-interest` has no `catalog:read` default scope", err)
+        scope_report = rep["clientScopes"]["openbank"]
+        self.assertEqual(scope_report["missingProfileScope"], [])
+        self.assertEqual(scope_report["checkedCatalogReaders"], ["openbank-interest"])
+        self.assertEqual(scope_report["missingCatalogReadScope"], ["openbank-interest"])
+
+        scopes["openbank-interest"].append("catalog:read")
+        rc, err, rep = run(template_snapshot(), scopes)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(rep["clientScopes"]["openbank"]["missingCatalogReadScope"], [])
 
     def test_merge_recorder_ci_is_declared_with_least_privilege(self):
         template = json.loads(TEMPLATE.read_text())

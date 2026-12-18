@@ -210,6 +210,50 @@ class PerformanceStageTests(unittest.TestCase):
         self.assertEqual(len(result["sources"][0]["missing"]), 1)
         self.assertNotIn("/runs/99/artifacts", " ".join(self.reads))
 
+    def test_money_path_only_night_keeps_tuesday_advisory_provenance(self):
+        self.module()
+        weekly = run(200, "perf-baseline.yml", start="2026-10-06T04:00:00Z",
+                     updated_at="2026-10-06T04:12:00Z")
+        latest = run(201, "perf-baseline.yml", start="2026-10-07T04:00:00Z",
+                     updated_at="2026-10-07T04:12:00Z")
+        self.add_run(weekly)
+        self.add_run(latest)
+        self.jobs[200].append({"name": "k6 module read baseline (account)",
+                               "started_at": weekly["run_started_at"], "conclusion": "success"})
+        marker = {"name": "Record money-path-only baseline schedule",
+                  "status": "completed", "conclusion": "success"}
+        self.jobs[201].append({"name": "k6 money-path read baseline",
+                               "started_at": latest["run_started_at"], "conclusion": "success",
+                               "steps": [marker]})
+        self.artifact(weekly, "openbank-account-service", identifier=2001, baseline="account",
+                      observed="2026-10-06T04:10:00Z", created="2026-10-06T04:11:00Z")
+        self.artifact(latest, "openbank-money-path", identifier=2010, baseline="common",
+                      observed="2026-10-07T04:10:00Z", created="2026-10-07T04:11:00Z")
+
+        result = self.collect()
+        selections = {entry["scenario_id"]: source["run_id"] for source in result["sources"]
+                      for entry in source["selected"]}
+        self.assertEqual(selections, {"money-path-smoke": 201,
+                                      "openbank-account-service-account-read-baseline": 200})
+
+        advisory = json.loads(result["payloads"][
+            "openbank-admin-ui/perf-artifacts/openbank-account-service-account-read-baseline-summary.json.run.json"
+        ])
+        self.assertEqual(advisory["run"]["id"], "200")
+        self.assertEqual(advisory["run"]["observedAt"], "2026-10-06T04:10:00Z")
+
+        for event, verdict in (("schedule", "skipped"), ("workflow_dispatch", "success")):
+            with self.subTest(event=event, verdict=verdict):
+                latest["event"] = event
+                marker["conclusion"] = verdict
+                self.reads.clear()
+                result = self.collect()
+                baseline = result["sources"][1]
+                self.assertEqual(baseline["run_id"], 201)
+                self.assertEqual([entry["scenario_id"] for entry in baseline["missing"]],
+                                 ["openbank-account-service-account-read-baseline"])
+                self.assertNotIn("/runs/200/artifacts", " ".join(self.reads))
+
     def test_not_run_baseline_and_unambiguous_module_are_preserved(self):
         self.module()
         metadata = run(200, "perf-baseline.yml")

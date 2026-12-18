@@ -550,6 +550,11 @@ class ThinCalleeTest(unittest.TestCase):
     BODIES['remote-build-cache.sh'] = ('build', 'Remote build cache', '43cb4b6590ef527c4abce2ec83f6e83d4ef6ee83e627f01341af44f32911b9db', {'W': '${{ secrets.GRADLE_CACHE_WRITE_PASSWORD }}', 'R': '${{ vars.GRADLE_CACHE_READ_PASSWORD }}', 'U': '${{ vars.GRADLE_CACHE_URL }}', 'H': '${{ inputs.ref }}'})
     # ADR-0363: moved out of _service-ci.yml to keep the expanded workflow under GitHub's size cap.
     BODIES['normalize-docker-host.sh'] = ('build', 'Normalize DOCKER_HOST for Testcontainers (#873)', 'cf2a15eb444b685022dee8e51ff33ee6e272deff6c0cf3906ef6bed59896d40d', {})
+    BODIES['prewarm-public-images.sh'] = (
+        'build', 'Pre-warm pinned public images for hosted PR builds',
+        '84b698f3c388ea6be6d4f5c7d07bd0775d41854148b5902d2e564126e6b36e5d',
+        {'SERVICE': '${{ inputs.service }}'},
+    )
     BODIES['raise-aio-max-nr.sh'] = ('build', 'Raise fs.aio-max-nr for Testcontainers (best-effort, Linux)', 'cf7efcaf05b267fefc5391618ff23635c488646e3c7f6453a24b6655695d4f9b', {})
     BODIES['prepare-context-test-ordering.sh'] = ('build', 'Prepare optional context test ordering', 'a592149ff7072b1be28d542bbbb4ff2550d7e239846b38bf3bb14fcbb9b594cb', {'GH_TOKEN': '${{ github.token }}'})
     BODIES['package-context-deployment.sh'] = ('build', 'Package verified context deployment build', '1e6347bdc66a8cb96f6e440a68ce73ef2ccd693f2099646d9e675e9361ce8a55', {'ANALYTICS_SINK_TYPE': 'clickhouse', 'AGENT_SVID_NONCE_STORE': 'redis'})
@@ -594,6 +599,10 @@ class ThinCalleeTest(unittest.TestCase):
                 subprocess.run(['bash', '-n', str(path)], check=True)
                 step = next(s for s in workflow['jobs'][job]['steps'] if s.get('name') == name)
                 expected = f'bash -e "$SERVICE_CI_HELPERS/{filename}"'
+                if filename == 'prewarm-public-images.sh':
+                    self.assertIn("github.event_name == 'pull_request'", step['if'])
+                    self.assertIn("runner.environment == 'github-hosted'", step['if'])
+                    self.assertEqual(step['env'], bindings)
                 if filename == 'consumer-pact-handoff.sh':
                     expected += ' collect'
                 if filename == 'render-coverage-report.sh':

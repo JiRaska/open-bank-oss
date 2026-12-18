@@ -4,7 +4,6 @@
 
 package com.openbank.clients.account
 
-import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
@@ -13,7 +12,6 @@ import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountBalanceResponse
 import com.openbank.clients.account.model.AccountPage
 import com.openbank.clients.account.model.AccountResponse
-import com.openbank.clients.account.model.CursorPagination
 import com.openbank.clients.account.read.AccountReadApi
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.WebApplicationException
@@ -191,16 +189,6 @@ class AccountClient private constructor(
             .registerModule(JavaTimeModule())
             .enable(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-            // Provider spec drift: account-service serialises pagination as `hasNextPage`
-            // (plus `limit`) while the published CursorPagination declares `hasMore` — without
-            // the alias the generated property binds null and a multi-page run would silently
-            // stop after the first page. Tracked upstream as a provider follow-up.
-            .addMixIn(CursorPagination::class.java, CursorPaginationWireMixin::class.java)
-
-        private class CursorPaginationWireMixin {
-            @get:JsonAlias("hasNextPage")
-            val hasMore: Boolean? = null
-        }
 
         private fun readAccount(response: Response, status: Int): AccountResponse =
             readEntity(response, status, AccountResponse::class.java)
