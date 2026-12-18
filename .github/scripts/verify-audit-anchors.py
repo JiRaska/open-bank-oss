@@ -48,6 +48,7 @@ import datetime as dt
 import hashlib
 import json
 import pathlib
+import re
 import sys
 
 EXIT_VERIFIED = 0
@@ -56,6 +57,13 @@ EXIT_UNVERIFIABLE = 3
 EXIT_INPUT_ERROR = 4
 
 GENESIS_HASH = "0" * 64
+
+# The fixed literal LocalHmacAnchorSigner records. Compared exactly: keyId is NOT inside the signed
+# digest, so whoever edits the row chooses it, and a fuzzy match would hand them an exemption.
+HMAC_KEY_ID = "local-hmac-sha256"
+# KMS Sign returns the immutable key ARN. An alias or bare id names the same key to AWS while
+# comparing unequal to every pin here, so it is never accepted. Used with fullmatch only.
+KMS_KEY_ARN = re.compile(r"arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+")
 
 
 # ── canonical forms, re-implemented from the specification, not imported ──────────────────
@@ -91,6 +99,11 @@ def sha256_hex(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def epoch_millis(instant: dt.datetime) -> int:
+    """Instant.toEpochMilli, in integer arithmetic: float seconds can round across a millisecond."""
+    return (instant - dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)) // dt.timedelta(milliseconds=1)
+
+
 def anchor_digest(last_entry_id, last_record_hash, chained_count, chain_status, signed_at) -> str:
     """AuditAnchor.digest -- SHA-256 over the pipe-joined attested fields."""
     canonical = "|".join([
@@ -98,7 +111,7 @@ def anchor_digest(last_entry_id, last_record_hash, chained_count, chain_status, 
         last_record_hash or "",
         str(chained_count),
         chain_status,
-        str(int(signed_at.timestamp() * 1000)),
+        str(epoch_millis(signed_at)),
     ])
     return sha256_hex(canonical)
 
@@ -237,6 +250,7 @@ class Findings:
         self.rejections = []
         self.unverifiable = []
         self.verified = 0
+        self.excluded_hmac = 0
 
     def reject(self, message):
         self.rejections.append(message)
@@ -255,21 +269,38 @@ def is_symmetric_key_id(key_id: str) -> bool:
     platform's whole pre-cutover history as forged is a far more damaging error than declining
     to rule on it.
     """
-    lowered = key_id.strip().lower()
-    return lowered.startswith("local-") or "hmac" in lowered
+    return key_id == HMAC_KEY_ID
 
 
 def verify_anchor_bundle(
     anchors, public_key_pem, findings, public_key_id=None, public_keys=None,
-    dual_required_key_ids=None, trusted_ml_dsa_key_ids=None,
+    dual_required_key_ids=None, trusted_ml_dsa_key_ids=None, trusted_classical_key_ids=None,
+    exclude_hmac_prefix=False,
 ):
     """Recompute, signature-check and globally sequence-check every anchor.
 
     ``public_keys`` maps every immutable KMS key id to independently fetched PEM data. Keeping
     all generations in this one pass is load-bearing: splitting by key resets ``previous`` and
     makes a backwards re-anchor at rotation invisible.
+
+    ``anchors`` must be in capture order, oldest first; they are NOT re-sorted by ``signedAt``, which
+    whoever forges a classical signature chooses freely. Capture order is the producer's row order.
+    It is not signed either, so it is the same order the producer uses, not proof against someone who
+    rewrites the rows: ``dual_required_key_ids`` is what holds when the order itself is forged.
     """
-    ordered = sorted(anchors, key=lambda a: parse_instant(a["signedAt"]))
+    ordered = list(anchors)
+    first_kms = next(
+        (i for i, a in enumerate(ordered) if not is_symmetric_key_id(a.get("keyId") or "")),
+        len(ordered),
+    )
+    if dual_required_key_ids and ordered \
+            and (ordered[-1].get("keyId") or "") not in dual_required_key_ids:
+        # Without this, a window holding no dual anchor at all passes on legacy signatures.
+        findings.reject(
+            f"NEWEST ANCHOR IS NOT UNDER A DUAL-REQUIRED KEY: anchor "
+            f"signedAt={ordered[-1].get('signedAt')} keyId={ordered[-1].get('keyId')} -- dual "
+            f"enforcement is on, so capture must be running under a dual-required key"
+        )
     first_dual = next(
         (i for i, a in enumerate(ordered)
          if a.get("mlDsaSignature") is not None or a.get("mlDsaKeyId") is not None),
@@ -321,11 +352,28 @@ def verify_anchor_bundle(
         )
         # ADR-0403 D5 downgrade protection, mirroring AuditAnchorService.mlDsaVerdict: the ML-DSA
         # half is REQUIRED when the classical key is marked dual-required, or once the data holds
-        # a dual anchor (every later anchor, by position or by a higher chainedCount). Decided by
-        # key and by sequence, never by signedAt -- that is inside the digest and backdatable by
-        # whoever breaks the classical scheme.
+        # a dual anchor (every later anchor, by capture order or by a higher chainedCount), never by
+        # signedAt. An anchor with BOTH signatures stripped is the same downgrade.
         required = key_id in (dual_required_key_ids or set()) or after_cutover(anchor)
-        if not has_dual_material and required and signature:
+        symmetric = is_symmetric_key_id(key_id)
+        if symmetric and (has_dual_material or positions[id(anchor)] > first_kms):
+            findings.reject(
+                f"HMAC LABEL ON A KMS-ERA ANCHOR: {label} -- keyId is not covered by the signed "
+                f"digest, and an HMAC row can only precede the first KMS anchor and never carries "
+                f"ML-DSA fields, so this row was relabelled to escape verification"
+            )
+        elif not symmetric and not KMS_KEY_ARN.fullmatch(key_id):
+            findings.reject(
+                f"KEY ID IS NOT AN IMMUTABLE KMS KEY ARN: {label} keyId={key_id!r} -- KMS Sign "
+                f"records the key ARN; an alias, bare id or missing value was written afterwards"
+            )
+        elif not symmetric and trusted_classical_key_ids is not None \
+                and key_id not in trusted_classical_key_ids:
+            findings.reject(
+                f"UNTRUSTED CLASSICAL KEY: {label} keyId={key_id} -- not in the independently "
+                f"pinned classical key set"
+            )
+        elif not has_dual_material and required:
             findings.reject(
                 f"ML-DSA HALF MISSING (DOWNGRADE): {label} keyId={key_id} -- this anchor must "
                 f"carry an ML-DSA-87 signature (dual-required key, or after the first dual "
@@ -335,8 +383,7 @@ def verify_anchor_bundle(
         elif has_dual_material:
             classical_ok = None
             foreign_generation = public_keys is None and public_key_id and key_id != public_key_id
-            if signature and generation_key_pem and not is_symmetric_key_id(key_id) \
-                    and not foreign_generation:
+            if signature and generation_key_pem and not foreign_generation:
                 classical_ok = verify_signature(generation_key_pem, recomputed, signature)
             ml_dsa_ok = verify_ml_dsa_half(
                 anchor, recomputed, public_keys, findings, label, trusted_ml_dsa_key_ids
@@ -357,12 +404,14 @@ def verify_anchor_bundle(
                 pass  # verify_ml_dsa_half already recorded why it could not decide
             else:
                 findings.verified += 1
+        elif symmetric and exclude_hmac_prefix:
+            findings.excluded_hmac += 1
         elif not signature:
             findings.cannot_verify(
                 f"UNSIGNED ANCHOR: {label} -- captured with no signature, so it attests nothing "
                 f"a third party can check"
             )
-        elif is_symmetric_key_id(key_id):
+        elif symmetric:
             # NOT a rejection. A symmetric key cannot produce a signature any public key can
             # check, so this anchor is outside what a third party can decide -- calling it
             # TAMPERED would be a false accusation, and on this platform it would be levelled at
@@ -489,8 +538,10 @@ def verify_entries_against_anchors(entries, ordered_anchors, findings):
 
 def run(
     anchors, public_key_pem, entries, public_key_id=None, public_keys=None,
-    dual_required_key_ids=None, trusted_ml_dsa_key_ids=None,
+    dual_required_key_ids=None, trusted_ml_dsa_key_ids=None, trusted_classical_key_ids=None,
+    exclude_hmac_prefix=False,
 ):
+    """Verify ``anchors``, which must be in capture order, oldest first."""
     findings = Findings()
     if not anchors:
         findings.cannot_verify(
@@ -500,7 +551,7 @@ def run(
         return findings, EXIT_UNVERIFIABLE
     ordered = verify_anchor_bundle(
         anchors, public_key_pem, findings, public_key_id, public_keys, dual_required_key_ids,
-        trusted_ml_dsa_key_ids,
+        trusted_ml_dsa_key_ids, trusted_classical_key_ids, exclude_hmac_prefix,
     )
     if entries is not None:
         verify_entries_against_anchors(entries, ordered, findings)
@@ -518,7 +569,8 @@ def report(findings, code, anchors, entries):
         EXIT_UNVERIFIABLE: "UNVERIFIABLE",
     }[code]
     print(f"verdict: {verdict}")
-    print(f"anchors examined: {len(anchors)}  signature-verified: {findings.verified}")
+    print(f"anchors examined: {len(anchors)}  signature-verified: {findings.verified}  "
+          f"pre-KMS HMAC prefix excluded: {findings.excluded_hmac}")
     if entries is None:
         print("entries: NOT SUPPLIED -- the attested heads were not checked against a log. "
               "Signature validity alone does not establish that the log still matches.")
@@ -788,11 +840,35 @@ def self_test():
                 EXIT_TAMPERED, "UNTRUSTED ML-DSA KEY", required=[classical_id],
                 trusted=["arn:aws:kms:eu-north-1:000000000000:key/pinned-other"])
 
-    # 19. a legacy classical anchor under a key NOT marked dual-required still verifies.
+    # 19. a legacy classical anchor before the cutover still verifies, with enforcement on.
+    fresh_id = "arn:aws:kms:eu-north-1:000000000000:key/self-test-fresh"
+    keys[fresh_id] = pem
     legacy = make_anchor(clean)
     legacy["keyId"] = classical_id
-    expect_dual("legacy classical anchor still verifies", [legacy], EXIT_VERIFIED, "",
-                required=["arn:aws:kms:eu-north-1:000000000000:key/fresh-dual-only"])
+    current = make_dual(clean)
+    current["keyId"] = fresh_id
+    expect_dual("legacy classical anchor still verifies", [legacy, current], EXIT_VERIFIED, "",
+                required=[fresh_id])
+
+    # 20. ...but a window that never reached the dual-required key does not.
+    expect_dual("window without a dual-required anchor is rejected", [legacy], EXIT_TAMPERED,
+                "NEWEST ANCHOR IS NOT UNDER A DUAL-REQUIRED KEY", required=[fresh_id])
+
+    # 21. both halves stripped is the same downgrade, not a mere unsigned anchor.
+    bare = make_dual(clean)
+    bare["signature"] = bare["mlDsaSignature"] = bare["mlDsaKeyId"] = None
+    expect_dual("both signatures stripped under a dual-required key is rejected", [bare],
+                EXIT_TAMPERED, "ML-DSA HALF MISSING", required=[classical_id])
+
+    # 22-23. keyId is outside the signed digest: relabelling must never buy an exemption.
+    aliased = make_anchor(clean)
+    aliased["keyId"] = "arn:aws:kms:eu-north-1:000000000000:alias/audit"
+    expect_dual("alias-ARN keyId is rejected", [aliased], EXIT_TAMPERED,
+                "NOT AN IMMUTABLE KMS KEY ARN")
+    relabelled = make_anchor(clean)
+    relabelled["keyId"] = HMAC_KEY_ID
+    expect_dual("HMAC label after a KMS anchor is rejected", [legacy, relabelled], EXIT_TAMPERED,
+                "HMAC LABEL ON A KMS-ERA ANCHOR")
 
     if failures:
         print("\nSELF-TEST FAILED:", file=sys.stderr)
@@ -803,7 +879,7 @@ def self_test():
     # stopped constructing cases cannot read as a pass on the strength of the ones left.
     print(f"SUBJECTS={cases}")
     print(f"\nself-test: {cases}/{cases} cases behaved as specified "
-          "(4 acceptances, 11 rejections, 4 distinct UNVERIFIABLE outcomes)")
+          "(4 acceptances, 15 rejections, 4 distinct UNVERIFIABLE outcomes)")
     return 0
 
 
@@ -838,6 +914,20 @@ def main():
         help="JSON array file pinning the ML-DSA-87 key ids to trust; a dual anchor naming any "
              "other mlDsaKeyId is TAMPERED. Without it the manifest alone decides (offline use).",
     )
+    parser.add_argument(
+        "--classical-trusted-key-ids",
+        help="JSON array file pinning the classical KMS key ARNs to trust; an anchor naming any "
+             "other keyId is TAMPERED",
+    )
+    parser.add_argument(
+        "--order", choices=("id-desc", "id-asc"), default="id-desc",
+        help="order of the export array; the API returns newest first (id-desc)",
+    )
+    parser.add_argument(
+        "--exclude-hmac-prefix", action="store_true",
+        help="leave HMAC anchors captured before the first KMS anchor out of the claim instead of "
+             "reporting them UNVERIFIABLE; an HMAC anchor anywhere else is TAMPERED regardless",
+    )
     parser.add_argument("--public-key-id",
                         help="key id the --public-key belongs to; anchors signed by any other "
                              "generation are reported UNVERIFIABLE rather than invalid")
@@ -857,6 +947,8 @@ def main():
     if not isinstance(anchors, list):
         print("anchor export must be a JSON array of anchors", file=sys.stderr)
         sys.exit(EXIT_INPUT_ERROR)
+    if args.order == "id-desc":
+        anchors = anchors[::-1]
 
     entries = None
     if args.entries:
@@ -898,29 +990,36 @@ def main():
                 print(f"cannot read public key for {key_id} from {path}: {exc}", file=sys.stderr)
                 sys.exit(EXIT_INPUT_ERROR)
 
-    dual_required_key_ids = set()
-    if args.dual_required_key_ids:
-        configured = load_json(args.dual_required_key_ids, "dual-required key ids")
-        if not isinstance(configured, list) or not all(
-            isinstance(key_id, str) and key_id for key_id in configured
+    def load_pins(path, what):
+        if not path:
+            return None
+        pins = load_json(path, what)
+        if not isinstance(pins, list) or not all(
+            isinstance(k, str) and KMS_KEY_ARN.fullmatch(k) for k in pins
         ):
-            print("dual-required key ids must be a JSON array of non-empty strings", file=sys.stderr)
+            print(f"{what} must be a JSON array of immutable KMS key ARNs", file=sys.stderr)
             sys.exit(EXIT_INPUT_ERROR)
-        dual_required_key_ids = set(configured)
+        return set(pins)
 
-    trusted_ml_dsa_key_ids = None
-    if args.ml_dsa_trusted_key_ids:
-        pinned = load_json(args.ml_dsa_trusted_key_ids, "trusted ML-DSA key ids")
-        if not isinstance(pinned, list) or not all(isinstance(k, str) and k for k in pinned):
-            print("trusted ML-DSA key ids must be a JSON array of non-empty strings",
-                  file=sys.stderr)
-            sys.exit(EXIT_INPUT_ERROR)
-        trusted_ml_dsa_key_ids = set(pinned)
+    dual_required_key_ids = load_pins(args.dual_required_key_ids, "dual-required key ids") or set()
+    trusted_ml_dsa_key_ids = load_pins(args.ml_dsa_trusted_key_ids, "trusted ML-DSA key ids")
+    trusted_classical_key_ids = load_pins(
+        args.classical_trusted_key_ids, "trusted classical key ids")
+    if trusted_classical_key_ids is not None and (
+        not trusted_classical_key_ids or not dual_required_key_ids <= trusted_classical_key_ids
+    ):
+        print("trusted classical key ids must be non-empty and include every dual-required key",
+              file=sys.stderr)
+        sys.exit(EXIT_INPUT_ERROR)
+    if dual_required_key_ids and trusted_ml_dsa_key_ids is not None and not trusted_ml_dsa_key_ids:
+        print("dual-required key ids are set but no ML-DSA key is trusted", file=sys.stderr)
+        sys.exit(EXIT_INPUT_ERROR)
 
     try:
         findings, code = run(
             anchors, public_key_pem, entries, args.public_key_id, public_keys,
-            dual_required_key_ids, trusted_ml_dsa_key_ids,
+            dual_required_key_ids, trusted_ml_dsa_key_ids, trusted_classical_key_ids,
+            args.exclude_hmac_prefix,
         )
     except Exception as exc:
         print(f"malformed anchor or entry export: {exc}", file=sys.stderr)

@@ -2902,7 +2902,7 @@ gates:
     name: "offline audit-anchor verifier self-test (ADR-0031 D5)"
     group: security
     mode: enforced
-    min_subjects: 44   # 19 verifier cases (6 ADR-0403 D5 dual) + 25 live-wrapper/deployment regression tests
+    min_subjects: 57   # 23 verifier cases + 34 live-path tests (9 drive the workflow's own steps with curl/aws mocked)
     budget_seconds: 120   # includes the hash-pinned venv install of the ML-DSA backend
     rationale: "The offline anchor verifier is the only D5 control an auditor can run without trusting the bank, and nothing in CI can exercise it against production data; its rejection paths would otherwise be code that has never run, so a tool whose only observed behaviour is VERIFIED would read as tamper-evidence while being decoration — and the party it misleads is a regulator rather than a developer."
     review_after: "2027-02-21"

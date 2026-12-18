@@ -5,7 +5,7 @@
 # whose only observed behaviour is against data it wrote itself is decoration, not a control
 # (same lesson as verify-release-evidence.yml's zero-dispatch years, #4026). This workflow
 # closes that gap: once a week it exports the anchors from the LIVE sandbox audit-service,
-# fetches every named public key directly from AWS KMS through a separate read-only OIDC role,
+# fetches every pinned public key it needs directly from AWS KMS through a separate read-only OIDC role,
 # and runs the offline verifier against the real export.
 #
 # ACCESS PATTERN (reused, not invented): audit-service has no public ingress; it is reached
@@ -27,10 +27,12 @@
 #     fetched directly from AWS KMS, and the global sequence is sound across key rotations.
 #   * ADR-0403 D5 dual anchors verify BOTH halves (classical + ML-DSA-87, offline, keys from
 #     KMS). A classical generation in the dual-required set, or any anchor after the first dual
-#     one, with no valid ML-DSA half is TAMPERED (downgrade). Unsigned anchors are never VERIFIED. Pre-cutover HMAC anchors
-#     (keyId=local-hmac-sha256) are EXCLUDED from the claim: a shared secret is not third-party
-#     verifiable, and mixing them in would make every run
-#     UNVERIFIABLE. The attested window starts at the KMS cutover.
+#     one in capture order, with no valid ML-DSA half is TAMPERED (downgrade). Once that set is
+#     non-empty the newest anchor must be under one of its keys. Unsigned anchors never VERIFY.
+#   * keyId is not inside the signed digest, so it is checked against pinned key ARNs. HMAC anchors
+#     (keyId=local-hmac-sha256) are left out of the claim only BEFORE the first KMS anchor, because
+#     a shared secret is not third-party verifiable; anywhere else the label is TAMPERED. So the
+#     OLDEST rows of a window could still be relabelled out of the claim: the count is reported.
 #   * It does NOT prove an anchor exists for every hour (absence of an anchor cannot be
 #     rejected — check capture cadence separately, runbook §6.1), nor prove WHEN an anchor
 #     was signed (signedAt is the producer's claim, §6.2), nor that the log still matches the
@@ -72,6 +74,10 @@ env:
   # ([] before cutover). A dual anchor naming any other mlDsaKeyId is TAMPERED — the export is
   # evidence under test and never chooses its own trust anchor.
   AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS: ${{ vars.AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS }}
+  # Trust pin for the CLASSICAL half: every classical key ARN that may appear in the window (the
+  # legacy key and the fresh dual one). keyId is not covered by the signed digest, so an anchor
+  # naming anything else is TAMPERED. Must include every dual-required key.
+  AUDIT_ANCHOR_ATTESTATION_CLASSICAL_KEY_IDS: ${{ vars.AUDIT_ANCHOR_ATTESTATION_CLASSICAL_KEY_IDS }}
   # Sensitive client credentials and mTLS identity are deliberately NOT job/workflow env:
   # only the two consuming shell steps receive them, never an external action.
 
@@ -88,7 +94,7 @@ jobs:
     outputs:
       # VERIFIED | TAMPERED | UNVERIFIABLE | INPUT_ERROR | "" (job died before a verdict —
       # the raise-issue body distinguishes "could not verify" from "verified tamper-free").
-      verdict: ${{ steps.verify.outputs.verdict }}
+      verdict: ${{ steps.verify.outputs.verdict || steps.export.outputs.verdict }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -105,6 +111,7 @@ jobs:
           [ -n "${AUDIT_ANCHOR_ATTESTATION_AWS_REGION:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_AWS_REGION")
           [ -n "${AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS")
           [ -n "${AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_CLASSICAL_KEY_IDS:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_CLASSICAL_KEY_IDS")
           if ((${#missing[@]})); then
             echo "::error::Audit anchor attestation is UNCONFIGURED — missing: ${missing[*]}. This control cannot run and its absence must NOT read as a pass. Provision the dedicated CI client, mTLS identity and read-only KMS OIDC role; see docs/runbooks/0014-independent-audit-anchor-verification.md §8."
             exit 1
@@ -216,6 +223,7 @@ jobs:
           printf 'Authorization: Bearer %s' "$tok" > "$TOKEN_FILE"
 
       - name: Export anchors over mTLS
+        id: export
         env:
           OUT_DIR: ${{ runner.temp }}/anchor-attestation
           TOKEN_FILE: ${{ runner.temp }}/anchor-oidc-token
@@ -226,17 +234,18 @@ jobs:
           mkdir -p "$OUT_DIR"
           printf '%s' "$AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS" \
             > "$OUT_DIR/dual-required-key-ids.json"
-          jq -e 'type == "array" and all(.[]; type == "string" and length > 0)' \
-            "$OUT_DIR/dual-required-key-ids.json" >/dev/null \
-            || { echo "::error::dual-required key ids must be a JSON array ([] before cutover)"; exit 1; }
           printf '%s' "$AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS" > "$OUT_DIR/ml-dsa-trusted-key-ids.json"
+          printf '%s' "$AUDIT_ANCHOR_ATTESTATION_CLASSICAL_KEY_IDS" > "$OUT_DIR/classical-trusted-key-ids.json"
           # Immutable key ARNs only: an alias (alias/... or an ...:alias/... ARN) is mutable and
           # would also never equal the key ARN the anchors record, silently skipping the check.
-          for pin in dual-required-key-ids ml-dsa-trusted-key-ids; do
-            jq -e 'type == "array" and all(.[]; type == "string" and test("^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$"))' \
+          # \A and \z, not ^ and $: those also match around a newline.
+          for pin in dual-required-key-ids ml-dsa-trusted-key-ids classical-trusted-key-ids; do
+            jq -e 'type == "array" and all(.[]; type == "string" and test("\\Aarn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+\\z"))' \
               "$OUT_DIR/${pin}.json" >/dev/null \
               || { echo "::error::${pin} must be a JSON array of immutable KMS key ARNs (arn:aws:kms:<region>:<account>:key/<id>) — aliases are refused"; exit 1; }
           done
+          jq -e 'length > 0' "$OUT_DIR/classical-trusted-key-ids.json" >/dev/null \
+            || { echo "::error::no classical key is pinned — nothing could be verified"; exit 1; }
           TLS_DIR="${RUNNER_TEMP}/anchor-mtls"
           auth=(--header "@${TOKEN_FILE}")
           tls=(--proto '=https' --tlsv1.3 --cacert "$TLS_DIR/ca.crt" --cert "$TLS_DIR/client.crt" --key "$TLS_DIR/client.key")
@@ -247,18 +256,27 @@ jobs:
           jq -e 'type == "array"' "$OUT_DIR/anchors-export.json" >/dev/null \
             || { echo "::error::anchor export was not a JSON array — refusing to verify a malformed export"; exit 1; }
           total="$(jq length "$OUT_DIR/anchors-export.json")"
-          hmac_count="$(jq '[.[] | select(.keyId == "local-hmac-sha256")] | length' "$OUT_DIR/anchors-export.json")"
-          unsigned_count="$(jq '[.[] | select(.keyId != "local-hmac-sha256" and (.signature == null or .signature == ""))] | length' "$OUT_DIR/anchors-export.json")"
-          echo "exported ${total} anchors (${hmac_count} pre-cutover HMAC excluded; ${unsigned_count} unsigned KMS anchors included as UNVERIFIABLE)"
-          # HMAC history is outside third-party verification. Every other row, especially an
-          # unsigned or dual row, stays in this file and can therefore prevent VERIFIED.
-          jq '[.[] | select(.keyId != "local-hmac-sha256")]' \
-            "$OUT_DIR/anchors-export.json" > "$OUT_DIR/anchors-attestation.json"
-          # Classical generations named on the export, plus the PINNED ML-DSA-87 keys only. An
-          # mlDsaKeyId outside the pin is never fetched; the verifier rejects it as untrusted.
-          { jq -r '[.[] | select(.keyId != "local-hmac-sha256" and .signature != null and .signature != "") | .keyId] | unique | .[]' \
-              "$OUT_DIR/anchors-export.json"
-            jq -r '.[]' "$OUT_DIR/ml-dsa-trusted-key-ids.json"; } | sort -u > "$OUT_DIR/kms-key-ids.txt"
+          echo "exported ${total} anchors"
+          # keyId is NOT inside the signed digest, so it is attacker-controlled text. Every value
+          # must be the HMAC literal or a PINNED key ARN before anything reaches the AWS CLI, which
+          # would otherwise expand file:// and accept an alias or bare id for a pinned key. No row
+          # is dropped here: only the verifier sees the order that makes an HMAC row legitimate.
+          if ! jq -e --slurpfile pins "$OUT_DIR/classical-trusted-key-ids.json" \
+            'all(.[]; type == "object" and (.keyId as $k | $k == "local-hmac-sha256" or ($pins[0] | index([$k]) != null)))' \
+            "$OUT_DIR/anchors-export.json" >/dev/null; then
+            echo "::error::an anchor names a keyId that is neither the HMAC literal nor a pinned classical key ARN — TAMPERED (or a rotated key that has not been pinned yet)"
+            echo "verdict=TAMPERED" >> "$GITHUB_OUTPUT"
+            jq -n '{verdict: "TAMPERED", reason: "unpinned or malformed keyId in the export; no key was fetched"}' \
+              > "$OUT_DIR/verdict.json"
+            exit 1
+          fi
+          # The fetch list is emitted from the PINS, never from the export: pinned classical keys
+          # the window uses, plus every pinned ML-DSA-87 key.
+          jq -r --slurpfile anchors "$OUT_DIR/anchors-export.json" \
+            --slurpfile ml "$OUT_DIR/ml-dsa-trusted-key-ids.json" \
+            '([$anchors[0][].keyId] | unique) as $used
+             | [.[] | select(. as $k | $used | index([$k]) != null)] + $ml[0] | unique | .[]' \
+            "$OUT_DIR/classical-trusted-key-ids.json" > "$OUT_DIR/kms-key-ids.txt"
           echo "OUT_DIR=${OUT_DIR}" >> "$GITHUB_ENV"
 
       - name: Fetch every trust anchor directly from AWS KMS
@@ -290,7 +308,7 @@ jobs:
           done < "$OUT_DIR/kms-key-ids.txt"
           jq -n --argjson manifest "$manifest" '$manifest' > "$OUT_DIR/public-key-manifest.json"
 
-      # One invocation covers all generations, so chainedCount and signedAt ordering are checked
+      # One invocation covers all generations, so chainedCount and capture order are checked
       # across rotation. The standalone wrapper maps every unexpected exit fail-closed to 4.
       - name: Verify the live export
         id: verify
