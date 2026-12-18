@@ -36,7 +36,7 @@ export type OverdueReport = {
   items: OverdueItem[]
   /** Sources that could not be read in full: an empty list is then not "nothing is overdue". */
   unread: RegisterSource[]
-  /** Sources the reader's role may not open: a matter of access, not an outage. */
+  /** Sources the reader's role may not open: a matter of access, not an outage. An expired session (401) is not that. */
   denied: RegisterSource[]
   /** Whether the service could say which returns were never started at all. */
   neverStartedKnown: boolean
@@ -48,7 +48,7 @@ async function readAll(source: RegisterSource): Promise<{ entries: RegisterEntry
   let cursor: string | null = null
   for (let page = 0; page < MAX_PAGES; page++) {
     const result: Awaited<ReturnType<typeof loadRegisterPage>> | Failure = await loadRegisterPage(source, EMPTY_FILTER, cursor, PAGE_SIZE)
-    if (!result.ok) return { entries, complete: false, denied: result.status === 401 || result.status === 403 }
+    if (!result.ok) return { entries, complete: false, denied: result.status === 403 }
     entries.push(...result.entries)
     if (!result.nextCursor) return { entries, complete: result.complete, denied: false }
     cursor = result.nextCursor

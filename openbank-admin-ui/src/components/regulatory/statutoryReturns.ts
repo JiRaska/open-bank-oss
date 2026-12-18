@@ -102,7 +102,7 @@ export async function loadStatutoryReturns() {
 export async function loadBreaches(): Promise<BreachState> {
   try {
     const res = await fetch(statutoryReturnsUrl('/breaches'), { cache: 'no-store' })
-    if (!res.ok) return { known: false, reason: await errorText(res), denied: res.status === 401 || res.status === 403 }
+    if (!res.ok) return { known: false, reason: await errorText(res), denied: res.status === 403 }
     const parsed = z.array(breachSchema).safeParse(await res.json())
     return parsed.success ? { known: true, items: parsed.data } : { known: false, reason: null }
   } catch {

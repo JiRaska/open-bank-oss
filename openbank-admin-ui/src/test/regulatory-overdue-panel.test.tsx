@@ -103,6 +103,8 @@ describe('overdue panel', () => {
   it.each([
     ['history' as const, 503, /Nepodařilo se úplně načíst: Statutární výkazy/],
     ['filings' as const, 503, /Nepodařilo se úplně načíst: Vyúčtování srážkové daně/],
+    ['history' as const, 401, /Nepodařilo se úplně načíst: Statutární výkazy/],
+    ['breaches' as const, 401, /teď nelze zkontrolovat/],
     ['filings' as const, 403, /vaše role nemá přístup: Vyúčtování srážkové daně/],
     ['breaches' as const, 403, /nezačal sestavovat, vaše role nevidí/],
     ['breaches' as const, 503, /nikdo ani nezačal sestavovat, teď nelze zkontrolovat/],
