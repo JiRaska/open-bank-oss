@@ -52,6 +52,9 @@ journal's `transactionId`.
   `503` + `Retry-After` journal not found, still PENDING, or ledger unavailable. 409/422 are
   terminal, 503 is retryable. The body is the shared typed error (ADR-0326) with `code`
   `RECORD_ONLY_<REASON>` and `retryable`.
+- Open vocabularies: `producer` in the response and `code` in the error body may gain values without a
+  new API major. A client must accept a `producer` it does not know. For a `code` it does not know, it
+  decides by the HTTP status and `retryable`.
 - Producer convention (ADR-0392, gate `pocket-posting-record-only`): each producer module declares its OWN MicroProfile REST client interface named exactly `RecordOnlyTransactionClient` in its `src/main` and calls it from another file there; there is deliberately no shared client in openbank-libs.
 - Emits `openbank.transactions.transaction.completed` only — never `initiated`, which fraud
   velocity and AML read as a customer initiation.
