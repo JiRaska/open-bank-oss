@@ -88,6 +88,25 @@ quarkus:
       client-id: openbank-factoring
       credentials:
         secret: ${OIDC_M2M_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+    # Ledger and transaction-service accept posting calls on private-CA mTLS listeners.
+    tls:
+      accounting-authority:
+        # Re-read the client pair cert-manager rewrites before expiry.
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/accounting-tls/tls.crt
+              key: /mnt/accounting-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/accounting-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      ledger-service:
+        tls-configuration-name: accounting-authority
+      transaction-service:
+        tls-configuration-name: accounting-authority
   authz:
     enforce: true
     opa-url: ${OPA_URL:http://127.0.0.1:8181}

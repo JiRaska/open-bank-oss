@@ -37,9 +37,8 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: factoring-service
-          # Placeholder: no image was ever built from a commit on main. The running pods use a hand-made
-          # image. Auto-deploy replaces this pin after the first build; adopt the directory only then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-000000000
+          # Placeholder: no image exists for this commit. The running pods use a hand-made image. Auto-deploy replaces this pin after the first build; adopt the directory only then.
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-e4261ddf65c5bcd373a165c9fb44e2b326b8d96c
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -75,10 +74,12 @@ spec:
               value: openbank-factoring
             - name: OPENBANK_TEMPORAL_TASK_QUEUE
               value: openbank-factoring-receivable
+            # Private-CA mTLS listeners; client certificate factoring-internal-tls, %prod TLS bucket
+            # accounting-authority.
             - name: LEDGER_SERVICE_URL
-              value: http://ledger-service.ledger.svc:8101
+              value: https://ledger-service.ledger.svc:8443
             - name: TRANSACTION_SERVICE_URL
-              value: http://transaction-service.payments.svc:8102
+              value: https://transaction-service.payments.svc:8443
             # Sandbox-only synthetic mapping. 1200 is the PoC receivable proxy, not an approved
             # production factoring chart of accounts; the two pocket UUIDs are isolated test pockets.
             - name: OPENBANK_FACTORING_LEDGER_RECEIVABLE
@@ -93,8 +94,11 @@ spec:
               value: b0000000-0000-0000-0000-000000000002
             - name: OPENBANK_FACTORING_LEDGER_SYSTEM_ACTOR
               value: b0000000-0000-0000-0000-000000000000
+            # Tracing stays off until Tempo has a TLS endpoint: ASVS V9.1 refuses new plaintext edges.
+            - name: QUARKUS_OTEL_SDK_DISABLED
+              value: "true"
             - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
-              value: http://tempo.observability.svc:4317
+              value: https://tempo.observability.svc:4317
             - name: OTEL_TRACES_SAMPLER_ARG
               value: "0.1"
             - name: OPA_URL
@@ -134,8 +138,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: accounting-tls
+              mountPath: /mnt/accounting-tls
+              readOnly: true
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
           imagePullPolicy: IfNotPresent
           args: [run, --server, --addr=0.0.0.0:8181, --log-level=info, --bundle, /bundle]
           ports:
@@ -177,6 +184,10 @@ spec:
             - {name: opa-tmp, mountPath: /tmp}
       volumes:
         - {name: tmp, emptyDir: {}}
+        - name: accounting-tls
+          secret:
+            secretName: factoring-internal-tls
+            optional: false
         - {name: opa-tmp, emptyDir: {}}
         - name: opa-bundle
           configMap:

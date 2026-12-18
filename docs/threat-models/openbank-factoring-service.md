@@ -28,7 +28,7 @@ Synthetic factoring facilities, debtor limits, receivables, cash allocations and
 | Spoofing | A machine or another client acts as staff | Verified bearer token, staff roles; OPA policy denies machine identities on writes (`factoring_rest_ext.rego`) |
 | Tampering | Two attempts or a changed amount alter the books | Row locks, request fingerprint per key, stable journal identity |
 | Repudiation | Someone denies an approval or recourse | Append-only events with the authenticated person |
-| Information disclosure | Receivable data leaks | Staff roles, no public ingress, synthetic data only |
+| Information disclosure | Receivable data leaks | Staff roles, no public ingress, synthetic data only; the manifest calls ledger and transaction-service over mTLS |
 | Denial of service | Failing postings fill the dispatcher | Final refusals leave the queue; 20 stuck retries can still delay others |
 | Elevation of privilege | One person funds their own invoice | A different person must approve than verified |
 

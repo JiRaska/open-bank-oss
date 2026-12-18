@@ -13,6 +13,9 @@ keep an older image. #19283 tracks the adoption. Before it:
 - Register the Temporal namespace and admit the service at Temporal (separate pull request, merged first).
 - Merge the factoring grants in transaction-service and ledger.
 - Configure and prove a database backup.
+- Replace the hand-made `factoring-accounting-egress` policy in the cluster: it allows ledger and transaction-service
+  only on their plain HTTP ports, and this version calls both over mTLS on 8443. A build of this version also needs
+  the `factoring-internal-tls` certificate mounted, so do not roll it onto the hand-made deployment.
 - Merge the pull request in which auto-deploy replaces the placeholder pin with a build from `main`.
 
 ## Accounting rules
