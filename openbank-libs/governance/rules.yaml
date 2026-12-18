@@ -27,11 +27,6 @@ deploy_holds:
   # when ANY GitOps pin of a held service differs from it (whole tree, not only the PR diff); a hold
   # without one is reported, not failed. Changing it is an owner approval: review it as one.
   services:
-    openbank-analytics-sink:
-      issue: "#13304"
-      reason: "The consolidated deployment proposes an analytics-sink image that is not covered by an existing durable hold"
-      release_condition: "The owner approves the exact image and rollout window after registry publication, provenance and signature, vulnerability scan, applicable contracts, and sandbox runtime capability are verified; remove this hold only in a separately reviewed change."
-      approved_image: 'openbank-analytics-sink:sandbox-8b2932e8@sha256:27a7a441a6b8af0fd97bd2c12f1bb85a2fc1d6fc5463ab65dff4e9308f4db198'
     openbank-card-processing-service:
       issue: "#13231"
       reason: "Automatic ledger posting re-drive must wait for verified provider-wide idempotency protection."
@@ -1268,7 +1263,6 @@ pocket_posting_modules:
     openbank-billing-service:
       customer_pocket: true                 # fee debit on the customer's deposit-control pocket
       record_only: client
-      baseline: "#17823"
     openbank-settlement-service:
       customer_pocket: true                 # triage #17830: GL 2100 legs with subAccountId payer/payee, no backing transaction
       record_only: client

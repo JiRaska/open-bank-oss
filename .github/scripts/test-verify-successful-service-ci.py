@@ -1402,8 +1402,8 @@ class ReconcileQuotaAndContractFreeTest(unittest.TestCase):
             ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
             cwd=SCRIPT.parent,
         ).stdout.strip()
-        # Measured on main: anacredit is named by no pact; pid is the provider of delegation's.
-        self.assertTrue(MODULE._names_no_committed_pact("openbank-anacredit-service", head))
+        # Measured on this tree: ap2 is named by no pact; pid is the provider of delegation's.
+        self.assertTrue(MODULE._names_no_committed_pact("openbank-ap2-service", head))
         self.assertFalse(MODULE._names_no_committed_pact("openbank-pid-service", head))
         self.assertFalse(MODULE._names_no_committed_pact("openbank-delegation-service", head))
         self.assertFalse(MODULE._names_no_committed_pact("openbank-anacredit-service", "0" * 40))

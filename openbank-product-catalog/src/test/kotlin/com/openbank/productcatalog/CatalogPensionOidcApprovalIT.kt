@@ -4,8 +4,15 @@
 
 package com.openbank.productcatalog
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
+import com.openbank.libs.product.ir.ProductIrParser
+import com.openbank.libs.productrevision.IrSignature
+import com.openbank.libs.productrevision.OpenBaoTransitIrSigner
+import com.openbank.libs.productrevision.PinnedRevisionLoader
+import com.openbank.libs.productrevision.RevisionIdentity
+import com.openbank.libs.productrevision.SignedRevisionCopy
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -32,17 +39,127 @@ import javax.sql.DataSource
     initArgs = [ResourceArg(name = "db", value = "openbank_catalog_pension_oidc")],
 )
 @QuarkusTestResource(CatalogPensionOidcTestResource::class, restrictToAnnotatedClass = true)
+@QuarkusTestResource(CatalogIrTransitTestResource::class, restrictToAnnotatedClass = true)
 @TestProfile(CatalogPensionOidcApprovalProfile::class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class CatalogPensionOidcApprovalIT {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    lateinit var irSigner: CatalogIrTransitTestSigner
+
     @ConfigProperty(name = "openbank.test.pension.issuer")
     lateinit var issuer: String
 
     @ConfigProperty(name = "openbank.test.pension.secret")
     lateinit var secret: String
+
+    @ConfigProperty(name = "openbank.test.ir-transit.address")
+    lateinit var transitAddress: String
+
+    @ConfigProperty(name = "openbank.test.ir-transit.verifier-token")
+    lateinit var transitVerifierToken: String
+
+    @Test
+    @Order(4)
+    fun `two real Keycloak identities author and publish product IR without database seeding`() {
+        val scopes = "openid profile catalog:author catalog:publish catalog:read"
+        val maker = humanToken("catalog-ir-maker", scopes)
+        val checker = humanToken("catalog-checker", scopes)
+        assertThat(jwtPayload(maker).path("sub").asText()).isNotBlank()
+            .isNotEqualTo(jwtPayload(checker).path("sub").asText())
+        val (offeringId, revisionId) = createIrDraft(maker)
+        val publishPath = "/api/v2/offerings/$offeringId/revisions/$revisionId/publish-ir"
+
+        // The HTTP entry point must reject the author even though both tokens share
+        // roles and scopes and the requested revision is otherwise publishable.
+        val signaturesBefore = irSigner.signingCalls()
+        submitIrPublication(publishPath, maker, 403)
+        assertThat(irSigner.signingCalls()).isEqualTo(signaturesBefore)
+        val published = submitIrPublication(publishPath, checker, 200)
+        assertThat(irSigner.signingCalls()).isEqualTo(signaturesBefore + 1)
+        assertThat(published.path("state").asText()).isEqualTo("PUBLISHED")
+        assertThat(published.path("makerId").asText()).isEqualTo("catalog-ir-maker")
+        assertThat(published.path("checkerId").asText()).isEqualTo("catalog-checker")
+
+        val response = given().auth().oauth2(checker)
+            .get("/api/v2/revisions/$revisionId").then().statusCode(200).extract().asString()
+        val served = ObjectMapper().readTree(response)
+        assertThat(served.path("irSignature")).isEqualTo(published.path("irSignature"))
+        verifyPublishedIr(served, UUID.fromString(revisionId))
+    }
+
+    private fun verifyPublishedIr(served: JsonNode, revisionId: UUID) {
+        val detached = served.path("irSignature")
+        val signature = IrSignature(
+            detached.path("keyId").asText(),
+            detached.path("algorithm").asText(),
+            detached.path("signature").asText(),
+        )
+        assertThat(signature.algorithm).isEqualTo(OpenBaoTransitIrSigner.ALGORITHM)
+        assertThat(signature.keyId).isEqualTo(CatalogIrTransitTestResource.KEY)
+        val irJson = served.at("/content/behaviour").toString()
+        val ir = ProductIrParser.parse(irJson)
+        val pin = RevisionIdentity(
+            ir.productCode,
+            revisionId,
+            served.path("number").asLong(),
+            ir.irVersion,
+            ir.revisionHash,
+        )
+        assertThat(detached.path("revisionHash").asText()).isEqualTo(pin.revisionHash)
+        val copy = SignedRevisionCopy(irJson, pin, signature)
+        val verifier = catalogIrTransit(transitAddress, transitVerifierToken)
+        assertThat(PinnedRevisionLoader({ copy }, verifier).load(pin)).isEqualTo(ir)
+        assertThat(verifier.verify(pin.copy(revisionId = UUID.randomUUID()), signature)).isFalse()
+    }
+
+    private fun createIrDraft(maker: String): Pair<String, String> {
+        val code = "OIDC_IR_${UUID.randomUUID().toString().replace("-", "").uppercase()}"
+        val depositSchema = mapOf("id" to "org.openbank.banking.deposit", "version" to 2)
+        val mapper = ObjectMapper()
+        fun create(path: String, body: Map<String, Any>): String = given().auth().oauth2(maker)
+            .contentType("application/json").body(mapper.writeValueAsString(body)).post(path)
+            .then().statusCode(201).extract().path("id")
+
+        val specificationId = create("/api/v2/specifications", mapOf("code" to code, "schemaRef" to depositSchema))
+        val offeringId = create(
+            "/api/v2/offerings",
+            mapOf(
+                "code" to code,
+                "specificationId" to specificationId,
+                "market" to mapOf("countries" to listOf("CZ")),
+            ),
+        )
+        val irFixture = checkNotNull(javaClass.getResourceAsStream("/product-ir/savings-fixed.json"))
+        val behaviour = irFixture.use(mapper::readTree)
+        val revisionId = create(
+            "/api/v2/offerings/$offeringId/revisions",
+            mapOf(
+                "schemaRef" to depositSchema,
+                "name" to mapOf("en" to "Synthetic savings"),
+                "attributes" to mapOf(
+                    "currency" to "CZK",
+                    "productType" to "SAVINGS",
+                    "interest" to mapOf(
+                        "rateType" to "FIXED",
+                        "dayCount" to "ACT_365",
+                        "payoutFrequency" to "MONTHLY",
+                        "annualRate" to "0.0425",
+                    ),
+                ),
+                "behaviour" to behaviour,
+            ),
+        )
+        return offeringId to revisionId
+    }
+
+    private fun submitIrPublication(path: String, token: String, status: Int) = ObjectMapper().readTree(
+        given().auth().oauth2(token).contentType("application/json").header("If-Match", "\"0\"")
+            .body("""{"reason":"reviewed synthetic pricing behaviour"}""")
+            .post(path).then().log().ifValidationFails().statusCode(status).extract().asString(),
+    )
 
     @Test
     @Order(3)
@@ -193,6 +310,8 @@ class CatalogPensionOidcApprovalIT {
 }
 
 class CatalogPensionOidcApprovalProfile : QuarkusTestProfile {
+    override fun getEnabledAlternatives(): Set<Class<*>> = setOf(CatalogIrTransitTestSigner::class.java)
+
     override fun getConfigOverrides(): Map<String, String> = mapOf(
         "quarkus.oidc.enabled" to "true",
         "quarkus.oidc.tenant-enabled" to "true",

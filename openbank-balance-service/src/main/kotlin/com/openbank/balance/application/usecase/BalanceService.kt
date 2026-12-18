@@ -131,6 +131,22 @@ class BalanceService(
         // not fail with insufficient funds. `uq_balance_holds_reference` (V14) is the race backstop.
         holdRepo.findByNaturalKey(cmd.accountId, cmd.currency, cmd.referenceId)?.let { return it.replayFor(cmd) }
 
+        return try {
+            holdRepo.withReservationLock(cmd.accountId, cmd.currency) {
+                val existing = holdRepo.findByNaturalKey(cmd.accountId, cmd.currency, cmd.referenceId)
+                existing?.replayFor(cmd) ?: reserveNewHold(cmd)
+            }
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // A unique-key loser must read the winner only after the write transaction rolled back.
+            // Hibernate Reactive can wrap the conflict, so recognize the specific constraint.
+            val possibleReplay = e.isHoldReferenceConflict() ||
+                (cmd.synthetic && generateSequence<Throwable>(e) { it.cause }.any { it is OptimisticLockException })
+            if (!possibleReplay) throw e
+            holdRepo.findByNaturalKey(cmd.accountId, cmd.currency, cmd.referenceId)?.replayFor(cmd) ?: throw e
+        }
+    }
+
+    private suspend fun reserveNewHold(cmd: PlaceHoldCommand): BalanceHold {
         // The cover decision (#1745). Hydrating the value-date basis here is what actually stops a
         // posted-but-not-yet-effective credit being spent: `withReservation` guards on
         // `effectiveAvailable()`, and without this the tail is ZERO and the guard sees the raw
@@ -167,35 +183,24 @@ class BalanceService(
         // Transactional outbox (#8510): the balance reservation, the hold row and the HOLD_PLACED
         // event commit in ONE transaction — no event is written for a hold that never landed, and
         // no hold lands without its event.
-        return try {
-            holdRepo.saveWithEvent(
-                hold,
-                updated,
-                BalanceEvent(
-                    eventId = Ids.randomId(),
-                    eventType = BalanceEventType.HOLD_PLACED,
-                    accountId = cmd.accountId,
-                    currency = cmd.currency,
-                    amount = cmd.amount.amount,
-                    bookedAmount = updated.bookedAmount,
-                    availableAmount = updated.availableAmount,
-                    reservedAmount = updated.reservedAmount,
-                    occurredAt = OffsetDateTime.now(clock),
-                    actorId = BalanceEventActors.API,
-                    actorType = EventActor.TYPE_SYSTEM,
-                    sourceService = "balance-service",
-                ),
-            )
-        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-            // Lost the race against a concurrent first attempt with the same natural key: the
-            // unique index rejected our insert, so the winner's row IS the correct replay answer.
-            // The catch is deliberately wide (Hibernate Reactive wraps the PgException several
-            // layers deep) and immediately narrowed by the constraint-name check.
-            val possibleReplay = e.isHoldReferenceConflict() ||
-                (cmd.synthetic && generateSequence<Throwable>(e) { it.cause }.any { it is OptimisticLockException })
-            if (!possibleReplay) throw e
-            holdRepo.findByNaturalKey(cmd.accountId, cmd.currency, cmd.referenceId)?.replayFor(cmd) ?: throw e
-        }
+        return holdRepo.saveWithEvent(
+            hold,
+            updated,
+            BalanceEvent(
+                eventId = Ids.randomId(),
+                eventType = BalanceEventType.HOLD_PLACED,
+                accountId = cmd.accountId,
+                currency = cmd.currency,
+                amount = cmd.amount.amount,
+                bookedAmount = updated.bookedAmount,
+                availableAmount = updated.availableAmount,
+                reservedAmount = updated.reservedAmount,
+                occurredAt = OffsetDateTime.now(clock),
+                actorId = BalanceEventActors.API,
+                actorType = EventActor.TYPE_SYSTEM,
+                sourceService = "balance-service",
+            ),
+        )
     }
 
     private fun BalanceHold.replayFor(cmd: PlaceHoldCommand): BalanceHold {

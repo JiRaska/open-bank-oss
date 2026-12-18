@@ -55,6 +55,8 @@ object BillingJournalFactory {
     /** By class unless the shim is on AND the fee is in the one currency the shim's accounts are in. */
     private fun byClass(postByClass: Boolean, currency: String): Boolean = postByClass || currency != SHIM_CURRENCY
 
+    fun transactionId(idempotencyKey: String): UUID = UUID.nameUUIDFromBytes(idempotencyKey.toByteArray(Charsets.UTF_8))
+
     fun buildRequest(
         command: FeeJournalCommand,
         systemActorId: UUID,
@@ -65,7 +67,7 @@ object BillingJournalFactory {
         // (ADR-0143 step 3), so it doubles as the ledger's own dedup key — a redrive replays
         // to the same journal rather than posting a second one.
         idempotencyKey = command.idempotencyKey,
-        transactionId = UUID.nameUUIDFromBytes(command.idempotencyKey.toByteArray(Charsets.UTF_8)),
+        transactionId = transactionId(command.idempotencyKey),
         entryDate = date.toString(),
         valueDate = date.toString(),
         description = command.description,
@@ -87,7 +89,7 @@ object BillingJournalFactory {
                 currencyCode = ccy,
                 baseAmount = value,
                 baseCurrencyCode = ccy,
-                subAccountId = accountIdAsUuidOrNull(command.accountId),
+                subAccountId = customerPocketId(command.accountId),
             ),
             LedgerJournalLineRequest(
                 glAccountId = FEE_INCOME_GL.takeUnless { postByClass },
@@ -109,7 +111,7 @@ object BillingJournalFactory {
      * fall back to a deterministic name-based UUID so the sub-ledger tie-out is still stable and
      * collision-free per account rather than silently dropping the tie-out.
      */
-    private fun accountIdAsUuidOrNull(accountId: String): UUID = runCatching { UUID.fromString(accountId) }
+    fun customerPocketId(accountId: String): UUID = runCatching { UUID.fromString(accountId) }
         .getOrElse { UUID.nameUUIDFromBytes(accountId.toByteArray(Charsets.UTF_8)) }
 
     /**
@@ -127,7 +129,7 @@ object BillingJournalFactory {
         postByClass: Boolean = true,
     ): LedgerPostJournalRequest = LedgerPostJournalRequest(
         idempotencyKey = command.idempotencyKey,
-        transactionId = UUID.nameUUIDFromBytes(command.idempotencyKey.toByteArray(Charsets.UTF_8)),
+        transactionId = transactionId(command.idempotencyKey),
         entryDate = date.toString(),
         valueDate = date.toString(),
         description = "Reversal of fee charge (${command.reason})",
@@ -152,7 +154,7 @@ object BillingJournalFactory {
                 currencyCode = ccy,
                 baseAmount = value,
                 baseCurrencyCode = ccy,
-                subAccountId = accountIdAsUuidOrNull(command.accountId),
+                subAccountId = customerPocketId(command.accountId),
             ),
             LedgerJournalLineRequest(
                 glAccountId = FEE_INCOME_GL.takeUnless { postByClass },
