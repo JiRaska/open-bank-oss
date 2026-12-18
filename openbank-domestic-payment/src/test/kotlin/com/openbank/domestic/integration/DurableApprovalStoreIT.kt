@@ -116,7 +116,7 @@ class DurableApprovalStoreIT {
     // --- transitions -------------------------------------------------------------------------
 
     @Test
-    fun `approval preserves request binding and admits one concurrent claimant`() {
+    fun `approval preserves request binding and admits its checker only`() {
         val binding = ApprovalRequestBinding("a".repeat(64), "Domestic payment")
         val pending = runOnSafeVertxContext { store.create("payment.approve", "payment-1", "maker", binding = binding) }
         assertThat(find(pending.id)?.requestFingerprint).isEqualTo(binding.fingerprint)
@@ -124,10 +124,22 @@ class DurableApprovalStoreIT {
             .isInstanceOf(SelfApprovalNotAllowedException::class.java)
         decide(pending.id, "checker", approve = true)
 
-        val claims = race({ claim(pending.id) }, { claim(pending.id) })
-
-        assertThat(claims.mapNotNull { it?.status }).containsExactly(ApprovalStatus.EXECUTED)
+        assertThat(claim(pending.id)?.status).isEqualTo(ApprovalStatus.EXECUTED)
         assertThat(find(pending.id)?.decidedBy).isEqualTo("checker")
+    }
+
+    @Test
+    fun `concurrent claims of one approval admit exactly one`() {
+        repeat(RACE_ROUNDS) { round ->
+            val id = pending("maker-$round").id
+            decide(id, "checker", approve = true)
+
+            val claims = race({ claim(id) }, { claim(id) })
+
+            assertThat(claims.mapNotNull { it?.status })
+                .describedAs("round %d: claims that were accepted", round)
+                .containsExactly(ApprovalStatus.EXECUTED)
+        }
     }
 
     @Test
