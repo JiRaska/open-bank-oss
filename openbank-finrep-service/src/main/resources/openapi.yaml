@@ -26,7 +26,12 @@ info:
     explicit capital source accounts; missing source data remains a flagged zero (`isDataGap`).
   # 1.16.0 -> 1.17.0 (#15671): COREP LCR preview rows move to EBA 4.2 coordinates; 1.16.0 was
   # taken on main by #15666 after this branch was cut.
-  version: 1.17.0
+  # 1.18.0: four-eyes and the reporting officer's register. PACKAGED now freezes the rendered
+  # figures and hashes them with the manifest; POST /{id}/approve (a second person, never the
+  # packager) moves PACKAGED -> APPROVED and only APPROVED can be submitted. Additive read routes:
+  # GET /history (filtered, cursor-paged), /{id}/timeline, /{id}/package (the frozen document,
+  # SHA-256 == packageHash). AUDITOR, VIEWER and COMPLIANCE (the reporting officer) may read every submission route.
+  version: 1.18.0
 tags:
   - name: FINREP
   - name: COREP
@@ -307,13 +312,138 @@ paths:
         '403':
           description: Token lacks ROLE_ADMIN or ROLE_OPERATOR
 
+  /api/v1/finrep/submissions/history:
+    get:
+      tags: [Submissions]
+      summary: Filterable, cursor-paged register of submissions, newest created first
+      operationId: listFinrepSubmissionHistory
+      parameters:
+        - { name: templateId, in: query, schema: { type: string } }
+        - name: state
+          in: query
+          description: Repeatable or comma-separated lifecycle states
+          schema:
+            type: array
+            items: { type: string, enum: [DRAFT, PACKAGED, APPROVED, SUBMITTING, OUTCOME_UNKNOWN, SUBMITTED, ACKNOWLEDGED, REJECTED] }
+        - { name: periodFrom, in: query, description: Inclusive lower bound on the reference period, schema: { type: string, format: date } }
+        - { name: periodTo, in: query, description: Inclusive upper bound on the reference period, schema: { type: string, format: date } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, description: The nextCursor of the previous page, schema: { type: string } }
+      responses:
+        '200':
+          description: One page of the register
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubmissionHistoryPage' }
+        '400':
+          description: Malformed filter, cursor or limit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '401':
+          description: Missing or invalid access token
+        '403':
+          description: Token lacks a read role (ADMIN, OPERATOR, AUDITOR, VIEWER, COMPLIANCE)
+
+  /api/v1/finrep/submissions/{id}/approve:
+    post:
+      tags: [Submissions]
+      summary: Four-eyes approval of a PACKAGED return by a second person (PACKAGED -> APPROVED)
+      operationId: approveFinrepSubmission
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Submission in APPROVED state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupervisorySubmission' }
+        '409':
+          description: Not PACKAGED, or packaged before content was frozen (package it again), or changed concurrently
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '404':
+          description: Unknown submission id
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '401':
+          description: Missing or invalid access token
+        '403':
+          description: Token lacks ROLE_ADMIN or ROLE_OPERATOR, or the caller packaged this submission (segregation of duties)
+
+  /api/v1/finrep/submissions/{id}/timeline:
+    get:
+      tags: [Submissions]
+      summary: Audit trail — lifecycle steps, every transport attempt and the acknowledgement, in time order
+      operationId: getFinrepSubmissionTimeline
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Events, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SubmissionEvent' }
+        '404':
+          description: Unknown submission id
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '401':
+          description: Missing or invalid access token
+        '403':
+          description: Token lacks a read role (ADMIN, OPERATOR, AUDITOR, VIEWER, COMPLIANCE)
+
   /api/v1/finrep/submissions/{id}/package:
+    get:
+      tags: [Submissions]
+      summary: The frozen package document, byte for byte; its SHA-256 equals packageHash
+      operationId: getFinrepSubmissionPackage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Manifest line followed by one canonical line per cell
+          headers:
+            X-Content-SHA256:
+              description: SHA-256 of the body, equal to packageHash
+              schema: { type: string }
+          content:
+            text/plain:
+              schema: { type: string }
+        '404':
+          description: Unknown submission id
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '401':
+          description: Missing or invalid access token
+        '403':
+          description: >-
+            Token lacks ADMIN, OPERATOR, AUDITOR or COMPLIANCE. VIEWER reads the register and the
+            hash but not the figures.
+
     post:
       tags: [Submissions]
       summary: Package a DRAFT return once the XBRL-CSV preflight is READY_FOR_RENDERING
       description: >-
-        Records a package MANIFEST (identity plus framework/taxonomy versions, SHA-256 hashed). No
-        XBRL-CSV archive is rendered. Idempotent: an already-packaged submission is returned as is.
+        Renders the template once, runs the preflight over THAT rendering and freezes it: the package
+        document is a manifest line (identity plus framework/DPM/taxonomy versions) followed by one
+        canonical line per cell, and packageHash is its SHA-256. No XBRL-CSV archive is rendered.
+        Idempotent: an already-packaged submission is returned as is.
       operationId: packageFinrepSubmission
       parameters:
         - name: id
@@ -344,10 +474,10 @@ paths:
   /api/v1/finrep/submissions/{id}/submit:
     post:
       tags: [Submissions]
-      summary: Hand a PACKAGED return to the configured supervisory transport
+      summary: Hand an APPROVED return to the configured supervisory transport
       description: >-
         Every call records an attempt. The default transport is a dry run: it transmits nothing,
-        records outcome DRY_RUN and leaves the submission PACKAGED. Only a SUBMITTED transport
+        records outcome DRY_RUN and leaves the submission APPROVED. Only a SUBMITTED transport
         outcome moves it to SUBMITTED. A return already SUBMITTED, ACKNOWLEDGED or REJECTED is
         returned unchanged without another transport call.
       operationId: submitFinrepSubmission
@@ -364,11 +494,11 @@ paths:
               schema: { $ref: '#/components/schemas/SupervisorySubmission' }
         '409':
           description: >-
-            Submission is still DRAFT, or another request holds the transmission claim
+            Submission is still DRAFT (NOT_PACKAGED) or PACKAGED and not yet approved (NOT_APPROVED), or another request holds the transmission claim
             (SUBMISSION_IN_PROGRESS), or its outcome is unknown and an ADMIN must reconcile it
-            (OUTCOME_UNKNOWN). The claim is a conditional PACKAGED -> SUBMITTING update, so
+            (OUTCOME_UNKNOWN). The claim is a conditional APPROVED -> SUBMITTING update, so
             concurrent submits never call the transport twice. A transport error or a cancelled
-            request records UNKNOWN and moves the return to OUTCOME_UNKNOWN, never back to PACKAGED.
+            request records UNKNOWN and moves the return to OUTCOME_UNKNOWN, never back to APPROVED.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApiError' }
@@ -533,19 +663,46 @@ components:
         templateId: { type: string }
         referencePeriod: { type: string, format: date }
         revision: { type: integer }
-        state: { type: string, enum: [DRAFT, PACKAGED, SUBMITTING, OUTCOME_UNKNOWN, SUBMITTED, ACKNOWLEDGED, REJECTED] }
+        state: { type: string, enum: [DRAFT, PACKAGED, APPROVED, SUBMITTING, OUTCOME_UNKNOWN, SUBMITTED, ACKNOWLEDGED, REJECTED] }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
         reportingFrameworkVersion: { type: string, nullable: true }
         taxonomyVersion: { type: string, nullable: true }
         packageHash: { type: string, nullable: true }
         packagedAt: { type: string, format: date-time, nullable: true }
+        packagedBy: { type: string, nullable: true }
+        approvedBy: { type: string, nullable: true, description: Second person who attested packageHash (never packagedBy) }
+        approvedAt: { type: string, format: date-time, nullable: true }
         submittedAt: { type: string, format: date-time, nullable: true }
         transportReference: { type: string, nullable: true }
         acknowledgementAccepted: { type: boolean, nullable: true }
         acknowledgementReference: { type: string, nullable: true }
         acknowledgedAt: { type: string, format: date-time, nullable: true }
+        acknowledgementMessage: { type: string, nullable: true }
+        acknowledgedBy: { type: string, nullable: true }
         claimedAt: { type: string, format: date-time, nullable: true }
+    SubmissionHistoryPage:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/SupervisorySubmission' }
+        pagination:
+          type: object
+          required: [limit, hasNextPage]
+          properties:
+            limit: { type: integer }
+            hasNextPage: { type: boolean }
+            nextCursor: { type: string }
+    SubmissionEvent:
+      type: object
+      required: [kind, at]
+      properties:
+        kind: { type: string, description: 'OPENED, PACKAGED, APPROVED or ATTEMPT_<outcome>' }
+        actor: { type: string, nullable: true }
+        at: { type: string, format: date-time }
+        detail: { type: string, nullable: true }
     SubmissionAttempt:
       type: object
       required: [attemptNo, transport, outcome, attemptedBy, attemptedAt]

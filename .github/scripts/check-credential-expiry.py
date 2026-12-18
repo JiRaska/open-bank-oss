@@ -123,9 +123,17 @@ def known_unprovisioned(inventory: Path, today) -> dict | None:
     return out
 
 
-def run(names: list[str], warn_days: int, probe_fn=None, inventory: Path | None = None) -> int:
+def run(
+    names: list[str],
+    warn_days: int,
+    probe_fn=None,
+    inventory: Path | None = None,
+    *,
+    now: datetime | None = None,
+) -> int:
     probe_fn = probe_fn or probe
-    now = datetime.now(timezone.utc)
+    if now is None:
+        now = datetime.now(timezone.utc)
     worst = 0
     deferred = None
     for name in names:
@@ -161,8 +169,10 @@ def run(names: list[str], warn_days: int, probe_fn=None, inventory: Path | None 
 # Secrets that LOOK like GitHub credentials by name but are not, or that this watch cannot read.
 # Each needs a reason; a stale entry (no longer used anywhere) fails the coverage check too.
 NOT_PROBED = {
+    "AI_EVAL_METRICS_TOKEN": "CI metrics gateway bearer, not a GitHub token",
     "GITHUB_TOKEN": "per-job token minted by Actions; never expires out from under a run",
     "PERF_READ_TOKEN": "environment secret for an in-cluster service, not a GitHub token",
+    "ADR0356_OWNED_READ_TOKEN": "short-lived sandbox Edge JWT; the pilot checks its expiry before making requests",
     "GLITCHTIP_AUTH_TOKEN": "error-tracker API token, not a GitHub token",
     "ALERTMANAGER_DIGEST_TOKEN": "Alertmanager credential, not a GitHub token",
 }
@@ -231,7 +241,7 @@ def self_test() -> int:
         os.environ.update(env)
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                got = run(names, 7, fn)
+                got = run(names, 7, fn, now=now)
         finally:
             for n, v in saved.items():
                 os.environ.pop(n, None)
@@ -253,13 +263,13 @@ def self_test() -> int:
         for text, want in ((live, 0), (stale, 2)):
             inv.write_text(text)
             with contextlib.redirect_stdout(io.StringIO()) as buf:
-                got = run(["T_UNSET_ST"], 7, ok_probe, inventory=inv)
+                got = run(["T_UNSET_ST"], 7, ok_probe, inventory=inv, now=now)
             if got != want:
                 bad.append(f"inventory {'live' if want == 0 else 'stale'}: exit {got}, want {want}")
             if want == 0 and "DEFERRED" not in buf.getvalue():
                 bad.append("live inventory: verdict line lost its DEFERRED marker")
         with contextlib.redirect_stdout(io.StringIO()):
-            got = run(["T_UNSET_ST"], 7, ok_probe, inventory=Path(d) / "missing.yaml")
+            got = run(["T_UNSET_ST"], 7, ok_probe, inventory=Path(d) / "missing.yaml", now=now)
         if got != 2:
             bad.append(f"unreadable inventory: exit {got}, want 2 (fail safe)")
 

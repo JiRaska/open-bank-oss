@@ -1,0 +1,121 @@
+/* Keep Keycloak's PatternFly forms and use its dark color tokens in both OS modes. */
+body.developer-memory-login {
+  color-scheme: dark;
+  --pf-v5-global--BackgroundColor--100: #0c1428;
+  --pf-v5-global--BackgroundColor--200: #080e1d;
+  --pf-v5-global--Color--100: #f3f6ff;
+  --pf-v5-global--Color--200: #b8c5e0;
+  --pf-v5-global--link--Color: #9fc5ff;
+  --pf-v5-global--link--Color--hover: #c9dfff;
+  height: auto;
+  background: #070b18;
+  color: var(--pf-v5-global--Color--100);
+}
+
+.developer-memory-login .pf-v5-c-login {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(23rem, 2fr);
+  grid-template-areas: ". access";
+  align-content: stretch;
+  align-items: stretch;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 0;
+  background:
+    linear-gradient(90deg, transparent 38%, rgb(7 11 24 / 50%) 63%, rgb(7 11 24 / 82%)),
+    #070b18 url("../img/galaxy-of-memories.webp") center / cover no-repeat;
+}
+
+.developer-memory-login .pf-v5-c-login__container {
+  grid-area: access;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: 35rem;
+  margin: auto;
+  padding: clamp(1rem, 3vw, 2.5rem);
+}
+
+.developer-memory-login #kc-header-wrapper {
+  padding: 0 0 1rem;
+  color: #b8c5e0;
+  font-size: 1rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.developer-memory-login .pf-v5-c-login__main {
+  width: 100%;
+  max-width: none;
+  background: rgb(12 20 40 / 94%);
+  color: #f3f6ff;
+  border: 1px solid #293655;
+  border-radius: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.developer-memory-login .pf-v5-c-login__main-header {
+  align-items: center;
+  border-top: 0;
+}
+
+.developer-memory-login .pf-v5-c-login__main-title {
+  color: #f3f6ff;
+  font-size: clamp(1.65rem, 2.65vw, 2.35rem);
+  font-weight: 700;
+  letter-spacing: -.035em;
+}
+
+.developer-memory-login .pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: #121e36;
+  --pf-v5-c-form-control--Color: #f3f6ff;
+  --pf-v5-c-form-control--before--BorderTopColor: #607496;
+  --pf-v5-c-form-control--before--BorderRightColor: #607496;
+  --pf-v5-c-form-control--before--BorderBottomColor: #607496;
+  --pf-v5-c-form-control--before--BorderLeftColor: #607496;
+}
+
+.developer-memory-login .pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: #215cd5;
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: #1d50bb;
+  min-height: 2.75rem;
+  border-radius: .5rem;
+  font-weight: 600;
+}
+
+.developer-memory-login :is(a, button, input, select):focus-visible {
+  outline: 2px solid #a8cfff;
+  outline-offset: 2px;
+}
+
+@media (max-width: 48rem) {
+  .developer-memory-login .pf-v5-c-login {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "access";
+    position: relative;
+    isolation: isolate;
+    padding-block-start: clamp(12rem, 70vw, 19rem);
+    background-image:
+      linear-gradient(180deg, rgb(7 11 24 / 8%) 8%, rgb(7 11 24 / 46%) 35%, rgb(7 11 24 / 76%) 85%),
+      url("../img/galaxy-of-memories.webp");
+    background-position: center, right center;
+  }
+
+  .developer-memory-login .pf-v5-c-login::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto;
+    height: clamp(15rem, 82vw, 23rem);
+    background: url("../img/galaxy-of-memories.webp") center top / cover no-repeat;
+    mask-image: linear-gradient(#000 65%, transparent);
+    pointer-events: none;
+  }
+
+  .developer-memory-login .pf-v5-c-login__container {
+    align-self: start;
+    margin-block: 0;
+  }
+}

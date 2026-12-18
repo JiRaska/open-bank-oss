@@ -1,0 +1,16 @@
+# Changelog
+
+## [0.2.0](https://github.com/JiRaska/open-bank-oss/compare/analytics-sink-v0.1.0...analytics-sink-v0.2.0) (2026-12-16)
+
+
+### Features
+
+* **analytics-sink:** consume customer MCP warehouse history ([#18438](https://github.com/JiRaska/open-bank-oss/issues/18438)) ([e04451d](https://github.com/JiRaska/open-bank-oss/commit/e04451dad67918afa29da0885d38d89667ccaf91))
+* **transaction:** clear inter-branch payments through Ledger branch books ([#17055](https://github.com/JiRaska/open-bank-oss/issues/17055)) ([51d7f28](https://github.com/JiRaska/open-bank-oss/commit/51d7f28236e54cc184032fd35d503a4a2871c867))
+
+
+### Bug Fixes
+
+* **analytics-sink:** derive a deterministic event id when the body carries none ([#18760](https://github.com/JiRaska/open-bank-oss/issues/18760)) ([3692364](https://github.com/JiRaska/open-bank-oss/commit/3692364fb1b2dbc9f882841d18bde2abf17aafaf))
+* **analytics-sink:** register release evidence ([#19062](https://github.com/JiRaska/open-bank-oss/issues/19062)) ([30dfbf7](https://github.com/JiRaska/open-bank-oss/commit/30dfbf716fd04077e7a4259336d3f85e27d757c3))
+* **infra:** preserve final warehouse views during schema replay ([#18396](https://github.com/JiRaska/open-bank-oss/issues/18396)) ([4d21793](https://github.com/JiRaska/open-bank-oss/commit/4d21793d22de935cf366fd7701616124f47b975f))

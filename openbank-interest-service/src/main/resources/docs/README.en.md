@@ -20,6 +20,7 @@ This documentation is published directly by the service at the management endpoi
 - **Tech stack:** Kotlin / Quarkus 3 LTS / JDK / PostgreSQL 16 / Hibernate Reactive (Panache) — reactive (Mutiny) end-to-end
 - **Port:** 8125 (app HTTP), 8085 (management — health, metrics, docs)
 - **Persistence:** dedicated PostgreSQL database `openbank_interest`, Flyway migrations V1..V5
+- **Account discovery:** The accrual sweep reads the ACTIVE account listing through the generated Account client. It follows the opaque `nextCursor` only when `hasNextPage` is true and stops on the final page.
 - **Outbox:** `interest_outbox` → Kafka topic `openbank.interest.accrual.event` (events `interest.withholding.recorded.v1`, `interest.withholding.remitted.v1`)
 - **Idempotency:** mutations are not `Idempotency-Key`-gated in v1; the remittance assembly is idempotent by `(year, month)` (one batch per tax period)
 - **Auth:** Keycloak OIDC; reads require `ROLE_VIEWER`/`ROLE_OPERATOR`/`ROLE_ADMIN`/`ROLE_API`, mutations require `ROLE_OPERATOR`/`ROLE_ADMIN`/`ROLE_API`

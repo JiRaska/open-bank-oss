@@ -43,6 +43,18 @@
       }
     },
     {
+      "name": "helm-chart/trivy-operator",
+      "kind": "helm-chart",
+      "version": "0.39.0",
+      "repo": "https://aquasecurity.github.io/helm-charts/",
+      "platforms": {
+        "any": {
+          "url": "https://github.com/aquasecurity/helm-charts/releases/download/trivy-operator-0.39.0/trivy-operator-0.39.0.tgz",
+          "sha256": "4a0ba2c97dd546fad3d4cd13ebe8139b007876a30904ad50e92b779017bd8aca"
+        }
+      }
+    },
+    {
       "name": "helm-chart/alloy",
       "kind": "helm-chart",
       "version": "1.13.0",

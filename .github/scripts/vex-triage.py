@@ -216,10 +216,59 @@ def open_triage_issues() -> dict[str, dict]:
     return issues
 
 
+def escalate_newly_kev(existing: dict[str, dict], kev: dict[str, str], slas: dict[str, int],
+                       dry: bool) -> int:
+    """Escalate open triage issues whose CVE entered the KEV catalog after the issue opened.
+
+    The severity label and the SLA are derived from it, so the escalation relabels, comments,
+    and lets the SLA loop re-read the new severity. Returns how many issues were escalated.
+    """
+    escalated = 0
+    for cve, issue in sorted(existing.items()):
+        if cve not in kev:
+            continue
+        label_names = {lbl.get("name", "") for lbl in issue.get("labels", [])}
+        if "kev-listed" in label_names:
+            continue
+        if dry:
+            print(f"[dry-run] would escalate #{issue['number']} ({cve}) — newly KEV-listed")
+            continue
+        new_labels = sorted((label_names - {f"severity:{s}" for s in slas})
+                            | {"kev-listed", "severity:critical"})
+        gh(f"{API}/repos/{REPO}/issues/{issue['number']}", "PATCH", {"labels": new_labels})
+        gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
+            "body": f"⚠️ `{cve}` entered the CISA KEV catalog (actively exploited; CISA due "
+                    f"{kev[cve]}). Escalated to `severity:critical` — the SLA clock now reads "
+                    f"the critical limit from this issue's creation date. — vex-triage.yml"
+        })
+        print(f"escalated #{issue['number']} ({cve}) — newly KEV-listed")
+        issue["labels"] = [{"name": n} for n in new_labels]
+        escalated += 1
+    return escalated
+
+
+def kev_only(dry: bool) -> int:
+    """ADR-0408 D2: the hourly KEV delta. Only the escalation step runs, so a CVE that CISA
+    lists as exploited reaches severity:critical within the hour instead of at next Monday's
+    full run. Issue creation, auto-close and SLA enforcement stay weekly. An unreadable
+    catalogue FAILS the run: escalating nothing because nothing was read is the silent zero
+    this mode exists to prevent."""
+    kev = kev_catalog()
+    if not kev:
+        print("::error::KEV catalog unavailable: no escalation was attempted this hour")
+        return 2
+    existing = open_triage_issues()
+    escalated = escalate_newly_kev(existing, kev, sla_days(), dry)
+    print(f"vex-triage --kev-only: kev={len(kev)} open_issues={len(existing)} escalated={escalated}")
+    return 0
+
+
 def main() -> int:
     if not TOKEN:
         sys.exit("GH_TOKEN/GITHUB_TOKEN required")
     dry = "--dry-run" in sys.argv
+    if "--kev-only" in sys.argv:
+        return kev_only(dry)
     slas = sla_days()
     queue, inventory_had_data = triage_queue()
     existing = open_triage_issues()
@@ -274,28 +323,8 @@ def main() -> int:
         })
         print(f"opened: VEX triage: {cve} (severity:{sev})")
 
-    # 2b: escalate issues whose CVE entered the KEV catalog AFTER the issue opened — the
-    # severity label and the SLA are derived from it, so the escalation relabels, comments,
-    # and lets the SLA loop below re-read the new severity.
-    for cve, issue in sorted(existing.items()):
-        if cve not in kev:
-            continue
-        label_names = {lbl.get("name", "") for lbl in issue.get("labels", [])}
-        if "kev-listed" in label_names:
-            continue
-        if dry:
-            print(f"[dry-run] would escalate #{issue['number']} ({cve}) — newly KEV-listed")
-            continue
-        new_labels = sorted((label_names - {f"severity:{s}" for s in slas})
-                            | {"kev-listed", "severity:critical"})
-        gh(f"{API}/repos/{REPO}/issues/{issue['number']}", "PATCH", {"labels": new_labels})
-        gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
-            "body": f"⚠️ `{cve}` entered the CISA KEV catalog (actively exploited; CISA due "
-                    f"{kev[cve]}). Escalated to `severity:critical` — the SLA clock now reads "
-                    f"the critical limit from this issue's creation date. — vex-triage.yml"
-        })
-        print(f"escalated #{issue['number']} ({cve}) — newly KEV-listed")
-        issue["labels"] = [{"name": n} for n in new_labels]
+    # 2b: escalate issues whose CVE entered the KEV catalog AFTER the issue opened.
+    escalate_newly_kev(existing, kev, slas, dry)
 
     # 4: close issues whose CVE left the queue — but ONLY if the inventory actually returned
     # bundles. A transiently-empty inventory must not be read as "everything triaged" and
