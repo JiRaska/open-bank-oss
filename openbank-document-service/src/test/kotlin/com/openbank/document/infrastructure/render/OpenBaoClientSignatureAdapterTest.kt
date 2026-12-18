@@ -29,21 +29,19 @@ import java.time.ZoneOffset
  */
 class OpenBaoClientSignatureAdapterTest {
 
-    private fun adapter(
-        requireTrustedIssuer: Boolean = false,
-        saTokenPath: String = MISSING_TOKEN_PATH,
-    ) = OpenBaoClientSignatureAdapter(
-        baoAddr = "https://openbao.invalid:8203",
-        baoCaFile = java.util.Optional.empty(),
-        role = "document-service-signing",
-        issuePath = "pki-document-signing/issue/client-signing",
-        saTokenPath = saTokenPath,
-        ttl = "300s",
-        requireTrustedIssuer = requireTrustedIssuer,
-        objectMapper = ObjectMapper(),
-        partyLookupPort = mockk(relaxed = true),
-        clock = Clock.fixed(Instant.parse("2026-07-20T10:00:00Z"), ZoneOffset.UTC),
-    )
+    private fun adapter(requireTrustedIssuer: Boolean = false, saTokenPath: String = MISSING_TOKEN_PATH) =
+        OpenBaoClientSignatureAdapter(
+            baoAddr = "https://openbao.invalid:8203",
+            baoCaFile = java.util.Optional.empty(),
+            role = "document-service-signing",
+            issuePath = "pki-document-signing/issue/client-signing",
+            saTokenPath = saTokenPath,
+            ttl = "300s",
+            requireTrustedIssuer = requireTrustedIssuer,
+            objectMapper = ObjectMapper(),
+            partyLookupPort = mockk(relaxed = true),
+            clock = Clock.fixed(Instant.parse("2026-07-20T10:00:00Z"), ZoneOffset.UTC),
+        )
 
     @Test
     fun `falls back to a valid ephemeral one-time signature when OpenBao is not reachable`(): Unit = runBlocking {
@@ -78,7 +76,8 @@ class OpenBaoClientSignatureAdapterTest {
         val token = Files.writeString(dir.resolve("token"), "not-a-real-jwt")
         assertThatThrownBy {
             runBlocking {
-                adapter(requireTrustedIssuer = true, saTokenPath = token.toString()).signAsClient(blankPdf(), "party-42")
+                adapter(requireTrustedIssuer = true, saTokenPath = token.toString())
+                    .signAsClient(blankPdf(), "party-42")
             }
         }
             .isInstanceOf(IllegalStateException::class.java)
