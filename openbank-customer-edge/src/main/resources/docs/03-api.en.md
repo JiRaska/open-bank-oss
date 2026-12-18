@@ -42,10 +42,8 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 |---|---|---|
 | `GET /accounts` | `accounts:read` | list the caller's accounts; optional `cursor` query parameter (forwarded unchanged to account-service). Accounts shared with the caller (ACTIVE delegation grants with read capability) are appended to `data` on the first page only (no `cursor`), marked `sharedWithMe: true`, and raise `pagination.totalCount`; they sit outside cursor pagination |
 | `GET /accounts/{accountId}` | `accounts:read` | 403 if not owner |
-| `GET /me/protected-account` | `accounts:read` | Own party comes only from the token; strict response projection. Upstream 404 becomes `{"protected":false}`; every other upstream failure becomes a bare 502 |
+| `GET /me/protected-account` | `accounts:read` | Own party comes only from the token; strict response projection. Upstream 404 becomes `{"protected":false,"status":"NONE"}`; every other upstream failure becomes a bare 502 |
 | `GET /me/protected-account/accounts/{accountId}` | `accounts:read` | 200 only for the caller's own designated account; other account IDs, including malformed UUIDs, return the same 404 |
-
-Customer Edge reports ACTIVE only when Account reports an established status, a true protection flag, and a valid designated account ID. An incoherent Account response returns a non-cacheable 502 on both views. The account-specific view returns 404 for an account other than the verified designation.
 | `GET /balances/{accountId}` | `accounts:read` | 403 if not owner; answers `{"balances": [...]}`, one entry per currency (not a bare array) |
 | `GET, PUT /balances/{accountId}/{currency}/low-balance-alert` | `accounts:read` / `accounts:write` | Owner only; PUT sets `enabled`, `threshold`, `rearmMargin`; GET is 404 until configured. Delivery is default-off and inbox-only. |
 | `GET /transactions?accountId=&limit=&cursor=` | `accounts:read` | ownership-enforced; `cursor` URL-encoded |
@@ -76,6 +74,8 @@ Customer Edge reports ACTIVE only when Account reports an established status, a 
 | `PUT /holdings/{holdingId}/valuation` | `wealth:write` | revalue; the previous value stays in the history |
 | `GET /holdings/{holdingId}/valuations` | `wealth:read` | valuation history, newest first |
 | `DELETE /holdings/{holdingId}` | `wealth:write` | withdraw; 409 `HOLDING_LOCKED` while pledged |
+
+Customer Edge reports ACTIVE only when Account reports an established status, a true protection flag, and a valid designated account ID. An incoherent Account response returns a non-cacheable 502 on both views. The account-specific view returns 404 for an account other than the verified designation.
 
 MCP payment draft notifications can include a `proposalId` in both lists and in detail requested with the origin `partyId`. This opens the draft in the app for review and signing.
 
