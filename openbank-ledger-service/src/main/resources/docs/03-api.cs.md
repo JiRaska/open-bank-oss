@@ -124,3 +124,10 @@ Zápis nebo storno datované do uzamčeného období vrací `409`. Existují tř
 
 Pole `code` je aditivní, `error` se nemění. Odmítnutí je pro stejné datum zápisu deterministické, proto volající nesmí opakovat stejný požadavek beze změny. Žádný volající zatím oba kódy období neobsluhuje zvlášť; dnes je bere jako běžné 409.
 
+
+### Poplatky
+
+`POST /api/v1/journals/billing-fees` přijímá ID kapsy, účetní třídu vkladu, částku a měnu.
+`POST /api/v1/journals/billing-fees/{journalId}/reversal` stornuje potvrzený poplatek s
+původními účty a částkou. V hlavičce `Idempotency-Key` je existující klíč billing služby.
+Úspěšné přesné opakování vrací stejný žurnál.

@@ -186,7 +186,7 @@ class CustomerCreditJourneyResource(
             null,
         )
         return idempotencyStore.submitOnce(
-            "lending:intake-decline-review:$applicationId:${identity.principal?.name.orEmpty()}:$idempotencyKey",
+            "lending:intake-decline-review:$partyId:$applicationId:${identity.principal?.name.orEmpty()}:$idempotencyKey",
             requestHash,
             INTAKE_WITHDRAW_KEY_TTL_SECONDS,
         ) {
