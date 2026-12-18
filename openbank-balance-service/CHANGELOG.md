@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.1](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.0...balance-service-v1.27.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **balance:** serialize cover decisions for one pocket ([#19110](https://github.com/JiRaska/open-bank-oss/issues/19110)) ([41ceece](https://github.com/JiRaska/open-bank-oss/commit/41ceece9b30281bb023751dd1157551ae6190022))
+
 ## [1.27.0](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.26.2...balance-service-v1.27.0) (2026-12-15)
 
 

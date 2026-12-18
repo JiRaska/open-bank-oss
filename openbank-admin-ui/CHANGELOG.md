@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.0.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v5.0.0...admin-ui-v5.0.1) (2026-12-18)
+
+
+### Security
+
+* **admin-ui:** update Next.js to 16.5.2 ([#19189](https://github.com/JiRaska/open-bank-oss/issues/19189)) ([8178d78](https://github.com/JiRaska/open-bank-oss/commit/8178d78fd32261838ccf202ba85b046f40e7f892))
+
 ## [5.0.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.48.1...admin-ui-v5.0.0) (2026-12-18)
 
 
