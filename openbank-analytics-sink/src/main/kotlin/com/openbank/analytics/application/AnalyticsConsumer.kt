@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.SerializationFeature
 import com.openbank.analytics.application.port.out.AnalyticsSink
 import com.openbank.analytics.application.port.out.DeadLetterRecord
 import com.openbank.analytics.application.port.out.DeadLetterSink
+import com.openbank.analytics.application.port.out.WarehouseRejectedException
 import com.openbank.libs.analytics.AnalyticsEnvelope
 import com.openbank.libs.messaging.EventRetry
 import io.smallrye.mutiny.Uni
@@ -153,12 +154,12 @@ class AnalyticsConsumer {
             // and #5751 is wiring this one to `openbank.dlq.analytics-sink.analytics-events-in`.
             // Either outcome beats the old behaviour, which was to ack: a halted channel or a parked
             // record is recoverable, a silent hole in a ≥10-year log of record is not.
+            val status = (e as? WarehouseRejectedException)?.let { " HTTP ${it.httpStatus}" }.orEmpty()
             log.errorf(
-                e,
-                "Bronze write failed after retries, nacking: eventId=%s eventType=%s aggregateId=%s",
+                "Bronze write failed after retries, nacking: %s%s eventId=%s",
+                e.javaClass.simpleName,
+                status,
                 envelope.eventId,
-                envelope.eventType,
-                envelope.aggregateId,
             )
             settle(message, e)
             return

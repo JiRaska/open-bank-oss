@@ -98,7 +98,7 @@ channel na fallback skupinu a změní vlastnictví offsetů; nenahrazuje vypnut�
 ## Runbooky
 
 - **Lag / readiness DOWN:** zkontroluj lag Kafka consumer-group `analytics-sink` a health ClickHouse sinku; při scale-to-zero ověř, že workload nastartoval a dohání. `ANALYTICS_MAX_LAG_SECONDS` lač pouze po dohodě s SRE.
-- **Rostoucí dead-lettery:** prozkoumej `dead_letter_events.error`; obvyklou příčinou je producent emitující neznámé/novější schéma. Po opravě producenta operátor přehraje `raw_payload` normální mapovací cestou. U zprávy, kterou nešlo zparsovat, obsahuje `raw_payload` jen topic, partition a offset: přečti ji ze zdrojového topicu, dokud ji drží. Při `ANALYTICS_SCHEMA_STRICT=true` srovnej i katalog schémat (config nebo Apicurio).
+- **Rostoucí dead-lettery:** prozkoumej `dead_letter_events.error`; obvyklou příčinou je producent emitující neznámé/novější schéma. Po opravě producenta operátor přehraje `raw_payload` normální mapovací cestou. U zprávy, kterou nešlo zparsovat, obsahuje `raw_payload` jen topic, partition, offset a velikost (`bytes=`): přečti ji ze zdrojového topicu, dokud ji drží. Při `ANALYTICS_SCHEMA_STRICT=true` srovnej i katalog schémat (config nebo Apicurio).
 - **Rekonciliační neshoda:** přečti `GET /api/v1/analytics/reconciliation/last`; spusť **backfill na čtyři oči** (`POST /backfill/proposals` → schválení jiným operátorem → execute) k zaplnění mezery; řádek `backfill_audit` je evidence.
 - **GDPR žádost o výmaz:** `POST /api/v1/analytics/erasure`; očekávej buď crypto-shred, nebo doložené odmítnutí pod zákonným hold.
 - **Integrity challenge:** přepočítej leaf hashe z `bronze_events` a ověř, že reprodukují každý `integrity_anchors.merkle_root` (autoritativní kopie ve WORM/S3 Object Lock).

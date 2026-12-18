@@ -25,6 +25,7 @@ import org.apache.kafka.common.header.internals.RecordHeader
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Duration
@@ -394,27 +395,30 @@ class SignedEvidenceFieldsTest {
     }
 
     @Test
-    fun `the time to check a value grows with its length, not with its square`() {
-        fun nanos(value: String): Long {
-            val node = mapper.readTree(json(mapOf("v" to value)))
-            return (1..5).minOf {
-                val start = System.nanoTime()
-                consumer.toEnvelope(node)
-                System.nanoTime() - start
-            }
-        }
-        val shapes = listOf<(Int) -> String>(
-            { "\\".repeat(it) },
-            { "{" + "\\".repeat(it) },
-            { "\\u".repeat(it / 2) },
-            { "\\" + "u".repeat(it) },
+    fun `the longest value is checked in one pass per round`() {
+        val longest = PayloadMasker.MAX_EMBEDDED_CHARS
+        val values = listOf(
+            "\\".repeat(longest),
+            "{" + "\\".repeat(longest - 1),
+            "\\u".repeat(longest / 2),
+            "\\" + "u".repeat(longest - 1),
         )
 
-        shapes.forEach { shape ->
-            nanos(shape(SMALL))
-            // 8 times the length: about 8 times the time when linear, 64 times when quadratic.
-            assertThat(nanos(shape(SMALL * 8))).isLessThan(32 * maxOf(nanos(shape(SMALL)), 100_000))
+        // Milliseconds when linear. A scan that restarts at every position takes minutes for one value.
+        values.forEach { value ->
+            val node = mapper.readTree(json(mapOf("v" to value)))
+            assertTimeoutPreemptively(Duration.ofSeconds(30)) { consumer.toEnvelope(node) }
         }
+    }
+
+    @Test
+    fun `the length bound holds for the stored value too`() {
+        // Masking turns each `a` into `a.`, so the value is within the bound only as received.
+        val received = json(List(PayloadMasker.MAX_EMBEDDED_CHARS / 13) { mapOf("name" to "a") })
+        assertThat(received.length).isLessThanOrEqualTo(PayloadMasker.MAX_EMBEDDED_CHARS)
+
+        assertThat(consumer.toEnvelope(mapper.readTree(json(mapOf("v" to received)))).payload)
+            .isEqualTo(mapOf("v" to withheld))
     }
 
     @Test
@@ -494,9 +498,5 @@ class SignedEvidenceFieldsTest {
             logger.removeHandler(handler)
         }
         return lines.toString()
-    }
-
-    private companion object {
-        const val SMALL = 30_000
     }
 }

@@ -72,7 +72,7 @@ object PayloadMasker {
     /** How many levels of JSON inside a string value are opened. */
     const val MAX_EMBEDDED_DEPTH = 4
 
-    /** The longest string value that is stored or opened. */
+    /** The longest string value that is opened, and the longest that is stored. */
     const val MAX_EMBEDDED_CHARS = 262_144
 
     /** Reads and writes a body without changing its numbers; a value followed by other text is not JSON. */
@@ -96,7 +96,7 @@ object PayloadMasker {
      * anything the projection did not read. `null` when it cannot be established.
      */
     fun withoutEvidence(raw: String): String? {
-        val kept = parse(raw)?.let { write(project(it, Rules(emptyMap()), depth = 0)) }
+        val kept = parse(raw)?.let { lossless.writeValueAsString(project(it, Rules(emptyMap()), depth = 0)) }
         return kept?.takeUnless(::namesEvidence)
     }
 
@@ -120,8 +120,6 @@ object PayloadMasker {
 
     private fun parse(text: String): JsonNode? = runCatching { lossless.readTree(text) }.getOrNull()
 
-    private fun write(node: JsonNode): String = lossless.writeValueAsString(node)
-
     private fun project(node: JsonNode, rules: Rules, depth: Int): JsonNode = when {
         node.isObject -> projectObject(node, rules, depth)
         node.isArray -> lossless.createArrayNode().apply { node.forEach { add(project(it, rules, depth)) } }
@@ -135,7 +133,7 @@ object PayloadMasker {
             val child = node.get(field)
             val strategy = rules.masked[field.lowercase()]
             val projected = if (strategy != null && !child.isNull) {
-                TextNode(PiiMask.apply(strategy, child.asText()))
+                storable(PiiMask.apply(strategy, child.asText()))
             } else {
                 project(child, rules, depth)
             }
@@ -157,11 +155,15 @@ object PayloadMasker {
             text.length > MAX_EMBEDDED_CHARS -> WITHHELD_EMBEDDED
             text.trimStart().take(1) !in JSON_STARTS -> text
             depth >= MAX_EMBEDDED_DEPTH -> WITHHELD_EMBEDDED
-            else -> parse(text)?.let { write(project(it, rules, depth + 1)) }
+            else -> parse(text)?.let { lossless.writeValueAsString(project(it, rules, depth + 1)) }
                 ?: text.takeUnless(rules::names)
         }
-        return TextNode(projected?.takeUnless(::namesEvidence) ?: WITHHELD_EMBEDDED)
+        return storable(projected)
     }
+
+    /** [text] as it may be stored; the length bound holds for the written value too, not only for its input. */
+    private fun storable(text: String?): TextNode =
+        TextNode(text?.takeUnless { it.length > MAX_EMBEDDED_CHARS || namesEvidence(it) } ?: WITHHELD_EMBEDDED)
 
     private fun convertObject(obj: ObjectNode): Map<String, Any?> {
         val out = LinkedHashMap<String, Any?>(obj.size())
