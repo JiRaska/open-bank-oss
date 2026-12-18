@@ -4,6 +4,8 @@
 -- row and every other purpose leaves it null, so there is no backfill. No foreign key: the challenge
 -- may name a device that does not exist, and the revocation then answers 404 without spending it.
 -- purpose is VARCHAR(50) with no CHECK (V1), so the new value needs no constraint change.
--- Rollback: roll the binary back first, after deleting or expiring DEVICE_REVOCATION challenges (the
--- older ScaPurpose enum cannot read them); then ALTER TABLE sca_challenges DROP COLUMN dynamic_device_id.
+-- Rollback: keep the column, the challenge rows and their signed decisions; delete nothing. The older
+-- ScaPurpose enum cannot read DEVICE_REVOCATION, and it lists a party's unexpired PENDING challenges,
+-- so stop raising such challenges and let the open ones expire (300 s) before the older binary runs.
+-- Steps: docs/runbooks/sca-device-revocation.md.
 ALTER TABLE sca_challenges ADD COLUMN dynamic_device_id UUID;

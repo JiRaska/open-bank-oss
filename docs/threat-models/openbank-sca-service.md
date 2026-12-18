@@ -127,8 +127,9 @@ is the **authentication assurance gate** for payments and consent — defeating 
   whose only device is lost or younger than 72 h must go through support. Reachability, read from the
   GitOps manifests and not from a running cluster: no public route names this service and its
   NetworkPolicy admits only listed in-cluster callers.
-  Rollback: V18 is additive and must be retained; let open `DEVICE_REVOCATION` challenges expire
-  and delete them before an older binary runs. Tests: `ScaDeviceRevocationStepUpIT`,
+  Rollback: V18 is additive and must be retained, and so must the challenge rows and their signed
+  decisions. Stop raising `DEVICE_REVOCATION` challenges and let the open ones expire before an older
+  binary runs: it cannot read that purpose (steps in `docs/runbooks/sca-device-revocation.md`). Tests: `ScaDeviceRevocationStepUpIT`,
   `DeviceRevocationLinkingTest`, `DeviceRevocationInitiateTest`, `DeviceRevocationStepUpTest`,
   `CustomerEdgeClientAssumptionTest`,
   `ScaOidcApprovalIT` (real Keycloak tokens from the deployed realm templates, and OPA),

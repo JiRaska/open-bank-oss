@@ -53,7 +53,7 @@
 | `created_at` | TIMESTAMPTZ | |
 
 ### `sca_outbox`
-Standardní outbox tabulka: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_id UUID` (= partyId), `event_type` (např. `DEVICE_ENROLLED`), `payload TEXT`, `status`, `attempt_count`, `sent_at`, `last_error`, `created_at`, `updated_at`. Vyprazdňuje `ScaOutboxDispatcher` do Kafka topicu `openbank.sca.challenge.event`.
+Standardní outbox tabulka: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_id UUID` (= partyId), `event_type` (např. `DEVICE_ENROLLED`), `payload TEXT`, `status`, `attempt_count`, `sent_at`, `last_error`, `created_at`, `updated_at`. Vyprazdňuje `ScaOutboxDispatcher` do Kafka topicu `openbank.sca.events`.
 
 ## Inventář PII
 
@@ -65,6 +65,7 @@ Standardní outbox tabulka: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_i
 | `public_key_spki` | devices | netajné (veřejný klíč) | bezpečné persistovat; odpovídající privátní klíč zůstává na zařízení |
 | OTP | pouze Redis | tajné, přechodné | TTL 300 s, invalidováno při úspěchu, nikdy nepersistováno do Postgresu |
 | podepsané rozhodnutí zařízení: `signature_b64`, `signed_payload_b64`, `credential_id`, `deciding_party_id` | `sca_device_decisions` (Postgres); kopíruje se do outbox události `SCA_DEVICE_DECIDED` bez `deciding_party_id`, ale s `partyId` výzvy | PII (autentizační důkaz) | obsahuje podpis a přesné bajty, které zařízení podepsalo (Base64, nešifrováno). U platby je v nich částka a IBAN příjemce, u odebrání zařízení id odebíraného zařízení |
+| událost `SCA_DEVICE_DECIDED`: obě pole výše, `credentialId`, `partyId` | Kafka topic `openbank.sca.events`; kopíruje se do audit-service a analytics-sink | PII (autentizační důkaz) | u odebrání zařízení událost nese id odebraného zařízení, stejně jako událost `DEVICE_REVOKED` (`aggregateId`). Retence kopií je níže |
 
 Celková klasifikace dat (`governance.yaml`): **restricted**.
 
@@ -75,6 +76,7 @@ Celková klasifikace dat (`governance.yaml`): **restricted**.
 | `sca_device_decisions` | `openbank.sca.decision-retention-days` od `decided_at` (výchozí **1826** dní, 5 let), pak je denně maže `DecisionEvidencePurgeScheduler` (`openbank.sca.decision-purge.enabled`, výchozí `true`) |
 | `sca_challenges`, `sca_enrolled_devices` | zamýšleno **5 let** (`governance.yaml: retentionPolicy`), v souladu s uchováváním autentizačních důkazů dle PSD2/AMLD. **Zatím se nevynucuje:** tyto řádky žádný job nemaže (#19286) |
 | `sca_outbox` | řádky `SENT` se ve výchozím nastavení mažou po **7 dnech**; ostatní řádky se automaticky nemažou nikdy (viz níže) |
+| Kopie publikovaných událostí | Kafka topic: **7 dní**; audit-service: **10 let**; analytics-sink: **10 let** |
 | OTP, idempotenční klíče (Redis) | sekundy–minuty (TTL, výchozí 300 s) |
 
 `evidenceExported: true` — záznamy autentizačních důkazů jsou exportovány do audit/evidence pipeline.

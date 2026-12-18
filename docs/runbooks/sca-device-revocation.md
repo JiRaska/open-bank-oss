@@ -43,9 +43,26 @@ credentials, or invalidate unrelated login sessions.
 
 ## Rollout and rollback
 
-V18 adds the nullable `dynamic_device_id`. Before rolling back past it, let open
-`DEVICE_REVOCATION` challenges expire and delete them: the older binary cannot read the purpose.
-Keep the column.
+V18 adds the nullable `dynamic_device_id`. Rolling back past it deletes nothing. Keep the column,
+the challenge rows and their signed decisions. The older binary cannot read the purpose
+`DEVICE_REVOCATION`, and it loads every unexpired `PENDING` challenge of a party in
+`GET /api/v1/sca/parties/{partyId}/challenges/pending`, so one open revocation challenge breaks
+that list for the party.
+
+1. Stop the callers that raise `DEVICE_REVOCATION` challenges. sca-service has no switch for one
+   purpose, so this happens at the caller. No caller in this repository raises them today.
+2. Wait until the open ones have expired (300 seconds after the last one). This must return 0:
+
+   ```sql
+   SELECT count(*) FROM sca_challenges
+   WHERE purpose = 'DEVICE_REVOCATION' AND expires_at > CURRENT_TIMESTAMP;
+   ```
+
+3. Roll back the binary together with its policy bundle.
+
+Completed, denied and expired rows stay. The older binary reads one only when a request names that
+challenge id, and that request then fails. The same holds for older pods during a rolling update,
+so let callers raise the purpose only after every pod runs the new binary.
 
 Apply additive Flyway V13 and replace all SCA writers before enabling revocation traffic.
 Old binaries do not check the marker and must not receive decisions after a revocation.
