@@ -537,9 +537,14 @@ assert dispatch("/api/v1/audit/evidence/synthetic-aggregate", port=8114)[0] == 4
 assert dispatch("/api/v1/audit/evidence/synthetic-aggregate/extra")[0] == 404
 assert dispatch("/api/v1/audit/evidence/synthetic-aggregate", "POST")[0] == 404
 assert dispatch("/unrelated")[0] == 404
+assert dispatch("/api/v1/parties/p1/acting-for", port=8081) == (200, b"[]")
+assert dispatch("/api/v1/parties/p1/acting-for", port=8100)[0] == 404
+assert dispatch("/api/v1/parties/p1/acting-for", "POST", port=8081)[0] == 404
+assert dispatch("/api/v1/parties/p1", port=8081)[0] == 404
+assert dispatch("/api/v1/parties/p1/mandates", port=8081)[0] == 404
 PY
   then
-    echo "SELF-TEST FAIL 7: audit evidence stub contract or 404 boundaries regressed"
+    echo "SELF-TEST FAIL 7: a cross-service stub contract (audit evidence, acting-for) or 404 boundary regressed"
     ST_RC=1
   fi
   rm -rf "${ST_TMP}"
@@ -760,6 +765,7 @@ from urllib.parse import parse_qs, urlsplit
 OPA_PORT = int(os.environ.get("FUZZ_OPA_STUB_PORT", "8181"))
 AUDIT_EVIDENCE_STUB_PORT = int(os.environ.get("FUZZ_AUDIT_EVIDENCE_STUB_PORT", "8113"))
 TPP_DENIAL_PORT = int(os.environ.get("FUZZ_TPP_DENIAL_PORT", "0"))
+PARTY_STUB_PORT = int(os.environ.get("FUZZ_PARTY_STUB_PORT", "8081"))
 
 
 class Absent(http.server.BaseHTTPRequestHandler):
@@ -860,6 +866,14 @@ class Absent(http.server.BaseHTTPRequestHandler):
                 "entries": [],
             }).encode()
             self._answer(200, body)
+            return
+        # party-service answers 200 with an empty list for a person it does not know, never 404, so
+        # delegation-service rightly treats a 404 here as "could not be read" and answers 503.
+        parts = urlsplit(self.path).path.split("/")
+        if (self.server.server_address[1] == PARTY_STUB_PORT and self.command == "GET"
+                and len(parts) == 6 and parts[:4] == ["", "api", "v1", "parties"]
+                and parts[4] and parts[5] == "acting-for"):
+            self._answer(200, b"[]")
             return
         self._answer(404, b'{"status":404,"title":"absent (fuzz cross-service stub)"}')
 
