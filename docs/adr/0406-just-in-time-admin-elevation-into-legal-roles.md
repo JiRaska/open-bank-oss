@@ -74,6 +74,8 @@ action in none of them is refused, unless the same person may perform it with th
 taken away. So a new action granted to a legal role stays out of reach until someone decides. The
 gate `admin-elevation-actions` reports the gap at build time: it reads every endpoint of the services
 that accept elevations and, in `opa-policy.yml`, also asks the policy which actions a legal role has.
+An endpoint there without `@Authorize` fails the same gate, because the policy is never asked about it.
+The gate's short list of exceptions gives a reason for each.
 
 Excluded are tipping-off surfaces and actions that destroy data or evidence without a second
 person. Approving a reply to a court is final once it is sent, and it stays a WRITE action: the

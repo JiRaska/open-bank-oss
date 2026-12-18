@@ -2460,6 +2460,48 @@ test_elevation_own_grant_ignores_the_elevated_role if {
 	elev_rules_allow(own, matrix)
 }
 
+# A legal or protected-account action never counts as something the admin holds anyway, wherever the
+# word stands in the name. The control is an ordinary action that differs in that word only.
+test_elevation_own_grant_never_covers_legal_names if {
+	every access in ["READ", "WRITE"] {
+		every action in [
+			"legal.secret.read",
+			"account.protected.read",
+			"account.protectedStatus.read",
+			"account.isProtected.read",
+			"account.protected-status.read",
+			"account.legalHold.read",
+			"account.partyLegalHold.read",
+			"legalHold.read",
+		] {
+			person := elev_input(elev_human, action, access, elev_now + 600, ["ROLE_LEGAL_OFFICER"])
+			elev_decides(object.remove(person, ["attributes"]))
+			not elev_decides(person)
+		}
+		elev_decides(elev_input(elev_human, "account.partyStatus.read", access, elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+	}
+}
+
+# The action is listed as READ, so only the check of the list itself can refuse it.
+test_elevation_invalid_write_actions_void_the_block if {
+	every access in ["READ", "WRITE"] {
+		attempt := elev_input(elev_human, "legal.case.inspect", access, elev_now + 600, ["ROLE_LEGAL_OFFICER"])
+		elev_allowed_under(attempt, elev_rules)
+		not elev_allowed_under(attempt, object.remove(elev_rules, ["write_actions"]))
+		every bad in [null, [], "legal.case.create", {"legal.case.create": true}, [42], [""], ["legal.case.create", "Legal.case"], ["legal.*"]] {
+			not elev_allowed_under(attempt, object.union(elev_rules, {"write_actions": bad}))
+		}
+	}
+}
+
+elev_allowed_under(inp, config) if {
+	decision := rest.allow with input as inp
+		with data.rules as rules_real
+		with data.rules.admin_elevation as config
+		with rest.allowed_reasons as {"synthetic-legal-grant"}
+	decision.allow == true
+}
+
 elev_rules_allow(inp, rules) if {
 	decision := rest.allow with input as inp with data.rules as rules
 	decision.allow == true
@@ -2603,14 +2645,6 @@ test_restricted_expiry_beyond_30_minutes_is_denied if {
 	not elev_restricted_allowed(inp)
 }
 
-elev_allowed_under(inp, cfg) if {
-	decision := rest.allow with input as inp
-		with data.rules as rules_real
-		with data.rules.admin_elevation as cfg
-		with rest.allowed_reasons as {"synthetic-legal-grant"}
-	decision.allow == true
-}
-
 test_restricted_ttl_data_above_ceiling_is_denied if {
 	inp := elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true)
 	elev_allowed_under(inp, elev_restricted_rules)
@@ -2634,7 +2668,7 @@ test_restricted_missing_config_is_denied if {
 # naming it there voids the list, so even the legitimate read closes.
 test_restricted_never_reopens_an_excluded_erasure if {
 	read_action := "legal.court-notification.unmatched.read"
-	every erasure in ["legal.evidence.erase", "account.crypto-shred", "account.protected.eraseRead"] {
+	every erasure in ["legal.made-up.erase", "account.made-up.shred", "account.protected.madeUpErase"] {
 		excluded := array.concat(elev_rules.excluded_actions, [erasure])
 		listed := object.union(elev_rules, {
 			"excluded_actions": excluded,

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: interest-service
     app.kubernetes.io/part-of: interest
   annotations:
-    openbank.tech/policy-checksum: "cbcead9797a99a5c"
+    openbank.tech/policy-checksum: "a2ee5ed4c4de52f6"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1100,9 +1100,10 @@ data:
     # What the admin holds anyway: still allowed once the elevated roles are taken away, so an elevated
     # role can never satisfy it. Legal and protected-account actions never qualify, even where a broad
     # ADMIN rule would match their name: there the service's own role check is what keeps a plain ADMIN
-    # out, and the elevated role has already satisfied it.
+    # out, and the elevated role has already satisfied it. The words count anywhere in the name and in any
+    # letter case (`account.protectedStatus.read`), so a near miss is refused rather than let through.
     admin_elevation_own_grant if {
-    	not regex.match(`(^|\.)(legal|protected)(\.|$)`, input.action)
+    	not regex.match(`(?i)(legal|protected)`, input.action)
     	own_roles := [role |
     		some role in input.principal.roles
     		not role in input.attributes.admin_elevation_roles

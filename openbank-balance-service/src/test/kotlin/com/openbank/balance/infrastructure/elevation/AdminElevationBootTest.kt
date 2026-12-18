@@ -86,6 +86,7 @@ class AdminElevationBootTest {
         private const val BOOT_TIMEOUT_SECONDS = 180L
         private const val SETTLE_SECONDS = 5L
         private const val POLL_MILLIS = 200L
+
         // The migrations grant to the role `openbank`, so it must exist before the application starts.
         private val postgres = PostgreSQLContainer("postgres:18.6-alpine").withUsername("openbank").also { it.start() }
         private val SETTINGS: Map<String, String> = writeTlsIdentity().let { (certificate, key) ->

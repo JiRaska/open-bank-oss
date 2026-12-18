@@ -187,5 +187,5 @@ Residual risks of the restricted scope:
 | Elevated use in account or balance raises no alert | The `uses` route increments the same counter as the local filter, so `LegalAdminElevationInUse` covers all three services. | `AdminElevationVerificationHttpTest` |
 | Flag off here, elevation honoured elsewhere | Both machine routes answer 404 with the flag off, so account and balance cannot elevate either. | `AdminElevationDisabledHttpTest` |
 
-The sandbox needs no second approver for an ordinary elevation, so its inbox shows only restricted
-requests, which need one everywhere; the ordinary path is proven by tests only.
+The sandbox grants ordinary requests without a second approver, so they never reach the inbox there; tests prove that path.
+Restricted requests always wait in it for a second administrator, in the sandbox too, and expire after 60 minutes.
