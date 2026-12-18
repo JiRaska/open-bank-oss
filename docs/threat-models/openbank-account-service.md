@@ -1508,9 +1508,10 @@ controlled erasure: content and `file_name` set to NULL and `reference` set to t
 the platform backup/retention controls. The generated content hash is removed with the bytes, so a
 tombstone cannot prove the exact original content. Rollback restores V47's trigger and drops V48's
 columns; erased content, file names and references cannot be restored. The hand-over response
-is kept in Redis for idempotent replay for up to 24 hours. It is written without `reference` and
-`fileName`, but until the Redis scan in `ClientDocumentRetentionIT` has passed, a copy there that outlives
-an erasure remains a listed risk.
+is kept in Redis for idempotent replay for up to 24 hours. It omits `reference` and
+`fileName`, so no copy of them is there to outlive an erasure: `ClientDocumentRetentionIT` scans every Redis
+value after the hand-over, after the erasure and in the replayed response. The record keeps a SHA-256
+fingerprint of the whole request until its TTL ends.
 
 **Residual: `PARTY_ERASED` does not reach these documents (#19280).** `PartyEventConsumer` handles that
 event without considering `protected_account_client_documents`, so after a party is erased its handed-over
