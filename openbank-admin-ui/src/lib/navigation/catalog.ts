@@ -75,6 +75,7 @@ import {
   TrainFront,
   Rocket,
   KeyRound,
+  HandCoins,
 } from 'lucide-react'
 import { hasPermission, type Permission } from '@/lib/auth/roles'
 import { DOMAIN_GROUPS, domainLabel } from '@/lib/governance/domains'
@@ -107,6 +108,7 @@ export const coreNav: NavItem[] = [
 const revenueNav: NavItem[] = [
   { nameCs: 'Úvěry',        nameEn: 'Lending',      href: '/lending',      icon: TrendingUp,    permission: 'payments:view', owner: 'lending' },
   { nameCs: 'Kreditní riziko', nameEn: 'Credit risk', href: '/lending/risk', icon: ShieldAlert, permission: 'lending:risk:view', owner: 'lending' },
+  { nameCs: 'Faktoring',    nameEn: 'Factoring',    href: '/factoring',    icon: HandCoins,     permission: 'factoring:view', owner: 'factoring' },
   { nameCs: 'Poplatky',     nameEn: 'Fees',         href: '/fees',         icon: Receipt,         permission: 'payments:view', owner: 'product-catalog' },
 ]
 
