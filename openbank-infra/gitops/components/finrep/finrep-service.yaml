@@ -30,7 +30,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "6d1e0ec3c70a621c"
+        openbank.tech/policy-checksum: "318dcbacddfa318f"
       labels:
         app.kubernetes.io/name: finrep-service
         app.kubernetes.io/part-of: finrep
@@ -44,7 +44,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: finrep-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finrep-service:sandbox-fa14ec15@sha256:cca02fbce4aac44d7c3803c98f5b27e0e86cdbf7ee3bca78f4fb82031d0d2037
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finrep-service:sandbox-05412854@sha256:849152aa2f897828eaf892f3d55de121ba6db32574616640961a7e546f5e02b2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

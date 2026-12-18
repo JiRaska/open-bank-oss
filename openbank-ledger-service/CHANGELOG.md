@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.0](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.52.2...ledger-service-v1.53.0) (2026-12-18)
+
+
+### Features
+
+* **ledger:** scope billing fees to a dedicated journal action ([#19055](https://github.com/JiRaska/open-bank-oss/issues/19055)) ([303a121](https://github.com/JiRaska/open-bank-oss/commit/303a121cdd314af11c7f942e5cce3fe03d845b17))
+
 ## [1.52.2](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.52.1...ledger-service-v1.52.2) (2026-12-16)
 
 

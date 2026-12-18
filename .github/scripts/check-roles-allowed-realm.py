@@ -108,7 +108,9 @@ def realm_roles(root: pathlib.Path, errors):
         doc = json.loads(p.read_text())
         roles = doc.get("roles", {})
         names |= {r["name"] for r in roles.get("realm", []) or []}
-        for client_roles in (roles.get("client", {}) or {}).values():
+        for client, client_roles in (roles.get("client", {}) or {}).items():
+            if client == "realm-management":  # Keycloak's own roles, never an application role
+                continue
             names |= {r["name"] for r in client_roles or []}
     if not names:
         errors.append(f"no realm roles found under {REALM_GLOB} — the guard cannot run blind")

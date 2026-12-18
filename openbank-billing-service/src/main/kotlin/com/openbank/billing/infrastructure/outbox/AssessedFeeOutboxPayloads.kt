@@ -4,7 +4,9 @@
 
 package com.openbank.billing.infrastructure.outbox
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.billing.domain.FeeLedgerProtocol
 import com.openbank.billing.infrastructure.persistence.entity.AssessedFeeEntity
 
 /**
@@ -38,7 +40,7 @@ internal object AssessedFeeOutboxPayloads {
 
     private val mapper = jacksonObjectMapper().findAndRegisterModules()
 
-    fun postIntent(fee: AssessedFeeEntity): String = mapper.writeValueAsString(
+    fun postIntent(fee: AssessedFeeEntity, typedCharge: Boolean = false): String = mapper.writeValueAsString(
         FeePostIntentWirePayload(
             idempotencyKey = fee.idempotencyKey,
             cycleId = fee.cycleId,
@@ -49,22 +51,28 @@ internal object AssessedFeeOutboxPayloads {
             description = "Fee charge: ${fee.feeName}",
             accountingClass = fee.accountingClass,
             productRevisionId = fee.productRevisionId?.toString(),
+            ledgerProtocol = FeeLedgerProtocol.TYPED.takeIf { typedCharge },
         ),
     )
 
-    fun reversalIntent(fee: AssessedFeeEntity, reason: String): String = mapper.writeValueAsString(
-        FeeReversalIntentWirePayload(
-            idempotencyKey = fee.reversalIdempotencyKey(),
-            originalIdempotencyKey = fee.idempotencyKey,
-            cycleId = fee.cycleId,
-            accountId = fee.accountId,
-            feeId = fee.feeId,
-            amount = fee.chargedAmount.toPlainString(),
-            currency = fee.currency,
-            reason = reason,
-            accountingClass = fee.accountingClass,
-        ),
-    )
+    fun reversalIntent(fee: AssessedFeeEntity, reason: String): String {
+        val typed = fee.ledgerProtocol == FeeLedgerProtocol.TYPED
+        return mapper.writeValueAsString(
+            FeeReversalIntentWirePayload(
+                idempotencyKey = fee.reversalIdempotencyKey(),
+                originalIdempotencyKey = fee.idempotencyKey,
+                cycleId = fee.cycleId,
+                accountId = fee.accountId,
+                feeId = fee.feeId,
+                amount = fee.chargedAmount.toPlainString(),
+                currency = fee.currency,
+                reason = reason,
+                accountingClass = fee.accountingClass,
+                ledgerProtocol = fee.ledgerProtocol.takeIf { typed },
+                originalJournalId = if (typed) checkNotNull(fee.journalId).toString() else null,
+            ),
+        )
+    }
 
     private fun AssessedFeeEntity.reversalIdempotencyKey(): String = "fee-reversal-$cycleId-$accountId-$feeId-$currency"
 }
@@ -87,6 +95,7 @@ private data class FeePostIntentWirePayload(
     /** ADR-0341 D3; null only for a row written by a release that predates the pin. */
     val accountingClass: String? = null,
     val productRevisionId: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val ledgerProtocol: FeeLedgerProtocol? = null,
 )
 
 /** The `billing.fee.reversal-intent.v1` outbox payload shape — see [FeePostIntentWirePayload]. */
@@ -101,4 +110,6 @@ private data class FeeReversalIntentWirePayload(
     val currency: String,
     val reason: String,
     val accountingClass: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val ledgerProtocol: FeeLedgerProtocol? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val originalJournalId: String? = null,
 )

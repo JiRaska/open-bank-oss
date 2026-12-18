@@ -105,3 +105,7 @@ Doménové invarianty, které musí vyjít jako 422, záměrně vyhazují `Illeg
 
 - **Osa API kontraktu:** `openapi.yaml:info.version` (1.21.0); její major == URL `/api/v{N}` == `openbank.api.version` (1). Změna API klasifikuje svůj bump z OpenAPI diffu (ADR-0048).
 - **Osa release:** `version.txt` (1.2.1), vlastní release-please — nezávislá na API ose.
+
+## Měnová směna v rámci účtu
+
+Vyhledávání transakcí vrací volitelné `exchangeLegs` u převodů mezi dvěma měnovými kapsami téhož účtu. Prodejní strana má směr `DBIT` a používá zaúčtovanou základní částku a měnu. Nákupní strana má směr `CRDT` a používá zaúčtovanou částku a měnu transakce. Pole `amount` a `currencyCode` na hlavní úrovni dál popisují nákupní stranu.
