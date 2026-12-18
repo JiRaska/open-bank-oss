@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.4](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.3...legal-process-service-v0.6.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **lending:** emit loan.stage_changed eventType and close trace and Pact evidence gaps ([#19034](https://github.com/JiRaska/open-bank-oss/issues/19034)) ([ca08969](https://github.com/JiRaska/open-bank-oss/commit/ca089694441c62b57a52c89030dfcd420dfa50be))
+
 ## [0.6.3](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.2...legal-process-service-v0.6.3) (2026-12-16)
 
 
