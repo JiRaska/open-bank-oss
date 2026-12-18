@@ -148,6 +148,43 @@ class AdminElevationStoreTest {
     }
 
     @Test
+    fun `a use under a pending or ended elevation is refused and changes nothing`() {
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
+        val subject = "not-live-${UUID.randomUUID()}"
+        val pending = store.request(subject, request, requireApproval = true, ttl = Duration.ofMinutes(5))
+
+        assertNull(store.recordRemoteUse(pending.id, subject, "account-service", "POST", "/x"))
+        assertEquals(0L, requestCount(pending.id))
+        assertEquals(ElevationStatus.PENDING_APPROVAL, store.current(subject)?.status, "still waiting for its approver")
+
+        store.end(subject)
+        assertNull(store.recordRemoteUse(pending.id, subject, "account-service", "POST", "/x"))
+        assertEquals(0L, requestCount(pending.id))
+        assertEquals(1L, eventCount(pending.id, "ENDED"), "the end is recorded once")
+        assertNull(store.verifyChain())
+    }
+
+    @Test
+    fun `a request verified before its grant was narrowed is refused`() {
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
+        val subject = "narrowed-${UUID.randomUUID()}"
+        val writing = request.copy(access = ElevationAccess.WRITE)
+        val granted = store.request(subject, writing, requireApproval = false, ttl = Duration.ofMinutes(5))
+        val verified = store.live(subject)!!
+        db.dataSource.connection.use { connection ->
+            connection.prepareStatement("UPDATE legal_admin_elevation SET access = 'READ' WHERE elevation_id = ?").use {
+                it.setObject(1, granted.id)
+                it.executeUpdate()
+            }
+        }
+
+        assertFalse(store.recordUse(verified, subject, "POST", "/api/v1/legal-cases"))
+        assertEquals(0L, requestCount(granted.id))
+        assertTrue(store.recordUse(store.live(subject)!!, subject, "GET", "/api/v1/legal-cases"), "READ still works")
+        store.end(subject)
+    }
+
+    @Test
     fun `the database rejects an active elevation without an expiry`() {
         val subject = "null-expiry-${UUID.randomUUID()}"
         val error = assertThrows(SQLException::class.java) {
