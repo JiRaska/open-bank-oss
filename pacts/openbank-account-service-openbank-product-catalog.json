@@ -153,7 +153,10 @@
               "content": {
                 "attributes": {
                   "capability": "legal.protected-account",
-                  "currency": "CZK"
+                  "currency": "CZK",
+                  "features": {
+                    "overdraft": false
+                  }
                 }
               },
               "id": "30000000-0000-0000-0000-000000000405",

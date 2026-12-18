@@ -111,9 +111,10 @@ class QualifyingOfferingsResourceTest {
     @Test
     fun `a malformed offering that declares the capability fails the read, never a shorter list`() {
         val noName = DECLARING_CONTENT.replace("\"name\":{\"en\":\"Qualifying\"},", "")
+        // Real ISO countries (the domain refuses others) that no other test in the shared database uses.
         for ((market, code, content, status) in listOf(
-            Malformed("QQ", "bad-${UUID.randomUUID()}", DECLARING_CONTENT, 400),
-            Malformed("QR", "QO_NO_NAME", noName, 500),
+            Malformed("IS", "bad-${UUID.randomUUID()}", DECLARING_CONTENT, 400),
+            Malformed("LI", "QO_NO_NAME", noName, 500),
         )) {
             val sound = seedRow("QO_SOUND_$market", market, DECLARING_CONTENT)
             query(CAPABILITY, market) Then {
