@@ -413,8 +413,7 @@ enum class DualIrVerdict(val valid: Boolean) {
  *   earlier dual revision of the same product (stripping the half is detectable from the data).
  * - A revision with no signature at all is [DualIrVerdict.BROKEN_UNSIGNED], whatever the cutover.
  *
- * No consumer calls this yet: billing, interest and simulation still verify the classical half
- * only, so consumer enforcement of the ML-DSA half is pending (#18533).
+ * Consumers reach it through [ConsumerIrSignatureVerifier] (#18533).
  */
 class DualIrSignatureVerifier(
     private val classical: IrSignatureVerifierPort,
