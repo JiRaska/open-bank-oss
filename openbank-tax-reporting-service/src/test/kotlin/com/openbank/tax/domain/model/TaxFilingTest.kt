@@ -4,6 +4,7 @@
 
 package com.openbank.tax.domain.model
 
+import com.openbank.libs.approval.SelfApprovalNotAllowedException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Nested
@@ -19,6 +20,9 @@ class TaxFilingTest {
 
     private fun assembled(by: String = "maker") = TaxFilingRecord.open(july, "CZK")
         .assemble(BigDecimal("12345"), remittanceCount = 3, itemCount = 480, by = by, at = at)
+
+    private fun approved(assembler: String = "maker", approver: String = "checker") =
+        assembled(assembler).approve(approver, at)
 
     @Nested
     inner class StatutoryDeadline {
@@ -62,7 +66,7 @@ class TaxFilingTest {
             assertThat(open.isOverdueAt(LocalDate.of(2026, 8, 31))).isFalse()
             assertThat(open.isOverdueAt(LocalDate.of(2026, 9, 1))).isTrue()
 
-            val filed = assembled().markFiled("FU-2026-07-001", "checker", at)
+            val filed = approved().markFiled("FU-2026-07-001", "checker", at)
             assertThat(filed.isOverdueAt(LocalDate.of(2027, 1, 1))).isFalse()
         }
     }
@@ -106,7 +110,7 @@ class TaxFilingTest {
 
         @Test
         fun `filing records the submission reference`() {
-            val filed = assembled().markFiled("FU-2026-07-001", "checker", at)
+            val filed = approved().markFiled("FU-2026-07-001", "checker", at)
 
             assertThat(filed.status).isEqualTo(FilingStatus.FILED)
             assertThat(filed.filingReference).isEqualTo("FU-2026-07-001")
@@ -117,13 +121,58 @@ class TaxFilingTest {
         fun `an OPEN period cannot be filed without being assembled`() {
             assertThatThrownBy { TaxFilingRecord.open(july, "CZK").markFiled("ref", "checker", at) }
                 .isInstanceOf(TaxConflictException::class.java)
-                .hasMessageContaining("assemble it before filing")
+                .hasMessageContaining("assemble and approve it before filing")
+        }
+
+        @Test
+        fun `an ASSEMBLED period cannot be filed before it is approved`() {
+            assertThatThrownBy { assembled().markFiled("ref", "checker", at) }
+                .isInstanceOfSatisfying(TaxConflictException::class.java) {
+                    assertThat(it.code).isEqualTo(TaxConflictException.NOT_APPROVED)
+                }
+        }
+
+        @Test
+        fun `approval records the approver, the time and the attested content hash`() {
+            val f = approved()
+
+            assertThat(f.status).isEqualTo(FilingStatus.APPROVED)
+            assertThat(f.status.acceptsRemittances).isFalse()
+            assertThat(f.approvedBy).isEqualTo("checker")
+            assertThat(f.approvedAt).isEqualTo(at)
+            assertThat(f.approvedHash).isEqualTo(f.contentHash).hasSize(64)
+            assertThat(f.version).isEqualTo(2L)
+        }
+
+        @Test
+        fun `only an ASSEMBLED period can be approved`() {
+            assertThatThrownBy { TaxFilingRecord.open(july, "CZK").approve("checker", at) }
+                .isInstanceOf(TaxConflictException::class.java)
+                .hasMessageContaining("not ASSEMBLED")
+            assertThatThrownBy { approved().approve("other", at) }
+                .isInstanceOf(TaxConflictException::class.java)
+        }
+
+        @Test
+        fun `the content hash is stable across NUMERIC scale and moves with the figures`() {
+            val a = assembled()
+            assertThat(a.copy(totalTaxAmount = BigDecimal("12345.000000")).contentHash).isEqualTo(a.contentHash)
+            assertThat(a.copy(totalTaxAmount = BigDecimal("12346")).contentHash).isNotEqualTo(a.contentHash)
+        }
+
+        @Test
+        fun `filing is refused when the figures no longer match the approval`() {
+            val tampered = approved().copy(totalTaxAmount = BigDecimal("1"))
+            assertThatThrownBy { tampered.markFiled("ref", "checker", at) }
+                .isInstanceOfSatisfying(TaxConflictException::class.java) {
+                    assertThat(it.code).isEqualTo(TaxConflictException.ATTESTATION_MISMATCH)
+                }
         }
 
         /** A filing recorded without a reference cannot be evidenced later — which defeats recording it. */
         @Test
         fun `a blank reference is refused`() {
-            assertThatThrownBy { assembled().markFiled("  ", "checker", at) }
+            assertThatThrownBy { approved().markFiled("  ", "checker", at) }
                 .isInstanceOf(TaxValidationException::class.java)
                 .hasMessageContaining("filing reference is required")
         }
@@ -133,15 +182,35 @@ class TaxFilingTest {
     inner class FourEyes {
 
         @Test
+        fun `the assembler may not approve their own assembly`() {
+            assertThatThrownBy { assembled(by = "same-person").approve("same-person", at) }
+                .isInstanceOf(SelfApprovalNotAllowedException::class.java)
+        }
+
+        @Test
+        fun `an assembly with no recorded author cannot be approved`() {
+            val orphan = assembled().copy(assembledBy = null)
+            assertThatThrownBy { orphan.approve("checker", at) }
+                .isInstanceOf(TaxConflictException::class.java)
+                .hasMessageContaining("no recorded assembler")
+        }
+
+        @Test
+        fun `approval requires an actor`() {
+            assertThatThrownBy { assembled().approve(" ", at) }
+                .isInstanceOf(TaxValidationException::class.java)
+        }
+
+        @Test
         fun `the assembler may not also file`() {
-            assertThatThrownBy { assembled(by = "same-person").markFiled("ref", "same-person", at) }
+            assertThatThrownBy { approved(assembler = "same-person").markFiled("ref", "same-person", at) }
                 .isInstanceOf(TaxConflictException::class.java)
                 .hasMessageContaining("may not also file it")
         }
 
         @Test
         fun `a different actor may file`() {
-            assertThat(assembled(by = "maker").markFiled("ref", "checker", at).status)
+            assertThat(approved(assembler = "maker").markFiled("ref", "checker", at).status)
                 .isEqualTo(FilingStatus.FILED)
         }
 

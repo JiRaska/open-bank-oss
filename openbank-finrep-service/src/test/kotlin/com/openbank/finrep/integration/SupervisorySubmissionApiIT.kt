@@ -176,7 +176,8 @@ class SupervisorySubmissionApiIT {
         Given { this } When { post("$path/$id/package") } Then {
             statusCode(409)
         }
-        Given { this } When { get("$path/$id") } Then { body("state", equalTo("DRAFT")) }
+        // The block is recorded, not lost (SupervisorySubmissionValidationFailedIT covers the detail).
+        Given { this } When { get("$path/$id") } Then { body("state", equalTo("VALIDATION_FAILED")) }
     }
 
     @Test
