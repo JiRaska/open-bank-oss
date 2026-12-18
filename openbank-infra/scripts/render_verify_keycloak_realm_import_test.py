@@ -111,6 +111,18 @@ class SuccessfulRender(unittest.TestCase):
                 )
 
 
+def _fill(node, placeholders: set, value: str):
+    """Substitute placeholders in parsed JSON, where no escaping is involved."""
+    if isinstance(node, dict):
+        return {k: _fill(v, placeholders, value) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_fill(v, placeholders, value) for v in node]
+    if isinstance(node, str):
+        for ph in placeholders:
+            node = node.replace(ph, value)
+    return node
+
+
 class JsonValueIsEscaped(unittest.TestCase):
     """A placeholder value can itself be JSON (the developer-memory namespaces claim). Raw
     substitution put its quotes straight into the document and broke it. A fake `docker` captures
@@ -140,18 +152,8 @@ class JsonValueIsEscaped(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, "a failed boot must never pass")
                 self.assertTrue(captured.exists(), result.stdout + result.stderr)
 
-                def expected(node):
-                    if isinstance(node, dict):
-                        return {k: expected(v) for k, v in node.items()}
-                    if isinstance(node, list):
-                        return [expected(v) for v in node]
-                    if isinstance(node, str):
-                        for ph in _placeholders(template):
-                            node = node.replace(ph, value)
-                    return node
-
                 self.assertEqual(json.loads(captured.read_text()),
-                                 expected(json.loads(template.read_text())))
+                                 _fill(json.loads(template.read_text()), _placeholders(template), value))
 
 
 class UnknownRealmRejected(unittest.TestCase):
