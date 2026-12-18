@@ -44,9 +44,10 @@ What we measured on 2026-12-18:
    for it to be withdrawn upstream.
 2. **The gate never reports "could not look" as clean.** Each lookup also asks about a version known
    to be malicious. If OSV is down, or does not report that version, the gate fails. It also fails on
-   a known lock file format it cannot read, and on a Python requirement that is not a plain pin.
+   a known lock file format it cannot read, on a Python requirement that is not a plain pin, and on
+   an npm entry whose download address is not the registry file for that name and version.
 3. **Every locked package is checked again daily**, because a version can be reported after it was
-   merged.
+   merged. A finding opens one tracking issue at once. Only a run that could not look is red.
 4. **Dependabot waits 7 days before it proposes a new npm or Gradle version.** The gate refuses a
    shorter wait and refuses exceptions for single packages. GitHub does not delay security updates,
    so an urgent fix needs no bypass. A person can still bump a version by hand.
@@ -91,8 +92,11 @@ What we measured on 2026-12-18:
 - Only `MAL-` records count. OSV lists a few malicious releases under other ids, for example
   `PYSEC-2024-154`, and those pass.
 - We did not verify whether the wait covers indirect npm packages that an update pulls in.
-- Packages that never appear in a lock file are not covered, for example tools run through `npx` in
-  a workflow, and GitHub Actions.
+- Packages outside the lock files the gate reads are not covered: GitHub Actions, tools run through
+  `npx`, versions pinned in Dockerfiles or scripts, a `package.json` without a lock file, and Python
+  requirement files whose name or folder does not contain `requirements`.
+- A package bundled inside another npm package is looked up by the name and version the lock file
+  states. The gate does not open the parent to compare.
 
 **Neutral**
 - Names and versions of public packages are sent to the OSV API. Nothing else is.

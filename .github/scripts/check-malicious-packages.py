@@ -47,6 +47,7 @@ from collections.abc import Callable, Iterable
 import yaml
 
 OSV = "https://api.osv.dev/v1"
+NPM_REGISTRY = "https://registry.npmjs.org"
 BATCH = 1000  # OSV's documented querybatch limit
 CONTROL = ("npm", "debug", "4.4.2")  # MAL-2025-46974: the September 2025 npm hijack
 DEPENDABOT = ".github/dependabot.yml"
@@ -81,9 +82,17 @@ def parse_npm(text: str) -> set[Package]:
             continue
         # An aliased install keeps the real package name in `name`.
         name = entry.get("name") or path.rsplit("node_modules/", 1)[1]
-        if not entry.get("version"):
+        version = entry.get("version")
+        if not version:
             raise CouldNotLook(f"npm entry {path} has no version")
-        out.add(("npm", name, entry["version"]))
+        # npm installs what `resolved` points at, not what `version` says. Anything but the
+        # registry tarball of that name and version would be looked up as one thing and installed
+        # as another. A bundled package comes inside its parent's tarball and has no source.
+        source = entry.get("resolved")
+        expected = f"{NPM_REGISTRY}/{name}/-/{name.rsplit('/', 1)[-1]}-{version}.tgz"
+        if source != expected and not (source is None and entry.get("inBundle") is True):
+            raise CouldNotLook(f"npm entry {path} resolves to {source!r}, expected {expected}")
+        out.add(("npm", name, version))
     return out
 
 
@@ -179,10 +188,10 @@ def fetch(url: str, body: dict | None) -> dict:
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
     error: Exception | None = None
-    for delay in (0, 2, 5, 10):
+    for delay in (0, 2, 5):  # under a minute in the worst case, inside the gate's time budget
         time.sleep(delay)
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with urllib.request.urlopen(req, timeout=15) as r:
                 return json.load(r)
         except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError) as e:
             error = e
@@ -302,14 +311,30 @@ def self_test() -> int:
     refuses("an OSV that lost the control package must not read clean", lambda: malicious([good], osv({})))
     refuses("a short OSV answer must not read clean", lambda: malicious([good], lambda u, b: {"results": []}))
 
-    npm = json.dumps({"packages": {
-        "": {"name": "root", "version": "1.0.0"},
-        "node_modules/a/node_modules/@s/b": {"version": "2.0.0"},
-        "node_modules/alias": {"name": "real", "version": "3.0.0"},
-        "node_modules/ws": {"link": True},
-    }})
-    expect("npm: nested, scoped and aliased names",
-           parse_npm(npm) == {("npm", "@s/b", "2.0.0"), ("npm", "real", "3.0.0")})
+    def npm(path: str, **entry: object) -> set[Package]:
+        return parse_npm(json.dumps({"packages": {"": {"name": "root", "version": "1.0.0"}, path: entry}}))
+
+    reg = NPM_REGISTRY
+    expect("npm: nested and scoped name", npm(
+        "node_modules/a/node_modules/@s/b", version="2.0.0", resolved=f"{reg}/@s/b/-/b-2.0.0.tgz",
+    ) == {("npm", "@s/b", "2.0.0")})
+    expect("npm: aliased name", npm(
+        "node_modules/alias", name="real", version="3.0.0", resolved=f"{reg}/real/-/real-3.0.0.tgz",
+    ) == {("npm", "real", "3.0.0")})
+    expect("npm: a workspace link is not a package", npm("node_modules/ws", link=True) == set())
+    expect("npm: a bundled package is still looked up",
+           npm("node_modules/a/node_modules/b", version="1.0.0", inBundle=True) == {("npm", "b", "1.0.0")})
+    for why, source in {
+        "another version": f"{reg}/b/-/b-1.0.1.tgz",
+        "another package": f"{reg}/c/-/c-1.0.0.tgz",
+        "another host": "https://registry.npmjs.org.evil.example/b/-/b-1.0.0.tgz",
+        "a git source": "git+ssh://git@github.com/o/b.git#abc",
+        "no source": None,
+    }.items():
+        refuses(f"npm: must refuse a package that resolves to {why}",
+                lambda source=source: npm("node_modules/b", version="1.0.0", resolved=source))
+    refuses("npm: inBundle must not excuse a foreign source", lambda: npm(
+        "node_modules/b", version="1.0.0", inBundle=True, resolved="https://evil.example/b-1.0.0.tgz"))
     expect("pip: extras, markers and hashes",
            parse_requirements('Font_Tools[woff]==4.1 ; python_version > "3" \\\n    --hash=sha256:aa\n# c\n')
            == {("PyPI", "font-tools", "4.1")})
