@@ -81,6 +81,8 @@ tests:
       # The exporter is alive (another group reports) but the sink's own group has no series.
       - series: 'kafka_consumergroup_lag{consumergroup="ledger",topic="openbank.payments.events",partition="0"}'
         values: '0x120'
+      - series: 'kafka_topic_partition_current_offset{topic="openbank.payments.events",partition="0"}'
+        values: '5x120'
     alert_rule_test:
       - eval_time: 10m
         alertname: AnalyticsSinkConsumerBacklog
@@ -98,3 +100,124 @@ tests:
               summary: "analytics-sink is not draining consumer group analytics-sink"
               description: "Consumer group analytics-sink has had unconsumed records for at least 30 minutes and never reached zero lag, or it reports no lag series at all while the Kafka exporter is up. The sink is stalled, lost its topic access, or cannot write to the warehouse. Records are not lost (they stay on the topic), but analytics goes stale. Readiness does not reflect this on purpose."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-analytics-sink.md"
+
+  - name: exporter entirely absent leaves the backlog alert silent
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AnalyticsSinkConsumerBacklog
+        exp_alerts: []
+
+  - name: a new quarantined record fires and clears by itself
+    interval: 1m
+    input_series:
+      # Quiet at 0, then one record at minute 20.
+      - series: 'openbank_analytics_dead_letter_total{namespace="analytics",pod="analytics-sink-a"}'
+        values: '0x20 1x120'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+              namespace: analytics
+              pod: analytics-sink-a
+            exp_annotations:
+              subject_period: continuous
+              absence: "not-applicable:the gauge is registered at 0 at boot (@Startup IngestFreshness), so in a running image the series cannot vanish on its own; losing it means losing the analytics-sink scrape or pod, which the fleet TargetDown and DeploymentNoAvailableReplicas alerts cover"
+              summary: "analytics-sink quarantined new records on analytics-sink-a"
+              description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert clears 30 minutes after the last new record."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-analytics-sink.md"
+      - eval_time: 90m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts: []
+
+  - name: an old unchanged quarantine count stays silent
+    interval: 1m
+    input_series:
+      - series: 'openbank_analytics_dead_letter_total{namespace="analytics",pod="analytics-sink-a"}'
+        values: '7x300'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts: []
+      - eval_time: 280m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts: []
+
+  - name: a restart from N to 0 stays silent, a record after it is seen
+    interval: 1m
+    input_series:
+      # Same series (container restart keeps the pod label): 5 for an hour, reset to 0, then a
+      # record at minute 100.
+      - series: 'openbank_analytics_dead_letter_total{namespace="analytics",pod="analytics-sink-a"}'
+        values: '5x60 0x40 1x60'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts: []
+      - eval_time: 99m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts: []
+      - eval_time: 105m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+              namespace: analytics
+              pod: analytics-sink-a
+            exp_annotations:
+              subject_period: continuous
+              absence: "not-applicable:the gauge is registered at 0 at boot (@Startup IngestFreshness), so in a running image the series cannot vanish on its own; losing it means losing the analytics-sink scrape or pod, which the fleet TargetDown and DeploymentNoAvailableReplicas alerts cover"
+              summary: "analytics-sink quarantined new records on analytics-sink-a"
+              description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert clears 30 minutes after the last new record."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-analytics-sink.md"
+
+  - name: a new pod whose first sample already carries a record is seen
+    interval: 1m
+    input_series:
+      # Old pod's series ends (pod replaced); the new pod's series starts at 1: no earlier sample
+      # for increase() to compare with.
+      - series: 'openbank_analytics_dead_letter_total{namespace="analytics",pod="analytics-sink-a"}'
+        values: '4x40 _x100'
+      - series: 'openbank_analytics_dead_letter_total{namespace="analytics",pod="analytics-sink-b"}'
+        values: '_x60 1x80'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+              namespace: analytics
+              pod: analytics-sink-b
+            exp_annotations:
+              subject_period: continuous
+              absence: "not-applicable:the gauge is registered at 0 at boot (@Startup IngestFreshness), so in a running image the series cannot vanish on its own; losing it means losing the analytics-sink scrape or pod, which the fleet TargetDown and DeploymentNoAvailableReplicas alerts cover"
+              summary: "analytics-sink quarantined new records on analytics-sink-b"
+              description: "analytics-sink parked one or more messages in dead_letter_events and acknowledged them in the last 30 minutes. They are not on a Kafka DLQ and consumer lag does not show them. The usual cause is a producer emitting an unknown schema or an event with no party. Read dead_letter_events.error, fix the producer, then replay raw_payload. The alert clears 30 minutes after the last new record."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-analytics-sink.md"
+
+  - name: a new pod that starts at zero stays silent
+    interval: 1m
+    input_series:
+      - series: 'openbank_analytics_dead_letter_total{namespace="analytics",pod="analytics-sink-a"}'
+        values: '4x40 _x100'
+      - series: 'openbank_analytics_dead_letter_total{namespace="analytics",pod="analytics-sink-b"}'
+        values: '_x60 0x80'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: AnalyticsSinkQuarantinedRecords
+        exp_alerts: []

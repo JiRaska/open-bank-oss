@@ -49,6 +49,11 @@ triaging an incident that starts on `analytics-sink`.
 - **Readiness flapping:** this service holds no datastore, so look outward — an
   upstream dependency below, or the OPA sidecar if `AUTHZ_ENFORCE` is on (with no
   reachable PDP, `@Authorize` fails closed).
+- **`AnalyticsSinkQuarantinedRecords` firing:** the sink parked messages in `dead_letter_events`
+  and acked them (unparseable payload, unknown schema, party-bearing event with no party), so
+  neither consumer lag nor a Kafka DLQ shows them. Read `dead_letter_events.error`, fix the
+  producer, then replay `raw_payload` through the normal mapping path (see the service docs,
+  Runbooks). The alert clears 30 minutes after the last new record.
 - **`AnalyticsSinkConsumerBacklog` firing:** the sink is Ready but not draining (readiness
   deliberately ignores event age and backlog, #19268). Check consumer-group `analytics-sink`
   lag (`kafka_consumergroup_lag`), that the consumer has partitions assigned, its topic ACLs

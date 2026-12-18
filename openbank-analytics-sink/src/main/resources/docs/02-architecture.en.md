@@ -59,7 +59,6 @@ Adapters bound by build-time config, each with a zero-infra default so the servi
 - **worm:** `LoggingWormArchive` / `ClickHouseWormArchive` / `S3WormArchive` (`backend=s3`, S3 Object Lock COMPLIANCE mode).
 - **reconcile:** `ReconciliationJob` (scheduled cron + manual), `NoOpReconciliationPorts`/`HttpReconciliationSource` (fans out to each service's role-gated reconciliation-summary endpoint), `NoOpBackfillSource`.
 - **rest:** `BackfillResource`, `ReconciliationResource`, `ErasureResource`, `MakerCheckerExceptionMapper`.
-- **health:** `IngestHealthCheck` (readiness is UP while the app runs; stall detection is the `AnalyticsSinkConsumerBacklog` alert on consumer-group lag).
 - **`DataResidencyValidator`** — startup guard (boot aborts if region not on allow-list).
 
 ## Event → bronze flow

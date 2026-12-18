@@ -59,7 +59,6 @@ Adaptéry vázané build-time konfigurací, každý s offline výchozím nastave
 - **worm:** `LoggingWormArchive` / `ClickHouseWormArchive` / `S3WormArchive` (`backend=s3`, S3 Object Lock režim COMPLIANCE).
 - **reconcile:** `ReconciliationJob` (plánovaný cron + manuálně), `NoOpReconciliationPorts`/`HttpReconciliationSource` (fan-out na role-gated reconciliation-summary endpoint každé služby), `NoOpBackfillSource`.
 - **rest:** `BackfillResource`, `ReconciliationResource`, `ErasureResource`, `MakerCheckerExceptionMapper`.
-- **health:** `IngestHealthCheck` (readiness je UP, dokud aplikace běží; zastavený sink hlídá alert `AnalyticsSinkConsumerBacklog` na consumer-group lag).
 - **`DataResidencyValidator`** — startup guard (boot selže, pokud region není na allow-listu).
 
 ## Tok událost → bronze
