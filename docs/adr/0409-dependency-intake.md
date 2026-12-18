@@ -43,8 +43,8 @@ What we measured on 2026-12-18:
    lock file. Severity does not matter and VEX cannot waive it. The only way past a wrong record is
    for it to be withdrawn upstream.
 2. **The gate never reports "could not look" as clean.** Each lookup also asks about a version known
-   to be malicious. If OSV is down, or does not report that version, or a lock file has a format the
-   gate cannot read, the gate fails.
+   to be malicious. If OSV is down, or does not report that version, the gate fails. It also fails on
+   a known lock file format it cannot read, and on a Python requirement that is not a plain pin.
 3. **Every locked package is checked again daily**, because a version can be reported after it was
    merged.
 4. **Dependabot waits 7 days before it proposes a new npm or Gradle version.** The gate refuses a
@@ -83,8 +83,14 @@ What we measured on 2026-12-18:
 **Negative**
 - When OSV is down, pull requests that add packages cannot merge. Other pull requests are unaffected,
   because nothing is looked up for them.
-- Ordinary updates arrive up to four days later than before.
+- Dependabot runs on Mondays, so a longer wait moves an ordinary update by a whole week or not at
+  all. Versions released from Tuesday to Friday arrive a week later than before.
+- An unreadable lock file that reached `main` would fail the gate on every pull request until it is
+  removed or supported.
 - The gate only knows what has been reported. The wait covers part of that gap, not all of it.
+- Only `MAL-` records count. OSV lists a few malicious releases under other ids, for example
+  `PYSEC-2024-154`, and those pass.
+- We did not verify whether the wait covers indirect npm packages that an update pulls in.
 - Packages that never appear in a lock file are not covered, for example tools run through `npx` in
   a workflow, and GitHub Actions.
 

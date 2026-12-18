@@ -18,7 +18,10 @@ There is no waiver on purpose: severity and VEX do not apply to malware. A wrong
 withdrawn upstream, and a withdrawn record no longer blocks.
 
 Exit 0 clean, 1 finding, 2 could not look. "Could not look" covers an OSV outage, an answer that
-misses the known-malicious control package, and a lockfile format nobody taught this script.
+misses the known-malicious control package, and a known lockfile format this script cannot read.
+
+Limit: OSV also holds a few malicious releases under other ids (PYSEC-2024-154). Only `MAL-` ids
+say so in a form a script can trust, so those others pass.
 
 Only names and versions of public packages are sent to api.osv.dev. Nothing is sent when a PR
 adds no package.
@@ -53,11 +56,13 @@ COOLDOWN_ECOSYSTEMS = ("npm", "gradle")
 Package = tuple[str, str, str]
 Fetch = Callable[[str, "dict | None"], dict]
 
-# Formats this script cannot read. Meeting one is exit 2, never a silent skip.
+# Known lockfile formats this script cannot read. Meeting one is exit 2, never a silent skip. A
+# format missing from both this list and parser_for() is not noticed: extend one of them.
 UNSUPPORTED = {
     "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "uv.lock",
     "poetry.lock", "Pipfile.lock", "Cargo.lock", "Gemfile.lock", "composer.lock",
-    "Package.resolved", "Podfile.lock",
+    "Package.resolved", "Podfile.lock", "gradle.lockfile", "buildscript-gradle.lockfile", "pdm.lock",
+    "pylock.toml", "deno.lock", "packages.lock.json", "constraints.txt",
 }
 
 
@@ -82,18 +87,24 @@ def parse_npm(text: str) -> set[Package]:
     return out
 
 
-REQUIREMENT_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)")
+# One exact `==` pin, then nothing but a marker or hashes. `===`, `==1.*` and `==1,>0` are refused:
+# read as a version they would be unknown to OSV, and unknown looks the same as clean.
+REQUIREMENT_RE = re.compile(
+    r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*==\s*([A-Za-z0-9][A-Za-z0-9.!+_-]*)"
+    r"\s*(?:;[^\\]*)?(?:--hash=\S+\s*)*\\?$"
+)
+HARMLESS_OPTION_RE = re.compile(r"^--(hash|only-binary|no-binary|require-hashes)\b")
 
 
 def parse_requirements(text: str) -> set[Package]:
     out = set()
     for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith(("#", "--")):
+        line = re.sub(r"\s+#.*$", "", raw.strip())
+        if not line or line.startswith("#") or HARMLESS_OPTION_RE.match(line):
             continue
         m = REQUIREMENT_RE.match(line)
         if not m:
-            raise CouldNotLook(f"requirement without an exact == pin: {line!r}")
+            raise CouldNotLook(f"not a plain `name==version` pin: {line!r}")
         out.add(("PyPI", re.sub(r"[-_.]+", "-", m[1]).lower(), m[2]))
     return out
 
@@ -302,8 +313,11 @@ def self_test() -> int:
            == {("PyPI", "font-tools", "4.1")})
     expect("gradle components", parse_gradle('<component group="g" name="n" version="1">') == {("Maven", "g:n", "1")})
     expect("go.sum", parse_go("m v1.2.0 h1:x\nm v1.2.0/go.mod h1:y\n") == {("Go", "m", "1.2.0")})
-    refuses("an unpinned requirement must not be skipped", lambda: parse_requirements("a>=1\n"))
+    for line in ("a>=1", "a===1.0", "a==1.*", "a==1.0,>0", "a", "a @ https://e.org/a.whl",
+                 "--requirement other.txt", "-r other.txt"):
+        refuses(f"must not be skipped or misread: {line}", lambda line=line: parse_requirements(line))
     refuses("an unknown lockfile format must not be skipped", lambda: locked(["x/pnpm-lock.yaml"], lambda p: ""))
+    refuses("a Gradle lockfile must not be skipped", lambda: locked(["x/gradle.lockfile"], lambda p: ""))
     refuses("a lockfile that parses to nothing must not pass", lambda: locked(["go.sum"], lambda p: ""))
     refuses("a broken lockfile must not pass", lambda: locked(["package-lock.json"], lambda p: "{"))
 
