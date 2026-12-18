@@ -75,14 +75,23 @@ class FactoringServiceTest {
             )
         }
         assertThrows<FactoringConflictException> {
-            service.createFacility("different", Money.czk("1"), BigDecimal("0.8"), BigDecimal("0.01"), "facility-key", "alice")
+            service.createFacility(
+                "different",
+                Money.czk("1"),
+                BigDecimal("0.8"),
+                BigDecimal("0.01"),
+                "facility-key",
+                "alice",
+            )
         }
     }
 
     @Test
     fun `enforces one debtor limit across sellers and duplicate invoice identity`() {
-        val first = service.createFacility("seller-1", Money.czk("200000"), BigDecimal("0.8"), BigDecimal.ZERO, "f1", "alice")
-        val second = service.createFacility("seller-2", Money.czk("200000"), BigDecimal("0.8"), BigDecimal.ZERO, "f2", "alice")
+        val first =
+            service.createFacility("seller-1", Money.czk("200000"), BigDecimal("0.8"), BigDecimal.ZERO, "f1", "alice")
+        val second =
+            service.createFacility("seller-2", Money.czk("200000"), BigDecimal("0.8"), BigDecimal.ZERO, "f2", "alice")
         service.setDebtorLimit("12345678", Money.czk("90000"), "l1", "alice")
         fundInvoice(first.id, "INV-1", "100000", "one")
         val other = service.submitReceivable(
@@ -113,7 +122,8 @@ class FactoringServiceTest {
 
     @Test
     fun `keeps partial cash unallocated and supports credit note and recourse`() {
-        val facility = service.createFacility("seller-1", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f", "alice")
+        val facility =
+            service.createFacility("seller-1", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f", "alice")
         service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
         val invoice = fundInvoice(facility.id, "INV-1", "100000", "one")
         val receipt = service.receiveCash("bank-payment-1", Money.czk("30000"), "carol", "r")

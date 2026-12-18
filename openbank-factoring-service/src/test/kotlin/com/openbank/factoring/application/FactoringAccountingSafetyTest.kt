@@ -182,11 +182,22 @@ class FactoringAccountingSafetyTest {
 
     private fun submit(): Receivable {
         val facility = service.createFacility(
-            "seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal("0.01"), "f", "alice",
+            "seller",
+            Money.czk("100000"),
+            BigDecimal("0.8"),
+            BigDecimal("0.01"),
+            "f",
+            "alice",
         )
         service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
         return service.submitReceivable(
-            facility.id, "12345678", "INV-1", Money.czk("100000"), LocalDate.parse("2027-01-31"), "s", "alice",
+            facility.id,
+            "12345678",
+            "INV-1",
+            Money.czk("100000"),
+            LocalDate.parse("2027-01-31"),
+            "s",
+            "alice",
         )
     }
 
@@ -226,7 +237,8 @@ class FactoringAccountingSafetyTest {
     }
 
     private fun assertLedger(seller: String, debtor: String, fee: String) {
-        val expected = mapOf("seller" to seller, "debtor" to debtor, "fee" to fee, "reserve" to "0", "receivable" to "0")
+        val expected =
+            mapOf("seller" to seller, "debtor" to debtor, "fee" to fee, "reserve" to "0", "receivable" to "0")
         expected.forEach { (account, amount) ->
             val actual = balances[account] ?: BigDecimal.ZERO
             assertEquals(0, BigDecimal(amount).compareTo(actual), "$account should be $amount but is $actual")

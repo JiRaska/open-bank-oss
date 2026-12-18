@@ -6,13 +6,13 @@ import com.openbank.factoring.application.port.out.FactoringWorkflowPort
 import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.infrastructure.rest.FactoringPostgresResource
 import com.openbank.libs.observability.WorkflowLivenessMetrics
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.arc.Arc
 import io.quarkus.test.InjectMock
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
-import io.micrometer.core.instrument.MeterRegistry
 import jakarta.inject.Inject
 import jakarta.persistence.EntityManager
 import jakarta.transaction.UserTransaction

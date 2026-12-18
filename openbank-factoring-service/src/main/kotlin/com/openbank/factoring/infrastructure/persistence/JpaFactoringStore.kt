@@ -43,7 +43,8 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
     ).setParameter(
         "seller",
         sellerId,
-    ).setParameter("ico", debtorIco).setParameter("invoice", invoiceKey(invoiceNumber)).resultList.firstOrNull()?.toDomain()
+    ).setParameter("ico", debtorIco).setParameter("invoice", invoiceKey(invoiceNumber))
+        .resultList.firstOrNull()?.toDomain()
     override fun saveReceivable(receivable: Receivable) {
         val createdAt = em.find(ReceivableEntity::class.java, receivable.id)?.createdAt
         em.merge(receivable.toEntity(createdAt))
@@ -157,7 +158,12 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
     private fun DebtorLimit.toEntity() = DebtorLimitEntity(debtorIco, creditLimit.amount)
     private fun ReceiptEntity.toDomain() = Receipt(id, externalId, money(amount), money(allocatedAmount), version)
     private fun Receipt.toEntity(receivedAt: java.time.Instant?) = ReceiptEntity(
-        id, externalId, amount.amount, allocatedAmount.amount, receivedAt ?: java.time.Instant.now(), version,
+        id,
+        externalId,
+        amount.amount,
+        allocatedAmount.amount,
+        receivedAt ?: java.time.Instant.now(),
+        version,
     )
     private fun AllocationEntity.toDomain() =
         Allocation(id, receiptId, receivableId, money(amount), journalId, recordOnlyId)

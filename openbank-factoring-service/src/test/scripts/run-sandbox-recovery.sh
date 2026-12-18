@@ -13,7 +13,7 @@ trap cleanup EXIT INT TERM
 "${K[@]}" -n iam port-forward svc/keycloak 18080:8080 >/dev/null 2>&1 & PIDS+=("$!")
 for port in 18160 18080; do
     ready=0
-    for attempt in $(seq 1 30); do
+    for _ in $(seq 1 30); do
         if curl -s --max-time 2 -o /dev/null "http://127.0.0.1:${port}/"; then ready=1; break; fi
         sleep 1
     done
@@ -28,12 +28,15 @@ user_token() {
         --data-urlencode "username=$(secret factoring-demo-credentials "$1-username")" \
         --data-urlencode "password=$(secret factoring-demo-credentials "$1-password")" | jq -er '.access_token'
 }
-export MAKER_TOKEN="$(user_token maker)"
-export CHECKER_TOKEN="$(user_token checker)"
-export MACHINE_TOKEN="$(curl -sf --max-time 15 "$TOKEN_URL" \
+MAKER_TOKEN="$(user_token maker)"
+export MAKER_TOKEN
+CHECKER_TOKEN="$(user_token checker)"
+export CHECKER_TOKEN
+MACHINE_TOKEN="$(curl -sf --max-time 15 "$TOKEN_URL" \
     --data-urlencode grant_type=client_credentials \
     --data-urlencode client_id=openbank-factoring \
     --data-urlencode "client_secret=$(secret factoring-service-m2m-oidc OIDC_M2M_CLIENT_SECRET)" | jq -er '.access_token')"
+export MACHINE_TOKEN
 export FACTORING_RECOVERY_STATE_FILE="$ROOT/openbank-factoring-service/build/sandbox-recovery-state.json"
 export LEDGER_URL='http://127.0.0.1:18101'
 python3 "$ROOT/openbank-factoring-service/src/test/scripts/sandbox_failure_recovery.py"

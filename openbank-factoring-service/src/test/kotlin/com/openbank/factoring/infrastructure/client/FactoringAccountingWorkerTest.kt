@@ -151,7 +151,8 @@ class FactoringAccountingWorkerTest {
     }
 
     private fun approvedFunding(): AccountingOperation {
-        val facility = service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f", "alice")
+        val facility =
+            service.createFacility("seller", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f", "alice")
         service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
         val invoice = service.submitReceivable(
             facility.id,

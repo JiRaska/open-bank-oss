@@ -33,6 +33,7 @@ dependencies {
 
     testImplementation(libs.quarkus.test.security)
     testImplementation("io.quarkus:quarkus-junit5-mockito")
+    testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.mockk)
     testImplementation(libs.temporal.testing)
     testImplementation(libs.grpc.inprocess)

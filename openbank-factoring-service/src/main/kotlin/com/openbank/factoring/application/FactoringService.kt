@@ -298,10 +298,14 @@ class FactoringService @Inject constructor(
         recordOnlyId: String?,
     ): Receivable = when (operation.kind) {
         AccountingKind.FUNDING -> ReceivableLifecycle.completeFunding(current, journalId, recordOnlyId.orEmpty())
+
         AccountingKind.COLLECTION -> ReceivableLifecycle.applyPayment(current, operation.amount)
+
         AccountingKind.CREDIT_NOTE ->
             ReceivableLifecycle.creditNote(current, operation.amount, reserveBalance(current))
+
         AccountingKind.RECOURSE -> ReceivableLifecycle.completeRecourse(current)
+
         AccountingKind.RESERVE_RELEASE -> current
     }
 
@@ -378,7 +382,7 @@ class FactoringService @Inject constructor(
         actor: String,
     ): AccountingOperation {
         val key = "factoring:${kind.name.lowercase()}:$aggregateId"
-        // FUNDING and COLLECTION keep the id they always had; the receivable's later operations need their own.
+        // FUNDING and COLLECTION keep the id they always had; later operations need their own.
         val transactionId = UUID.nameUUIDFromBytes(key.toByteArray()).toString()
         val sharesReceivableId = kind == AccountingKind.RECOURSE || kind == AccountingKind.RESERVE_RELEASE
         return AccountingOperation(

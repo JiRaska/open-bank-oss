@@ -20,6 +20,7 @@ import java.util.UUID
 @QuarkusTestResource(FactoringPostgresResource::class)
 class FactoringTimestampIT {
     @Inject lateinit var service: FactoringService
+
     @Inject lateinit var em: EntityManager
 
     @Test
@@ -75,7 +76,15 @@ class FactoringTimestampIT {
 
     @Transactional
     fun timestamp(table: String, id: String, column: String): Instant {
-        require(table in setOf("factoring_receivables", "factoring_receipts", "factoring_allocations", "factoring_accounting_operations"))
+        require(
+            table in
+                setOf(
+                    "factoring_receivables",
+                    "factoring_receipts",
+                    "factoring_allocations",
+                    "factoring_accounting_operations",
+                ),
+        )
         require(column in setOf("created_at", "received_at"))
         val value = em.createNativeQuery("SELECT $column FROM $table WHERE id = ?1")
             .setParameter(1, id).singleResult

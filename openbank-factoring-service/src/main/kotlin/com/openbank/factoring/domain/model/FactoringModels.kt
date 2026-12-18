@@ -56,7 +56,16 @@ data class FundingTerms(val advanceRate: BigDecimal, val feeRate: BigDecimal) {
 
 data class FundingQuote(val advance: Money, val fee: Money, val reserve: Money, val reserveRelease: Money)
 
-enum class ReceivableStatus { SUBMITTED, VERIFIED, APPROVED, FUNDING_PENDING, FUNDED, RECOURSE_PENDING, RECOURSED, SETTLED }
+enum class ReceivableStatus {
+    SUBMITTED,
+    VERIFIED,
+    APPROVED,
+    FUNDING_PENDING,
+    FUNDED,
+    RECOURSE_PENDING,
+    RECOURSED,
+    SETTLED,
+}
 
 /**
  * One identity for the ways people write the same invoice number: `INV-1`, `inv 1` and `INV/1` are equal.
