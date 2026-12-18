@@ -42,6 +42,9 @@ describe('stage filter', () => {
     expect(statusesFor('finrep', ['UNCERTAIN']).sort()).toEqual(['OUTCOME_UNKNOWN', 'SUBMITTING'])
     expect(statusesFor('statutory', ['AWAITING_APPROVAL'])).toEqual(['ASSEMBLED'])
     expect(statusesFor('withholding', ['ACCEPTED'])).toEqual([])
+    expect(statusesFor('withholding', ['AWAITING_APPROVAL'])).toEqual(['ASSEMBLED'])
+    expect(statusesFor('withholding', ['APPROVED'])).toEqual(['APPROVED'])
+    expect(statusesFor('finrep', ['PREPARING']).sort()).toEqual(['DRAFT', 'VALIDATION_FAILED'])
   })
 
   it('never asks a source for everything when the chosen stage does not exist there', async () => {
@@ -131,6 +134,69 @@ describe('submission register page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Schválit (druhá osoba)' }))
     await waitFor(() => expect(screen.getByText(/čtyři oči\)\. segregation of duties/)).toBeInTheDocument())
     expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/approve') && i?.method === 'POST')).toBe(true)
+  })
+
+  it('shows a blocked package at once and lets the operator package again', async () => {
+    let state = 'DRAFT'
+    const posts: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://x')
+      if (init?.method === 'POST') {
+        posts.push(url.pathname)
+        if (posts.length === 1) {
+          state = 'VALIDATION_FAILED'
+          return json({ code: 'PREFLIGHT_BLOCKED', message: 'preflight BLOCKED: UNCLASSIFIED_GL_ACCOUNT' }, 409)
+        }
+        state = 'PACKAGED'
+        return json(finrepRow(state, { packagedBy: 'maker' }))
+      }
+      if (url.pathname.endsWith('/history')) return json({ data: [finrepRow(state)], pagination: { limit: 50, hasNextPage: false } })
+      if (url.pathname.endsWith('/timeline')) {
+        return json(state === 'DRAFT' ? [] : [{ kind: 'VALIDATION_FAILED', actor: 'checker', at: '2026-07-02T08:00:00Z', detail: 'UNCLASSIFIED_GL_ACCOUNT' }])
+      }
+      return json(finrepRow(state, state === 'PACKAGED' ? { packagedBy: 'maker' } : {}))
+    }))
+    render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
+    fireEvent.click(screen.getByRole('tab', { name: 'FINREP / COREP' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'F01.01' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Zmrazit čísla a zabalit' }))
+    expect(await screen.findByText(/preflight BLOCKED: UNCLASSIFIED_GL_ACCOUNT/)).toBeInTheDocument()
+    expect(await screen.findByText('VALIDATION_FAILED', { selector: 'li strong' })).toBeInTheDocument()
+    expect(screen.getByText('VALIDATION_FAILED', { selector: 'p strong' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zmrazit čísla a zabalit' }))
+    expect(await screen.findByRole('button', { name: 'Schválit (druhá osoba)' })).toBeInTheDocument()
+    expect(posts).toHaveLength(2)
+  })
+
+  it.each(['opens another row', 'closes the detail'])('a finished action keeps the selection when the user %s meanwhile', async what => {
+    const a = finrepRow('PACKAGED', { packagedBy: 'maker' })
+    const b = finrepRow('DRAFT', { id: '7d1d6a4e-0a7c-4f1a-9d6e-6b6f0b0c0a02', templateId: 'F02.00' })
+    let finish: (r: Response) => void = () => undefined
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://x')
+      if (init?.method === 'POST') return new Promise<Response>(resolve => { finish = resolve })
+      if (url.pathname.endsWith('/history')) { reads += 1; return json({ data: [a, b], pagination: { limit: 50, hasNextPage: false } }) }
+      if (url.pathname.endsWith('/timeline')) return json([])
+      return json({ ...a, state: 'APPROVED', approvedBy: 'checker' })
+    }))
+    render(<LanguageProvider initialLanguage="cs"><SubmissionRegisterPage /></LanguageProvider>)
+    fireEvent.click(screen.getByRole('tab', { name: 'FINREP / COREP' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'F01.01' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Schválit (druhá osoba)' }))
+    const readsBefore = reads
+
+    if (what === 'opens another row') fireEvent.click(screen.getByRole('button', { name: 'F02.00' }))
+    else fireEvent.click(screen.getByRole('button', { name: 'Zavřít' }))
+    finish(json({}))
+
+    await waitFor(() => expect(reads).toBeGreaterThan(readsBefore))
+    expect(await screen.findByRole('button', { name: 'F01.01' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Odeslat regulátorovi' })).not.toBeInTheDocument()
+    if (what === 'opens another row') expect(screen.getByRole('heading', { name: /F02\.00/ })).toBeInTheDocument()
+    else expect(screen.queryByRole('button', { name: 'Zavřít' })).not.toBeInTheDocument()
   })
 
   it('hides Approve from the person who packaged it', async () => {
