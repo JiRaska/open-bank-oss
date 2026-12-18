@@ -101,6 +101,20 @@ class ConsumerIrSignatureVerifierTest {
     }
 
     @Test
+    fun `trusted ML-DSA keys without a dual-required key are refused, even for a declared classical-only key`() {
+        assertThatThrownBy {
+            ConsumerIrSignatureVerifier(mapOf(V2 to v2), mapOf(ML_DSA to mlDsa.publicKey), emptySet(), setOf(V2))
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("no accepted key id is dual-required")
+    }
+
+    @Test
+    fun `a key that is both dual-required and classical-only is refused`() {
+        assertThatThrownBy {
+            ConsumerIrSignatureVerifier(mapOf(V2 to v2), mapOf(ML_DSA to mlDsa.publicKey), setOf(V2), setOf(V2))
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("both dual-required and")
+    }
+
+    @Test
     fun `configuration that would silently weaken or break verification is refused`() {
         assertThatThrownBy { ConsumerIrSignatureVerifier(emptyMap()) }
             .isInstanceOf(IllegalArgumentException::class.java)

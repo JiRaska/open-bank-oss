@@ -21,7 +21,9 @@ import java.security.PublicKey
  *   before verifying, so a restart does not forget it.
  * - A key in [classicalOnlyKeyIds] (the legacy key) stays valid classical-only. Every accepted key must be in
  *   one of the two sets: an accepted key that is neither is refused at construction, because a revision
- *   signed under it and stripped of its ML-DSA half would silently verify as classical.
+ *   signed under it and stripped of its ML-DSA half would silently verify as classical. For the same reason
+ *   a key in both sets is refused, and so are trusted ML-DSA keys with no dual-required key (a half-finished
+ *   dual configuration that would enforce nothing).
  *
  * [PinnedRevisionLoader] recognises this type and passes the copy's ML-DSA half to [verdict]; through
  * the plain [IrSignatureVerifierPort.verify] the half is taken as absent: a dual-required key is then
@@ -56,6 +58,13 @@ class ConsumerIrSignatureVerifier(
         require(unmarked.isEmpty()) {
             "accepted key ids $unmarked are neither dual-required nor the classical-only legacy key: a revision " +
                 "stripped of its ML-DSA-87 half would verify under them"
+        }
+        require(dualRequiredKeyIds.none { it in classicalOnlyKeyIds }) {
+            "key ids ${dualRequiredKeyIds intersect classicalOnlyKeyIds} are both dual-required and classical-only"
+        }
+        require(trustedMlDsaKeys.isEmpty() || dualRequiredKeyIds.isNotEmpty()) {
+            "trusted ML-DSA-87 keys are configured but no accepted key id is dual-required: " +
+                "a revision stripped of its ML-DSA-87 half would verify"
         }
         require(dualRequiredKeyIds.isEmpty() || trustedMlDsaKeys.isNotEmpty()) {
             "dual-required key ids need at least one trusted ML-DSA-87 public key, " +
