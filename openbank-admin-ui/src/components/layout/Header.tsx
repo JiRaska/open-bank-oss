@@ -16,6 +16,7 @@ import { currentNavigation, isNavLocked } from '@/lib/navigation/catalog'
 import { useNavigationPreferences } from '@/lib/navigation/preferences'
 import { CAPTURE_VIEW } from '@/lib/navigation/viewFilters'
 import { CommandPalette } from '@/components/search/CommandPalette'
+import { VulnPostureBadge } from '@/components/layout/VulnPostureBadge'
 import * as Dialog from '@radix-ui/react-dialog'
 import type { PinnedView } from '@/lib/navigation/preferences'
 import styles from './Header.module.css'
@@ -116,6 +117,7 @@ export function Header({ mobileNavOpen, onMenuToggle }: { mobileNavOpen?: boolea
   const roleInfo = primaryRole ? ROLE_LABELS[primaryRole] : null
   const canReadDocs = hasPermission(roles, 'docs:view')
   const canViewApprovals = hasPermission(roles, 'approvals:view')
+  const canViewSystem = hasPermission(roles, 'system:view')
 
   return (
     <header className={styles.header}>
@@ -173,6 +175,8 @@ export function Header({ mobileNavOpen, onMenuToggle }: { mobileNavOpen?: boolea
       </Dialog.Root>
       {/* Actions */}
       <div className={styles.actions}>
+        {/* ADR-0408 D3: live vulnerability posture; detail page needs system:view. */}
+        {user && <VulnPostureBadge canOpenDetail={canViewSystem} />}
         {build && (
           <Link
             href="/docs/release-notes/admin-ui"

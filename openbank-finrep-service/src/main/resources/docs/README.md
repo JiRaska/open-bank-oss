@@ -93,6 +93,12 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 
 Every submit is recorded as an attempt. No supervisory transmission channel is configured, so the default transport transmits nothing and records `DRY_RUN`, which leaves the submission PACKAGED. Only a `SUBMITTED` transport outcome reaches SUBMITTED, and only a SUBMITTED return can have an acknowledgement recorded. A transport error, a cancelled request or a claim older than `openbank.finrep.submission.claim-lease` (default 15 minutes) leaves the return in OUTCOME_UNKNOWN. It may have been delivered, so it is not resubmitted; an ADMIN resolves it with `POST /api/v1/finrep/submissions/{id}/reconcile` after checking with the supervisor. Submissions and attempts live in the service's own Postgres database (`finrep-db`).
 
+## Submission register and four-eyes approval
+
+A submission moves DRAFT, PACKAGED, APPROVED, SUBMITTING, SUBMITTED, then ACKNOWLEDGED or REJECTED. Packaging renders the template once, runs the preflight and freezes the figures in `package_content`; `package_hash` is the SHA-256 of exactly those bytes. A second person, never the packager, approves that hash. The domain and the `ck_finrep_submission_four_eyes` constraint both enforce this. Only an APPROVED return can be submitted; any other state answers `409 NOT_APPROVED`. A row packaged before migration V2 has no frozen content and must be packaged again before approval.
+
+`GET /api/v1/finrep/submissions/history` pages the register with a keyset cursor and the filters `templateId`, `state`, `periodFrom` and `periodTo`. `/{id}/timeline` shows who did what, including every transport attempt, and `GET /{id}/package` serves the frozen document; its SHA-256 must equal the `X-Content-SHA256` header. The register is readable by ADMIN, OPERATOR, AUDITOR, VIEWER and COMPLIANCE, and appears in the admin UI under Regulatory, Submission Register.
+
 ## Offline XBRL-CSV structure check
 
 The local validator checks FINREP9 or COREP OF report-package structure, XBRL-CSV data types and
