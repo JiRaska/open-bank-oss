@@ -1,6 +1,6 @@
 {
   "name": "openbank-admin-ui",
-  "version": "4.48.1",
+  "version": "5.0.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -58,7 +58,7 @@
     "lossless-json": "4.3.4",
     "lucide-react": "1.89.0",
     "mermaid": "^12.4.1",
-    "next": "16.5.1",
+    "next": "16.5.2",
     "next-auth": "5.0.0-beta.32",
     "pg": "^8.23.1",
     "react": "19.3.1",

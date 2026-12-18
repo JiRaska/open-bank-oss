@@ -75,6 +75,8 @@ Výstupní porty dodržují **vzor platformní realizace** (ADR-0045): každý m
 
 `PROVISIONING` je jediný **znaménkový** druh zápisu (`LendingJournalFactory.buildProvisioningLines`, podle vzoru delta-přecenění FX v `openbank-ledger-service`): řádek zápisu vždy nese absolutní hodnotu delty, znaménko určuje pouze to, který účet je debetní. Nikdy se nedotýká Loans Receivable — provisioning je vrstva znehodnocení nad rámec, nikoli změna uznaného aktiva.
 
+Když nezávislý schvalovatel schválí nebo zamítne žádost ve stavu `FOUR_EYES`, Lending žádost uzamkne a uloží rozhodnutí i auditní událost `credit.application.transition` v jedné transakci. Při chybě zápisu události se rozhodnutí vrátí zpět a schvalovatel ho může zopakovat. Lending signalizuje časovače workflow až po potvrzení transakce.
+
 ## Outbox → Kafka tok (ADR-0003)
 
 ```

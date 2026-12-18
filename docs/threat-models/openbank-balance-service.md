@@ -714,3 +714,9 @@ entry is seeded never crash-loops balance. Without the credential `LedgerRestric
 (`@Startup`) logs a WARN at boot, exports `openbank_balance_ledger_restriction_identity_configured`
 = 0, and refuses every restriction inspect/permit/revoke call before it leaves the process (fail
 closed: no permit, hold kept); every other Balance path is unaffected.
+
+## 2026-12-17 — Retire the redundant NGINX public API ingress path
+
+The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `balance-service`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
+
+Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
