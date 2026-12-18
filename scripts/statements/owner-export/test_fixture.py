@@ -81,6 +81,14 @@ def check_pair(psql, name, table, hidden_column, projection_sql, projection_role
         assert "25006" in error.stderr, error.stderr
     else:
         raise AssertionError("paired query transaction accepted a write")
+    # The timeouts must be in force inside the transaction that reads the row.
+    settings = pair_sql.replace(
+        "COMMIT;",
+        "SELECT current_setting('statement_timeout') || ' ' || current_setting('lock_timeout') || ' '"
+        " || current_setting('idle_in_transaction_session_timeout');\nCOMMIT;",
+    )
+    assert settings != pair_sql
+    assert run(settings, owner_role).splitlines()[-1] == "10s 2s 10s"
     # Every relation must be qualified: with an empty search path an unqualified one fails.
     try:
         run(pair_sql, owner_role, source_schema="pg_catalog")
