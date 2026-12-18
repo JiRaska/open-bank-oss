@@ -1423,6 +1423,7 @@ gates:
       - "openbank-document-service/"
       - "openbank-domestic-payment/"
       - "openbank-engagement-service/"
+      - "openbank-factoring-service/"
       - "openbank-fetch-broker/"
       - "openbank-finops-agent/"
       - "openbank-finrep-service/"

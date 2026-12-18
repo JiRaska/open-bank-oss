@@ -25,8 +25,10 @@ keep an older image. #19283 tracks the adoption. Before it:
 - The receivable changes when the journal exists, not when the command is accepted.
 - Read the operation through `lockAccounting` before changing it. A plain read in the same session
   returns the old row, so two overlapping attempts could apply one journal twice.
-- Recourse is off (`openbank.factoring.recourse.enabled`). Enable it only once transaction-service may
-  record a DEBIT on the seller account for factoring.
+- Recourse is off (`openbank.factoring.recourse.enabled`). Enable it only once transaction-service
+  and ledger-service both allow factoring a DEBIT on the seller account.
+- Every journal call carries `x-openbank-synthetic: true`. The ledger honours it only for a principal listed in
+  its `OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS`, so factoring's service account must stay there.
 
 ## Failed accounting operation
 
