@@ -93,7 +93,12 @@ PENDING_ANN = "open-bank.tech/affinity-rollout-pending"
 
 # Money-path services that genuinely own no database. Reason required; an entry for a service
 # that does resolve to a cluster, or that is no longer money-path, is a stale finding.
-NO_DATABASE: dict[str, str] = {}
+NO_DATABASE: dict[str, str] = {
+    "openbank-factoring-service": (
+        "has a database, but none this repo declares: the sandbox proof of concept runs on synthetic data from"
+        " manifests applied by hand. The entry goes stale, and fails, once #19283 brings them into gitops"
+    ),
+}
 
 
 def _ns_from_kustomization(path: Path) -> str | None:

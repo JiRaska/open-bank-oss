@@ -80,6 +80,8 @@ quarkus:
       enabled: true
       auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL}
       client-id: openbank-factoring
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
       token:
         signature-algorithm: ES256
   authz:
