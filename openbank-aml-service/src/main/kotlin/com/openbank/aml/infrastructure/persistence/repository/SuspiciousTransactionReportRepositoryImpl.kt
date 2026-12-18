@@ -102,6 +102,7 @@ class SuspiciousTransactionReportRepositoryImpl(private val outbox: AmlOutboxRep
                        filing_reference = nullif(:reference, ''), filed_at = cast(nullif(:filedAt, '') as timestamptz),
                        filing_recorded_by = nullif(:recordedBy, ''),
                        filing_recorded_at = cast(nullif(:recordedAt, '') as timestamptz),
+                       filing_receipt_sha256 = nullif(:receipt, ''),
                        withdrawn_by = nullif(:withdrawnBy, ''),
                        withdrawn_at = cast(nullif(:withdrawnAt, '') as timestamptz),
                        outcome_vocabulary = nullif(:vocabulary, ''),
@@ -110,28 +111,35 @@ class SuspiciousTransactionReportRepositoryImpl(private val outbox: AmlOutboxRep
                        updated_at = :updatedAt
                  WHERE report_id = :id AND state = :from
                 """,
-                mapOf(
-                    "state" to report.state.name,
-                    "approvedBy" to (report.approvedBy ?: ""),
-                    "approvedAt" to (report.approvedAt?.toString() ?: ""),
-                    "reference" to (report.filingReference ?: ""),
-                    "filedAt" to (report.filedAt?.toString() ?: ""),
-                    "recordedBy" to (report.filingRecordedBy ?: ""),
-                    "recordedAt" to (report.filingRecordedAt?.toString() ?: ""),
-                    "withdrawnBy" to (report.withdrawnBy ?: ""),
-                    "withdrawnAt" to (report.withdrawnAt?.toString() ?: ""),
-                    "vocabulary" to (report.outcome?.vocabularyId ?: ""),
-                    "revision" to (report.outcome?.vocabularyRevision?.toString() ?: ""),
-                    "hash" to (report.outcome?.vocabularyHash ?: ""),
-                    "code" to (report.outcome?.code ?: ""),
-                    "updatedAt" to utc(report.updatedAt),
-                    "id" to report.id,
-                    "from" to from.name,
-                ),
+                updateParameters(report, from),
             ).chain { updated ->
                 if (updated == 1) outbox.persistInTransaction(event).replaceWith(true) else Uni.createFrom().item(false)
             }
         }.awaitSuspending()
+
+    private fun updateParameters(report: SuspiciousTransactionReport, from: ReportState): Map<String, Any> = mapOf(
+        "state" to report.state.name,
+        "approvedBy" to (report.approvedBy ?: ""),
+        "approvedAt" to (report.approvedAt?.toString() ?: ""),
+        "withdrawnBy" to (report.withdrawnBy ?: ""),
+        "withdrawnAt" to (report.withdrawnAt?.toString() ?: ""),
+        "updatedAt" to utc(report.updatedAt),
+        "id" to report.id,
+        "from" to from.name,
+    ) + closingParameters(report)
+
+    /** Filing evidence and the closing outcome, split out to keep each map under the complexity bar. */
+    private fun closingParameters(report: SuspiciousTransactionReport): Map<String, Any> = mapOf(
+        "reference" to (report.filingReference ?: ""),
+        "filedAt" to (report.filedAt?.toString() ?: ""),
+        "recordedBy" to (report.filingRecordedBy ?: ""),
+        "recordedAt" to (report.filingRecordedAt?.toString() ?: ""),
+        "receipt" to (report.filingReceiptSha256 ?: ""),
+        "vocabulary" to (report.outcome?.vocabularyId ?: ""),
+        "revision" to (report.outcome?.vocabularyRevision?.toString() ?: ""),
+        "hash" to (report.outcome?.vocabularyHash ?: ""),
+        "code" to (report.outcome?.code ?: ""),
+    )
 
     override suspend fun countMonitoringCases(partyId: UUID, caseIds: List<UUID>): Long {
         var found = 0L
@@ -216,6 +224,7 @@ class SuspiciousTransactionReportRepositoryImpl(private val outbox: AmlOutboxRep
                 OutcomeLabel(row[VOCABULARY] as String, (row[REVISION] as Number).toInt(), row[HASH] as String, it)
             },
             updatedAt = requiredInstant(row[UPDATED_AT]),
+            filingReceiptSha256 = row[RECEIPT] as? String,
         )
     }
 
@@ -223,7 +232,8 @@ class SuspiciousTransactionReportRepositoryImpl(private val outbox: AmlOutboxRep
         const val SELECT = """
             SELECT report_id, party_id, state, narrative, drafted_by, drafted_at, approved_by, approved_at,
                    filing_reference, filed_at, filing_recorded_by, filing_recorded_at, withdrawn_by, withdrawn_at,
-                   outcome_vocabulary, outcome_revision, outcome_hash, outcome_code, updated_at
+                   outcome_vocabulary, outcome_revision, outcome_hash, outcome_code, updated_at,
+                   filing_receipt_sha256
               FROM aml_str"""
         const val ID = 0
         const val PARTY = 1
@@ -244,5 +254,6 @@ class SuspiciousTransactionReportRepositoryImpl(private val outbox: AmlOutboxRep
         const val HASH = 16
         const val CODE = 17
         const val UPDATED_AT = 18
+        const val RECEIPT = 19
     }
 }
