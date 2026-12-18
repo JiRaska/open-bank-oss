@@ -4,36 +4,30 @@
 
 package com.openbank.lending.contract
 
+import com.openbank.lending.integration.MoneyWireShapeIT
 import io.quarkus.redis.datasource.RedisDataSource
 import io.quarkus.security.runtime.QuarkusSecurityIdentity
-import io.quarkus.test.junit.QuarkusTestProfile
 import org.eclipse.microprofile.config.ConfigProvider
 import org.eclipse.microprofile.jwt.JsonWebToken
 import java.sql.DriverManager
 
 /**
- * Provider state, caller and configuration for customer-edge's decline-review pact. Shared by the
- * folder and the broker replay so the two cannot drift.
+ * Provider state and caller for customer-edge's decline-review pact. Shared by the folder and the
+ * broker replay so the two cannot drift.
  *
  * The customer route admits one named caller: the edge's own service account, proven by the verified
  * token claims. The other interactions of this provider replay as the shared `ROLE_API` client, which
  * that route refuses, so an interaction in this state replays as [edgeIdentity].
+ *
+ * Customer intake is off by default, so both replays run with the profile of [MoneyWireShapeIT].
  */
 object DeclineReviewPactState {
     const val NAME = "an engine-declined application of the pact customer has no review yet"
 
     private const val APP = "0190a4c0-0000-7000-8000-0000000a0002"
     private const val PARTY = "0190a4c0-0000-7000-8000-0000000c0002"
-    private const val EDGE_CLIENT = "openbank-edge"
-    private const val EDGE_PRINCIPAL = "service-account-$EDGE_CLIENT"
-
-    /** Customer intake is off by default and refuses every caller until its principal is named. */
-    class IntakeEnabled : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf(
-            "lending.intake.enabled" to "true",
-            "lending.intake.caller-principal" to EDGE_PRINCIPAL,
-        )
-    }
+    private const val EDGE_CLIENT = MoneyWireShapeIT.IntakeEnabledProfile.EDGE_CLIENT
+    private const val EDGE_PRINCIPAL = MoneyWireShapeIT.IntakeEnabledProfile.EDGE_PRINCIPAL
 
     fun edgeIdentity(): QuarkusSecurityIdentity {
         val jwt = object : JsonWebToken {

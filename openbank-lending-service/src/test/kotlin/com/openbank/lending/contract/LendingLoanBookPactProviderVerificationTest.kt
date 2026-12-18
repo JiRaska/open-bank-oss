@@ -12,16 +12,15 @@ import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
 import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
+import com.openbank.lending.integration.MoneyWireShapeIT
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.redis.datasource.RedisDataSource
 import io.quarkus.test.common.QuarkusTestResource
-import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.ConfigProvider
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -59,8 +58,8 @@ import java.sql.DriverManager
  * 25 toolchain). The message producer is [LoanStageChangedPactState], shared with the broker twin.
  */
 @QuarkusTest
-@TestProfile(DeclineReviewPactState.IntakeEnabled::class)
-@QuarkusTestResource(LendingLoanBookPactProviderVerificationTest.InMemoryKafkaResource::class)
+@TestProfile(MoneyWireShapeIT.IntakeEnabledProfile::class)
+@QuarkusTestResource(MoneyWireShapeIT.InMemoryKafkaResource::class)
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_lending_it")],
@@ -70,17 +69,6 @@ import java.sql.DriverManager
 @PactFolder("../pacts")
 @IgnoreNoPactsToVerify(ignoreIoErrors = "true")
 class LendingLoanBookPactProviderVerificationTest {
-
-    class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
-        override fun start(): Map<String, String> {
-            val props = InMemoryConnector.switchOutgoingChannelsToInMemory("lending-events-out").toMutableMap()
-            props["quarkus.kafka.devservices.enabled"] = "false"
-            props["openbank.outbox.dispatch-enabled"] = "false"
-            return props
-        }
-
-        override fun stop() = InMemoryConnector.clear()
-    }
 
     @ConfigProperty(name = "quarkus.http.test-port", defaultValue = "8081")
     lateinit var testPort: String

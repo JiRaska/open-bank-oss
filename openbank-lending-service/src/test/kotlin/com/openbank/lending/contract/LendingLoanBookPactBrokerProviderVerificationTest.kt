@@ -12,6 +12,7 @@ import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
 import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactBroker
+import com.openbank.lending.integration.MoneyWireShapeIT
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.redis.datasource.RedisDataSource
 import io.quarkus.test.common.QuarkusTestResource
@@ -35,8 +36,8 @@ import org.junit.jupiter.api.extension.ExtendWith
  * `@Provider("openbank-lending-service")` class; both use [LoanBookPactState].
  */
 @QuarkusTest
-@TestProfile(DeclineReviewPactState.IntakeEnabled::class)
-@QuarkusTestResource(LendingLoanBookPactProviderVerificationTest.InMemoryKafkaResource::class)
+@TestProfile(MoneyWireShapeIT.IntakeEnabledProfile::class)
+@QuarkusTestResource(MoneyWireShapeIT.InMemoryKafkaResource::class)
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_lending_it")],
