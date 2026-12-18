@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { Can } from '@/components/auth/AuthGuard'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { ReportFormView } from '@/components/regulatory/ReportFormView'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import {
   downloadArtefact, EMPTY_FILTER, hasArtefact, loadRegisterPage, loadRevisions, loadTimeline, REGISTER_SOURCES,
@@ -214,6 +215,7 @@ function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onCh
   const [timeline, setTimeline] = useState<TimelineEvent[] | Failure | null>(null)
   const [revisions, setRevisions] = useState<RegisterEntry[] | null>(null)
   const [artefact, setArtefact] = useState<Artefact | Failure | null>(null)
+  const [showForm, setShowForm] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -222,10 +224,11 @@ function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onCh
     return () => { active = false }
   }, [entry])
 
-  const download = async () => {
+  const download = async (save: boolean) => {
     const result = await downloadArtefact(entry)
     setArtefact(result.ok ? result.artefact : result)
-    if (result.ok) saveText(result.artefact.fileName, result.artefact.text, 'text/plain;charset=utf-8')
+    setShowForm(!save)
+    if (result.ok && save) saveText(result.artefact.fileName, result.artefact.text, 'text/plain;charset=utf-8')
   }
 
   return (
@@ -237,8 +240,11 @@ function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onCh
       <p>{t('Stav', 'Status')}: <strong>{entry.status}</strong>{entry.hash ? <> · SHA-256 <code>{entry.hash}</code></> : null}</p>
 
       {hasArtefact(entry) && <div style={{ marginBottom: 12 }}>
-        <button type="button" className="btn btn-secondary" onClick={() => void download()}>
+        <button type="button" className="btn btn-secondary" onClick={() => void download(true)}>
           {t('Stáhnout přesně to, co bylo schváleno', 'Download exactly what was approved')}
+        </button>{' '}
+        <button type="button" className="btn btn-secondary" onClick={() => void download(false)}>
+          {t('Zobrazit výkaz', 'Show report')}
         </button>
         {artefact && ('ok' in artefact
           ? <p role="alert">{t('Stažení selhalo', 'Download failed')} ({artefact.status}){artefact.message ? `: ${artefact.message}` : ''}</p>
@@ -248,6 +254,8 @@ function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onCh
             ? t('Prohlížeč zde nemůže spočítat otisk (chybí Web Crypto); soubor NENÍ ověřen.', 'This browser cannot hash here (no Web Crypto); the file is NOT verified.')
             : t(`POZOR: otisk staženého souboru (${artefact.sha256}) neodpovídá schválenému (${artefact.expected ?? 'neuveden'}).`,
               `WARNING: the downloaded file hash (${artefact.sha256}) does not match the attested one (${artefact.expected ?? 'none'}).`)}</p>)}
+        {showForm && artefact && !('ok' in artefact) && (entry.source === 'finrep' || entry.source === 'statutory') &&
+          <ReportFormView source={entry.source} text={artefact.text} />}
       </div>}
 
       <h3>{t('Auditní stopa', 'Audit trail')}</h3>
