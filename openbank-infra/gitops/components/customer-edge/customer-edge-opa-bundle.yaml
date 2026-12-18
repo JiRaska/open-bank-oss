@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: customer-edge
     app.kubernetes.io/part-of: customer-edge
   annotations:
-    openbank.tech/policy-checksum: "93cacf9f441ec071"
+    openbank.tech/policy-checksum: "18b9a3ed6a79a1ae"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -953,6 +953,14 @@ data:
     # audience, exact owner and single-use proposal-specific SCA before payment initiation.
     prohibited if {
         input.action in {"customer.mcp-native-proposals.read", "customer.mcp-native-proposals.decide"}
+        not mcp_native_app_session
+    }
+
+    # The debtor's own protected-account status (o.s.r. par. 304c) reveals that a person is in
+    # enforcement: only the first-party app's own session may read it, never another client or an
+    # exchanged/delegated token. The route checks the same, plus the audience and X-Acting-For.
+    prohibited if {
+        startswith(input.action, "customer.protectedAccount.")
         not mcp_native_app_session
     }
   agents.rego: |

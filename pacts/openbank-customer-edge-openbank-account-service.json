@@ -33,18 +33,31 @@
                   "match": "type"
                 }
               ]
-            },
-            "$.status": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type"
-                }
-              ]
             }
           }
         },
         "status": 200
+      }
+    },
+    {
+      "description": "GET the protected-account status of a party account-service does not know",
+      "providerStates": [
+        {
+          "name": "no account and no protected-account request exist for the party"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/parties/77777777-8888-4999-8aaa-dddddddddddd/protection"
+      },
+      "response": {
+        "body": {
+          "code": "PROTECTION_PARTY_NOT_FOUND"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 404
       }
     },
     {

@@ -55,7 +55,7 @@ class PartyProtectionResource(
             throw ForbiddenException("protection status requires a staff role")
         }
         val id = requireNotNull(partyId) { "path parameter 'partyId' is required" }
-        return service.forParty(id).toResponse()
+        return service.forParty(id).let { it.toResponse().copy(withdrawalPending = it.withdrawalPending) }
     }
 
     private companion object {

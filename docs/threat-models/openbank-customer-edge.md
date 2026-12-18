@@ -480,14 +480,18 @@ The response is marked no-store. Personal profiles cannot create company signing
 ### Customer protected-account view (o.s.ř. §304c)
 
 `GET /customer/v1/me/protected-account` and `/me/protected-account/accounts/{accountId}` are
-read-only. Spoofing/IDOR: the party is the token's (`party_id`, merge-resolved); no route takes a
-party id and `X-Acting-For` is not consulted, so a customer acting for a company still reads only
-their own record. The per-account route answers the same 404 for "not protected", "another
+read-only. Only the first-party app's own session is admitted (`openbank-app` or the edge's passkey
+sessions, audience `openbank-edge`): a request with `X-Acting-For`, a token with `act` and any other
+client get 403, and `customer_edge_rest_ext.rego` vetoes the client and `act` cases independently.
+Spoofing/IDOR: the party is the token's explicit `party_id`, never `sub`; no route takes a party id.
+A wrong "none" would mislead the debtor, so unknown is always 502: when the merge lookup fails
+(`PartyMergeResolver.resolveVerified`, which ignores cache entries written by a failed lookup), when
+a 404 lacks account-service's unknown-party code, and when the answer is contradictory. The per-account route answers the same 404 for "not protected", "another
 customer's account" and a malformed id, and the edge never asks account-service about any party but
 the caller's — the IT asserts the other party's upstream path receives zero requests. Information
 disclosure: account-service's answer is projected to `protected`, `status`, `designatedAccountId`,
 `designatedAt`, `protectedAmount`, `remaining`; staff identities, court notice, executor details
-and the back-office request id are dropped at the edge, and a non-200/404 upstream answer becomes a
+and the back-office request id are dropped at the edge, and an upstream failure becomes a
 bare 502 so no upstream error body reaches the client. A protected account reveals that the
 customer is in enforcement, so responses are only ever about the authenticated debtor. Customer
 filing of a §304c request is out of scope: account-service intake is staff-only and human-only by

@@ -21,6 +21,7 @@ import javax.sql.DataSource
  */
 object CustomerEdgeProtectionReplay {
     const val STATE = "a party with an ESTABLISHED protected account exists"
+    const val UNKNOWN_PARTY_STATE = "no account and no protected-account request exist for the party"
 
     // Must match customer-edge's consumer test.
     val PARTY_ID: UUID = UUID.fromString("77777777-8888-4999-8aaa-aaaaaaaaaaaa")

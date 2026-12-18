@@ -171,6 +171,13 @@ class ProtectedAccountStatusIT {
         given().get("/api/v1/accounts/$other/protection").then().statusCode(200)
             .extract().jsonPath().also { assertThat(it.getBoolean("protected")).isFalse() }
 
+        // no request at all: the status is an explicit null, which is what customer-edge reads as "none"
+        val unprotected = UUID.randomUUID().also { db.seedAccount(it) }
+        given().get("/api/v1/parties/$unprotected/protection").then().statusCode(200)
+            .extract().jsonPath().getMap<String, Any?>("").also {
+                assertThat(it).containsEntry("protected", false).containsEntry("status", null)
+            }
+
         // a pending request is reported, never as protection
         val pendingParty = UUID.randomUUID()
         val pending = db.seedPending(pendingParty, today)
@@ -180,7 +187,21 @@ class ProtectedAccountStatusIT {
                 assertThat(it.getString("status")).isEqualTo("PENDING_APPROVAL")
                 assertThat(it.getString("requestId")).isEqualTo(pending.toString())
                 assertThat(it.getString("designatedAccountId")).isNull()
+                assertThat(it.getBoolean("withdrawalPending")).isFalse()
             }
+
+        // the party read says that a withdrawal awaits its second identity, and nothing about it
+        db.sql(
+            "UPDATE protected_account_requests SET withdrawal_requested_by = 'front-op', withdrawal_reason = 'r-secret', " +
+                "withdrawal_document_ref = 'd-secret', withdrawal_requested_at = now() WHERE id = ?",
+            pending,
+        )
+        given().get("/api/v1/parties/$pendingParty/protection").then().statusCode(200).extract().also {
+            assertThat(it.jsonPath().getBoolean("withdrawalPending")).isTrue()
+            assertThat(it.asString()).doesNotContain("front-op", "r-secret", "d-secret")
+        }
+        assertThat(given().get("/api/v1/accounts/$account/protection").then().extract().asString())
+            .doesNotContain("withdrawalPending")
     }
 
     @Test
@@ -228,8 +249,13 @@ class ProtectedAccountStatusIT {
         ],
     )
     fun `unknown account or party is 404`() {
-        given().get("/api/v1/accounts/${UUID.randomUUID()}/protection").then().statusCode(404)
-        given().get("/api/v1/parties/${UUID.randomUUID()}/protection").then().statusCode(404)
+        // a code of their own: customer-edge reads the party one as "none" and any other 404 as a failure
+        mapOf("accounts" to "PROTECTION_ACCOUNT_NOT_FOUND", "parties" to "PROTECTION_PARTY_NOT_FOUND")
+            .forEach { (kind, code) ->
+                val body = given().get("/api/v1/$kind/${UUID.randomUUID()}/protection").then().statusCode(404)
+                    .extract().jsonPath()
+                assertThat(body.getString("code")).isEqualTo(code)
+            }
     }
 
     @Test

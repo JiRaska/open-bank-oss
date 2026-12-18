@@ -24,23 +24,32 @@ private const val PA_OTHER = "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b"
 private const val PA_OWN_ACCOUNT = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 private const val PA_OTHER_ACCOUNT = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b"
 private const val PA_PATH = "/api/v1/parties/$PA_HUMAN/protection"
+private const val PA_PARTY_PATH = "/api/v1/parties/$PA_HUMAN"
 private const val PA_OTHER_PATH = "/api/v1/parties/$PA_OTHER/protection"
 
 /**
  * `/customer/v1/me/protected-account` over real HTTP with account-service on a loopback stub.
  * The claims are about the party binding (only the token's party is ever asked about, whatever the
- * client sends) and about IDOR: another customer's protected account answers 404 even though it
+ * client sends), about never answering NONE for an unknown truth, and about IDOR: another customer's protected account answers 404 even though it
  * IS protected upstream — the edge never asks about that customer at all.
  */
 @QuarkusTest
 @QuarkusTestResource(StubUpstreamResource::class, restrictToAnnotatedClass = true)
 @TestSecurity(user = "customer:$PA_HUMAN", roles = ["ROLE_CUSTOMER"])
-@OidcSecurity(claims = [Claim(key = "party_id", value = PA_HUMAN)])
+@OidcSecurity(
+    claims = [
+        Claim(key = "party_id", value = PA_HUMAN),
+        Claim(key = "sub", value = "kc-user"),
+        Claim(key = "azp", value = "openbank-app"),
+        Claim(key = "aud", value = "openbank-edge"),
+    ],
+)
 class CustomerProtectedAccountIT {
 
     @BeforeEach
     fun reset() {
         StubUpstreamResource.reset()
+        StubUpstreamResource.stub(PA_PARTY_PATH, body = """{"id":"$PA_HUMAN","status":"ACTIVE"}""")
         StubUpstreamResource.stub(
             PA_PATH,
             body = """{"protected":true,"requestId":"r-1","status":"ESTABLISHED",
@@ -54,9 +63,8 @@ class CustomerProtectedAccountIT {
     }
 
     @Test
-    fun `the caller sees their own status, projected - X-Acting-For and a partyId query are ignored`() {
+    fun `the caller sees their own status, projected - a partyId query is ignored`() {
         Given {
-            header("X-Acting-For", PA_OTHER)
             queryParam("partyId", PA_OTHER)
         } When { get("/customer/v1/me/protected-account") } Then {
             statusCode(200)
@@ -82,7 +90,7 @@ class CustomerProtectedAccountIT {
 
     @Test
     fun `IDOR - another customer's protected account is 404 and that customer is never looked up`() {
-        Given { header("X-Acting-For", PA_OTHER) } When {
+        When {
             get("/customer/v1/me/protected-account/accounts/$PA_OTHER_ACCOUNT")
         } Then {
             statusCode(404)
@@ -120,5 +128,56 @@ class CustomerProtectedAccountIT {
             header("Cache-Control", "no-store")
             body("error", equalTo("upstream unavailable"))
         }
+    }
+
+    @Test
+    fun `acting for someone is refused and nothing is looked up`() {
+        listOf("", "/accounts/$PA_OWN_ACCOUNT").forEach { path ->
+            Given { header("X-Acting-For", PA_OTHER) } When { get("/customer/v1/me/protected-account$path") } Then {
+                statusCode(403)
+                body(not(containsString(PA_OWN_ACCOUNT)))
+            }
+        }
+        assertThat(StubUpstreamResource.requests(PA_PATH)).isEmpty()
+        assertThat(StubUpstreamResource.requests(PA_OTHER_PATH)).isEmpty()
+    }
+
+    @Test
+    @OidcSecurity(
+        claims = [
+            Claim(key = "party_id", value = PA_HUMAN),
+            Claim(key = "sub", value = "kc-user"),
+            Claim(key = "azp", value = "mcp-hosted-reference"),
+            Claim(key = "aud", value = "openbank-edge"),
+        ],
+    )
+    fun `a third-party client is refused and nothing is looked up`() {
+        When { get("/customer/v1/me/protected-account") } Then { statusCode(403) }
+        assertThat(StubUpstreamResource.requests(PA_PATH)).isEmpty()
+    }
+
+    @Test
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = PA_HUMAN),
+            Claim(key = "azp", value = "openbank-app"),
+            Claim(key = "aud", value = "openbank-edge"),
+        ],
+    )
+    fun `a token without party_id is refused even when its subject is a party UUID`() {
+        When { get("/customer/v1/me/protected-account") } Then { statusCode(403) }
+        assertThat(StubUpstreamResource.requests(PA_PATH)).isEmpty()
+    }
+
+    @Test
+    fun `only account-service's own unknown-party answer reads as NONE`() {
+        StubUpstreamResource.stub(PA_PATH, status = 404, body = """{"code":"PROTECTION_PARTY_NOT_FOUND"}""")
+        When { get("/customer/v1/me/protected-account") } Then {
+            statusCode(200)
+            body("status", equalTo("NONE"))
+        }
+
+        StubUpstreamResource.stub(PA_PATH, status = 404, body = """{"code":"NOT_FOUND"}""")
+        When { get("/customer/v1/me/protected-account") } Then { statusCode(502) }
     }
 }

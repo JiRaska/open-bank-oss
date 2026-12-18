@@ -64,7 +64,15 @@ class ProtectedAccountStatusReaderImpl : ProtectedAccountStatusReader {
             ).setParameter("p", partyId).resultList
         }
     }.awaitSuspending().map {
-        ProtectionCandidate(it.id, it.partyId, it.status, it.accountId, it.establishedOn, it.createdAt)
+        ProtectionCandidate(
+            it.id,
+            it.partyId,
+            it.status,
+            it.accountId,
+            it.establishedOn,
+            it.createdAt,
+            withdrawalPending = it.withdrawalRequestedBy != null && it.withdrawalConfirmedBy == null,
+        )
     }
 }
 

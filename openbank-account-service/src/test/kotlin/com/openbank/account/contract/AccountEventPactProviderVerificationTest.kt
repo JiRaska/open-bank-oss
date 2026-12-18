@@ -293,6 +293,11 @@ class AccountEventPactProviderVerificationTest {
     @State(CustomerEdgeProtectionReplay.STATE)
     fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
 
+    @State(CustomerEdgeProtectionReplay.UNKNOWN_PARTY_STATE)
+    fun partyUnknownToAccountService() {
+        // The absence is the state: no handler seeds the pact's party id.
+    }
+
     /** Mirror of the git-pact twin's handler — see there for why the findById guard is needed. */
     @State("an account owned by a known party exists")
     fun accountOwnedByKnownParty() {

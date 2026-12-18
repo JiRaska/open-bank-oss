@@ -12,6 +12,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import jakarta.ws.rs.ForbiddenException
+import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -30,15 +31,31 @@ class CustomerProtectedAccountResourceTest {
     private val upstream = mockk<UpstreamClient>()
     private val mapper = ObjectMapper()
 
-    private fun resource(partyClaim: String? = human.toString(), merge: (UUID) -> UUID = { it }) =
+    private companion object {
+        const val UNKNOWN_PARTY = """{"status":404,"code":"PROTECTION_PARTY_NOT_FOUND","message":"Unknown party"}"""
+    }
+
+    private fun resource(
+        partyClaim: String? = human.toString(),
+        sub: String = "kc-user",
+        azp: String = "openbank-app",
+        act: Boolean = false,
+        aud: Set<String> = setOf("openbank-edge"),
+        actingFor: String? = null,
+        merge: (UUID) -> UUID? = { it },
+    ) =
         CustomerProtectedAccountResource(
             upstream,
-            mockk<PartyMergeResolver> { every { resolve(any()) } answers { merge(firstArg()) } },
+            mockk<PartyMergeResolver> { every { resolveVerified(any()) } answers { merge(firstArg()) } },
         ).apply {
             jwt = mockk {
+                every { getClaim<Any?>("azp") } returns azp
                 every { getClaim<String>("party_id") } returns partyClaim
-                every { subject } returns partyClaim
+                every { containsClaim("act") } returns act
+                every { audience } returns aud
+                every { subject } returns sub
             }
+            requestHeaders = mockk<HttpHeaders> { every { getHeaderString("X-Acting-For") } returns actingFor }
             objectMapper = mapper
             accountServiceUrl = base
         }
@@ -82,14 +99,38 @@ class CustomerProtectedAccountResourceTest {
     }
 
     @Test
-    fun `no protection known upstream reads as protected false`() {
-        stubOwn(status = 404, body = """{"error":"NOT_FOUND"}""")
+    fun `a party account-service does not know reads as NONE`() {
+        stubOwn(status = 404, body = UNKNOWN_PARTY)
 
         val out = mapper.readTree(resource().status().entity as String)
 
         assertThat(out.path("protected").asBoolean(true)).isFalse()
         assertThat(out.path("status").asText()).isEqualTo("NONE")
         assertThat(out.size()).isEqualTo(2)
+    }
+
+    @Test
+    fun `any other 404 is a failure, never NONE`() {
+        listOf(
+            "",
+            "{}",
+            "<html>not found</html>",
+            """{"error":"NOT_FOUND"}""",
+            """{"code":"NOT_FOUND","message":"Unknown party"}""",
+            """{"code":"PROTECTION_ACCOUNT_NOT_FOUND"}""",
+            """{"message":"PROTECTION_PARTY_NOT_FOUND"}""",
+        ).forEach { body ->
+            stubOwn(status = 404, body = body)
+            assertThat(resource().status().status).describedAs(body).isEqualTo(502)
+            assertThat(resource().forAccount(ownAccount.toString()).status).describedAs(body).isEqualTo(502)
+        }
+    }
+
+    @Test
+    fun `an unverifiable merge is a failure and account-service is not asked`() {
+        assertThat(resource(merge = { null }).status().status).isEqualTo(502)
+        assertThat(resource(merge = { null }).forAccount(ownAccount.toString()).status).isEqualTo(502)
+        verify(exactly = 0) { upstream.get(any(), any()) }
     }
 
     @Test
@@ -117,7 +158,7 @@ class CustomerProtectedAccountResourceTest {
         assertThat(resource().forAccount("1-1-1-1-1").status).isEqualTo(404)
         assertThat(resource().forAccount(null).status).isEqualTo(404)
 
-        stubOwn(status = 404, body = "{}")
+        stubOwn(status = 404, body = UNKNOWN_PARTY)
         assertThat(resource().forAccount(ownAccount.toString()).status).isEqualTo(404)
     }
 
@@ -133,6 +174,41 @@ class CustomerProtectedAccountResourceTest {
     fun `a token without a party UUID is refused`() {
         assertThatThrownBy { resource(partyClaim = null).status() }.isInstanceOf(ForbiddenException::class.java)
         assertThatThrownBy { resource(partyClaim = "nope").status() }.isInstanceOf(ForbiddenException::class.java)
+    }
+
+    @Test
+    fun `a valid UUID subject never stands in for a missing party claim`() {
+        stubOwn()
+        val client = resource(partyClaim = null, sub = human.toString())
+
+        assertThatThrownBy { client.status() }.isInstanceOf(ForbiddenException::class.java)
+        assertThatThrownBy { client.forAccount(ownAccount.toString()) }.isInstanceOf(ForbiddenException::class.java)
+        verify(exactly = 0) { upstream.get(any(), any()) }
+    }
+
+    @Test
+    fun `acting-for, delegated and third-party sessions are refused before any upstream call`() {
+        stubOwn()
+        mapOf(
+            "acting for a company" to resource(actingFor = UUID.randomUUID().toString()),
+            "acting for, unreadable value" to resource(actingFor = "nope"),
+            "delegated token" to resource(act = true),
+            "third-party client" to resource(azp = "mcp-hosted-reference"),
+            "other audience" to resource(aud = setOf("mcp-service")),
+        ).forEach { (case, client) ->
+            assertThatThrownBy { client.status() }.describedAs(case).isInstanceOf(ForbiddenException::class.java)
+            assertThatThrownBy { client.forAccount(ownAccount.toString()) }.describedAs(case)
+                .isInstanceOf(ForbiddenException::class.java)
+        }
+        verify(exactly = 0) { upstream.get(any(), any()) }
+    }
+
+    @Test
+    fun `both first-party app clients are admitted`() {
+        stubOwn()
+        listOf("openbank-app", "openbank-edge-webauthn").forEach {
+            assertThat(resource(azp = it).status().status).describedAs(it).isEqualTo(200)
+        }
     }
 
     @ParameterizedTest
@@ -156,10 +232,34 @@ class CustomerProtectedAccountResourceTest {
     }
 
     @Test
-    fun `a missing status reads as NONE for a party without protection`() {
+    fun `an explicit null status is NONE, an absent one is a failure`() {
+        stubOwn(body = """{"protected":false,"status":null}""")
+        assertThat(customerStatus()).isEqualTo("NONE")
+
         stubOwn(body = """{"protected":false}""")
-        assertThat(mapper.readTree(resource().status().entity as String).path("status").asText()).isEqualTo("NONE")
+        assertThat(resource().status().status).isEqualTo(502)
     }
+
+    @Test
+    fun `an in-progress request with a pending withdrawal is ENDING`() {
+        listOf("AWAITING_COURT_NOTICE", "READY", "PENDING_APPROVAL").forEach { raw ->
+            stubOwn(body = """{"protected":false,"status":"$raw","withdrawalPending":true}""")
+            assertThat(customerStatus()).describedAs(raw).isEqualTo("ENDING")
+            stubOwn(body = """{"protected":false,"status":"$raw","withdrawalPending":false}""")
+            assertThat(customerStatus()).describedAs(raw).isEqualTo("PENDING")
+        }
+        // it never ends what is established, revives what is withdrawn, or reaches the client
+        stubOwn(
+            body = """{"protected":true,"status":"ESTABLISHED","designatedAccountId":"$ownAccount",
+                "withdrawalPending":true}""",
+        )
+        assertThat(customerStatus()).isEqualTo("ACTIVE")
+        stubOwn(body = """{"protected":false,"status":"WITHDRAWN","withdrawalPending":true}""")
+        assertThat(customerStatus()).isEqualTo("NONE")
+        assertThat(resource().status().entity as String).doesNotContain("withdrawalPending")
+    }
+
+    private fun customerStatus() = mapper.readTree(resource().status().entity as String).path("status").asText()
 
     @Test
     fun `inconsistent upstream data never yields an active party or account`() {
@@ -172,6 +272,7 @@ class CustomerProtectedAccountResourceTest {
             """{"protected":true,"status":"ESTABLISHED","designatedAccountId":"1-1-1-1-1"}""",
             """{"protected":false,"status":"READY","designatedAccountId":"$ownAccount"}""",
             """{"protected":false,"status":123}""",
+            """{"protected":false,"status":"READY","withdrawalPending":"true"}""",
         ).forEach { body ->
             stubOwn(body = body)
             val client = resource()

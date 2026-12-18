@@ -597,7 +597,7 @@ paths:
         '403':
           description: Caller lacks a permitted role, or is not interactive staff
         '404':
-          description: Unknown account
+          description: Unknown account. The error body's code is PROTECTION_ACCOUNT_NOT_FOUND.
   /api/v1/parties/{partyId}/protection:
     get:
       tags: [ProtectedAccounts]
@@ -623,13 +623,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProtectionStatus'
+                $ref: '#/components/schemas/PartyProtectionStatus'
         '401':
           description: Authentication required
         '403':
           description: Caller lacks a permitted role, or is not interactive staff
         '404':
-          description: Unknown party
+          description: Unknown party. The error body's code is PROTECTION_PARTY_NOT_FOUND.
         '503':
           description: >-
             The authorization decision is unavailable (POLICY_DECISION_POINT_UNAVAILABLE); no status
@@ -2537,6 +2537,16 @@ components:
         remaining:
           type: [number, 'null']
           description: Remaining protected amount this month. Not modelled yet; always null.
+    PartyProtectionStatus:
+      allOf:
+        - $ref: '#/components/schemas/ProtectionStatus'
+        - type: object
+          properties:
+            withdrawalPending:
+              type: boolean
+              description: >-
+                A withdrawal of the reported request was recorded and awaits its second identity.
+                Who recorded it, why and on which document stays in the request itself.
     ClientDocumentHandOver:
       type: object
       required: [kind, reference]

@@ -109,3 +109,21 @@ test_mcp_mandate_routes_require_the_first_party_app_session if {
 		}
 	}
 }
+
+test_protected_account_admits_the_first_party_app_session if {
+	every client in {"openbank-app", "openbank-edge-webauthn"} {
+		rest.allow with input as connect_input("customer.protectedAccount.read", {"token_azp": client, "token_act": false})
+	}
+}
+
+test_protected_account_denies_other_clients_and_delegated_tokens if {
+	every attrs in [
+		{"token_azp": "third-party-assistant", "token_act": false},
+		{"token_azp": "openbank-synthetic-retail", "token_act": false},
+		{"token_azp": "openbank-app", "token_act": true},
+		{"token_azp": "openbank-edge-webauthn", "token_act": true},
+		{},
+	] {
+		not rest.allow with input as connect_input("customer.protectedAccount.read", attrs)
+	}
+}

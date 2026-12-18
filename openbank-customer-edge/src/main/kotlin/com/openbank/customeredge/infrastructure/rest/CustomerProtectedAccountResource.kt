@@ -7,6 +7,7 @@ package com.openbank.customeredge.infrastructure.rest
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
+import com.openbank.customeredge.infrastructure.webauthn.nativeMcpAppOwner
 import com.openbank.libs.authz.Authorize
 import io.quarkus.logging.Log
 import io.smallrye.common.annotation.Blocking
@@ -17,6 +18,8 @@ import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.core.Context
+import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -26,10 +29,16 @@ import java.util.UUID
 /**
  * The customer's own Czech protected account (o.s.ř. §304c), read-only.
  *
- * Who: the party comes from the customer's token only ([PartyMergeResolver] follows a merged
- * identity). No client-supplied party id exists on these routes, and `X-Acting-For` is not
- * consulted — a protected account belongs to a natural-person debtor, never to a company the
- * customer happens to act for.
+ * Who: only the first-party app's own session ([nativeMcpAppOwner]). A request acting for someone
+ * else (`X-Acting-For`), a delegated or exchanged token (`act`) and any other client are refused
+ * with 403; the OPA policy vetoes the token cases independently. The party is the token's explicit
+ * `party_id` claim, never `sub` and never client-supplied: a protected account belongs to a
+ * natural-person debtor.
+ *
+ * Never a false "none": the customer is told NONE only when account-service said so about the
+ * customer's surviving party. A merge that cannot be verified
+ * ([PartyMergeResolver.resolveVerified]), a 404 without account-service's own unknown-party code (a
+ * missing route during a rollout or rollback) and an unusable answer are all 502.
  *
  * What: a strict PROJECTION of account-service's `GET /api/v1/parties/{partyId}/protection`.
  * Only the fields named in [projectStatus] leave the edge; everything else account-service may
@@ -43,8 +52,8 @@ import java.util.UUID
  * The class path is the full route, not `/customer/v1/me`: JAX-RS matches the most specific
  * class path first, so a bare `/me` root here would shadow every other `/me/...` route.
  *
- * Upstream failures are NOT passed through: any non-200/404 answer becomes a bare 502, so an
- * account-service error body never reaches the client.
+ * Upstream failures are NOT passed through: they become a bare 502, so an account-service error
+ * body never reaches the client.
  */
 @Path("/customer/v1/me/protected-account")
 @Produces(MediaType.APPLICATION_JSON)
@@ -60,6 +69,9 @@ class CustomerProtectedAccountResource(
     @Inject
     lateinit var objectMapper: ObjectMapper
 
+    @Context
+    lateinit var requestHeaders: HttpHeaders
+
     @ConfigProperty(name = "openbank.edge.account-service-url")
     lateinit var accountServiceUrl: String
 
@@ -67,7 +79,7 @@ class CustomerProtectedAccountResource(
     @Authorize(action = "customer.protectedAccount.read")
     @Blocking
     fun status(): Response {
-        val status = fetch() ?: return upstreamUnavailable()
+        val status = fetch(appSessionParty()) ?: return upstreamUnavailable()
         return Response.ok(objectMapper.writeValueAsString(status)).type(MediaType.APPLICATION_JSON)
             .header("Cache-Control", "no-store").build()
     }
@@ -77,26 +89,31 @@ class CustomerProtectedAccountResource(
     @Authorize(action = "customer.protectedAccount.read")
     @Blocking
     fun forAccount(@PathParam("accountId") accountId: String?): Response {
+        val party = appSessionParty()
         val wanted = accountId?.let(::parseAccountId) ?: return notFound()
-        val status = fetch() ?: return upstreamUnavailable()
+        val status = fetch(party) ?: return upstreamUnavailable()
         val designated = status.path("designatedAccountId").asText(null)
         if (!status.path("protected").asBoolean(false) || designated != wanted.toString()) return notFound()
         return Response.ok(objectMapper.writeValueAsString(status)).type(MediaType.APPLICATION_JSON)
             .header("Cache-Control", "no-store").build()
     }
 
-    /** The projected status, `{"protected":false}` when account-service knows none, null on failure. */
-    private fun fetch(): ObjectNode? {
-        val party = humanPartyId()
+    /** The projected status, NONE when account-service does not know the party, null when unknown. */
+    private fun fetch(claimed: UUID): ObjectNode? {
+        val party = partyMergeResolver.resolveVerified(claimed) ?: return null
         val response = upstream.get("$accountServiceUrl/api/v1/parties/$party/protection", party.toString())
         return when (response.status) {
             Response.Status.OK.statusCode -> parseObject(response.entity as? String)?.let(::projectStatus)
-            Response.Status.NOT_FOUND.statusCode -> projectStatus(
-                objectMapper.createObjectNode().put("protected", false),
-            )
+            Response.Status.NOT_FOUND.statusCode ->
+                parseObject(response.entity as? String)
+                    ?.takeIf { it.path("code").asText() == UNKNOWN_PARTY_CODE }
+                    ?.let { none() }
             else -> null
         }
     }
+
+    private fun none(): ObjectNode =
+        objectMapper.createObjectNode().put("protected", false).put("status", CustomerProtectionStatus.NONE.name)
 
     private fun parseObject(body: String?): JsonNode? =
         body?.let { runCatching { objectMapper.readTree(it) }.getOrNull() }?.takeIf { it.isObject }
@@ -133,13 +150,9 @@ class CustomerProtectedAccountResource(
     private fun parseAccountId(value: String): UUID? =
         runCatching { UUID.fromString(value) }.getOrNull()?.takeIf { it.toString().equals(value, ignoreCase = true) }
 
-    private fun humanPartyId(): UUID {
-        val claim = CustomerEdgeResource.resolvePartyIdClaim(jwt.getClaim<String>("party_id"), jwt.subject)
-            ?: throw ForbiddenException("Missing party_id/sub claim in customer token")
-        val claimed = runCatching { UUID.fromString(claim) }
-            .getOrElse { throw ForbiddenException("party_id claim is not a UUID") }
-        return partyMergeResolver.resolve(claimed)
-    }
+    private fun appSessionParty(): UUID =
+        nativeMcpAppOwner(jwt, requestHeaders.getHeaderString(CustomerEdgeResource.ACTING_FOR_HEADER))?.partyId
+            ?: throw ForbiddenException("The protected account is shown only in the customer's own app session")
 
     private fun notFound(): Response = Response.status(Response.Status.NOT_FOUND)
         .entity("""{"error":"NOT_FOUND"}""").type(MediaType.APPLICATION_JSON)
@@ -159,6 +172,8 @@ class CustomerProtectedAccountResource(
             "PENDING_APPROVAL",
             "OPENING",
         )
+        // account-service's ProtectionSubjectNotFoundException.PARTY_NOT_FOUND, pinned by the pact.
+        private const val UNKNOWN_PARTY_CODE = "PROTECTION_PARTY_NOT_FOUND"
         private val NONE_STATES = setOf("WITHDRAWN", "NONE")
         private val ENUM_SHAPE = Regex("[A-Z][A-Z0-9_]{0,63}")
 
@@ -167,11 +182,23 @@ class CustomerProtectedAccountResource(
             if (!protected.isBoolean) return null
             val rawStatus = upstream.path("status")
             val status = when {
-                rawStatus.isNull || rawStatus.isMissingNode -> CustomerProtectionStatus.NONE
-                rawStatus.isTextual -> customerStatus(rawStatus.asText())
+                // An explicit null is account-service's "no request"; an absent field says nothing.
+                rawStatus.isNull -> CustomerProtectionStatus.NONE
+                rawStatus.isTextual -> withWithdrawal(customerStatus(rawStatus.asText()), upstream) ?: return null
                 else -> return null
             }
             return status.takeIf { protected.booleanValue() == (it == CustomerProtectionStatus.ACTIVE) }
+        }
+
+        /** A request still in progress whose withdrawal awaits a decision is ending, not pending. */
+        private fun withWithdrawal(
+            status: CustomerProtectionStatus,
+            upstream: JsonNode,
+        ): CustomerProtectionStatus? {
+            val pending = upstream.path("withdrawalPending")
+            if (!pending.isBoolean && !pending.isMissingNode && !pending.isNull) return null
+            val ending = status == CustomerProtectionStatus.PENDING && pending.asBoolean(false)
+            return if (ending) CustomerProtectionStatus.ENDING else status
         }
 
         /** Unknown internal states stay pending and never reach the client. */

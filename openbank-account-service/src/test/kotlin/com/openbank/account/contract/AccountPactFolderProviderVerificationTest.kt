@@ -306,6 +306,11 @@ class AccountPactFolderProviderVerificationTest {
     @State(CustomerEdgeProtectionReplay.STATE)
     fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
 
+    @State(CustomerEdgeProtectionReplay.UNKNOWN_PARTY_STATE)
+    fun partyUnknownToAccountService() {
+        // The absence is the state: no handler seeds the pact's party id.
+    }
+
     /**
      * Seeds the account delegation-service's ownership gate asks about (ADR-0232 D7). Guarded by a
      * `findById`: `AccountRepositoryImpl.save` calls `persist` on an application-assigned id, so a

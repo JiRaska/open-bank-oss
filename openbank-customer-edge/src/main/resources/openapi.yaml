@@ -3041,8 +3041,9 @@ paths:
       description: >-
         Whether the HUMAN behind the token has a Czech protected account, its status, the
         designated account and, when account-service supplies them, the monthly protected amount
-        and what remains of it. The party id is taken from the token only; X-Acting-For and any
-        partyId parameter are ignored. A strict subset of account-service's record: no staff
+        and what remains of it. Only for the customer's own app session: 403 with X-Acting-For, a
+        delegated token or another client. The party id is the token's party_id claim; any partyId
+        parameter is ignored. A strict subset of account-service's record: no staff
         identities, no court documents, no request ids. protected=false when none is known.
       operationId: getMyProtectedAccount
       security:
@@ -3054,8 +3055,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProtectedAccountStatus'
+        '403':
+          description: Not the customer's own app session, or the token names no party
         '502':
-          description: account-service unavailable or returned invalid protection status; its body is not passed through
+          description: The status is unknown (upstream unavailable, invalid answer, or the party's merge state could not be verified); never reported as NONE
   /me/protected-account/accounts/{accountId}:
     get:
       tags: [Profile]
@@ -3080,10 +3083,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProtectedAccountStatus'
+        '403':
+          description: Not the customer's own app session, or the token names no party
         '404':
           description: Not the caller's designated protected account
         '502':
-          description: account-service unavailable or returned invalid protection status; its body is not passed through
+          description: The status is unknown (upstream unavailable, invalid answer, or the party's merge state could not be verified)
 
   /payees:
     get:
@@ -8807,7 +8812,8 @@ components:
           enum: [ACTIVE, PENDING, ENDING, NONE]
           description: >-
             Customer-facing state. ACTIVE = the protected account is established; PENDING = the
-            request is being processed; ENDING = a withdrawal has been requested; NONE = no
+            request is being processed; ENDING = a withdrawal of a
+            request in progress awaits a decision; NONE = no
             protected account. Internal back-office states are never exposed.
         designatedAccountId:
           type: string

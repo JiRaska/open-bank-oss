@@ -42,7 +42,7 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 |---|---|---|
 | `GET /accounts` | `accounts:read` | list the caller's accounts; optional `cursor` query parameter (forwarded unchanged to account-service). Accounts shared with the caller (ACTIVE delegation grants with read capability) are appended to `data` on the first page only (no `cursor`), marked `sharedWithMe: true`, and raise `pagination.totalCount`; they sit outside cursor pagination |
 | `GET /accounts/{accountId}` | `accounts:read` | 403 if not owner |
-| `GET /me/protected-account` | `accounts:read` | Own party comes only from the token; strict response projection. Upstream 404 becomes `{"protected":false,"status":"NONE"}`; every other upstream failure becomes a bare 502 |
+| `GET /me/protected-account` | `accounts:read` | Only the first-party app's own session; acting-for, delegated and third-party sessions get 403. Own party comes only from the token's `party_id`; strict response projection. An upstream 404 with code `PROTECTION_PARTY_NOT_FOUND` becomes `{"protected":false,"status":"NONE"}`; every other upstream failure, including any other 404 and an unverifiable party merge, becomes a bare 502 |
 | `GET /me/protected-account/accounts/{accountId}` | `accounts:read` | 200 only for the caller's own designated account; other account IDs, including malformed UUIDs, return the same 404 |
 | `GET /balances/{accountId}` | `accounts:read` | 403 if not owner; answers `{"balances": [...]}`, one entry per currency (not a bare array) |
 | `GET, PUT /balances/{accountId}/{currency}/low-balance-alert` | `accounts:read` / `accounts:write` | Owner only; PUT sets `enabled`, `threshold`, `rearmMargin`; GET is 404 until configured. Delivery is default-off and inbox-only. |
