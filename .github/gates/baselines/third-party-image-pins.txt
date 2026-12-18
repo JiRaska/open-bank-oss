@@ -11,7 +11,6 @@
 1 openbank-infra/gitops/apps/kube-prometheus-stack.yaml|grafana
 1 openbank-infra/gitops/apps/kube-prometheus-stack.yaml|quay/prometheus/node-exporter
 1 openbank-infra/gitops/apps/loki.yaml|helm:spec.source.helm.valuesObject.loki.image
-1 openbank-infra/gitops/apps/loki.yaml|kiwigrid/k8s-sidecar
 1 openbank-infra/gitops/apps/otel-collector.yaml|otel/opentelemetry-collector-contrib
 1 openbank-infra/gitops/apps/rum-gateway.yaml|otel/opentelemetry-collector-contrib
 1 openbank-infra/gitops/components/accounts/account-service.yaml|openpolicyagent/opa

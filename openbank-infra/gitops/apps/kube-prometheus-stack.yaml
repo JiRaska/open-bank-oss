@@ -565,6 +565,8 @@ spec:
           # We define Prometheus + Tempo ourselves (below) to wire the full
           # correlation web, so disable the chart's auto-provisioned default.
           sidecar:
+            image:
+              tag: 2.18.0@sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9
             datasources:
               defaultDatasourceEnabled: false
           # The correlation backbone (ADR-0082). Every datasource cross-links to
