@@ -60,7 +60,7 @@ class DeclineReviewIT {
     class IntakeProfile : QuarkusTestProfile {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "lending.intake.enabled" to "true",
-            "lending.intake.caller-principal" to "service-account-openbank-customer-edge",
+            "lending.intake.caller-principal" to "service-account-openbank-edge",
             "lending.intake.nominal-annual-rate" to "0.05",
         )
 
@@ -81,7 +81,7 @@ class DeclineReviewIT {
     private lateinit var successor: String
 
     private companion object {
-        const val EDGE = "service-account-openbank-customer-edge"
+        const val EDGE = "service-account-openbank-edge"
         const val PARTY_A = "a0a0a0a0-0000-0000-0000-00000000000a"
         const val PARTY_B = "b0b0b0b0-0000-0000-0000-00000000000b"
         const val PARTY_C = "c0c0c0c0-0000-0000-0000-00000000000c"
@@ -209,7 +209,7 @@ class DeclineReviewIT {
     @OidcSecurity(
         claims = [
             Claim(key = "sub", value = "wire-it-customer-edge-subject"),
-            Claim(key = "azp", value = "openbank-customer-edge"),
+            Claim(key = "azp", value = "openbank-edge"),
             Claim(key = "preferred_username", value = EDGE),
         ],
     )
@@ -345,7 +345,7 @@ class DeclineReviewIT {
     @OidcSecurity(
         claims = [
             Claim(key = "sub", value = "wire-it-customer-edge-subject"),
-            Claim(key = "azp", value = "openbank-customer-edge"),
+            Claim(key = "azp", value = "openbank-edge"),
             Claim(key = "preferred_username", value = EDGE),
         ],
     )
