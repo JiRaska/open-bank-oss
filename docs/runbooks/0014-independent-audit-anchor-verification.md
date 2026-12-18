@@ -182,8 +182,8 @@ python3 .github/scripts/verify-audit-anchors.py --self-test
 ```
 
 Twenty-three offline cases cover four acceptances, fifteen rejections and four distinct
-`UNVERIFIABLE` outcomes. The same enforced gate runs thirty-four live-path tests (`min_subjects: 57`).
-Nine of them cover the attestation path and its time arithmetic; those that judge a window run the
+`UNVERIFIABLE` outcomes. The same enforced gate runs thirty-six live-path tests (`min_subjects: 59`).
+Eleven of them cover the attestation path and its time arithmetic; those that judge a window run the
 workflow's own export, fetch and verify steps with only `curl` and `aws` mocked. They cover `keyId`
 rewritten to an alias ARN, alias, bare id or `file://`, and HMAC relabelling.
 
@@ -245,8 +245,8 @@ offline test results.
 
    Setting the dual-required list **turns enforcement on**: the newest anchor must then be under one
    of those keys, so setting it before the first dual anchor reads `TAMPERED`, and so does a later
-   rollback to the legacy key. Until it is set, only a dual anchor still present in the window
-   protects against a downgrade. `verdict.json` reports the pin counts and `dual_enforcement`;
+   rollback to the legacy key. Until it is set, a dual anchor still in the window protects
+   only the rows after it, not the earlier ones. `verdict.json` reports the pin counts, `hmac_anchors_excluded` and `dual_enforcement`;
    the cutover is complete only when that is `true` on a `VERIFIED` run.
 3. Preserve redacted evidence: role name/ARN, the complete trust and permission policy JSON, key
    ARNs, and the OIDC provider configuration. After the live run, record its assumed-role ARN and
@@ -322,8 +322,8 @@ What a green weekly run proves: every included KMS anchor recomputes to its stor
 verifies under its independently fetched AWS KMS key, and the global sequence is sound across
 rotations; dual anchors verify on both halves, and a missing or invalid ML-DSA half where one is
 required is `TAMPERED`. Unsigned anchors make the run non-VERIFIED. HMAC anchors
-(`keyId=local-hmac-sha256`) before the first KMS anchor are excluded; one anywhere else, or one
-carrying ML-DSA fields, is `TAMPERED`. The prefix is excluded from the claim — a shared secret is not third-party
+(`keyId=local-hmac-sha256`) before the first KMS anchor are excluded while the dual-required
+list is `[]`; one anywhere else, carrying ML-DSA fields, or present once the list is set, is `TAMPERED`. The prefix is excluded from the claim — a shared secret is not third-party
 verifiable, and including them would make every run `UNVERIFIABLE` (see §5a). The independently
 attested window therefore starts at the KMS cutover.
 
@@ -334,10 +334,10 @@ What even a green run does **not** prove — unchanged from §6, and restated in
    `audit-anchor-capture` cadence separately (§6.1).
 2. `signedAt` is the producer's own claim; nothing external timestamps it (§6.2).
 3. Capture order is the order of the export (row id, newest first), the same order the producer
-   uses. It is not signed. Neither are the labels on the **oldest** rows: an anchor before the first
-   KMS anchor can be relabelled HMAC and leave the claim, and whoever can forge the legacy
-   classical key can insert an anchor before the first dual one. Check the excluded count in
-   `verify.log`; once the whole window is post-cutover it must be zero.
+   uses. It is not signed. While the dual-required list is `[]`, **every row except the newest** can be
+   stripped, relabelled HMAC and so leave the claim: check `hmac_anchors_excluded` in
+   `verdict.json`. Once the list is set, any HMAC row is `TAMPERED`. Whoever can forge the legacy
+   classical key can still insert an anchor before the first dual one.
 4. The entry **log** is not cross-checked against the attested heads — the workflow does not
    pass `--entries`, so signature authenticity is proven, not log-custody (§6.3).
 

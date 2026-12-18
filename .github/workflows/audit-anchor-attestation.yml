@@ -31,8 +31,9 @@
 #     non-empty the newest anchor must be under one of its keys. Unsigned anchors never VERIFY.
 #   * keyId is not inside the signed digest, so it is checked against pinned key ARNs. HMAC anchors
 #     (keyId=local-hmac-sha256) are left out of the claim only BEFORE the first KMS anchor, because
-#     a shared secret is not third-party verifiable; anywhere else the label is TAMPERED. So the
-#     OLDEST rows of a window could still be relabelled out of the claim: the count is reported.
+#     a shared secret is not third-party verifiable, and only while the dual-required set is [];
+#     otherwise the label is TAMPERED. While it is [], every row except the newest could still be
+#     relabelled out of the claim: verdict.json reports the count.
 #   * It does NOT prove an anchor exists for every hour (absence of an anchor cannot be
 #     rejected — check capture cadence separately, runbook §6.1), nor prove WHEN an anchor
 #     was signed (signedAt is the producer's claim, §6.2), nor that the log still matches the
@@ -246,6 +247,9 @@ jobs:
           done
           jq -e 'length > 0' "$OUT_DIR/classical-trusted-key-ids.json" >/dev/null \
             || { echo "::error::no classical key is pinned — nothing could be verified"; exit 1; }
+          jq -e --slurpfile pins "$OUT_DIR/classical-trusted-key-ids.json" 'all(.[]; . as $k | $pins[0] | index([$k]) != null)' \
+            "$OUT_DIR/dual-required-key-ids.json" >/dev/null \
+            || { echo "::error::CONFIGURATION error: every dual-required key must also be in vars.AUDIT_ANCHOR_ATTESTATION_CLASSICAL_KEY_IDS — nothing was exported or judged"; exit 1; }
           TLS_DIR="${RUNNER_TEMP}/anchor-mtls"
           auth=(--header "@${TOKEN_FILE}")
           tls=(--proto '=https' --tlsv1.3 --cacert "$TLS_DIR/ca.crt" --cert "$TLS_DIR/client.crt" --key "$TLS_DIR/client.key")

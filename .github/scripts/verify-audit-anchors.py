@@ -356,11 +356,13 @@ def verify_anchor_bundle(
         # signedAt. An anchor with BOTH signatures stripped is the same downgrade.
         required = key_id in (dual_required_key_ids or set()) or after_cutover(anchor)
         symmetric = is_symmetric_key_id(key_id)
-        if symmetric and (has_dual_material or positions[id(anchor)] > first_kms):
+        if symmetric and (
+            dual_required_key_ids or has_dual_material or positions[id(anchor)] > first_kms
+        ):
             findings.reject(
                 f"HMAC LABEL ON A KMS-ERA ANCHOR: {label} -- keyId is not covered by the signed "
-                f"digest, and an HMAC row can only precede the first KMS anchor and never carries "
-                f"ML-DSA fields, so this row was relabelled to escape verification"
+                f"digest, and an HMAC row can only precede the first KMS anchor, never carries "
+                f"ML-DSA fields and cannot appear once dual enforcement is on, so this row was relabelled to escape verification"
             )
         elif not symmetric and not KMS_KEY_ARN.fullmatch(key_id):
             findings.reject(
@@ -926,7 +928,8 @@ def main():
     parser.add_argument(
         "--exclude-hmac-prefix", action="store_true",
         help="leave HMAC anchors captured before the first KMS anchor out of the claim instead of "
-             "reporting them UNVERIFIABLE; an HMAC anchor anywhere else is TAMPERED regardless",
+             "reporting them UNVERIFIABLE; an HMAC anchor anywhere else, or any at all once "
+             "--dual-required-key-ids is non-empty, is TAMPERED regardless",
     )
     parser.add_argument("--public-key-id",
                         help="key id the --public-key belongs to; anchors signed by any other "

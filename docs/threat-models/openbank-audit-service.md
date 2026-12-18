@@ -67,10 +67,11 @@ also does not replace the separate hourly anchor-capture liveness check.
   immutable key ARNs only — aliases (`alias/...` or `...:alias/...` ARNs) are refused because a
   retarget would silently change what the control trusts or requires. The CI role's
   `GetPublicKey` must stay resource-scoped to the audit anchor keys (runbook 0014 §8.1). HMAC rows
-  are excluded only before the first KMS anchor, because a third party cannot verify a shared
-  secret; anywhere else, or with ML-DSA fields, they are TAMPERED. **Residual:** export order is the
-  database row order and is not signed; the oldest rows can be relabelled HMAC and leave the claim
-  (the excluded count is reported); and whoever can forge the legacy classical key can insert an
+  are excluded only before the first KMS anchor and only while the dual-required set is empty,
+  because a third party cannot verify a shared secret; otherwise they are TAMPERED. **Residual:** export order is the
+  database row order and is not signed; while the dual-required set is empty, every row except the
+  newest can be relabelled HMAC and leave the claim (`hmac_anchors_excluded` reports the count) and
+  a dual anchor protects only the rows after it; and whoever can forge the legacy classical key can insert an
   anchor before the first dual one. The workflow does not pass `--entries`, so it does not prove that the
   entry log still matches the attested heads.
 - **Replay / omission:** one global verification spans all key generations and rejects decreasing

@@ -486,11 +486,27 @@ class WorkflowPathTest(unittest.TestCase):
 
     def test_genuine_hmac_prefix_is_excluded_and_counted(self):
         prefix = self.anchor(1, "legacy", verifier.HMAC_KEY_ID, dual=False)
-        verdict, _, log, _ = self.attest([prefix, self.anchor(2)])
+        verdict, _, log, document = self.attest([prefix, self.anchor(2)], required=[])
         self.assertEqual("VERIFIED", verdict, log)
-        self.assertIn("HMAC prefix excluded: 1", log)
+        self.assertEqual(1, document["hmac_anchors_excluded"])
         verdict, requested, log, _ = self.attest([prefix], required=[])
         self.assertEqual("UNVERIFIABLE", verdict, log)
+
+    def test_any_hmac_row_is_tampered_once_enforcement_is_on(self):
+        window = [self.anchor(1), self.anchor(2), self.anchor(3)]
+        relabelled = [self.stripped(a, keyId=verifier.HMAC_KEY_ID) for a in window[:2]]
+        verdict, _, log, document = self.attest(relabelled + window[2:])
+        self.assertEqual("TAMPERED", verdict, log)
+        self.assertIn("HMAC LABEL ON A KMS-ERA ANCHOR", log)
+        self.assertEqual(0, document["hmac_anchors_excluded"])
+
+    def test_dual_required_key_outside_the_classical_pin_is_a_configuration_error(self):
+        verdict, requested, log, _ = self.attest(
+            [self.anchor(1)], required=[self.PREFIX + "key/unpinned"])
+        self.assertEqual("", verdict, log)
+        self.assertEqual([], requested)
+        self.assertIn("CONFIGURATION error", log)
+        self.assertNotIn("exported", log.replace("nothing was exported", ""))
 
     def test_enforced_window_needs_a_dual_required_newest_anchor(self):
         legacy = [self.anchor(n, "legacy", dual=False) for n in (1, 2)]
