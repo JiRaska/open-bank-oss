@@ -111,6 +111,12 @@ interface StatutoryReturnHistoryRepository {
      */
     suspend fun history(filter: ReturnHistoryFilter, after: ReturnHistoryCursor?, limit: Int): List<StatutoryReturn>
 
+    /**
+     * Every revision of every return, newest period first (the order of the deprecated unpaged
+     * list). Headers only, as [history] — one query, never a line load per revision.
+     */
+    suspend fun allHeaders(): List<StatutoryReturn>
+
     /** Every revision of one return for one entity and period, oldest first. Headers only, as [history]. */
     suspend fun revisions(
         catalogueId: String,
