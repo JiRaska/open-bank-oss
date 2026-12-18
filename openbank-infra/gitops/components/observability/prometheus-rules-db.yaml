@@ -319,3 +319,9 @@ spec:
             namespace: regulatory-obligations-watcher
             cluster: regwatcher-db
             reason: rebuildable-watcher-state-pending-backup
+        - record: openbank:cnpg_backup_exempt
+          expr: vector(1)
+          labels:
+            namespace: factoring
+            cluster: factoring-db
+            reason: rebuildable-watcher-state-pending-backup

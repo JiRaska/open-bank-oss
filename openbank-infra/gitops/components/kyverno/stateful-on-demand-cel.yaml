@@ -68,6 +68,7 @@ spec:
           'billing/billing-db',
           'consent/consent-db',
           'delegation/delegation-db',
+          'factoring/factoring-db',
           'fraud/fraud-db',
           'fx/fx-db',
           'iam/keycloak-db',

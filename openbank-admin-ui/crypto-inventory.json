@@ -14,9 +14,9 @@
   "summary": {
     "key-exchange": {
       "compliant": 0,
-      "interim-ok": 35,
+      "interim-ok": 36,
       "gap": 91,
-      "unknown-default": 80
+      "unknown-default": 81
     },
     "at-rest": {
       "compliant": 98,
@@ -27,7 +27,7 @@
     "integrity-hash": {
       "compliant": 0,
       "interim-ok": 0,
-      "gap": 51,
+      "gap": 52,
       "unknown-default": 0
     }
   },
@@ -1638,6 +1638,17 @@
       "acknowledged": null
     },
     {
+      "id": "jvm-default-named-groups:openbank-factoring-service%2FDockerfile:temurin-25",
+      "category": "key-exchange",
+      "kind": "jvm-default-named-groups",
+      "file": "openbank-factoring-service/Dockerfile",
+      "subject": "temurin-25",
+      "algorithm": "X25519MLKEM768 first, then x25519/secp256r1/...",
+      "cnsaStatus": "interim-ok",
+      "basis": "JDK default named groups (measured on Temurin 25.0.5); no service pins jdk.tls.namedGroups",
+      "acknowledged": null
+    },
+    {
       "id": "jvm-default-named-groups:openbank-finrep-service%2FDockerfile:temurin-25",
       "category": "key-exchange",
       "kind": "jvm-default-named-groups",
@@ -2295,6 +2306,22 @@
       "kind": "postgres-server",
       "file": "openbank-infra/gitops/components/engagement/postgres.yaml",
       "subject": "engagement/engagement-db",
+      "algorithm": "server default groups",
+      "cnsaStatus": "unknown-default",
+      "basis": "no ssl_groups/ssl_ecdh_curve: the Postgres build's default list decides",
+      "acknowledged": {
+        "reason": "No CNPG cluster sets ssl_groups or ssl_ecdh_curve, so the server build's default group list decides. Not yet measured live.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-03-31"
+      }
+    },
+    {
+      "id": "postgres-server:openbank-infra%2Fgitops%2Fcomponents%2Ffactoring%2Fpostgres.yaml:factoring%2Ffactoring-db",
+      "category": "key-exchange",
+      "kind": "postgres-server",
+      "file": "openbank-infra/gitops/components/factoring/postgres.yaml",
+      "subject": "factoring/factoring-db",
       "algorithm": "server default groups",
       "cnsaStatus": "unknown-default",
       "basis": "no ssl_groups/ssl_ecdh_curve: the Postgres build's default list decides",
@@ -4425,6 +4452,17 @@
       "file": "openbank-domestic-payment",
       "subject": "SHA-256",
       "algorithm": "SHA-256 in 5 file(s)",
+      "cnsaStatus": "gap",
+      "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
+      "acknowledged": null
+    },
+    {
+      "id": "hash-usage:openbank-factoring-service:SHA-256",
+      "category": "integrity-hash",
+      "kind": "hash-usage",
+      "file": "openbank-factoring-service",
+      "subject": "SHA-256",
+      "algorithm": "SHA-256 in 1 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

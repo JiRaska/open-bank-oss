@@ -6,6 +6,8 @@ kind: Cluster
 metadata:
   name: factoring-db
   namespace: factoring
+  annotations:
+    open-bank.tech/backup-exempt-reason: "Synthetic proof-of-concept data only. Backup is deferred until its IAM role is applied and stored objects are verified (#19283), not waived."
 spec:
   instances: 2
   primaryUpdateMethod: switchover

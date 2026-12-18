@@ -72,6 +72,7 @@ spec:
       - docs-truth-agent
       - documents
       - engagement
+      - factoring
       - fetch-broker
       - finops-agent
       - finrep

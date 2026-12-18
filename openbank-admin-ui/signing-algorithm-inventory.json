@@ -1807,6 +1807,21 @@
       "pq": null
     },
     {
+      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Ffactoring%2Ffactoring-service.yaml:Deployment%2Ffactoring-service%20%2F%20factoring-service:default",
+      "kind": "verifier-pin",
+      "realm": null,
+      "signer": "bank",
+      "exposure": "internal",
+      "file": "openbank-infra/gitops/components/factoring/factoring-service.yaml",
+      "subject": "Deployment/factoring-service / factoring-service (env)",
+      "algorithm": "ES256",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
+    },
+    {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Ffinops-agent%2Ffinops-agent.yaml:Deployment%2Ffinops-agent%20%2F%20finops-agent:default",
       "kind": "verifier-pin",
       "realm": null,
