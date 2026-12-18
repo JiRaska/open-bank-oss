@@ -20,7 +20,8 @@ data class SignedRevisionCopy(val irJson: String, val identity: RevisionIdentity
     /**
      * ADR-0403 D5: the optional ML-DSA-87 half, checked when the verifier is a [ConsumerIrSignatureVerifier].
      * Outside the primary constructor so the published ABI stays additive; consequently `copy()` does not
-     * carry it, which can only make verification stricter (a dual-required key then reads as half-missing).
+     * carry it: under a dual-required key the result reads as half-missing and is refused, but under a
+     * classical-only key a BAD half would go unseen. Build a new instance instead of copying a dual copy.
      */
     var mlDsa: MlDsaIrSignature? = null
         private set

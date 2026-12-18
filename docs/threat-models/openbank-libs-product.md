@@ -84,3 +84,7 @@ consumer evaluates a revision yet (phase 3).
 ## 2026-12-18 — Consumer-side ML-DSA-87 enforcement (ADR-0403 D5, #18533)
 
 `ConsumerIrSignatureVerifier` routes a classical signature to the verifier of its key id (only configured ids; any other is invalid) and wraps `DualIrSignatureVerifier`, so a present ML-DSA half must verify under a configured trusted key and a revision signed under a dual-required key without one is invalid (downgrade). `SignedRevisionCopy` gains an optional `mlDsa` half and `PinnedRevisionLoader` passes it to a `ConsumerIrSignatureVerifier`; any other `IrSignatureVerifierPort` is called exactly as before. A dual-required key with no trusted ML-DSA key is refused at construction. Evidence: `ConsumerIrSignatureVerifierTest`.
+
+## 2026-12-18 — Accepted keys must be classified, cutover can be seeded (ADR-0403 D5, #18533)
+
+`ConsumerIrSignatureVerifier` refuses at construction any accepted key that is neither dual-required nor declared classical-only (the legacy key), so a missing or misspelled marker cannot silently accept a stripped v2 revision. `seedCutover` restores the in-memory cutover from a consumer's store and only ever lowers it. Correction to the entry above: without the half, only a dual-required key is stricter; under a classical-only key a present bad half is refused by `verdict` but unseen by plain `verify`, so a caller holding a half must use `verdict` (the loader does). Enforcing today: account and interest. Billing is pending. Evidence: `ConsumerIrSignatureVerifierTest`.

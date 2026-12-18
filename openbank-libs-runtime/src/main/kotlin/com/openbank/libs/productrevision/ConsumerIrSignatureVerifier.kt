@@ -17,17 +17,30 @@ import java.security.PublicKey
  * - An ABSENT ML-DSA half is invalid when the classical key id is in [dualRequiredKeyIds] (the key
  *   marker: a fresh classical key provisioned only for the dual format, so a revision signed with it
  *   but stripped of its ML-DSA half is a downgrade), or when an earlier revision of the same product
- *   was seen dual (in-memory cutover, defence in depth only).
- * - A legacy-key revision with no ML-DSA half stays valid classical-only.
+ *   was seen dual. That cutover is in memory; a consumer with a store re-seeds it with [seedCutover]
+ *   before verifying, so a restart does not forget it.
+ * - A key in [classicalOnlyKeyIds] (the legacy key) stays valid classical-only. Every accepted key must be in
+ *   one of the two sets: an accepted key that is neither is refused at construction, because a revision
+ *   signed under it and stripped of its ML-DSA half would silently verify as classical.
  *
  * [PinnedRevisionLoader] recognises this type and passes the copy's ML-DSA half to [verdict]; through
- * the plain [IrSignatureVerifierPort.verify] the half is taken as absent, which can only be stricter.
+ * the plain [IrSignatureVerifierPort.verify] the half is taken as absent: a dual-required key is then
+ * refused, but for a classical-only key a present BAD half goes unseen, so a caller that holds a half must
+ * use [verdict].
  */
 class ConsumerIrSignatureVerifier(
     classicalByKeyId: Map<String, IrSignatureVerifierPort>,
-    trustedMlDsaKeys: Map<String, PublicKey> = emptyMap(),
-    dualRequiredKeyIds: Set<String> = emptySet(),
+    trustedMlDsaKeys: Map<String, PublicKey>,
+    dualRequiredKeyIds: Set<String>,
+    classicalOnlyKeyIds: Set<String>,
 ) : IrSignatureVerifierPort {
+
+    /** No classical-only key: every accepted key must be dual-required. */
+    constructor(
+        classicalByKeyId: Map<String, IrSignatureVerifierPort>,
+        trustedMlDsaKeys: Map<String, PublicKey> = emptyMap(),
+        dualRequiredKeyIds: Set<String> = emptySet(),
+    ) : this(classicalByKeyId, trustedMlDsaKeys, dualRequiredKeyIds, emptySet())
 
     private val classical: Map<String, IrSignatureVerifierPort> = classicalByKeyId.toMap()
     private val cutover = ObservedIrMlDsaCutover()
@@ -38,6 +51,11 @@ class ConsumerIrSignatureVerifier(
         require(classical.keys.none { it.isBlank() }) { "accepted classical key ids must not be blank" }
         require(dualRequiredKeyIds.all { it in classical }) {
             "every dual-required key id must also be an accepted key id"
+        }
+        val unmarked = classical.keys - dualRequiredKeyIds - classicalOnlyKeyIds
+        require(unmarked.isEmpty()) {
+            "accepted key ids $unmarked are neither dual-required nor the classical-only legacy key: a revision " +
+                "stripped of its ML-DSA-87 half would verify under them"
         }
         require(dualRequiredKeyIds.isEmpty() || trustedMlDsaKeys.isNotEmpty()) {
             "dual-required key ids need at least one trusted ML-DSA-87 public key, " +
@@ -59,6 +77,13 @@ class ConsumerIrSignatureVerifier(
         dual.verify(identity, signature, mlDsa).also {
             if (it == DualIrVerdict.VALID_DUAL) cutover.observeDual(identity)
         }
+
+    /**
+     * Restores the cutover from the consumer's store: [firstDualRevisionNumber] is the lowest revision number
+     * of [productCode] it holds with a VERIFIED ML-DSA half. Only ever lowers the remembered number.
+     */
+    fun seedCutover(productCode: String, firstDualRevisionNumber: Long) =
+        cutover.observeDual(productCode, firstDualRevisionNumber)
 
     override fun verify(identity: RevisionIdentity, signature: IrSignature): Boolean =
         verdict(identity, signature, null).valid
