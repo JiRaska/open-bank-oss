@@ -50,7 +50,7 @@ spec:
         - name: tax-reporting-service
           # First build lands via auto-deploy on the merge that adds openbank-tax-reporting-service to
           # ALL_SERVICES; the auto-deploy gitops PR rewrites this pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tax-reporting-service:sandbox-05412854@sha256:f69939ab0f3d2d6f43d076e9d45137f866bef011510b67523d508bb15dd5674d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tax-reporting-service:sandbox-5cdf2870@sha256:629b9e987aafe1736cf110647d05ad05ed43b736fb9216f5c3568b168af0d842
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8152 and management 8085 — both read off the service's own application.yaml
