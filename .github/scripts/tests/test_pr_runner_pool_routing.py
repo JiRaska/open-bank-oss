@@ -224,18 +224,27 @@ class PrRunnerPoolRoutingTest(unittest.TestCase):
 
     def test_fork_cache_step_refuses_write_even_with_an_injected_fixture_value(self):
         helper = ROOT / ".github/scripts/service-ci-steps/remote-build-cache.sh"
-        with tempfile.TemporaryDirectory() as tmp:
-            env_file = Path(tmp) / "github-env"
-            subprocess.run(
-                ["bash", "-e", str(helper)],
-                env={"GITHUB_ENV": str(env_file), "GITHUB_EVENT_NAME": "pull_request",
-                     "GITHUB_REF": "refs/pull/42/merge", "W": "fake-write-control"},
-                capture_output=True, text=True, check=True,
-            )
-            state = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
-            self.assertEqual(state["GRADLE_REMOTE_CACHE_PUSH"], "false")
-            self.assertEqual(state["GRADLE_REMOTE_CACHE_USER"], "ci-read")
-            self.assertEqual(state["GRADLE_REMOTE_CACHE_PASSWORD"], "")
+
+        def run(event, ref):
+            with tempfile.TemporaryDirectory() as tmp:
+                env_file = Path(tmp) / "github-env"
+                subprocess.run(
+                    ["bash", "-e", str(helper)],
+                    env={"GITHUB_ENV": str(env_file), "GITHUB_EVENT_NAME": event,
+                         "GITHUB_REF": ref, "W": "fake-write-control"},
+                    capture_output=True, text=True, check=True,
+                )
+                return dict(line.split("=", 1) for line in env_file.read_text().splitlines())
+
+        # Positive control: the same fixture value does grant a write from main's own push.
+        self.assertEqual(run("push", "refs/heads/main")["GRADLE_REMOTE_CACHE_PUSH"], "true")
+        # The pull_request ref with main's ref isolates the event guard from the ref guard.
+        for ref in ("refs/pull/42/merge", "refs/heads/main"):
+            with self.subTest(ref=ref):
+                state = run("pull_request", ref)
+                self.assertEqual(state["GRADLE_REMOTE_CACHE_PUSH"], "false")
+                self.assertEqual(state["GRADLE_REMOTE_CACHE_USER"], "ci-read")
+                self.assertEqual(state["GRADLE_REMOTE_CACHE_PASSWORD"], "")
 
     def test_unrelated_routes_unchanged(self):
         for path in WORKFLOWS:
