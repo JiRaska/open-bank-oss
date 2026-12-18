@@ -90,6 +90,21 @@ class EdgeAsyncApiPublisherSchemaTest {
             }
         }
 
+    /** Mirrors CustomerEdgeResource: the company is present only when acting for one. */
+    private fun emitDeclineReview(publisher: EdgeAuditPublisher, eventType: String) {
+        val personal = mapOf("upstreamStatus" to "202")
+        listOf(personal, personal + ("actingForPartyId" to UUID.randomUUID().toString())).forEach {
+            publisher.emit(
+                eventType,
+                partyId,
+                "creditApplications.declineReview",
+                "SUCCESS",
+                resourceId = UUID.randomUUID().toString(),
+                details = it,
+            )
+        }
+    }
+
     /** Every body the REAL publisher serialises for [message]; unknown messages have no case. */
     private fun produce(message: Message): List<String>? {
         val sink = mutableListOf<String>()
@@ -101,18 +116,7 @@ class EdgeAsyncApiPublisherSchemaTest {
                 // which requires every contract message name to appear as a literal in src/main.
                 val publisher = EdgeAuditPublisher(mapper, emitter, clock)
                 if (message.name == "LOAN_DECLINE_REVIEW_REQUESTED") {
-                    // Mirrors CustomerEdgeResource: the company is present only when acting for one.
-                    val personal = mapOf("upstreamStatus" to "202")
-                    listOf(personal, personal + ("actingForPartyId" to UUID.randomUUID().toString())).forEach {
-                        publisher.emit(
-                            message.name,
-                            partyId,
-                            "creditApplications.declineReview",
-                            "SUCCESS",
-                            resourceId = UUID.randomUUID().toString(),
-                            details = it,
-                        )
-                    }
+                    emitDeclineReview(publisher, message.name)
                     return sink
                 }
                 publisher.emit(message.name, partyId, "op.example", "SUCCESS")
