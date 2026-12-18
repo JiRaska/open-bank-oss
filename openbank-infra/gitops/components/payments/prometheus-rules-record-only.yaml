@@ -2,8 +2,8 @@
 # ADR-0392 (#17821): record-only transactions refused by transaction-service.
 #
 # Signal: openbank_record_only_failures_total{producer,reason}, a counter with closed label sets
-# (producer in {interest, billing}; settlement deferred to #17837; reason in {journal_not_found, journal_not_posted,
-# ledger_unavailable, ledger_mismatch, producer_conflict, fact_mismatch,
+# (producer in {interest, billing, factoring}; settlement deferred to #17837; reason in {journal_not_found, journal_not_posted,
+# ledger_unavailable, producer_not_configured, ledger_mismatch, producer_conflict, fact_mismatch,
 # type_not_allowed, journal_not_owned, journal_origin_missing}). Every series is
 # registered at 0 when the pod boots, so `increase()` sees the FIRST failure as well; a series born
 # at 1 would be invisible to it.
@@ -49,7 +49,7 @@ spec:
         - alert: RecordOnlyTransactionRetrying
           expr: |
             sum by (producer, reason) (
-              increase(openbank_record_only_failures_total{reason=~"journal_not_found|journal_not_posted|ledger_unavailable"}[15m])
+              increase(openbank_record_only_failures_total{reason=~"journal_not_found|journal_not_posted|ledger_unavailable|producer_not_configured"}[15m])
             ) > 0
           for: 30m
           labels:
@@ -62,7 +62,8 @@ spec:
             description: >-
               For 30 minutes {{ $labels.producer }} record-only calls have been refused as retryable
               ({{ $labels.reason }}). The producer's outbox is retrying; if ledger-service cannot
-              serve the journal it will dead-letter after its capped attempts.
+              serve the journal it will dead-letter after its capped attempts. For producer_not_configured,
+              correct openbank.transaction.record-only.factoring-bindings.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
         - alert: RecordOnlyJournalOriginMissing
           # Not a refusal: the record was accepted because origin is not yet required. Expected to

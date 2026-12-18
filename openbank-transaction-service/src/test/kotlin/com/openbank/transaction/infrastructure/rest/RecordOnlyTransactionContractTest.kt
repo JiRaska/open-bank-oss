@@ -144,7 +144,12 @@ class RecordOnlyTransactionContractTest {
             .containsExactly(RecordOnlyFailureReason.JOURNAL_ORIGIN_MISSING)
         assertThat(RecordOnlyErrorCode.entries.map { it.name }).noneMatch { it.contains("ORIGIN_MISSING") }
         assertThat(RecordOnlyFailureReason.entries.filter { it.isRefusal && it.retryable }.map { it.label })
-            .containsExactlyInAnyOrder("journal_not_found", "journal_not_posted", "ledger_unavailable")
+            .containsExactlyInAnyOrder(
+                "journal_not_found",
+                "journal_not_posted",
+                "ledger_unavailable",
+                "producer_not_configured",
+            )
     }
 
     @Test

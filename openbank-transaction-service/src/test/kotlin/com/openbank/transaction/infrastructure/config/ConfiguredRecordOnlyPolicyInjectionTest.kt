@@ -51,12 +51,14 @@ class ConfiguredRecordOnlyPolicyInjectionTest {
         mayRecord(RecordOnlyProducer.FACTORING, account, TransactionType.DEBIT, PocketSide.DEBIT)
 
     private fun assertFactoringClosedOthersOpen(policy: ConfiguredRecordOnlyPolicy, value: String?) {
+        assertThat(policy.isConfigured(RecordOnlyProducer.FACTORING)).describedAs("[%s]", value).isFalse()
         assertThat(policy.credit(seller)).describedAs("factoring with [%s]", value).isFalse()
         assertThat(policy.debit(debtor)).describedAs("factoring with [%s]", value).isFalse()
         listOf(
             RecordOnlyProducer.INTEREST to TransactionType.INTEREST,
             RecordOnlyProducer.BILLING to TransactionType.FEE,
         ).forEach { (producer, type) ->
+            assertThat(policy.isConfigured(producer)).describedAs("%s with [%s]", producer, value).isTrue()
             assertThat(policy.mayRecord(producer, seller, type, PocketSide.DEBIT))
                 .describedAs("%s with [%s]", producer, value).isTrue()
         }
@@ -65,6 +67,7 @@ class ConfiguredRecordOnlyPolicyInjectionTest {
     @Test
     fun `a valid value, spaces included, admits exactly its pairs`() {
         val policy = policy("CREDIT:$seller, DEBIT:$debtor")
+        assertThat(policy.isConfigured(RecordOnlyProducer.FACTORING)).isTrue()
         assertThat(policy.credit(seller)).isTrue()
         assertThat(policy.debit(debtor)).isTrue()
         assertThat(policy.credit(debtor)).isFalse()

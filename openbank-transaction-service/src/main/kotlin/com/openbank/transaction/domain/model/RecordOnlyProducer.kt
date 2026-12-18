@@ -6,6 +6,7 @@ package com.openbank.transaction.domain.model
 
 import com.openbank.libs.domain.error.ErrorCategory
 import com.openbank.libs.domain.error.ErrorCode
+import com.openbank.libs.domain.error.PlatformErrorCode
 
 /**
  * ADR-0392: the services that post a customer-pocket journal themselves and record it here.
@@ -58,11 +59,12 @@ enum class RecordOnlyProducer(
 
 /**
  * Bounded `reason` label of `openbank_record_only_failures_total` (ADR-0392 3a). Each reason maps
- * to the typed error code the caller receives (ADR-0326), [RecordOnlyErrorCode]; the one
+ * to the typed error code the caller receives (ADR-0326), a [RecordOnlyErrorCode] or, for our own
+ * configuration fault, the shared SERVICE_UNAVAILABLE; the one
  * non-refusal reason (JOURNAL_ORIGIN_MISSING) has no error code because it is never thrown. Retryable reasons
  * are UNAVAILABLE (503 + Retry-After); mismatches are RULE_VIOLATION (422); conflicts CONFLICT (409).
  */
-enum class RecordOnlyFailureReason(val label: String, val errorCode: RecordOnlyErrorCode?) {
+enum class RecordOnlyFailureReason(val label: String, val errorCode: ErrorCode?) {
     /** Ledger answered 404: the journal is not visible yet. Retryable. */
     JOURNAL_NOT_FOUND("journal_not_found", RecordOnlyErrorCode.RECORD_ONLY_JOURNAL_NOT_FOUND),
 
@@ -71,6 +73,9 @@ enum class RecordOnlyFailureReason(val label: String, val errorCode: RecordOnlyE
 
     /** Ledger 5xx, timeout or transport failure. Retryable. */
     LEDGER_UNAVAILABLE("ledger_unavailable", RecordOnlyErrorCode.RECORD_ONLY_LEDGER_UNAVAILABLE),
+
+    /** What the producer may record is missing or malformed in our configuration. Retryable. */
+    PRODUCER_NOT_CONFIGURED("producer_not_configured", PlatformErrorCode.SERVICE_UNAVAILABLE),
 
     /** Journal found, facts differ (transactionId, pocket line, status REVERSED, or not synthetic). Terminal. */
     LEDGER_MISMATCH("ledger_mismatch", RecordOnlyErrorCode.RECORD_ONLY_LEDGER_MISMATCH),
@@ -100,7 +105,7 @@ enum class RecordOnlyFailureReason(val label: String, val errorCode: RecordOnlyE
     val title: String get() = refusalCode().title
     val retryable: Boolean get() = refusalCode().retryable
 
-    fun refusalCode(): RecordOnlyErrorCode = checkNotNull(errorCode) { "$name is counted, never thrown" }
+    fun refusalCode(): ErrorCode = checkNotNull(errorCode) { "$name is counted, never thrown" }
 }
 
 /** The fleet error-code catalogue entries for record-only refusals (ADR-0326): the wire code is the name. */

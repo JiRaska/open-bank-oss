@@ -98,8 +98,10 @@ class RecordOnlyTransactionJournalOriginTest {
                 .exceptionOrNull() as? RecordOnlyRejectedException
         }
 
-    private fun count(reason: String) = registry.get(MicrometerRecordOnlyMetrics.METRIC)
-        .tag("producer", "billing").tag("reason", reason).counter().count()
+    private fun factoringCount(reason: String) = count(reason, "factoring")
+
+    private fun count(reason: String, producer: String = "billing") = registry.get(MicrometerRecordOnlyMetrics.METRIC)
+        .tag("producer", producer).tag("reason", reason).counter().count()
 
     private fun refusal(txId: UUID, submitter: String?, requireOrigin: Boolean): RecordOnlyRejectedException {
         val svc = service(txId, submitter, requireOrigin)
@@ -201,8 +203,8 @@ class RecordOnlyTransactionJournalOriginTest {
         account: UUID,
         bindings: List<String>?,
         side: PocketSide = PocketSide.valueOf(type.name),
+        txId: UUID = UUID.randomUUID(),
     ): Result<Boolean> {
-        val txId = UUID.randomUUID()
         val svc = service(
             txId,
             "service-account-openbank-factoring",
@@ -250,11 +252,39 @@ class RecordOnlyTransactionJournalOriginTest {
     }
 
     @Test
-    fun `factoring without a usable configuration is refused`() {
-        unusable.forEach {
-            assertNotBound(factoringBinding(TransactionType.CREDIT, seller, it))
-            assertNotBound(factoringBinding(TransactionType.DEBIT, debtor, it))
+    fun `factoring without a usable configuration is told to retry, nothing is written, and it is counted apart`() {
+        unusable.forEach { bindings ->
+            listOf(TransactionType.CREDIT to seller, TransactionType.DEBIT to debtor).forEach { (type, account) ->
+                val e = factoringBinding(type, account, bindings).exceptionOrNull() as? RecordOnlyRejectedException
+                assertThat(e?.reason).describedAs("%s", bindings)
+                    .isEqualTo(RecordOnlyFailureReason.PRODUCER_NOT_CONFIGURED)
+                val response = DomainExceptionMapper().toResponse(e!!)
+                assertThat(response.status).isEqualTo(503)
+                assertThat(response.getHeaderString("Retry-After")).isEqualTo("30")
+                assertThat(e.errorCode.code).isEqualTo("SERVICE_UNAVAILABLE")
+            }
         }
+        assertThat(rows).isEmpty()
+        assertThat(factoringCount("producer_not_configured")).isEqualTo(2.0 * unusable.size)
+        assertThat(factoringCount("type_not_allowed")).isZero()
+    }
+
+    @Test
+    fun `factoring replays a stored record whatever the configuration says now`() {
+        val txId = UUID.randomUUID()
+        assertThat(factoringBinding(TransactionType.CREDIT, seller, pairs, txId = txId).getOrThrow()).isTrue()
+        (unusable + listOf(listOf("DEBIT:$debtor"))).forEach {
+            val replay = factoringBinding(TransactionType.CREDIT, seller, it, txId = txId)
+            assertThat(replay.getOrThrow()).describedAs("%s", it).isFalse()
+        }
+        assertThat(rows).hasSize(1)
+    }
+
+    @Test
+    fun `a new factoring record on a pair that was removed is final, not retried`() {
+        assertNotBound(factoringBinding(TransactionType.CREDIT, seller, listOf("DEBIT:$debtor")))
+        assertThat(factoringCount("type_not_allowed")).isEqualTo(1.0)
+        assertThat(factoringCount("producer_not_configured")).isZero()
     }
 
     @Test
@@ -275,6 +305,8 @@ class RecordOnlyTransactionJournalOriginTest {
     @Test
     fun `the port default is closed for factoring`() {
         val default = RecordOnlyPolicy { false }
+        assertThat(default.isConfigured(RecordOnlyProducer.FACTORING)).isFalse()
+        assertThat(default.isConfigured(RecordOnlyProducer.BILLING)).isTrue()
         assertThat(default.mayRecord(RecordOnlyProducer.FACTORING, seller, TransactionType.CREDIT, PocketSide.CREDIT))
             .isFalse()
     }

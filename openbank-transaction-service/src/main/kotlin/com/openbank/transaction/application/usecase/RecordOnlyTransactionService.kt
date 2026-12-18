@@ -46,7 +46,8 @@ import java.time.Instant
  * returns the existing row; the same id from another producer is a 409 `producer_conflict` and is
  * never overwritten (V26 `record_only_transaction_ids` makes the id unique across producers, so
  * a concurrent cross-producer race also loses); the same producer with different facts is 409. A journal that is missing or not
- * yet POSTED is retryable (503); a journal that contradicts the request is terminal (422).
+ * yet POSTED is retryable (503), and so is a producer whose configuration is missing; a journal that
+ * contradicts the request is terminal (422).
  */
 @ApplicationScoped
 class RecordOnlyTransactionService(
@@ -79,6 +80,10 @@ class RecordOnlyTransactionService(
         // Another producer, or a row this service posted itself, already owns this id: never shadow it.
         transactionRepository.findById(command.transactionId)?.let { return resolveExistingOwner(it, command) }
 
+        // Our fault, so retryable. After the lookups above: a replay does not depend on the configuration.
+        if (!policy.isConfigured(command.producer)) {
+            reject(command, RecordOnlyFailureReason.PRODUCER_NOT_CONFIGURED, "producer accounts are not configured")
+        }
         // Each producer may record only its own kind of posting: interest cannot book a fee, billing
         // cannot book a transfer. After the ownership checks (a cross-producer replay is a
         // producer_conflict whatever its type), before the ledger is read.

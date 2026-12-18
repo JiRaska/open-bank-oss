@@ -19,6 +19,12 @@ fun interface RecordOnlyPolicy {
     fun requireJournalOrigin(): Boolean
 
     /**
+     * Whether what [producer] may record is configured. False is our fault, not the producer's: it is told
+     * to retry (503), because a final refusal would mark a journal that is already posted as failed.
+     */
+    fun isConfigured(producer: RecordOnlyProducer): Boolean = !producer.syntheticOnly
+
+    /**
      * Whether [producer] may record [type] against the [side] line of the customer pocket [accountId].
      * A synthetic-only producer is bound to configured (account, type) pairs, and its type must name
      * the side it records; without any pair it may record nothing.

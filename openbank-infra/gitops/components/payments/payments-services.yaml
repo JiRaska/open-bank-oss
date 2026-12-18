@@ -188,7 +188,8 @@ spec:
             - name: OPENBANK_TRANSACTION_WORKER_ENABLED
               value: "false"
             # ADR-0392: the exact pairs the sandbox factoring proof of concept may record: CREDIT on the
-            # synthetic seller account, DEBIT on the synthetic debtor account. None set refuses all.
+            # synthetic seller account, DEBIT on the synthetic debtor account. While none is set,
+            # factoring gets a retryable 503. Change a pair only while no factoring accounting work is pending.
             - name: OPENBANK_TRANSACTION_RECORD_ONLY_FACTORING_BINDINGS
               value: "CREDIT:b0000000-0000-0000-0000-000000000001,DEBIT:b0000000-0000-0000-0000-000000000002"
             # OPA sidecar is deployed (ADR-0034 Phase 5, issue #266). AUTHZ_ENFORCE=true

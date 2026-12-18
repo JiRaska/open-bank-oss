@@ -69,7 +69,28 @@ tests:
               absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
               subject_period: continuous
               summary: "Record-only calls from billing keep failing with journal_not_found"
-              description: "For 30 minutes billing record-only calls have been refused as retryable (journal_not_found). The producer's outbox is retrying; if ledger-service cannot serve the journal it will dead-letter after its capped attempts."
+              description: "For 30 minutes billing record-only calls have been refused as retryable (journal_not_found). The producer's outbox is retrying; if ledger-service cannot serve the journal it will dead-letter after its capped attempts. For producer_not_configured, correct openbank.transaction.record-only.factoring-bindings."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
+
+  - interval: 1m
+    name: "a producer configuration fault persisting past 30m fires the warning"
+    input_series:
+      - series: 'openbank_record_only_failures_total{producer="factoring", reason="producer_not_configured", pod="tx-a"}'
+        values: "0+1x60"
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: RecordOnlyTransactionRetrying
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: transaction
+              producer: factoring
+              reason: producer_not_configured
+            exp_annotations:
+              absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
+              subject_period: continuous
+              summary: "Record-only calls from factoring keep failing with producer_not_configured"
+              description: "For 30 minutes factoring record-only calls have been refused as retryable (producer_not_configured). The producer's outbox is retrying; if ledger-service cannot serve the journal it will dead-letter after its capped attempts. For producer_not_configured, correct openbank.transaction.record-only.factoring-bindings."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
 
   - interval: 1m

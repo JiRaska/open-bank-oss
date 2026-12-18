@@ -20,9 +20,10 @@ import java.util.UUID
  * `origin` (ADR-0392). `factoring-bindings` is the comma-separated closed set of `TYPE:account` pairs
  * factoring may record, for example `CREDIT:<seller>,DEBIT:<debtor>`; absent or blank means none.
  *
- * One malformed pair also means none: factoring is refused as a whole, and interest and billing, which
- * share this bean, go on. An ERROR naming the property and the bad entries is logged at boot (@Startup); each refusal counts as
- * `type_not_allowed` in [com.openbank.transaction.infrastructure.observability.MicrometerRecordOnlyMetrics].
+ * One malformed pair also means none. Without a pair every new factoring record gets a retryable 503,
+ * counted as `producer_not_configured`; interest and billing, which share this bean, go on. An ERROR naming
+ * the property and the bad entries is logged at boot (@Startup). A request outside valid pairs is a final
+ * 422 `type_not_allowed`.
  */
 @Startup
 @ApplicationScoped
@@ -38,6 +39,9 @@ class ConfiguredRecordOnlyPolicy(
 
     override fun requireJournalOrigin(): Boolean = requireJournalOrigin
 
+    override fun isConfigured(producer: RecordOnlyProducer): Boolean =
+        !producer.syntheticOnly || factoringPairs.isNotEmpty()
+
     override fun mayRecord(
         producer: RecordOnlyProducer,
         accountId: UUID,
@@ -50,7 +54,7 @@ class ConfiguredRecordOnlyPolicy(
         val malformed = parsed.filterValues { it.isFailure }.keys
         if (malformed.isEmpty()) return parsed.values.map { it.getOrThrow() }.toSet()
         log.errorf(
-            "openbank.transaction.record-only.factoring-bindings has malformed entries %s: factoring records are refused",
+            "openbank.transaction.record-only.factoring-bindings has malformed entries %s: factoring records are unavailable",
             malformed,
         )
         return emptySet()
