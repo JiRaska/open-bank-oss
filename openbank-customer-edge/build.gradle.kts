@@ -87,6 +87,11 @@ tasks.named<Test>("test") {
     // The suite boots many distinct @QuarkusTest applications in one JVM; at the default heap the
     // executor died with OutOfMemoryError once DelegatedAccountsListIT added one more boot.
     maxHeapSize = "2g"
+    // EdgeAsyncApiPublisherSchemaTest reads this contract by relative path. Without declaring it, a PR that
+    // edits only the YAML could get :test FROM-CACHE and pass without validating the new schema.
+    inputs.file(rootProject.file("openbank-contracts/openbank-customer-edge/asyncapi.yaml"))
+        .withPropertyName("customerEdgeAsyncApi")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 val paymentSessionStoreCrossReplicaTest = tasks.register<Test>("paymentSessionStoreCrossReplicaTest") {

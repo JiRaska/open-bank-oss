@@ -95,7 +95,7 @@ class EdgeAsyncApiPublisherSchemaTest {
         val sink = mutableListOf<String>()
         val emitter = capturingEmitter(sink)
         when (message.channel) {
-            "openbank.customer.audit" -> {
+            AUDIT -> {
                 // The audit eventType is built dynamically, so this case accepts any message name; the reverse
                 // direction (a documented message nothing emits) is covered by event-contract-code-agreement,
                 // which requires every contract message name to appear as a literal in src/main.
@@ -107,12 +107,7 @@ class EdgeAsyncApiPublisherSchemaTest {
                     "op.example",
                     "SUCCESS",
                     resourceId = UUID.randomUUID().toString(),
-                    details = mapOf(
-                        "resourceType" to "PAYMENT",
-                        "traceId" to "t-1",
-                        "skipped" to null,
-                        "eventId" to "x",
-                    ),
+                    details = AUDIT_CASES[message.name] ?: DEFAULT_AUDIT_DETAILS,
                 )
             }
 
@@ -181,7 +176,15 @@ class EdgeAsyncApiPublisherSchemaTest {
             val problems = mutableListOf<String>()
             if (runCatching { UUID.fromString(eventId) }.isFailure) problems += "$label: no UUID eventId"
             val schemaProblems = violations(message.schemaRef, body)
-            if (schemaProblems.isNotEmpty()) problems += "$label -> ${message.schemaRef}: $schemaProblems"
+            if (schemaProblems.isNotEmpty()) {
+                val hint = if (message.channel == AUDIT && message.name !in AUDIT_CASES) {
+                    " (generic audit inputs did not satisfy a stricter schema: add a message-specific entry for " +
+                        "'${message.name}' to AUDIT_CASES using the details this message really carries)"
+                } else {
+                    ""
+                }
+                problems += "$label -> ${message.schemaRef}: $schemaProblems$hint"
+            }
             problems
         }
     }
@@ -236,12 +239,41 @@ class EdgeAsyncApiPublisherSchemaTest {
             .describedAs("FeedbackEnvelope: extra payload key").isTrue()
     }
 
+    @Test
+    fun `AuditEvent rejects a malformed audit body`() {
+        val base = firstBody(AUDIT, "CUSTOMER_PAYMENT_INITIATED")
+        assertThat(violations("#/components/schemas/AuditEvent", base.toString())).isEmpty()
+        assertThat(rejected("AuditEvent", { it.remove("operation") }, base)).describedAs("missing operation").isTrue()
+        assertThat(rejected("AuditEvent", { it.put("actorType", "STAFF") }, base)).describedAs("actorType").isTrue()
+        assertThat(rejected("AuditEvent", { it.putObject("nested").put("k", "v") }, base))
+            .describedAs("nested payload object").isTrue()
+    }
+
     private companion object {
         // Test working directory is the module directory under Gradle.
         const val ASYNCAPI_PATH = "../openbank-contracts/openbank-customer-edge/asyncapi.yaml"
         const val MIN_MESSAGES = 27
+        const val AUDIT = "openbank.customer.audit"
         const val CREDIT = "openbank.credit.funnel.events"
         const val ONBOARDING = "openbank.onboarding.funnel.events"
         const val FEEDBACK = "openbank.feedback.events"
+
+        // Details every generic audit emission carries; `eventId` is a collision probe (the producer drops it).
+        val DEFAULT_AUDIT_DETAILS: Map<String, String?> = mapOf(
+            "resourceType" to "PAYMENT",
+            "traceId" to "t-1",
+            "skipped" to null,
+            "eventId" to "x",
+        )
+
+        // Message-specific audit inputs, keyed by message name. A message whose schema is stricter than
+        // `AuditEvent` must get an entry here that mirrors what its call site really passes.
+        val AUDIT_CASES: Map<String, Map<String, String?>> = mapOf(
+            "CUSTOMER_PAYMENT_INITIATED" to mapOf(
+                "resourceType" to "PAYMENT",
+                "amount" to "100.00",
+                "currency" to "EUR",
+            ),
+        )
     }
 }

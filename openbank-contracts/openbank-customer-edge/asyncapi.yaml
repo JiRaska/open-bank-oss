@@ -4,10 +4,13 @@
 # ADR-0006: every Kafka topic is documented in AsyncAPI 3.0 under openbank-contracts/<service>/.
 #
 # WHAT IS AND IS NOT ENFORCED HERE. `check-event-contract-coverage.py` asserts this FILE EXISTS and
-# declares the channel; nothing validates its content against what the code actually sends, and no
-# schema is registered in Apicurio yet (#1916 sequences that, money-path topics first). Everything
-# below is DERIVED from `CreditFunnelPublisher.emit`, and each claim names its source — the same
-# convention the engagement-service and delegation-service contracts use.
+# declares the channel; `check-event-contract-code-agreement.py` checks channel and message names;
+# and `EdgeAsyncApiPublisherSchemaTest` (customer-edge's own tests) serialises each publisher and
+# validates the body against the schema its message references. No schema is registered in Apicurio
+# yet (#1916 sequences that, money-path topics first). Each schema below is DERIVED from its
+# publisher (`EdgeAuditPublisher`, `CreditFunnelPublisher`, `OnboardingFunnelPublisher`,
+# `FeedbackPublisher`), and each claim names its source — the same convention the
+# engagement-service and delegation-service contracts use.
 
 asyncapi: 3.0.0
 
