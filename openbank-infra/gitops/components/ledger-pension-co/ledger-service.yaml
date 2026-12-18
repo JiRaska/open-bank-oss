@@ -34,7 +34,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-ledger-pension-co-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "e28222fcb9a48a33"
+        openbank.tech/policy-checksum: "2a6cc2da2a149eaa"
     spec:
       securityContext:
         runAsNonRoot: true

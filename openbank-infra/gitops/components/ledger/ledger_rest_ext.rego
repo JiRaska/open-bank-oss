@@ -302,8 +302,7 @@ allowed_reasons contains "service-balance-restriction-permit" if {
 # Factoring (sandbox) posts balanced funding and collection journals on its own Keycloak client
 # `openbank-factoring` and reads a journal back -> ledger.create + ledger.read. Never reverse, list,
 # trigger, replay, approve or close.
-# LIMITATION: the grant is per action, not per account or journal, because the OPA input does not
-# carry them. ledger-service must narrow it before factoring handles any real receivable.
+# Synthetic data only: account binding follows in ledger-service and must be in place before real use.
 allowed_reasons contains "service-factoring-ledger-write" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-factoring")
