@@ -678,8 +678,8 @@ money_path_accountability:
     - service: openbank-clearing-service
     - service: openbank-factoring-service
       note: >-
-        Sandbox proof of concept on synthetic data with a staff API only, and its workload is not in
-        gitops yet (#19283), so no canary can reach it. FactoringFullE2eTest covers the flow until then.
+        Sandbox proof of concept on synthetic data with a staff API only, and Argo CD
+        does not deploy it yet (#19283). FactoringFullE2eTest covers the flow until then.
     - service: openbank-swift-service
     - service: openbank-fx-service
       note: >-

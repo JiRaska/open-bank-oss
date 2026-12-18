@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import pathlib
 import re
 import subprocess
 import sys
@@ -314,12 +315,17 @@ def self_test() -> int:
     known = next(iter(APPLIED_BEFORE_GIT))
     if applied_before_git(known, "CREATE TABLE x();\n") or applied_before_git("other/V1__x.sql", "CREATE TABLE x();\n"):
         fails.append("an unpinned migration text was excused from the rollback note")
+    pinned = (pathlib.Path(__file__).resolve().parents[2] / known).read_text(encoding="utf-8")
+    if not applied_before_git(known, pinned):
+        fails.append("the pinned migration text no longer matches its hash")
+    if applied_before_git("openbank-x/src/main/resources/db/migration/V1__init.sql", pinned):
+        fails.append("the pinned text was excused under another path")
     if fails:
         for f in fails:
             sys.stderr.write(f"::error::self-test: {f}\n")
         sys.stderr.write(f"self-test FAILED ({len(fails)} case(s))\n")
         return 1
-    print("self-test ok: db-migration rollback note is falsifiable (21 cases)")
+    print("self-test ok: db-migration rollback note is falsifiable (23 cases)")
     return 0
 
 

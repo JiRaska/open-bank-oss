@@ -4,10 +4,13 @@ Sandbox proof of concept on synthetic data. It posts to the ledger but moves no 
 
 ## Deployment
 
-The sandbox runs this service in the `factoring` namespace, but its manifests are not yet in
-`openbank-infra/gitops/`. Argo CD does not reconcile it and a merge does not change the running pods.
-The generated runbook (`docs/runbooks/svc-factoring.md`) reads only gitops, so it says the service has
-never run; this file is right. #19283 tracks bringing the manifests into Git.
+The manifests are in `openbank-infra/gitops/components/factoring`, but there is deliberately no file for
+them in `gitops/apps`, so Argo CD does not apply them. The running sandbox pods were deployed by hand and
+keep an older image. #19283 tracks the adoption. Before it:
+
+- Store the Keycloak client secret under the key named in `external-secret-oidc.yaml`.
+- Merge the factoring grants in transaction-service and ledger.
+- Configure and prove a database backup.
 
 ## Accounting rules
 

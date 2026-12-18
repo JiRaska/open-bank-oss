@@ -93,12 +93,7 @@ PENDING_ANN = "open-bank.tech/affinity-rollout-pending"
 
 # Money-path services that genuinely own no database. Reason required; an entry for a service
 # that does resolve to a cluster, or that is no longer money-path, is a stale finding.
-NO_DATABASE: dict[str, str] = {
-    "openbank-factoring-service": (
-        "has a database, but none this repo declares: the sandbox proof of concept runs on synthetic data from"
-        " manifests applied by hand. The entry goes stale, and fails, once #19283 brings them into gitops"
-    ),
-}
+NO_DATABASE: dict[str, str] = {}
 
 
 def _ns_from_kustomization(path: Path) -> str | None:
@@ -444,9 +439,6 @@ def self_test() -> int:
 
     def run(files: dict[str, str], extra_rules: str = _PLATFORM) -> list[str]:
         global REPO
-        # The fixture has its own rules.yaml; the real exclusions would read as stale against it.
-        declared = dict(NO_DATABASE)
-        NO_DATABASE.clear()
         with tempfile.TemporaryDirectory() as td:
             fake = Path(td)
             d = fake / GITOPS / "components" / "st"
@@ -461,7 +453,6 @@ def self_test() -> int:
                 return check()[0]
             finally:
                 REPO = Path(__file__).resolve().parents[2]
-                NO_DATABASE.update(declared)
 
     good = {
         "db.yaml": _CLUSTER.format(name="pay-db", inst=2, extra=_HA)

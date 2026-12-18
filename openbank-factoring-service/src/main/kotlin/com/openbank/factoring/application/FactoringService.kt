@@ -25,12 +25,12 @@ import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.transaction.Transactional
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.math.BigDecimal
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
-import org.eclipse.microprofile.config.inject.ConfigProperty
 
 data class AgingBucket(val bucket: String, val count: Int, val outstanding: Money)
 
