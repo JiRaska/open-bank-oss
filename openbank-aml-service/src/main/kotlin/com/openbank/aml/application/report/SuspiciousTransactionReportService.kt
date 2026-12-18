@@ -81,14 +81,13 @@ class SuspiciousTransactionReportService(
         filedAt: Instant?,
         outcomeCode: String?,
         officer: String,
-        receiptSha256: String? = null,
     ): SuspiciousTransactionReport {
         requireNotNull(reference) { "filingReference is required" }
         requireNotNull(filedAt) { "filedAt is required" }
         val current = get(reportId)
         val now = clock.instant()
         return save(
-            current.recordFiling(reference, filedAt, officer, now, outcomes.label(outcomeCode, now), receiptSha256),
+            current.recordFiling(reference, filedAt, officer, now, outcomes.label(outcomeCode, now)),
             current.state,
         )
     }

@@ -47,17 +47,11 @@ class SuspiciousTransactionReportIT : MonitoringDecisionITSupport() {
             ),
     )
 
-    private fun file(reference: String?, outcomeCode: String, receipt: String? = null) =
-        given().contentType(ContentType.JSON)
-            .body(
-                mapOf(
-                    "filingReference" to reference,
-                    "filedAt" to Instant.now().toString(),
-                    "outcomeCode" to outcomeCode,
-                    "receiptSha256" to receipt,
-                ),
-            )
-            .post("/api/v1/aml/reports/${reportId()}/filing")
+    private fun file(reference: String?, outcomeCode: String) = given().contentType(ContentType.JSON)
+        .body(
+            mapOf("filingReference" to reference, "filedAt" to Instant.now().toString(), "outcomeCode" to outcomeCode),
+        )
+        .post("/api/v1/aml/reports/${reportId()}/filing")
 
     @Test
     @Order(1)
@@ -158,23 +152,20 @@ class SuspiciousTransactionReportIT : MonitoringDecisionITSupport() {
 
         file("REF-SYNTHETIC-1", "NOT_AN_OUTCOME").then().statusCode(400)
         file(null, "CONFIRMED_SUSPICION").then().statusCode(400)
-        file("REF-SYNTHETIC-1", "CONFIRMED_SUSPICION", "not-a-sha256").then().statusCode(400)
         assertThat(state()).isEqualTo("APPROVED")
 
-        file("REF-SYNTHETIC-1", "CONFIRMED_SUSPICION", "AB".repeat(32)).then().statusCode(200)
-            .body("filingReceiptSha256", equalTo("ab".repeat(32)))
+        file("REF-SYNTHETIC-1", "CONFIRMED_SUSPICION").then().statusCode(200)
             .body("state", equalTo("FILED"))
             .body("filingReference", equalTo("REF-SYNTHETIC-1"))
             .body("filingRecordedBy", equalTo("bob"))
             .body("outcome.code", equalTo("CONFIRMED_SUSPICION"))
         val stored = rows(
-            "SELECT approved_by, drafted_by, filed_at, filing_receipt_sha256 FROM aml_str WHERE party_id = $1",
+            "SELECT approved_by, drafted_by, filed_at, filing_recorded_at FROM aml_str WHERE party_id = $1",
             PARTY,
         ).single()
         assertThat(stored.getString("approved_by")).isEqualTo("bob")
         assertThat(stored.getString("drafted_by")).isEqualTo("alice")
         assertThat(stored.getOffsetDateTime("filed_at")).isNotNull()
-        assertThat(stored.getString("filing_receipt_sha256")).isEqualTo("ab".repeat(32))
 
         given().contentType(ContentType.JSON).body(mapOf("outcomeCode" to "INSUFFICIENT_INFORMATION"))
             .post("/api/v1/aml/reports/${reportId()}/withdrawal").then().statusCode(422)
