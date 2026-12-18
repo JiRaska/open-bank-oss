@@ -17,12 +17,14 @@ WHY A COMMITTED SNAPSHOT, NOT A LIVE QUERY
 POPULATION
     Completed `ci.yml` runs on `main` triggered by `push` (one per merge, every shard runs and no
     self-test is skipped by PR scoping), newest first, `--runs` of them. A gate's sample is its
-    `seconds` field (wall, self-test included -- the same value the budget is compared with).
+    `seconds` field (wall, self-test included) minus the wall of a TRACED self-test: main traces
+    every self-test under strace and run-gates.py keeps that cost out of the budget comparison.
     A TIMEOUT record is kept at its wall (the timeout): dropping it would remove exactly the
     slowest samples. `setup` / `not_evaluated` records are dropped -- the gate did not do its work.
 
 USAGE
     derive-gate-runtime-measurements.py --runs 30          # rewrite the snapshot (needs gh)
+    derive-gate-runtime-measurements.py --self-test        # offline
 """
 from __future__ import annotations
 
@@ -46,11 +48,44 @@ def p95(values):
     return s[max(0, math.ceil(len(s) * 0.95) - 1)]
 
 
+def budgeted_seconds(rec):
+    """The wall time run-gates.py compares with `budget_seconds`: a TRACED self-test is excluded.
+
+    Every push run traces the self-tests under strace, which multiplies their wall time (a 4 s gate
+    reads as 58 s). run-gates.py already subtracts that cost, so a snapshot that kept it would demand
+    budgets far above anything the runner enforces, and the budget would stop noticing a real
+    regression. `selftest_undeclared_reads` is null exactly when this run did not trace."""
+    seconds = float(rec["seconds"])
+    if rec.get("selftest_undeclared_reads") is None:
+        return seconds
+    return max(0.0, seconds - float(rec.get("selftest_seconds") or 0))
+
+
+def self_test():
+    cases = [
+        ("traced self-test is excluded", {"seconds": 58.0, "selftest_seconds": 54.0,
+                                          "selftest_undeclared_reads": []}, 4.0),
+        ("untraced self-test counts", {"seconds": 6.0, "selftest_seconds": 2.0,
+                                       "selftest_undeclared_reads": None}, 6.0),
+        ("a gate without a self-test counts whole", {"seconds": 26.0}, 26.0),
+    ]
+    bad = [f"{name}: got {budgeted_seconds(rec)}, want {want}" for name, rec, want in cases
+           if abs(budgeted_seconds(rec) - want) > 1e-9]
+    for line in bad:
+        print(f"SELF-TEST FAIL: {line}")
+    if not bad:
+        print(f"self-test OK ({len(cases)} cases)")
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=30, choices=range(MIN_RUNS, 101),
                     metavar=f"{{{MIN_RUNS}..100}}")
+    ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
+    if args.self_test:
+        return self_test()
     query = (f"repos/{REPO}/actions/workflows/ci.yml/runs?branch=main&event=push"
              f"&status=completed&per_page={args.runs}")
     runs = json.loads(subprocess.run(["gh", "api", query], check=True, capture_output=True,
@@ -69,7 +104,7 @@ def main():
                 for rec in json.loads(f.read_text()):
                     if rec.get("failure_kind") in ("setup", "not_evaluated") or rec.get("seconds") is None:
                         continue
-                    samples.setdefault(rec["id"], []).append(float(rec["seconds"]))
+                    samples.setdefault(rec["id"], []).append(budgeted_seconds(rec))
     if len(used) < MIN_RUNS:
         sys.exit(f"::error::only {len(used)} runs yielded gate-results artifacts (< {MIN_RUNS}); "
                  "refusing to write a snapshot from too few samples")
@@ -79,7 +114,7 @@ def main():
         "_comment": "DERIVED, not hand-written. Regenerate with "
                     ".github/scripts/derive-gate-runtime-measurements.py.",
         "_provenance": {
-            "source": "ci.yml gate-results-* artifacts (ADR-0255 --json), field `seconds`",
+            "source": "ci.yml gate-results-* artifacts (ADR-0255 --json), `seconds` minus a traced `selftest_seconds`",
             "query": f"gh api '{query}'",
             "runs_used": len(used),
             "newest_run": used[0],
@@ -93,4 +128,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
