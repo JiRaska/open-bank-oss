@@ -1504,14 +1504,14 @@ controlled erasure: content and `file_name` set to NULL and `reference` set to t
 **Residual.** Erasure cannot remove bytes from existing backups; their lifecycle remains governed by
 the platform backup/retention controls. The generated content hash is removed with the bytes, so a
 tombstone cannot prove the exact original content. Rollback restores V47's trigger and drops V48's
-columns; erased content, file names and references cannot be restored. The hand-over response,
-including `reference` and `fileName`, also sits in the Redis idempotency record for up to 24 hours
-after the hand-over, so an erasure inside that window leaves that copy until its TTL ends.
+columns; erased content, file names and references cannot be restored. The hand-over response
+is kept in Redis for idempotent replay for up to 24 hours, so it omits `reference` and `fileName`; that
+record holds only a SHA-256 fingerprint of the whole request.
 
-**Open question for counsel (undecided).** On what legal basis, and for how long, may the bank keep
+**Open question for counsel and the DPO (undecided).** On what legal basis, and for how long, may the bank keep
 copies handed over as `IDENTITY_DOCUMENT`? The seven-year default is the service-wide retention in
 `governance.yaml`, applied to every document kind; it is not a finding that the basis covers copies
-of identity documents. Until counsel answers, no basis is claimed here, and a per-kind retention
+of identity documents. Until they answer, no basis is claimed here, and a per-kind retention
 period, or refusing that kind at hand-over, may follow from the answer.
 
 ## 2026-12-13 — Protected account: front-line staff file and read, legal decides

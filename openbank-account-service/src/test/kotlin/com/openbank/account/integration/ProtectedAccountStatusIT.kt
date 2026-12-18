@@ -300,7 +300,7 @@ class ProtectedAccountStatusIT {
         assertThat(body.getString("verification")).isEqualTo("UNVERIFIED")
         assertThat(body.getString("suppliedBy")).isEqualTo("front-op")
         assertThat(body.getInt("sizeBytes")).isEqualTo(PDF.size)
-        assertThat(body.getMap<String, Any>("")).doesNotContainKey("contentBase64")
+        assertThat(body.getMap<String, Any>("")).doesNotContainKeys("contentBase64", "reference", "fileName")
 
         assertThat(snapshot(request)).isEqualTo(before)
         assertThat(

@@ -641,7 +641,7 @@ paths:
         request's status, escalation or deadlines and never binds a court sourceMessageId; legal
         still records and verifies the court's notice. Content optional; when present it is
         application/pdf, image/png or image/jpeg, at most 5 MiB; the database records
-        its SHA-256.
+        its SHA-256. reference and fileName are stored but never returned.
       operationId: attachProtectedAccountClientDocument
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -814,10 +814,9 @@ paths:
       tags: [ProtectedAccounts]
       summary: Erase the content of a client-supplied document
       description: >
-        GDPR erasure (data-subject request or legal order). The content and fileName are nulled and
-        reference becomes the fixed value ERASED; the row stays as a tombstone recording erasedAt,
-        erasedBy and erasureReason, and is never deleted. Compliance
-        or legal counsel, interactive staff only. Erasing an erased document returns the existing
+        GDPR erasure (data-subject request or legal order). The stored content and file
+        name are nulled and the stored reference is replaced by a fixed value; the row stays as a
+        tombstone recording erasedAt, erasedBy and erasureReason, and is never deleted. Compliance or legal counsel, interactive staff only. Erasing an erased document returns the existing
         tombstone. RETENTION_EXPIRED is recorded only by the retention sweep.
       operationId: eraseProtectedAccountClientDocument
       parameters:
@@ -2561,8 +2560,6 @@ components:
         kind:
           type: string
           enum: [COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY_DOCUMENT, OTHER]
-        reference: {type: string}
-        fileName: {type: [string, 'null']}
         contentType: {type: [string, 'null']}
         sizeBytes: {type: [integer, 'null']}
         verification:

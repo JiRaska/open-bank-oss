@@ -186,8 +186,7 @@ class ClientDocumentRetentionIT {
         assertThat(first.getString("erasedBy")).isEqualTo("dpo")
         assertThat(first.getString("erasureReason")).isEqualTo("DATA_SUBJECT_REQUEST")
         // reference and file name may name a person: neither survives, in the row or in the audit event
-        assertThat(first.getString("reference")).isEqualTo("ERASED")
-        assertThat(first.getString("fileName")).isNull()
+        assertThat(first.getMap<String, Any>("")).doesNotContainKeys("reference", "fileName")
         assertThat(col("reference", doc)).isEqualTo("ERASED")
         assertThat(col("file_name", doc)).isNull()
         assertNoPersonalText(doc)

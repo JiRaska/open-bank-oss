@@ -153,12 +153,15 @@ data class ClientDocumentDto(
     }
 }
 
+/**
+ * Deliberately without `reference` and `fileName`: both are free text that can name a person, the
+ * caller just sent them, and this body is kept in the idempotency store for replay, where a later
+ * erasure could not reach them.
+ */
 data class ClientDocumentResponse(
     val id: UUID,
     val requestId: UUID,
     val kind: String,
-    val reference: String,
-    val fileName: String?,
     val contentType: String?,
     val sizeBytes: Int?,
     val verification: String,
@@ -174,8 +177,6 @@ internal fun ClientSuppliedDocument.toResponse() = ClientDocumentResponse(
     id = id,
     requestId = requestId,
     kind = kind.name,
-    reference = reference,
-    fileName = fileName,
     contentType = contentType,
     sizeBytes = sizeBytes,
     verification = verification,
