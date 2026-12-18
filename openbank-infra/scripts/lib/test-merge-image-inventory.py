@@ -94,6 +94,8 @@ class InventoryTest(unittest.TestCase):
                 "export synthetic-container") cat image.tar ;;
                 "rm -v") echo "container $3" >> docker.log ;;
                 "image rm")
+                    [ ! -e rm-fails ] || return 1
+                    grep -qxF "$3" images.log || return 1
                     echo "image $3" >> docker.log
                     grep -vxF "$3" images.log > images.next
                     mv images.next images.log ;;
@@ -181,7 +183,30 @@ class InventoryTest(unittest.TestCase):
             (root / "images.log").write_text("")
             result, _ = self.export(root, second)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("WARNING", result.stderr)
             self.assertEqual(self.held(root), [second])
+
+    def test_repulled_image_is_not_removed_as_its_own_predecessor(self):
+        image = self.image_ref("a")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.export(root, image)
+            (root / "images.log").write_text("")
+            result, _ = self.export(root, image)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.held(root), [image])
+
+    def test_failed_reclaim_does_not_fail_the_next_image(self):
+        first, second = self.image_ref("a"), self.image_ref("b")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.export(root, first)
+            (root / "rm-fails").touch()
+            result, _ = self.export(root, second)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"could not reclaim {first}", result.stderr)
+            merged = json.loads((root / "scan.json").read_text())
+            self.assertEqual(merged["components"], self.scan["components"] + [self.component])
 
 
 if __name__ == "__main__":

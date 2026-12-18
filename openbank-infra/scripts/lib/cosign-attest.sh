@@ -202,7 +202,7 @@ supplement_image_inventory() {
     # Reclaim it one image LATE: fleet images share their base layers, and removing each one
     # before the next pull makes docker download that base again for every service. Measured
     # on a 77-image run: 16.1 GB pulled where 6.2 GB was distinct, all billed as registry
-    # internet egress. Keeping exactly one image bounds the disk and keeps the base.
+    # internet egress. Leaving one image behind bounds the disk and keeps the base.
     if [ "${COSIGN_REMOVE_PULLED_INVENTORY_IMAGE:-false}" = true ] &&
        ! docker image inspect "$image" >/dev/null 2>&1; then
       retain_after_pull=true
@@ -213,7 +213,9 @@ supplement_image_inventory() {
       printf '%s\n' "$image" > "$retained_file" || return 1
       if [[ "$previous" =~ @sha256:[0-9a-f]{64}$ ]] && [ "$previous" != "$image" ] &&
          docker image inspect "$previous" >/dev/null 2>&1; then
-        docker image rm "$previous" >/dev/null || return 1
+        # Only disk is at stake, and the image at fault is not the one being attested.
+        docker image rm "$previous" >/dev/null ||
+          echo "WARNING: could not reclaim ${previous}; continuing." >&2
       fi
     fi
     container="$(docker create --platform "$platform" "$image")" || return 1
