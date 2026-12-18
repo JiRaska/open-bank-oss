@@ -34,7 +34,10 @@ class AdminElevationAugmentor(
         return verifier.live(subject)
             .map { RemoteAdminElevation.elevate(identity, it, Instant.now(clock)) }
             .onFailure().recoverWithItem { e ->
-                log.warnf("admin elevation unverifiable (legal-process unreachable?), not elevating: %s", e.javaClass.simpleName)
+                log.warnf(
+                    "admin elevation unverifiable (legal-process unreachable?), not elevating: %s",
+                    e.javaClass.simpleName,
+                )
                 identity
             }
     }

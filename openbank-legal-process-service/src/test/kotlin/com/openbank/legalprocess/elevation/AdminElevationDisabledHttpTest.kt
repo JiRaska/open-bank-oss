@@ -100,14 +100,18 @@ class AdminElevationDisabledHttpTest {
             }
         }
         val live = client.send(
-            HttpRequest.newBuilder(URI.create("$api/internal/admin-elevations/live?subject=off-remote-sub")).GET().build(),
+            HttpRequest.newBuilder(
+                URI.create("$api/internal/admin-elevations/live?subject=off-remote-sub"),
+            ).GET().build(),
             HttpResponse.BodyHandlers.ofString(),
         )
         assertEquals(404, live.statusCode())
         val use = client.send(
             HttpRequest.newBuilder(URI.create("$api/internal/admin-elevations/$id/uses"))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("""{"subject":"off-remote-sub","method":"GET","path":"/x"}"""))
+                .POST(
+                    HttpRequest.BodyPublishers.ofString("""{"subject":"off-remote-sub","method":"GET","path":"/x"}"""),
+                )
                 .build(),
             HttpResponse.BodyHandlers.ofString(),
         )

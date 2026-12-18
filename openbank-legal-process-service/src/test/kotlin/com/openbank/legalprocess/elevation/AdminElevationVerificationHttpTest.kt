@@ -58,7 +58,9 @@ class AdminElevationVerificationHttpTest {
         store.clock = Clock.systemUTC()
         dataSource.connection.use { db ->
             db.createStatement().use {
-                it.execute("UPDATE legal_admin_elevation SET status = 'ENDED', ended_at = now() WHERE status <> 'ENDED'")
+                it.execute(
+                    "UPDATE legal_admin_elevation SET status = 'ENDED', ended_at = now() WHERE status <> 'ENDED'",
+                )
             }
         }
     }
@@ -166,7 +168,12 @@ class AdminElevationVerificationHttpTest {
 
     private fun grant(subject: String): UUID = store.request(
         subject,
-        ElevationRequest.validate("Repair a protected account for issue triage", "#18908", listOf("ROLE_LEGAL_APPROVER"), "WRITE"),
+        ElevationRequest.validate(
+            "Repair a protected account for issue triage",
+            "#18908",
+            listOf("ROLE_LEGAL_APPROVER"),
+            "WRITE",
+        ),
         requireApproval = false,
         ttl = Duration.ofMinutes(60),
     ).id

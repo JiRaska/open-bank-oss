@@ -128,7 +128,13 @@ internal class PostgresAdminElevationStore(
      * path is prefixed with the calling service so the chain says where the use happened. Null
      * means refused: unknown id, another admin's id, ended or expired.
      */
-    fun recordRemoteUse(id: UUID, callerSubject: String, service: String, method: String, path: String): AdminElevation? {
+    fun recordRemoteUse(
+        id: UUID,
+        callerSubject: String,
+        service: String,
+        method: String,
+        path: String,
+    ): AdminElevation? {
         val elevation = dataSource.connection.use { db -> byId(db, id) } ?: return null
         if (elevation.subject != callerSubject) return null
         return if (recordUse(elevation, callerSubject, method, "$service:$path")) elevation else null

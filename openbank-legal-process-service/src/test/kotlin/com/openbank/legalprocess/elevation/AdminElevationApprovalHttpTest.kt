@@ -59,7 +59,9 @@ class AdminElevationApprovalHttpTest {
     fun reset() {
         dataSource.connection.use { db ->
             db.createStatement().use {
-                it.execute("UPDATE legal_admin_elevation SET status = 'ENDED', ended_at = now() WHERE status <> 'ENDED'")
+                it.execute(
+                    "UPDATE legal_admin_elevation SET status = 'ENDED', ended_at = now() WHERE status <> 'ENDED'",
+                )
             }
         }
     }
@@ -131,7 +133,12 @@ class AdminElevationApprovalHttpTest {
 
     private fun pending(subject: String): UUID = store.request(
         subject,
-        ElevationRequest.validate("Repair a protected account for issue triage", "#18908", listOf("ROLE_LEGAL_OFFICER"), "READ"),
+        ElevationRequest.validate(
+            "Repair a protected account for issue triage",
+            "#18908",
+            listOf("ROLE_LEGAL_OFFICER"),
+            "READ",
+        ),
         requireApproval = true,
         ttl = Duration.ofMinutes(60),
     ).id

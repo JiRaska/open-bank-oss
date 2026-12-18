@@ -38,7 +38,10 @@ class AdminElevationGuardTest {
     private val context = mockk<AuthenticationRequestContext>(relaxed = true)
 
     private fun augmentor(enabled: Boolean = true) =
-        AdminElevationAugmentor(AdminElevationSettings(enabled), verifier).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
+        AdminElevationAugmentor(AdminElevationSettings(enabled), verifier).also {
+            it.clock =
+                Clock.fixed(now, ZoneOffset.UTC)
+        }
 
     private fun identity(azp: String = "openbank-admin-ui", username: String = "admin", sub: String = "admin-sub") =
         QuarkusSecurityIdentity.builder()
@@ -53,8 +56,11 @@ class AdminElevationGuardTest {
             .addRole("ROLE_ADMIN")
             .build()
 
-    private fun record(subject: String = "admin-sub", expiresAt: Instant = now.plusSeconds(600), access: String = "WRITE") =
-        VerifiedAdminElevation("e-1", subject, listOf("ROLE_LEGAL_APPROVER"), access, expiresAt)
+    private fun record(
+        subject: String = "admin-sub",
+        expiresAt: Instant = now.plusSeconds(600),
+        access: String = "WRITE",
+    ) = VerifiedAdminElevation("e-1", subject, listOf("ROLE_LEGAL_APPROVER"), access, expiresAt)
 
     private fun augment(id: SecurityIdentity, enabled: Boolean = true): SecurityIdentity =
         augmentor(enabled).augment(id, context).await().indefinitely()

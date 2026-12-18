@@ -50,8 +50,16 @@ internal data class PendingElevation(
     val requestedByCaller: Boolean,
 ) {
     companion object {
-        fun of(e: AdminElevation, caller: String) =
-            PendingElevation(e.id, e.subject, e.roles, e.access, e.reason, e.ticketRef, e.requestedAt, e.subject == caller)
+        fun of(e: AdminElevation, caller: String) = PendingElevation(
+            e.id,
+            e.subject,
+            e.roles,
+            e.access,
+            e.reason,
+            e.ticketRef,
+            e.requestedAt,
+            e.subject == caller,
+        )
     }
 }
 
