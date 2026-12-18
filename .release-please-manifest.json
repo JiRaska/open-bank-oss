@@ -74,6 +74,7 @@
   "openbank-products": "0.8.0",
   "openbank-markets": "0.3.1",
   "openbank-regulatory-obligations-watcher": "0.2.0",
+  "openbank-vuln-intel-watcher": "0.1.0",
   "openbank-document-renderer": "0.1.1",
   "openbank-analytics-sink": "0.2.0"
 }
