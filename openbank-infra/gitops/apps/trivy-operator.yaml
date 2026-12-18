@@ -1,0 +1,93 @@
+# Trivy Operator: continuous vulnerability scan of every RUNNING image (ADR-0408 D1).
+#
+# Replaces the nightly Grype CronJob of ADR-0079 (components/infra-vuln-scanner) as the
+# source of "what runs and what is in it". The operator watches workloads, scans each new
+# image digest once, and re-scans on its own TTL, so a CVE published after the deploy shows
+# up without anyone re-releasing anything. Results land as VulnerabilityReport CRs and as
+# Prometheus metrics (trivy_vulnerability_id, one series per CVE x workload), which is what
+# the admin-ui posture badge reads (ADR-0408 D3) and what VulnPostureStale alerts on.
+#
+# Scope is deliberately narrow: vulnerability scanning only. Config audit, RBAC, infra and
+# exposed-secret scanners stay off: Kyverno (ADR-0081) and the CI gates already own those
+# questions, and a second answer to them would drift from the first.
+#
+# command=filesystem: the scan job runs the workload's own image with node credentials and
+# pull policy Never, so private ECR images scan without the operator holding any registry
+# secret. That is why components/kyverno/ecr-pull-through-rewrite-cel.yaml must not rewrite
+# scan pods: a rewritten ref names an image the node never pulled under that name.
+# builtInTrivyServer: one vulnerability DB download for the whole cluster, not one per job.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: trivy-operator
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://aquasecurity.github.io/helm-charts/
+    chart: trivy-operator
+    # 0.39.0 = operator 0.37.0, Trivy 0.77.0.
+    targetRevision: 0.39.0
+    helm:
+      valuesObject:
+        # CI runners are ephemeral and rebuilt per job; their images are scanned in the
+        # runner image pipeline, and scanning each pod would be pure churn.
+        excludeNamespaces: "arc-runners,kube-node-lease"
+        image:
+          registry: mirror.gcr.io
+          repository: aquasec/trivy-operator
+          tag: "0.37.0@sha256:4dfe61ed257069e865b695f4bf9b7a03c858507aa14a281358902c7716048a46"
+        operator:
+          scanJobsConcurrentLimit: 3
+          scanJobTimeout: 10m
+          vulnerabilityScannerEnabled: true
+          vulnerabilityScannerScanOnlyCurrentRevisions: true
+          configAuditScannerEnabled: false
+          rbacAssessmentScannerEnabled: false
+          infraAssessmentScannerEnabled: false
+          clusterComplianceEnabled: false
+          exposedSecretScannerEnabled: false
+          sbomGenerationEnabled: false
+          builtInTrivyServer: true
+          metricsVulnIdEnabled: true
+        trivy:
+          image:
+            registry: mirror.gcr.io
+            repository: aquasec/trivy
+            tag: "0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+          command: filesystem
+          severity: CRITICAL,HIGH,MEDIUM
+          ignoreUnfixed: false
+          timeout: 10m0s
+          resources:
+            requests: { cpu: 100m, memory: 256M }
+            limits: { cpu: "1", memory: 1500M }
+          server:
+            resources:
+              requests: { cpu: 200m, memory: 512Mi }
+              limits: { cpu: "1", memory: 1Gi }
+        serviceMonitor:
+          enabled: true
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits: { cpu: 500m, memory: 512Mi }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: trivy-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    managedNamespaceMetadata:
+      labels:
+        # baseline, not restricted (measured with a server-side dry-run label): scan jobs
+        # run the scanned workload's own image, which may run as root, and the chart's
+        # trivy-server sets no seccompProfile. Neither needs privilege, so baseline holds.
+        pod-security.kubernetes.io/enforce: baseline
+        pod-security.kubernetes.io/audit: restricted
+        pod-security.kubernetes.io/warn: restricted

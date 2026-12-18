@@ -182,6 +182,31 @@ class SupervisorySubmissionJourneyE2E {
 
     @Test
     @Order(5)
+    @TestSecurity(user = "auditor", roles = ["ROLE_AUDITOR"])
+    fun `5a - the officer's register and audit trail show the whole story`() {
+        Given {
+            queryParam("templateId", "F01.01")
+            queryParam("periodFrom", "2027-06-30")
+            queryParam("periodTo", "2027-06-30")
+        }
+            .When { get("$path/history") }
+            .Then {
+                statusCode(200)
+                body("data.id", contains(submissionId))
+            }
+        Given { this }
+            .When { get("$path/$submissionId/timeline") }
+            .Then {
+                statusCode(200)
+                body("kind", contains("OPENED", "PACKAGED", "APPROVED", "ATTEMPT_DRY_RUN"))
+            }
+        Given { this }
+            .When { get("$path/$submissionId/package") }
+            .Then { statusCode(200) }
+    }
+
+    @Test
+    @Order(5)
     fun `5 - missing fields are a bad request`() {
         Given {
             contentType("application/json")
