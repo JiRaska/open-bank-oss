@@ -122,7 +122,8 @@ openbank:
   factoring:
     accounting:
       enabled: ${FACTORING_ACCOUNTING_ENABLED:false}
-    # Enable only once transaction-service may record a DEBIT on the seller account for factoring.
+    # Enable only once transaction-service and ledger-service both allow factoring a DEBIT on the
+    # seller account.
     recourse:
       enabled: ${FACTORING_RECOURSE_ENABLED:false}
     ai:
