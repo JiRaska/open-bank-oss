@@ -1980,21 +1980,52 @@ admin_elevation:
     - legal.case.browse
     - legal.case.inspect
     - legal.case.timeline.inspect
+    - legal.restriction.inspect
     - account.protected.read
     - account.protected.queue
-  # Refused under an ordinary elevation: tipping-off and AML surfaces. Resolved by the owner on
-  # 2026-12-18 (ADR-0406 D7): admitted ONLY under the separate restricted scope below.
+  # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
+  # one of the three lists: the policy refuses an unlisted one, and check-admin-elevation-actions.py
+  # (gate admin-elevation-actions) fails the build. Two-person rules in the services still apply.
+  write_actions:
+    - legal.inbox.extract
+    - legal.inbox.assign
+    - legal.inbox.court-notice.attest
+    - legal.receipt.classify
+    - legal.reply.draft
+    - legal.reply.approve                # final once sent; the maker can never approve
+    - legal.reply.withdraw
+    - legal.reply.requeue
+    - legal.court-notification.draft
+    - legal.case.create
+    - legal.case.assign
+    - legal.case.instrument.revise
+    - legal.restriction.propose
+    - legal.restriction.confirm
+    - account.protected.request
+    - account.protected.notice
+    - account.protected.propose
+    - account.protected.establish
+    - account.protected.withdraw
+    - account.protected.withdrawDecide
+    - account.protected.redesignationRequest
+    - account.protected.redesignate
+    - account.protected.redesignationDecide
+    - balance.legal.release.request
+    - balance.legal.release.approve
+  # Refused under an ordinary elevation, READ or WRITE: tipping-off and AML surfaces, and actions that
+  # destroy data or evidence. Only `restricted.read_actions` below may re-open an entry (ADR-0406 D7,
+  # owner decision 2026-12-18).
   excluded_actions:
     - legal.court-notification.unmatched.read
   # The restricted (tipping-off) scope: an explicit `restricted: true` on the request, never implied
   # by WRITE or by a legal role; always second-person approved, sandbox included; at most 30 minutes
-  # (rest.rego also hard-caps 30). rest.rego READS ttl_minutes, actions and read_actions.
+  # (rest.rego also hard-caps 30).
   restricted:
     ttl_minutes: 30
-    # excluded_actions a live, approved restricted scope re-opens.
-    actions:
-      - legal.court-notification.unmatched.read
-    # Extra actions a READ restricted scope reaches (a read of the restricted surface).
+    # The excluded_actions a live, approved restricted scope re-opens. READS ONLY, whatever the access
+    # of the elevation: the name must end in `.read` (else rest.rego ignores the whole list) and only
+    # GET may serve it (gate admin-elevation-actions). So the scope can never re-open an excluded
+    # action that changes or erases something. There is deliberately no list for writes.
     read_actions:
       - legal.court-notification.unmatched.read
 

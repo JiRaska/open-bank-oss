@@ -457,6 +457,7 @@ test_protected_read_allowed_to_legal_roles if {
 elev_rules_mock := {"admin_elevation": {
 	"elevatable_roles": ["ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"],
 	"read_actions": ["account.protected.read", "account.protected.queue"],
+	"write_actions": ["account.protected.establish", "account.protected.propose"],
 	"excluded_actions": ["legal.court-notification.unmatched.read"],
 }}
 

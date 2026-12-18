@@ -741,7 +741,7 @@ admin_machine := {"type": "HUMAN", "id": "service-account-openbank-services", "s
 
 elev_now := time.now_ns() / 1000000000
 
-elev_rules := {"elevatable_roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"], "read_actions": ["legal.case.inspect"], "excluded_actions": ["legal.court-notification.unmatched.read"]}
+elev_rules := {"elevatable_roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"], "read_actions": ["legal.case.inspect"], "write_actions": ["legal.case.create"], "excluded_actions": ["legal.court-notification.unmatched.read"]}
 
 elevated(roles, access, expires_at) := {"type": "HUMAN", "id": "admin-person", "service_account": false, "roles": array.concat(["ROLE_ADMIN"], roles)}
 
@@ -848,6 +848,8 @@ test_elevation_fails_closed_for_invalid_config if {
 	every config in [
 		null,
 		json.remove(elev_rules, ["/excluded_actions"]),
+		json.remove(elev_rules, ["/write_actions"]),
+		object.union(elev_rules, {"write_actions": []}),
 		object.union(elev_rules, {"excluded_actions": []}),
 		object.union(elev_rules, {"excluded_actions": ["legal.case.inspect"]}),
 		object.union(elev_rules, {"read_actions": {"legal.case.inspect": true}}),
@@ -890,7 +892,7 @@ test_unknown_lifecycle_action_is_not_granted_to_admin if {
 }
 
 # --- ADR-0406 D7 restricted (tipping-off) scope, against the REAL legal-staff grant ---------------
-elev_restricted_rules := object.union(elev_rules, {"restricted": {"ttl_minutes": 30, "actions": ["legal.court-notification.unmatched.read"], "read_actions": ["legal.court-notification.unmatched.read"]}})
+elev_restricted_rules := object.union(elev_rules, {"restricted": {"ttl_minutes": 30, "read_actions": ["legal.court-notification.unmatched.read"]}})
 
 restricted_attrs(access, granted_at, approved, flag) := {
 	"admin_elevation_id": "e-1",

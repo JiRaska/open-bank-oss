@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.sql.ResultSet
 import java.sql.SQLException
 import java.time.Duration
 import java.time.Instant
@@ -326,24 +327,23 @@ class AdminElevationRestrictedScopeTest {
         }
     }
 
-    @Suppress("NestedBlockDepth")
     private fun caseOf(id: UUID): UUID? = db.dataSource.connection.use { c ->
         c.prepareStatement(
             "SELECT case_id FROM legal_admin_elevation_log WHERE elevation_id = ? AND event = 'REQUEST'",
         ).use {
             it.setObject(1, id)
-            it.executeQuery().use { rs -> if (rs.next()) rs.getObject(1, UUID::class.java) else null }
+            it.executeQuery().use { rs -> rs.takeIf(ResultSet::next)?.getObject(1, UUID::class.java) }
         }
     }
 
-    @Suppress("NestedBlockDepth")
     private fun anchor(from: MigratedPostgres = db): AdminElevationAnchor? = from.dataSource.connection.use { c ->
         c.createStatement().use { st ->
-            st.executeQuery(ANCHOR_SQL).use { rs ->
-                if (rs.next()) AdminElevationAnchor(rs.getLong(1), rs.getString(2)) else null
-            }
+            st.executeQuery(ANCHOR_SQL).use { it.toAnchor() }
         }
     }
+
+    private fun ResultSet.toAnchor(): AdminElevationAnchor? =
+        if (next()) AdminElevationAnchor(getLong(1), getString(2)) else null
 
     private class Jwt(
         private val sub: String,

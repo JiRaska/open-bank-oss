@@ -68,6 +68,17 @@ new request that meets an expired one closes it as `system:expiry`, so it never 
 other action is refused unless `admin_elevation.read_actions` lists it, even one that only reads
 (`account.gsft.roster`). Legal and protected-account actions never qualify for the exception.
 
+**Every action is classified.** `rules.yaml: admin_elevation` has three lists: `read_actions` (READ
+and WRITE), `write_actions` (WRITE only) and `excluded_actions` (never; the restricted scope of D7 re-opens single reads). An elevated request for an
+action in none of them is refused, unless the same person may perform it with the elevated roles
+taken away. So a new action granted to a legal role stays out of reach until someone decides. The
+gate `admin-elevation-actions` reports the gap at build time: it reads every endpoint of the services
+that accept elevations and, in `opa-policy.yml`, also asks the policy which actions a legal role has.
+
+Excluded are tipping-off surfaces and actions that destroy data or evidence without a second
+person. Approving a reply to a court is final once it is sent, and it stays a WRITE action: the
+service never lets the person who drafted a reply approve it, under an elevation or without one.
+
 ### D3. A server-side record, checked by OPA via input — never a Keycloak role
 
 The grant is a row in `legal_admin_elevation`, bound to the verified token's `sub` (the user id),
@@ -214,8 +225,10 @@ stay closed to an ordinary elevation, READ or WRITE. They open only under a sepa
 - **UI.** The admin-ui banner marks a restricted elevation "Restricted"; the request form offers it
   only as a separate, unticked checkbox that states the approval and TTL.
 
-`admin_elevation.restricted.actions` lists the excluded actions the scope re-opens; a READ
-restricted scope additionally reaches `admin_elevation.restricted.read_actions`.
+`admin_elevation.restricted.read_actions` lists the excluded actions the scope re-opens. It re-opens
+**reads only**, under READ and WRITE alike, so it can never reach an excluded action that erases or
+changes something. `rest.rego` ignores the whole list if an entry is not named `.read`, and the gate
+`admin-elevation-actions` fails if an entry is not excluded, or if anything but GET serves it.
 
 **Restricted receipt visibility: a working default, not an owner decision.** This is the one place
 that states the rule; `restrictedAccess` in `LegalInboxResource.kt` implements it, and changing it
@@ -287,7 +300,7 @@ replies and court notifications still require `legal:restricted` itself.
   them.
 
 **Neutral**
-- Gate `admin-elevation-prod-disabled`, enforced.
+- Gates `admin-elevation-prod-disabled` and `admin-elevation-actions`, enforced.
 
 ## Delivery check
 

@@ -4746,7 +4746,7 @@ gates:
       infra pin requirement, the runtime control check or the sandbox manifest cross-check turns the
       matching cases red.
     budget_seconds: 20
-    min_subjects: 23                     # allowlisted files mentioning the flag or the label
+    min_subjects: 24                     # allowlisted files mentioning the flag or the label
     run: |
       python3 .github/scripts/check-admin-elevation-prod-disabled.py
     selftest: python3 .github/scripts/check-admin-elevation-prod-disabled.py --self-test
@@ -4762,6 +4762,35 @@ gates:
       - "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/elevation/AdminElevationSettings.kt"
       - "openbank-balance-service/src/main/resources/application.yaml"
       - "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/elevation/AdminElevationSettings.kt"
+
+  # What an elevated admin may reach (ADR-0406 D2/D7). rest.rego refuses an unclassified action at
+  # run time; this names the gap in the change that opens it. The same script also runs in
+  # opa-policy.yml with --require-opa, where the real policy is asked which actions a legal role has.
+  - id: admin-elevation-actions
+    name: "every action an elevatable role may call is READ, WRITE or excluded (ADR-0406, enforced)"
+    group: registry
+    mode: enforced
+    rationale: "A new action granted to a legal role would otherwise be within reach of every WRITE elevation without anyone having decided that it should be."
+    review_after: "2027-06-30"
+    verified: "2026-12-18: 110 endpoints in three services read and classified. The self-test changes a copy of the real sources: an unclassified action is red in five shapes, and so are an unreadable action or role, a removed, double, stale or invalid entry, and a list that contradicts the HTTP method. The list of the restricted scope is red when an entry is not excluded, is not a read by name or is served by DELETE."
+    budget_seconds: 60                   # the self-test re-reads three services per case
+    min_subjects: 100                    # endpoints read, 110 at introduction
+    run: |
+      python3 .github/scripts/check-admin-elevation-actions.py
+    selftest: python3 .github/scripts/check-admin-elevation-actions.py --self-test
+    selftest_expect: pass
+    selftest_inputs:
+      - ".github/scripts/check-admin-elevation-actions.py"
+      - "openbank-libs/governance/rules.yaml"
+      - "openbank-libs/governance/policies/rest.rego"
+      - "openbank-infra/opa/policies/agents.rego"
+      - "openbank-libs-domain/src/main/kotlin/com/openbank/libs/security/Roles.kt"
+      - "openbank-legal-process-service/src/main/"
+      - "openbank-account-service/src/main/"
+      - "openbank-balance-service/src/main/"
+      - "openbank-infra/gitops/components/legal-process/legal_process_rest_ext.rego"
+      - "openbank-infra/gitops/components/accounts/account_rest_ext.rego"
+      - "openbank-infra/gitops/components/balances/balance_rest_ext.rego"
 
   # Admin-ui IAOps governance snapshot drift (ADR-0029 D3 / ADR-0031).
   # openbank-admin-ui/ai-governance-snapshot.json is DERIVED from curated rollout prose

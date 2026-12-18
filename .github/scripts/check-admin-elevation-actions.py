@@ -1,0 +1,574 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+"""Every action an elevatable role may call is classified for admin elevation (ADR-0406 D2, D7).
+
+An elevated admin holds a legal role for a limited time. `rules.yaml: admin_elevation` decides what
+that role may then reach, in three lists: read_actions (READ and WRITE elevations), write_actions
+(WRITE only) and excluded_actions (never). restricted.read_actions re-opens single excluded reads
+for the separately approved restricted scope (D7). This gate fails when a service that accepts elevations
+serves an action to an elevatable role and the action is in none of them, so each new action gets a
+decision in the change that adds it. rest.rego refuses the same gap at run time.
+
+SUBJECT, derived and never listed: the services whose main code contains an AdminElevationAugmentor
+or whose application.yaml configures `admin-elevation`. The sandbox manifests in rules.yaml must
+name exactly the same services.
+
+WHAT COUNTS AS CALLABLE
+  * an endpoint whose @RolesAllowed (method, else class) names an elevatable role;
+  * an endpoint with no role restriction (@Authenticated, @PermitAll, nothing), unless the action is
+    in MACHINE_ONLY below;
+  * with --require-opa, also every action the real policy allows a person holding one elevatable
+    role. That run also proves that nobody with those roles reaches a MACHINE_ONLY action.
+
+FINDINGS: an unclassified action; an action in two lists; a listed action no endpoint serves; an
+invalid name (it would void the whole block at run time); a READ action served by anything but GET;
+a WRITE action served only by GET; a restricted entry that is not excluded, is
+not named `.read` or is served by anything but GET (the scope could then change or erase data); any
+other list under `restricted`; a lifecycle action in a list; an endpoint for an elevatable role
+without @Authorize; and anything the reader cannot parse: an action that is not a string literal, a
+role that does not resolve to one constant, an annotation bound to no function, or a direct use of
+PolicyDecisionPoint, whose actions are not visible in annotations.
+
+NOT COVERED: whether a decision is right. The lists are reviewed by people.
+
+Usage: check-admin-elevation-actions.py [--root .] [--require-opa] | --self-test
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gatelib  # noqa: E402
+
+RULES = "openbank-libs/governance/rules.yaml"
+REST = "openbank-libs/governance/policies/rest.rego"
+AGENTS = "openbank-infra/opa/policies/agents.rego"
+ROLES = "openbank-libs-domain/src/main/kotlin/com/openbank/libs/security/Roles.kt"
+LISTS = ("read_actions", "write_actions", "excluded_actions")
+# Same pattern as admin_elevation_action_pattern in rest.rego; check() holds them together.
+NAME = r"^[a-z][a-zA-Z0-9-]*(\.[a-z][a-zA-Z0-9-]*)+$"
+# Open at the JAX-RS layer, closed to every person by policy. Proven with --require-opa.
+MACHINE_ONLY = {"legal.admin-elevation.live.verify", "legal.admin-elevation.use.record"}
+VERBS = {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
+SAFE = {"GET", "HEAD", "OPTIONS"}
+OPEN = None  # roles of an endpoint without a role restriction
+
+
+class Unreadable(Exception):
+    pass
+
+
+@dataclass
+class Endpoint:
+    where: str
+    verb: str
+    action: str | None
+    roles: frozenset[str] | None
+
+
+def blank(text: str) -> tuple[str, str]:
+    """(code without comments, the same with string contents blanked); offsets are unchanged."""
+    code, mask = list(text), list(text)
+    i, n = 0, len(text)
+
+    def wipe(target, a, b):
+        for k in range(a, b):
+            if target[k] != "\n":
+                target[k] = " "
+
+    while i < n:
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            wipe(code, i, j), wipe(mask, i, j)
+        elif text.startswith("/*", i):
+            depth, j = 1, i + 2  # Kotlin block comments nest
+            while j < n and depth:
+                if text.startswith("/*", j):
+                    depth, j = depth + 1, j + 2
+                elif text.startswith("*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            wipe(code, i, j), wipe(mask, i, j)
+        elif text.startswith('"""', i):
+            j = text.find('"""', i + 3)
+            if j < 0:
+                raise Unreadable("unterminated raw string")
+            j += 3
+            while j < n and text[j] == '"':
+                j += 1
+            wipe(mask, i + 3, j - 3)
+        elif text[i] == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                if text[j] == "\n":
+                    raise Unreadable("unterminated string")
+                # A string inside `${ }` would end this one early: skip the template as a unit.
+                if text.startswith("${", j):
+                    depth, j = 1, j + 2
+                    while j < n and depth:
+                        if text[j] == '"':
+                            j = text.find('"', j + 1)
+                            if j < 0:
+                                raise Unreadable("unterminated string")
+                        depth += {"{": 1, "}": -1}.get(text[j], 0)
+                        j += 1
+                    continue
+                j += 2 if text[j] == "\\" else 1
+            wipe(mask, i + 1, j)
+            j += 1
+        elif text[i] == "'":
+            m = re.compile(r"'(?:\\u[0-9a-fA-F]{4}|\\.|[^'\\\n])'").match(text, i)
+            j = m.end() if m else i + 1
+            wipe(mask, i, j) if m else None
+        else:
+            i += 1
+            continue
+        i = j
+    return "".join(code), "".join(mask)
+
+
+def close(mask: str, at: int) -> int:
+    """Offset just after the bracket that closes the one at `at`."""
+    pairs, stack = {"(": ")", "[": "]", "{": "}"}, []
+    for i in range(at, len(mask)):
+        if mask[i] in pairs:
+            stack.append(pairs[mask[i]])
+        elif mask[i] in ")]}":
+            if not stack or stack.pop() != mask[i]:
+                raise Unreadable("unbalanced brackets")
+            if not stack:
+                return i + 1
+    raise Unreadable("unbalanced brackets")
+
+
+ANNOTATION = re.compile(r"@(?:(?:file|field|get|set|param|property|receiver|delegate|setparam):)?([A-Za-z_][\w.]*)")
+DECLARATION = re.compile(
+    r"\s*(?:(?:public|internal|private|protected|open|override|suspend|abstract|final|inline|data|sealed|value"
+    r"|enum|annotation|companion|operator|tailrec|infix|external|lateinit|const|inner|actual|expect)\b\s*)*"
+    r"(fun|class|interface|object|val|var|typealias|constructor)\b")
+AUTH = {"Authorize", "RolesAllowed", "PermitAll", "DenyAll", "Authenticated"}
+
+
+def blocks(code: str, mask: str):
+    """(annotations, declaration keyword, offset) for every annotated declaration."""
+    i = 0
+    while (m := ANNOTATION.search(mask, i)):
+        found, i = [], m.start()
+        while (m := re.compile(r"\s*").match(mask, i)) and (a := ANNOTATION.match(mask, m.end())):
+            end, args = a.end(), None
+            if end < len(mask) and mask[end] == "(":
+                end = close(mask, end)
+                args = code[a.end() + 1:end - 1]
+            found.append((a.group(1).rsplit(".", 1)[-1], args))
+            i = end
+        d = DECLARATION.match(mask, i)
+        yield found, d.group(1) if d else None, i
+
+
+def body(mask: str, at: int) -> tuple[int, int] | None:
+    """Span of a class body whose header starts at `at`, or None for a class without one."""
+    i = at
+    while i < len(mask):
+        if mask[i] in "([":
+            i = close(mask, i)
+            continue
+        if mask[i] == "{":
+            return i, close(mask, i)
+        if mask[i] in "@}" or re.compile(r"\n(?:\S.*\b)?(?:fun|class|interface|object|val|var)\b").match(mask, i):
+            return None
+        i += 1
+    return None
+
+
+def constants(texts: dict[str, str]) -> dict[str, set[str]]:
+    """Role constants by plain name; qualified uses resolve by their last part."""
+    out: dict[str, set[str]] = {}
+    for text in texts.values():
+        for m in re.finditer(r'\bconst val (\w+)(?:\s*:\s*String)?\s*=\s*"((?:ROLE_|legal:)[^"$]*)"', text):
+            out.setdefault(m.group(1), set()).add(m.group(2))
+    return out
+
+
+def roles_of(args: str | None, known: dict[str, set[str]]) -> frozenset[str]:
+    out = set()
+    for part in re.split(r",", re.sub(r"^\s*(?:value\s*=\s*)?\[(.*)\]\s*$", r"\1", args or "", flags=re.S)):
+        part = part.strip()
+        if not part:
+            continue
+        if m := re.fullmatch(r'"([^"$]+)"', part):
+            out.add(m.group(1))
+        elif re.fullmatch(r"[\w.]+", part) and len(known.get(part.rsplit(".", 1)[-1], ())) == 1:
+            out |= known[part.rsplit(".", 1)[-1]]
+        else:
+            raise Unreadable(f"role `{part}` does not resolve to one constant")
+    if not out:
+        raise Unreadable("@RolesAllowed without a role")
+    return frozenset(out)
+
+
+def access(annotations, known) -> tuple[bool, frozenset[str] | None]:
+    """(is there an access annotation, the roles it admits)."""
+    names = dict(annotations)
+    if "RolesAllowed" in names:
+        return True, roles_of(names["RolesAllowed"], known)
+    if "DenyAll" in names:
+        return True, frozenset()
+    return bool({"PermitAll", "Authenticated"} & set(names)), OPEN
+
+
+def endpoints(path: str, text: str, known: dict[str, set[str]]) -> list[Endpoint]:
+    if not re.search(r"@(?:[\w.]+\.)?(?:Authorize|RolesAllowed|GET|POST|PUT|PATCH|DELETE)\b|PolicyDecisionPoint", text):
+        return []
+    code, mask = blank(text)
+    if re.search(r"\bPolicyDecisionPoint\b", mask):
+        raise Unreadable("PolicyDecisionPoint used directly: its actions cannot be read from annotations")
+    classes, out, seen = [], [], 0
+    found = list(blocks(code, mask))
+    for marks, kind, at in found:
+        if kind in ("class", "interface", "object"):
+            span = body(mask, DECLARATION.match(mask, at).end())
+            if span:
+                classes.append((*span, access(marks, known), kind, dict(marks)))
+    # A class with no annotation of its own still encloses functions.
+    for m in re.finditer(r"^[ \t]*(?:\w+\s+)*(class|interface|object)\s+\w+", mask, re.M):
+        span = body(mask, m.end())
+        if span and all(span[0] != c[0] for c in classes):
+            classes.append((*span, (False, OPEN), m.group(1), {}))
+    for marks, kind, at in found:
+        names = dict(marks)
+        if not (set(names) & (AUTH | VERBS)):
+            continue
+        if kind in ("class", "interface", "object"):
+            if "Authorize" in names:
+                raise Unreadable("@Authorize on a class")
+            continue
+        if kind != "fun":
+            raise Unreadable("an access annotation is not followed by a function")
+        seen += "Authorize" in names
+        name = re.compile(r"[^(]*").match(mask, at).group(0).split()[-1]
+        where = f"{path}:{text.count(chr(10), 0, at) + 1} {name}"
+        owner = max((c for c in classes if c[0] < at < c[1]), key=lambda c: c[0], default=None)
+        verbs = sorted(set(names) & VERBS)
+        if owner and (owner[3] == "interface" or "RegisterRestClient" in owner[4]) and "Authorize" not in names:
+            continue  # outgoing client
+        action = None
+        if "Authorize" in names:
+            m = re.search(r'(?:^|,)\s*action\s*=\s*"([^"$]*)"\s*(?:,|$)', names["Authorize"] or "")
+            if not m:
+                raise Unreadable(f"{name}: @Authorize without a literal action")
+            action = m.group(1)
+        if len(verbs) != 1:
+            raise Unreadable(f"{name}: {len(verbs)} HTTP methods on an endpoint with an access annotation")
+        own, roles = access(marks, known)
+        if not own and owner:
+            roles = owner[2][1]
+        out.append(Endpoint(where, verbs[0], action, roles))
+    if seen != len(re.findall(r"@(?:[\w.]+\.)?Authorize\b", mask)):
+        raise Unreadable("an @Authorize was not attached to a function")
+    return out
+
+
+def services(root: Path) -> list[str]:
+    out = []
+    for main in sorted(root.glob("openbank-*/src/main")):
+        module = main.parts[-3]
+        config = main / "resources/application.yaml"
+        hosts = any(main.rglob("AdminElevationAugmentor.kt")) or (
+            config.is_file() and re.search(r"^\s*admin-elevation\s*:", config.read_text(), re.M))
+        if hosts:
+            out.append(module)
+    return out
+
+
+def policy_grants(root: Path, module: str, rules: dict, actions: set[str], roles: list[str]) -> dict[str, set[str]]:
+    """Which of `actions` the real policy allows a person holding exactly one of `roles`."""
+    stem = module.removeprefix("openbank-").removesuffix("-service").replace("-", "_")
+    ext = sorted(root.glob(f"openbank-infra/gitops/components/*/{stem}_rest_ext.rego"))
+    if len(ext) != 1:
+        raise Unreadable(f"{module}: expected one {stem}_rest_ext.rego, found {len(ext)}")
+    with tempfile.TemporaryDirectory() as td:
+        (Path(td) / "data.json").write_text(json.dumps({"rules": rules}, default=str))
+        (Path(td) / "input.json").write_text(json.dumps({"actions": sorted(actions), "roles": roles}))
+        query = (
+            '[[a, r] | some a in input.actions; some r in input.roles; '
+            'd := data.openbank.rest.allow with input as {"principal": {"id": "person", "type": "HUMAN", '
+            '"service_account": false, "roles": [r]}, "action": a, "resource": {"type": "probe", "id": "p"}, '
+            '"attributes": {}}; d.allow == true]')
+        policies = [root / REST, *([root / AGENTS] if (root / AGENTS).is_file() else []), ext[0]]
+        cmd = ["opa", "eval", "--import", "rego.v1", "-f", "json", "-d", f"{td}/data.json", "-i", f"{td}/input.json"]
+        for p in policies:
+            cmd += ["-d", str(p)]
+        run = subprocess.run([*cmd, query], capture_output=True, text=True)
+        if run.returncode != 0:
+            raise Unreadable(f"{module}: opa eval failed: {(run.stderr or run.stdout).strip()[:300]}")
+        rows = json.loads(run.stdout)["result"][0]["expressions"][0]["value"]
+    out: dict[str, set[str]] = {}
+    for action, role in rows:
+        out.setdefault(action, set()).add(role)
+    return out
+
+
+def restricted_reads(block: dict, listed: dict[str, list[str]]) -> tuple[list[str], list[str]]:
+    """The excluded actions the restricted scope re-opens, and what is wrong with that list."""
+    at, findings = f"{RULES}: admin_elevation.restricted", []
+    scope = block.get("restricted")
+    if not isinstance(scope, dict):
+        return [], [f"{at} is missing"]
+    if extra := sorted(set(scope) - {"ttl_minutes", "read_actions"}):
+        findings.append(f"{at}: unknown key {', '.join(extra)}; the scope has one list, for reads")
+    values = scope.get("read_actions")
+    if not isinstance(values, list) or not values:
+        return [], [*findings, f"{at}.read_actions is not a filled list"]
+    for v in values:
+        if not isinstance(v, str) or not re.fullmatch(NAME, v):
+            findings.append(f"{at}.read_actions: invalid action name {v!r}; it would void the list")
+            continue
+        if not v.endswith(".read"):
+            findings.append(f"{v}: the restricted scope may re-open only an action named `.read`")
+        if listed.get(v) != ["excluded_actions"]:
+            findings.append(f"{v}: in restricted.read_actions, but not only in excluded_actions")
+        if values.count(v) > 1:
+            findings.append(f"{v}: listed more than once in restricted.read_actions")
+    return sorted({v for v in values if isinstance(v, str)}), findings
+
+
+def check(root: Path, use_opa: bool = False) -> tuple[list[str], int]:
+    findings: list[str] = []
+    rules = gatelib.load_yaml(root / RULES)
+    block = (rules or {}).get("admin_elevation")
+    if not isinstance(block, dict):
+        return [f"{RULES}: no admin_elevation block"], 0
+    listed: dict[str, list[str]] = {}
+    for key in LISTS:
+        values = block.get(key)
+        if not isinstance(values, list) or not values:
+            findings.append(f"{RULES}: admin_elevation.{key} is not a filled list")
+            continue
+        for v in values:
+            if not isinstance(v, str) or not re.fullmatch(NAME, v):
+                findings.append(f"{RULES}: admin_elevation.{key}: invalid action name {v!r}; it would void the block")
+            else:
+                listed.setdefault(v, []).append(key)
+    elevatable = block.get("elevatable_roles") or []
+    if not elevatable:
+        findings.append(f"{RULES}: admin_elevation.elevatable_roles is empty")
+    rego = (root / REST).read_text()
+    if NAME.replace("\\", "\\\\") not in rego:
+        findings.append(f"{REST}: admin_elevation_action_pattern differs from the pattern in this gate")
+    m = re.search(r"^admin_elevation_lifecycle_actions := \{(.*?)^\}", rego, re.M | re.S)
+    lifecycle = set(re.findall(r'"([^"]+)"', m.group(1))) if m else set()
+    if not lifecycle:
+        findings.append(f"{REST}: admin_elevation_lifecycle_actions not found")
+    for action, keys in sorted(listed.items()):
+        if len(keys) > 1:
+            findings.append(f"{action}: listed more than once ({', '.join(keys)})")
+        if action in lifecycle:
+            findings.append(f"{action}: a lifecycle action is always reachable and must not be listed")
+    restricted, found = restricted_reads(block, listed)
+    findings += found
+
+    modules = services(root)
+    declared = {Path(p).name.removesuffix(".yaml") for p in block.get("sandbox_manifests") or []}
+    if {m.removeprefix("openbank-") for m in modules} != declared:
+        findings.append(f"services accepting elevations {modules} differ from admin_elevation.sandbox_manifests {sorted(declared)}")
+    served: dict[str, list[Endpoint]] = {}
+    count = 0
+    for module in modules:
+        files = {str(p.relative_to(root)): p.read_text() for p in sorted((root / module / "src/main").rglob("*.kt"))}
+        known = constants({**files, ROLES: (root / ROLES).read_text()})
+        mine: list[Endpoint] = []
+        for path, text in files.items():
+            try:
+                mine += endpoints(path, text, known)
+            except Unreadable as e:
+                findings.append(f"{path}: cannot be read: {e}")
+        count += len(mine)
+        callable_by: dict[str, str] = {}
+        for e in mine:
+            named = sorted((e.roles or frozenset()) & set(elevatable))
+            if e.action is None:
+                if named:
+                    findings.append(f"{e.where}: served to {', '.join(named)} without @Authorize")
+                continue
+            served.setdefault(e.action, []).append(e)
+            if named:
+                callable_by.setdefault(e.action, f"{e.where}, @RolesAllowed {', '.join(named)}")
+            elif e.roles is OPEN and e.action not in MACHINE_ONLY:
+                callable_by.setdefault(e.action, f"{e.where}, no role restriction")
+        if use_opa:
+            try:
+                grants = policy_grants(root, module, rules, {e.action for e in mine if e.action}, elevatable)
+            except Unreadable as e:
+                findings.append(str(e))
+                grants = {}
+            for action, by in sorted(grants.items()):
+                callable_by.setdefault(action, f"policy allows {', '.join(sorted(by))}")
+                if action in MACHINE_ONLY:
+                    findings.append(f"{action}: MACHINE_ONLY, but the policy allows {', '.join(sorted(by))}")
+        for action, why in sorted(callable_by.items()):
+            if action not in listed and action not in lifecycle:
+                findings.append(f"{action}: not classified as read, write or excluded ({why})")
+    for action in restricted:
+        verbs = {e.verb for e in served.get(action, [])}
+        if not verbs:
+            findings.append(f"{action}: listed in restricted.read_actions, but no endpoint serves it")
+        elif verbs - SAFE:
+            findings.append(f"{action}: the restricted scope may re-open reads only, but {', '.join(sorted(verbs - SAFE))} serves it")
+    for action, keys in sorted(listed.items()):
+        verbs = {e.verb for e in served.get(action, [])}
+        if not verbs:
+            findings.append(f"{action}: listed in {keys[0]}, but no endpoint serves it")
+        elif "read_actions" in keys and verbs - SAFE:
+            findings.append(f"{action}: a READ action served by {', '.join(sorted(verbs - SAFE))}")
+        elif "write_actions" in keys and not verbs - SAFE:
+            findings.append(f"{action}: a WRITE action that only reads")
+    return findings, count
+
+
+def self_test(root: Path) -> int:
+    """Runs on a copy of the real subject, so a fixture cannot drift from the code it stands for."""
+    use_opa = shutil.which("opa") is not None
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td) / "base"
+        keep = [RULES, REST, AGENTS, ROLES]
+        # From the manifests, not services(): that reads every service's configuration, and the
+        # self-test may read only what gates.yaml declares in selftest_inputs.
+        manifests = gatelib.load_yaml(root / RULES)["admin_elevation"]["sandbox_manifests"]
+        keep += [str(p.relative_to(root)) for m in manifests for p in (root / m).parent.glob(
+            Path(m).name.removesuffix(".yaml").removesuffix("-service").replace("-", "_") + "_rest_ext.rego")]
+        for module in ("openbank-" + Path(m).name.removesuffix(".yaml") for m in manifests):
+            keep += [str(p.relative_to(root)) for p in (root / module / "src/main").rglob("*")
+                     if p.suffix == ".kt" or p.name == "application.yaml"]
+        for rel in keep:
+            if (root / rel).is_file():
+                (base / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(root / rel, base / rel)
+        case = "openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/case/LegalCaseResource.kt"
+        ext = "openbank-infra/gitops/components/legal-process/legal_process_rest_ext.rego"
+        one = '    @GET\n    @Path("/new")\n    {0}\n    fun added(): String = ""\n'
+
+        def resource(annotations: str, head: str = "@RolesAllowed(LEGAL_OFFICER)\n") -> dict:
+            return {"new": (head + 'internal class AddedResource {\n' + one.format(annotations) + "}\n")}
+
+        cases = [
+            ("unchanged tree", {}, None),
+            ("unclassified action", resource('@Authorize(action = "legal.case.added")'), "legal.case.added: not classified"),
+            ("unclassified, role on the method", resource(
+                '@RolesAllowed(Roles.ADMIN, LEGAL_COUNSEL)\n    @Authorize(action = "legal.case.added")',
+                '@RolesAllowed("ROLE_API")\n'), "legal.case.added: not classified"),
+            ("unclassified, multi-line roles", resource(
+                '@RolesAllowed(\n        Roles.ADMIN,\n        LEGAL_COUNSEL, // why\n    )\n    @Authorize(\n'
+                '        action = "legal.case.added",\n        resource = "#id",\n    )', ""), "legal.case.added: not classified"),
+            ("unclassified, no role restriction", resource('@Authorize(action = "legal.case.added")', "@Authenticated\n"),
+             "legal.case.added: not classified"),
+            ("no elevatable role", resource('@Authorize(action = "legal.case.added")', '@RolesAllowed("ROLE_API")\n'), None),
+            ("only in a comment", resource('// @Authorize(action = "legal.case.added")', '@RolesAllowed("ROLE_API")\n'), None),
+            ("no @Authorize", resource('@Produces("text/plain")'), "without @Authorize"),
+            ("no @Authorize, role on the method", resource("@RolesAllowed(LEGAL_OFFICER)", ""), "without @Authorize"),
+            ("action is a constant", resource("@Authorize(action = ADDED)"), "without a literal action"),
+            ("action is a template", resource('@Authorize(action = "legal.${X}")'), "without a literal action"),
+            ("unknown role constant", resource('@Authorize(action = "legal.case.browse")', "@RolesAllowed(SOMEONE)\n"), "does not resolve"),
+            ("direct policy call", {"new": "class X(private val pdp: PolicyDecisionPoint)\n"}, "PolicyDecisionPoint"),
+            ("bound to a property", {"new": '@Authorize(action = "legal.case.added")\nval x = 1\n'}, "not followed by a function"),
+            ("entry removed", {RULES: ("    - legal.reply.approve ", "    # legal.reply.approve ")}, "legal.reply.approve: not classified"),
+            ("entry removed from read", {RULES: ("    - legal.restriction.inspect\n", "")}, "legal.restriction.inspect: not classified"),
+            ("listed twice", {RULES: ("  write_actions:\n", "  write_actions:\n    - legal.case.inspect\n")}, "listed more than once"),
+            ("stale entry", {RULES: ("  write_actions:\n", "  write_actions:\n    - legal.case.gone\n")}, "no endpoint serves it"),
+            ("invalid name", {RULES: ("  write_actions:\n", "  write_actions:\n    - legal.Case.gone\n")}, "invalid action name"),
+            ("write listed as read", {RULES: ("  read_actions:\n", "  read_actions:\n    - balance.approval.decide\n")}, "a READ action served by PATCH"),
+            ("read listed as write", {RULES: ("  write_actions:\n", "  write_actions:\n    - account.search\n")}, "a WRITE action that only reads"),
+            ("lifecycle listed", {RULES: ("  write_actions:\n", "  write_actions:\n    - legal.admin-elevation.end\n")}, "must not be listed"),
+            ("list missing", {RULES: ("  write_actions:\n", "  other_actions:\n")}, "write_actions is not a filled list"),
+            ("manifest missing", {RULES: ("    - openbank-infra/gitops/components/balances/balance-service.yaml\n", "")}, "differ from"),
+            ("restricted re-opens an erasure", {RULES: [
+                ("  excluded_actions:\n", "  excluded_actions:\n    - legal.reply.withdraw\n"), ("    - legal.reply.withdraw\n    - legal.reply.requeue", "    - legal.reply.requeue"),
+                ("    read_actions:\n", "    read_actions:\n      - legal.reply.withdraw\n")]}, "only an action named `.read`"),
+            ("restricted erasure named as a read", {
+                "new": resource('@Authorize(action = "legal.evidence.read")')["new"].replace("@GET", "@DELETE"), RULES: [
+                ("  excluded_actions:\n", "  excluded_actions:\n    - legal.evidence.read\n"),
+                ("    read_actions:\n", "    read_actions:\n      - legal.evidence.read\n")]}, "re-open reads only, but DELETE serves it"),
+            ("restricted entry not excluded", {RULES: [("    read_actions:\n", "    read_actions:\n      - account.protected.read\n")]}, "not only in excluded_actions"),
+            ("restricted entry stale", {RULES: [("    read_actions:\n", "    read_actions:\n      - legal.gone.read\n")]}, "restricted.read_actions, but no endpoint"),
+            ("restricted entry invalid", {RULES: [("    read_actions:\n", "    read_actions:\n      - legal.Gone.read\n")]}, "it would void the list"),
+            ("restricted write list", {RULES: [("    read_actions:\n", "    write_actions:\n      - legal.reply.withdraw\n    read_actions:\n")]}, "unknown key write_actions"),
+            ("restricted list missing", {RULES: [("    read_actions:\n", "    other:\n")]}, "restricted.read_actions is not a filled list"),
+            ("policy pattern changed", {REST: ("a-zA-Z0-9-]*(", "a-z0-9-]*(")}, "differs from the pattern"),
+        ]
+        if use_opa:
+            cases += [
+                ("granted by policy only", {**resource('@Authorize(action = "legal.case.added")', '@RolesAllowed("ROLE_API")\n'),
+                    ext: ('	"legal.case.create": legal_case_write_roles,\n',
+                          '	"legal.case.create": legal_case_write_roles,\n	"legal.case.added": legal_case_write_roles,\n')},
+                 "legal.case.added: not classified as read, write or excluded (policy allows"),
+                ("machine route opened to people", {ext: ('	not admin_elevation_verifier\n', '	not admin_elevation_verifier\n	false\n'),
+                    "append": (ext, '\nallowed_reasons contains "opened" if input.action == "legal.admin-elevation.use.record"\n')},
+                 "MACHINE_ONLY, but the policy allows"),
+            ]
+        bad = 0
+        for name, edits, expected in cases:
+            undo = {}
+            for rel, change in edits.items():
+                if rel == "new":
+                    rel, text = str(Path(case).with_name("AddedResource.kt")), change
+                elif rel == "append":
+                    rel, text = change[0], (base / change[0]).read_text() + change[1]
+                else:
+                    text = (base / rel).read_text()
+                    steps = change if isinstance(change, list) else [change]
+                    missing = False
+                    for old, new in steps:
+                        missing |= old not in text
+                        text = text.replace(old, new, 1)
+                    if missing:
+                        print(f"FAIL {name}: the text to change is not in {rel}")
+                        bad += 1
+                        continue
+                undo.setdefault(rel, (base / rel).read_text() if (base / rel).exists() else None)
+                (base / rel).write_text(text)
+            findings, _ = check(base, use_opa)
+            ok = not findings if expected is None else any(expected in f for f in findings)
+            bad += not ok
+            print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": expected {expected!r}, got {findings[:3]}"))
+            for rel, text in undo.items():
+                (base / rel).unlink() if text is None else (base / rel).write_text(text)
+    print(f"{len(cases)} cases, {bad} failed" + ("" if use_opa else "; opa is not installed, the policy cases did not run"))
+    return 1 if bad else 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=".")
+    ap.add_argument("--require-opa", action="store_true", help="also ask the real policy; fails without opa")
+    ap.add_argument("--self-test", action="store_true")
+    a = ap.parse_args()
+    root = Path(a.root).resolve()
+    if a.require_opa and shutil.which("opa") is None:
+        print("::error::--require-opa: opa is not on PATH")
+        return 1
+    if a.self_test:
+        return self_test(root)
+    findings, count = check(root, a.require_opa)
+    gatelib.subjects(count, "endpoints in services that accept admin elevations")
+    for f in findings:
+        print(f"::error::{f}")
+    if findings:
+        print("Decide each action in rules.yaml: admin_elevation (read_actions, write_actions or excluded_actions).")
+        return 1
+    print(f"{count} endpoints read, every action an elevatable role may call is classified"
+          + (" (policy asked too)" if a.require_opa else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -23,6 +23,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.sql.ResultSet
 import java.time.Duration
 import java.util.UUID
 import javax.sql.DataSource
@@ -192,16 +193,19 @@ class AdminElevationRestrictedApprovalHttpTest {
     }
 
     /** The injected store asks audit-service for the external head, which no test here runs. */
-    @Suppress("NestedBlockDepth")
-    private fun verifyChainAgainstCommittedOutbox(): Long? = PostgresAdminElevationStore(dataSource) {
-        dataSource.connection.use { db ->
-            db.createStatement().use { statement ->
-                statement.executeQuery(
-                    "SELECT seq, hash FROM legal_admin_elevation_anchor_outbox ORDER BY seq DESC LIMIT 1",
-                ).use { if (it.next()) AdminElevationAnchor(it.getLong(1), it.getString(2)) else null }
-            }
+    private fun verifyChainAgainstCommittedOutbox(): Long? =
+        PostgresAdminElevationStore(dataSource, ::committedAnchor).verifyChain()
+
+    private fun committedAnchor(): AdminElevationAnchor? = dataSource.connection.use { db ->
+        db.createStatement().use { statement ->
+            statement.executeQuery(
+                "SELECT seq, hash FROM legal_admin_elevation_anchor_outbox ORDER BY seq DESC LIMIT 1",
+            ).use { it.toAnchor() }
         }
-    }.verifyChain()
+    }
+
+    private fun ResultSet.toAnchor(): AdminElevationAnchor? =
+        if (next()) AdminElevationAnchor(getLong(1), getString(2)) else null
 
     private fun backdate(id: UUID) = dataSource.connection.use { db ->
         db.prepareStatement(

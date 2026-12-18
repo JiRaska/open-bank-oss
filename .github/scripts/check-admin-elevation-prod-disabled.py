@@ -123,6 +123,7 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
     "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/AuthorizeInterceptor.kt":
         ("name of an identity attribute", ()),
     ".github/scripts/check-admin-elevation-prod-disabled.py": ("this gate and its fixtures", ()),
+    ".github/scripts/check-admin-elevation-actions.py": ("finds the services that configure elevation; sets nothing", ()),
     "docs/adr/0406-just-in-time-admin-elevation-into-legal-roles.md": ("the decision record", ()),
     f"{SERVICE}/resources/db/migration/V12__admin_legal_elevation.sql": ("rollback comment", ()),
     f"{SERVICE}/resources/openapi.yaml": ("endpoint description", ()),
