@@ -26,8 +26,15 @@ JAVA_TOOL_OPTIONS, a whitespace-separated properties line, a value-only JSON6902
       concerns a service declaring the flag is a finding: it can flip the flag without naming it.
   (c) Every declared sandbox manifest must exist (a renamed one would leave the allow-list empty).
 
-Exempt: the declared sandbox manifests, this gate (its self-test fixtures live in it), and
-`src/test/` trees, which never ship. The service additionally refuses to boot with elevation on
+  (d) `openbank.deployment.environment` may be set to `sandbox` (or to anything that is not a plain
+      other name) only in a sandbox manifest: the runtime backstop below trusts it.
+  (e) Nothing is skipped silently. There is no size limit, binary files are scanned with NUL bytes
+      removed (which also reads UTF-16), an unreadable file is a finding, and a symlink is a
+      finding when it reaches a sandbox manifest or any file naming the flag, or when it is broken
+      or leaves the repository from a deployable tree (openbank-infra/, service resources).
+
+Exempt: the declared sandbox manifests, this gate (its self-test fixtures live in it), and module
+test trees (`openbank-<module>/src/test/`, never openbank-infra/), which never ship. The service additionally refuses to boot with elevation on
 unless `openbank.deployment.environment` is `sandbox` (AdminElevationSettings), the runtime
 backstop for anything a static scan cannot see.
 
@@ -62,7 +69,7 @@ SPELLING = re.compile(rf"(?:(?<=-D)|(?<![A-Za-z0-9])){CORE}(?![A-Za-z0-9])", re.
 # A whole flattened key that IS the flag, optionally under a profile.
 KEY = re.compile(rf"(?:%[\w,-]+{SEP}|_[A-Za-z0-9]+_)*{CORE}", re.I)
 FALSE = re.compile(r"""^\s*(["'`]?)(false|\$\{[^}]*:\s*false\s*\})\1(?=$|[\s,;}\])\\])""", re.I)
-COMMENT = ("#", "//", "--", "/*", "*", "!", "<!--", ";")
+COMMENT = ("#", "//", "-- ", "/*", "*", "!", "<!--", ";")
 ASSIGN = re.compile(r"^\s*(?:[:=]|to\s)")
 KEY_POSITION = re.compile(r"^\s*(?:-\s+)?(?:export\s+)?(?:-D)?(?:%[\w,-]+\.|_[A-Za-z0-9]+_)?$", re.I)
 NAME_POSITION = re.compile(r"""(?:^|[\s{,(\-])["']?name["']?\s*[:=]\s*["']?(?:_[A-Za-z0-9]+_|%[\w,-]+\.)?$""")
@@ -70,7 +77,15 @@ NAME_POSITION = re.compile(r"""(?:^|[\s{,(\-])["']?name["']?\s*[:=]\s*["']?(?:_[
 ENV_INDEX_PATCH = re.compile(
     r"""(?:^\s*(?:-\s*)?["']?path["']?\s*:\s*["']?|"path"\s*:\s*")[^\s"']*/env/\d+/value\b""", re.M)
 NESTED_KEY = re.compile(r"admin-elevation(?:\.enabled)?[\"']?\s*:", re.I)
-MAX_BYTES = 5_000_000
+DEPLOY_ENV = "OPENBANK_DEPLOYMENT_ENVIRONMENT"
+DEPLOY_PROP = "openbank.deployment.environment"
+DEPLOY_CORE = SEP.join(["openbank", "deployment", "environment"])
+DEPLOY_SPELLING = re.compile(rf"(?:(?<=-D)|(?<![A-Za-z0-9])){DEPLOY_CORE}(?![A-Za-z0-9])", re.I)
+DEPLOY_KEY = re.compile(rf"(?:%[\w,-]+{SEP}|_[A-Za-z0-9]+_)*{DEPLOY_CORE}", re.I)
+DEPLOY_NESTED = re.compile(r"deployment(?:\.environment)?[\"']?\s*:", re.I)
+PLAIN = re.compile(r"""^\s*(["'`]?)([\w-]*)\1(?=$|[\s,;}\])\\])""")
+TEST_TREE = re.compile(r"openbank-(?!infra/)[^/]+/src/test/.+")
+DEPLOYABLE = re.compile(r"openbank-infra/.*|openbank-[^/]+/src/main/resources/.*")
 MAX_DEPTH = 64
 
 
@@ -82,6 +97,14 @@ def literally_false(value) -> bool:
     return bool(FALSE.match(str(value)))
 
 
+def not_sandbox(value) -> bool:
+    """A plain name other than sandbox. Expressions and templates are undecidable: not accepted."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return True
+    m = PLAIN.match(str(value))
+    return bool(m) and m.group(2).lower() != "sandbox"
+
+
 def flatten(node, path: str = "", depth: int = 0, out: list | None = None) -> list:
     """(dotted key, value) for every leaf, plus env entries {name, value} as (name, value)."""
     out = [] if out is None else out
@@ -90,8 +113,8 @@ def flatten(node, path: str = "", depth: int = 0, out: list | None = None) -> li
         return out
     if isinstance(node, dict):
         name = node.get("name")
-        if isinstance(name, str) and KEY.fullmatch(name.strip()):
-            out.append((name, node["valueFrom"] if "valueFrom" in node else node.get("value", False)))
+        if isinstance(name, str) and (KEY.fullmatch(name.strip()) or DEPLOY_KEY.fullmatch(name.strip())):
+            out.append((name, "${valueFrom}" if "valueFrom" in node else node.get("value", False)))
         for key, value in node.items():
             child = f"{path}.{key}" if path else str(key)
             if isinstance(value, (dict, list)):
@@ -114,7 +137,7 @@ def parse_documents(text: str) -> list | None:
         return None
 
 
-def structured_findings(text: str) -> list[str]:
+def structured_findings(text: str, key_re=KEY, accepted=literally_false) -> list[str]:
     """Literal-false rule over parsed YAML/JSON, catching nested and partially nested keys."""
     docs = parse_documents(text)
     if docs is None:
@@ -125,7 +148,7 @@ def structured_findings(text: str) -> list[str]:
     found = []
     for doc in docs:
         for key, value in flatten(doc):
-            if KEY.fullmatch(str(key).strip()) and not literally_false(value):
+            if key_re.fullmatch(str(key).strip()) and not accepted(value):
                 found.append(f"{key} = {value!r}")
     return found
 
@@ -159,32 +182,33 @@ def env_entry_value(lines: list[str], i: int) -> str | None:
     return None
 
 
-def textual_findings(text: str) -> list[str]:
+def textual_findings(text: str, spelling=SPELLING, accepted=literally_false) -> list[str]:
     found = []
     lines = text.replace("\\n", "\n").splitlines()
     for i, raw in enumerate(lines):
         line = raw.rstrip()
         if line.lstrip().startswith(COMMENT) and not line.lstrip().startswith("-D"):
             continue
-        for m in SPELLING.finditer(line):
+        for m in spelling.finditer(line):
             before, rest = line[: m.start()], line[m.end():]
             rest_unquoted = rest.lstrip("\"'`")
             if re.search(r"\$\{\s*$", before):  # ${FLAG:default} / ${FLAG}
-                if rest.startswith("}") or literally_false(rest[1:] and "${x" + rest):
+                default = rest[1:].partition("}")[0] if rest.startswith(":") else "?"
+                if rest.startswith("}") or accepted(default):
                     continue
-                found.append(f"line {i + 1}: default of {m.group(0)} is not literally false")
+                found.append(f"line {i + 1}: default of {m.group(0)} is not an accepted value")
             elif ASSIGN.match(rest_unquoted):
                 value = re.sub(r"^\s*(?:[:=]|to\s)\s*", "", rest_unquoted)
-                if not literally_false(value):
+                if not accepted(value):
                     found.append(f"line {i + 1}: {m.group(0)} assigned {value.strip()[:40]!r}")
             elif KEY_POSITION.match(before) and re.match(r"^[ \t]+\S", rest_unquoted):
                 value = rest_unquoted.strip()
-                if not literally_false(value):
+                if not accepted(value):
                     found.append(f"line {i + 1}: {m.group(0)} set (whitespace separator) to {value[:40]!r}")
             elif NAME_POSITION.search(before):
                 d = re.search(r"defaultValue\s*=\s*(\S+?)\s*[,)]", rest)
                 value = d.group(1) if d else env_entry_value(lines, i)
-                if value is not None and not literally_false(value.strip().rstrip("},")):
+                if value == "valueFrom" or (value is not None and not accepted(value.strip().rstrip("},"))):
                     found.append(f"line {i + 1}: env entry {m.group(0)} has value {value.strip()[:40]!r}")
             # otherwise: the flag is merely named (prose, a `flag:` declaration)
     return found
@@ -196,7 +220,7 @@ def text_files(root: Path) -> list[Path]:
             ["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "-z"],
             check=True, capture_output=True,
         ).stdout.decode()
-        rels = [r for r in out.split("\0") if r]
+        rels = sorted({r for r in out.split("\0") if r})  # an unmerged path is listed per stage
         if rels:
             return [root / r for r in rels]
     except (OSError, subprocess.CalledProcessError):
@@ -205,15 +229,36 @@ def text_files(root: Path) -> list[Path]:
 
 
 def read_text(path: Path) -> str | None:
+    """Content with NUL bytes removed, whatever the size; None when it is not a readable file."""
     try:
-        if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_BYTES:
-            return None
-        data = path.read_bytes()
+        return path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="replace")
     except OSError:
         return None
-    if b"\0" in data[:8192]:
-        return None
-    return data.decode("utf-8", errors="replace")
+
+
+def is_binary(path: Path) -> bool:
+    return b"\0" in path.read_bytes()
+
+
+def symlink_finding(path: Path, root: Path, sandbox: set[str], files: list[Path]) -> str | None:
+    """Why this symlink is a finding, or None. Its target is judged as if it lived at the link."""
+    deployable = DEPLOYABLE.fullmatch(path.relative_to(root).as_posix())
+    base = root.resolve()
+    try:
+        target = path.resolve(strict=True)
+        rel = target.relative_to(base).as_posix()
+    except (OSError, RuntimeError, ValueError):
+        return "symlink is broken or leaves the repository" if deployable else None
+    reached = [rel] if target.is_file() else [
+        f.relative_to(root).as_posix() for f in files
+        if rel == "." or f.relative_to(root).as_posix().startswith(f"{rel}/")]
+    for item in reached:
+        if item in sandbox:
+            return f"symlink reaches the sandbox manifest {item}"
+        if item != SELF and not TEST_TREE.fullmatch(item) and not (root / item).is_symlink():
+            if SPELLING.search(read_text(root / item) or ""):
+                return f"symlink reaches {item}, which names the flag"
+    return None
 
 
 def service_slug(config: Path, root: Path) -> str:
@@ -247,19 +292,36 @@ def check(root: Path) -> tuple[list[str], int]:
 
     for path in files:
         rel = path.relative_to(root).as_posix()
-        if rel in sandbox or rel == SELF or "/src/test/" in f"/{rel}":
+        if rel in sandbox and not path.is_symlink():
             continue
+        if rel == SELF or TEST_TREE.fullmatch(rel):
+            continue
+        if path.is_symlink():
+            reason = symlink_finding(path, root, sandbox, files)
+            if reason:
+                findings.append(f"{rel}: {reason}")
+            continue
+        if not path.is_file():
+            continue  # a directory, or a tracked file deleted from the working tree
         text = read_text(path)
         if text is None:
+            findings.append(f"{rel}: cannot be read, so it cannot be cleared")
             continue
         low = text.lower()
         hits: list[str] = []
         if "elevation" in low and SPELLING.search(text):
             hits += textual_findings(text)
+            if is_binary(path):
+                hits.append("binary file names the flag")
         # YAML keys are matched verbatim by SmallRye (only env names are normalised), so the nested
         # form needs the hyphenated segment as a key somewhere in the text.
         if "admin-elevation" in low and NESTED_KEY.search(text):
             hits += structured_findings(text)
+        if "deployment" in low and "environment" in low and "openbank" in low:
+            if DEPLOY_SPELLING.search(text):
+                hits += textual_findings(text, DEPLOY_SPELLING, not_sandbox)
+            if DEPLOY_NESTED.search(text) and "sandbox" in low and parse_documents(text) is not None:
+                hits += structured_findings(text, DEPLOY_KEY, not_sandbox)
         if declaring and "/env/" in text and ENV_INDEX_PATCH.search(text):
             context = text
             for sib in ("kustomization.yaml", "kustomization.yml", "Kustomization"):
@@ -287,6 +349,10 @@ spec:
 """
 
 REAL_SANDBOX_PATH = "openbank-infra/gitops/components/legal-process/legal-process-service.yaml"
+
+
+class Link(str):
+    """A self-test fixture that is a symlink to this target."""
 
 
 def self_test() -> int:
@@ -374,7 +440,43 @@ def self_test() -> int:
           kz: "resources: [../../../components/x]\n"}, 1),
         ("bypass 7: *.yaml.tpl fails", rules, app_ok,
          {**sb, "openbank-infra/gitops/prod.yaml.tpl": f'env:\n  - {{name: {ENV}, value: "{{{{ .on }}}}"}}\n'}, 1),
+        # Exemption and skip holes: each must fail.
+        ("src/test path under openbank-infra is not exempt", rules, app_ok,
+         {**sb, "openbank-infra/src/test/prod.yaml": sandbox}, 1),
+        ("src/test segment deeper in a module is not exempt", rules, app_ok,
+         {**sb, "openbank-x-service/src/main/resources/src/test/a.properties": f"{PROP}=true\n"}, 1),
+        ("deployment environment sandbox outside the sandbox manifests fails", rules, app_ok,
+         {**sb, "openbank-infra/gitops/prod.yaml": f"env:\n  - {{name: {DEPLOY_ENV}, value: sandbox}}\n"}, 1),
+        ("nested openbank.deployment.environment sandbox fails", rules,
+         {"openbank": {**app_ok["openbank"], "deployment": {"environment": "sandbox"}}}, sb, 1),
+        ("deployment environment defaulting to sandbox fails", rules, app_ok,
+         {**sb, app_props: f"{DEPLOY_PROP}=${{{DEPLOY_ENV}:sandbox}}\n"}, 1),
+        ("deployment environment from valueFrom fails closed", rules, app_ok,
+         {**sb, "openbank-infra/gitops/prod.yaml":
+          f"env:\n  - name: {DEPLOY_ENV}\n    valueFrom: {{configMapKeyRef: {{name: a, key: b}}}}\n"}, 1),
+        ("symlink to a sandbox manifest fails", rules, app_ok,
+         {**sb, "openbank-infra/gitops/prod.yaml": Link("sandbox.yaml")}, 1),
+        ("symlink to a directory holding a sandbox manifest fails", rules, app_ok,
+         {**sb, "openbank-infra/prod": Link("gitops")}, 1),
+        ("symlink to a file naming the flag fails", rules, app_ok,
+         {**sb, "docs/x.txt": f"see {PROP}.\n", "openbank-infra/gitops/prod.yaml": Link("../../docs/x.txt")}, 1),
+        ("broken symlink in a deployable tree fails", rules, app_ok,
+         {**sb, "openbank-infra/gitops/prod.yaml": Link("nowhere.yaml")}, 1),
+        ("file over 5 MB enabling fails", rules, app_ok,
+         {**sb, "openbank-infra/gitops/big.yaml": "# pad\n" * 900_000 + sandbox}, 1),
+        ("file with a NUL byte enabling fails", rules, app_ok,
+         {**sb, app_props: f"a=\0\n{PROP}=true\n"}, 1),
+        ("UTF-16 file enabling fails", rules, app_ok,
+         {**sb, app_props: f"{PROP}=true\n".encode("utf-16")}, 1),
         # What must stay clean.
+        ("a module's own src/test tree stays exempt", rules, app_ok,
+         {**sb, "openbank-x-service/src/test/resources/application.properties":
+          f"{PROP}=true\n{DEPLOY_PROP}=sandbox\n"}, 0),
+        ("deployment environment production passes", rules, app_ok,
+         {**sb, "openbank-infra/gitops/prod.yaml": f"env:\n  - {{name: {DEPLOY_ENV}, value: production}}\n"}, 0),
+        ("harmless symlink, large file and binary pass", rules, app_ok,
+         {**sb, "openbank-infra/a.yaml": "a: 1\n", "openbank-infra/b.yaml": Link("a.yaml"),
+          "openbank-infra/big.yaml": "# pad\n" * 900_000, "openbank-infra/x.bin": b"\0\1\2"}, 0),
         ("literal false in every spelling passes", rules, app_ok,
          {**sb, app_props: f"{PROP}=false\n%prod.{PROP} false\n",
           "openbank-infra/gitops/p.yaml": f'env:\n  - {{name: _PROD_{ENV}, value: "false"}}\n'
@@ -398,7 +500,12 @@ def self_test() -> int:
             app_path.write_text(yaml.safe_dump(app))
             for rel, content in files.items():
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
-                (root / rel).write_text(content)
+                if isinstance(content, Link):
+                    (root / rel).symlink_to(content)
+                elif isinstance(content, bytes):
+                    (root / rel).write_bytes(content)
+                else:
+                    (root / rel).write_text(content)
             findings, declared = check(root)
             got = 1 if findings else 0
             ok = got == expect and (expect == 1 or declared >= 1)

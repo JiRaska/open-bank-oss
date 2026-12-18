@@ -4739,13 +4739,13 @@ gates:
     rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the flag is the only thing keeping that a sandbox-only debugging aid."
     review_after: "2027-06-30"
     verified: >-
-      The repository and 37 self-test cases passed on 2026-12-18. The gate is fail-closed: any
-      spelling of the flag assigned anything but a literal false, in any text file outside the
-      sandbox allow-list, is a finding, as is an index-addressed env value patch for a service
-      declaring the flag. One self-test case per known bypass (profile-prefixed flat keys,
-      application.properties, profile env vars, -D options, whitespace-separated properties,
-      value-only JSON6902 patches, template extensions) fails as expected. Stubbing out the text
-      scan fails 19 cases; stubbing out the patch check fails both patch cases.
+      The repository and 53 self-test cases passed on 2026-12-18. Outside the sandbox allow-list,
+      any spelling of the flag assigned anything but a literal false is a finding, as are an
+      index-addressed env value patch for a declaring service, a sandbox deployment environment,
+      and a symlink reaching a sandbox manifest or a file naming the flag. Files are scanned
+      whatever their size or encoding. Each known bypass has a case; removing the text scan, the
+      patch check, the test-tree anchoring, the environment check, the symlink check, or the
+      large and binary file scan turns the matching cases red.
     budget_seconds: 20
     min_subjects: 1                      # application.yaml files declaring the flag, 1 at introduction (legal-process)
     run: |
