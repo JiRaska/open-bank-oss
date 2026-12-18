@@ -31,7 +31,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jboss.logging.Logger
-import java.util.concurrent.ConcurrentHashMap
 
 /** The collaborators [ProductShadowService] reads from; grouped so the constructor stays under detekt's limit. */
 data class ProductShadowSources(
@@ -65,9 +64,8 @@ class ProductShadowService(
     private val recorder: ProductShadowRecorder,
     private val meters: MeterRegistry? = null,
 ) {
-    /** Only the copy being verified right now, for the loader's source; removed again after every load. */
-    private val inFlight = ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>()
-    private val loader = verifier?.let { PinnedRevisionLoader({ pin -> inFlight[pin] }, it, meters) }
+    /** No source: every load names the exact copy it verifies ([loadVerified]). */
+    private val loader = verifier?.let { PinnedRevisionLoader({ null }, it, meters) }
     private val log = Logger.getLogger(ProductShadowService::class.java)
 
     /** Enqueues newly committed openings; each is counted as a queued input. */
@@ -199,7 +197,7 @@ class ProductShadowService(
             ?: return notComparable(ShadowNotComparable.VERIFICATION_FAILED, label = PIN_MISMATCH)
         seedStoredCutover(verifier, sources.copies, pin, stored)
         val revision = try {
-            loadVerified(loader, inFlight, pin, copy)
+            loadVerified(loader, pin, copy)
         } catch (e: PinnedRevisionUnavailableException) {
             return if (e.outcome == RevisionLoadOutcome.VERIFIER_UNAVAILABLE) {
                 notComparable(ShadowNotComparable.VERIFIER_UNAVAILABLE, retry = true)
@@ -295,22 +293,11 @@ internal suspend fun seedStoredCutover(
 }
 
 /**
- * The pure, blocking loader call, off the event loop. The unverified copy is visible to the loader only for
- * this call ([inFlight] is the loader's source): a body that fails verification is never left behind.
+ * The pure, blocking loader call, off the event loop. It verifies THIS [copy], also when the revision is already
+ * cached from a different one, so what is stored afterwards is always what was verified.
  */
-internal suspend fun loadVerified(
-    loader: PinnedRevisionLoader,
-    inFlight: ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>,
-    pin: RevisionIdentity,
-    copy: SignedRevisionCopy,
-) = withContext(Dispatchers.IO) {
-    inFlight[pin] = copy
-    try {
-        loader.load(pin)
-    } finally {
-        inFlight.remove(pin, copy)
-    }
-}
+internal suspend fun loadVerified(loader: PinnedRevisionLoader, pin: RevisionIdentity, copy: SignedRevisionCopy) =
+    withContext(Dispatchers.IO) { loader.load(pin, copy) }
 
 /** The item's terminal completion and the per-rule metrics to emit once it is written. */
 private fun ProductShadowService.Companion.record(

@@ -24,6 +24,9 @@ import io.quarkus.runtime.Startup
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.Base64
 import java.util.Optional
 import java.util.UUID
@@ -51,13 +54,16 @@ class IrDualSignatureConsumerTest {
         accepted: String? = "$LEGACY,$V2",
         dualRequired: String? = V2,
         trusted: String? = "$ML_DSA:${Base64.getEncoder().encodeToString(mlDsa.publicKey.encoded)}",
+        keyId: String = LEGACY,
+        legacyIds: String? = LEGACY,
     ) = ProductShadowWiring(
         mode = "hmac",
         keys = IrVerificationKeys(
-            keyId = LEGACY,
+            keyId = keyId,
             acceptedKeyIds = Optional.ofNullable(accepted),
             dualRequiredKeyIds = Optional.ofNullable(dualRequired),
             mlDsaTrustedKeys = Optional.ofNullable(trusted),
+            legacyKeyIds = Optional.ofNullable(legacyIds),
         ),
         hmacSecret = Optional.of(SECRET),
         baoAddress = "https://openbao.invalid:8203",
@@ -150,14 +156,46 @@ class IrDualSignatureConsumerTest {
             .isInstanceOf(IllegalArgumentException::class.java)
     }
 
-    /** [IrVerificationKeys] is `@Startup`: refusing here is refusing to boot, in every verification mode. */
+    private fun refusesToStart(call: () -> Unit) {
+        assertThatThrownBy { call() }.isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    /** One case per bad list, so each is reported on its own. */
+    @ParameterizedTest(name = "dual-required-key-ids=[{0}]")
+    @NullSource
+    @ValueSource(strings = ["", "  ", ",", "product-ir-publish-v22", LEGACY])
+    fun `an extra accepted key that is not dual-required refuses to start`(dualRequired: String?) {
+        refusesToStart { wiring(dualRequired = dualRequired) }
+        // The same without any ML-DSA trust configured.
+        refusesToStart { wiring(dualRequired = dualRequired, trusted = null) }
+    }
+
     @Test
-    fun `an extra accepted key that is not dual-required refuses to start`() {
-        for (dualRequired in listOf(null, "", "  ", ",", "product-ir-publish-v22", LEGACY)) {
-            assertThatThrownBy { wiring(dualRequired = dualRequired) }
-                .describedAs("dual-required-key-ids=%s", dualRequired)
-                .isInstanceOf(IllegalArgumentException::class.java)
-        }
+    fun `key-id set to the v2 key with trusted ML-DSA keys but no marker refuses to start`() {
+        refusesToStart { wiring(accepted = null, dualRequired = null, keyId = V2) }
+        // Declaring v2 legacy does not help: trusted ML-DSA keys need a dual-required key.
+        refusesToStart { wiring(accepted = null, dualRequired = null, keyId = V2, legacyIds = V2) }
+    }
+
+    @Test
+    fun `key-id set to the v2 key without any ML-DSA trust refuses to start`() {
+        refusesToStart { wiring(accepted = null, dualRequired = null, trusted = null, keyId = V2) }
+    }
+
+    @Test
+    fun `v2 as the only key works once it is marked, and refuses a stripped revision`() {
+        val w = wiring(accepted = null, keyId = V2)
+        load(v2.sign(pin), mlDsa.signMlDsa(pin), w)
+        refused { load(v2.sign(pin), null, w) }
+    }
+
+    /**
+     * [IrVerificationKeys] is `@Startup`, so refusing in its constructor is refusing to boot. This test proves the
+     * annotation only, NOT a failing application start: that needs a Quarkus profile of its own (#18722), and was
+     * proven by hand by starting the application with v2 accepted and unmarked.
+     */
+    @Test
+    fun `the key set is validated by an eager startup bean`() {
         assertThat(IrVerificationKeys::class.java.isAnnotationPresent(Startup::class.java)).isTrue()
     }
 

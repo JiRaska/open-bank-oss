@@ -374,6 +374,9 @@ openbank:
         mode: "${ACCOUNT_PRODUCT_SHADOW_VERIFICATION_MODE:disabled}"
         key-id: "${ACCOUNT_PRODUCT_SHADOW_VERIFICATION_KEY_ID:product-ir-publish}"
         # ADR-0403 D5 (#18533). Optional, deliberately no empty default here (unset = classical-only on key-id):
+        #   legacy-key-ids         the ids that may verify without an ML-DSA-87 half; default product-ir-publish.
+        #                          NEVER list the dual format's key. An accepted id that is neither here nor in
+        #                          dual-required-key-ids refuses the boot, key-id included
         #   accepted-key-ids       comma list of classical key ids a revision may be signed under
         #                          (env OPENBANK_ACCOUNT_PRODUCT_SHADOW_VERIFICATION_ACCEPTED_KEY_IDS); any other id is invalid
         #   dual-required-key-ids  the key marker: accepted ids whose revisions MUST carry a valid ML-DSA-87 half

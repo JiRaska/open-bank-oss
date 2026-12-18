@@ -103,7 +103,13 @@ class ProductShadowServiceTest {
             finds++
             return rows[revisionId]
         }
-        override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
+
+        /** This many writes fail before the store works. */
+        var failStores = 0
+        override suspend fun store(copy: StoredRevisionIr): StoredRevisionIr {
+            if (failStores-- > 0) error("database down")
+            return rows.getOrPut(copy.revisionId) { copy }
+        }
         override suspend fun firstDualRevisionNumber(productCode: String) =
             rows.values.filter { it.mlDsa != null && it.identity?.productCode == productCode }
                 .minOfOrNull { it.identity!!.revisionNumber }
@@ -452,5 +458,19 @@ class ProductShadowServiceTest {
             run(store, 1) { it.copy(signature = v2.sign(it.identity!!), mlDsa = mlDsa.signMlDsa(it.identity!!)) },
         ).isEqualTo("AGREED")
         assertThat(run(store, 2, classicalOnly)).isEqualTo("VERIFICATION_FAILED")
+    }
+
+    @Test
+    fun `after a failed write, a different second answer is verified itself and never stored`() {
+        val first = ShadowFixtures.opening()
+        val world = World(first, first.copy(accountId = UUID.randomUUID()))
+        val good = ShadowFixtures.signed(first.pin.revisionId.toString())
+        val forger = HmacIrSigner("another-secret-of-sufficient-length".toByteArray(), good.signature!!.keyId)
+        val answers = ArrayDeque(listOf(good, good.copy(signature = forger.sign(good.identity!!))))
+        val copies = Copies().apply { failStores = 1 }
+        drain(service(world, { answers.removeFirst() }, copies = copies))
+        assertThat(world.retried.values).containsExactly(ProductShadowService.TRANSIENT_FAILURE)
+        assertThat(world.completed.values.single().outcome).isEqualTo("VERIFICATION_FAILED")
+        assertThat(copies.rows).describedAs("an unverified copy is never stored").isEmpty()
     }
 }

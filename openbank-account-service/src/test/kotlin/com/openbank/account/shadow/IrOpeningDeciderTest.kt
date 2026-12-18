@@ -44,7 +44,13 @@ class IrOpeningDeciderTest {
     private class Copies : RevisionIrCopyPort {
         val rows = mutableMapOf<String, StoredRevisionIr>()
         override suspend fun find(revisionId: String): StoredRevisionIr? = rows[revisionId]
-        override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
+
+        /** This many writes fail before the store works. */
+        var failStores = 0
+        override suspend fun store(copy: StoredRevisionIr): StoredRevisionIr {
+            if (failStores-- > 0) error("database down")
+            return rows.getOrPut(copy.revisionId) { copy }
+        }
         override suspend fun firstDualRevisionNumber(productCode: String) =
             rows.values.filter { it.mlDsa != null && it.identity?.productCode == productCode }
                 .minOfOrNull { it.identity!!.revisionNumber }
@@ -188,5 +194,20 @@ class IrOpeningDeciderTest {
         val dual = ShadowFixtures.signed("00000000-0000-0000-0000-0000000000d1")
         copies.rows[dual.revisionId] = dual.copy(mlDsa = mlDsa.signMlDsa(dual.identity!!))
         assertThat(decide()).isEqualTo(IrOpeningOutcome.Refused(IrOpeningRefusal.VERIFICATION_FAILED))
+    }
+
+    @Test
+    fun `after a failed write, a different second answer is verified itself and never stored`() {
+        val opening = ShadowFixtures.opening()
+        val good = ShadowFixtures.signed(opening.pin.revisionId.toString())
+        val forger = HmacIrSigner("another-secret-of-sufficient-length".toByteArray(), good.signature!!.keyId)
+        val answers = ArrayDeque(listOf(good, good.copy(signature = forger.sign(good.identity!!)), good))
+        val copies = Copies().apply { failStores = 1 }
+        val decider = decider({ answers.removeFirst() }, copies = copies)
+        assertThat(decide(decider, opening)).isEqualTo(IrOpeningOutcome.Refused(IrOpeningRefusal.RESOLUTION_FAILED))
+        assertThat(decide(decider, opening)).isEqualTo(IrOpeningOutcome.Refused(IrOpeningRefusal.VERIFICATION_FAILED))
+        assertThat(copies.rows).describedAs("an unverified copy is never stored").isEmpty()
+        assertThat(decide(decider, opening)).isInstanceOf(IrOpeningOutcome.Allowed::class.java)
+        assertThat(copies.rows.values).containsExactly(good)
     }
 }
