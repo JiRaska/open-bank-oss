@@ -118,7 +118,11 @@ Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalS
 | A caller assumes another administrator's grant or gains a legal role from browser data | The server binds the database grant to the authenticated human administrator's token subject. Only the server-created identity attribute supplies elevation details to policy. | `AdminElevationHttpTest`, `AdminElevationAttributesTest` |
 | An elevated request proceeds when policy data is absent or invalid | Policy checks the required elevation configuration and validates the granted roles, scope and expiry before admitting application actions. The existing administrator lifecycle authorization covers ending a grant. | Shared and Legal Process OPA policy tests |
 | An elevated request proceeds using a stale grant after revocation or expiry | Admission confirms the current grant and records its audit event in the same transaction, serialized with revocation. A failed eligibility check refuses the request before the resource handler. | `AdminElevationStoreTest`, `AdminElevationHttpTest` |
-| An administrator keeps an elevated capability active in production | The feature defaults off. The manifest guard checks the sandbox-only enablement and the service rejects production ISDS configuration with elevation enabled. | `admin-elevation-prod-disabled`, `AdminElevationDisabledHttpTest` |
+| An administrator keeps an elevated capability active in production | The feature defaults off. With it on, the service refuses to start unless the deployment label is exactly `sandbox`, and refuses production ISDS configuration. The manifest guard makes any change to the flag, the label or the boot check visible in review. | `AdminElevationBootTest`, `AdminElevationSettingsTest`, `admin-elevation-prod-disabled`, `AdminElevationDisabledHttpTest` |
+| The sandbox manifest directory is reused for another cluster and brings elevation with it | **Not prevented by a technical control.** The flag, the label and approval-off sit in the one shared component, so the boot check is satisfied there too. A comment beside the settings and ADR-0406 D5 require moving or removing them first; the Argo CD application review is the control. | ADR-0406 D5 |
+| An elevated admin, or legal staff without clearance, learns of a tipping-off restricted receipt | Inbox list, detail, originals, extraction, assignment, attestation and reply drafting treat it as missing (404; absent from the list, offsets and audit counts). Visible only with `legal:restricted`, to counsel and supervisor, and to the person who triaged it; never through an elevation. | `RestrictedReceiptHttpTest`, `LegalReplyHttpTest` |
+| An elevated request refused by `@RolesAllowed` leaves no trace, since that check precedes the audit filter | The authorization-failure event records the attempt after the refusal. Best effort: nothing was served, so a failed write is logged. | `AdminElevationHttpTest` |
+| A rolled-back append or a late redelivery stops the external audit anchor | The sequence is the locked head plus one. audit-service keeps each accepted link, ignores an exact redelivery at any position and refuses a different one (dead-letter alert). | `AdminElevationStoreTest`, audit-service `AdminElevationAnchorIT` |
 
 ## 3. Known gaps (follow-ups)
 
@@ -129,6 +133,9 @@ Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalS
   Whether this service should join `money_path_services` (2 approvals, ADR-0030) now that it
   projects money-path effects is an owner decision, not taken here.
 
+- **Restricted receipts in aggregate counts:** ISDS run history (`/legal-inbox/isds-runs`) and the KPI
+  metrics count all deliveries, before and regardless of triage. Comparing them with the visible
+  list can suggest that some receipt is hidden, not which one or why.
 - **Revocation is not checked** (no CRL/OCSP): the recorded reason is
   `VERIFIED_NO_REVOCATION_CHECK`, stated as such.
 - Signer key-usage / ISDS-specific certificate policy OIDs are not enforced beyond chaining.

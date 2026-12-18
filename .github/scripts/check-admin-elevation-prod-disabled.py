@@ -15,10 +15,15 @@ may mention a setting, so a changed, added, duplicated or profile-scoped line fa
 no longer matches is stale and fails. Every symlink, and every index-addressed env patch under
 openbank-infra/ (it can flip a setting without naming it), is a finding unless listed.
 
+The runtime control itself is held too: RUNTIME lists the @Startup annotation, the refusal and the
+SANDBOX constant, each required exactly once outside comments. AdminElevationBootTest proves that
+they work; this stops a change that removes them together with the test.
+
 NOT COVERED, by this gate or by the runtime check: someone deliberately labelling production as
-`sandbox` and enabling the flag there. Not covered by this gate alone: names assembled at run time
-or hidden in compressed content, and configuration that lives outside this repository. The runtime
-check still applies to those.
+`sandbox` and enabling the flag there. Covered by the runtime check only, deliberately not chased here: names assembled at run time
+(concatenation, template variables), other escapes and encodings (base64, YAML or JSON escapes not
+undone below), compressed content, `envFrom` and any other reference to configuration that lives
+outside this repository.
 
 Usage: check-admin-elevation-prod-disabled.py [--root .] | --self-test
 """
@@ -84,7 +89,15 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
     f"{SERVICE}/resources/openapi.yaml": ("endpoint description", ()),
     "openbank-legal-process-service/src/test/kotlin/com/openbank/legalprocess/elevation/"
     "AdminElevationHttpTest.kt": ("test profile with elevation on", ()),
+    "openbank-legal-process-service/src/test/kotlin/com/openbank/legalprocess/elevation/"
+    "AdminElevationBootTest.kt": ("starts the packaged service with each label", ()),
 }
+RUNTIME = (
+    "@Startup\n@ApplicationScoped\ninternal class AdminElevationSettings(\n",
+    "    init {\n"
+    '        check(!enabled || deploymentEnvironment.orElse("") == SANDBOX) {\n',
+    '        const val SANDBOX = "sandbox"\n',
+)
 SYMLINKS = {"AGENTS.md": "alias of CLAUDE.md"}
 
 
@@ -148,6 +161,12 @@ def check(root: Path, allow=None, symlinks=None) -> tuple[list[str], int]:
         if pins and mentions(rest):
             findings.append(f"{rel}: mentions a setting outside its pinned text")
     findings += [f"{rel}: stale allowlist entry" for rel in sorted({*allow, *symlinks} - used)]
+
+    runtime = root / KOTLIN
+    code = runtime.read_text(errors="replace") if runtime.is_file() else ""
+    code = re.sub(r"/\*.*?\*/|//[^\n]*", "", code, flags=re.S)
+    findings += [f"{KOTLIN}: runtime control changed, expected exactly once: {text.strip()!r}"
+                 for text in RUNTIME if code.count(text) != 1]
 
     rules = yaml.safe_load((root / RULES).read_text())
     declared = (rules.get("admin_elevation") or {}).get("sandbox_manifests") or []
@@ -222,6 +241,12 @@ def self_test() -> int:
         "code default changed to true": flip(KOTLIN, 'enabled", defaultValue = "false"', 'enabled", defaultValue = "true"'),
         "pinned line removed": flip(MANIFEST, f"            - {{name: {LABEL_ENV}, value: sandbox}}\n", ""),
         "pinned line repeated": {MANIFEST: clean[MANIFEST] + ALLOW[MANIFEST][1][0]},
+        "runtime: @Startup removed": flip(KOTLIN, "@Startup\n", ""),
+        "runtime: @Startup commented out": flip(KOTLIN, "@Startup\n", "// @Startup\n"),
+        "runtime: refusal removed": flip(KOTLIN, 'deploymentEnvironment.orElse("") == SANDBOX', "true"),
+        "runtime: refusal folds case": flip(KOTLIN, 'orElse("") ==', 'orElse("").lowercase() =='),
+        "runtime: refusal inside a comment": {KOTLIN: clean[KOTLIN].replace("    init {\n", "    init {\n/*\n").replace("        check(!ttl", "*/\n        check(!ttl")},
+        "runtime: SANDBOX constant changed": flip(KOTLIN, 'SANDBOX = "sandbox"', 'SANDBOX = "production"'),
         "stale entry: file gone": {app: None},
         "stale entry: no mention left": {app: "a: 1\n"},
         "unpinned allowlist entry in infra": {f"{infra}p.yaml": on},

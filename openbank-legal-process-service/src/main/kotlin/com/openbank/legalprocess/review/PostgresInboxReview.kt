@@ -10,6 +10,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.sql.Connection
+import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.SQLException
 import java.time.LocalDate
@@ -48,7 +49,23 @@ internal data class InboxDetail(
     val canAssign: Boolean,
 )
 
-internal data class InboxOperator(val subject: String, val mailboxes: List<String>)
+internal data class InboxOperator(
+    val subject: String,
+    val mailboxes: List<String>,
+    val restricted: RestrictedAccess = RestrictedAccess.NONE,
+)
+
+/**
+ * Which receipts triaged as tipping-off restricted the operator may see. Any other restricted
+ * receipt is indistinguishable from a missing one: 404, and absent from lists, counts and pages.
+ */
+internal enum class RestrictedAccess {
+    NONE,
+
+    /** Only receipts this person triaged as restricted: they already know the content. */
+    OWN_TRIAGE,
+    ALL,
+}
 
 internal class ReceiptMissing : RuntimeException()
 internal class RevisionConflict : RuntimeException()
@@ -77,8 +94,7 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
     fun list(operator: InboxOperator, offset: Int): List<InboxReceipt> = transaction { db ->
         val rows = db.prepareStatement("$SELECT ORDER BY i.recorded_at DESC, i.receipt_id DESC LIMIT 51 OFFSET ?")
             .use { sql ->
-                sql.setArray(1, db.createArrayOf("text", operator.mailboxes.toTypedArray()))
-                sql.setInt(2, offset)
+                sql.setInt(sql.bindVisibility(db, operator), offset)
                 sql.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.receipt()) } }
             }
         accessAudit(db, operator, "LIST", offset, minOf(rows.size, PAGE))
@@ -275,12 +291,20 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
         query: String,
         map: (ResultSet) -> T,
     ): T = db.prepareStatement(query).use { sql ->
-        sql.setArray(1, db.createArrayOf("text", operator.mailboxes.toTypedArray()))
-        sql.setObject(2, id)
+        sql.setObject(sql.bindVisibility(db, operator), id)
         sql.executeQuery().use { row ->
             if (!row.next()) throw ReceiptMissing()
             map(row)
         }
+    }
+
+    /** Binds the placeholders of [SELECT] and returns the index of the next one. */
+    @Suppress("MagicNumber") // JDBC parameter positions.
+    private fun PreparedStatement.bindVisibility(db: Connection, operator: InboxOperator): Int {
+        setArray(1, db.createArrayOf("text", operator.mailboxes.toTypedArray()))
+        setBoolean(2, operator.restricted == RestrictedAccess.ALL)
+        setString(3, operator.subject.takeIf { operator.restricted == RestrictedAccess.OWN_TRIAGE })
+        return 4
     }
 
     private fun evidence(db: Connection, id: UUID, file: EvidenceFile): ByteArray = db.prepareStatement(
@@ -349,6 +373,16 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
                 WHERE c.evidence_id = i.evidence_id AND c.artifact = 'MESSAGE' ORDER BY c.id DESC LIMIT 1
             ) sc ON true
             WHERE i.route_country = 'CZ' AND i.source_namespace = ANY(?)
+              AND (
+                ?
+                OR NOT EXISTS (
+                    SELECT 1 FROM legal_receipt_classification c WHERE c.receipt_id = i.receipt_id AND c.restricted
+                )
+                OR EXISTS (
+                    SELECT 1 FROM legal_receipt_classification c
+                    WHERE c.receipt_id = i.receipt_id AND c.restricted AND c.classified_by = ?
+                )
+              )
         """
         const val COURT_NOTICE_CANDIDATES = """
             SELECT i.receipt_id, i.content_sha256, r.revision AS review_revision,

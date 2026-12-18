@@ -104,6 +104,21 @@ KNOWN_GAPS: dict[str, str] = {
     "openbank-tpp-registry-service": "#5256 - producer of openbank.tpp.registry.event.",
 }
 
+# A producer that stamps SOME of its streams. `declaring` is per module, so one stamped stream would
+# otherwise retire the baseline of another that is still bare. module -> (topic, the source directory
+# that builds that stream, reason). Stale, and an error, once that directory writes sourceService or
+# the module stops producing the topic.
+PARTIAL_GAPS: dict[str, tuple[str, str, str]] = {
+    "openbank-legal-process-service": (
+        "openbank.restriction.snapshots",
+        "src/main/kotlin/com/openbank/legalprocess/effect",
+        "#16324 - producer of openbank.restriction.snapshots (ADR-0397 D2). Not audit-subscribed, and "
+        "account-service's strict schema-v1 consumer rejects any undeclared field (so a reason code "
+        "can never ride along); adding sourceService needs a schema v2 on both sides first. The "
+        "admin elevation stream of the same service does declare it.",
+    ),
+}
+
 # Producers whose stamp is written and IN REVIEW, not absent. Each names ONE open PR and warns
 # rather than errors, so the entry announces its own removal on the day that PR merges instead of
 # reddening this gate against work that is already done.
@@ -189,10 +204,13 @@ def produced_topics(module: pathlib.Path) -> set[str]:
 
 def declares_source_service(module: pathlib.Path) -> bool:
     """True when this module WRITES `sourceService` somewhere in its production source."""
-    main = module / "src" / "main"
-    if not main.is_dir():
+    return writes_source_service(module / "src" / "main")
+
+
+def writes_source_service(tree: pathlib.Path) -> bool:
+    if not tree.is_dir():
         return False
-    for kt in sorted(main.rglob("*.kt")):
+    for kt in sorted(tree.rglob("*.kt")):
         for line in gatelib.read_text(kt).splitlines():
             if _COMMENT.match(line) or "sourceService" not in line:
                 continue
@@ -217,6 +235,20 @@ def scan(root: pathlib.Path) -> tuple[dict[str, set[str]], set[str]]:
         if declares_source_service(module):
             declaring.add(module.name)
     return producers, declaring
+
+
+def partial_stale(root: pathlib.Path, producers: dict[str, set[str]], gaps=None) -> list[str]:
+    """-> one message per PARTIAL_GAPS entry that no longer describes the tree."""
+    out = []
+    for module, (topic, source, _) in sorted((PARTIAL_GAPS if gaps is None else gaps).items()):
+        tree = root / module / source
+        if topic not in producers.get(module, set()):
+            out.append(f"{module} no longer produces {topic}")
+        elif not any(tree.rglob("*.kt")):
+            out.append(f"{module}: {source} has no Kotlin source")
+        elif writes_source_service(tree):
+            out.append(f"{module}: {source} now declares sourceService")
+    return out
 
 
 def self_test(root: pathlib.Path) -> int:
@@ -249,6 +281,17 @@ def self_test(root: pathlib.Path) -> int:
     cases.append(("a read is not a write", _READ.search('node.get("sourceService")') is not None))
     # ...and the read pattern must not swallow a genuine write.
     cases.append(("a Jackson put is still a write", _READ.search('node.put("sourceService", S)') is None))
+
+    # Partial gaps: the committed entry holds, and each way it can go stale is reported.
+    cases.append(("partial gaps describe the tree", not partial_stale(root, producers)))
+    legal, topic = "openbank-legal-process-service", "openbank.restriction.snapshots"
+    elevation = "src/main/kotlin/com/openbank/legalprocess/elevation"
+    for name, gap in {
+        "a stamped stream": (topic, elevation, ""),
+        "a topic no longer produced": ("openbank.gone", PARTIAL_GAPS[legal][1], ""),
+        "a missing source directory": (topic, "src/main/kotlin/gone", ""),
+    }.items():
+        cases.append((f"partial gap is stale: {name}", bool(partial_stale(root, producers, {legal: gap}))))
 
     cases.append(("enumeration is non-empty", len(producers) >= MIN_PRODUCERS_DEFAULT))
     cases.append((
@@ -312,6 +355,13 @@ def run(root: pathlib.Path, min_producers: int) -> int:
             f"::error::KNOWN_GAPS entry {module!r} is stale: it {why}. Delete the entry -- a "
             f"baseline that outlives its reason is how a temporary exception becomes permanent."
         )
+
+    partial = partial_stale(root, producers)
+    for message in partial:
+        print(f"::error::PARTIAL_GAPS entry is stale: {message}. Delete the entry.")
+    for module, (topic, _, reason) in sorted(PARTIAL_GAPS.items()):
+        print(f"::notice::known gap {module} {topic}: {reason}")
+    stale += partial
 
     if findings or stale:
         print(

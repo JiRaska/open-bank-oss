@@ -62,7 +62,10 @@ spec:
             - {name: QUARKUS_HTTP_SSL_CLIENT_AUTH, value: required}
             - {name: QUARKUS_HTTP_SSL_PROTOCOLS, value: TLSv1.3}
             - {name: AUTHZ_ENFORCE, value: "true"}
-            # ADR-0406: sandbox only. Single-admin sandbox, so no second-person approval here.
+            # ADR-0406 D5: SANDBOX ONLY. This component has no per-environment overlay, so pointing
+            # another cluster at this path turns elevation ON there, without a second approver, and
+            # carries the sandbox label that satisfies the boot check. Before reusing it, delete
+            # these three entries (the defaults are off and approval required).
             - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED, value: "true"}
             # The service refuses to boot with elevation on unless this says sandbox.
             - {name: OPENBANK_DEPLOYMENT_ENVIRONMENT, value: sandbox}

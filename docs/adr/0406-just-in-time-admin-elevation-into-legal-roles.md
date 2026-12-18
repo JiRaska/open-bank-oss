@@ -93,6 +93,14 @@ returns 503. Requests admitted by this filter increment
 `openbank_legal_admin_elevation_requests_total{access}` before the resource authorization and
 handler run. An increase triggers `LegalAdminElevationInUse` at warning severity.
 
+Quarkus refuses a caller without the method's `@RolesAllowed` role before any request filter runs.
+Those attempts are recorded from the authorization-failure event, after the refusal. Nothing was
+served, so a failed write there is logged and cannot turn into a 503.
+
+A sequence number is the locked head plus one, so an append that rolls back leaves no gap.
+audit-service records every link it accepts: a redelivery of any of them is a no-op, and a
+different link at a used position is refused and goes to the dead-letter topic.
+
 ### D5. Sandbox on, production off
 
 `openbank.authz.admin-elevation.enabled` defaults to `false`. The sandbox legal-process manifest
@@ -110,8 +118,14 @@ explicit allowlist, and the configuration files on it are pinned to their exact 
 
 Neither control covers someone deliberately labelling a production deployment `sandbox` and
 enabling the flag there. That is left to review of the manifest and access to the cluster. The gate
-alone also cannot see configuration outside this repository, names assembled at run time or
-compressed content; the runtime check still applies to those.
+alone also cannot see configuration outside this repository, names assembled at run time, other
+encodings or compressed content; the runtime check still applies to those.
+
+**Reuse of the sandbox path.** The legal-process component is one plain manifest directory without
+a per-environment overlay, so the three settings (flag on, label `sandbox`, approval off) sit in it.
+Pointing another cluster at that path would enable elevation there and also satisfy the runtime
+check. Today one Argo CD application uses it. Before a second environment does, these three entries
+must move to a sandbox-only overlay or be removed; a comment beside them says so.
 
 ### D6. Admin-ui
 
@@ -125,6 +139,12 @@ service remains the control.
 `legal:restricted` (criminal-seizure, FIU and other tipping-off bases) is not elevatable, and
 `rules.yaml: admin_elevation.excluded_actions` (today `legal.court-notification.unmatched.read`)
 is refused even under a WRITE elevation. See Open questions.
+
+In the legal inbox a receipt triaged as restricted does not exist (404, absent from the list, pages
+and their counts) for an elevated admin and for ordinary legal staff. It stays visible to a holder of
+`legal:restricted`; to counsel and the legal supervisor, because no realm role carries that
+permission yet; and to the person who triaged it. An elevation never qualifies through those roles
+or through its own triage.
 
 ## Open questions
 

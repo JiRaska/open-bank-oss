@@ -50,7 +50,10 @@ CREATE UNIQUE INDEX legal_admin_elevation_one_open
     ON legal_admin_elevation (subject) WHERE status IN ('PENDING_APPROVAL', 'ACTIVE');
 
 CREATE TABLE legal_admin_elevation_log (
-    seq BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    -- Assigned by the writer as chain head + 1 (V13) under the chain lock. Never an identity or a
+    -- sequence: those skip a number when an append rolls back, and audit-service then rejects every
+    -- later commitment as a gap.
+    seq BIGINT PRIMARY KEY CHECK (seq > 0),
     elevation_id UUID NOT NULL REFERENCES legal_admin_elevation (elevation_id),
     event VARCHAR(16) NOT NULL CHECK (event IN ('REQUESTED', 'APPROVED', 'GRANTED', 'ENDED', 'REQUEST')),
     actor_subject VARCHAR(256) NOT NULL,

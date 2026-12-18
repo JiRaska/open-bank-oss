@@ -6,6 +6,8 @@ package com.openbank.legalprocess.review
 import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.openbank.legalprocess.isds.PostgresIsdsPoll
+import com.openbank.legalprocess.reply.LEGAL_RESTRICTED
+import com.openbank.libs.authz.ADMIN_ELEVATION_IDENTITY_ATTRIBUTE
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
@@ -151,7 +153,7 @@ internal class LegalInboxResource(
         val mailboxes = inboxMailboxNamespaces(mailboxKeys.orElse(emptyList()))
         val subject = identity.principal.name
         if (mailboxes.isEmpty() || subject.isBlank() || subject.length > MAX_SUBJECT_LENGTH) throw ForbiddenException()
-        return InboxOperator(subject, mailboxes)
+        return InboxOperator(subject, mailboxes, restrictedAccess(identity))
     }
 
     private fun handle(block: () -> Response.ResponseBuilder): Response {
@@ -176,6 +178,20 @@ internal class LegalInboxResource(
         const val PAGE_SIZE = 50
         const val MAX_SUBJECT_LENGTH = 255
     }
+}
+
+/**
+ * Tipping-off need-to-know for the inbox. `legal:restricted` clears everywhere. No realm role carries
+ * it yet, so counsel and supervisor (the holders ADR-0397 D5 and the admin-ui permission map name)
+ * and the person who triaged the receipt keep the access they need to handle it. None of that
+ * extends to an admin elevation: it adds those role names to an ADMIN, and ADR-0406 D7 says an
+ * elevation never reveals a restricted item.
+ */
+internal fun restrictedAccess(identity: SecurityIdentity): RestrictedAccess = when {
+    identity.hasRole(LEGAL_RESTRICTED) -> RestrictedAccess.ALL
+    identity.getAttribute<Any>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) != null -> RestrictedAccess.NONE
+    identity.hasRole(LEGAL_COUNSEL) || identity.hasRole(LEGAL_SUPERVISOR) -> RestrictedAccess.ALL
+    else -> RestrictedAccess.OWN_TRIAGE
 }
 
 private val MAILBOX = Regex("[a-z0-9][a-z0-9._:-]{0,122}")

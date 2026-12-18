@@ -262,7 +262,10 @@ internal class PostgresAdminElevationStore(
     ) {
         // Serialise appenders and verifiers so neither can observe a partially advanced chain.
         lockChain(db)
-        val prev = chainHead(db).second
+        // seq comes from the locked head, not an identity: a rolled-back append must leave no gap,
+        // because audit-service accepts only head + 1.
+        val (lastSeq, prev) = chainHead(db)
+        val seq = Math.addExact(lastSeq, 1L)
         // Microsecond precision so the hashed instant equals what Postgres stores and returns.
         val recordedAt = Instant.now(clock).truncatedTo(java.time.temporal.ChronoUnit.MICROS)
         val expires = e.expiresAt?.truncatedTo(java.time.temporal.ChronoUnit.MICROS)
@@ -277,31 +280,28 @@ internal class PostgresAdminElevationStore(
                 e.reason, e.ticketRef, expires?.toString().orEmpty(), recordedAt.toString(),
             ),
         )
-        val seq = db.prepareStatement(
+        db.prepareStatement(
             """
             INSERT INTO legal_admin_elevation_log
-              (elevation_id, event, actor_subject, http_method, path, roles, access, reason, ticket_ref, expires_at, recorded_at, prev_hash, record_hash)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            RETURNING seq
+              (seq, elevation_id, event, actor_subject, http_method, path, roles, access, reason, ticket_ref, expires_at, recorded_at, prev_hash, record_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use {
-            it.setObject(1, e.id)
-            it.setString(2, event)
-            it.setString(3, actor)
-            it.setString(4, method)
-            it.setString(5, path)
-            it.setArray(6, db.createArrayOf("text", e.roles.toTypedArray()))
-            it.setString(7, e.access.name)
-            it.setString(8, e.reason)
-            it.setString(9, e.ticketRef)
-            it.setTimestamp(10, expires?.let(Timestamp::from))
-            it.setTimestamp(11, Timestamp.from(recordedAt))
-            it.setString(12, prev)
-            it.setString(13, recordHash)
-            it.executeQuery().use { rs ->
-                check(rs.next()) { "admin elevation audit insert returned no sequence" }
-                rs.getLong(1)
-            }
+            it.setLong(1, seq)
+            it.setObject(2, e.id)
+            it.setString(3, event)
+            it.setString(4, actor)
+            it.setString(5, method)
+            it.setString(6, path)
+            it.setArray(7, db.createArrayOf("text", e.roles.toTypedArray()))
+            it.setString(8, e.access.name)
+            it.setString(9, e.reason)
+            it.setString(10, e.ticketRef)
+            it.setTimestamp(11, expires?.let(Timestamp::from))
+            it.setTimestamp(12, Timestamp.from(recordedAt))
+            it.setString(13, prev)
+            it.setString(14, recordHash)
+            check(it.executeUpdate() == 1) { "admin elevation audit row was not written" }
         }
         db.prepareStatement(
             "UPDATE legal_admin_elevation_chain_head SET last_seq = ?, last_hash = ? WHERE singleton = TRUE",

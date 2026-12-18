@@ -156,8 +156,11 @@ internal class PostgresReplyStore(
 
     /** Triage decides the class; a restricted draft needs clearance. */
     private fun restricted(db: Connection, receiptId: UUID, actor: ReplyActor, input: ReplyDraftInput): Boolean {
+        val triage = classification(db, receiptId, lock = "FOR SHARE")
+        // Before any other refusal: without clearance a restricted receipt does not exist.
+        if (triage?.restricted == true && !actor.restrictedClearance) throw ReplyMissing()
         val restricted = ReplyRules.classified(
-            classification(db, receiptId, lock = "FOR SHARE"),
+            triage,
             input.legalBasis,
             input.restricted,
             actor.subject,

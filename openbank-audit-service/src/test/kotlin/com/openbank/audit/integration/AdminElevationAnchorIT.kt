@@ -41,6 +41,8 @@ class AdminElevationAnchorIT {
             service.persist(first)
             service.persist(first)
             service.persist(second)
+            // Kafka can redeliver a link that is no longer the head.
+            service.persist(first)
         }
 
         assertThat(onEventLoop { watermarks.head("legal-process-service") }?.seq).isEqualTo(2)
@@ -56,6 +58,16 @@ class AdminElevationAnchorIT {
         assertThatThrownBy {
             onEventLoop { service.persist(commitment(aggregate, 2, "a".repeat(64), "z".repeat(64))) }
         }.isInstanceOf(IllegalArgumentException::class.java)
+        val olderForks = listOf(
+            commitment(aggregate, 1, GENESIS_HASH, "d".repeat(64)),
+            // Same position and hash, but not the recorded event.
+            commitment(aggregate, 1, GENESIS_HASH, "a".repeat(64)),
+        )
+        olderForks.forEach { fork ->
+            assertThatThrownBy { onEventLoop { service.persist(fork) } }
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessage("Admin elevation commitment is not an exact redelivery or the next chain link")
+        }
         val forgedReplay = commitment(aggregate, 2, "c".repeat(64), "b".repeat(64))
         assertThatThrownBy { onEventLoop { service.persist(forgedReplay) } }
             .isInstanceOf(IllegalArgumentException::class.java)
