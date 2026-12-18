@@ -22,10 +22,10 @@ info:
   # 1.19.0 -> 1.20.0 (ADR-0385 D3): delegation-only receipt of consumed MCP connect approval.
   # 1.20.0 -> 1.21.0 (#15682): additive delegation-only statutory approval consume route.
   # 1.21.0 -> 1.22.0 (#19204): additive — DEVICE_REVOCATION purpose bound to
-  # dynamicLinkingData.deviceId, the X-SCA-Challenge-Id header on device revocation (required when the
-  # caller is the party itself, ignored for everyone else) and PendingScaResponse.deviceId. Stricter
-  # for a customer calling this DELETE directly. Minor, because no such caller exists: customer-edge
-  # has no route to it, no consumer pact names it, and no public route reaches this service.
+  # dynamicLinkingData.deviceId, the X-SCA-Challenge-Id header on device revocation (required from the
+  # customer edge, ignored for staff) and PendingScaResponse.deviceId. Stricter for every caller but
+  # staff. Minor, because no such caller exists: customer-edge has no route to this DELETE, no consumer
+  # pact names it, no public route reaches this service, and it does not trust the customers realm.
   version: 1.22.0
   description: >-
     Strong Customer Authentication — initiate and verify SCA challenges (OTP, TOTP, push,
@@ -244,13 +244,15 @@ paths:
       description: |
         Revokes the owned credential and cancels its pending or completed, unconsumed
         approvals in the same transaction as the audit event. Repeated revocation is a
-        successful no-op. Public keys and prior signatures remain as evidence. Customers
-        must own the party; the money-path four-eyes policy also applies in enforced mode.
+        successful no-op. Public keys and prior signatures remain as evidence.
 
-        Since 1.22.0 a caller that is the party itself must present an approved DEVICE_REVOCATION
-        challenge for exactly this device; before, its token was enough. Machine identities are
-        refused by policy (403): a customer route must carry the customer's own token. The challenge is spent in the revocation's transaction: if either
-        fails, neither happens. Revoking an already revoked device spends nothing.
+        Two callers are accepted. Staff (a verified person with an operator or admin role), for whom
+        the money-path four-eyes policy applies in enforced mode. And the customer edge, relaying a
+        customer's own request: since 1.22.0 it must present a DEVICE_REVOCATION challenge raised for
+        this party, approved by one of the party's own devices and bound to exactly this device. The
+        challenge is spent in the revocation's transaction: if either fails, neither happens. Revoking
+        an already revoked device spends nothing. Customer tokens and every other machine identity
+        are refused.
       operationId: revokeScaDevice
       parameters:
         - $ref: '#/components/parameters/approvalId'
@@ -258,9 +260,9 @@ paths:
           in: header
           required: false
           description: >-
-            The approved DEVICE_REVOCATION challenge (a UUID). Required when the caller is the party
-            itself, whatever roles it holds; absent or malformed is then a 400. For staff the header is
-            ignored: neither validated nor spent.
+            The customer's approved DEVICE_REVOCATION challenge (a UUID). Required from the customer
+            edge; absent or malformed is then a 400. For staff the header is ignored: neither validated
+            nor spent.
           schema: {type: string}
         - name: partyId
           in: path
@@ -277,12 +279,12 @@ paths:
           description: Credential revoked or already revoked
         '400':
           description: >-
-            The caller is the party itself and X-SCA-Challenge-Id is missing or malformed, or the
-            challenge is not approved. A challenge no device has decided yet returns code SCA_CHALLENGE_PENDING.
+            The customer edge sent no X-SCA-Challenge-Id or a malformed one, or the challenge is not
+            approved. A challenge no device has decided yet returns code SCA_CHALLENGE_PENDING.
         '401':
           description: Authentication required
         '403':
-          description: Ownership or authorization policy rejected the request; always for a machine identity
+          description: The caller is neither staff nor the customer edge, or policy rejected the request
         '404':
           description: No such device, or no such challenge, belongs to the party
         '409':

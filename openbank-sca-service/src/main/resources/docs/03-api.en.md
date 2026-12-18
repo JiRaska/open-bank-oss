@@ -70,7 +70,7 @@ A `DEVICE_REVOCATION` challenge is signed as `id | decision | DEVICE_REVOCATION 
 
 ## Revoke device — `DELETE /api/v1/sca/parties/{partyId}/devices/{deviceId}`
 
-A customer acting on their own party sends `X-SCA-Challenge-Id` with an approved `DEVICE_REVOCATION` challenge for this device; for staff it is ignored, and machine identities are refused (`403`). `204` on success and for an already revoked device (the challenge then stays unspent). Refusals: `400` header missing or malformed, or challenge not approved (`SCA_CHALLENGE_PENDING` while undecided); `404` unknown or foreign device or challenge; `409` challenge already used or approved for something else; `422` expired.
+customer-edge, relaying a customer's request, sends `X-SCA-Challenge-Id` with the `DEVICE_REVOCATION` challenge that customer approved for this device. For staff the header is ignored. Customer tokens and all other machine identities are refused (`403`). `204` on success and for an already revoked device (the challenge then stays unspent). Refusals: `400` header missing or malformed, or challenge not approved (`SCA_CHALLENGE_PENDING` while undecided); `404` unknown or foreign device or challenge; `409` challenge already used or approved for something else; `422` expired.
 
 ## Response bodies
 

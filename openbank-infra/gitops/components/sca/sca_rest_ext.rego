@@ -12,7 +12,7 @@
 #   device.enroll         — enrol a device credential (#partyId)
 #   device.list           — list a party's device credentials (#partyId)
 #   device.revoke         — revoke a credential and cancel its unconsumed approvals (#partyId);
-#                           people only, refused to every machine below
+#                           staff and the verified customer edge only
 #
 # Base rest.rego already grants: operator-read-any / compliance-read-any for
 # *.read + *.list, party-self-service for device.list when the JWT sub equals
@@ -23,34 +23,28 @@ package openbank.rest
 
 import rego.v1
 
-# A customer can revoke their own credential without waiting for a staff checker, and only from
-# the bank's own app session (customer_app_session in base rest.rego: token_azp, token_act), never
-# with a token issued to another client or an exchanged one. Staff who also hold ROLE_CUSTOMER are
-# classified as staff. The second factor is not decided here: sca-service requires and spends an
-# approved DEVICE_REVOCATION challenge in the revocation transaction.
-allowed_reasons contains "device-self-revocation" if customer_revokes_own_device
-
-four_eyes_exempt if customer_revokes_own_device
-
-customer_revokes_own_device if {
-    input.principal.type == "HUMAN"
-    not principal_is_machine
-    "ROLE_CUSTOMER" in input.principal.roles
-    not "ROLE_OPERATOR" in input.principal.roles
-    not "ROLE_ADMIN" in input.principal.roles
-    input.action == "device.revoke"
-    input.principal.id == input.resource.id
-    customer_app_session
-}
-
-# No machine revokes a device (#19204). Base edge-service-notification grants the edge the whole
-# device.* family, and sca-service ignores the step-up header for a caller that is not the party, so
-# without this veto an edge route could revoke a customer's device with no second factor. Enrolling
-# and listing stay granted. principal_is_machine, not machine_grant_ok: an input without the
-# service_account marker counts as a machine here, so a missing marker refuses instead of admitting.
+# Who may revoke a device (#19204): staff, and the customer edge relaying a customer's own request.
+# Base edge-service-notification grants the edge; this veto keeps every other machine out, and an edge
+# name without the PEP's verified marker with it (machine_named alone still accepts an unmarked name).
+# An input without the service_account marker counts as a machine, so a missing marker refuses.
+# Customer tokens get no reason at all: they are issued by a realm sca-service does not trust.
 prohibited if {
     input.action == "device.revoke"
     principal_is_machine
+    not verified_customer_edge
+}
+
+# The edge call waits for no staff checker, for this action only: sca-service takes nothing from the
+# edge but the customer's device-signed DEVICE_REVOCATION challenge and spends it in the revocation's
+# transaction. Kept here rather than in rules.yaml four_eyes.exemptions, which matches the bare id.
+four_eyes_exempt if {
+    input.action == "device.revoke"
+    verified_customer_edge
+}
+
+verified_customer_edge if {
+    input.principal.service_account == true
+    machine_named("service-account-openbank-edge")
 }
 
 # Operators and admins may perform ANY SCA challenge lifecycle operation — the ops

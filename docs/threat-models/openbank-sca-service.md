@@ -73,52 +73,52 @@ is the **authentication assurance gate** for payments and consent — defeating 
   expose receipt metadata, so the endpoint must enforce the receipt-specific caller and
   network policy before this flow is enabled in an environment.
 
-- **2026-12-18** — **Customer device self-revocation requires step-up (#15748, #19204).**
-  Threat: a stolen customer token alone could revoke the customer's real device, as the first step
-  of replacing it. Controls: (1) a caller that is the party itself must present an approved
-  `DEVICE_REVOCATION` challenge (`X-SCA-Challenge-Id`) whatever roles the token holds; the resource
-  and the use case both refuse without one; (2) the approving device signs the id of the device being revoked, so an
-  approval for one device cannot revoke another, and no other purpose may carry that id; (3) the
-  challenge is re-checked on its locked row (party, purpose, device, approved by that party's
-  device, unexpired, unspent) and spent in the revocation transaction, so it works once and a
-  failure spends and revokes nothing; (4) a device enrolled less than 72 h ago cannot approve, the
-  rule `MCP_CLIENT_CONNECT` already has; (5) the generic consume endpoint refuses the purpose for
-  every caller. Unknown and foreign devices answer the same 404 and leave the challenge unspent,
-  and so do unknown and foreign challenges. Staff behave as before: the header is
-  ignored for them, neither validated nor spent. Evidence: `DEVICE_REVOKED` names the challenge
-  and the approving credential (null for staff), and spending one emits the same audit event as the
-  consume endpoint, after the commit.
-  **Policy.** `device-self-revocation` now also requires the bank's own app session
-  (`token_azp == "openbank-app"`, `token_act == false`, as `customer_app_session`), so an exchanged
-  token or one issued to another client is refused. `AuthorizeInterceptor` reports the two claims
-  for this action because the endpoint asks for them. The clause exempts only this caller from the
-  operator approval obligation.
-  **Machines are refused.** `edge-service-notification` granted customer-edge the whole `device.*`
-  family, so an edge route could have revoked a customer's device with no second factor. Policy now
-  prohibits `device.revoke` to every machine identity, and an input without the machine marker
-  counts as a machine. Enrolling and listing stay granted to the edge. No caller used the grant.
+- **2026-12-18** — **Customer device revocation requires the customer's step-up (#15748, #19204).**
+  Threat: a stolen customer session could revoke the customer's real device, as the first step of
+  replacing it. Customers reach this service only through customer-edge's machine identity
+  (`service-account-openbank-edge`), which proves nothing about the customer, and which policy already
+  granted the whole `device.*` family: an edge route could have revoked a device with no second factor.
+  **Controls.** (1) The service classifies the caller from verified token claims, never from the
+  principal name: a verified person with an operator or admin role is staff; the verified edge must
+  present an approved `DEVICE_REVOCATION` challenge (`X-SCA-Challenge-Id`); everyone else is refused
+  403 in code, so the answer does not depend on `AUTHZ_ENFORCE`. The use case takes the mode explicitly
+  and refuses a customer proof without a challenge. (2) The party comes from the path and is proven by
+  the challenge: raised for that party, approved by that party's own enrolled credential, bound to that
+  device. The device signs the id of the device being revoked, and no other purpose may carry that id.
+  (3) The challenge is re-checked on its locked row and spent in the revocation transaction, so it
+  works once and a failure spends and revokes nothing. (4) A device enrolled less than 72 h ago cannot
+  approve, the rule `MCP_CLIENT_CONNECT` already has. (5) The generic consume endpoint refuses the
+  purpose for every caller. Unknown and foreign devices answer the same 404 and leave the challenge
+  unspent, and so do unknown and foreign challenges. Staff behave as before: the header is ignored.
+  **Policy.** `device.revoke` is prohibited to every machine but the verified edge; an input without the
+  machine marker counts as a machine, and an edge name without the verified marker gets neither the
+  grant nor the exemption. The edge is exempt from the operator approval obligation for this action
+  only, because the service always demands the device-signed challenge from it.
+  **Removed: the direct customer path.** `device-self-revocation` granted a customer token. It was dead
+  in deployment: this service trusts the staff realm, and `openbank-app` belongs to the customers realm.
+  Its tokens also carry no `preferred_username`, so they would have classified as a machine. Customer
+  tokens now get no grant and `ROLE_CUSTOMER` is not admitted to the endpoint.
+  **Evidence.** The `DEVICE_REVOKED` outbox row commits with the revocation and names the challenge and
+  the approving credential (null for staff); audit-service consumes that topic. `actorId` is the edge,
+  so those two fields are what ties the revocation to the customer.
   **Staff four-eyes is wired but inactive.** `authz.four-eyes.enforce` defaults to false and no
   sca-service manifest sets it, so today one operator can revoke a customer's device alone. The
   two-principal path is exercised only by tests that switch it on.
-  **Are customer principal names server-assigned? Yes.** `requirePartyOwnership` compares the
-  principal name with the party id and needs a UUID. Read from the customers realm template:
-  self-registration and username editing are off, the username is the e-mail address (never a
-  UUID), and `party_id` is editable by administrators only. `openbank-app` tokens carry no
-  `preferred_username`, so the principal name is `sub`, which Keycloak assigns. A customer cannot
-  choose another party's id; where `sub` is not the party id the check refuses. This was read from
-  the repository's template, not from a running realm.
-  **Residuals.** Enrolment still needs only a token; the 72 h floor delays a thief who enrols a
-  device but does not stop one who keeps the token and goes unnoticed that long. A customer whose
-  only device is lost or younger than 72 h must go through support. This service trusts the staff
-  realm only, and policy refuses customer-edge's own identity, so no customer can reach this
-  operation yet. A future customer route must carry the customer's own token, or a newly designed
-  proof of the customer's approval, never the edge's identity alone. Reachability, read from
-  the GitOps manifests: no public route names this service and its NetworkPolicy admits only listed
-  in-cluster callers; no caller in this repository revokes a device on a customer's behalf.
+  **Not built yet.** No edge route and no app screen exist, so no customer can use this. When built, the
+  edge must take the party from the caller's verified token and never from the request. A party taken
+  from the request could still not be revoked without that party's device, but one customer could then
+  push approval prompts to another.
+  **Residuals.** A compromised edge can raise revocation challenges, but cannot approve one without the
+  customer's device key. Enrolment still needs only a token, and the edge may enrol: the 72 h floor
+  delays a thief who enrols a device but does not stop one who goes unnoticed that long. A customer
+  whose only device is lost or younger than 72 h must go through support. Reachability, read from the
+  GitOps manifests and not from a running cluster: no public route names this service and its
+  NetworkPolicy admits only listed in-cluster callers.
   Rollback: V18 is additive and must be retained; let open `DEVICE_REVOCATION` challenges expire
   and delete them before an older binary runs. Tests: `ScaDeviceRevocationStepUpIT`,
-  `DeviceRevocationLinkingTest`, `DeviceRevocationInitiateTest`, `ScaOidcApprovalIT` (real Keycloak
-  token and OPA), `ScaFourEyesFlowIT`, `sca_rest_ext_test.rego`.
+  `DeviceRevocationLinkingTest`, `DeviceRevocationInitiateTest`, `DeviceRevocationStepUpTest`,
+  `ScaOidcApprovalIT` (real Keycloak tokens from the deployed realm templates, and OPA),
+  `ScaFourEyesFlowIT`, `sca_rest_ext_test.rego`.
 - **2026-11-17** — **The MCP_CONNECT namespace gets its consumer: the authorization server (ADR-0385 D3, #16590).** New caller `service-account-openbank-keycloak-mcp` (openbank realm client `openbank-keycloak-mcp`, ROLE_API only), used by the Keycloak withheld-code authenticator. `rules.yaml: scoped_sca_consumers` admits it to `scaChallenge.initiate` and `scaChallenge.consume` only (OPA, measured with `opa eval` against the regenerated bundle: initiate/consume allow, read/decide/enroll deny; the same id with a suffix is denied everything) and exempts its consume from four-eyes under ADR-0280's bar (ceremony-only identity). New domain control: **a scoped consumer may initiate only its own namespace** (`requireInitiateScope`, 403 `ScaInitiateScopeViolationException`, nothing minted), so this identity cannot push a payment or approval prompt to a customer's device; general initiators are unchanged. Spoofing/EoP: a stolen credential of this client can raise connect prompts (bounded by ADR-0385 D4 caps, not yet built) and spend a connect challenge the customer approved for the exact PAR request and party it binds, once — it can spend nothing else. The canonical connect context the device signs is now specified in `McpConnectContext` and held byte for byte to one fixture shared with the Keycloak extension. Tests: `McpClientConnectScaTest` (initiate scope), `ConsumerScopesTest`, `ConsumerScopesRulesParityTest`, `McpConnectContextTest`; live: `openbank-infra/e2e/keycloak_mcp_client_admission_test.py`.
 
 - **2026-11-17** — **New purpose `MCP_CLIENT_CONNECT` (ADR-0385 D3, #16590).** The in-app approval that connects a customer MCP client. Four controls, all in this service: (1) **reserved namespace** `ReservedNamespace.MCP_CONNECT` (ADR-0335) that owns the purpose outright, so `ConsumerScope.General` is refused for any connect challenge whatever id it was signed with, and pension cannot spend one either; **no principal holds it yet** (superseded by the entry above) — the authorization server's consumer does not exist, so every consume is refused until it is declared in `ConsumerScopes` and `rules.yaml: scoped_sca_consumers` (fail closed; the parity test forces both); (2) **dynamic linking required at initiate** (400 otherwise): `approvalRequestId` `mcp-connect:<PAR request id>` and `payloadSha256` over the canonical connect context, no payment/document/card fields; the idempotency key carries both, so two concurrent connects get two challenges; (3) the device signs `challengeId|decision|MCP_CLIENT_CONNECT|approvalRequestId|payloadSha256` — the existing APPROVAL form with the challenge's own purpose segment, byte-identical for APPROVAL — and consume re-compares both fields plus `expectedPartyId` before the existing single-use CAS; (4) **a device enrolled < 72 h cannot approve** a connect (403, nothing recorded; a denial is still accepted). **Not delivered here: the passkey-age half of ADR-0385's 72 h rule** (a passkey enrolled < 72 h cannot authorize a connect) belongs to the Keycloak authenticator slice. **Delivered 2026-11-22 (#16672):** the `openbank-mcp-withheld-code` authenticator refuses a passkey younger than 72 h (`test_young_passkey_refused`); see `openbank-mcp-service.md` T-S3. The `mcp-connect:` prefix is also refused at initiate on every other purpose (400), so no existing purpose can sign itself into the namespace. Spoofing/EoP: an approval for request A cannot release request B; a freshly enrolled device (the first thing an account takeover yields) cannot connect an assistant. Repudiation: unchanged audit of consume. consent-service refuses the purpose as PSD2 consent evidence (purpose equality, now pinned by a test). Residual: attacker-initiated consent that the victim approves (ADR-0385 D5); the app must render only the signed context. Tests: `McpClientConnectScaTest`, `ConsumerScopeTest`, `ConsumerScopesTest`, `PushMessageCoverageTest`, consent `ConsentServiceTest`.

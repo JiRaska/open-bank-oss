@@ -5,6 +5,7 @@
 package com.openbank.sca.application.usecase
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.sca.application.port.`in`.RevocationMode
 import com.openbank.sca.application.port.`in`.RevokeDeviceCommand
 import com.openbank.sca.application.port.out.EnrolledDeviceRepository
 import io.mockk.coEvery
@@ -12,7 +13,6 @@ import io.mockk.coVerify
 import io.mockk.confirmVerified
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
-import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Clock
@@ -42,17 +42,19 @@ class DeviceRevocationStepUpTest {
     private val device = UUID.randomUUID()
 
     @Test
-    fun `the owner without a challenge is refused and no revocation is attempted`() {
+    fun `a customer proof without a challenge is refused and no revocation is attempted`() {
         assertThatThrownBy {
-            runBlocking { service.revoke(RevokeDeviceCommand(party, device, party.toString(), true, null)) }
+            runBlocking {
+                service.revoke(RevokeDeviceCommand(party, device, "edge", RevocationMode.CUSTOMER_PROOF, null))
+            }
         }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("DEVICE_REVOCATION")
         confirmVerified(devices)
     }
 
     @Test
-    fun `any other caller revokes as before and a challenge is never looked at`(): Unit = runBlocking {
+    fun `staff revoke as before and a challenge is never looked at`(): Unit = runBlocking {
         // The challenge repository is a strict mock: reading it would throw.
-        assertThat(service.revoke(RevokeDeviceCommand(party, device, "operator", false, UUID.randomUUID()))).isFalse()
+        service.revoke(RevokeDeviceCommand(party, device, "operator", RevocationMode.STAFF, UUID.randomUUID()))
         coVerify(exactly = 1) { devices.revokeWithAudit(party, device, "operator") }
     }
 }

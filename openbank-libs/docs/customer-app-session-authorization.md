@@ -8,9 +8,7 @@ attributes to the OPA input, without the endpoint having to request them:
   delegation). An unreadable `act` claim is reported as `true`, because it
   cannot prove the token was not delegated.
 
-Any other action gains both keys only when its `@Authorize(attributes = [...])`
-names `token_azp` or `token_act`. sca-service does so on `device.revoke`, where
-the customer self-revocation grant requires the same app session. The existing opt-in `azp` attribute
+No other action gains these keys, and the existing opt-in `azp` attribute
 (service-account tokens only) is unchanged.
 
 `rest.rego` uses them to prohibit `customer.mcp-proposals.*` (reading and

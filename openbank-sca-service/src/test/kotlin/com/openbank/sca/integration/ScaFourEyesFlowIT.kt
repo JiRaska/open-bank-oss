@@ -259,24 +259,24 @@ class ScaFourEyesFlowIT {
 
     @Test
     @Order(13)
-    @TestSecurity(user = "536a4369-2604-439e-bab1-3c681e5a513d", roles = ["ROLE_CUSTOMER"])
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR"])
     @OidcSecurity(
         claims = [
-            Claim(key = "sub", value = "536a4369-2604-439e-bab1-3c681e5a513d"),
-            Claim(key = "azp", value = "openbank-app"),
-            Claim(key = "preferred_username", value = "536a4369-2604-439e-bab1-3c681e5a513d"),
+            Claim(key = "sub", value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
         ],
     )
-    fun `customer step-up replaces the checker for their own credential but a foreign party is refused`() {
-        val owner = UUID.fromString("536a4369-2604-439e-bab1-3c681e5a513d")
-        val ownDevice = UUID.randomUUID()
-        seedDevices(owner, listOf(ownDevice))
-        val ownPath = "/api/v1/sca/parties/$owner/devices/$ownDevice"
-        given().delete(ownPath).then().statusCode(400)
-        given().header("X-SCA-Challenge-Id", approvedRevocation(owner, ownDevice)).delete(ownPath)
+    fun `the edge revokes with the customer step-up and is not parked for a checker`() {
+        val owner = UUID.randomUUID()
+        val device = UUID.randomUUID()
+        seedDevices(owner, listOf(device))
+        val devicePath = "/api/v1/sca/parties/$owner/devices/$device"
+        given().delete(devicePath).then().statusCode(400)
+        assertThat(revoked(device)).isFalse()
+        given().header("X-SCA-Challenge-Id", approvedRevocation(owner, device)).delete(devicePath)
             .then().statusCode(204)
-        assertThat(revoked(ownDevice)).isTrue()
-        given().delete(path(secondDevice)).then().statusCode(403)
+        assertThat(revoked(device)).isTrue()
     }
 
     @Test

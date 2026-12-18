@@ -104,21 +104,27 @@ data class RevokeDeviceCommand(
     val partyId: UUID,
     val deviceId: UUID,
     val actorId: String,
-    /**
-     * Whether the caller IS the party that owns the device. No default on purpose: an owner must
-     * present a challenge, so every caller of this use case has to say which case it is.
-     */
-    val callerOwnsDevice: Boolean,
-    /** The owner's approved step-up challenge. Never read for any other caller (staff, machine). */
+    /** No default on purpose: every caller of this use case has to say on whose authority it acts. */
+    val mode: RevocationMode,
+    /** The customer's approved step-up challenge. Never read in [RevocationMode.STAFF]. */
     val challengeId: UUID?,
 )
 
-interface RevokeDeviceUseCase {
+/** On whose authority a device is revoked. */
+enum class RevocationMode {
+    /** A verified member of staff; staff authorization and four-eyes rules apply, no step-up. */
+    STAFF,
+
     /**
-     * @return true when this call spent the owner's challenge; false when none was owed or the
-     * device had been revoked before.
+     * A customer's own request, relayed by the customer edge. The relaying identity proves nothing
+     * about the customer, so an approved DEVICE_REVOCATION challenge raised for the party, signed by
+     * the party's own credential and bound to the device is mandatory.
      */
-    suspend fun revoke(command: RevokeDeviceCommand): Boolean
+    CUSTOMER_PROOF,
+}
+
+interface RevokeDeviceUseCase {
+    suspend fun revoke(command: RevokeDeviceCommand)
 }
 
 data class ListDevicesQuery(val partyId: UUID)

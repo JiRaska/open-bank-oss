@@ -18,6 +18,7 @@ import com.openbank.sca.application.port.`in`.ListDevicesQuery
 import com.openbank.sca.application.port.`in`.ListDevicesUseCase
 import com.openbank.sca.application.port.`in`.RecordDeviceDecisionCommand
 import com.openbank.sca.application.port.`in`.RecordDeviceDecisionUseCase
+import com.openbank.sca.application.port.`in`.RevocationMode
 import com.openbank.sca.application.port.`in`.RevokeDeviceCommand
 import com.openbank.sca.application.port.`in`.RevokeDeviceUseCase
 import com.openbank.sca.application.port.`in`.VerifyScaCommand
@@ -407,17 +408,23 @@ class ScaService(
         }
     }
 
-    override suspend fun revoke(command: RevokeDeviceCommand): Boolean {
-        if (command.callerOwnsDevice) {
-            val challengeId = requireNotNull(command.challengeId) {
-                "Revoking your own device needs an approved DEVICE_REVOCATION challenge"
+    override suspend fun revoke(command: RevokeDeviceCommand) {
+        when (command.mode) {
+            RevocationMode.CUSTOMER_PROOF -> {
+                val challengeId = requireNotNull(command.challengeId) {
+                    "Revoking a device for a customer needs their approved DEVICE_REVOCATION challenge"
+                }
+                revokeWithStepUp(command, challengeId)
             }
-            return revokeWithStepUp(command, challengeId)
+
+            RevocationMode.STAFF -> revokeForStaff(command)
         }
+    }
+
+    private suspend fun revokeForStaff(command: RevokeDeviceCommand) {
         if (!enrolledDeviceRepository.revokeWithAudit(command.partyId, command.deviceId, command.actorId)) {
             throw DeviceNotEnrolledException(command.deviceId.toString())
         }
-        return false
     }
 
     /**
@@ -425,7 +432,7 @@ class ScaService(
      * gets; the repository decides again on locked rows and spends the challenge with the revocation.
      * The device comes first, so a foreign or unknown one answers 404 whatever the challenge says.
      */
-    private suspend fun revokeWithStepUp(command: RevokeDeviceCommand, challengeId: UUID): Boolean {
+    private suspend fun revokeWithStepUp(command: RevokeDeviceCommand, challengeId: UUID) {
         if (enrolledDeviceRepository.findByPartyId(command.partyId).none { it.id == command.deviceId }) {
             throw DeviceNotEnrolledException(command.deviceId.toString())
         }
@@ -445,7 +452,7 @@ class ScaService(
         when (outcome) {
             StepUpRevocationOutcome.REVOKED -> metrics.scaChallengeResolved(challenge.method.name, "consumed")
 
-            StepUpRevocationOutcome.ALREADY_REVOKED -> return false
+            StepUpRevocationOutcome.ALREADY_REVOKED -> Unit
 
             StepUpRevocationOutcome.NOT_FOUND -> throw DeviceNotEnrolledException(command.deviceId.toString())
 
@@ -456,7 +463,6 @@ class ScaService(
                 throw ScaChallengeNotApprovedException(challengeId)
             }
         }
-        return true
     }
 
     private fun requireRevocationApproved(challenge: ScaChallenge, command: RevokeDeviceCommand) {

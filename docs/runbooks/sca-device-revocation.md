@@ -7,16 +7,17 @@ money-path four-eyes requirement applies when both authorization and four-eyes e
 are enabled. The latter is a separate opt-in; deployment must not be inferred from an OPA
 allow decision. Follow [the SCA operator approval flow](sca-operator-approvals.md).
 
-A customer acting on their own party must also send `X-SCA-Challenge-Id` with an approved
-`DEVICE_REVOCATION` challenge for that device. It is spent in the revocation transaction.
-For staff the header is ignored. Machine identities, customer-edge included, are refused by
-policy with 403; a future customer route must carry the customer's own token, or a newly
-designed proof, never the edge's identity. A refused challenge revokes nothing:
+A customer's own request arrives through customer-edge, under the edge's machine identity. It must
+carry `X-SCA-Challenge-Id` with a `DEVICE_REVOCATION` challenge that customer approved for that
+device. The challenge is spent in the revocation transaction, and no staff checker is involved. For
+staff the header is ignored. Customer tokens and all other machine identities get 403. No edge route
+or app screen exists yet; when built, the edge must take the party from the caller's token and never
+from the request. A refused challenge revokes nothing:
 
 | Answer | Meaning | What to do |
 |---|---|---|
 | 400 | header missing or malformed, or not approved (`SCA_CHALLENGE_PENDING` while undecided) | approve the challenge, or raise a new one |
-| 403 | not the owner, a machine identity, or a token from outside the bank's app | use the customer's app session or a staff account |
+| 403 | the caller is neither staff nor the verified customer edge | check `azp` and `preferred_username` of the token |
 | 404 | device or challenge unknown to this party | check the device listing |
 | 409 | challenge already used, or approved for another device or purpose | query `revokedAt`, then raise a new one |
 | 422 | challenge expired | raise a new one |

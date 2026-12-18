@@ -8,7 +8,6 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.sca.it.OIDC_CUSTOMER_APP
 import com.openbank.sca.it.OIDC_CUSTOMER_PARTY_ID
-import com.openbank.sca.it.OIDC_DELEGATED_SCOPE
 import com.openbank.sca.it.PostgresRedisTestResource
 import com.openbank.sca.it.ScaOidcTestResource
 import com.openbank.sca.it.ScaOpaTestResource
@@ -41,6 +40,9 @@ class ScaOidcApprovalIT {
 
     @ConfigProperty(name = "openbank.test.oidc.issuer")
     lateinit var issuer: String
+
+    @ConfigProperty(name = "openbank.test.oidc.customers-issuer")
+    lateinit var customersIssuer: String
 
     @ConfigProperty(name = "openbank.test.oidc.password")
     lateinit var password: String
@@ -180,67 +182,72 @@ class ScaOidcApprovalIT {
     }
 
     @Test
-    fun `real customer app token revokes the customer credential with a step-up and no staff approval`() {
-        val customer = token(OIDC_CUSTOMER_PARTY_ID, OIDC_CUSTOMER_APP)
-        // The same person: a token issued to another client, and an app token carrying `act`.
-        val refused = listOf(
-            token(OIDC_CUSTOMER_PARTY_ID),
-            token(OIDC_CUSTOMER_PARTY_ID, OIDC_CUSTOMER_APP, OIDC_DELEGATED_SCOPE),
-        )
-        assertThat(claims(refused[0])["azp"].asText()).isEqualTo("sca-proof-browser")
-        assertThat(claims(refused[1])["azp"].asText()).isEqualTo(OIDC_CUSTOMER_APP)
-        assertThat(claims(refused[1])["act"]["sub"].asText()).isEqualTo("agent")
-        assertThat(claims(customer)["act"]).isNull()
+    fun `the real edge token revokes a customer device only with the customer's approved challenge`() {
         val edge = serviceToken("openbank-edge")
-        val ownPath = "/api/v1/sca/parties/$OIDC_CUSTOMER_PARTY_ID/devices"
-        val foreignPath = "/api/v1/sca/parties/${UUID.randomUUID()}/devices"
+        assertThat(claims(edge)["azp"].asText()).isEqualTo("openbank-edge")
+        assertThat(claims(edge)["preferred_username"].asText()).isEqualTo("service-account-openbank-edge")
+        val devices = "/api/v1/sca/parties/$OIDC_CUSTOMER_PARTY_ID/devices"
         val keys = es256()
         val credentialId = "oidc-stepup-${UUID.randomUUID()}"
-        val ownDevice = given().auth().oauth2(edge).contentType("application/json").body(
+        val device = given().auth().oauth2(edge).contentType("application/json").body(
             mapOf(
                 "credentialId" to credentialId,
                 "publicKey" to Base64.getEncoder().encodeToString(keys.public.encoded),
                 "algorithm" to "ES256",
             ),
-        ).post(ownPath).then().statusCode(201).extract().path<String>("id")
-        val foreignDevice = enrollFromEdge(edge, foreignPath)
+        ).post(devices).then().statusCode(201).extract().path<String>("id")
+        val other = enrollFromEdge(edge, devices)
+        val foreignDevices = "/api/v1/sca/parties/${UUID.randomUUID()}/devices"
+        val foreign = enrollFromEdge(edge, foreignDevices)
 
-        given().auth().oauth2(customer).delete("$foreignPath/$foreignDevice").then().statusCode(403)
-        given().auth().oauth2(customer).delete("$ownPath/$ownDevice").then().statusCode(400)
-
-        val request = mapOf(
-            "partyId" to OIDC_CUSTOMER_PARTY_ID,
-            "purpose" to "DEVICE_REVOCATION",
-            "dynamicLinkingData" to mapOf("deviceId" to ownDevice),
-        )
-        // Only the edge raises the challenge; the customer's own token is refused.
-        given().auth().oauth2(customer).contentType("application/json").body(request)
-            .post("/api/v1/sca/challenges").then().statusCode(403)
-        val challenge = given().auth().oauth2(edge).contentType("application/json").body(request)
-            .post("/api/v1/sca/challenges").then().statusCode(201).extract().path<String>("id")
-        val payload = "$challenge|APPROVED|DEVICE_REVOCATION|$ownDevice"
+        val challenge = given().auth().oauth2(edge).contentType("application/json").body(
+            mapOf(
+                "partyId" to OIDC_CUSTOMER_PARTY_ID,
+                "purpose" to "DEVICE_REVOCATION",
+                "dynamicLinkingData" to mapOf("deviceId" to device),
+            ),
+        ).post("/api/v1/sca/challenges").then().statusCode(201).extract().path<String>("id")
+        val payload = "$challenge|APPROVED|DEVICE_REVOCATION|$device"
         signPayload(edge, challenge, credentialId, keys, payload, 403) // enrolled a moment ago
-        execute("UPDATE sca_enrolled_devices SET created_at = now() - interval '73 hours' WHERE id = '$ownDevice'")
+        execute("UPDATE sca_enrolled_devices SET created_at = now() - interval '73 hours' WHERE id = '$device'")
         signPayload(edge, challenge, credentialId, keys, payload, 200)
 
-        // No machine revokes, with or without the approval: policy refuses the edge's own identity,
-        // which the same token just enrolled the device with.
-        given().auth().oauth2(edge).delete("$ownPath/$ownDevice").then().statusCode(403)
-        given().auth().oauth2(edge).header("X-SCA-Challenge-Id", challenge).delete("$ownPath/$ownDevice")
-            .then().statusCode(403)
-        // With the valid approval in hand, the token itself is still refused by the OPA policy.
-        refused.forEach {
-            given().auth().oauth2(it).header("X-SCA-Challenge-Id", challenge).delete("$ownPath/$ownDevice")
-                .then().statusCode(403)
-        }
+        given().auth().oauth2(edge).delete("$devices/$device").then().statusCode(400)
+        revoke(edge, challenge, "$devices/$other", 409)
+        revoke(edge, challenge, "$foreignDevices/$foreign", 404)
+        assertNobodyElseRevokes(challenge, "$devices/$device")
         assertThat(count("sca_challenges", "id = '$challenge' AND consumed_at IS NULL")).isEqualTo(1)
-        given().auth().oauth2(customer).header("X-SCA-Challenge-Id", challenge).delete("$ownPath/$ownDevice")
-            .then().statusCode(204)
-        assertThat(count("sca_challenges", "id = '$challenge' AND consumed_at IS NOT NULL")).isEqualTo(1)
+        assertThat(
+            count("sca_enrolled_devices", "id IN ('$device', '$other', '$foreign') AND revoked_at IS NULL"),
+        ).isEqualTo(3)
 
-        assertThat(count("sca_enrolled_devices", "id = '$ownDevice' AND revoked_at IS NOT NULL")).isEqualTo(1)
-        assertThat(count("sca_enrolled_devices", "id = '$foreignDevice' AND revoked_at IS NULL")).isEqualTo(1)
-        assertThat(count("sca_outbox", "aggregate_id = '$ownDevice' AND event_type = 'DEVICE_REVOKED'")).isEqualTo(1)
+        // Four-eyes is enforced in this profile: 204, not 202, so the call was not parked.
+        revoke(edge, challenge, "$devices/$device", 204)
+        assertThat(count("sca_challenges", "id = '$challenge' AND consumed_at IS NOT NULL")).isEqualTo(1)
+        assertThat(count("sca_enrolled_devices", "id = '$device' AND revoked_at IS NOT NULL")).isEqualTo(1)
+        assertThat(
+            count(
+                "sca_outbox",
+                "aggregate_id = '$device' AND event_type = 'DEVICE_REVOKED' " +
+                    "AND payload::jsonb ->> 'challengeId' = '$challenge'",
+            ),
+        ).isEqualTo(1)
+    }
+
+    /** With the valid approval in hand, every other token is still refused. */
+    private fun assertNobodyElseRevokes(challenge: String, path: String) {
+        val appToken = token(OIDC_CUSTOMER_PARTY_ID, OIDC_CUSTOMER_APP, customersIssuer)
+        assertThat(claims(appToken)["azp"].asText()).isEqualTo(OIDC_CUSTOMER_APP)
+        assertThat(claims(appToken)["preferred_username"]).isNull()
+        // The app's realm is not trusted here at all; a customer role in the trusted realm is no grant.
+        revoke(appToken, challenge, path, 401)
+        revoke(token(OIDC_CUSTOMER_PARTY_ID), challenge, path, 403)
+        revoke(serviceToken("openbank-services"), challenge, path, 403)
+    }
+
+    private fun revoke(token: String, challenge: String, path: String, expected: Int) {
+        given().auth().oauth2(token).header("X-SCA-Challenge-Id", challenge).delete(path)
+            .then().statusCode(expected)
     }
 
     private fun assertConsumedRevocationCannotReplay(
@@ -275,11 +282,11 @@ class ScaOidcApprovalIT {
     private fun token(
         user: String,
         client: String = "sca-proof-browser",
-        scope: String = "openid",
+        realm: String = issuer,
     ): String = given().contentType("application/x-www-form-urlencoded")
-        .formParam("grant_type", "password").formParam("client_id", client).formParam("scope", scope)
+        .formParam("grant_type", "password").formParam("client_id", client)
         .formParam("username", user).formParam("password", password)
-        .post("$issuer/protocol/openid-connect/token").then().statusCode(200).extract().path("access_token")
+        .post("$realm/protocol/openid-connect/token").then().statusCode(200).extract().path("access_token")
 
     private fun claims(token: String): JsonNode =
         ObjectMapper().readTree(Base64.getUrlDecoder().decode(token.split('.')[1]))

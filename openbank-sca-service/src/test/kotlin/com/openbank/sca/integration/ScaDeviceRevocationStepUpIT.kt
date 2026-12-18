@@ -9,6 +9,8 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.response.ValidatableResponse
 import jakarta.inject.Inject
@@ -28,23 +30,29 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
-private const val CUSTOMER = "2f6f6c0e-6c53-4d0a-9a5e-0d1f6a1c7b42"
 private const val OLD_ENOUGH = "73 hours"
 
 /**
- * #19204: a customer revokes their own device only with an approved DEVICE_REVOCATION challenge for
- * exactly that device, spent in the revocation's transaction. Real HTTP and PostgreSQL; the device
- * decisions are real signatures. Only the challenge row is inserted, because a customer token cannot
- * raise one ([ScaOidcApprovalIT] raises it through the edge identity).
+ * #19204: the customer edge revokes a customer's device only with that customer's approved
+ * DEVICE_REVOCATION challenge for exactly that device, spent in the revocation's transaction. Real HTTP
+ * and PostgreSQL; the device decisions are real signatures. Only the challenge row is inserted, to set
+ * states the API does not offer ([ScaOidcApprovalIT] raises it over HTTP with a real edge token).
  */
 @QuarkusTest
 @QuarkusTestResource(PostgresRedisTestResource::class)
 @TestProfile(OutboxDispatchDisabledProfile::class)
-@TestSecurity(user = CUSTOMER, roles = ["ROLE_CUSTOMER"])
+@TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR"])
+@OidcSecurity(
+    claims = [
+        Claim(key = "sub", value = "service-account-openbank-edge"),
+        Claim(key = "azp", value = "openbank-edge"),
+        Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+    ],
+)
 class ScaDeviceRevocationStepUpIT {
     @Inject lateinit var dataSource: DataSource
 
-    private val customer: UUID = UUID.fromString(CUSTOMER)
+    private val customer: UUID = UUID.fromString("2f6f6c0e-6c53-4d0a-9a5e-0d1f6a1c7b42")
 
     @Test
     fun `an approved challenge revokes exactly its device and is spent in the same transaction`() {
@@ -62,6 +70,7 @@ class ScaDeviceRevocationStepUpIT {
                     "AND c.consumed_at IS NOT NULL AND c.status = 'COMPLETED' " +
                     "AND c.decided_by_credential_id = '${signer.credential}' " +
                     "AND d.xmin = o.xmin AND c.xmin = d.xmin " +
+                    "AND o.payload::jsonb ->> 'actorId' = 'service-account-openbank-edge' " +
                     "AND o.payload::jsonb ->> 'challengeId' = c.id::text " +
                     "AND o.payload::jsonb ->> 'approvingCredentialId' = '${signer.credential}'",
             ),
@@ -94,19 +103,50 @@ class ScaDeviceRevocationStepUpIT {
     }
 
     @Test
-    @TestSecurity(user = CUSTOMER, roles = ["ROLE_CUSTOMER", "ROLE_OPERATOR"])
-    fun `a staff role on the customer's own token does not waive the step-up`() = assertStepUpRequired()
+    @TestSecurity(user = "2f6f6c0e-6c53-4d0a-9a5e-0d1f6a1c7b42", roles = ["ROLE_CUSTOMER", "ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "2f6f6c0e-6c53-4d0a-9a5e-0d1f6a1c7b42"),
+            Claim(key = "azp", value = "openbank-app"),
+            Claim(key = "preferred_username", value = "2f6f6c0e-6c53-4d0a-9a5e-0d1f6a1c7b42"),
+        ],
+    )
+    fun `a customer token is refused even for its own device`() = assertRefused()
 
     @Test
-    @TestSecurity(user = CUSTOMER, roles = ["ROLE_OPERATOR"])
-    fun `the party itself owes a step-up even with only a staff role`() = assertStepUpRequired()
+    @TestSecurity(user = "service-account-openbank-services", roles = ["ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "service-account-openbank-services"),
+            Claim(key = "azp", value = "openbank-services"),
+            Claim(key = "preferred_username", value = "service-account-openbank-services"),
+        ],
+    )
+    fun `another machine is refused whatever roles it holds`() = assertRefused()
 
-    private fun assertStepUpRequired() {
+    @Test
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "service-account-openbank-edge"),
+            Claim(key = "azp", value = "openbank-services"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+        ],
+    )
+    fun `the edge name issued to another client is refused`() = assertRefused()
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR"])
+    fun `the edge name without verified claims is refused`() = assertRefused()
+
+    /** Policy enforcement is off in this profile, so these answers are the service's own. */
+    private fun assertRefused() {
         val target = device()
-        given().delete(path(target)).then().statusCode(400)
+        val challenge = challenge("DEVICE_REVOCATION", target.id).also { complete(it, target) }
+        given().delete(path(target)).then().statusCode(403)
+        revoke(target, challenge).statusCode(403)
         assertActive(target)
-        revoke(target, approved(target, target)).statusCode(204)
-        assertRevokedOnce(target)
+        assertUnspent(challenge)
     }
 
     @Test
@@ -301,6 +341,13 @@ class ScaDeviceRevocationStepUpIT {
 
     @Test
     @TestSecurity(user = "stepup-operator", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "stepup-operator"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "stepup-operator"),
+        ],
+    )
     fun `an operator still revokes without a challenge, and nobody spends one through consume`() {
         val target = device()
         val challenge = challenge("DEVICE_REVOCATION", target.id).also { complete(it, target) }
@@ -321,6 +368,13 @@ class ScaDeviceRevocationStepUpIT {
 
     @Test
     @TestSecurity(user = "stepup-operator", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "stepup-operator"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "stepup-operator"),
+        ],
+    )
     fun `the challenge header is ignored for an operator`() {
         val signer = device()
         val target = device()

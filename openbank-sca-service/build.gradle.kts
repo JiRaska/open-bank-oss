@@ -112,6 +112,10 @@ tasks.withType<Test>().configureEach {
     val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
     inputs.file(keycloakDockerfile).withPropertyName("scaKeycloakImage").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("openbank.test.keycloak-dockerfile", keycloakDockerfile.absolutePath)
+    val realmTemplates = listOf("realm-template.json", "customers-realm-template.json")
+        .map { rootProject.file("openbank-infra/gitops/components/keycloak/$it") }
+    inputs.files(realmTemplates).withPropertyName("scaRealmTemplates").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("openbank.test.keycloak-templates", realmTemplates.first().parent)
     val approvalContract = rootProject.file("openbank-contracts/openbank-sca-service/asyncapi.yaml")
     inputs.file(approvalContract).withPropertyName("scaApprovalContract").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("openbank.test.sca-contract", approvalContract.absolutePath)

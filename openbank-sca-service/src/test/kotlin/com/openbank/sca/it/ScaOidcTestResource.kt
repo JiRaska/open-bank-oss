@@ -5,6 +5,7 @@
 package com.openbank.sca.it
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import org.testcontainers.containers.GenericContainer
@@ -16,14 +17,15 @@ import java.time.Duration
 import java.util.UUID
 import kotlin.io.path.readText
 
-/** The bank's own app client: the only `azp` the customer self-revocation policy accepts. */
+/** The customer app's client. It lives in the customers realm, which sca-service does not trust. */
 internal const val OIDC_CUSTOMER_APP = "openbank-app"
-
-/** Requesting it makes Keycloak put an RFC 8693 `act` claim in the token, as an exchange would. */
-internal const val OIDC_DELEGATED_SCOPE = "delegated"
 internal const val OIDC_CUSTOMER_PARTY_ID = "968eabe6-9076-41f0-81d0-ad1ffda3fc41"
 
-/** Isolated upstream Keycloak at the version/digest used by the deployment's image build. */
+/**
+ * Isolated upstream Keycloak at the version/digest used by the deployment's image build. Both realms
+ * take their clients, client scopes, mappers and service-account roles from the deployed templates, so
+ * a token here carries the claims a deployed token carries.
+ */
 class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
     private var container: GenericContainer<*>? = null
     private var started = false
@@ -32,50 +34,45 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
     override fun start(): Map<String, String> {
         val password = UUID.randomUUID().toString()
         val secret = UUID.randomUUID().toString()
-        val roles = listOf("ROLE_OPERATOR", "ROLE_API", "ROLE_CUSTOMER").map { mapOf("name" to it) }
-        val realm = mapOf(
-            "realm" to REALM,
-            "enabled" to true,
-            "roles" to mapOf("realm" to roles),
-            // A realm that declares any client scope gets none of Keycloak's own, so name them all.
-            "clientScopes" to listOf(
-                clientScope("basic", "oidc-sub-mapper", emptyMap()),
-                clientScope(
-                    "profile",
-                    "oidc-usermodel-attribute-mapper",
-                    mapOf("user.attribute" to "username", "claim.name" to "preferred_username"),
-                ),
-                clientScope(
-                    "roles",
-                    "oidc-usermodel-realm-role-mapper",
-                    mapOf("claim.name" to "realm_access.roles", "multivalued" to "true"),
-                ),
-                clientScope(
-                    OIDC_DELEGATED_SCOPE,
-                    "oidc-hardcoded-claim-mapper",
-                    mapOf("claim.name" to "act", "claim.value" to "{\"sub\":\"agent\"}", "jsonType.label" to "JSON"),
-                ),
-            ),
-            "clients" to listOf(
-                browserClient("sca-proof-browser"),
-                browserClient(OIDC_CUSTOMER_APP) + ("optionalClientScopes" to listOf(OIDC_DELEGATED_SCOPE)),
-                serviceClient("openbank-services", secret),
-                serviceClient("openbank-edge", secret),
-            ),
-            "users" to listOf(
+        val staffRealm = templateRealm(
+            "realm-template.json",
+            REALM,
+            listOf("openbank-edge", "openbank-services"),
+            listOf(
                 user("sca-oidc-maker", "ROLE_OPERATOR", password),
                 user("sca-oidc-checker", "ROLE_OPERATOR", password),
                 user(OIDC_CUSTOMER_PARTY_ID, "ROLE_CUSTOMER", password),
-                serviceUser("openbank-services"),
-                serviceUser("openbank-edge"),
             ),
         )
+        staffRealm.withArray("clients").apply {
+            forEach { (it as ObjectNode).put("secret", secret) }
+            addPOJO(
+                mapOf(
+                    "clientId" to "sca-proof-browser",
+                    "publicClient" to true,
+                    "directAccessGrantsEnabled" to true,
+                    "defaultClientScopes" to listOf("profile", "roles"),
+                ),
+            )
+        }
+        val customersRealm = templateRealm(
+            "customers-realm-template.json",
+            CUSTOMERS_REALM,
+            listOf(OIDC_CUSTOMER_APP),
+            listOf(user(OIDC_CUSTOMER_PARTY_ID, "ROLE_CUSTOMER", password)),
+        )
+        // The only deviation from the deployed client: a test has no browser to log in with.
+        (customersRealm.withArray("clients").single() as ObjectNode).put("directAccessGrantsEnabled", true)
         val keycloak = GenericContainer(DockerImageName.parse(upstreamImage()))
             .withExposedPorts(HTTP_PORT)
             .withCommand("start-dev", "--import-realm")
             .withCopyToContainer(
-                Transferable.of(ObjectMapper().writeValueAsBytes(realm)),
+                Transferable.of(mapper.writeValueAsBytes(staffRealm)),
                 "/opt/keycloak/data/import/$REALM-realm.json",
+            )
+            .withCopyToContainer(
+                Transferable.of(mapper.writeValueAsBytes(customersRealm)),
+                "/opt/keycloak/data/import/$CUSTOMERS_REALM-realm.json",
             )
             .waitingFor(Wait.forHttp("/realms/$REALM/.well-known/openid-configuration").forStatusCode(200))
             .withStartupTimeout(Duration.ofMinutes(2))
@@ -85,11 +82,13 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
             started = true
             TestInfrastructureEvidence.record("keycloak", keycloak.dockerImageName, "started", evidenceScopeId)
             val issuer = "http://${keycloak.host}:${keycloak.getMappedPort(HTTP_PORT)}/realms/$REALM"
+            val customersIssuer = issuer.replace("/realms/$REALM", "/realms/$CUSTOMERS_REALM")
             return mapOf(
                 "quarkus.oidc.auth-server-url" to issuer,
                 "quarkus.oidc.client-id" to "openbank-services",
                 "quarkus.oidc.credentials.secret" to secret,
                 "openbank.test.oidc.issuer" to issuer,
+                "openbank.test.oidc.customers-issuer" to customersIssuer,
                 "openbank.test.oidc.password" to password,
                 "openbank.test.oidc.secret" to secret,
             )
@@ -126,44 +125,33 @@ class ScaOidcTestResource : QuarkusTestResourceLifecycleManager {
         "credentials" to listOf(mapOf("type" to "password", "value" to password, "temporary" to false)),
     )
 
-    private fun clientScope(name: String, mapper: String, config: Map<String, String>) = mapOf(
-        "name" to name,
-        "protocol" to "openid-connect",
-        "protocolMappers" to listOf(
-            mapOf(
-                "name" to name,
-                "protocol" to "openid-connect",
-                "protocolMapper" to mapper,
-                "config" to mapOf("jsonType.label" to "String", "access.token.claim" to "true") + config,
-            ),
-        ),
-    )
-
-    private fun browserClient(id: String) = mapOf(
-        "clientId" to id,
-        "publicClient" to true,
-        "directAccessGrantsEnabled" to true,
-        "defaultClientScopes" to DEFAULT_SCOPES,
-    )
-
-    private fun serviceClient(id: String, secret: String) = mapOf(
-        "clientId" to id,
-        "secret" to secret,
-        "publicClient" to false,
-        "serviceAccountsEnabled" to true,
-        "defaultClientScopes" to DEFAULT_SCOPES,
-    )
-
-    private fun serviceUser(id: String) = mapOf(
-        "username" to "service-account-$id",
-        "enabled" to true,
-        "serviceAccountClientId" to id,
-        "realmRoles" to listOf("ROLE_OPERATOR", "ROLE_API"),
-    )
+    private fun templateRealm(
+        template: String,
+        name: String,
+        clientIds: List<String>,
+        people: List<Map<String, Any>>,
+    ): ObjectNode {
+        val source = mapper.readTree(Path.of(System.getProperty("openbank.test.keycloak-templates"), template).toFile())
+        val realm = mapper.createObjectNode().put("realm", name).put("enabled", true)
+        for (key in listOf("clientScopes", "defaultDefaultClientScopes", "defaultOptionalClientScopes")) {
+            source[key]?.let { realm.set<ObjectNode>(key, it) }
+        }
+        realm.putArray("clients").addAll(source["clients"].filter { it["clientId"].asText() in clientIds })
+        val scopeMappings = source["scopeMappings"].filter { it.path("client").asText() in clientIds }
+        realm.putArray("scopeMappings").addAll(scopeMappings)
+        realm.putObject("roles").putArray("realm").apply {
+            listOf("ROLE_OPERATOR", "ROLE_API", "ROLE_CUSTOMER").forEach { addObject().put("name", it) }
+        }
+        val serviceUsers = source["users"].filter { it.path("serviceAccountClientId").asText() in clientIds }
+        realm.putArray("users").addAll(serviceUsers).apply { people.forEach { addPOJO(it) } }
+        check(realm["clients"].size() == clientIds.size) { "$template no longer declares all of $clientIds" }
+        return realm
+    }
 
     private companion object {
-        val DEFAULT_SCOPES = listOf("basic", "profile", "roles")
+        val mapper = ObjectMapper()
         const val REALM = "sca-approval-proof"
+        const val CUSTOMERS_REALM = "sca-customers-proof"
         const val HTTP_PORT = 8080
     }
 }

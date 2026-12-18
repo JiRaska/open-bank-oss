@@ -99,8 +99,9 @@ components:
         Revocation, cancellation of unconsumed approvals and this event commit together.
         It does not reverse already consumed operations. actorId is the authenticated
         principal, not a separate proof of human identity. Deduplicate by eventId.
-        challengeId and approvingCredentialId name the step-up a customer spent to revoke their
-        own device (since 1.3.0). Both are null when a staff or machine caller revoked it.
+        challengeId and approvingCredentialId name the step-up spent when the customer edge
+        revoked the device for a customer (since 1.3.0); actorId is then the edge, and the two fields
+        are the evidence of the customer's approval. Both are null when staff revoked it.
       payload:
         type: object
         required: [eventId, eventType, schemaVersion, sourceService, aggregateType, aggregateId,
