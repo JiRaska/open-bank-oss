@@ -50,7 +50,9 @@ export default function SubmissionRegisterPage() {
   // After an action the open detail must show the row as it is now, even when the filter or the
   // page no longer contains it; without a fresh row the old one is re-read for its audit trail.
   const reload = useCallback((fresh: RegisterEntry | null) => {
-    setPicked(p => fresh ?? (p && { ...p }))
+    // Never move the selection: the user may have opened another row or closed the detail while the
+    // action ran, and a detail that jumps back would put A's button where B's was.
+    setPicked(p => (p && fresh && p.source === fresh.source && p.id === fresh.id ? fresh : p && { ...p }))
     setReloads(n => n + 1)
   }, [])
 
