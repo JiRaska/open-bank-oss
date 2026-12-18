@@ -45,9 +45,12 @@ legal correctness of any finding (a human decides; charter `requires_human`).
   must be a member of the pinned allowlist `openbank-libs/governance/egress-allowlists/github-api-cidrs.yaml`
   (generated from `https://api.github.com/meta` by `gen-github-api-cidrs.py`), on TCP 443 only.
   A weekly drift watch (`github-api-cidrs-drift.yml`) compares the pin to live `/meta` and opens
-  an issue on drift; an unreadable `/meta` is a red run, never a clean one. Residual: the GitHub
-  ranges are shared by every GitHub API tenant, so the network layer cannot stop the token being
-  used against another repository; the token's scope (issues, this repo) is that control.
+  an issue on drift; an unreadable `/meta` is a red run, never a clean one. Residual: the
+  allowance is IP-level, not host-level — TCP 443 to those ranges reaches any GitHub host served
+  from them (github.com, raw.githubusercontent.com, codeload, Pages), not only api.github.com, and
+  any repository or account on them. The network layer therefore bounds the pod to GitHub, not to
+  this repository's issues; the GitHub token's scope (issues, this repo) is the control on what it
+  can write there.
 
 ## 3. Assets
 

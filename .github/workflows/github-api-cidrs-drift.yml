@@ -29,8 +29,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # PR lane: runs PR-head code, so it holds no write grant and keeps no token on disk.
+  selftest:
+    name: github-api-cidrs-selftest
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Self-test the verdicts
+        run: python3 .github/scripts/gen-github-api-cidrs.py --self-test
+
+  # Schedule / dispatch only (main's code): the one job allowed to open or refresh the issue.
   drift:
     name: github-api-cidrs
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -40,13 +58,14 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Self-test the verdicts
         run: python3 .github/scripts/gen-github-api-cidrs.py --self-test
 
       - name: Compare the pinned allowlist to live /meta
         id: probe
-        if: ${{ github.event_name != 'pull_request' }}
         run: |
           set +e
           python3 .github/scripts/gen-github-api-cidrs.py --check > "$RUNNER_TEMP/drift.txt"
@@ -61,7 +80,7 @@ jobs:
           esac
 
       - name: Open or refresh the tracking issue
-        if: ${{ always() && github.event_name != 'pull_request' && steps.probe.outputs.code == '2' }}
+        if: ${{ always() && steps.probe.outputs.code == '2' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

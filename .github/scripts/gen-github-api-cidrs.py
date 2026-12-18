@@ -83,25 +83,38 @@ def fetch_meta() -> list[str]:
         return parse_meta(resp.read())
 
 
+def cidrs_hash(cidrs: list[str]) -> str:
+    """File-local digest over the `cidrs` list exactly as written (sorted by render())."""
+    return hashlib.sha256(json.dumps(list(cidrs), separators=(",", ":")).encode()).hexdigest()
+
+
 def render(api: list[str], fetched: str) -> str:
+    cidrs = ipv4_cidrs(api)
     lines = [HEADER, f"source: {META_URL}", f"field: {SOURCE_FIELD}", f"fetched: \"{fetched}\"",
-             f"source_sha256: {canonical_hash(api)}", "cidrs:"]
-    lines += [f"  - {c}" for c in ipv4_cidrs(api)]
+             f"source_sha256: {canonical_hash(api)}", f"cidrs_sha256: {cidrs_hash(cidrs)}",
+             "# The recorded `api` payload (IPv4 + IPv6), sorted. check-public-web-fetch.py re-derives",
+             "# source_sha256 and `cidrs` from it, so `cidrs` cannot be widened alone.",
+             "source_api:"]
+    lines += [f"  - \"{c}\"" for c in sorted(api)]
+    lines += ["cidrs:"] + [f"  - {c}" for c in cidrs]
     return "\n".join(lines) + "\n"
 
 
 def load(path: Path = OUT) -> dict:
     """Parse the generated file without PyYAML (its shape is fixed by render())."""
-    out: dict = {"cidrs": []}
+    out: dict = {"cidrs": [], "source_api": []}
+    key = None
     for line in path.read_text().splitlines():
         if not line or line.startswith("#"):
             continue
         if line.startswith("  - "):
-            out["cidrs"].append(line[4:].strip())
+            if key in out:
+                out[key].append(line[4:].strip().strip('"'))
         elif ":" in line and not line.startswith(" "):
             k, v = line.split(":", 1)
+            key = k.strip()
             if v.strip():
-                out[k.strip()] = v.strip().strip('"')
+                out[key] = v.strip().strip('"')
     return out
 
 
@@ -113,6 +126,10 @@ def compare(pinned: dict, api: list[str]) -> list[str]:
         diffs.append(f"added by GitHub, missing from the allowlist: {c}")
     for c in sorted(have - live):
         diffs.append(f"pinned but no longer published by GitHub: {c}")
+    if pinned.get("cidrs_sha256") != cidrs_hash(pinned.get("cidrs") or []):
+        diffs.append("cidrs_sha256 does not match the file's own `cidrs` (hand-edited or stale format)")
+    if sorted(pinned.get("source_api") or []) != sorted(api):
+        diffs.append("recorded source_api differs from live /meta `api`")
     if pinned.get("source_sha256") != canonical_hash(api):
         diffs.append(f"source_sha256 {pinned.get('source_sha256')} != live {canonical_hash(api)}")
     return diffs
@@ -131,6 +148,8 @@ def self_test() -> int:
         ("removed range is drift", any("no longer" in d for d in compare(pinned, api[1:]))),
         ("IPv6-only change is drift (hash)", compare(pinned, api + ["2606:50c0::/32"]) != []),
         ("order change is not drift", compare(pinned, list(reversed(api))) == []),
+        ("hand-widened cidrs is drift (cidrs_sha256)",
+         compare({**pinned, "cidrs": pinned["cidrs"] + ["20.1.0.0/16"]}, api + ["20.1.0.0/16"]) != []),
     ]
     for raw, why in ((b"{}", "no api field"), (b'{"api": []}', "empty"), (b"<html>", "not json"),
                      (b'{"api": ["10.0.0.0/8"]}', "private range"), (b'{"api": ["2a0a::/29"]}', "no IPv4")):

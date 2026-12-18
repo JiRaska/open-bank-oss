@@ -273,7 +273,34 @@ def load_allowlist(path: pathlib.Path) -> tuple[str, ...]:
         if n.prefixlen < (16 if n.version == 4 else 32):
             raise AllowlistError(f"{path.name}: {n} is wider than /16 (v4) or /32 (v6) — not an API allowlist")
         out.append(str(n))
+    # Integrity: the file is trusted on the PR lane, so it must be internally consistent. The
+    # `cidrs` digest is recomputed, and `cidrs` must equal what gen-github-api-cidrs.py derives from
+    # the recorded `source_api` payload, whose own digest is recomputed too. A PR therefore cannot
+    # widen `cidrs` alone; widening the payload as well is caught by the weekly live --check and by
+    # CODEOWNERS on egress-allowlists/.
+    if doc.get("cidrs_sha256") != _digest([str(c) for c in cidrs]):
+        raise AllowlistError(f"{path.name}: cidrs_sha256 does not match its `cidrs` — regenerate, do not hand-edit")
+    api = doc.get("source_api")
+    if not isinstance(api, list) or not api:
+        raise AllowlistError(f"{path.name}: no recorded `source_api` payload to derive `cidrs` from")
+    if doc.get("source_sha256") != _digest(sorted(str(c) for c in api)):
+        raise AllowlistError(f"{path.name}: source_sha256 does not match its recorded `source_api`")
+    try:
+        nets = {ipaddress.ip_network(str(c), strict=False) for c in api}
+    except ValueError as e:
+        raise AllowlistError(f"{path.name}: source_api entry is not a CIDR: {e}") from e
+    derived = [str(n) for n in sorted((n for n in nets if n.version == 4),
+                                      key=lambda n: (int(n.network_address), n.prefixlen))]
+    if derived != [str(c) for c in cidrs]:
+        raise AllowlistError(f"{path.name}: `cidrs` differ from the IPv4 ranges derived from `source_api` "
+                             f"(extra {sorted(set(map(str, cidrs)) - set(derived))}, "
+                             f"missing {sorted(set(derived) - set(map(str, cidrs)))})")
     return tuple(out)
+
+
+def _digest(items: list[str]) -> str:
+    import hashlib
+    return hashlib.sha256(json.dumps(list(items), separators=(",", ":")).encode()).hexdigest()
 
 
 # Key: (directory, exact; namespace; policy name). Value: (workload name, image module, allowlist file).
@@ -513,6 +540,9 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
     other_pods: list[tuple[str, dict]] = []
     all_other_pods: list[tuple[str, dict]] = []
     agent_workloads: list[tuple[str, str, str, dict, str]] = []  # (path, name, ns, labels, baseline key)
+    # Every non-broker workload with its full identity, for binding a declared exemption to ONE pod.
+    # Image identity = its openbank-* modules (sidecars such as OPA are not the workload's identity).
+    all_workloads: list[tuple[str, str, str, dict, frozenset]] = []  # (path, name, ns, labels, app modules)
     policies: list[tuple[str, dict, str]] = []  # (path, doc, ns)
     for path, docs in sorted(docs_by_path.items()):
         for doc in docs or []:
@@ -556,6 +586,7 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
             # EVERY non-broker workload is an "other" pod for the broker selector check; the
             # agent-plane subset decides which other policies this gate judges at all.
             all_other_pods.append((ns, labels))
+            all_workloads.append((path, str(meta.get("name")), ns, labels, frozenset(app_mods)))
             if is_agent:
                 other_pods.append((ns, labels))
                 mod = ",".join(sorted(mods & modules)) or "-"
@@ -601,12 +632,16 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
         decl_entry = DECLARED_EXTERNAL_EGRESS.get((posixpath.dirname(path), ns, name))
         if decl_entry is not None and not is_broker and not hits_broker:
             d_wl, d_mod, d_file = decl_entry
-            selected = [k for _p, _n, wns, wlabels, k in agent_workloads if wns == ns and _selects(sel, wlabels)]
+            # EVERY workload the selector matches, agent-plane or not: a foreign pod wearing the
+            # watcher's label would otherwise inherit the exemption unseen. Exactly one may match,
+            # identified by manifest directory, metadata.name and image module.
+            selected = [f"{wns}/{wn} {','.join(sorted(wm)) or '-'} ({posixpath.dirname(wp)})"
+                        for wp, wn, wns, wlabels, wm in all_workloads if wns == ns and _selects(sel, wlabels)]
             if ((sel or {}).get("matchExpressions")
                     or ((sel or {}).get("matchLabels") or {}).get("app.kubernetes.io/name") != d_wl):
                 findings.append(f"{path}: {ns}/{name} is a declared external-egress policy and must select by "
                                 f"matchLabels app.kubernetes.io/name: {d_wl} only, not {sel!r}")
-            elif selected != [f"{ns}/{d_wl} {d_mod}"]:
+            elif selected != [f"{ns}/{d_wl} {d_mod} ({posixpath.dirname(path)})"]:
                 findings.append(f"{path}: {ns}/{name} is declared for {ns}/{d_wl} ({d_mod}) but selects "
                                 f"{selected} — the exemption covers that one workload only")
             else:
@@ -824,6 +859,15 @@ def self_test() -> int:
                    np("cover", decl_ns, "regulatory-obligations-watcher", cidr="10.0.0.0/8")]), 1),
         ("declared policy also selecting a co-located agent", decl(FIX_CIDRS[:1],
             sel={"matchLabels": {}}, extra=[wl("docs-truth-agent", decl_ns, "openbank-docs-truth-agent")]), 1),
+        # The exemption is bound to ONE workload: a foreign (non-agent) pod wearing the watcher's
+        # label in the watcher namespace must not inherit GitHub egress.
+        ("declared policy also selecting a foreign pod with the watcher label", decl(FIX_CIDRS[:1],
+            extra=[{**wl("sidecar-x", decl_ns, "busybox"), "spec": {"template": {"metadata": {"labels":
+                    {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
+                    "spec": {"containers": [{"image": "docker.io/library/busybox:1"}]}}}}]), 1),
+        ("declared policy also selecting the watcher label in another component dir",
+            (lambda d: {**d, "openbank-infra/gitops/components/other/w.yaml":
+                        [wl("regulatory-obligations-watcher", decl_ns, "openbank-regulatory-obligations-watcher")]})(decl(FIX_CIDRS[:1])), 1),
         ("declared policy by matchExpressions", decl(FIX_CIDRS[:1],
             sel={"matchExpressions": [{"key": "app.kubernetes.io/name", "operator": "Exists"}]}), 1),
         ("declared name in a sub-directory of the declared dir", decl(FIX_CIDRS[:1], d=decl_dir + "sub/"), 1),
@@ -1006,9 +1050,20 @@ def self_test() -> int:
     print(f"  {'ok ' if ok else 'BAD'} allowlist/unusable allowlist file is a finding: findings={len(_f)}")
     import tempfile
     tmpd = pathlib.Path(tempfile.mkdtemp())
-    for label, body, want_ok in (("valid public list", "cidrs:\n  - 192.30.252.0/22\n", True),
-                                 ("private entry", "cidrs:\n  - 10.0.0.0/8\n", False),
-                                 ("default route", "cidrs:\n  - 0.0.0.0/0\n", False),
+    def afile(cidrs, api=None, csum=None, ssum=None):
+        api = sorted(api if api is not None else list(cidrs) + ["2a0a:a440::/29"])
+        return (f"source_sha256: {ssum or _digest(api)}\ncidrs_sha256: {csum or _digest(list(cidrs))}\n"
+                + "source_api:\n" + "".join(f'  - "{c}"\n' for c in api)
+                + "cidrs:\n" + "".join(f"  - {c}\n" for c in cidrs))
+    for label, body, want_ok in (("valid generated file", afile(["140.82.112.0/20", "192.30.252.0/22"]), True),
+                                 ("cidrs widened, digest left stale", afile(["140.82.112.0/20", "192.30.252.0/22"],
+                                     csum=_digest(["140.82.112.0/20"])), False),
+                                 ("cidrs widened with a fresh digest, payload not", afile(["20.1.0.0/16", "192.30.252.0/22"],
+                                     api=["192.30.252.0/22"]), False),
+                                 ("payload digest stale", afile(["192.30.252.0/22"], ssum="0" * 64), False),
+                                 ("no recorded payload", f"cidrs_sha256: {_digest(['192.30.252.0/22'])}\ncidrs:\n  - 192.30.252.0/22\n", False),
+                                 ("private entry", afile(["10.0.0.0/8"]), False),
+                                 ("default route", afile(["0.0.0.0/0"]), False),
                                  ("not a CIDR", "cidrs:\n  - api.github.com\n", False),
                                  ("empty", "cidrs: []\n", False),
                                  ("missing key", "source: x\n", False)):
