@@ -167,6 +167,6 @@ Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalS
 | The approver is misled about who is asking, through a re-issued username | The inbox shows the username captured from the verified token together with the `sub`. The username is display only and is never compared. It is staff personal data, visible to ADMIN only, kept with the elevation record. | `AdminElevationApprovalHttpTest` |
 | A rejection is read as a withdrawal in the audit log | It is logged as `REJECTED` with the rejecting admin; the event name is hashed. | `AdminElevationApprovalHttpTest` |
 | Elevated use in account or balance raises no alert | The `uses` route increments the same counter as the local filter, so `LegalAdminElevationInUse` covers all three services. | `AdminElevationVerificationHttpTest` |
+| Flag off here, elevation honoured elsewhere | Both machine routes answer 404 with the flag off, so account and balance cannot elevate either. | `AdminElevationDisabledHttpTest` |
 
 The sandbox runs without a second approver, so the inbox is inactive there and is proven by tests only.
-| Flag off here, elevation honoured elsewhere | Both machine routes answer 404 with the flag off, so account and balance cannot elevate either. | `AdminElevationDisabledHttpTest` |

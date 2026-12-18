@@ -16,6 +16,8 @@ import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
+import com.openbank.account.infrastructure.client.CourtNoticeVerificationDto
+import com.openbank.account.infrastructure.client.LegalProcessRestClient
 import com.openbank.account.infrastructure.elevation.ElevationUseDto
 import com.openbank.account.infrastructure.elevation.LegalProcessElevationClient
 import com.openbank.account.infrastructure.elevation.LiveElevationDto
@@ -24,15 +26,106 @@ import io.restassured.response.ValidatableResponse
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import java.util.UUID
 
 /**
- * ADR-0406 slice 2: what account-service needs from legal-process to admit an elevated legal action.
- * Expected paths are literals; only the outgoing request is derived from the client's annotations,
- * so a client pointed at a wrong route fails here and a wrong literal fails the provider replay.
+ * Everything account-service needs from legal-process: court-notice evidence and admin elevation
+ * (ADR-0406). Keep it in ONE class: each consumer class overwrites the whole pact file, so a second
+ * class for the same provider would silently drop this one's interactions. Expected paths are
+ * literals, and the provider replays every interaction from `pacts/`.
  */
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-legal-process-service", pactVersion = PactSpecVersion.V3)
-class LegalProcessElevationPactConsumerTest {
+class LegalProcessPactConsumerTest {
+    @Pact(consumer = "openbank-account-service", provider = "openbank-legal-process-service")
+    fun verifiedPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("a signed court notice is attested for the requested debtor")
+        .uponReceiving("GET verified court-notice evidence")
+        .path(PATH)
+        .query(QUERY)
+        .method("GET")
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json", "Cache-Control" to "no-store"))
+        .body(
+            newJsonBody { body ->
+                body.stringValue("verification", "VERIFIED")
+                body.stringType("evidenceVersion", EVIDENCE_VERSION)
+            }.build(),
+        )
+        .toPact()
+
+    @Pact(consumer = "openbank-account-service", provider = "openbank-legal-process-service")
+    fun unverifiedPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no signed court notice is attested for the requested debtor")
+        .uponReceiving("GET unverified court-notice evidence")
+        .path(PATH)
+        .query(MISSING_QUERY)
+        .method("GET")
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json", "Cache-Control" to "no-store"))
+        .body(
+            newJsonBody { body ->
+                body.stringValue("verification", "UNVERIFIED")
+                body.nullValue("evidenceVersion")
+            }.build(),
+        )
+        .toPact()
+
+    @Pact(consumer = "openbank-account-service", provider = "openbank-legal-process-service")
+    fun forbiddenPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("the caller is not the account service")
+        .uponReceiving("GET court-notice evidence with a denied caller identity")
+        .path(PATH)
+        .query(QUERY)
+        .method("GET")
+        .willRespondWith()
+        .status(403)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "verifiedPact")
+    fun `verified response carries an opaque evidence version`(server: MockServer) {
+        val response = verify(server)
+
+        assertThat(response.verification).isEqualTo("VERIFIED")
+        assertThat(response.evidenceVersion).isEqualTo(EVIDENCE_VERSION)
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "unverifiedPact")
+    fun `unverified response carries no usable evidence version`(server: MockServer) {
+        val response = verify(server, MISSING_MESSAGE)
+
+        assertThat(response.verification).isEqualTo("UNVERIFIED")
+        assertThat(response.evidenceVersion).isNull()
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "forbiddenPact")
+    fun `a denied caller identity receives no evidence`(server: MockServer) {
+        given().baseUri(server.getUrl())
+            .queryParam("sourceMessageId", MESSAGE)
+            .queryParam("courtReference", REFERENCE)
+            .queryParam("debtorPartyId", DEBTOR)
+            .get(PATH)
+            .then().statusCode(403)
+    }
+
+    private fun verify(server: MockServer, message: String = MESSAGE): CourtNoticeVerificationDto {
+        val path = LegalProcessRestClient::class.java.getAnnotation(jakarta.ws.rs.Path::class.java).value
+        assertThat(path).isEqualTo(PATH)
+        val body = given().baseUri(server.getUrl())
+            .queryParam("sourceMessageId", message)
+            .queryParam("courtReference", REFERENCE)
+            .queryParam("debtorPartyId", DEBTOR)
+            .get(path)
+            .then().statusCode(200).header("Cache-Control", "no-store")
+            .extract().body().asString()
+        return jacksonObjectMapper().readValue(body)
+    }
+
     @Pact(consumer = "openbank-account-service", provider = "openbank-legal-process-service")
     fun livePact(builder: PactDslWithProvider): RequestResponsePact = builder.given(LIVE)
         .uponReceiving("GET the live admin elevation").live(ADMIN)
@@ -152,6 +245,14 @@ class LegalProcessElevationPactConsumerTest {
     }
 
     private companion object {
+        const val PATH = "/api/v1/internal/court-notice-verification"
+        const val MESSAGE = "10000001"
+        const val REFERENCE = "REF-PACT"
+        const val MISSING_MESSAGE = "10000002"
+        const val EVIDENCE_VERSION = "v1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        val DEBTOR: UUID = UUID.fromString("b7300000-0000-4000-8000-000000000071")
+        val QUERY = "sourceMessageId=$MESSAGE&courtReference=$REFERENCE&debtorPartyId=$DEBTOR"
+        val MISSING_QUERY = "sourceMessageId=$MISSING_MESSAGE&courtReference=$REFERENCE&debtorPartyId=$DEBTOR"
         const val LIVE = "a live admin elevation for the requested admin"
         const val NONE = "no admin elevation for the requested admin"
         const val EXPIRED = "an expired admin elevation for the requested admin"
