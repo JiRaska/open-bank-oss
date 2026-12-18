@@ -155,6 +155,39 @@ describe('ClientDocumentHandOver', () => {
     expect(JSON.parse(init?.body as string)).toEqual({ kind: 'COURT_LETTER_COPY', reference: 'branch-1' })
   })
 
+  it('empties the file field after success, so it never names a file that is no longer attached', async () => {
+    session.roles = ['ROLE_OPERATOR']
+    vi.stubGlobal('fetch', vi.fn(async () => json({ id: 'x' }, 201)))
+    wrap(<ClientDocumentHandOver requestId={REQUEST} />)
+    const file = screen.getByLabelText(/^(Soubor|File)/) as HTMLInputElement
+    fireEvent.change(file, { target: { files: [new File(['x'], 'letter.pdf', { type: 'application/pdf' })] } })
+    // jsdom cannot give a file input a value, so record the component's own assignment to it.
+    const assigned: string[] = []
+    Object.defineProperty(file, 'value', { configurable: true, get: () => 'letter.pdf', set: (v: string) => { assigned.push(v) } })
+    fireEvent.change(screen.getByLabelText(/Hand-over reference|Reference předání/), { target: { value: 'branch-1' } })
+    expect(assigned).toEqual([])
+    fireEvent.submit(screen.getByTestId('client-document-hand-over'))
+    expect(await screen.findByText(/UNVERIFIED|NEOVĚŘENÝ/)).toBeTruthy()
+    expect(assigned).toEqual([''])
+  })
+
+  it('sends one hand-over for a double click', async () => {
+    session.roles = ['ROLE_OPERATOR']
+    let answer!: (r: Response) => void
+    const fetchMock = vi.fn(() => new Promise<Response>(resolve => { answer = resolve }))
+    vi.stubGlobal('fetch', fetchMock)
+    wrap(<ClientDocumentHandOver requestId={REQUEST} />)
+    fireEvent.change(screen.getByLabelText(/Hand-over reference|Reference předání/), { target: { value: 'branch-1' } })
+    const form = screen.getByTestId('client-document-hand-over')
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    answer(json({ id: 'x' }, 201))
+    expect(await screen.findByText(/UNVERIFIED|NEOVĚŘENÝ/)).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   describe('idempotency key', () => {
     const REFERENCE = /Hand-over reference|Reference předání/
     const pdf = (content: string) => new File([content], 'letter.pdf', { type: 'application/pdf' })

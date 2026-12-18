@@ -154,6 +154,7 @@ describe('erasure', () => {
     ['an outage', async () => json({}, 503), /nepodařilo potvrdit|could not be confirmed/],
     ['a lost answer', async () => { throw new TypeError('network') }, /nepodařilo potvrdit|could not be confirmed/],
     ['a 200 without a tombstone', async () => json(live), /nepodařilo potvrdit|could not be confirmed/],
+    ['a tombstone of another document', async () => json(gone), /nepodařilo potvrdit|could not be confirmed/],
   ])('does not claim success after %s', async (_name, answer, copy) => {
     serve(answer)
     render(show())
@@ -163,6 +164,22 @@ describe('erasure', () => {
     expect(screen.queryByText(/nevratně vymazán\.|permanently erased\./)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Ponechat dokument|Keep the document/ }))
     expect(await screen.findByRole('button', { name: ERASE })).toBeTruthy()
+  })
+
+  it('sends one erasure for a double click', async () => {
+    let answer!: (r: Response) => void
+    const posts = serve(() => new Promise<Response>(resolve => { answer = resolve }))
+    render(show())
+    await openAndFill()
+    // Submitting the form directly also covers the second click that lands before the button is disabled.
+    const form = screen.getByTestId('client-document-erasure')
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    await waitFor(() => expect(posts.length).toBeGreaterThan(0))
+    expect(posts).toHaveLength(1)
+    await act(async () => answer(json({ ...live, erasedAt: '2026-12-18T10:00:00Z' })))
+    expect(await screen.findByText(/nevratně vymazán|permanently erased/)).toBeTruthy()
+    expect(posts).toHaveLength(1)
   })
 
   it('retries with the same key, and uses a new one when the reason changes', async () => {
@@ -201,5 +218,39 @@ describe('protected-account request detail', () => {
     fireEvent.change(screen.getByLabelText(/Reference předání|Hand-over reference/), { target: { value: 'branch-1' } })
     fireEvent.submit(screen.getByTestId('client-document-hand-over'))
     expect(await screen.findByRole('button', { name: ERASE })).toBeTruthy()
+  })
+
+  it("never carries a picked file or reference over to another debtor's newly recorded request", async () => {
+    session.roles = ['ROLE_OPERATOR']
+    const request = (id: string) => ({ id, partyId: id, status: 'READY', requestedOn: '2026-12-01', dueBy: '2026-12-20',
+      operationalDueBy: '2026-12-18', courtNoticeLate: false, withdrawalPending: false, establishedLate: false })
+    const handOvers: Array<{ url: string; body: unknown }> = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json(request(REQUEST))
+      if (!url.endsWith('/client-documents')) return json(request(LIVE), 201)
+      handOvers.push({ url, body: JSON.parse(init.body as string) })
+      return json({ id: GONE }, 201)
+    }))
+    render(<LanguageProvider><ProtectedAccountsPage /></LanguageProvider>)
+    fireEvent.change(screen.getByLabelText(/UUID žádosti|Request UUID/), { target: { value: REQUEST } })
+    fireEvent.submit(screen.getByRole('form', { name: /Otevřít žádost|Open request/ }))
+    const reference = () => screen.getByLabelText(/Reference předání|Hand-over reference/) as HTMLInputElement
+    fireEvent.change(await screen.findByLabelText(/^(Soubor|File)/), { target: { files: [new File(['debtor A'], 'a.pdf', { type: 'application/pdf' })] } })
+    fireEvent.change(reference(), { target: { value: 'debtor-a' } })
+
+    // Recording a new request replaces the open one without closing it first.
+    fireEvent.change(screen.getByLabelText(/UUID dlužníka|Debtor UUID/), { target: { value: LIVE } })
+    fireEvent.change(screen.getByLabelText(/Jméno dlužníka|Debtor legal name/), { target: { value: 'Debtor B' } })
+    fireEvent.change(screen.getByLabelText(/Datum žádosti|Requested on/), { target: { value: '2026-12-01' } })
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.submit(screen.getByRole('form', { name: /Nová žádost|New request/ }))
+    await screen.findByText(/Žádost zaznamenána|Request recorded/)
+    expect(reference().value).toBe('')
+
+    fireEvent.change(reference(), { target: { value: 'debtor-b' } })
+    fireEvent.submit(screen.getByTestId('client-document-hand-over'))
+    await waitFor(() => expect(handOvers).toHaveLength(1))
+    expect(handOvers[0].url).toContain(`/${LIVE}/client-documents`)
+    expect(handOvers[0].body).toEqual({ kind: 'COURT_LETTER_COPY', reference: 'debtor-b' })
   })
 })
