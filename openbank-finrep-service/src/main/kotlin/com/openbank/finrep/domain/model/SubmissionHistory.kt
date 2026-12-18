@@ -34,6 +34,16 @@ data class SubmissionEvent(val kind: String, val actor: String?, val at: Instant
  */
 fun SupervisorySubmission.timeline(attempts: List<SubmissionAttempt>): List<SubmissionEvent> = buildList {
     add(SubmissionEvent("OPENED", createdBy, createdAt, "revision ${key.revision}"))
+    validationFailure?.let { f ->
+        add(
+            SubmissionEvent(
+                "VALIDATION_FAILED",
+                f.by,
+                f.at,
+                f.failures.joinToString("; ") { "${it.ruleId}: ${it.message}" },
+            ),
+        )
+    }
     if (packagedAt != null) add(SubmissionEvent("PACKAGED", packagedBy, packagedAt, packageHash?.let { "hash $it" }))
     if (approvedAt !=
         null

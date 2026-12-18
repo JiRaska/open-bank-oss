@@ -52,6 +52,8 @@
 # --- Platform / infra ---
 /openbank-infra/                        @JiRaska
 /openbank-libs/                         @JiRaska
+# Declared egress allowlists (ADR-0387 D7): the PR-lane gate trusts these files' content.
+/openbank-libs/governance/egress-allowlists/ @JiRaska
 /openbank-libs-domain/                  @JiRaska
 /openbank-libs-lending/                 @JiRaska
 /openbank-libs-finance/                 @JiRaska

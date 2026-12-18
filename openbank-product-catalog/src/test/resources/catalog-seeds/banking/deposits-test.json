@@ -29,5 +29,80 @@
         "role": "FEE"
       }
     ]
+  },
+  {
+    "code": "DECLARATIVE_IR_SAVINGS_TEST",
+    "name": "Illustrative test savings with product IR",
+    "effectiveDate": "2025-01-01",
+    "attributes": {
+      "currency": "CZK",
+      "productType": "SAVINGS",
+      "interest": {
+        "rateType": "FIXED",
+        "annualRate": "0.03",
+        "dayCount": "ACT_365",
+        "payoutFrequency": "MONTHLY"
+      },
+      "accountingClass": "CUSTOMER_DEPOSIT_SAVINGS",
+      "regulatoryClass": {
+        "finrepInstrument": "DEPOSITS_OVERNIGHT",
+        "counterpartySector": "HOUSEHOLDS"
+      }
+    },
+    "prices": [],
+    "behaviour": {
+      "currency": "CZK",
+      "fees": [],
+      "hooks": {
+        "onOpen": [
+          {
+            "action": {
+              "cadence": "DAILY",
+              "hook": "scheduled",
+              "tag": "ACCRUAL",
+              "type": "SCHEDULE"
+            },
+            "ruleId": "open.schedule-accrual"
+          },
+          {
+            "action": {
+              "cadence": "MONTHLY",
+              "hook": "scheduled",
+              "tag": "CAPITALISATION",
+              "type": "SCHEDULE"
+            },
+            "ruleId": "open.schedule-capitalisation"
+          }
+        ],
+        "scheduled": [
+          {
+            "action": {
+              "type": "ACCRUE_INTEREST"
+            },
+            "ruleId": "scheduled.accrue",
+            "trigger": "ACCRUAL"
+          },
+          {
+            "action": {
+              "type": "CAPITALISE_INTEREST"
+            },
+            "ruleId": "scheduled.capitalise",
+            "trigger": "CAPITALISATION"
+          }
+        ]
+      },
+      "interest": {
+        "accrualCadence": "DAILY",
+        "accrualRounding": "INTEREST_ACCRUAL",
+        "capitalisationCadence": "MONTHLY",
+        "dayCount": "ACT_365_FIXED",
+        "postingRounding": "LEDGER_POSTING",
+        "rate": "0.0300000000",
+        "rateType": "FIXED",
+        "ruleId": "interest.base"
+      },
+      "irVersion": 1,
+      "productCode": "DECLARATIVE_IR_SAVINGS_TEST"
+    }
   }
 ]

@@ -77,9 +77,23 @@ socket or a provider token.
 7. **Containment, stated by layer.** NetworkPolicy here is enforced by the aws-network-policy-agent
    (ADR-0081, `openbank-infra/aws/modules/eks/main.tf`), which matches CIDRs and selectors, **not
    hostnames** — so the per-host allowlist cannot live in the network layer and this ADR does not
-   claim it does. The network layer guarantees only: agent pods have no internet egress at all (the
-   broker and the LLM gateway are their only destinations), and the broker may reach `0.0.0.0/0`
-   on TCP 443 with RFC 1918, link-local and the metadata address excepted. The host allowlist is
+   claim it does. The network layer guarantees only: agent pods have no internet egress (the
+   broker and the LLM gateway are their only web destinations), and the broker may reach `0.0.0.0/0`
+   on TCP 443 with RFC 1918, link-local and the metadata address excepted. *Amended 2026-12-18
+   (#18535) to state what is true:* one declared exception exists — regulatory-obligations-watcher
+   files issues, so its pod may reach TCP 443 on exactly GitHub's published `api` IPv4 ranges,
+   pinned in `openbank-libs/governance/egress-allowlists/github-api-cidrs.yaml` and drift-checked
+   weekly against `https://api.github.com/meta`. The allowance is IP-level, not host-level: TCP 443
+   to those ranges reaches any host served from these addresses (not enumerated here), not only
+   api.github.com. On the PR lane the allowlist's provenance is self-consistency only: a PR that
+   rewrites `source_api`, `cidrs` and `fetched` consistently passes the gate; the controls on
+   that are CODEOWNERS review of `egress-allowlists/` and the weekly live `--check`. The GitHub
+   token's scope is a control configured outside this repository (OpenBao / GitHub) and is not
+   verified here. `check-public-web-fetch.py` fails any public
+   ipBlock of that policy that is not a member of the file, and any other agent-plane internet
+   egress. Agent-plane workloads with no egress NetworkPolicy at all are a finding too; those
+   that predate the check are baselined in `.github/gates/agent-egress-netpol-baseline.txt`
+   (#17077) and may only shrink. The host allowlist is
    enforced twice in the application layer — OPA on the tool call, `SafeHttpClient` after DNS
    resolution in the broker. A hostname-aware egress proxy is a later hardening, not a premise.
    The renderer API token lives in OpenBao via ESO, mounted only into the broker.
