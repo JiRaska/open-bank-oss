@@ -65,14 +65,13 @@ class DiagnoseSafeVertxContextIT {
         return result.get()
     }
 
-    private suspend fun completedOnForeignThread(value: String): String =
-        CompletableFuture.supplyAsync {
-            Thread.sleep(AWAIT_MILLIS)
-            value
-        }.await()
+    private suspend fun completedOnForeignThread(value: String): String = CompletableFuture.supplyAsync {
+        Thread.sleep(AWAIT_MILLIS)
+        value
+    }.await()
 
     @Test
-    fun `diagnose persists after a port call that completes on a foreign thread`(): Unit {
+    fun `diagnose persists after a port call that completes on a foreign thread`() {
         val llm = mockk<LlmDiagnosisPort>()
         coEvery { llm.diagnose(any(), any()) } coAnswers { completedOnForeignThread("diagnosed root cause") }
         val sut = DiagnoseAndProposeActivityImpl(llm, mockk<GitHubProposalPort>(relaxed = true), repository)

@@ -73,14 +73,13 @@ class DiagnoseSafeVertxContextIT {
         return result.get()
     }
 
-    private suspend fun completedOnForeignThread(value: String): String =
-        CompletableFuture.supplyAsync {
-            Thread.sleep(AWAIT_MILLIS)
-            value
-        }.await()
+    private suspend fun completedOnForeignThread(value: String): String = CompletableFuture.supplyAsync {
+        Thread.sleep(AWAIT_MILLIS)
+        value
+    }.await()
 
     @Test
-    fun `diagnose persists after a port call that completes on a foreign thread`(): Unit {
+    fun `diagnose persists after a port call that completes on a foreign thread`() {
         val llm = mockk<LlmDiagnosisPort>()
         coEvery { llm.diagnose(any(), any()) } coAnswers { completedOnForeignThread("diagnosed root cause") }
         val sut = DiagnoseAndProposeActivityImpl(llm, mockk<RemediationProposalPort>(relaxed = true), repository)
@@ -95,7 +94,7 @@ class DiagnoseSafeVertxContextIT {
     }
 
     @Test
-    fun `gate-profile collection reserves the GitHub read budget again after an IO hop`(): Unit {
+    fun `gate-profile collection reserves the GitHub read budget again after an IO hop`() {
         // GitHubMetricsAdapter.request(): readBudget.reserve (reactive), withContext(Dispatchers.IO) for
         // the HTTP call, then reserve again for the next request of the same collection. The second
         // reservation must still see the safe Vert.x context.
