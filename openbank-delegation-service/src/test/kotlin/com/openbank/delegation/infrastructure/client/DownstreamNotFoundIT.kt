@@ -54,7 +54,7 @@ class DownstreamNotFoundIT {
     }
 
     @ParameterizedTest
-    @EnumSource(DelegationResourceType::class, names = ["ACCOUNT", "SAVINGS_GOAL", "CARD", "DOCUMENT"])
+    @EnumSource(DelegationResourceType::class, mode = EnumSource.Mode.EXCLUDE, names = ["PAYMENT", "STATEMENT"])
     fun `an unknown resource is not owned and a failing owner service is unverifiable`(type: DelegationResourceType) {
         assertThat(runBlocking { ownership.verifyOwnership(GRANTOR, type, UNKNOWN) })
             .isEqualTo(OwnershipVerdict.NOT_OWNED)
