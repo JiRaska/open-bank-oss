@@ -83,9 +83,8 @@ class CustomerProtectedAccountResource(
     @Authorize(action = "customer.protectedAccount.read")
     @Blocking
     fun status(): Response {
-        val status = fetch(appSessionParty()) ?: return upstreamUnavailable()
-        return Response.ok(objectMapper.writeValueAsString(status)).type(MediaType.APPLICATION_JSON)
-            .header("Cache-Control", "no-store").build()
+        val status = fetch(appSessionParty()) ?: return noStore(Response.Status.BAD_GATEWAY, UPSTREAM_UNAVAILABLE)
+        return noStore(Response.Status.OK, objectMapper.writeValueAsString(status))
     }
 
     @GET
@@ -94,12 +93,13 @@ class CustomerProtectedAccountResource(
     @Blocking
     fun forAccount(@PathParam("accountId") accountId: String?): Response {
         val party = appSessionParty()
-        val wanted = accountId?.let(::parseAccountId) ?: return notFound()
-        val status = fetch(party) ?: return upstreamUnavailable()
+        val wanted = accountId?.let(::parseAccountId) ?: return noStore(Response.Status.NOT_FOUND, NOT_FOUND)
+        val status = fetch(party) ?: return noStore(Response.Status.BAD_GATEWAY, UPSTREAM_UNAVAILABLE)
         val designated = status.path("designatedAccountId").asText(null)
-        if (!status.path("protected").asBoolean(false) || designated != wanted.toString()) return notFound()
-        return Response.ok(objectMapper.writeValueAsString(status)).type(MediaType.APPLICATION_JSON)
-            .header("Cache-Control", "no-store").build()
+        if (!status.path("protected").asBoolean(false) || designated != wanted.toString()) {
+            return noStore(Response.Status.NOT_FOUND, NOT_FOUND)
+        }
+        return noStore(Response.Status.OK, objectMapper.writeValueAsString(status))
     }
 
     /** The projected status, NONE when account-service does not know the party, null when unknown. */
@@ -158,24 +158,23 @@ class CustomerProtectedAccountResource(
         nativeMcpAppOwner(jwt, requestHeaders.getHeaderString(CustomerEdgeResource.ACTING_FOR_HEADER))?.partyId
             ?: throw ForbiddenException("The protected account is shown only in the customer's own app session")
 
-    private fun notFound(): Response = Response.status(Response.Status.NOT_FOUND)
-        .entity("""{"error":"NOT_FOUND"}""").type(MediaType.APPLICATION_JSON)
-        .header("Cache-Control", "no-store").build()
-
-    private fun upstreamUnavailable(): Response = Response.status(Response.Status.BAD_GATEWAY)
-        .entity("""{"error":"upstream unavailable"}""").type(MediaType.APPLICATION_JSON)
+    private fun noStore(status: Response.Status, body: String): Response = Response.status(status)
+        .entity(body).type(MediaType.APPLICATION_JSON)
         .header("Cache-Control", "no-store").build()
 
     /** The closed set the app sees; account-service's internal lifecycle never reaches the client. */
     enum class CustomerProtectionStatus { ACTIVE, PENDING, ENDING, NONE }
 
     internal companion object {
+        private const val NOT_FOUND = """{"error":"NOT_FOUND"}"""
+        private const val UPSTREAM_UNAVAILABLE = """{"error":"upstream unavailable"}"""
         private val PENDING_STATES = setOf(
             "AWAITING_COURT_NOTICE",
             "READY",
             "PENDING_APPROVAL",
             "OPENING",
         )
+
         // account-service's ProtectionSubjectNotFoundException.PARTY_NOT_FOUND, pinned by the pact.
         private const val UNKNOWN_PARTY_CODE = "PROTECTION_PARTY_NOT_FOUND"
         private val NONE_STATES = setOf("WITHDRAWN", "NONE")
@@ -195,10 +194,7 @@ class CustomerProtectedAccountResource(
         }
 
         /** A request still in progress whose withdrawal awaits a decision is ending, not pending. */
-        private fun withWithdrawal(
-            status: CustomerProtectionStatus,
-            upstream: JsonNode,
-        ): CustomerProtectionStatus? {
+        private fun withWithdrawal(status: CustomerProtectionStatus, upstream: JsonNode): CustomerProtectionStatus? {
             val pending = upstream.path("withdrawalPending")
             if (!pending.isBoolean && !pending.isMissingNode && !pending.isNull) return null
             val ending = status == CustomerProtectionStatus.PENDING && pending.asBoolean(false)

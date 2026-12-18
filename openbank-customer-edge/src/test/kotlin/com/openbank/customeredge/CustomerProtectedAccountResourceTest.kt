@@ -43,22 +43,21 @@ class CustomerProtectedAccountResourceTest {
         aud: Set<String> = setOf("openbank-edge"),
         actingFor: String? = null,
         merge: (UUID) -> UUID? = { it },
-    ) =
-        CustomerProtectedAccountResource(
-            upstream,
-            mockk<PartyMergeResolver> { every { resolveVerified(any()) } answers { merge(firstArg()) } },
-        ).apply {
-            jwt = mockk {
-                every { getClaim<Any?>("azp") } returns azp
-                every { getClaim<String>("party_id") } returns partyClaim
-                every { containsClaim("act") } returns act
-                every { audience } returns aud
-                every { subject } returns sub
-            }
-            requestHeaders = mockk<HttpHeaders> { every { getHeaderString("X-Acting-For") } returns actingFor }
-            objectMapper = mapper
-            accountServiceUrl = base
+    ) = CustomerProtectedAccountResource(
+        upstream,
+        mockk<PartyMergeResolver> { every { resolveVerified(any()) } answers { merge(firstArg()) } },
+    ).apply {
+        jwt = mockk {
+            every { getClaim<Any?>("azp") } returns azp
+            every { getClaim<String>("party_id") } returns partyClaim
+            every { containsClaim("act") } returns act
+            every { audience } returns aud
+            every { subject } returns sub
         }
+        requestHeaders = mockk<HttpHeaders> { every { getHeaderString("X-Acting-For") } returns actingFor }
+        objectMapper = mapper
+        accountServiceUrl = base
+    }
 
     // Everything a richer upstream might carry: the edge must drop all but the client subset.
     private val upstreamBody = """

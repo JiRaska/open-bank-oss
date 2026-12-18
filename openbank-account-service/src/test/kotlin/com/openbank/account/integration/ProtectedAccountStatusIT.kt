@@ -192,8 +192,8 @@ class ProtectedAccountStatusIT {
 
         // the party read says that a withdrawal awaits its second identity, and nothing about it
         db.sql(
-            "UPDATE protected_account_requests SET withdrawal_requested_by = 'front-op', withdrawal_reason = 'r-secret', " +
-                "withdrawal_document_ref = 'd-secret', withdrawal_requested_at = now() WHERE id = ?",
+            "UPDATE protected_account_requests SET withdrawal_requested_by = 'front-op', " +
+                "withdrawal_reason = 'r-secret', withdrawal_document_ref = 'd-secret', withdrawal_requested_at = now() WHERE id = ?",
             pending,
         )
         given().get("/api/v1/parties/$pendingParty/protection").then().statusCode(200).extract().also {
