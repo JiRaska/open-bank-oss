@@ -97,6 +97,16 @@ mp:
         failure-strategy: dead-letter-queue
         dead-letter-queue:
           topic: openbank.dlq.analytics-sink.analytics-events-in
+          # Park the original producer bytes, not a JSON-quoted String. `value.deserializer` further
+          # down is a DOTTED leaf, which SmallRye's YAML source registers quoted, so the connector
+          # never reads it and the DLQ producer's serializer is picked by the connector rather than
+          # stated here; the stored value then came out as a JSON string (`"{\"eventId\":...}"`)
+          # and a byte-for-byte replay republished a string, not an event. Explicit and NESTED.
+          # Proven against a real broker by AnalyticsEventsDlqIT.
+          key:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
         connector: smallrye-kafka
         client.id: analytics-sink-${quarkus.uuid}
         # Same domain-event topics the audit service ingests. The analytics layer is fed
