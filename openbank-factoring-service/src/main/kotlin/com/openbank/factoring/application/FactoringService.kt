@@ -386,9 +386,15 @@ class FactoringService @Inject constructor(
         val transactionId = UUID.nameUUIDFromBytes(key.toByteArray()).toString()
         val sharesReceivableId = kind == AccountingKind.RECOURSE || kind == AccountingKind.RESERVE_RELEASE
         return AccountingOperation(
-            id = if (sharesReceivableId) transactionId else aggregateId, kind = kind, aggregateId = aggregateId, receivableId = receivableId,
-            amount = amount, actor = actor, entryDate = businessDate(),
-            transactionId = transactionId, idempotencyKey = key,
+            id = if (sharesReceivableId) transactionId else aggregateId,
+            kind = kind,
+            aggregateId = aggregateId,
+            receivableId = receivableId,
+            amount = amount,
+            actor = actor,
+            entryDate = businessDate(),
+            transactionId = transactionId,
+            idempotencyKey = key,
         )
     }
 

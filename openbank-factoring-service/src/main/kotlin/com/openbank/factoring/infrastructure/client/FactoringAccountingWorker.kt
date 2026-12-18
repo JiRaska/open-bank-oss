@@ -106,7 +106,7 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
         return try {
             FactoringJournalFactory.journal(operation, receivable, facility, config.ledger())
         } catch (e: IllegalArgumentException) {
-            throw FactoringConflictException(e.message ?: "The journal cannot be built")
+            throw FactoringConflictException(e.message ?: "The journal cannot be built", e)
         }
     }
 
