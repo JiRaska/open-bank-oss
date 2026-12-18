@@ -324,3 +324,24 @@ test_gsft_delivery_denied_to_oversight_roles_and_machines if {
 	not rest.allow with input as {"principal": {"type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_OPERATOR"], "service_account": true}, "action": "tax.statutory-return.deliver"}
 	not rest.allow with input as {"principal": {"type": "HUMAN", "id": "alice", "roles": ["ROLE_OPERATOR"]}, "action": "tax.statutory-return.deliver"}
 }
+
+test_operator_may_approve_filing if {
+	rest.allow with input as {
+		"principal": {"type": "HUMAN", "service_account": false, "id": "bob", "roles": ["ROLE_OPERATOR"]},
+		"action": "tax.filing.approve",
+	}
+}
+
+test_viewer_may_not_approve_filing if {
+	not rest.allow with input as {
+		"principal": {"type": "HUMAN", "service_account": false, "id": "victor", "roles": ["ROLE_VIEWER"]},
+		"action": "tax.filing.approve",
+	}
+}
+
+test_service_account_with_operator_may_not_approve_filing if {
+	not rest.allow with input as {
+		"principal": {"type": "HUMAN", "service_account": true, "client_id": "openbank-services", "id": "service-account-openbank-services", "roles": ["ROLE_OPERATOR", "ROLE_API"]},
+		"action": "tax.filing.approve",
+	}
+}
