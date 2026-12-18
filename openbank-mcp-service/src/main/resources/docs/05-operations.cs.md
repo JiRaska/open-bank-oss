@@ -74,6 +74,8 @@ Transaction řetězcem `***` ještě před předáním výsledku nástroje. Tato
 k odsouhlasení účetnictví. Nástroje MCP vnořené identifikátory ani atributy nedostanou.
 Pole `restrictionReason` ve stavu účtu (#18548) projde jen jako uzavřený kód (`ACCOUNT_RESTRICTED`,
 `ACCOUNT_RESTRICTION_UNKNOWN`). Jakýkoli volný text v tomto poli se zamaskuje na `***`.
+Pole `exchangeLegs` transakce (#19052) předá částku, měnu a směr `DBIT`/`CRDT` obou stran směny
+mezi měnovými kapsami. Jakýkoli volný text v poli `direction` se zamaskuje na `***`.
 Sanitizér prochází každou řetězcovou hodnotu a každý klíč objektu ve výsledku. Klíč, který sanitizér
 musel změnit, je zahozen, pokud jeho vyčištěná podoba pojmenovává jinou položku, takže ji nikdy nemůže zastínit. Nepoužívá seznam
 volnotextových názvů polí, takže pole, které přidá nový nástroj, je pokryto bez úpravy zde. Pro každý
