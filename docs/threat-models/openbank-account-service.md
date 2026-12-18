@@ -638,6 +638,9 @@ not change any existing request's outcome until explicitly flipped.
   active book — acceptable because the roles are staff/M2M only and the same information is
   already reachable via repeated `/search` paging; gateway rate limits apply. No DB change, no
   new index (status + PK keyset uses the existing primary key). Rollback: revert the commit.
+  The published pagination contract (#18989) describes the existing response keys: effective
+  `limit`, `hasNextPage` and an opaque `nextCursor` when more rows exist. This correction preserves
+  the existing role checks, page-size caps and cursor query.
 - **2026-07-17** — Fixed `AccountAuthorizationRepositoryImpl`: every method ran without a reactive
   session/transaction, and `save` mapped the domain to a fresh entity and `persist`ed it. Against a
   real DB the whole authorization feature was non-functional — grant returned 422 (`No current

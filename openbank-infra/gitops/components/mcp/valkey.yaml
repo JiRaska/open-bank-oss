@@ -79,7 +79,7 @@ spec:
       containers:
         - name: redis
           # Tag AND digest: the tag documents, the digest decides (resolved 2026-11-20, multi-arch index).
-          image: docker.io/valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+          image: docker.io/valkey/valkey:9.1.5-alpine@sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee
           command: ["sh", "-c"]
           args:
             - |
@@ -222,7 +222,7 @@ spec:
               cpu: 500m
               memory: 192Mi
         - name: sentinel
-          image: docker.io/valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+          image: docker.io/valkey/valkey:9.1.5-alpine@sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee
           command: ["sh", "-c"]
           args:
             - |
