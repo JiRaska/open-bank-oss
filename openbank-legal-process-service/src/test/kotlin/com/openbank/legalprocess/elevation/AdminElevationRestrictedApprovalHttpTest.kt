@@ -138,7 +138,7 @@ class AdminElevationRestrictedApprovalHttpTest {
         assertEquals(200, send("/$id/reject", null).statusCode())
         assertNull(store.current(MAKER_SUB))
         assertEquals(1L, logged(id, "REJECTED", CHECKER_SUB))
-        assertNull(store.verifyChain(), "a restricted rejection keeps the chain")
+        assertNull(verifyChainAgainstCommittedOutbox(), "a restricted rejection keeps the chain")
         assertEquals(409, send("/$id/approve", RESTRICTED).statusCode(), "a rejected request cannot be approved")
         assertEquals(404, send("/$ordinary/reject", null).statusCode())
         assertEquals(404, send("/$ordinary/approve", ORDINARY).statusCode())
@@ -173,8 +173,35 @@ class AdminElevationRestrictedApprovalHttpTest {
             assertEquals(1L, logged(id, "ENDED", "system:expiry"))
             assertEquals(0L, logged(id, "REJECTED", CHECKER_SUB) + logged(id, "APPROVED", CHECKER_SUB))
         }
-        assertNull(store.verifyChain())
+        assertNull(verifyChainAgainstCommittedOutbox())
     }
+
+    @Test
+    @TestSecurity(user = "restricted-checker", roles = [ROLE_ADMIN])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = CHECKER_SUB),
+            Claim(key = "preferred_username", value = "restricted-checker"),
+        ],
+    )
+    fun `an approval that is malformed or not JSON is refused and grants nothing`() {
+        val id = pending(restricted = true)
+        assertEquals(400, send("/$id/approve", """{"restricted":""").statusCode())
+        assertEquals(415, send("/$id/approve", RESTRICTED, contentType = "text/plain").statusCode())
+        assertNull(store.live(MAKER_SUB))
+    }
+
+    /** The injected store asks audit-service for the external head, which no test here runs. */
+    @Suppress("NestedBlockDepth")
+    private fun verifyChainAgainstCommittedOutbox(): Long? = PostgresAdminElevationStore(dataSource) {
+        dataSource.connection.use { db ->
+            db.createStatement().use { statement ->
+                statement.executeQuery(
+                    "SELECT seq, hash FROM legal_admin_elevation_anchor_outbox ORDER BY seq DESC LIMIT 1",
+                ).use { if (it.next()) AdminElevationAnchor(it.getLong(1), it.getString(2)) else null }
+            }
+        }
+    }.verifyChain()
 
     private fun backdate(id: UUID) = dataSource.connection.use { db ->
         db.prepareStatement(
@@ -217,9 +244,14 @@ class AdminElevationRestrictedApprovalHttpTest {
         return store.request(subject, request, requireApproval = true, ttl = Duration.ofMinutes(30)).id
     }
 
-    private fun send(path: String, body: String?, method: String = "POST"): HttpResponse<String> {
+    private fun send(
+        path: String,
+        body: String?,
+        method: String = "POST",
+        contentType: String = "application/json",
+    ): HttpResponse<String> {
         val request = HttpRequest.newBuilder(URI.create("$api$path"))
-        if (body != null) request.header("Content-Type", "application/json")
+        if (body != null) request.header("Content-Type", contentType)
         val publisher = body?.let(HttpRequest.BodyPublishers::ofString) ?: HttpRequest.BodyPublishers.noBody()
         return client.send(request.method(method, publisher).build(), HttpResponse.BodyHandlers.ofString())
     }
