@@ -44,7 +44,7 @@ internal class AdminElevationAuditFilter : ContainerRequestFilter {
                 elevation,
                 elevationSubject(identity).orEmpty(),
                 request.method,
-                request.uriInfo.path,
+                if (elevation.restricted) pathWithOffset(request) else request.uriInfo.path,
                 if (elevation.restricted) caseIdOf(request) else null,
             )
             if (!admitted) {
@@ -68,6 +68,12 @@ internal class AdminElevationAuditFilter : ContainerRequestFilter {
         fun caseIdOf(request: ContainerRequestContext): java.util.UUID? =
             request.uriInfo.pathParameters?.getFirst("caseId")
                 ?.let { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
+
+        /** A restricted list read is recorded with its numeric page offset; no other query value is. */
+        fun pathWithOffset(request: ContainerRequestContext): String {
+            val offset = request.uriInfo.queryParameters?.getFirst("offset")?.toIntOrNull()
+            return request.uriInfo.path + offset?.let { "?offset=$it" }.orEmpty()
+        }
 
         val log: Logger = Logger.getLogger(AdminElevationAuditFilter::class.java)
     }

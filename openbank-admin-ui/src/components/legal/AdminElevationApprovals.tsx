@@ -4,7 +4,9 @@
 
 // Approver inbox for admin just-in-time legal elevation (ADR-0406 slice 2). A second ADMIN approves
 // or rejects pending requests. The requester's own rows render without controls (bound to `sub` by
-// the service via requestedByCaller); legal-process refuses a self-decision regardless. Design
+// the service via requestedByCaller); legal-process refuses a self-decision regardless.
+// A restricted (tipping-off) request is marked as such, states that it opens every restricted matter,
+// and needs an explicit acknowledgement, which the service checks again (ADR-0406 D7). Design
 // system only: .card / .table / .btn and StatusBadge tones, no colour literals.
 
 import { useEffect, useState } from 'react'
@@ -37,6 +39,7 @@ export function AdminElevationApprovalsView({
   onDecide: (id: string, decision: Decision) => void
 }) {
   const { t } = useLanguage()
+  const [acknowledged, setAcknowledged] = useState<string[]>([])
   if (pending.length === 0) {
     return <EmptyState title={t('Žádné žádosti nečekají na schválení', 'No requests awaiting approval')} />
   }
@@ -59,13 +62,30 @@ export function AdminElevationApprovalsView({
             <tr key={p.id} data-testid={`pending-elevation-${p.id}`}>
               <td>{p.requestedByCaller ? t('Vy', 'You') : p.subject}</td>
               <td>{p.roles.join(', ')}</td>
-              <td><StatusBadge status={p.access} tone={p.access === 'WRITE' ? 'warning' : 'info'} label={p.access === 'WRITE' ? t('Zápis', 'Write') : t('Čtení', 'Read')} /></td>
+              <td><StatusBadge status={p.access} tone={p.access === 'WRITE' ? 'warning' : 'info'} label={p.access === 'WRITE' ? t('Zápis', 'Write') : t('Čtení', 'Read')} />
+                {p.restricted && (
+                  <div role="note" data-testid={`pending-restricted-${p.id}`}>
+                    <StatusBadge status="RESTRICTED" tone="danger" label={t('OMEZENÝ PŘÍSTUP (tipping-off)', 'RESTRICTED (tipping-off)')} />
+                    <p>{t('Otevře VŠECHNY omezené případy, zprávy a oznámení, ne jeden případ. Nejvýše 30 minut.', 'Opens ALL restricted cases, messages and notifications, not one case. At most 30 minutes.')}</p>
+                  </div>
+                )}
+              </td>
               <td>{p.reason}</td>
               <td>{p.ticketRef}</td>
               <td>
                 {canDecideElevation(p) ? (
                   <span className="flex gap-2">
-                    <button type="button" className="btn btn-primary" disabled={busy !== null} aria-busy={busy === p.id} onClick={() => onDecide(p.id, 'approve')}>
+                    {p.restricted && (
+                      <label className="flex gap-2 items-center">
+                        <input
+                          type="checkbox"
+                          checked={acknowledged.includes(p.id)}
+                          onChange={e => setAcknowledged(e.target.checked ? [...acknowledged, p.id] : acknowledged.filter(x => x !== p.id))}
+                        />
+                        {t('Beru na vědomí, že schvaluji přístup ke všem omezeným případům', 'I understand that I approve access to all restricted matters')}
+                      </label>
+                    )}
+                    <button type="button" className="btn btn-primary" disabled={busy !== null || (p.restricted && !acknowledged.includes(p.id))} aria-busy={busy === p.id} onClick={() => onDecide(p.id, 'approve')}>
                       {t('Schválit', 'Approve')}
                     </button>
                     <button type="button" className="btn btn-secondary" disabled={busy !== null} aria-busy={busy === p.id} onClick={() => onDecide(p.id, 'reject')}>
@@ -99,11 +119,15 @@ export function AdminElevationApprovals() {
   }, [version])
 
   const decide = async (id: string, decision: Decision) => {
+    const row = Array.isArray(pending) ? pending.find(p => p.id === id) : undefined
+    if (!row) return
     setBusy(id)
     try {
-      const response = await postJson(`/api/admin-elevation/${id}/${decision}`)
+      const response = decision === 'approve'
+        ? await postJson(`/api/admin-elevation/${id}/approve`, { restricted: row.restricted })
+        : await postJson(`/api/admin-elevation/${id}/reject`)
       if (response.ok) setMessage(decision === 'approve' ? t('Žádost schválena.', 'Request approved.') : t('Žádost zamítnuta.', 'Request rejected.'))
-      else if (response.status === 409) setMessage(t('Žádost již nečeká, nebo jde o vaši vlastní.', 'The request is no longer pending, or it is your own.'))
+      else if (response.status === 409) setMessage(t('Žádost již nečeká, změnila se, nebo jde o vaši vlastní.', 'The request is no longer pending, differs from what was shown, or is your own.'))
       else if (response.status === 403) setMessage(t('Rozhodnutí není povoleno.', 'Decision not permitted.'))
       else setMessage(t('Služba je nedostupná.', 'Service unavailable.'))
       setVersion(v => v + 1)

@@ -11,7 +11,7 @@ import {
   canDecideElevation, effectiveRoles, elevationSchema, pendingElevationSchema, resolveElevationPath, validateElevationRequest,
   type Elevation, type PendingElevation,
 } from '@/lib/legal/elevation'
-import { AdminElevationApprovalsView } from '@/components/legal/AdminElevationApprovals'
+import { AdminElevationApprovals, AdminElevationApprovalsView } from '@/components/legal/AdminElevationApprovals'
 import { AdminElevationBannerView } from '@/components/legal/AdminElevationBanner'
 import { AdminElevationRequest } from '@/components/legal/AdminElevationRequest'
 
@@ -155,7 +155,9 @@ describe('BFF allow-list', () => {
     expect(resolveElevationPath('GET', ['current'])?.path).toBe('/api/v1/admin-elevations/current')
     expect(resolveElevationPath('POST', [])).toEqual({ path: '/api/v1/admin-elevations', body: true })
     expect(resolveElevationPath('POST', ['current', 'end'])?.path).toBe('/api/v1/admin-elevations/current/end')
-    expect(resolveElevationPath('POST', ['11111111-1111-4111-8111-111111111111', 'approve'])?.path).toContain('/approve')
+    expect(resolveElevationPath('POST', ['11111111-1111-4111-8111-111111111111', 'approve'])).toEqual({
+      path: '/api/v1/admin-elevations/11111111-1111-4111-8111-111111111111/approve', body: true,
+    })
     expect(resolveElevationPath('POST', ['../x', 'approve'])).toBeNull()
     expect(resolveElevationPath('DELETE', ['current'])).toBeNull()
     expect(resolveElevationPath('GET', ['other'])).toBeNull()
@@ -166,7 +168,7 @@ describe('approver inbox (slice 2)', () => {
   const pending = (over: Partial<PendingElevation> = {}): PendingElevation => ({
     id: '33333333-3333-4333-8333-333333333333', subject: 'other-admin-sub', roles: [ROLES.LEGAL_APPROVER], access: 'WRITE',
     reason: 'repair a stuck protected-account request', ticketRef: '#18908', requestedAt: '2026-12-13T09:59:00Z',
-    requestedByCaller: false, ...over,
+    requestedByCaller: false, restricted: false, ...over,
   })
   it('parses the service row and never lets the requester decide their own', () => {
     expect(pendingElevationSchema.parse(pending())).toEqual(pending())
@@ -182,6 +184,42 @@ describe('approver inbox (slice 2)', () => {
       ['33333333-3333-4333-8333-333333333333', 'approve'],
       ['33333333-3333-4333-8333-333333333333', 'reject'],
     ])
+  })
+  it('marks a restricted request, states its scope, and approves only after acknowledgement', () => {
+    const onDecide = vi.fn()
+    wrap(<AdminElevationApprovalsView pending={[pending({ restricted: true })]} busy={null} message="" onDecide={onDecide} />)
+    const note = screen.getByTestId('pending-restricted-33333333-3333-4333-8333-333333333333')
+    expect(note.textContent).toMatch(/RESTRICTED|OMEZENÝ/)
+    expect(note.textContent).toMatch(/ALL restricted|VŠECHNY/)
+    const approve = screen.getByRole('button', { name: /Approve|Schválit/ }) as HTMLButtonElement
+    expect(approve.disabled).toBe(true)
+    fireEvent.click(approve)
+    expect(onDecide).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(approve.disabled).toBe(false)
+    fireEvent.click(approve)
+    expect(onDecide).toHaveBeenCalledWith('33333333-3333-4333-8333-333333333333', 'approve')
+  })
+  it('does not mark an ordinary request, and refuses a row that does not say', () => {
+    wrap(<AdminElevationApprovalsView pending={[pending()]} busy={null} message="" onDecide={() => {}} />)
+    expect(screen.queryByTestId(/pending-restricted/)).toBeNull()
+    const { restricted: _r, ...unknown } = pending()
+    expect(pendingElevationSchema.safeParse(unknown).success).toBe(false)
+  })
+  it.each([true, false])('sends the displayed restricted flag (%s) with the approval', async restricted => {
+    const row = pending({ restricted })
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify([row]), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      wrap(<AdminElevationApprovals />)
+      const approve = await screen.findByRole('button', { name: /Approve|Schválit/ })
+      if (restricted) fireEvent.click(screen.getByRole('checkbox'))
+      await act(async () => { fireEvent.click(approve) })
+      const call = fetchMock.mock.calls.find(([url]) => url.endsWith('/approve'))
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({ restricted })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
   it('renders no decision control on the caller\'s own request (self-approval rejected)', () => {
     const onDecide = vi.fn()

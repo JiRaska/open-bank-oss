@@ -142,6 +142,13 @@ RUNTIME = (
     '        check(!enabled || deploymentEnvironment.orElse("") == SANDBOX) {\n',
     '        const val SANDBOX = "sandbox"\n',
 )
+# The restricted (tipping-off) scope exists in legal-process only: second person always, 30 minutes at most.
+RESTRICTED_RUNTIME = (
+    "    fun approvalRequired(restricted: Boolean): Boolean = restricted || requireApproval\n",
+    "restrictedTtl <= MAX_RESTRICTED_TTL) {\n",
+    "    fun ttlFor(restricted: Boolean): Duration = if (restricted) minOf(restrictedTtl, ttl) else ttl\n",
+    "        val MAX_RESTRICTED_TTL: Duration = Duration.ofMinutes(30)\n",
+)
 SYMLINKS = {"AGENTS.md": "alias of CLAUDE.md"}
 
 
@@ -211,7 +218,8 @@ def check(root: Path, allow=None, symlinks=None) -> tuple[list[str], int]:
         code = runtime.read_text(errors="replace") if runtime.is_file() else ""
         code = re.sub(r"/\*.*?\*/|//[^\n]*", "", code, flags=re.S)
         findings += [f"{rel}: runtime control changed, expected exactly once: {text.strip()!r}"
-                     for text in (declaration, *RUNTIME) if code.count(text) != 1]
+                     for text in (declaration, *RUNTIME, *(RESTRICTED_RUNTIME if rel == KOTLIN else ()))
+                     if code.count(text) != 1]
 
     rules = yaml.safe_load((root / RULES).read_text())
     declared = (rules.get("admin_elevation") or {}).get("sandbox_manifests") or []
@@ -308,6 +316,11 @@ def self_test() -> int:
         "runtime: refusal folds case": flip(KOTLIN, 'orElse("") ==', 'orElse("").lowercase() =='),
         "runtime: refusal inside a comment": {KOTLIN: clean[KOTLIN].replace("    init {\n", "    init {\n/*\n").replace("        check(!ttl", "*/\n        check(!ttl")},
         "runtime: SANDBOX constant changed": flip(KOTLIN, 'SANDBOX = "sandbox"', 'SANDBOX = "production"'),
+        "runtime: restricted approval follows the flag": flip(KOTLIN, "= restricted || requireApproval", "= requireApproval"),
+        "runtime: restricted cap raised": flip(
+            KOTLIN, "MAX_RESTRICTED_TTL: Duration = Duration.ofMinutes(30)", "MAX_RESTRICTED_TTL: Duration = Duration.ofMinutes(60)"),
+        "runtime: restricted cap not checked": flip(KOTLIN, "restrictedTtl <= MAX_RESTRICTED_TTL", "restrictedTtl <= MAX_TTL"),
+        "runtime: restricted TTL ignored": flip(KOTLIN, "if (restricted) minOf(restrictedTtl, ttl) else ttl", "ttl"),
         "stale entry: file gone": {app: None},
         "stale entry: no mention left": {app: "a: 1\n"},
         "unpinned allowlist entry in infra": {f"{infra}p.yaml": on},

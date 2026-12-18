@@ -31,6 +31,14 @@ class AdminElevationOpenApiTest {
     }
 
     @Test
+    fun `restricted is a required field wherever an elevation is shown or approved`() {
+        for (name in listOf("AdminElevation", "PendingAdminElevation", "AdminElevationApproval")) {
+            val required = spec.path("components").path("schemas").path(name).path("required").map { it.asText() }
+            assertTrue("restricted" in required, name)
+        }
+    }
+
+    @Test
     fun `the request schema matches the service's validation`() {
         val schema = spec.path("components").path("schemas").path("AdminElevationRequest")
         assertEquals(

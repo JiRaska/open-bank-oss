@@ -43,6 +43,8 @@ export const pendingElevationSchema = z.object({
   ticketRef: z.string(),
   requestedAt: z.string(),
   requestedByCaller: z.boolean(),
+  // Required: an approver must never see a row whose tipping-off scope is unknown (ADR-0406 D7).
+  restricted: z.boolean(),
 })
 export type PendingElevation = z.infer<typeof pendingElevationSchema>
 
@@ -121,6 +123,6 @@ export function resolveElevationPath(method: string, s: string[]): { path: strin
   if (method !== 'POST') return null
   if (s.length === 0) return { path: base, body: true }
   if (s.length === 2 && s[0] === 'current' && s[1] === 'end') return { path: `${base}/current/end`, body: false }
-  if (s.length === 2 && UUID.test(s[0]) && (s[1] === 'approve' || s[1] === 'reject')) return { path: `${base}/${s[0]}/${s[1]}`, body: false }
+  if (s.length === 2 && UUID.test(s[0]) && (s[1] === 'approve' || s[1] === 'reject')) return { path: `${base}/${s[0]}/${s[1]}`, body: s[1] === 'approve' }
   return null
 }

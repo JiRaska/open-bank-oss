@@ -150,6 +150,16 @@ stay closed to an ordinary elevation, READ or WRITE. They open only under a sepa
   restricted row; the table refuses an active one without a different approver; the augmentor adds
   `legal:restricted` only for an approved one; `rest.rego` vetoes every elevated application action
   while the restricted flag (or `legal:restricted` on the principal) lacks a forwarded approval.
+- **An informed second person.** The approver inbox shows the pending request (restricted, roles,
+  access, reason, ticket, scope) in every environment. Approval must repeat `{"restricted": true}`; a
+  missing or different value is a 409 and grants nothing. The second admin can also reject it.
+- **Global scope: a working default awaiting the owner's decision.** One approval opens **every**
+  restricted matter of legal-process (cases, replies, inbox receipts, unmatched notifications) for
+  its lifetime, not one named case. The approval screen says so. Binding it to a named case is the
+  stricter alternative (Open question 3).
+- **legal-process only.** account-service and balance-service never learn of the scope: their answer
+  carries no restricted flag or clearance. A use there under a restricted elevation still counts for
+  the critical alert.
 - **30 minutes.** `openbank.authz.admin-elevation.restricted-ttl` (default and cap 30 minutes, never
   longer than the ordinary TTL), enforced by the service, a table CHECK, and `rest.rego`, which
   hard-caps `rules.yaml: admin_elevation.restricted.ttl_minutes` at 30 and bounds the forwarded
@@ -158,8 +168,14 @@ stay closed to an ordinary elevation, READ or WRITE. They open only under a sepa
 - **Critical, content-free alert.** Each admitted restricted request increments an unlabelled
   counter; `LegalAdminElevationRestrictedInUse` pages as `critical` with a static summary that
   names no case, subject or person (`critical-alert-egress`).
-- **Case id, never content.** Each restricted `REQUEST` log row carries the `caseId` path parameter
-  it touched, inside the hash chain. Nothing from a query string, body or response is recorded.
+- **Case id where the URL names a case; never content.** A restricted `REQUEST` log row carries the
+  `caseId` path parameter, inside the hash chain. It is **empty** for lists, inbox receipts, replies
+  and court notifications, whose URLs name no case. There the row has the path, with the receipt,
+  reply or notification id if any, and for a list its numeric `offset`. Which rows a list returned is
+  not recorded. No other query value, body or response is.
+- **One clearance rule.** `restrictedClearance` decides for the inbox, cases, replies, court
+  notifications and restriction effects. Under an elevation it reads only the stored record, so even a
+  directly held `legal:restricted` gives nothing during an ordinary elevation.
 - **UI.** The admin-ui banner marks a restricted elevation "Restricted"; the request form offers it
   only as a separate, unticked checkbox that states the approval and TTL.
 
@@ -189,12 +205,14 @@ replies and court notifications still require `legal:restricted` itself.
 1. ~~**Tipping-off and AML scopes (owner decision).** Should an elevation ever reach
    `legal:restricted` or AML-sourced restrictions?~~ Resolved by the owner on 2026-12-18: include
    them, under the separate restricted scope of D7 (explicit flag, second approver in every
-   environment, 30-minute TTL, critical alert, case-id audit).
+   environment, 30-minute TTL, critical alert, per-request audit).
    The owner should also confirm or replace the D7 rule for who sees a restricted receipt; only the
    approved-restricted-elevation exception in it follows from this decision.
 2. ~~Should the log also be forwarded into audit-service's ADR-0133 chain?~~ Resolved by D4:
    every post-V14 commitment is chained and watermarked there; legacy chains without an exact
    independent watermark deliberately fail verification rather than being silently blessed.
+3. **How wide is one restricted approval (owner decision)?** Working default: every restricted matter
+   in legal-process, at most 30 minutes. The alternative binds each approval to one named case.
 
 ## Alternatives considered
 
@@ -220,9 +238,11 @@ replies and court notifications still require `legal:restricted` itself.
 - READ scope is enforced by OPA, so it depends on `AUTHZ_ENFORCE=true` (true in the deployed
   legal-process manifest); with enforcement advisory a READ elevation can write.
 - One extra indexed query per ADMIN request in legal-process while the flag is on.
+- "A different admin" means a different token `sub`. One person with two administrator accounts can
+  request and approve alone; only account governance prevents that.
 - The restricted scope (D7) lets one administrator, with a second one's approval, see tipping-off
   cases for up to 30 minutes. That residual risk is accepted by the owner and is bounded by the
-  approval, the TTL, the critical alert and the per-case audit, not eliminated.
+  approval, the TTL, the critical alert and the per-request audit, not eliminated.
 - Slice 1 covers legal-process only; protected accounts (account-service) and funds release need
   the same augmentor there (slice 2).
 

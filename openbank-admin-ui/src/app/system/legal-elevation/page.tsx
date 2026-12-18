@@ -57,7 +57,7 @@ export default function LegalElevationPage() {
         <p className="card p-4">{t('Převzetí je aktivní nebo čeká na schválení — viz lišta nahoře.', 'An elevation is active or pending — see the banner above.')}</p>
       )}
       {allowed && config && config !== 'unavailable' && config.enabled && !elevation && <AdminElevationRequest config={config} onSubmit={submit} />}
-      {allowed && config && config !== 'unavailable' && config.enabled && config.requireApproval && (
+      {allowed && config && config !== 'unavailable' && config.enabled && (
         <section className="mt-6 grid gap-3" aria-labelledby="elev-approvals-heading">
           <h2 id="elev-approvals-heading">{t('Ke schválení', 'Awaiting your approval')}</h2>
           <AdminElevationApprovals />

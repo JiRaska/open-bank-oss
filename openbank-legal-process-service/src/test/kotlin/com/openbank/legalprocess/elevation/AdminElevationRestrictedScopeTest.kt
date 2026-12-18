@@ -94,7 +94,7 @@ class AdminElevationRestrictedScopeTest {
         assertEquals(ElevationStatus.PENDING_APPROVAL, pending.status)
         assertTrue(pending.restricted)
         assertNull(store.live(maker))
-        assertThrows(ElevationConflictException::class.java) { store.approve(pending.id, maker, settings(false)) }
+        assertThrows(ElevationConflictException::class.java) { store.approve(pending.id, maker, settings(false), true) }
         store.end(maker)
     }
 
@@ -103,7 +103,7 @@ class AdminElevationRestrictedScopeTest {
         val store = store()
         val maker = "maker-${UUID.randomUUID()}"
         val pending = store.request(maker, request(true), requireApproval = true, ttl = Duration.ofMinutes(30))
-        val active = store.approve(pending.id, "checker", settings(requireApproval = false))
+        val active = store.approve(pending.id, "checker", settings(requireApproval = false), true)
         assertEquals("checker", active.approvedBy)
         assertTrue(active.restrictedGranted())
         store.end(maker)
@@ -116,7 +116,7 @@ class AdminElevationRestrictedScopeTest {
             ttl = Duration.ofMinutes(60),
         )
         assertThrows(NoSuchElementException::class.java) {
-            store.approve(ordinary.id, "checker", settings(requireApproval = false))
+            store.approve(ordinary.id, "checker", settings(requireApproval = false), false)
         }
         store.end(ordinaryMaker)
     }
@@ -153,6 +153,7 @@ class AdminElevationRestrictedScopeTest {
             pending.id,
             "checker",
             settings(requireApproval = true, ttl = Duration.ofMinutes(60)),
+            acknowledgedRestricted = true,
         )
         assertEquals(Duration.ofMinutes(30), Duration.between(active.grantedAt, active.expiresAt))
         val original = store.clock
@@ -259,7 +260,7 @@ class AdminElevationRestrictedScopeTest {
         val store = PostgresAdminElevationStore(db.dataSource) { anchor() }
         val maker = "maker-${UUID.randomUUID()}"
         val pending = store.request(maker, request(true), requireApproval = true, ttl = Duration.ofMinutes(30))
-        store.approve(pending.id, "checker", settings(true))
+        store.approve(pending.id, "checker", settings(true), true)
         val live = store.live(maker)!!
         val caseId = UUID.randomUUID()
         assertTrue(store.recordUse(live, maker, "GET", "/api/v1/legal-cases/$caseId", caseId))
@@ -297,7 +298,10 @@ class AdminElevationRestrictedScopeTest {
                     }
                 }
             }
-            assertTrue(error.message.orEmpty().contains("legal_admin_elevation_log_case_only_restricted"), error.message)
+            assertTrue(
+                error.message.orEmpty().contains("legal_admin_elevation_log_case_only_restricted"),
+                error.message,
+            )
         }
     }
 
@@ -306,7 +310,7 @@ class AdminElevationRestrictedScopeTest {
         MigratedPostgres().use { isolated ->
             val store = PostgresAdminElevationStore(isolated.dataSource) { anchor(isolated) }
             val pending = store.request("maker", request(true), requireApproval = true, ttl = Duration.ofMinutes(30))
-            store.approve(pending.id, "checker", settings(true))
+            store.approve(pending.id, "checker", settings(true), true)
             val live = store.live("maker")!!
             assertTrue(store.recordUse(live, "maker", "GET", "/api/v1/legal-cases/x", UUID.randomUUID()))
             assertNull(store.verifyChain(), "control: the untouched chain verifies")

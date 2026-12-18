@@ -72,36 +72,44 @@ internal class PostgresAdminElevationStore(
             created
         }
 
-    /** Ordinary-scope approval with [ttl]; a restricted row still gets at most the restricted TTL. */
+    /** Approval with a fixed [ttl] and no restricted acknowledgement, so a restricted row is refused. */
     fun approve(id: UUID, approver: String, ttl: Duration): AdminElevation =
-        approve(id, approver, true, ttl, AdminElevationSettings.MAX_RESTRICTED_TTL)
-
-    fun approve(id: UUID, approver: String, settings: AdminElevationSettings): AdminElevation =
-        approve(id, approver, settings.requireApproval, settings.ttlFor(false), settings.ttlFor(true))
+        approve(id, approver, acknowledgedRestricted = false) { ttl }
 
     /**
-     * Approves a pending elevation. Ordinary scope is approvable only where [ordinaryApproval] is on;
-     * a restricted one always is (ADR-0406 D7), and it is granted [restrictedTtl], never the longer TTL.
+     * The HTTP path. A restricted row is approvable in every environment (ADR-0406 D7), an ordinary
+     * one only where approval is required.
      */
     fun approve(
         id: UUID,
         approver: String,
-        ordinaryApproval: Boolean,
-        ttl: Duration,
-        restrictedTtl: Duration,
+        settings: AdminElevationSettings,
+        acknowledgedRestricted: Boolean,
+    ): AdminElevation = approve(id, approver, acknowledgedRestricted) { restricted ->
+        settings.ttlFor(restricted).takeIf { settings.approvalRequired(restricted) }
+    }
+
+    /**
+     * Approves a pending elevation. [ttlFor] answers the TTL for the row's scope, null when that scope
+     * is not approvable here. [acknowledgedRestricted] must equal the row's own flag, so nobody
+     * approves tipping-off access without having been told that this is what it is.
+     */
+    private fun approve(
+        id: UUID,
+        approver: String,
+        acknowledgedRestricted: Boolean,
+        ttlFor: (Boolean) -> Duration?,
     ): AdminElevation = transaction { db ->
         val pending = byId(db, id, forUpdate = true) ?: throw NoSuchElementException()
-        if (!pending.restricted && !ordinaryApproval) throw NoSuchElementException()
-        val grantTtl = if (pending.restricted) minOf(ttl, restrictedTtl) else ttl
-        if (pending.status !=
-            ElevationStatus.PENDING_APPROVAL
-        ) {
+        val grantTtl = ttlFor(pending.restricted) ?: throw NoSuchElementException()
+        if (pending.status != ElevationStatus.PENDING_APPROVAL) {
             throw ElevationConflictException("elevation is not pending")
         }
-        if (pending.subject ==
-            approver
-        ) {
+        if (pending.subject == approver) {
             throw ElevationConflictException("the requester cannot approve their own elevation")
+        }
+        if (pending.restricted != acknowledgedRestricted) {
+            throw ElevationConflictException("the approval must acknowledge whether the request is restricted")
         }
         val now = Instant.now(clock)
         db.prepareStatement(
@@ -123,8 +131,9 @@ internal class PostgresAdminElevationStore(
      * A second ADMIN refuses a pending elevation (ADR-0406 D1, slice 2). Maker is never checker:
      * the requester cannot reject (or approve) their own; they withdraw it with [end] instead.
      */
-    fun reject(id: UUID, rejector: String): AdminElevation = transaction { db ->
+    fun reject(id: UUID, rejector: String, settings: AdminElevationSettings): AdminElevation = transaction { db ->
         val pending = byId(db, id, forUpdate = true) ?: throw NoSuchElementException()
+        if (!settings.approvalRequired(pending.restricted)) throw NoSuchElementException()
         if (pending.status != ElevationStatus.PENDING_APPROVAL) {
             throw ElevationConflictException("elevation is not pending")
         }
@@ -134,12 +143,17 @@ internal class PostgresAdminElevationStore(
         close(db, pending, rejector)
     }
 
-    /** Every elevation awaiting a second admin, oldest first (the approver inbox). */
-    fun pending(): List<AdminElevation> = dataSource.connection.use { db ->
+    /**
+     * Every elevation awaiting a second admin, oldest first (the approver inbox). Restricted
+     * ones always need that person; ordinary ones only where [ordinaryApproval] is on.
+     */
+    fun pending(ordinaryApproval: Boolean): List<AdminElevation> = dataSource.connection.use { db ->
         db.prepareStatement(
-            "SELECT * FROM legal_admin_elevation WHERE status = 'PENDING_APPROVAL' ORDER BY requested_at, elevation_id LIMIT ?",
+            "SELECT * FROM legal_admin_elevation WHERE status = 'PENDING_APPROVAL' " +
+                "AND (restricted OR ?) ORDER BY requested_at, elevation_id LIMIT ?",
         ).use {
-            it.setInt(1, MAX_PENDING)
+            it.setBoolean(1, ordinaryApproval)
+            it.setInt(2, MAX_PENDING)
             it.executeQuery().use { rs -> generateSequence { if (rs.next()) row(rs) else null }.toList() }
         }
     }

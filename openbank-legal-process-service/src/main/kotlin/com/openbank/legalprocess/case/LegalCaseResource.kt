@@ -7,7 +7,7 @@ import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.openbank.legalprocess.reply.LEGAL_RESTRICTED
+import com.openbank.legalprocess.elevation.restrictedClearance
 import com.openbank.legalprocess.review.LEGAL_COUNSEL
 import com.openbank.legalprocess.review.LEGAL_OFFICER
 import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
@@ -185,7 +185,7 @@ internal class LegalCaseResource(
         if (subject.isBlank() || subject.length > MAX_SUBJECT) throw ForbiddenException()
         return LegalCaseActor(
             subject,
-            identity.hasRole(LEGAL_RESTRICTED),
+            restrictedClearance(identity),
             inboxMailboxNamespaces(mailboxKeys.orElse(emptyList())),
         )
     }

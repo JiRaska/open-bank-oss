@@ -88,6 +88,8 @@ class AdminElevationRestrictedInboxHttpTest {
         assertTrue(listed(restricted))
         assertTrue(listed(open))
         assertEquals(listOf(200, 200, 200, 200, 409, 200), statuses(restricted))
+        assertEquals(200, send("?offset=0&note=private").statusCode())
+        assertEquals(1L, auditedPath(elevation, "%/legal-inbox?offset=0"), "the page offset, and no other query value")
         assertEquals(6L, auditedRequests(elevation, restricted), "one row for every request on the receipt")
     }
 
@@ -174,7 +176,7 @@ class AdminElevationRestrictedInboxHttpTest {
     private fun elevate(access: ElevationAccess, restricted: Boolean): UUID {
         val approval = settings.approvalRequired(restricted)
         val created = store.request(INBOX_ADMIN_SUB, request(access, restricted), approval, settings.ttlFor(restricted))
-        if (approval) store.approve(created.id, "second-admin-sub", settings)
+        if (approval) store.approve(created.id, "second-admin-sub", settings, true)
         return created.id
     }
 
@@ -242,13 +244,15 @@ class AdminElevationRestrictedInboxHttpTest {
         }
     }
 
-    private fun auditedRequests(elevation: UUID, receipt: UUID): Long = dataSource.connection.use { db ->
+    private fun auditedRequests(elevation: UUID, receipt: UUID): Long = auditedPath(elevation, "%$receipt%")
+
+    private fun auditedPath(elevation: UUID, pattern: String): Long = dataSource.connection.use { db ->
         db.prepareStatement(
             "SELECT count(*) FROM legal_admin_elevation_log " +
                 "WHERE elevation_id = ? AND event = 'REQUEST' AND restricted AND path LIKE ?",
         ).use {
             it.setObject(1, elevation)
-            it.setString(2, "%$receipt%")
+            it.setString(2, pattern)
             it.executeQuery().use { rows ->
                 rows.next()
                 rows.getLong(1)

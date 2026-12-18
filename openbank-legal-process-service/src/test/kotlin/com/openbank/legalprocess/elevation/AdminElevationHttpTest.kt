@@ -365,9 +365,11 @@ class AdminElevationHttpTest {
         assertEquals(true, record["restricted"].asBoolean())
         val id = UUID.fromString(record["id"].asText())
         assertEquals(403, get("/legal-cases").statusCode(), "pending restricted grants nothing")
-        assertEquals(409, post("/admin-elevations/$id/approve", "").statusCode(), "maker is never checker")
+        val own = post("/admin-elevations/$id/approve", """{"restricted":true}""")
+        assertEquals(409, own.statusCode(), "maker is never checker")
+        assertEquals(403, get("/legal-cases").statusCode(), "still pending")
 
-        val active = store.approve(id, "second-admin-sub", settings)
+        val active = store.approve(id, "second-admin-sub", settings, true)
         assertEquals(Duration.ofMinutes(30), Duration.between(active.grantedAt, active.expiresAt))
         assertEquals(200, get("/legal-cases").statusCode())
         assertNull(verifyChainAgainstCommittedOutbox())
@@ -452,7 +454,7 @@ class AdminElevationHttpTest {
             restricted = true,
         )
         val pending = store.request("admin-sub", request, requireApproval = true, ttl = Duration.ofMinutes(30))
-        return store.approve(pending.id, "second-admin-sub", settings).id
+        return store.approve(pending.id, "second-admin-sub", settings, true).id
     }
 
     @Test

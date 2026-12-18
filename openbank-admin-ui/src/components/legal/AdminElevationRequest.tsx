@@ -86,8 +86,8 @@ export function AdminElevationRequest({
       {restricted && (
         <p role="note" data-testid="elev-restricted-note">
           {t(
-            `Vždy vyžaduje schválení druhým administrátorem, platí nejvýše ${config.restrictedTtlMinutes ?? 30} minut a každé použití spouští kritické upozornění.`,
-            `Always requires a second admin's approval, lasts at most ${config.restrictedTtlMinutes ?? 30} minutes, and every use raises a critical alert.`,
+            `Otevře všechny omezené případy, ne jeden. Vždy vyžaduje schválení druhým administrátorem, platí nejvýše ${config.restrictedTtlMinutes ?? 30} minut a každé použití spouští kritické upozornění.`,
+            `Opens every restricted matter, not one case. Always requires a second admin's approval, lasts at most ${config.restrictedTtlMinutes ?? 30} minutes, and every use raises a critical alert.`,
           )}
         </p>
       )}

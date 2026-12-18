@@ -15,7 +15,7 @@
     "key-exchange": {
       "compliant": 0,
       "interim-ok": 35,
-      "gap": 91,
+      "gap": 92,
       "unknown-default": 80
     },
     "at-rest": {
