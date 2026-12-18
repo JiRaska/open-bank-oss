@@ -192,7 +192,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: puller
-              image: docker.io/library/python:3.14.8-slim
+              image: docker.io/library/python:3.14.11-slim
               imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false
