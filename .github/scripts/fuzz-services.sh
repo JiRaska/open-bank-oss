@@ -155,8 +155,21 @@ set -uo pipefail
 # Extracted so it can be exercised directly: `fuzz-services.sh --self-test` feeds it one log that
 # MUST be called a crash and one that MUST NOT be, and checks what it prints. A diagnostic nobody
 # has run against a known-positive is decoration.
+# What Gradle prints when an upstream repository refuses or drops a download. Deliberately NOT the
+# bare "Could not resolve": a coordinate that does not exist prints that too, and it is a real
+# defect in the change, not weather.
+DEP_FETCH_FAILURE='Received status code (429|5[0-9][0-9]) from server|Could not (GET|HEAD) .*(timed out|reset)'
+
 classify_boot_failure () {
   local svc="$1" label="$2" BOOTLOG="$3" waited="$4"
+  # A dependency the build could not download also prints BUILD FAILED, but the application never
+  # started, so it says nothing about the service. Measured on run 50277635464: lending-service was
+  # reported as "a finding about the service" for an HTTP 429 from Maven Central.
+  if grep -aqE "${DEP_FETCH_FAILURE}" "${BOOTLOG}" 2>/dev/null; then
+    echo "::error::[${svc}] DEPENDENCY DOWNLOAD FAILED before boot (${label}) — HARNESS ERROR, the application was never started; nothing here is a finding about the service"
+    grep -aE "${DEP_FETCH_FAILURE}" "${BOOTLOG}" 2>/dev/null | head -3 || true
+    return
+  fi
   local CRASH
   CRASH="$(grep -aE 'Failed to start (application|quarkus)|FATAL: |BUILD FAILED' "${BOOTLOG}" 2>/dev/null | head -3 || true)"
   if [ -n "${CRASH}" ]; then
@@ -183,6 +196,19 @@ classify_boot_failure () {
   fi
 }
 
+
+# Every quarkus.oidc-client issuer in an application.yaml, as system-property names: the default
+# client and each NAMED one (`oidc-client: m2m: auth-server-url:`). Overriding only the default left
+# the named clients on the absent Keycloak, so delegation and card-processing answered 5xx for a
+# token the harness failed to provide (run 50277635464, #16341).
+oidc_client_issuer_properties () {
+  awk '
+    /^  oidc-client:/            { inblock = 1; print "quarkus.oidc-client.auth-server-url"; next }
+    inblock && /^ ? ?[^ #]/      { inblock = 0 }
+    inblock && /^    [^ #][^:]*:/ { name = $1; sub(/:$/, "", name); gsub(/"/, "", name) }
+    inblock && /^      auth-server-url:/ { print "quarkus.oidc-client." name ".auth-server-url" }
+  ' "$1"
+}
 
 # Content-negotiation probe for issue #17597; each request must produce an HTTP response.
 cneg_probe () {
@@ -284,6 +310,48 @@ EOF
     *"dev services should be OFF"*) ;;
     *) echo "SELF-TEST FAIL 2c: the image pull was not named as the environmental cause"; ST_RC=1 ;;
   esac
+  # Controls 2d-2f: a refused download is the harness's problem; a coordinate that does not exist is
+  # a defect in the change and must still be reported as one.
+  cat > "${ST_TMP}/fetch.log" <<'EOF'
+Could not determine the dependencies of task ':svc:quarkusGenerateDevAppModel'.
+         > Could not GET 'https://repo.maven.apache.org/maven2/org/mvnpm/marked/maven-metadata.xml'.
+            > Received status code 429 from server: Too Many Requests
+BUILD FAILED in 27s
+EOF
+  cat > "${ST_TMP}/missing.log" <<'EOF'
+   > Could not find com.example:no-such-artifact:1.0.0.
+BUILD FAILED in 9s
+EOF
+  case "$(classify_boot_failure svc-fetch "authz ON" "${ST_TMP}/fetch.log" 180 2>&1)" in
+    *"finding about the service, not"*) echo "SELF-TEST FAIL 2d: an upstream 429 was blamed on the service"; ST_RC=1 ;;
+    *"DEPENDENCY DOWNLOAD FAILED"*"status code 429"*) ;;
+    *) echo "SELF-TEST FAIL 2e: an upstream 429 was not named as the cause"; ST_RC=1 ;;
+  esac
+  case "$(classify_boot_failure svc-missing "authz ON" "${ST_TMP}/missing.log" 180 2>&1)" in
+    *"CRASHED during boot"*) ;;
+    *) echo "SELF-TEST FAIL 2f: a non-existent dependency was excused as a download failure"; ST_RC=1 ;;
+  esac
+  # Control 2g: named OIDC clients are found, and a key outside the block is not.
+  cat > "${ST_TMP}/app.yaml" <<'EOF'
+quarkus:
+  oidc:
+    auth-server-url: http://localhost:8080/realms/openbank
+  oidc-client:
+    auth-server-url: http://localhost:8080/realms/openbank
+    # a comment
+    grant:
+      type: client
+    m2m:
+      client-id: x
+      auth-server-url: http://localhost:8080/realms/openbank
+  other:
+    nested:
+      auth-server-url: http://localhost:8080/realms/openbank
+EOF
+  if [ "$(oidc_client_issuer_properties "${ST_TMP}/app.yaml" | tr '\n' ' ')" != \
+       "quarkus.oidc-client.auth-server-url quarkus.oidc-client.m2m.auth-server-url " ]; then
+    echo "SELF-TEST FAIL 2g: named oidc-client issuers were not derived from application.yaml"; ST_RC=1
+  fi
   # Anchored to the CONTINUED command-line form, not the bare string: the string also occurs in
   # this file's header and in this very check, so an unanchored grep matches itself and the
   # control can never fail. (It could not, until it was falsified — measured, not assumed.)
@@ -607,7 +675,9 @@ for svc in $SERVICES; do
   if grep -qE '^  oidc-client:' "$APP_YAML"; then
     echo "==> [${svc}] config declares oidc-client — stubbing the token issuer on 18099 (outbound M2M mint)"
     STUB_PORTS="$(printf '%s\n18099\n' ${STUB_PORTS} | sort -un)"
-    OIDC_FLAGS+=("-Dquarkus.oidc-client.auth-server-url=http://127.0.0.1:18099/realms/openbank")
+    while IFS= read -r prop; do
+      OIDC_FLAGS+=("-D${prop}=http://127.0.0.1:18099/realms/openbank")
+    done < <(oidc_client_issuer_properties "$APP_YAML")
   fi
   # OPA allow-stub on 8181, derived like Redis and oidc-client above: a top-level `opa:` block
   # means the service wires AuthorizeInterceptor against the sidecar default
@@ -807,12 +877,25 @@ STUBEOF
   echo "==> [${svc}] compiling (outside the readiness budget)"
   BUILD_START=$SECONDS
   BUILD_LOG="fuzz-reports/${svc}-build.log"
-  ./gradlew ":${svc}:quarkusGenerateCode" ":${svc}:classes" \
-    --console=plain --quiet > "${BUILD_LOG}" 2>&1
-  BUILD_RC=$?
+  # quarkusGenerateDevAppModel resolves the dev-mode classpath here, where a refused download can be
+  # retried. Left to quarkusDev it ran inside the boot, and one 429 ended the service's whole run.
+  for attempt in 1 2 3; do
+    ./gradlew ":${svc}:quarkusGenerateCode" ":${svc}:classes" ":${svc}:quarkusGenerateDevAppModel" \
+      --console=plain --quiet > "${BUILD_LOG}" 2>&1
+    BUILD_RC=$?
+    [ "$BUILD_RC" = "0" ] && break
+    # Only an upstream refusal is retried; a compile error fails at once.
+    if [ "$attempt" = "3" ] || ! grep -aqE "${DEP_FETCH_FAILURE}" "${BUILD_LOG}"; then break; fi
+    echo "::warning::[${svc}] upstream repository refused a download (attempt ${attempt}/3); retrying"
+    sleep $((attempt * 45))
+  done
   echo "==> [${svc}] compiled in $((SECONDS - BUILD_START))s (gradle exit ${BUILD_RC})"
   if [ "$BUILD_RC" != "0" ]; then
-    echo "::error::[${svc}] COMPILE FAILED (gradle exit ${BUILD_RC}) — this is a build error, NOT a boot failure; see ${svc}-build.log artifact"
+    if grep -aqE "${DEP_FETCH_FAILURE}" "${BUILD_LOG}"; then
+      echo "::error::[${svc}] DEPENDENCY DOWNLOAD FAILED (gradle exit ${BUILD_RC}) — HARNESS ERROR, the service was never built; nothing here is a finding about it"
+    else
+      echo "::error::[${svc}] COMPILE FAILED (gradle exit ${BUILD_RC}) — this is a build error, NOT a boot failure; see ${svc}-build.log artifact"
+    fi
     tail -50 "${BUILD_LOG}" || true
     OVERALL=1
     docker rm -f fuzz-pg >/dev/null 2>&1 || true
@@ -892,6 +975,13 @@ STUBEOF
       # reference each, because every exclusion is a hole in the coverage this lane exists to
       # prove. An entry with neither is a finding waiting to be hidden.
       EXCLUDE_FLAGS=()
+      # v1 refreshSanctionsList downloads and imports a whole external list INSIDE the request (its
+      # frozen v1 contract, #14780), so it outlives the 5s request timeout whenever the feed is
+      # reachable, and there is no handler answer to judge. Authz-OFF pass only: the authz-ON pass
+      # still proves it rejects an anonymous caller. The v2 sibling (202, queued) stays fuzzed. #16341
+      if [ "$svc" = "openbank-sanctions-service" ] && [ "$logsuffix" = "-authz-off" ]; then
+        EXCLUDE_FLAGS+=(--exclude-operation-id refreshSanctionsList)
+      fi
       # refreshAllSanctionsLists used to be excluded here (external-feed fan-out > request
       # window); #9048 made refresh-all answer 202 immediately, so it is fuzzable again.
       # schemathesis 4.x CLI (bumped from 3.39.16 to close 6 Dependabot alerts on transitive
