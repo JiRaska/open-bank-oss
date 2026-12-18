@@ -231,6 +231,9 @@ spec:
               kubernetes.io/metadata.name: release-steward
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: vuln-intel-watcher
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: admin-ui
       ports:
         - protocol: TCP

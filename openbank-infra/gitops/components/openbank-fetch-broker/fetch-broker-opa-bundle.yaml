@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: openbank-fetch-broker
     app.kubernetes.io/part-of: fetch-broker
   annotations:
-    openbank.tech/policy-checksum: "a13a68593b6b0cea"
+    openbank.tech/policy-checksum: "175b7843f7c7686c"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1505,6 +1505,30 @@ data:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
+        - tier: write_proposal
+          resources:
+          - draft.ticket
+        deny:
+        - tier: write
+          resources:
+          - '*'
+        - tier: execute
+          resources:
+          - '*'
+    - id: vuln-intel-watcher
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - api.osv.dev
+      tools:
+        allow:
+        - tier: read
+          resources:
+          - prometheus
         - tier: read
           resources:
           - read.public_web

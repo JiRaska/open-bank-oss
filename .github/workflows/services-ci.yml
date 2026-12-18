@@ -1548,9 +1548,22 @@ jobs:
       service: openbank-vop-service
     secrets: inherit
 
+  build_other_openbank_vuln_intel_watcher:
+    name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-vuln-intel-watcher') && 'build (openbank-vuln-intel-watcher)' || 'Not selected (other, openbank-vuln-intel-watcher)' }}
+    needs: [changes, publication-ready, build_other_openbank_standing_order_service, contract_build_other_openbank_standing_order_service]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-vuln-intel-watcher') }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/_service-ci-build.yml
+    with:
+      service: openbank-vuln-intel-watcher
+    secrets: inherit
+
   build_other_openbank_wealth_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-wealth-service') && 'build (openbank-wealth-service)' || 'Not selected (other, openbank-wealth-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_standing_order_service, contract_build_other_openbank_standing_order_service]
+    needs: [changes, publication-ready, build_other_openbank_statement_service, contract_build_other_openbank_statement_service]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-wealth-service') }}
     permissions:
       contents: read
@@ -3700,6 +3713,29 @@ jobs:
     with:
       service: openbank-vop-service
 
+  contract_build_other_openbank_vuln_intel_watcher:
+    name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-vuln-intel-watcher') && 'build (openbank-vuln-intel-watcher)' || 'Not selected (contract, openbank-vuln-intel-watcher)' }}
+    needs: [build_other_openbank_vuln_intel_watcher, changes]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_vuln_intel_watcher.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_service-ci-contract.yml
+    secrets: inherit
+    with:
+      service: openbank-vuln-intel-watcher
+
+  publish_build_other_openbank_vuln_intel_watcher:
+    name: Evidence (openbank-vuln-intel-watcher)
+    needs: [build_other_openbank_vuln_intel_watcher, changes]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-vuln-intel-watcher') && needs.build_other_openbank_vuln_intel_watcher.result != 'skipped' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_service-ci.yml
+    with:
+      service: openbank-vuln-intel-watcher
+
   contract_build_other_openbank_wealth_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-wealth-service') && 'build (openbank-wealth-service)' || 'Not selected (contract, openbank-wealth-service)' }}
     needs: [build_other_openbank_wealth_service, changes]
@@ -3894,6 +3930,7 @@ jobs:
       - build_other_openbank_transaction_service
       - build_other_openbank_treasury_service
       - build_other_openbank_vop_service
+      - build_other_openbank_vuln_intel_watcher
       - build_other_openbank_wealth_service
       - contract_build_other_openbank_account_service
       - contract_build_other_openbank_agent_service
@@ -3988,6 +4025,7 @@ jobs:
       - contract_build_other_openbank_transaction_service
       - contract_build_other_openbank_treasury_service
       - contract_build_other_openbank_vop_service
+      - contract_build_other_openbank_vuln_intel_watcher
       - contract_build_other_openbank_wealth_service
     # END GENERATED SERVICE CI NEEDS
     if: always()

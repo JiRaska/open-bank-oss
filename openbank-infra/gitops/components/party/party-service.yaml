@@ -22,7 +22,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-party-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "3f7a42fae143f628"
+        openbank.tech/policy-checksum: "da09a5b5e2b3d3fb"
       labels:
         app.kubernetes.io/name: party-service
         app.kubernetes.io/part-of: party
@@ -276,7 +276,7 @@ spec:
         # at :8016; the service's FlagdProvider points at localhost:8016. Flag-as-code is
         # mounted from the party-feature-flags ConfigMap; flagd hot-reloads on change.
         - name: flagd
-          image: ghcr.io/open-feature/flagd:v0.11.4
+          image: ghcr.io/open-feature/flagd:v0.19.0@sha256:ff8a3331927805db001af431d27580a404e3dbcdcc1b94426984c46f7564d808
           imagePullPolicy: IfNotPresent
           # flagd default ports (do not override): 8013 gRPC, 8014 management
           # (/healthz,/readyz), 8016 OFREP HTTP. The service's FlagdProvider speaks

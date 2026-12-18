@@ -403,6 +403,11 @@ spec:
         - record: openbank:expected_service:info
           expr: vector(1)
           labels:
+            namespace: vuln-intel-watcher
+            workload: vuln-intel-watcher
+        - record: openbank:expected_service:info
+          expr: vector(1)
+          labels:
             namespace: wealth
             workload: wealth-service
     - name: openbank.service.baseline

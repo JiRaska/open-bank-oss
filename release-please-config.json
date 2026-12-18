@@ -518,6 +518,12 @@
         "openbank-regulatory-obligations-watcher/src/test"
       ]
     },
+    "openbank-vuln-intel-watcher": {
+      "component": "vuln-intel-watcher",
+      "exclude-paths": [
+        "openbank-vuln-intel-watcher/src/test"
+      ]
+    },
     "openbank-document-renderer": {
       "component": "document-renderer",
       "exclude-paths": [
