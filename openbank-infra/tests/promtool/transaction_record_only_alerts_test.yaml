@@ -32,6 +32,28 @@ tests:
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
 
   - interval: 1m
+    name: "a factoring refusal fires the terminal alert and names no dead letter"
+    input_series:
+      - series: 'openbank_record_only_failures_total{producer="factoring", reason="type_not_allowed", pod="tx-a"}'
+        values: "0 0 0 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RecordOnlyTransactionTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: transaction
+              producer: factoring
+              reason: type_not_allowed
+            exp_annotations:
+              absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
+              subject_period: continuous
+              for_zero_reason: "each increase is one terminal refusal that will never retry; a for: would only delay a page about an unrecorded posting"
+              summary: "A record-only transaction was refused for good (factoring, type_not_allowed)"
+              description: "transaction-service refused a factoring record-only call with type_not_allowed. The journal is posted in the ledger and its customer will get no statement entry for it; factoring has marked the operation as failed and waits for an operator. Compare that operation with GET /api/v1/journals/{journalId} in ledger-service."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
+
+  - interval: 1m
     name: "a flat counter does NOT fire"
     input_series:
       - series: 'openbank_record_only_failures_total{producer="billing", reason="producer_conflict", pod="tx-a"}'
@@ -69,15 +91,19 @@ tests:
               absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
               subject_period: continuous
               summary: "Record-only calls from billing keep failing with journal_not_found"
-              description: "For 30 minutes billing record-only calls have been refused as retryable (journal_not_found). The producer's outbox is retrying; if ledger-service cannot serve the journal it will dead-letter after its capped attempts. For producer_not_configured, correct openbank.transaction.record-only.factoring-bindings."
+              description: "For 30 minutes billing record-only calls have been refused as retryable (journal_not_found). The producer's outbox is retrying; if ledger-service cannot serve the journal it will dead-letter after its capped attempts."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
 
   - interval: 1m
-    name: "a producer configuration fault persisting past 30m fires the warning"
+    name: "a producer configuration fault fires the warning past 30m and not below"
     input_series:
       - series: 'openbank_record_only_failures_total{producer="factoring", reason="producer_not_configured", pod="tx-a"}'
         values: "0+1x60"
     alert_rule_test:
+      # The same rising counter just short of the window: still pending.
+      - eval_time: 29m
+        alertname: RecordOnlyTransactionRetrying
+        exp_alerts: []
       - eval_time: 50m
         alertname: RecordOnlyTransactionRetrying
         exp_alerts:
@@ -90,7 +116,7 @@ tests:
               absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
               subject_period: continuous
               summary: "Record-only calls from factoring keep failing with producer_not_configured"
-              description: "For 30 minutes factoring record-only calls have been refused as retryable (producer_not_configured). The producer's outbox is retrying; if ledger-service cannot serve the journal it will dead-letter after its capped attempts. For producer_not_configured, correct openbank.transaction.record-only.factoring-bindings."
+              description: "For 30 minutes factoring record-only calls have been refused as retryable (producer_not_configured). Factoring's workflow retries without a limit and never dead-letters, so the records stay pending until the cause is corrected. For producer_not_configured, correct openbank.transaction.record-only.factoring-bindings."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
 
   - interval: 1m

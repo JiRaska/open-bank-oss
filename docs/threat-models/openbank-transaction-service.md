@@ -359,8 +359,10 @@ verification available to drain the existing typed fee and reversal intents befo
 ingress grant or the client certificate.
 
 Failure semantics (ADR-0392 3a): ledger 404, PENDING journal, ledger 5xx/timeout and a
-missing or malformed producer configuration are 503 with `Retry-After` (the producer's outbox retries with capped backoff); mismatch is 422 and
-producer conflict / fact mismatch 409 (terminal, dead-lettered by the producer). Every refusal increments
+missing or malformed producer configuration are 503 with `Retry-After` (the outbox of interest and billing retries with
+capped attempts, factoring's workflow without a limit); mismatch is 422 and
+producer conflict / fact mismatch 409 (terminal: interest and billing dead-letter the command, factoring marks
+the operation as failed). Every refusal increments
 `openbank_record_only_failures_total{producer,reason}` (closed labels, all series registered at
 0 at boot); `RecordOnlyTransactionTerminalFailure` pages on any terminal increase and
 `RecordOnlyTransactionRetrying` warns when retryable refusals persist 30 minutes.
