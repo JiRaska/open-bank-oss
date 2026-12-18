@@ -44,6 +44,7 @@ describe('stage filter', () => {
     expect(statusesFor('withholding', ['ACCEPTED'])).toEqual([])
     expect(statusesFor('withholding', ['AWAITING_APPROVAL'])).toEqual(['ASSEMBLED'])
     expect(statusesFor('withholding', ['APPROVED'])).toEqual(['APPROVED'])
+    expect(statusesFor('finrep', ['PREPARING']).sort()).toEqual(['DRAFT', 'VALIDATION_FAILED'])
   })
 
   it('never asks a source for everything when the chosen stage does not exist there', async () => {
