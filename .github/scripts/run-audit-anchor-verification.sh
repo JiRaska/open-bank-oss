@@ -10,6 +10,7 @@ set +e
   --anchors "${OUT_DIR}/anchors-attestation.json" \
   --public-key-manifest "${OUT_DIR}/public-key-manifest.json" \
   --dual-required-key-ids "${OUT_DIR}/dual-required-key-ids.json" \
+  --ml-dsa-trusted-key-ids "${OUT_DIR}/ml-dsa-trusted-key-ids.json" \
   >> "${OUT_DIR}/verify.log" 2>&1
 observed=$?
 set -e
@@ -34,11 +35,11 @@ jq -n --arg verdict "$verdict" --argjson code "$code" --argjson observed "$obser
   '{verdict: $verdict, verifier_exit: $code, observed_verifier_exit: $observed,
     generations_verified: $generations,
     export_url: ($url + "/api/v1/audit/anchors?limit=200"), fetched_at: $fetched_at,
-    claim: "every included KMS anchor recomputes, verifies under its independently fetched AWS KMS key, and the global sequence is sound across rotations",
+    claim: "every included KMS anchor recomputes, verifies under its independently fetched AWS KMS key (both the classical and the ML-DSA-87 half of a dual anchor), dual-required generations and every anchor after the first dual one carry a valid ML-DSA half, and the global sequence is sound across rotations",
     not_claimed: ["anchors missing for a period are not detectable (runbook 0014 §6.1)",
                   "signedAt is the producer claim, not externally timestamped (§6.2)",
                   "the log itself was not checked against the attested heads (no --entries, §6.3)",
-                  "pre-cutover HMAC anchors are excluded; unsigned and dual ML-DSA anchors are never VERIFIED"]}' \
+                  "pre-cutover HMAC anchors are excluded; unsigned anchors are never VERIFIED"]}' \
   > "${OUT_DIR}/verdict.json"
 
 cat "${OUT_DIR}/verify.log"

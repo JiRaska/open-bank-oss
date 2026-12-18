@@ -49,9 +49,19 @@ also does not replace the separate hourly anchor-capture liveness check.
   by the workflow definition. No live AWS, Keycloak or certificate provisioning has been performed
   by this change.
 - **Tampering / downgrade:** the independent verifier recomputes every anchor digest, rejects an
-  invalid classical signature or a captured non-INTACT chain, and never treats an empty, unsigned,
-  unsupported-key or dual/ML-DSA anchor as verified. A classical key in the independently reviewed
-  dual-required set remains UNVERIFIABLE even if ML-DSA fields were stripped. Pre-cutover HMAC rows
+  invalid classical signature or a captured non-INTACT chain, and never treats an empty, unsigned
+  or unsupported-key anchor as verified. ADR-0403 D5 dual anchors (#18533) verify both halves
+  offline: the classical one as before, and the ML-DSA-87 one (pure FIPS 204, empty context, over
+  the same digest bytes) under the public key fetched from KMS for `mlDsaKeyId`, with the parameter
+  set pinned by key type and a distinct key id required. A classical generation in the
+  independently reviewed dual-required set, or any anchor after the first dual one (by position or
+  higher `chainedCount`, never by `signedAt`), with the ML-DSA half missing or invalid is TAMPERED
+  (downgrade), mirroring the producer. ML-DSA trust is pinned independently
+  (`AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS`): only pinned keys are fetched and an `mlDsaKeyId`
+  outside the pin is TAMPERED, so the export never chooses its own trust anchor. Both pins accept
+  immutable key ARNs only — aliases (`alias/...` or `...:alias/...` ARNs) are refused because a
+  retarget would silently change what the control trusts or requires. The CI role's
+  `GetPublicKey` must stay resource-scoped to the audit anchor keys (runbook 0014 §8.1). Pre-cutover HMAC rows
   are excluded because a third party cannot verify a shared secret; this limits the claim to the
   post-KMS-cutover window. The workflow does not pass `--entries`, so it does not prove that the
   entry log still matches the attested heads.

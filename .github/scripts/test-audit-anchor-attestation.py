@@ -131,27 +131,99 @@ class VerifierRegressionTest(unittest.TestCase):
         self.assertEqual(2, findings.verified)
         self.assertEqual(verifier.EXIT_VERIFIED, code)
 
-    def test_dual_anchor_is_unverifiable_until_ml_dsa_is_supported(self):
-        anchor = signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 1)
-        anchor["mlDsaSignature"] = base64.b64encode(b"not-verified").decode("ascii")
-        anchor["mlDsaKeyId"] = "arn:aws:kms:eu-north-1:000000000000:key/ml-dsa"
+    def ml_dsa_keys(self, private_key=None):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+
+        private_key = private_key or mldsa.MLDSA87PrivateKey.generate()
+        keys = dict(self.public_keys)
+        keys[self.ml_id] = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        ).decode("ascii")
+        return private_key, keys
+
+    ml_id = "arn:aws:kms:eu-north-1:000000000000:key/ml-dsa"
+
+    def dual(self, ml_key, signed_at="2026-12-15T10:00:00Z", count=1):
+        anchor = signed_anchor(self.new_key, self.new_id, signed_at, count)
+        anchor["mlDsaSignature"] = base64.b64encode(
+            ml_key.sign(anchor["anchorDigest"].encode("ascii"))
+        ).decode("ascii")
+        anchor["mlDsaKeyId"] = self.ml_id
+        return anchor
+
+    def test_valid_dual_anchor_verifies_across_rotation_from_legacy(self):
+        ml_key, keys = self.ml_dsa_keys()
+        anchors = [
+            signed_anchor(self.old_key, self.old_id, "2026-12-15T09:00:00Z", 1),
+            self.dual(ml_key, "2026-12-15T10:00:00Z", 2),
+        ]
         findings, code = verifier.run(
-            [anchor], self.public_keys[self.old_id], None, self.old_id
+            anchors, None, None, public_keys=keys, dual_required_key_ids={self.new_id}
+        )
+        self.assertEqual(verifier.EXIT_VERIFIED, code, findings.rejections + findings.unverifiable)
+        self.assertEqual(2, findings.verified)
+
+    def test_dual_anchor_without_ml_dsa_public_key_is_unverifiable(self):
+        ml_key, _ = self.ml_dsa_keys()
+        findings, code = verifier.run(
+            [self.dual(ml_key)], None, None, public_keys=self.public_keys
         )
         self.assertEqual(verifier.EXIT_UNVERIFIABLE, code)
-        self.assertIn("ML-DSA", " ".join(findings.unverifiable))
+        self.assertIn("mlDsaKeyId", " ".join(findings.unverifiable))
 
-    def test_stripped_dual_required_generation_is_unverifiable(self):
+    def test_stripped_dual_required_generation_is_tampered(self):
         anchor = signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 1)
         findings, code = verifier.run(
-            [anchor],
-            self.public_keys[self.old_id],
-            None,
-            self.old_id,
+            [anchor], None, None, public_keys=self.public_keys,
             dual_required_key_ids={self.old_id},
         )
-        self.assertEqual(verifier.EXIT_UNVERIFIABLE, code)
-        self.assertIn("DUAL-REQUIRED", " ".join(findings.unverifiable))
+        self.assertEqual(verifier.EXIT_TAMPERED, code)
+        self.assertIn("ML-DSA HALF MISSING", " ".join(findings.rejections))
+
+    def test_ml_dsa_half_under_wrong_parameter_set_is_tampered(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+
+        ml65 = mldsa.MLDSA65PrivateKey.generate()
+        anchor = signed_anchor(self.new_key, self.new_id, "2026-12-15T10:00:00Z", 1)
+        anchor["mlDsaSignature"] = base64.b64encode(
+            ml65.sign(anchor["anchorDigest"].encode("ascii"))
+        ).decode("ascii")
+        anchor["mlDsaKeyId"] = self.ml_id
+        keys = dict(self.public_keys)
+        keys[self.ml_id] = ml65.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        ).decode("ascii")
+        findings, code = verifier.run([anchor], None, None, public_keys=keys)
+        self.assertEqual(verifier.EXIT_TAMPERED, code)
+        self.assertIn("NOT ML-DSA-87", " ".join(findings.rejections))
+
+    def test_ml_dsa_half_reusing_the_classical_key_id_is_tampered(self):
+        ml_key, keys = self.ml_dsa_keys()
+        anchor = self.dual(ml_key)
+        anchor["mlDsaKeyId"] = self.new_id
+        findings, code = verifier.run([anchor], None, None, public_keys=keys)
+        self.assertEqual(verifier.EXIT_TAMPERED, code)
+        self.assertIn("MALFORMED DUAL ANCHOR", " ".join(findings.rejections))
+
+    def test_dual_anchor_with_invalid_classical_half_is_tampered(self):
+        ml_key, keys = self.ml_dsa_keys()
+        anchor = self.dual(ml_key)
+        keys[self.new_id] = keys[self.old_id]
+        findings, code = verifier.run([anchor], None, None, public_keys=keys)
+        self.assertEqual(verifier.EXIT_TAMPERED, code)
+        self.assertIn("classical half", " ".join(findings.rejections))
+
+    def test_unpinned_ml_dsa_key_is_tampered(self):
+        ml_key, keys = self.ml_dsa_keys()
+        anchor = self.dual(ml_key)
+        findings, code = verifier.run([anchor], None, None, public_keys=keys,
+                                      trusted_ml_dsa_key_ids={"arn:aws:kms:x:0:key/other"})
+        self.assertEqual(verifier.EXIT_TAMPERED, code)
+        self.assertIn("UNTRUSTED ML-DSA KEY", " ".join(findings.rejections))
 
     def test_valid_and_unsigned_anchors_never_aggregate_to_verified(self):
         valid = signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 1)
@@ -183,6 +255,7 @@ class WrapperRegressionTest(unittest.TestCase):
             (out / "anchors-attestation.json").write_text("[]", encoding="utf-8")
             (out / "public-key-manifest.json").write_text("{}", encoding="utf-8")
             (out / "dual-required-key-ids.json").write_text("[]", encoding="utf-8")
+            (out / "ml-dsa-trusted-key-ids.json").write_text("[]", encoding="utf-8")
             fake = out / "fake-verifier"
             fake.write_text(f"#!/bin/sh\nexit {observed_exit}\n", encoding="utf-8")
             fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
@@ -340,6 +413,39 @@ class DeploymentRegressionTest(unittest.TestCase):
         self.assertIn("--cacert", text)
         self.assertIn("--cert", text)
         self.assertIn("--key", text)
+
+    def pin_check(self, values):
+        """Run the workflow's own immutable-ARN jq filter against a candidate pin list."""
+        text = WORKFLOW.read_text(encoding="utf-8")
+        line = next(l for l in text.splitlines() if "test(\"^arn:aws:kms:" in l)
+        expr = line.split("jq -e '", 1)[1].rsplit("'", 1)[0]
+        result = subprocess.run(["jq", "-e", expr], input=json.dumps(values),
+                                capture_output=True, text=True, check=False)
+        return result.returncode == 0
+
+    def test_pins_accept_only_immutable_key_arns(self):
+        good = "arn:aws:kms:eu-north-1:000000000000:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+        self.assertTrue(self.pin_check([]))
+        self.assertTrue(self.pin_check([good]))
+        for bad in (
+            "arn:aws:kms:eu-north-1:000000000000:alias/example-anchor-key",
+            "alias/example-anchor-key",
+            "1234abcd-12ab-34cd-56ef-1234567890ab",
+            good + "/x:alias/y",
+        ):
+            with self.subTest(bad=bad):
+                self.assertFalse(self.pin_check([good, bad]))
+
+    def test_ml_dsa_trust_is_pinned_not_taken_from_the_export(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("vars.AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS", text)
+        self.assertNotIn(".mlDsaKeyId", text, "the export must not choose which ML-DSA key is fetched")
+        self.assertNotIn("--query KeyId", text, "aliases must not be resolved at run time")
+        self.assertNotIn("openssl pkey -pubin -inform DER", text,
+                         "runner OpenSSL may predate ML-DSA; convert with the pinned venv")
+        wrapper = WRAPPER.read_text(encoding="utf-8")
+        self.assertIn('--ml-dsa-trusted-key-ids "${OUT_DIR}/ml-dsa-trusted-key-ids.json"', wrapper)
+
 
     def test_runner_network_edge_is_mtls_only(self):
         source = (ROOT / "openbank-infra/scripts/gen-network-policies.py").read_text(

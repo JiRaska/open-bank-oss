@@ -156,6 +156,80 @@ def verify_signature(public_key_pem: str, digest_hex: str, signature_b64: str):
         return False
 
 
+ML_DSA_87_SIGNATURE_BYTES = 4627
+
+
+def verify_ml_dsa_half(anchor, digest_hex, public_keys, findings, label, trusted_ml_dsa_key_ids=None):
+    """Verify the ADR-0403 D5 ML-DSA-87 half. True, False (rejection recorded) or None.
+
+    The producer signs the SAME ASCII digest bytes as the classical half with KMS
+    ML_DSA_SHAKE_256 + MessageType RAW, i.e. pure FIPS 204 ML-DSA-87 with an empty context
+    (MlDsa87.verifies on the service side). The parameter set is pinned by key TYPE: an
+    ML-DSA-44/65 key, or any other family, under mlDsaKeyId is a rejection, not a pass.
+    """
+    signature = anchor.get("mlDsaSignature")
+    ml_key_id = anchor.get("mlDsaKeyId")
+    key_id = anchor.get("keyId") or ""
+    if signature is None or ml_key_id is None or not anchor.get("signature") \
+            or ml_key_id == key_id:
+        findings.reject(
+            f"MALFORMED DUAL ANCHOR: {label} -- an ML-DSA half needs both mlDsaSignature and "
+            f"mlDsaKeyId, a classical signature beside it, and a key distinct from keyId"
+        )
+        return False
+    if trusted_ml_dsa_key_ids is not None and ml_key_id not in trusted_ml_dsa_key_ids:
+        # The export is the evidence under test; it must never choose its own trust anchor.
+        findings.reject(
+            f"UNTRUSTED ML-DSA KEY: {label} mlDsaKeyId={ml_key_id} -- not in the independently "
+            f"pinned ML-DSA key set, so this half proves nothing about the bank's key"
+        )
+        return False
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+        from cryptography.exceptions import InvalidSignature
+    except ImportError:
+        findings.cannot_verify(
+            f"NO ML-DSA BACKEND: {label} -- python 'cryptography' with ML-DSA support (the "
+            f"hash-pinned audit-anchor-verifier requirements) is not installed"
+        )
+        return None
+    pem = (public_keys or {}).get(ml_key_id)
+    if not pem:
+        findings.cannot_verify(f"NO PUBLIC KEY SUPPLIED for mlDsaKeyId={ml_key_id}: {label}")
+        return None
+    try:
+        key = serialization.load_pem_public_key(pem.encode("utf-8"))
+    except Exception:
+        findings.cannot_verify(f"UNUSABLE ML-DSA PUBLIC KEY for mlDsaKeyId={ml_key_id}: {label}")
+        return None
+    if not isinstance(key, mldsa.MLDSA87PublicKey):
+        findings.reject(
+            f"ML-DSA KEY IS NOT ML-DSA-87: {label} mlDsaKeyId={ml_key_id} -- the key behind the "
+            f"post-quantum half has the wrong parameter set or family"
+        )
+        return False
+    try:
+        raw = base64.b64decode(signature, validate=True)
+    except Exception:
+        raw = b""
+    if len(raw) != ML_DSA_87_SIGNATURE_BYTES:
+        findings.reject(
+            f"INVALID ML-DSA SIGNATURE: {label} mlDsaKeyId={ml_key_id} -- not a "
+            f"{ML_DSA_87_SIGNATURE_BYTES}-byte base64 ML-DSA-87 signature"
+        )
+        return False
+    try:
+        key.verify(raw, digest_hex.encode("utf-8"))
+    except InvalidSignature:
+        findings.reject(
+            f"INVALID ML-DSA SIGNATURE: {label} mlDsaKeyId={ml_key_id} -- the ML-DSA-87 half "
+            f"does not verify under the public key recorded for that key id"
+        )
+        return False
+    return True
+
+
 # ── the verifier ──────────────────────────────────────────────────────────────────────────
 
 class Findings:
@@ -187,7 +261,7 @@ def is_symmetric_key_id(key_id: str) -> bool:
 
 def verify_anchor_bundle(
     anchors, public_key_pem, findings, public_key_id=None, public_keys=None,
-    dual_required_key_ids=None,
+    dual_required_key_ids=None, trusted_ml_dsa_key_ids=None,
 ):
     """Recompute, signature-check and globally sequence-check every anchor.
 
@@ -196,6 +270,20 @@ def verify_anchor_bundle(
     makes a backwards re-anchor at rotation invisible.
     """
     ordered = sorted(anchors, key=lambda a: parse_instant(a["signedAt"]))
+    first_dual = next(
+        (i for i, a in enumerate(ordered)
+         if a.get("mlDsaSignature") is not None or a.get("mlDsaKeyId") is not None),
+        None,
+    )
+    positions = {id(a): i for i, a in enumerate(ordered)}
+
+    def after_cutover(anchor):
+        if first_dual is None:
+            return False
+        return positions[id(anchor)] > first_dual or (
+            anchor["chainedCount"] > ordered[first_dual]["chainedCount"]
+        )
+
     previous = None
     for anchor in ordered:
         signed_at = parse_instant(anchor["signedAt"])
@@ -225,22 +313,50 @@ def verify_anchor_bundle(
 
         signature = anchor.get("signature")
         key_id = anchor.get("keyId") or ""
-        has_dual_material = any(
-            anchor.get(field) is not None for field in ("mlDsaSignature", "mlDsaKeyId")
-        )
+        ml_dsa_signature = anchor.get("mlDsaSignature")
+        ml_dsa_key_id = anchor.get("mlDsaKeyId")
+        has_dual_material = ml_dsa_signature is not None or ml_dsa_key_id is not None
         generation_key_pem = (
             public_keys.get(key_id) if public_keys is not None else public_key_pem
         )
-        if key_id in (dual_required_key_ids or set()):
-            findings.cannot_verify(
-                f"DUAL-REQUIRED KEY GENERATION: {label} keyId={key_id} -- stripped ML-DSA "
-                f"fields cannot downgrade this generation; trusted ML-DSA verification is not implemented"
+        # ADR-0403 D5 downgrade protection, mirroring AuditAnchorService.mlDsaVerdict: the ML-DSA
+        # half is REQUIRED when the classical key is marked dual-required, or once the data holds
+        # a dual anchor (every later anchor, by position or by a higher chainedCount). Decided by
+        # key and by sequence, never by signedAt -- that is inside the digest and backdatable by
+        # whoever breaks the classical scheme.
+        required = key_id in (dual_required_key_ids or set()) or after_cutover(anchor)
+        if not has_dual_material and required and signature:
+            findings.reject(
+                f"ML-DSA HALF MISSING (DOWNGRADE): {label} keyId={key_id} -- this anchor must "
+                f"carry an ML-DSA-87 signature (dual-required key, or after the first dual "
+                f"anchor) and carries none; a classical-only anchor here is what an attacker who "
+                f"broke the classical scheme would produce"
             )
         elif has_dual_material:
-            findings.cannot_verify(
-                f"DUAL ML-DSA ANCHOR: {label} -- this verifier has no trusted ML-DSA "
-                f"verification support yet, so the classical signature alone can never be VERIFIED"
+            classical_ok = None
+            foreign_generation = public_keys is None and public_key_id and key_id != public_key_id
+            if signature and generation_key_pem and not is_symmetric_key_id(key_id) \
+                    and not foreign_generation:
+                classical_ok = verify_signature(generation_key_pem, recomputed, signature)
+            ml_dsa_ok = verify_ml_dsa_half(
+                anchor, recomputed, public_keys, findings, label, trusted_ml_dsa_key_ids
             )
+            if classical_ok is False:
+                findings.reject(
+                    f"INVALID SIGNATURE: {label} keyId={key_id} -- the classical half of a dual "
+                    f"anchor does not verify under the public key recorded for that key id"
+                )
+            elif ml_dsa_ok is False:
+                pass  # verify_ml_dsa_half already recorded the rejection
+            elif classical_ok is None:
+                findings.cannot_verify(
+                    f"DUAL ANCHOR CLASSICAL HALF UNCHECKED: {label} keyId={key_id} -- no usable "
+                    f"public key for the classical generation"
+                )
+            elif ml_dsa_ok is None:
+                pass  # verify_ml_dsa_half already recorded why it could not decide
+            else:
+                findings.verified += 1
         elif not signature:
             findings.cannot_verify(
                 f"UNSIGNED ANCHOR: {label} -- captured with no signature, so it attests nothing "
@@ -373,7 +489,7 @@ def verify_entries_against_anchors(entries, ordered_anchors, findings):
 
 def run(
     anchors, public_key_pem, entries, public_key_id=None, public_keys=None,
-    dual_required_key_ids=None,
+    dual_required_key_ids=None, trusted_ml_dsa_key_ids=None,
 ):
     findings = Findings()
     if not anchors:
@@ -383,7 +499,8 @@ def run(
         )
         return findings, EXIT_UNVERIFIABLE
     ordered = verify_anchor_bundle(
-        anchors, public_key_pem, findings, public_key_id, public_keys, dual_required_key_ids
+        anchors, public_key_pem, findings, public_key_id, public_keys, dual_required_key_ids,
+        trusted_ml_dsa_key_ids,
     )
     if entries is not None:
         verify_entries_against_anchors(entries, ordered, findings)
@@ -591,6 +708,92 @@ def self_test():
     matching["keyId"] = "arn:aws:kms:eu-north-1:000000000000:key/self-test"
     expect("matching key generation still verifies", clean, [matching], EXIT_VERIFIED, "")
 
+    # ── ADR-0403 D5 dual anchors (ECDSA + ML-DSA-87). Throwaway local ML-DSA key, never KMS. ──
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+    except ImportError:
+        print("SELF-TEST CANNOT RUN: python 'cryptography' lacks ML-DSA; install the hash-pinned "
+              ".github/workflows/requirements/audit-anchor-verifier.txt", file=sys.stderr)
+        return EXIT_INPUT_ERROR
+    classical_id = "arn:aws:kms:eu-north-1:000000000000:key/self-test"
+    ml_id = "arn:aws:kms:eu-north-1:000000000000:key/self-test-ml-dsa"
+    ml_key = mldsa.MLDSA87PrivateKey.generate()
+    keys = {
+        classical_id: pem,
+        ml_id: ml_key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        ).decode("utf-8"),
+    }
+
+    def make_dual(entries):
+        anchor = make_anchor(entries)
+        anchor["keyId"] = classical_id
+        anchor["mlDsaSignature"] = base64.b64encode(
+            ml_key.sign(anchor["anchorDigest"].encode("utf-8"))
+        ).decode("ascii")
+        anchor["mlDsaKeyId"] = ml_id
+        return anchor
+
+    def expect_dual(name, anchors, want_code, want_phrase, required=(), trusted=(ml_id,)):
+        nonlocal cases
+        cases += 1
+        findings, code = run(anchors, None, None, public_keys=keys,
+                             dual_required_key_ids=set(required),
+                             trusted_ml_dsa_key_ids=set(trusted))
+        messages = " | ".join(findings.rejections + findings.unverifiable)
+        if code != want_code or (want_phrase and want_phrase not in messages):
+            failures.append(f"{name}: expected exit {want_code} '{want_phrase}', got {code} "
+                            f"({messages})")
+        else:
+            print(f"  ok  {name}: exit {code}"
+                  + (f" -- {want_phrase}" if want_phrase else " -- accepted"))
+
+    # 14. a valid dual anchor under a dual-required key VERIFIES -- the control for 15-17.
+    expect_dual("valid dual anchor verifies", [make_dual(clean)], EXIT_VERIFIED, "",
+                required=[classical_id])
+
+    # 15. a tampered ML-DSA half is a rejection even though the classical half is valid.
+    tampered = make_dual(clean)
+    raw = bytearray(base64.b64decode(tampered["mlDsaSignature"]))
+    raw[100] ^= 0x01
+    tampered["mlDsaSignature"] = base64.b64encode(bytes(raw)).decode("ascii")
+    expect_dual("tampered ML-DSA half is rejected", [tampered], EXIT_TAMPERED,
+                "INVALID ML-DSA SIGNATURE", required=[classical_id])
+
+    # 16. the downgrade: ML-DSA fields stripped under a dual-required key. The classical half
+    # alone is valid, so only the requirement can catch it.
+    stripped = make_dual(clean)
+    del stripped["mlDsaSignature"], stripped["mlDsaKeyId"]
+    expect_dual("stripped ML-DSA half under dual-required key is rejected", [stripped],
+                EXIT_TAMPERED, "ML-DSA HALF MISSING", required=[classical_id])
+
+    # 17. the same downgrade with an EMPTY dual-required list: the anchor after the first dual
+    # one must still carry its half (data-derived cutover, as the producer enforces).
+    later = make_dual(clean)
+    later["signedAt"] = "2026-08-21T12:00:00Z"
+    later["anchorDigest"] = anchor_digest(later["lastEntryId"], later["lastRecordHash"],
+                                          later["chainedCount"], "INTACT",
+                                          parse_instant(later["signedAt"]))
+    later["signature"] = base64.b64encode(
+        private_key.sign(later["anchorDigest"].encode("utf-8"), ec.ECDSA(hashes.SHA256()))
+    ).decode("ascii")
+    del later["mlDsaSignature"], later["mlDsaKeyId"]
+    expect_dual("classical-only anchor after the first dual anchor is rejected",
+                [make_dual(clean), later], EXIT_TAMPERED, "ML-DSA HALF MISSING")
+
+    # 18. a dual anchor whose ML-DSA key is NOT pinned is rejected even though both halves are
+    # mathematically valid: the export must never pick its own trust anchor.
+    expect_dual("dual anchor under an unpinned ML-DSA key is rejected", [make_dual(clean)],
+                EXIT_TAMPERED, "UNTRUSTED ML-DSA KEY", required=[classical_id],
+                trusted=["arn:aws:kms:eu-north-1:000000000000:key/pinned-other"])
+
+    # 19. a legacy classical anchor under a key NOT marked dual-required still verifies.
+    legacy = make_anchor(clean)
+    legacy["keyId"] = classical_id
+    expect_dual("legacy classical anchor still verifies", [legacy], EXIT_VERIFIED, "",
+                required=["arn:aws:kms:eu-north-1:000000000000:key/fresh-dual-only"])
+
     if failures:
         print("\nSELF-TEST FAILED:", file=sys.stderr)
         for failure in failures:
@@ -600,7 +803,7 @@ def self_test():
     # stopped constructing cases cannot read as a pass on the strength of the ones left.
     print(f"SUBJECTS={cases}")
     print(f"\nself-test: {cases}/{cases} cases behaved as specified "
-          "(2 acceptances, 7 rejections, 4 distinct UNVERIFIABLE outcomes)")
+          "(4 acceptances, 11 rejections, 4 distinct UNVERIFIABLE outcomes)")
     return 0
 
 
@@ -629,6 +832,11 @@ def main():
     parser.add_argument(
         "--dual-required-key-ids",
         help="JSON array file of classical key ids that must carry ML-DSA (prevents field stripping)",
+    )
+    parser.add_argument(
+        "--ml-dsa-trusted-key-ids",
+        help="JSON array file pinning the ML-DSA-87 key ids to trust; a dual anchor naming any "
+             "other mlDsaKeyId is TAMPERED. Without it the manifest alone decides (offline use).",
     )
     parser.add_argument("--public-key-id",
                         help="key id the --public-key belongs to; anchors signed by any other "
@@ -700,10 +908,19 @@ def main():
             sys.exit(EXIT_INPUT_ERROR)
         dual_required_key_ids = set(configured)
 
+    trusted_ml_dsa_key_ids = None
+    if args.ml_dsa_trusted_key_ids:
+        pinned = load_json(args.ml_dsa_trusted_key_ids, "trusted ML-DSA key ids")
+        if not isinstance(pinned, list) or not all(isinstance(k, str) and k for k in pinned):
+            print("trusted ML-DSA key ids must be a JSON array of non-empty strings",
+                  file=sys.stderr)
+            sys.exit(EXIT_INPUT_ERROR)
+        trusted_ml_dsa_key_ids = set(pinned)
+
     try:
         findings, code = run(
             anchors, public_key_pem, entries, args.public_key_id, public_keys,
-            dual_required_key_ids,
+            dual_required_key_ids, trusted_ml_dsa_key_ids,
         )
     except Exception as exc:
         print(f"malformed anchor or entry export: {exc}", file=sys.stderr)

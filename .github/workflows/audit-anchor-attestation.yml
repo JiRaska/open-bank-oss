@@ -25,7 +25,9 @@
 # WHAT A GREEN RUN PROVES — AND WHAT IT CANNOT (runbook 0014 §6 still applies):
 #   * Every included KMS anchor recomputes to its stored digest, verifies under the public key
 #     fetched directly from AWS KMS, and the global sequence is sound across key rotations.
-#   * Unsigned and dual/ML-DSA anchors are never VERIFIED. Pre-cutover HMAC anchors
+#   * ADR-0403 D5 dual anchors verify BOTH halves (classical + ML-DSA-87, offline, keys from
+#     KMS). A classical generation in the dual-required set, or any anchor after the first dual
+#     one, with no valid ML-DSA half is TAMPERED (downgrade). Unsigned anchors are never VERIFIED. Pre-cutover HMAC anchors
 #     (keyId=local-hmac-sha256) are EXCLUDED from the claim: a shared secret is not third-party
 #     verifiable, and mixing them in would make every run
 #     UNVERIFIABLE. The attested window starts at the KMS cutover.
@@ -62,7 +64,14 @@ env:
   AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN: ${{ vars.AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN }}
   AUDIT_ANCHOR_ATTESTATION_AWS_REGION: ${{ vars.AUDIT_ANCHOR_ATTESTATION_AWS_REGION }}
   # Independent copy of AUDIT_ANCHOR_DUAL_REQUIRED_KEY_IDS as a JSON array ([] before cutover).
+  # Entries must be IMMUTABLE key ARNs (arn:aws:kms:<region>:<account>:key/<id>), never aliases:
+  # an alias can be retargeted, which would silently change what this independent control
+  # requires. The account id lives only in repo config, never in a tracked file.
   AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS: ${{ vars.AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS }}
+  # ADR-0403 D5 trust pin: JSON array of the immutable ML-DSA-87 key ARNs this control trusts
+  # ([] before cutover). A dual anchor naming any other mlDsaKeyId is TAMPERED — the export is
+  # evidence under test and never chooses its own trust anchor.
+  AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS: ${{ vars.AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS }}
   # Sensitive client credentials and mTLS identity are deliberately NOT job/workflow env:
   # only the two consuming shell steps receive them, never an external action.
 
@@ -95,6 +104,7 @@ jobs:
           [ -n "${AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN")
           [ -n "${AUDIT_ANCHOR_ATTESTATION_AWS_REGION:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_AWS_REGION")
           [ -n "${AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS")
           if ((${#missing[@]})); then
             echo "::error::Audit anchor attestation is UNCONFIGURED — missing: ${missing[*]}. This control cannot run and its absence must NOT read as a pass. Provision the dedicated CI client, mTLS identity and read-only KMS OIDC role; see docs/runbooks/0014-independent-audit-anchor-verification.md §8."
             exit 1
@@ -116,7 +126,10 @@ jobs:
           output-env-credentials: false
           output-credentials: true
 
-      # The verifier needs python 'cryptography', which the runner image does not bake in.
+      # The verifier needs python 'cryptography', which the runner image does not bake in. The
+      # pinned wheel bundles its own OpenSSL with ML-DSA (ADR-0403 D5), so dual anchors verify
+      # regardless of the runner's system OpenSSL. --system-site-packages keeps PyYAML for the
+      # regression suite; the venv's pinned cryptography shadows any system copy.
       # Hashed pins only (repo convention, --require-hashes); the venv probe falls back to a
       # --user install when python3-venv is absent from the runner image, and the final import
       # check fails the step loudly if neither path yielded an importable package.
@@ -124,7 +137,7 @@ jobs:
         run: |
           set -euo pipefail
           REQ=".github/workflows/requirements/audit-anchor-verifier.txt"
-          if python3 -m venv "${RUNNER_TEMP}/anchor-verify-venv" 2>/dev/null; then
+          if python3 -m venv --system-site-packages "${RUNNER_TEMP}/anchor-verify-venv" 2>/dev/null; then
             "${RUNNER_TEMP}/anchor-verify-venv/bin/python" -m pip install --quiet --require-hashes -r "$REQ"
             PY="${RUNNER_TEMP}/anchor-verify-venv/bin/python"
           else
@@ -132,17 +145,17 @@ jobs:
             python3 -m pip install --user --quiet --require-hashes -r "$REQ"
             PY="python3"
           fi
-          "$PY" -c 'import cryptography'
+          "$PY" -c 'from cryptography.hazmat.primitives.asymmetric import mldsa'
           echo "PY=${PY}" >> "$GITHUB_ENV"
 
-      # Falsify the tool BEFORE it judges live data: ten synthetic cases (one acceptance,
-      # seven named rejections, two absence cases). A verifier that cannot reject a known
+      # Falsify the tool BEFORE it judges live data: synthetic acceptances, named rejections
+      # (including the ADR-0403 D5 ML-DSA tamper and downgrade cases) and absence cases. A verifier that cannot reject a known
       # forgery must not be trusted with a real export.
       - name: Self-test the verifier
         run: |
           set -euo pipefail
           "$PY" .github/scripts/verify-audit-anchors.py --self-test
-          python3 .github/scripts/test-audit-anchor-attestation.py
+          "$PY" .github/scripts/test-audit-anchor-attestation.py
 
       - name: Materialize the CI-only mTLS identity
         env:
@@ -216,6 +229,14 @@ jobs:
           jq -e 'type == "array" and all(.[]; type == "string" and length > 0)' \
             "$OUT_DIR/dual-required-key-ids.json" >/dev/null \
             || { echo "::error::dual-required key ids must be a JSON array ([] before cutover)"; exit 1; }
+          printf '%s' "$AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS" > "$OUT_DIR/ml-dsa-trusted-key-ids.json"
+          # Immutable key ARNs only: an alias (alias/... or an ...:alias/... ARN) is mutable and
+          # would also never equal the key ARN the anchors record, silently skipping the check.
+          for pin in dual-required-key-ids ml-dsa-trusted-key-ids; do
+            jq -e 'type == "array" and all(.[]; type == "string" and test("^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$"))' \
+              "$OUT_DIR/${pin}.json" >/dev/null \
+              || { echo "::error::${pin} must be a JSON array of immutable KMS key ARNs (arn:aws:kms:<region>:<account>:key/<id>) — aliases are refused"; exit 1; }
+          done
           TLS_DIR="${RUNNER_TEMP}/anchor-mtls"
           auth=(--header "@${TOKEN_FILE}")
           tls=(--proto '=https' --tlsv1.3 --cacert "$TLS_DIR/ca.crt" --cert "$TLS_DIR/client.crt" --key "$TLS_DIR/client.key")
@@ -233,8 +254,11 @@ jobs:
           # unsigned or dual row, stays in this file and can therefore prevent VERIFIED.
           jq '[.[] | select(.keyId != "local-hmac-sha256")]' \
             "$OUT_DIR/anchors-export.json" > "$OUT_DIR/anchors-attestation.json"
-          jq -r '[.[] | select(.keyId != "local-hmac-sha256" and .signature != null and .signature != "") | .keyId] | unique | .[]' \
-            "$OUT_DIR/anchors-export.json" > "$OUT_DIR/kms-key-ids.txt"
+          # Classical generations named on the export, plus the PINNED ML-DSA-87 keys only. An
+          # mlDsaKeyId outside the pin is never fetched; the verifier rejects it as untrusted.
+          { jq -r '[.[] | select(.keyId != "local-hmac-sha256" and .signature != null and .signature != "") | .keyId] | unique | .[]' \
+              "$OUT_DIR/anchors-export.json"
+            jq -r '.[]' "$OUT_DIR/ml-dsa-trusted-key-ids.json"; } | sort -u > "$OUT_DIR/kms-key-ids.txt"
           echo "OUT_DIR=${OUT_DIR}" >> "$GITHUB_ENV"
 
       - name: Fetch every trust anchor directly from AWS KMS
@@ -257,7 +281,9 @@ jobs:
             aws kms get-public-key --key-id "$key_id" --query PublicKey --output text \
               | base64 --decode > "$der" \
               || { echo "::error::independent KMS GetPublicKey failed for ${key_id} — UNVERIFIABLE, not green"; exit 1; }
-            openssl pkey -pubin -inform DER -in "$der" -out "$pem" >/dev/null 2>&1 \
+            # Converted with the pinned venv, not the runner's openssl: an OpenSSL older than
+            # 3.5 cannot parse an ML-DSA SubjectPublicKeyInfo.
+            "$PY" -c 'import sys; from cryptography.hazmat.primitives import serialization as s; k = s.load_der_public_key(open(sys.argv[1], "rb").read()); open(sys.argv[2], "wb").write(k.public_bytes(s.Encoding.PEM, s.PublicFormat.SubjectPublicKeyInfo))' "$der" "$pem" \
               || { echo "::error::KMS returned an unusable public key for ${key_id}"; exit 1; }
             manifest="$(jq --arg k "$key_id" --arg p "$pem" '. + {($k): $p}' <<< "$manifest")"
             echo "fetched independent AWS KMS verification key for generation ${key_id}"

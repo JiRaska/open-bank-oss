@@ -40,6 +40,15 @@ So the verification has to be done **outside**, on public material, by code that
 - Deployment (`openbank-infra/gitops/components/audit/audit-service.yaml`) sets
   `AUDIT_ANCHOR_SIGNER=kms` and `AUDIT_ANCHOR_SIGNING_REQUIRED=true` — so a signer failure
   **aborts capture** rather than storing an unsigned row that would later read as a checkpoint.
+- ADR-0403 D5 (`AUDIT_ANCHOR_FORMAT=dual`): `mlDsaSignature` = base64 ML-DSA-87 signature over the
+  **same digest bytes** (KMS `ML_DSA_87`, `ML_DSA_SHAKE_256`, `MessageType.RAW` — pure FIPS 204,
+  empty context, 4627 bytes), and `mlDsaKeyId` = the immutable KMS id of that key. The digest is
+  unchanged, so classical-only anchors verify exactly as before. The verifier checks both halves;
+  under a classical key listed in `--dual-required-key-ids`, and on every anchor after the first
+  dual one, a missing or invalid ML-DSA half is `TAMPERED` (downgrade); with
+  `--ml-dsa-trusted-key-ids`, an `mlDsaKeyId` outside that pin is `TAMPERED` too. It needs the ML-DSA public
+  key in the `--public-key-manifest` and `cryptography` with ML-DSA (the hash-pinned
+  `.github/workflows/requirements/audit-anchor-verifier.txt`; its wheel bundles a recent OpenSSL).
 
 ## 3. What you need — and where each piece comes from
 
@@ -168,11 +177,13 @@ score must not advance on the strength of this runbook.
 python3 .github/scripts/verify-audit-anchors.py --self-test
 ```
 
-Thirteen offline cases cover clean acceptance, seven distinct tamperings and four distinct
-`UNVERIFIABLE` outcomes. The same enforced gate also runs fourteen live-path regression tests for
-unexpected wrapper exits, rotation boundaries, malformed and dual anchors, independent KMS trust,
-step-local client/mTLS/AWS credential scope, mTLS, the runner NetworkPolicy and the explicit
-close-issue condition (`min_subjects: 27`).
+Nineteen offline cases cover four acceptances (including a valid dual anchor and a legacy
+classical anchor), eleven distinct rejections (including a tampered ML-DSA half, two ML-DSA
+downgrades and an unpinned ML-DSA key) and four distinct `UNVERIFIABLE` outcomes. The same enforced gate also runs
+twenty-five live-path regression tests for unexpected wrapper exits, rotation boundaries,
+malformed, wrong-parameter-set and stripped dual anchors, independent KMS trust (ML-DSA keys and
+immutable-ARN pins included), step-local client/mTLS/AWS credential scope, mTLS, the runner
+NetworkPolicy and the explicit close-issue condition (`min_subjects: 44`).
 
 ## 8. CI attestation — the verifier against a LIVE export
 
@@ -191,7 +202,8 @@ offline test results.
 
 ### 8.1 Provision and record the AWS KMS OIDC trust
 
-1. Enumerate every classical KMS key ARN that may occur in the exported window. Create a dedicated
+1. Enumerate every KMS key ARN that may occur in the exported window — classical generations
+   **and** the ML-DSA-87 key named by `mlDsaKeyId` on dual anchors. Create a dedicated
    GitHub OIDC provider/role for this repository (do not reuse the audit-service Pod Identity). The
    role trust policy must require `aud=sts.amazonaws.com`, the exact repository, the exact workflow
    path/ref, and the intended branch/ref; it must not admit `pull_request`, a wildcard repository,
@@ -213,7 +225,13 @@ offline test results.
    Set `vars.AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN` and
    `vars.AUDIT_ANCHOR_ATTESTATION_AWS_REGION`. Set
    `vars.AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS` to an independently reviewed JSON copy of
-   `AUDIT_ANCHOR_DUAL_REQUIRED_KEY_IDS` (`[]` before cutover).
+   `AUDIT_ANCHOR_DUAL_REQUIRED_KEY_IDS` (`[]` before cutover), and
+   `vars.AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS` to the independently reviewed ML-DSA-87 key(s)
+   to trust (`[]` before cutover). Both hold **immutable key ARNs only**
+   (`arn:aws:kms:<region>:<account>:key/<id>`); the workflow refuses aliases, whose target can be
+   retargeted, and the account id stays in repo configuration, never in a tracked file. Only the
+   pinned ML-DSA keys are fetched; a dual anchor naming any other `mlDsaKeyId` is `TAMPERED`. Set
+   both **before** flipping audit-service to `AUDIT_ANCHOR_FORMAT=dual`.
 3. Preserve redacted evidence: role name/ARN, the complete trust and permission policy JSON, key
    ARNs, and the OIDC provider configuration. After the live run, record its assumed-role ARN and
    CloudTrail `GetPublicKey` events, each matched to the run's GitHub OIDC subject. Never record a
@@ -286,7 +304,8 @@ The external hold is cleared only when both the initial and post-rotation eviden
 
 What a green weekly run proves: every included KMS anchor recomputes to its stored digest,
 verifies under its independently fetched AWS KMS key, and the global sequence is sound across
-rotations. Unsigned and dual/ML-DSA anchors make the run non-VERIFIED. Pre-cutover HMAC anchors
+rotations; dual anchors verify on both halves, and a missing or invalid ML-DSA half where one is
+required is `TAMPERED`. Unsigned anchors make the run non-VERIFIED. Pre-cutover HMAC anchors
 (`keyId=local-hmac-sha256`) are excluded from the claim — a shared secret is not third-party
 verifiable, and including them would make every run `UNVERIFIABLE` (see §5a). The independently
 attested window therefore starts at the KMS cutover.
