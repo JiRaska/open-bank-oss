@@ -378,8 +378,22 @@ test_billing_may_not_report_for_another_participant if {
 	}
 }
 
-# Billing's own identity must not post, reverse or read journals: the participation map is its
-# whole ledger grant. Add billing to any journal rule and this goes red.
+test_billing_fee_action_requires_current_verified_billing_machine if {
+	rest.allow.allow with input as {"principal": billing_m2m, "action": "ledger.billing.fee"}
+		with data.rules as rules_mock
+	every principal in {
+		operator,
+		services_m2m,
+		object.union(billing_m2m, {"client_id": "openbank-other"}),
+		object.remove(billing_m2m, ["service_account", "client_id"]),
+		object.union(billing_m2m, {"roles": ["ROLE_VIEWER"]}),
+	} {
+		not rest.allow.allow with input as {"principal": principal, "action": "ledger.billing.fee"}
+			with data.rules as rules_mock
+	}
+}
+
+# Billing's dedicated actions confer no access to the generic journal API.
 test_billing_has_no_journal_grant if {
 	every action in {"ledger.create", "ledger.reverse", "ledger.read", "ledger.list", "ledger.approve", "ledger.trigger", "ledger.replay", "ledger.close.draft"} {
 		not rest.allow.allow with input as {"principal": billing_m2m, "action": action, "resource": "billing"}

@@ -398,7 +398,8 @@ spec:
                       "%Y-%m-%dT%H:%M:%SZ")
                   report["checkScope"] = (
                       "keycloak realm ROLE EXISTENCE + ROLE ASSIGNMENTS, template vs live; "
-                      "plus ROLE/CLIENT/USER NAMES, template vs the import artifact (#3246)")
+                      "plus ROLE/CLIENT/USER/AUTHORIZATION POLICY NAMES, template vs the import "
+                      "artifact (#3246)")
                   report["doesNotVerify"] = (
                       "client-role assignments of HUMAN users (service accounts are checked, "
                       "#10486); group membership; secret VALUES in the import "

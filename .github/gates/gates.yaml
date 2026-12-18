@@ -3667,7 +3667,7 @@ gates:
     review_after: "2027-05-18"
     selftest: python3 .github/scripts/check-public-web-fetch.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-public-web-fetch.py"]
+    selftest_inputs: [".github/scripts/check-public-web-fetch.py", ".github/scripts/gen-github-api-cidrs.py"]
     run: |
       python3 .github/scripts/check-public-web-fetch.py
 
