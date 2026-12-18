@@ -13,11 +13,15 @@ import com.openbank.account.application.port.out.QualifyingOfferingPort
 import com.openbank.account.application.port.out.QualifyingOfferings
 import com.openbank.account.domain.model.AccountType
 import com.openbank.account.domain.model.ProductRevisionPin
+import com.openbank.account.domain.model.protectedaccount.ProtectedAccountErrorCode
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.libs.audit.AuditChain
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.money.CurrencyCode
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
+import java.time.Duration
 import java.util.UUID
 
 /** Opens the NEW protected account for an approved request and proves it is the right one. */
@@ -138,7 +142,11 @@ class DebtorIneligibleException(id: UUID, why: String) : IllegalStateException("
 
 /** product-catalog could not say which offering qualifies: nothing opens, retry later (503). */
 class ProtectedAccountProductUnavailableException(id: UUID) :
-    IllegalStateException(
+    Unavailable(
+        clientMessage = "The product catalog is temporarily unavailable; retry later",
+        retryAfter = CATALOG_RETRY_AFTER,
+        errorCode = ProtectedAccountErrorCode.PRODUCT_CATALOG_UNAVAILABLE,
+        internalDetail =
         "protected-account request $id: product-catalog could not resolve the protected-account offering",
     )
 
@@ -146,11 +154,16 @@ class ProtectedAccountProductUnavailableException(id: UUID) :
  * Zero or several published offerings qualify, so none can be chosen: nothing opens (ADR-0405 D6).
  * Zero is the state until a human publishes the CZ revision; several is a catalog misconfiguration.
  */
-class ProtectedAccountProductAmbiguousException(id: UUID, val candidates: List<String>) :
-    IllegalStateException(
-        "protected-account request $id: ${candidates.size} published offerings qualify " +
+class ProtectedAccountProductAmbiguousException(id: UUID, candidates: List<String>) :
+    Conflict(
+        clientMessage = "Exactly one published protected-account offering is required",
+        errorCode = ProtectedAccountErrorCode.PROTECTED_ACCOUNT_PRODUCT_NOT_UNIQUE,
+        internalDetail = "protected-account request $id: ${candidates.size} published offerings qualify " +
             "(${candidates.joinToString()}); exactly one is required",
     )
+
+private const val CATALOG_RETRY_AFTER_SECONDS = 30L
+private val CATALOG_RETRY_AFTER: Duration = Duration.ofSeconds(CATALOG_RETRY_AFTER_SECONDS)
 
 /** The opening use case returned an account that is not this debtor's protected-account product. */
 class OpenedAccountMismatchException(id: UUID) :

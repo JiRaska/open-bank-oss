@@ -112,19 +112,19 @@ class QualifyingOfferingsResourceTest {
     fun `a malformed offering that declares the capability fails the read, never a shorter list`() {
         val noName = DECLARING_CONTENT.replace("\"name\":{\"en\":\"Qualifying\"},", "")
         // Real ISO countries (the domain refuses others) that no other test in the shared database uses.
-        for ((market, code, content, status) in listOf(
+        for (row in listOf(
             Malformed("IS", "bad-${UUID.randomUUID()}", DECLARING_CONTENT, 400),
             Malformed("LI", "QO_NO_NAME", noName, 500),
         )) {
-            val sound = seedRow("QO_SOUND_$market", market, DECLARING_CONTENT)
-            query(CAPABILITY, market) Then {
+            val sound = seedRow("QO_SOUND_${row.market}", row.market, DECLARING_CONTENT)
+            query(CAPABILITY, row.market) Then {
                 statusCode(200)
                 body("offeringId", equalTo(listOf(sound.toString())))
             }
 
-            seedRow(code, market, content)
+            seedRow(row.code, row.market, row.content)
 
-            query(CAPABILITY, market) Then { statusCode(status) }
+            query(CAPABILITY, row.market) Then { statusCode(row.status) }
         }
     }
 

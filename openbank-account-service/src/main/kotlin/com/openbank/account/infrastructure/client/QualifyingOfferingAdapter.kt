@@ -7,6 +7,7 @@ package com.openbank.account.infrastructure.client
 import com.openbank.account.application.port.out.QualifyingOffering
 import com.openbank.account.application.port.out.QualifyingOfferingPort
 import com.openbank.account.application.port.out.QualifyingOfferings
+import com.openbank.libs.domain.money.CurrencyCode
 import io.quarkus.logging.Log
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Instant
@@ -60,7 +61,7 @@ class QualifyingOfferingAdapter(private val reads: ResilientProductCatalogReads)
         require(country in revision.marketCountries.orEmpty()) { "offering $offeringCode is outside $country" }
         require(revision.content.attributes.capability == capability) { "offering $offeringCode lacks $capability" }
         val currency = requireNotNull(revision.content.attributes.currency) { "offering $offeringCode has no currency" }
-        require(CURRENCY.matches(currency)) { "offering $offeringCode has an invalid currency" }
+        require(CurrencyCode.isCanonical(currency)) { "offering $offeringCode has an invalid currency" }
         val overdraft = revision.content.attributes.features.overdraft
         require(overdraft != null && overdraft.isBoolean && !overdraft.booleanValue()) {
             "offering $offeringCode does not exclude an overdraft"
@@ -71,6 +72,5 @@ class QualifyingOfferingAdapter(private val reads: ResilientProductCatalogReads)
 
     private companion object {
         const val PUBLISHED = "PUBLISHED"
-        val CURRENCY = Regex("^[A-Z]{3}$")
     }
 }

@@ -89,6 +89,7 @@ class QualifyingOfferingAdapterTest {
             entry(declared = "legal.other"),
             entry(currency = null),
             entry(currency = "czk"),
+            entry(currency = "ZZZ"),
         )) {
             answering(entry(), bad)
             assertThat(adapter.qualifying(capability, "CZ", at)).isEqualTo(QualifyingOfferings.Unavailable)

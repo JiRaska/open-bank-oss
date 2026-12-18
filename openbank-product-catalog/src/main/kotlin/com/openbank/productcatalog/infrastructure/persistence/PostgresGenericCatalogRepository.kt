@@ -621,23 +621,6 @@ class PostgresGenericCatalogRepository(
         approvalPolicy = policy,
     )
 
-    private fun ProductSpecification.toEntity() = CatalogSpecificationEntity().also {
-        it.id = id
-        it.code = code
-        it.schemaId = schemaRef.id
-        it.schemaVersion = schemaRef.version
-        it.createdAt = createdAt
-        it.revision = revision
-    }
-
-    private fun CatalogSpecificationEntity.toDomain() = ProductSpecification(
-        id = id,
-        code = code,
-        schemaRef = SchemaRef(schemaId, schemaVersion),
-        createdAt = createdAt,
-        revision = revision,
-    )
-
     private fun ProductOffering.toEntity() = CatalogOfferingEntity().also {
         it.id = id
         it.specificationId = specificationId
@@ -698,14 +681,4 @@ class PostgresGenericCatalogRepository(
     )
 
     private fun SchemaRef.key(): String = "$id:$version"
-
-    private fun eventHeaders(event: CatalogChangeEvent): JsonObject = JsonObject(
-        mapOf(
-            "ce_specversion" to "1.0",
-            "ce_id" to event.eventId.toString(),
-            "ce_source" to "openbank-product-catalog",
-            "ce_type" to event.eventType,
-            "content-type" to "application/json",
-        ),
-    )
 }

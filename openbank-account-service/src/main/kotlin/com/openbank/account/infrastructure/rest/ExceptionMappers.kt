@@ -11,8 +11,6 @@ import com.openbank.account.application.usecase.AuthorizationNotFoundException
 import com.openbank.account.application.usecase.AuthorizationNotOnAccountException
 import com.openbank.account.application.usecase.ProductCatalogUnavailableException
 import com.openbank.account.application.usecase.ProductRevisionNotPublishedException
-import com.openbank.account.application.usecase.ProtectedAccountProductAmbiguousException
-import com.openbank.account.application.usecase.ProtectedAccountProductUnavailableException
 import com.openbank.libs.api.error.ApiError
 import com.openbank.libs.domain.identifiers.Ids
 import io.quarkus.security.AuthenticationFailedException
@@ -268,40 +266,3 @@ class QuarkusForbiddenExceptionMapper : ExceptionMapper<ForbiddenException> {
 }
 
 private const val UNPROCESSABLE_ENTITY = 422
-
-// ADR-0405 D6: zero or several published offerings qualify as the protected account, so none can be
-// chosen. A catalog state, not a request defect: 409, and nothing was opened.
-@Provider
-class ProtectedAccountProductAmbiguousExceptionMapper : ExceptionMapper<ProtectedAccountProductAmbiguousException> {
-    override fun toResponse(exception: ProtectedAccountProductAmbiguousException): Response =
-        Response.status(Response.Status.CONFLICT)
-            .entity(
-                ApiError(
-                    traceId = Ids.randomId().toString(),
-                    status = Response.Status.CONFLICT.statusCode,
-                    code = "PROTECTED_ACCOUNT_PRODUCT_NOT_UNIQUE",
-                    message = exception.message ?: "Exactly one published protected-account offering is required",
-                    timestamp = Instant.now(),
-                ),
-            )
-            .build()
-}
-
-// ADR-0405 D6: product-catalog could not say which offering qualifies. Retryable: 503 + Retry-After.
-@Provider
-class ProtectedAccountProductUnavailableExceptionMapper :
-    ExceptionMapper<ProtectedAccountProductUnavailableException> {
-    override fun toResponse(exception: ProtectedAccountProductUnavailableException): Response =
-        Response.status(Response.Status.SERVICE_UNAVAILABLE)
-            .header("Retry-After", "30")
-            .entity(
-                ApiError(
-                    traceId = Ids.randomId().toString(),
-                    status = Response.Status.SERVICE_UNAVAILABLE.statusCode,
-                    code = "PRODUCT_CATALOG_UNAVAILABLE",
-                    message = "The product catalog is temporarily unavailable; retry later",
-                    timestamp = Instant.now(),
-                ),
-            )
-            .build()
-}
