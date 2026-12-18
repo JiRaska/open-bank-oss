@@ -111,9 +111,9 @@ spec:
         request.kind.kind != 'Pod' ||
         !('cnpg.io/cluster' in object.metadata.?labels.orValue({}))
     # Trivy Operator scan jobs (ADR-0408 D1) run the SCANNED workload's image with
-    # imagePullPolicy Never, so the scan reads the exact bytes already on that node.
-    # Rewriting the ref makes it name an image the node never pulled under that name,
-    # and every third-party image then fails ErrImageNeverPull and goes unscanned.
+    # the image already on the node where it is there (trivy-scan-pull-policy-cel.yaml lets it
+    # pull otherwise). The ref must stay the one the workload runs, so the report is about
+    # that image; where the pull policy stays Never, a rewritten ref fails the scan outright.
     # Applies to the Job and to its Pods (both carry the label), scoped to the namespace.
     - name: not-a-trivy-scan-job
       expression: >-

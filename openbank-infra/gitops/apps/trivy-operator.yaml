@@ -20,10 +20,11 @@
 # components/kyverno/ecr-pull-through-rewrite-cel.yaml leaves scan pods alone, so a scan
 # reads the image under the name the workload runs it by.
 #
-# KNOWN LIMIT: a CVE the distro has not rated gets a severity from Trivy but no source, and
-# the operator stores it as UNKNOWN (aquasecurity/trivy-operator#3022). Do not "fix" that
-# with a fixed severity-source order: one order cannot suit every distro, and it dropped
-# HIGH findings out of the report altogether. The finding and its CVSS score are kept.
+# KNOWN LIMIT: a CVE rated by neither its own data source nor NVD gets a severity from Trivy
+# but no source, and the operator stores it as UNKNOWN (aquasecurity/trivy-operator#3022). The
+# finding is kept, with a CVSS v3 score where one exists (about one in ten has none). Do not
+# "fix" that with a fixed severity-source order: one order cannot suit every distro, and it
+# dropped HIGH findings out of the report altogether.
 # builtInTrivyServer: one vulnerability DB download for the whole cluster, not one per job.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -67,7 +68,7 @@ spec:
             repository: aquasec/trivy
             tag: "0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
           command: rootfs
-          # KNOWN LIMIT: Java jars are not scanned here. Identifying them needs a ~1 GB
+          # KNOWN LIMIT: Java jars are not scanned here (a .war, .ear or .par still is). Identifying them needs a ~1 GB
           # database that every scan pod would download again, daily per image. Our own
           # services' libraries are covered by their release SBOMs; third-party JVM images are not.
           skipFiles: "**/*.jar"
@@ -80,7 +81,7 @@ spec:
           resources:
             # Applied to every container of a scan pod, and the pod must fit on the scanned
             # workload's node: at 256M each, full nodes rejected it with OutOfmemory. A node
-            # with no room at all still rejects it; the operator then retries.
+            # with no memory or CPU left still rejects it; the operator then retries.
             requests: { cpu: 10m, memory: 32M }
             limits: { cpu: "1", memory: 1500M }
           server:
