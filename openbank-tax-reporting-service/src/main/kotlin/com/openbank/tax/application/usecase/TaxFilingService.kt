@@ -96,7 +96,14 @@ class TaxFilingService(
         )
     }
 
-    /** Record that the assembled return was submitted, with its FÚ/EPO reference. */
+    /** Second-operator approval of the assembled figures (maker-checker; the assembler may not approve). */
+    suspend fun approve(period: FilingPeriod, by: String): TaxFilingRecord {
+        val filing = filingRepository.findByPeriod(period)
+            ?: throw TaxFilingNotFoundException("No filing for period ${period.label}")
+        return filingRepository.save(filing.approve(by, Instant.now(clock)), expectedVersion = filing.version)
+    }
+
+    /** Record that the approved return was submitted, with its FÚ/EPO reference. */
     suspend fun markFiled(period: FilingPeriod, reference: String, by: String): TaxFilingRecord {
         val filing = filingRepository.findByPeriod(period)
             ?: throw TaxFilingNotFoundException("No filing for period ${period.label}")

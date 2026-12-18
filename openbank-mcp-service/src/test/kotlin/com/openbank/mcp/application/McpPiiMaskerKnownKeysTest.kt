@@ -68,7 +68,7 @@ class McpPiiMaskerKnownKeysTest {
                 listOf("Balance"),
             "../openbank-transaction-service/" +
                 "src/main/kotlin/com/openbank/transaction/infrastructure/rest/TransactionResource.kt" to
-                listOf("TransactionResponse", "MerchantResponse", "MerchantGeoResponse"),
+                listOf("TransactionResponse", "ExchangeLegResponse", "MerchantResponse", "MerchantGeoResponse"),
             "../openbank-statement-service/src/main/kotlin/com/openbank/statement/domain/model/StatementModel.kt" to
                 listOf("StatementModel", "StatementEntry"),
             "../openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/infrastructure/rest/dto/SepaPaymentDtos.kt" to

@@ -22,6 +22,7 @@ import com.openbank.finrep.domain.model.SubmissionKey
 import com.openbank.finrep.domain.model.SubmissionState
 import com.openbank.finrep.domain.model.SupervisorySubmission
 import com.openbank.finrep.domain.model.TransportOutcome
+import com.openbank.finrep.domain.model.ValidationFailure
 import com.openbank.finrep.domain.model.XbrlCsvPreflightState
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
@@ -71,15 +72,21 @@ class SupervisorySubmissionService(
 
     override suspend fun pkg(id: UUID, actor: String): SupervisorySubmission {
         val current = get(id)
-        val legacyPackage = current.state == SubmissionState.PACKAGED && current.packageContent == null
-        if (current.state != SubmissionState.DRAFT && !legacyPackage) return current
+        if (!current.packageable) return current
         // ONE render: the figures assessed are the figures frozen, never a second fetch that a
         // ledger correction in between could make differ from what passed preflight.
         val template = finrep.getTemplate(GetFinrepTemplateQuery(current.key.templateId, current.key.referencePeriod))
         val result = preflight.assess(template)
         if (result.state != XbrlCsvPreflightState.READY_FOR_RENDERING) {
+            // Record the block FIRST, in its own committed transaction, and only then answer the
+            // error: the write is complete before anything is thrown, so nothing can roll it back.
+            val failures = result.blockers.map { ValidationFailure(it.code, it.reason) }
+                .ifEmpty { listOf(ValidationFailure("PREFLIGHT_BLOCKED", "preflight state ${result.state}")) }
+            if (!repository.transition(current, current.validationFailed(failures, actor, clock.instant()))) {
+                throw changedConcurrently(current.id)
+            }
             throw ResourceConflictException(
-                "preflight BLOCKED: " + result.blockers.joinToString { it.code },
+                "submission ${current.id} preflight BLOCKED: " + failures.joinToString { it.ruleId },
                 code = "PREFLIGHT_BLOCKED",
             )
         }
@@ -91,16 +98,16 @@ class SupervisorySubmissionService(
             canonicalCells(template),
         )
         val hash = sha256(content)
-        return repository.save(
-            current.packaged(
-                result.reportingFrameworkVersion,
-                result.taxonomyVersion,
-                hash,
-                content,
-                actor,
-                clock.instant(),
-            ),
+        val next = current.packaged(
+            result.reportingFrameworkVersion,
+            result.taxonomyVersion,
+            hash,
+            content,
+            actor,
+            clock.instant(),
         )
+        if (!repository.transition(current, next)) throw changedConcurrently(current.id)
+        return get(id)
     }
 
     override suspend fun approve(id: UUID, actor: String): SupervisorySubmission {
@@ -108,7 +115,7 @@ class SupervisorySubmissionService(
         if (current.state == SubmissionState.APPROVED && current.approvedBy == actor) return current
         // The packager approving their own package throws SelfApprovalNotAllowedException → 403 (libs, ADR-0155).
         val next = current.approved(actor, clock.instant())
-        if (!repository.approve(next)) {
+        if (!repository.transition(current, next)) {
             throw ResourceConflictException("submission $id changed while approving; re-read it", "CONFLICT")
         }
         return get(id)
@@ -117,7 +124,7 @@ class SupervisorySubmissionService(
     override suspend fun submit(id: UUID, actor: String): SupervisorySubmission {
         val current = get(id)
         when (current.state) {
-            SubmissionState.DRAFT -> throw ResourceConflictException(
+            SubmissionState.DRAFT, SubmissionState.VALIDATION_FAILED -> throw ResourceConflictException(
                 "package the submission before submitting it",
                 "NOT_PACKAGED",
             )
@@ -282,6 +289,9 @@ private fun outcomeUnknown(id: UUID) = ResourceConflictException(
     "submission $id may already have been delivered; an ADMIN must reconcile it before any resubmit",
     "OUTCOME_UNKNOWN",
 )
+
+private fun changedConcurrently(id: UUID) =
+    ResourceConflictException("submission $id changed while packaging; re-read it", "CONFLICT")
 
 private fun inProgress(id: UUID) =
     ResourceConflictException("submission $id is being transmitted by another request", "SUBMISSION_IN_PROGRESS")

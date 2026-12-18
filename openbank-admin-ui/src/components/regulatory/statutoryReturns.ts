@@ -69,7 +69,7 @@ export type ReturnCatalogue = z.infer<typeof catalogueSchema>
 export type ReturnDefinition = z.infer<typeof returnDefinitionSchema>
 
 /** Deadline monitoring: a list, or UNKNOWN with the backend's own reason (e.g. 503 fund roster not configured). */
-export type BreachState = { known: true; items: ReturnBreach[] } | { known: false; reason: string | null }
+export type BreachState = { known: true; items: ReturnBreach[] } | { known: false; reason: string | null; denied?: boolean }
 
 export const statutoryReturnsUrl = (path = '') => svcUrl(service, `${base}${path}`)
 
@@ -99,10 +99,10 @@ export async function loadStatutoryReturns() {
  * configured, ADR-0336). That must not hide the returns themselves, and it must not read as "no
  * missed deadline" either: `known: false` means UNKNOWN, an empty list means none.
  */
-async function loadBreaches(): Promise<BreachState> {
+export async function loadBreaches(): Promise<BreachState> {
   try {
     const res = await fetch(statutoryReturnsUrl('/breaches'), { cache: 'no-store' })
-    if (!res.ok) return { known: false, reason: await errorText(res) }
+    if (!res.ok) return { known: false, reason: await errorText(res), denied: res.status === 403 }
     const parsed = z.array(breachSchema).safeParse(await res.json())
     return parsed.success ? { known: true, items: parsed.data } : { known: false, reason: null }
   } catch {

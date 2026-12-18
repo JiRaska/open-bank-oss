@@ -123,7 +123,9 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 ## Synthetic own-account transfer admission (#7284)
 
 `POST /api/v1/transactions/synthetic-transfer` requires the verified `openbank-edge` workload
-and the request filter's synthetic decision. It derives a fixed CZK 0.01 transfer and the
+and the request filter's synthetic decision. The method-scoped relay is disabled unless
+`openbank.synthetic-transfer.relay-enabled=true`; the endpoint enforces this opt-in independently of the trusted-principal list.
+It derives a fixed CZK 0.01 transfer and the
 own-account exemption from the fixture request. The party, current Europe/Prague booking date
 and direction form the daily idempotency key. The Edge sends that key as `Idempotency-Key`
 and Transaction rejects any mismatch. A new outbound booking closes 305 seconds before bank

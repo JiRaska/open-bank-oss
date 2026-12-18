@@ -25,7 +25,7 @@ info:
   # Also additive: TransactionPage.pagination now declares the fields the server actually sends
   # (limit, hasNextPage, previousCursor, totalCount - libs `PageInfo`); `hasMore`, which the server
   # never sent, is kept and labelled. No path, parameter or status code changes.
-  # 1.26.0 -> 1.27.0: the response field `producer` of the record-only operation and the field `code` of
+  # 1.26.1 -> 1.27.0: the response field `producer` of the record-only operation and the field `code` of
   # its error body are deliberately opened: `enum` becomes a plain string with `x-extensible-enum`. No
   # served value changes, but oasdiff and generated clients do see the change (an enum becomes a string).
   # 1.27.0 -> 1.28.0: additive: `factoring` joins the record-only producers, and the CREDIT and DEBIT
@@ -109,9 +109,10 @@ paths:
       operationId: initiateSyntheticTransfer
       summary: Initiate the customer-edge synthetic own-account transfer
       description: >-
-        Requires the verified customer-edge workload and a trusted synthetic origin. The service
-        derives the transfer direction and a fixed CZK 0.01 amount. The required Idempotency-Key
-        must match the verified fixture party, bank date and direction.
+        Requires the verified customer-edge workload and a trusted synthetic origin. The
+        method-scoped origin relay is disabled unless openbank.synthetic-transfer.relay-enabled is
+        true. The service derives the transfer direction and a fixed CZK 0.01 amount. The required
+        Idempotency-Key must match the verified fixture party, bank date and direction.
       parameters:
         - name: Idempotency-Key
           in: header

@@ -6,15 +6,19 @@ package com.openbank.transaction.integration
 
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
+import com.github.tomakehurst.wiremock.client.WireMock.absent
 import com.github.tomakehurst.wiremock.client.WireMock.delete
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo
+import com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath
 import com.github.tomakehurst.wiremock.client.WireMock.okJson
 import com.github.tomakehurst.wiremock.client.WireMock.post
+import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import com.openbank.libs.synthetic.SyntheticTaint
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
+import java.util.UUID
 
 // Stands in for every synchronous downstream the PaymentSaga touches over HTTP — the ledger
 // service (POST /api/v1/journals), the balance-service cover legs (hold/debit/credit on the
@@ -111,6 +115,33 @@ class LedgerWireMockResource : QuarkusTestResourceLifecycleManager {
                 post(urlEqualTo(JOURNALS_PATH)).willReturn(
                     aResponse().withStatus(500).withHeader("Content-Type", "application/json").withBody("{}"),
                 ),
+            )
+        }
+
+        fun stubSyntheticCoverSuccess(accountId: UUID, referenceId: UUID) {
+            val reference = referenceId.toString()
+            server.stubFor(
+                post(urlEqualTo("/api/v1/balances/$accountId/holds/synthetic"))
+                    .withHeader("Idempotency-Key", equalTo(reference))
+                    .withRequestBody(matchingJsonPath("$.referenceId", equalTo(reference)))
+                    .willReturn(okJson("""{"id":"${UUID.randomUUID()}","synthetic":true}""").withStatus(201)),
+            )
+        }
+
+        fun verifyScopedCoverRequest(accountId: UUID, referenceId: UUID, synthetic: Boolean) {
+            val ordinary = "/api/v1/balances/$accountId/holds"
+            val scoped = "$ordinary/synthetic"
+            val reference = referenceId.toString()
+            val body = matchingJsonPath("$.referenceId", equalTo(reference))
+            server.verify(
+                1,
+                postRequestedFor(urlEqualTo(if (synthetic) scoped else ordinary))
+                    .withHeader("Idempotency-Key", if (synthetic) equalTo(reference) else absent())
+                    .withRequestBody(body),
+            )
+            server.verify(
+                0,
+                postRequestedFor(urlEqualTo(if (synthetic) ordinary else scoped)).withRequestBody(body),
             )
         }
 
