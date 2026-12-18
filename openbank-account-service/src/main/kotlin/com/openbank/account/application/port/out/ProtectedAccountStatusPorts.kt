@@ -64,16 +64,27 @@ data class ClientSuppliedDocument(
     override fun hashCode(): Int = id.hashCode()
 }
 
-/** Content nulled; the row stays as evidence of the hand-over and of the erasure itself. */
-data class ClientDocumentErasure(val at: Instant, val by: String, val reason: ErasureReason)
+/**
+ * Content and file name nulled, the free-text reference replaced by [ERASED_REFERENCE] (either may
+ * name a person); the row stays as evidence of the hand-over and of the erasure itself.
+ */
+data class ClientDocumentErasure(val at: Instant, val by: String, val reason: ErasureReason) {
+    companion object {
+        /** The only reference a tombstone may carry; V47's trigger and CHECK hold the same literal. */
+        const val ERASED_REFERENCE = "ERASED"
+    }
+}
+
+/** Position in the retention work list, ordered by [retainUntil] then [id]. */
+data class RetentionExpiredDocument(val id: UUID, val retainUntil: Instant)
 
 enum class ErasureReason { RETENTION_EXPIRED, DATA_SUBJECT_REQUEST, LEGAL_ORDER }
 
 enum class ClientDocumentKind { COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY_DOCUMENT, OTHER }
 
 /**
- * Insert-only store with one exception: erasure nulls the content and records who, when and why
- * (V46 trigger refuses every other UPDATE and all DELETEs).
+ * Insert-only store with one exception: erasure clears the content, file name and reference and
+ * records who, when and why (V47 trigger refuses every other UPDATE and all DELETEs).
  */
 interface ClientDocumentRepository {
     suspend fun append(document: ClientSuppliedDocument): ClientSuppliedDocument
@@ -84,6 +95,14 @@ interface ClientDocumentRepository {
     /** Erase and durably audit one atomic winner; false for an absent row or an existing tombstone. */
     suspend fun erase(documentId: UUID, erasure: ClientDocumentErasure, event: ClientDocumentErasedEvent): Boolean
 
-    /** Unerased documents whose retention ended before [now], at most [limit]. */
-    suspend fun findRetentionExpired(now: Instant, limit: Int): List<UUID>
+    /**
+     * Unerased documents whose retention ended before [now], oldest first, at most [limit],
+     * strictly after [after] (keyset). Passing the last row of a page moves on past rows whose
+     * erasure failed, which would otherwise head every page.
+     */
+    suspend fun findRetentionExpired(
+        now: Instant,
+        limit: Int,
+        after: RetentionExpiredDocument?,
+    ): List<RetentionExpiredDocument>
 }

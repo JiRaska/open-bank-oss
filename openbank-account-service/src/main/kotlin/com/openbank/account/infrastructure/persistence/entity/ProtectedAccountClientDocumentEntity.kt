@@ -12,7 +12,7 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
-/** Insert-only except controlled erasure (V46 refuses DELETE and every other UPDATE). */
+/** Insert-only except controlled erasure (V47 refuses DELETE and every other UPDATE). */
 @Entity
 @Table(name = "protected_account_client_documents")
 class ProtectedAccountClientDocumentEntity {
@@ -53,7 +53,7 @@ class ProtectedAccountClientDocumentEntity {
     @Column(name = "retain_until", nullable = false, updatable = false)
     lateinit var retainUntil: Instant
 
-    // Erasure is written only by ClientDocumentRepositoryImpl.erase (native UPDATE, V46 trigger).
+    // Erasure is written only by ClientDocumentRepositoryImpl.erase (native UPDATE, V47 trigger).
     @Column(name = "erased_at", insertable = false, updatable = false)
     var erasedAt: Instant? = null
 

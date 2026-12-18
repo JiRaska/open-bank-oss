@@ -106,9 +106,9 @@ class ProtectedAccountStatusService(
 
         private val NONE = ProtectionStatus(false, null, null, null, null)
 
-        /** The request designating [accountId] if any; otherwise not protected, nothing to report. */
+        /** [selectForParty]'s rule over only the requests designating [accountId]. */
         fun selectForAccount(accountId: UUID, candidates: List<ProtectionCandidate>): ProtectionStatus =
-            candidates.firstOrNull { it.accountId == accountId }?.toStatus() ?: NONE
+            selectForParty(candidates.filter { it.accountId == accountId })
 
         /**
          * ESTABLISHED (newest first) wins; otherwise the newest request still in progress; otherwise

@@ -58,4 +58,28 @@ class ProtectionStatusSelectionTest {
         assertThat(ProtectedAccountStatusService.selectForAccount(acc, list).protected).isTrue()
         assertThat(ProtectedAccountStatusService.selectForAccount(UUID.randomUUID(), list).requestId).isNull()
     }
+
+    @Test
+    fun `account read applies the same priority as the party read`() {
+        val acc = UUID.randomUUID()
+        val est = c(ESTABLISHED, 10, acc)
+        val newestPending = c(READY, 2, acc)
+        val olderPending = c(READY, 5, acc)
+        val withdrawn = c(WITHDRAWN, 1, acc)
+
+        // established wins whatever comes first in the list
+        val protected = ProtectedAccountStatusService.selectForAccount(acc, listOf(withdrawn, newestPending, est))
+        assertThat(protected.protected).isTrue()
+        assertThat(protected.requestId).isEqualTo(est.requestId)
+
+        // otherwise the newest in progress, not the first listed
+        val pending = ProtectedAccountStatusService.selectForAccount(acc, listOf(withdrawn, olderPending, newestPending))
+        assertThat(pending.protected).isFalse()
+        assertThat(pending.requestId).isEqualTo(newestPending.requestId)
+
+        // withdrawn alone is nothing to show
+        val none = ProtectedAccountStatusService.selectForAccount(acc, listOf(withdrawn))
+        assertThat(none.requestId).isNull()
+        assertThat(none.status).isNull()
+    }
 }

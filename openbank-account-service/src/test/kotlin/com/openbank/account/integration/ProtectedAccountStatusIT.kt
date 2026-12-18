@@ -92,7 +92,7 @@ class ProtectedAccountStatusIT {
     }
 
     @Test
-    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_API"])
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_API", OPERATOR])
     @OidcSecurity(
         claims = [
             Claim(key = "azp", value = "openbank-edge"),
@@ -100,14 +100,9 @@ class ProtectedAccountStatusIT {
             Claim(key = "sub", value = "sa-edge"),
         ],
     )
-    fun `customer-edge client reads party status only`() {
+    fun `customer-edge client is refused every protected-account route`() {
         val (party, account, request) = established()
-        given().get("/api/v1/parties/$party/protection").then().statusCode(200)
-            .extract().jsonPath().also {
-                assertThat(it.getBoolean("protected")).isTrue()
-                assertThat(it.getString("designatedAccountId")).isEqualTo(account.toString())
-                assertThat(it.getMap<String, Any>("")).containsKeys("protectedAmount", "remaining")
-            }
+        given().get("/api/v1/parties/$party/protection").then().statusCode(403)
         given().get("/api/v1/accounts/$account/protection").then().statusCode(403)
         handOver(request).then().statusCode(403)
         given().get("${ProtectedAccountApiIT.PATH}/$request").then().statusCode(403)
@@ -122,7 +117,7 @@ class ProtectedAccountStatusIT {
             Claim(key = "sub", value = "sa-billing"),
         ],
     )
-    fun `any other ROLE_API machine is refused the party status`() {
+    fun `a ROLE_API machine is refused the party status`() {
         val (party, _, _) = established()
         given().get("/api/v1/parties/$party/protection").then().statusCode(403)
     }

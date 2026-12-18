@@ -603,9 +603,8 @@ paths:
       description: >
         The party's ESTABLISHED protected account if any; otherwise its newest request still in
         progress (reported with protected=false); otherwise protected=false with no request.
-        Same staff roles as the per-account read, plus exactly one machine: customer-edge's own
-        client (service-account-openbank-edge, ROLE_API), which enforces party ownership itself.
-        Action account.protected.partyStatus. 404 when account-service holds neither an account
+        Same staff roles as the per-account read; interactive staff only (admin, viewer and every
+        machine are refused). Action account.protected.partyStatus. 404 when account-service holds neither an account
         nor a protected-account request for the party.
       operationId: getPartyProtectionStatus
       parameters:
@@ -629,7 +628,9 @@ paths:
         '404':
           description: Unknown party
         '503':
-          description: Protection status is temporarily unavailable; the caller must treat it as unknown
+          description: >-
+            The authorization decision is unavailable (POLICY_DECISION_POINT_UNAVAILABLE); no status
+            was read, so the caller must treat it as unknown
   /api/v1/protected-account-requests/{id}/client-documents:
     post:
       tags: [ProtectedAccounts]
@@ -813,8 +814,9 @@ paths:
       tags: [ProtectedAccounts]
       summary: Erase the content of a client-supplied document
       description: >
-        GDPR erasure (data-subject request or legal order). The content is nulled; the row stays as
-        a tombstone recording erasedAt, erasedBy and erasureReason, and is never deleted. Compliance
+        GDPR erasure (data-subject request or legal order). The content and fileName are nulled and
+        reference becomes the fixed value ERASED; the row stays as a tombstone recording erasedAt,
+        erasedBy and erasureReason, and is never deleted. Compliance
         or legal counsel, interactive staff only. Erasing an erased document returns the existing
         tombstone. RETENTION_EXPIRED is recorded only by the retention sweep.
       operationId: eraseProtectedAccountClientDocument

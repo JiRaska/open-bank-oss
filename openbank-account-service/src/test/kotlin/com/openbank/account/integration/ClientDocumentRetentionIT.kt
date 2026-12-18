@@ -24,6 +24,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.reset
 import java.time.LocalDate
@@ -46,6 +47,7 @@ class ClientDocumentRetentionIT {
             "openbank.protected-account.product-id" to ProtectedAccountApiIT.PRODUCT,
             "quarkus.scheduler.enabled" to "true",
             "openbank.protected-account.client-document-retention-cron" to "*/1 * * * * ?",
+            "openbank.protected-account.client-document-retention-page-size" to "2",
             "openbank.outbox.dispatch-enabled" to "false",
         )
 
@@ -79,13 +81,23 @@ class ClientDocumentRetentionIT {
     private val db get() = ProtectedAccountDb(dataSource)
     private val today = LocalDate.now(ZoneId.of("Europe/Prague"))
 
-    private fun seedDocument(request: UUID, retainUntilSql: String): UUID = UUID.randomUUID().also { id ->
+    /** No stored row or event of this document may still carry the seeded reference or file name. */
+    private fun assertNoPersonalText(document: UUID) {
+        val row = db.query("SELECT to_jsonb(d)::text FROM protected_account_client_documents d WHERE id = ?", document)
+        val events = db.query("SELECT string_agg(to_jsonb(o)::text, ' ') FROM account_outbox o WHERE aggregate_id = ?", document)
+        assertThat(events).contains("ClientDocumentErased")
+        assertThat(row + events).doesNotContain(REFERENCE, FILE_NAME, "Dlu")
+    }
+
+    private fun seedDocument(request: UUID, retainUntilSql: String, id: UUID = UUID.randomUUID()): UUID = id.also {
         db.sql(
             "INSERT INTO protected_account_client_documents (id, request_id, document_kind, reference, file_name, " +
                 "content_type, size_bytes, content, supplied_by, supplied_at, retain_until) VALUES " +
-                "(?, ?, 'IDENTITY_DOCUMENT', 'ref-1', 'id.pdf', 'application/pdf', ?, ?, 'front-op', now(), $retainUntilSql)",
+                "(?, ?, 'IDENTITY_DOCUMENT', ?, ?, 'application/pdf', ?, ?, 'front-op', now(), $retainUntilSql)",
             id,
             request,
+            REFERENCE,
+            FILE_NAME,
             PDF.size,
             PDF,
         )
@@ -170,7 +182,12 @@ class ClientDocumentRetentionIT {
         val first = erase(request, doc, "DATA_SUBJECT_REQUEST").then().statusCode(200).extract().jsonPath()
         assertThat(first.getString("erasedBy")).isEqualTo("dpo")
         assertThat(first.getString("erasureReason")).isEqualTo("DATA_SUBJECT_REQUEST")
-        assertThat(first.getString("reference")).isEqualTo("ref-1")
+        // reference and file name may name a person: neither survives, in the row or in the audit event
+        assertThat(first.getString("reference")).isEqualTo("ERASED")
+        assertThat(first.getString("fileName")).isNull()
+        assertThat(col("reference", doc)).isEqualTo("ERASED")
+        assertThat(col("file_name", doc)).isNull()
+        assertNoPersonalText(doc)
         assertThat(col("content", doc)).isNull()
         assertThat(col("content_sha256", doc)).isNull()
         assertThat(col("size_bytes", doc)).isEqualTo(PDF.size.toString())
@@ -201,11 +218,33 @@ class ClientDocumentRetentionIT {
         val other = seedDocument(request, "now() + interval '10 years'")
         assertThatThrownBy {
             db.sql(
-                "UPDATE protected_account_client_documents SET content = NULL, erased_at = now(), erased_by = 'x', " +
-                    "erasure_reason = 'LEGAL_ORDER', reference = 'rewritten' WHERE id = ?",
+                "UPDATE protected_account_client_documents SET content = NULL, file_name = NULL, reference = 'ERASED', " +
+                    "erased_at = now(), erased_by = 'x', erasure_reason = 'LEGAL_ORDER', supplied_by = 'x' WHERE id = ?",
                 other,
             )
         }.hasMessageContaining("append-only")
+        // nor keep the reference or the file name
+        listOf("file_name = NULL", "reference = 'ERASED'", "file_name = NULL, reference = 'rewritten'").forEach { part ->
+            assertThatThrownBy {
+                db.sql(
+                    "UPDATE protected_account_client_documents SET content = NULL, $part, " +
+                        "erased_at = now(), erased_by = 'x', erasure_reason = 'LEGAL_ORDER' WHERE id = ?",
+                    other,
+                )
+            }.describedAs(part).hasMessageContaining("append-only")
+        }
+        // the table itself refuses a tombstone that keeps either, without the trigger
+        listOf("'ERASED', 'x.pdf'", "'x', NULL").forEach { kept ->
+            assertThatThrownBy {
+                db.sql(
+                    "INSERT INTO protected_account_client_documents (id, request_id, document_kind, reference, " +
+                        "file_name, supplied_by, supplied_at, retain_until, erased_at, erased_by, erasure_reason) " +
+                        "VALUES (?, ?, 'OTHER', $kept, 'front-op', now(), now(), now(), 'x', 'LEGAL_ORDER')",
+                    UUID.randomUUID(),
+                    request,
+                )
+            }.describedAs(kept).hasMessageContaining("chk_pa_client_doc_erased_empty")
+        }
         assertThat(col("content", other)).isNotNull()
 
         // the retention reason is reserved to expired rows at the database boundary too
@@ -264,8 +303,35 @@ class ClientDocumentRetentionIT {
         assertThat(col("erasure_reason", expired)).isEqualTo("RETENTION_EXPIRED")
         assertThat(col("erased_by", expired)).isEqualTo("system:client-document-retention")
         assertThat(col("content", expired)).isNull()
+        assertThat(col("reference", expired)).isEqualTo("ERASED")
+        assertThat(col("file_name", expired)).isNull()
+        assertNoPersonalText(expired)
         assertThat(col("content", current)).isNotNull()
+        assertThat(col("reference", current)).isEqualTo(REFERENCE)
         assertThat(col("erased_at", current)).isNull()
+    }
+
+    /** Page size is 2 here: five older rows that always fail fill more than two pages ahead of the healthy one. */
+    @Test
+    fun `documents whose erasure keeps failing do not starve the ones behind them`() {
+        val request = db.seedPending(UUID.randomUUID(), today)
+        val poisoned = List(5) { UUID.randomUUID() }
+        doAnswer { call ->
+            if (call.getArgument<OutboxMessage>(0).aggregateId in poisoned) {
+                Uni.createFrom().failure<Void>(IllegalStateException("forced outbox failure"))
+            } else {
+                call.callRealMethod()
+            }
+        }.`when`(outbox).persistInTransaction(anyOutboxMessage())
+        // one shared deadline, so the page boundary falls inside a tie and the id half of the key is used
+        poisoned.forEach { seedDocument(request, "timestamptz '2020-01-01T00:00:00Z'", it) }
+        val healthy = seedDocument(request, "timestamptz '2020-01-02T00:00:00Z'")
+
+        val deadline = System.nanoTime() + 20_000_000_000L
+        while (col("erased_at", healthy) == null && System.nanoTime() < deadline) Thread.sleep(200)
+
+        assertThat(col("erasure_reason", healthy)).isEqualTo("RETENTION_EXPIRED")
+        poisoned.forEach { assertThat(col("erased_at", it)).isNull() }
     }
 
     @Test
@@ -300,6 +366,8 @@ class ClientDocumentRetentionIT {
 
     companion object {
         const val UI = "openbank-admin-ui"
+        const val REFERENCE = "OP Jan Dluznik 123456"
+        const val FILE_NAME = "Jan_Dluznik_OP.pdf"
         val PDF = "%PDF-1.4 test".toByteArray()
     }
 }

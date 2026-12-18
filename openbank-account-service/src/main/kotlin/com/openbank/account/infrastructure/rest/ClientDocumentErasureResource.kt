@@ -22,7 +22,7 @@ import java.util.UUID
 
 /**
  * Lawful erasure of a client-supplied document (GDPR Art. 17 request, or a legal order): the
- * content is nulled and the row stays as a tombstone naming who erased it, when and why. Compliance
+ * content, file name and reference are cleared and the row stays as a tombstone naming who erased it, when and why. Compliance
  * or legal counsel only, human staff only. Naturally idempotent — erasing an erased document
  * returns the existing tombstone — but the Idempotency-Key is still required, like every write here.
  */

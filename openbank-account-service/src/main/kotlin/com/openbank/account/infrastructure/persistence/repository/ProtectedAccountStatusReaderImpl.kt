@@ -13,6 +13,7 @@ import com.openbank.account.application.port.out.ClientSuppliedDocument
 import com.openbank.account.application.port.out.ErasureReason
 import com.openbank.account.application.port.out.ProtectedAccountStatusReader
 import com.openbank.account.application.port.out.ProtectionCandidate
+import com.openbank.account.application.port.out.RetentionExpiredDocument
 import com.openbank.account.domain.event.ClientDocumentErasedEvent
 import com.openbank.account.infrastructure.persistence.entity.ProtectedAccountRequestEntity
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -131,11 +132,13 @@ class ClientDocumentRepositoryImpl(
     ): Boolean = Panache.withTransaction {
         Panache.getSession().flatMap { s ->
             s.createNativeQuery<Any>(
-                "UPDATE protected_account_client_documents SET content = NULL, erased_at = :at, erased_by = :by, " +
+                "UPDATE protected_account_client_documents SET content = NULL, file_name = NULL, " +
+                    "reference = :erasedReference, erased_at = :at, erased_by = :by, " +
                     "erasure_reason = :reason WHERE id = :id AND erased_at IS NULL " +
                     "AND (:reason <> 'RETENTION_EXPIRED' OR retain_until < :at)",
             ).setParameter("at", erasure.at)
                 .setParameter("by", erasure.by)
+                .setParameter("erasedReference", ClientDocumentErasure.ERASED_REFERENCE)
                 .setParameter("reason", erasure.reason.name)
                 .setParameter("id", documentId)
                 .executeUpdate()
@@ -156,15 +159,28 @@ class ClientDocumentRepositoryImpl(
         }
     }.awaitSuspending()
 
-    override suspend fun findRetentionExpired(now: Instant, limit: Int): List<UUID> = Panache.withSession {
+    override suspend fun findRetentionExpired(
+        now: Instant,
+        limit: Int,
+        after: RetentionExpiredDocument?,
+    ): List<RetentionExpiredDocument> = Panache.withSession {
         Panache.getSession().flatMap { s ->
-            s.createSelectionQuery(
-                "select d.id from ProtectedAccountClientDocumentEntity d " +
-                    "where d.erasedAt is null and d.retainUntil < :now order by d.retainUntil",
-                UUID::class.java,
-            ).setParameter("now", now).setMaxResults(limit).resultList
+            val keyset = if (after == null) {
+                ""
+            } else {
+                "and (d.retainUntil > :afterTime or (d.retainUntil = :afterTime and d.id > :afterId)) "
+            }
+            val query = s.createSelectionQuery(
+                "select d.id, d.retainUntil from ProtectedAccountClientDocumentEntity d " +
+                    "where d.erasedAt is null and d.retainUntil < :now ${keyset}order by d.retainUntil, d.id",
+                Array<Any?>::class.java,
+            ).setParameter("now", now).setMaxResults(limit)
+            if (after != null) {
+                query.setParameter("afterTime", after.retainUntil).setParameter("afterId", after.id)
+            }
+            query.resultList
         }
-    }.awaitSuspending()
+    }.awaitSuspending().map { RetentionExpiredDocument(it[0] as UUID, it[1] as Instant) }
 }
 
 /** Column positions of the [ClientDocumentRepositoryImpl.find] projection. */

@@ -194,4 +194,4 @@ column is added (ADR-0152). The rollback note is in the migration header.
 
 V45 records the staff identity that filed the protected-account request. V46 creates the client-document table and V47 adds retention and controlled erasure. Apply them in that order. The earlier filing migration is part of the continuous Flyway history.
 
-Erasure removes document content and its generated hash. The tombstone retains the actor, time and reason, and the same transaction creates the corresponding audit outbox event. The migration headers describe rollback. Erased bytes cannot be reconstructed from a tombstone.
+Erasure removes document content, its generated hash and the file name, and replaces the free-text reference with the fixed value `ERASED`. The tombstone retains the actor, time and reason, and the same transaction creates the corresponding audit outbox event. The migration headers describe rollback. Erased bytes cannot be reconstructed from a tombstone.
