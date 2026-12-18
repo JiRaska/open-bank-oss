@@ -79,6 +79,7 @@ class FactoringAccountingWorkerTest {
         assertEquals(1, ledgerCalls.get())
         assertEquals(0, recordCalls.get())
         assertEquals(AccountingStatus.FAILED, store.accounting(operation.id)?.status)
+        assertEquals("LEDGER_REFUSED:422", store.accounting(operation.id)?.failure)
         assertNull(service.receivable(operation.id).fundingJournalId)
     }
 

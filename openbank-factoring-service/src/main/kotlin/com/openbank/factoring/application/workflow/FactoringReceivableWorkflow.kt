@@ -52,6 +52,7 @@ class FactoringReceivableWorkflowImpl : FactoringReceivableWorkflow {
     )
     private val pending = ArrayDeque<String>()
     private val knownOperations = mutableSetOf<String>()
+    private var signals = 0
     private var currentState = "SUBMITTED"
 
     override fun run(receivableId: String) {
@@ -62,14 +63,23 @@ class FactoringReceivableWorkflowImpl : FactoringReceivableWorkflow {
                 val journalId = activities.postJournal(pending.first)
                 currentState = activities.recordJournal(pending.removeFirst(), journalId)
             }
+            // The server accepts a limited number of signals per run. The inbox is empty and PostgreSQL
+            // holds every operation, so this run can end: signal-with-start opens the next one.
+            if (signals >= SIGNALS_PER_RUN && endsLongRuns()) return
         }
     }
 
+    /** Runs started before this rule replay without it. */
+    private fun endsLongRuns() =
+        Workflow.getVersion("end-long-run", Workflow.DEFAULT_VERSION, 1) != Workflow.DEFAULT_VERSION
+
     override fun stateEntered(state: String) {
+        signals++
         currentState = state
     }
 
     override fun accountingRequested(operationId: String) {
+        signals++
         if (knownOperations.add(operationId)) pending.addLast(operationId)
     }
 
@@ -80,5 +90,8 @@ class FactoringReceivableWorkflowImpl : FactoringReceivableWorkflow {
         const val RETRY_INITIAL_SECONDS = 1L
         const val RETRY_MAX_SECONDS = 30L
         const val RETRY_BACKOFF = 2.0
+
+        // Well below the 10,000 signals a Temporal server accepts per run by default.
+        const val SIGNALS_PER_RUN = 1_000
     }
 }

@@ -45,6 +45,8 @@ private const val AGING_LONG_MAX_DAYS = 90L
 private const val DILUTION_SCALE = 6
 private const val WORKER = "accounting-worker"
 private const val MAX_FAILURE_LENGTH = 500
+/** A recourse has none only when the reserve covers it exactly. */
+private val MAY_HAVE_NO_CUSTOMER_SIDE = setOf(AccountingKind.CREDIT_NOTE, AccountingKind.RECOURSE)
 private val COMPLETED_FUNDING = setOf(
     ReceivableStatus.FUNDED,
     ReceivableStatus.RECOURSE_PENDING,
@@ -260,7 +262,12 @@ class FactoringService @Inject constructor(
         val operation = lockAccounting(operationId)
         if (operation.status == AccountingStatus.RECORDED) return
         val current = getReceivable(operation.receivableId)
-        val updated = conflict { applied(operation, current, journalId, recordOnlyId) }
+        val updated = conflict {
+            require(recordOnlyId != null || operation.kind in MAY_HAVE_NO_CUSTOMER_SIDE) {
+                "${operation.kind} needs its customer-side record"
+            }
+            applied(operation, current, journalId, recordOnlyId)
+        }
         store.saveReceivable(updated)
         allocation?.let { completeReceipt(it, journalId, recordOnlyId) }
         store.saveAccounting(

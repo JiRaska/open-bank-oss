@@ -208,7 +208,7 @@ class FactoringApiTest {
 
     private fun completePending(receivableId: String) {
         val operation = store.pendingAccounting().single { it.receivableId == receivableId }
-        service.completeAccounting(operation.id, UUID.randomUUID().toString(), null)
+        service.completeAccounting(operation.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
     }
 
     private fun completeFunding(id: String) =

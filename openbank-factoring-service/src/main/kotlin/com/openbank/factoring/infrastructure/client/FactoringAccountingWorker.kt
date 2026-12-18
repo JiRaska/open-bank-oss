@@ -30,9 +30,9 @@ class FactoringAccountingState @Inject constructor(
     private val service: FactoringService,
 ) {
     @Transactional
-    fun dispatchPending(signal: (AccountingOperation) -> Unit) {
+    fun dispatchPending(backoff: SignalBackoff, signal: (AccountingOperation) -> Unit) {
         if (!store.tryLockAccountingDispatch()) return
-        store.pendingAccounting().take(MAX_BATCH_SIZE).forEach(signal)
+        backoff.due(store.pendingAccounting()).take(MAX_BATCH_SIZE).forEach(signal)
     }
 
     @Transactional
@@ -77,7 +77,7 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
             state.posted(operation.id, response.id.toString(), response.transactionId.toString())
             return response.id.toString()
         } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
-            throw refusalOrRetry(operation, error)
+            throw refusalOrRetry(operation, error, "LEDGER")
         }
     }
 
@@ -90,13 +90,13 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
             state.complete(operation, journalId, recordCustomerSide(operation, journalId))
             return requireNotNull(state.receivable(operation.receivableId)).status.name
         } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
-            throw refusalOrRetry(operation, error)
+            throw refusalOrRetry(operation, error, "TRANSACTION")
         }
     }
 
-    private fun refusalOrRetry(operation: AccountingOperation, error: Exception): Exception {
+    private fun refusalOrRetry(operation: AccountingOperation, error: Exception, party: String): Exception {
         if (!deterministic(error)) return error
-        state.failed(operation.id, "Remote accounting refused: ${error.javaClass.simpleName}")
+        state.failed(operation.id, refusalReason(error, party))
         return ApplicationFailure.newNonRetryableFailure(error.message, "FactoringAccountingRefused")
     }
 
@@ -155,6 +155,7 @@ class FactoringAccountingWorker @Inject constructor(
     private val config: FactoringAccountingConfiguration,
     metrics: DomainMetrics,
 ) {
+    private val backoff = SignalBackoff()
     private val liveness = metrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
 
     @Scheduled(
@@ -167,9 +168,10 @@ class FactoringAccountingWorker @Inject constructor(
         var succeeded = 0
         var failed = 0
         withContext(Dispatchers.IO) {
-            state.dispatchPending { operation ->
+            state.dispatchPending(backoff) { operation ->
                 try {
                     workflow.accountingRequested(operation.receivableId, operation.id)
+                    backoff.signalled(operation.id)
                     succeeded++
                 } catch (e: CancellationException) {
                     throw e

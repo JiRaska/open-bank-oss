@@ -156,6 +156,15 @@ class FactoringAccountingSafetyTest {
     }
 
     @Test
+    fun `a collection cannot finish without its customer record`() {
+        val invoice = funded()
+        val receipt = service.receiveCash("pay", Money.czk("40000"), "carol", "r")
+        val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "allocate")
+        assertThrows<FactoringConflictException> { service.completeAccounting(allocation.id, "journal", null) }
+        assertEquals(Money.ZERO, service.receivable(invoice.id).collectedAmount)
+    }
+
+    @Test
     fun `completing the same operation twice changes nothing`() {
         val invoice = funded()
         val receipt = service.receiveCash("pay", Money.czk("40000"), "carol", "r")

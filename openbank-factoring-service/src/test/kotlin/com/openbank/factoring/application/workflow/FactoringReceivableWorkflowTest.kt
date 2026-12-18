@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.factoring.application.workflow
 
+import io.temporal.api.enums.v1.WorkflowExecutionStatus
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
+import io.temporal.client.WorkflowStub
 import io.temporal.failure.ApplicationFailure
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.worker.Worker
@@ -101,6 +103,23 @@ class FactoringReceivableWorkflowTest {
         assertThat(activities.recordings).isEmpty()
         assertThat(stub.state()).isEqualTo("RECOURSED")
     }
+
+    @Test
+    fun `a run that received many signals ends with an empty inbox so a new one can start`() {
+        val stub = startWorkflow()
+        repeat(1_000) { stub.stateEntered("FUNDED") }
+        env.sleep(Duration.ofSeconds(1))
+        assertThat(isOpen(stub)).isTrue()
+
+        stub.accountingRequested(COLLECTION_OPERATION)
+        env.sleep(Duration.ofSeconds(1))
+
+        assertThat(activities.recordings).containsExactly(COLLECTION_OPERATION to JOURNAL_ID)
+        assertThat(isOpen(stub)).isFalse()
+    }
+
+    private fun isOpen(stub: FactoringReceivableWorkflow) = WorkflowStub.fromTyped(stub).describe().status ==
+        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING
 
     private fun startWorkflow(): FactoringReceivableWorkflow {
         val receivableId = UUID.randomUUID().toString()
