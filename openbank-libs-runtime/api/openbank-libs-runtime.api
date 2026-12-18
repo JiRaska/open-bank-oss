@@ -1684,6 +1684,21 @@ public final class com/openbank/libs/persistence/outbox/TraceparentCapture {
 	public final fun parentContext (Ljava/lang/String;)Lio/opentelemetry/context/Context;
 }
 
+public final class com/openbank/libs/productrevision/ConsumerIrSignatureVerifier : com/openbank/libs/productrevision/IrSignatureVerifierPort {
+	public static final field Companion Lcom/openbank/libs/productrevision/ConsumerIrSignatureVerifier$Companion;
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Set;)V
+	public synthetic fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAcceptedKeyIds ()Ljava/util/Set;
+	public final fun verdict (Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/IrSignature;Lcom/openbank/libs/productrevision/MlDsaIrSignature;)Lcom/openbank/libs/productrevision/DualIrVerdict;
+	public fun verify (Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/IrSignature;)Z
+}
+
+public final class com/openbank/libs/productrevision/ConsumerIrSignatureVerifier$Companion {
+	public final fun mlDsaHalf (Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/productrevision/MlDsaIrSignature;
+	public final fun parseKeyIds (Ljava/lang/String;)Ljava/util/Set;
+	public final fun parseTrustedMlDsaKeys (Ljava/lang/String;)Ljava/util/Map;
+}
+
 public final class com/openbank/libs/productrevision/DualIrSignatureVerifier {
 	public fun <init> (Lcom/openbank/libs/productrevision/IrSignatureVerifierPort;Ljava/util/Map;Ljava/util/Set;Lcom/openbank/libs/productrevision/IrMlDsaCutover;)V
 	public synthetic fun <init> (Lcom/openbank/libs/productrevision/IrSignatureVerifierPort;Ljava/util/Map;Ljava/util/Set;Lcom/openbank/libs/productrevision/IrMlDsaCutover;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1876,6 +1891,7 @@ public final class com/openbank/libs/productrevision/RevisionLoadOutcome : java/
 
 public final class com/openbank/libs/productrevision/SignedRevisionCopy {
 	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/IrSignature;)V
+	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/IrSignature;Lcom/openbank/libs/productrevision/MlDsaIrSignature;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Lcom/openbank/libs/productrevision/RevisionIdentity;
 	public final fun component3 ()Lcom/openbank/libs/productrevision/IrSignature;
@@ -1884,6 +1900,7 @@ public final class com/openbank/libs/productrevision/SignedRevisionCopy {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getIdentity ()Lcom/openbank/libs/productrevision/RevisionIdentity;
 	public final fun getIrJson ()Ljava/lang/String;
+	public final fun getMlDsa ()Lcom/openbank/libs/productrevision/MlDsaIrSignature;
 	public final fun getSignature ()Lcom/openbank/libs/productrevision/IrSignature;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -2613,6 +2630,7 @@ public final class com/openbank/libs/web/SyntheticTaintFilterKt {
 
 public abstract interface annotation class com/openbank/libs/web/SyntheticTaintRelay : java/lang/annotation/Annotation {
 	public abstract fun clientId ()Ljava/lang/String;
+	public abstract fun enabledProperty ()Ljava/lang/String;
 }
 
 public final class com/openbank/libs/web/SyntheticTaintRequestFilter : jakarta/ws/rs/container/ContainerRequestFilter {
