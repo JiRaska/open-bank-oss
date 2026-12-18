@@ -17,7 +17,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import java.sql.DriverManager
+import java.sql.Statement
 import java.util.UUID
 
 @QuarkusTest
@@ -72,8 +75,45 @@ class AdminElevationAnchorIT {
         assertThatThrownBy { onEventLoop { service.persist(forgedReplay) } }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessage("Admin elevation commitment is not an exact redelivery or the next chain link")
+        val head = "SELECT seq, hash FROM audit_producer_watermark"
+        val links = "SELECT seq, previous_hash, hash, event_id FROM audit_producer_commitment ORDER BY seq"
+        val recorded = rows(links)
+        assertThat(recorded).hasSize(2)
+        mapOf(
+            "UPDATE" to "UPDATE audit_producer_commitment SET hash = '${"e".repeat(64)}' WHERE seq = 1",
+            "DELETE" to "DELETE FROM audit_producer_commitment WHERE seq = 1",
+            "TRUNCATE" to "TRUNCATE audit_producer_commitment",
+        ).forEach { (operation, sql) ->
+            assertThatThrownBy { execute(sql) }
+                .hasMessageContaining("audit_producer_commitment is append-only: $operation refused")
+        }
+        assertThat(rows(links)).isEqualTo(recorded)
+        val headBefore = rows(head)
+        onEventLoop {
+            service.persist(first)
+            service.persist(second)
+        }
+        assertThat(rows(links)).isEqualTo(recorded)
+        assertThat(rows(head)).isEqualTo(headBefore)
         assertThat(onEventLoop { watermarks.head("legal-process-service") }?.hash).isEqualTo("b".repeat(64))
         assertThat(onEventLoop { repository.findByAggregateId(aggregate.toString()) }).hasSize(2)
+    }
+
+    private fun <T> jdbc(block: (Statement) -> T): T {
+        val config = ConfigProvider.getConfig()
+        return DriverManager.getConnection(
+            config.getValue("quarkus.datasource.jdbc.url", String::class.java),
+            config.getValue("quarkus.datasource.username", String::class.java),
+            config.getValue("quarkus.datasource.password", String::class.java),
+        ).use { db -> db.createStatement().use(block) }
+    }
+
+    private fun execute(sql: String) = jdbc { it.execute(sql) }
+
+    private fun rows(sql: String): List<List<String>> = jdbc { statement ->
+        statement.executeQuery(sql).use { rows ->
+            buildList { while (rows.next()) add((1..rows.metaData.columnCount).map(rows::getString)) }
+        }
     }
 
     private fun commitment(aggregate: UUID, seq: Long, previous: String, hash: String) = mapper.writeValueAsString(

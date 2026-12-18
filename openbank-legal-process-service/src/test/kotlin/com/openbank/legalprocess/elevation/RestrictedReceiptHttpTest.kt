@@ -26,6 +26,7 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -137,10 +138,16 @@ class RestrictedReceiptHttpTest {
 
     @Test
     @TestSecurity(user = "plain-officer", roles = [LEGAL_OFFICER])
-    fun `an ordinary officer does not see a restricted receipt`() = assertHidden()
+    fun `an ordinary officer does not see a restricted receipt`() = assertHidden(intake = false)
 
     @Test
     @TestSecurity(user = "other-intake", roles = [LEGAL_INTAKE])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "other-intake-sub"),
+            Claim(key = "preferred_username", value = "other-intake"),
+        ],
+    )
     fun `intake staff who did not triage it do not see a restricted receipt`() = assertHidden()
 
     @Test
@@ -177,7 +184,7 @@ class RestrictedReceiptHttpTest {
             Claim(key = "preferred_username", value = TRIAGER),
         ],
     )
-    fun `the triager loses access once they no longer hold the intake role`() = assertHidden()
+    fun `the triager loses access once they no longer hold the intake role`() = assertHidden(intake = false)
 
     @Test
     @TestSecurity(user = TRIAGER, roles = [LEGAL_INTAKE])
@@ -208,7 +215,8 @@ class RestrictedReceiptHttpTest {
     @TestSecurity(user = "cleared-officer", roles = [LEGAL_OFFICER, LEGAL_RESTRICTED])
     fun `explicit restricted clearance gives access`() = assertVisible()
 
-    private fun assertHidden() {
+    /** Assignment and attestation need intake, so an officer gets the same 403 for every receipt. */
+    private fun assertHidden(intake: Boolean = true) {
         val missing = UUID.randomUUID()
         for (path in listOf("", "/originals/message", "/originals/delivery")) {
             assertEquals(404, get("/legal-inbox/$missing$path").statusCode(), "baseline $path")
@@ -218,6 +226,21 @@ class RestrictedReceiptHttpTest {
         }
         assertEquals(404, post("/legal-inbox/$restricted/extract", "").statusCode())
         assertEquals(200, post("/legal-inbox/$newer/extract", "").statusCode())
+        val assign = { id: UUID, revision: Int ->
+            val body = """{"team":"LEGAL_REVIEW_CZ","expectedRevision":$revision}"""
+            post("/legal-inbox/$id/assignment", body).statusCode()
+        }
+        val attest = { id: UUID, revision: Int ->
+            val body = """{"debtorPartyId":"${UUID.randomUUID()}","expectedRevision":$revision}"""
+            post("/legal-inbox/$id/court-notice-attestation", body).statusCode()
+        }
+        // A stale revision on a visible receipt is a 409: the route is reachable, the 404 is the filter.
+        assertAll(
+            { assertEquals(if (intake) 404 else 403, assign(restricted, 0), "assignment") },
+            { assertEquals(if (intake) 409 else 403, assign(newer, STALE), "assignment of an ordinary receipt") },
+            { assertEquals(if (intake) 404 else 403, attest(restricted, 0), "attestation") },
+            { assertEquals(if (intake) 409 else 403, attest(newer, STALE), "attestation of an ordinary receipt") },
+        )
         assertEquals(0L, count("SELECT count(*) FROM legal_inbox_review WHERE receipt_id = '$restricted'"))
         assertEquals(0L, count("SELECT count(*) FROM legal_inbox_audit WHERE receipt_id = '$restricted'"))
 
@@ -291,6 +314,7 @@ class RestrictedReceiptHttpTest {
     }
 
     private companion object {
+        const val STALE = 99
         const val FIRST_MESSAGE = 918_000
         const val TRIAGE = """{"restricted":true,"allowedBases":["FINANCIAL_INTELLIGENCE_UNIT"],"reason":"test"}"""
         const val TRIAGES_OF = "SELECT count(*) FROM legal_receipt_classification WHERE receipt_id ="
