@@ -41,19 +41,6 @@ triaging an incident that starts on `tax-reporting`.
 - **Scale:** `kubectl scale deploy/tax-reporting-service -n tax-reporting --replicas=<n>` (or edit the GitOps manifest — GitOps is source of truth, a later ArgoCD sync reconciles manual changes).
 - **Config/secret change:** edit the GitOps manifest; ArgoCD syncs. Never `kubectl edit` in place.
 
-## Statutory-return register
-
-- **History:** `GET /api/v1/statutory-returns/history` pages every assembled revision newest
-  first (keyset cursor; filters `catalogueId`, `returnCode`, `entityId`, `status`,
-  `periodFrom`, `periodTo`). `/{id}/revisions` is the correction chain of one return and
-  period, `/{id}/timeline` the audit trail (assembled → approved → submitted →
-  acknowledged/rejected, with the actor of each step).
-- **Evidence:** `GET /{id}/artefact` serves the attested canonical content; its SHA-256 equals
-  `contentHash` (also sent as `X-Content-SHA256`). If it does not, the stored content was
-  altered after approval — treat as an integrity incident, do not refile.
-- Readable by ADMIN, OPERATOR, AUDITOR, VIEWER and COMPLIANCE (`tax.statutory-return.inspect`).
-  In the admin UI: Regulatory → Submission Register.
-
 ## Common failure modes
 
 - **Pod CrashLoopBackOff at boot:** usually a missing/invalid config or secret
