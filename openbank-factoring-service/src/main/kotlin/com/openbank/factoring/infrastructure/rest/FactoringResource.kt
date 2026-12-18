@@ -293,7 +293,7 @@ data class FactoringEventResponse(
 
 private fun Facility.toResponse() =
     FacilityResponse(id, sellerId, creditLimit.amount.toPlainString(), terms.advanceRate, terms.feeRate)
-private fun Receivable.toResponse() = ReceivableResponse(
+internal fun Receivable.toResponse() = ReceivableResponse(
     id = id,
     facilityId = facilityId,
     sellerId = sellerId,
@@ -319,7 +319,7 @@ private fun Receipt.toResponse() = ReceiptResponse(
     allocatedAmount.amount.toPlainString(),
     unallocated.amount.toPlainString(),
 )
-private fun AccountingOperation.toResponse() = AccountingOperationResponse(
+internal fun AccountingOperation.toResponse() = AccountingOperationResponse(
     id, kind.name, aggregateId, receivableId, amount.amount.toPlainString(), actor, entryDate,
     transactionId, idempotencyKey, status.name, journalId, recordOnlyId, failure,
 )
