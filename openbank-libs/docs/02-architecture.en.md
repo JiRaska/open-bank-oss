@@ -52,6 +52,12 @@ Shared libraries and services use Quarkus **3.40.1.1 LTS** from the same catalog
 
 `RedisApprovalStoreProducer` (four-eyes `ApprovalStore`, opt-in `openbank.approval.store: redis`) and `OpaPolicyDecisionPointProducer` (OPA sidecar PDP, opt-in `openbank.authz.opa-pdp-producer.enabled: true`) are gated with `@IfBuildProperty`, off when the property is missing. Neither is `@DefaultBean`: a service that opts in and also keeps its own producer fails `quarkusBuild` as an ambiguous dependency. Bean presence matters because `AuthorizeInterceptor` switches four-eyes on when an `ApprovalStore` exists.
 
+## Optional object-store backend
+
+`PostgresBlobStore` and `ObjectStoreBlobRepository` use Hibernate Reactive Panache. `openbank-libs-runtime` declares the Panache Kotlin extension as `compileOnly`, so a service using another object-store backend does not inherit Panache on its runtime classpath. The adapter and its CDI repository are both enabled only when the build-time property `openbank.objectstore.backend=postgres` is explicitly set (`@IfBuildProperty`, `enableIfMissing=false`). A service selecting S3 keeps the Postgres repository bean out of its CDI container; it can run without Panache classes. The shared entity may still be indexed by ORM-enabled consumers, and the startup warm-up skips it when the Postgres adapter is absent.
+
+A service selecting Postgres must add the Panache runtime dependency and its own migration for `object_store_blobs`. Document-service selects Postgres and owns that table in `V4__add_object_store_blobs.sql`; customer-edge selects S3 and supplies the AWS SDK dependency itself.
+
 ## Outbox trace context
 
 `PanacheOutboxEntityTraced` (libs-runtime) extends the v2 outbox entity with a nullable `trace_context` column holding the W3C `traceparent` captured by `TraceparentCapture` when the row is written. `OutboxEntry.traceparent` carries it to the dispatcher and `OutboxKafkaHeaders` emits it as the `traceparent` Kafka header. It is opt-in per service together with an `ALTER TABLE ... ADD COLUMN trace_context TEXT` migration; the v1 and v2 bases are unchanged because a mapped column a table lacks fails every SELECT.
