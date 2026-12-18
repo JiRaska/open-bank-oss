@@ -201,19 +201,30 @@ kubectl -n vault exec openbao-0 -c openbao -- pkill -HUP -o -x bao
 kubectl -n vault logs openbao-0 -c openbao --since=2m | grep -i -E 'reload|certificate'
 ```
 
+**One restart can apply two changes.** OpenBao 2.7.3 (#19196) merged before this change, and the
+StatefulSet is `OnDelete`. If `openbao-0` has not been restarted since #19196 synced, the single
+restart below applies both the 2.7.1 → 2.7.3 upgrade and TLS on 8200. Check what runs now with
+`kubectl -n vault exec openbao-0 -c openbao -- bao version`. If you want to tell a version problem
+from a TLS problem, restart once on 2.7.3 before merging phase 2.
+
+The upstream 2.7.2 and 2.7.3 release notes list no raft storage format change, no migration step
+and no change to the `awskms` seal or its plugin, which stays at its pinned digest. Two entries are
+worth knowing: auth mounts *created* on 2.7.3 get case-sensitive aliases by default, and raft
+snapshot save/restore no longer fails silently when redirected to the active node.
+
 **Rollout of phase 2** (one controlled restart; the StatefulSet is `OnDelete`):
 
 1. Before merging: `kubectl -n vault get certificate openbao-tls` is `Ready=True`, and no
    workload addresses `:8200` (`kubectl get pods,cronjobs -A -o yaml | grep -c 'vault.svc:8200'`
    is 0; phase 1 already moved them to 8203).
-2. After ArgoCD syncs `openbao` (the pod spec changes, the running pod does not), restart it:
-   `kubectl -n vault delete pod openbao-0`. KMS auto-unseal brings it back unsealed; ESO and the
+2. Take a raft snapshot (*Upgrading the server*, step 1). After ArgoCD syncs `openbao` (the pod
+   spec changes, the running pod does not), restart it: `kubectl -n vault delete pod openbao-0`. KMS auto-unseal brings it back unsealed; ESO and the
    services retry through the short gap.
 3. Verify:
 
 ```sh
 kubectl -n vault get pod openbao-0                       # 2/2 Running, Ready
-kubectl -n vault exec openbao-0 -c openbao -- bao status  # Sealed false, over https with CA verify
+kubectl -n vault exec openbao-0 -c openbao -- bao status  # Version 2.7.3, Sealed false, over https with CA verify
 kubectl -n vault logs openbao-0 -c tls-reloader | head -1  # "tls-reloader: watching ..."
 kubectl -n vault port-forward svc/openbao 8200:8200 8203:8203 &
 for p in 8200 8203; do
@@ -233,11 +244,15 @@ kubectl get clustersecretstore                           # all Ready
    sidecar logs `sent SIGHUP` and the served `notAfter` (the `openssl s_client` above with
    `| openssl x509 -noout -enddate`) matches the Secret's.
 
-**Rollback.** Revert the PR; ArgoCD restores the plaintext 8200 listener and the old pod spec;
-then `kubectl -n vault delete pod openbao-0`. No in-cluster client uses 8200 since phase 1, so
-the rollback affects only operator port-forwards (use `http://` again). The gate
-`openbao-tls-only` fails on the reverted listener; a rollback that must stay is new declared
-debt in `KNOWN_PLAINTEXT_LISTENERS`, not a silent change.
+**Rollback.** Revert the phase 2 PR; ArgoCD restores the plaintext 8200 listener and removes the
+`tls-reloader` sidecar; then `kubectl -n vault delete pod openbao-0`. **The version does not roll
+back:** the server image comes from #19196, so the pod comes back on 2.7.3. Going back to 2.7.1 is a
+separate revert of #19196 and a server downgrade, so follow *Upgrading the server* step 4 and have
+the pre-restart snapshot at hand. Without the sidecar a renewed certificate again needs a manual
+reload, and 8203 keeps serving it. No in-cluster client uses 8200 since phase 1, so the TLS rollback
+affects only operator port-forwards (use `http://` again). The gate `openbao-tls-only` fails on the
+reverted listener; a rollback that must stay is new declared debt in `KNOWN_PLAINTEXT_LISTENERS`,
+not a silent change.
 
 ## Break-glass and root-token rotation
 
