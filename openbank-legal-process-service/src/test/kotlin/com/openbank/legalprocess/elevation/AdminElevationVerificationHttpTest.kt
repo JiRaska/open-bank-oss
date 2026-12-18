@@ -16,6 +16,7 @@ import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.net.URI
 import java.net.http.HttpClient
@@ -164,6 +165,63 @@ class AdminElevationVerificationHttpTest {
         val id = grant(TARGET_SUB)
         assertEquals(403, live(TARGET_SUB).statusCode())
         assertEquals(403, use(id, TARGET_SUB).statusCode())
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-balance", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-balance"),
+            Claim(key = "preferred_username", value = "service-account-openbank-balance"),
+            Claim(key = "client_id", value = "openbank-balance"),
+            Claim(key = "sub", value = "service-account-openbank-balance"),
+        ],
+    )
+    fun `a failed append rolls back whole - the caller gets an error, and the next use chains cleanly`() {
+        val id = grant(TARGET_SUB)
+        assertEquals(200, use(id, TARGET_SUB).statusCode())
+        execute(
+            """
+            CREATE OR REPLACE FUNCTION test_refuse_remote_use() RETURNS trigger AS $$
+            BEGIN
+              IF NEW.event = 'REQUEST' THEN RAISE EXCEPTION 'audit store unavailable (test)'; END IF;
+              RETURN NEW;
+            END $$ LANGUAGE plpgsql
+            """.trimIndent(),
+        )
+        // AFTER, so the row and its sequence value exist when the failure rolls them back.
+        execute(
+            "CREATE TRIGGER test_refuse_remote_use AFTER INSERT ON legal_admin_elevation_log " +
+                "FOR EACH ROW EXECUTE FUNCTION test_refuse_remote_use()",
+        )
+        try {
+            assertTrue(use(id, TARGET_SUB).statusCode() >= 500, "never 200 (admitted) nor 409 (a decision)")
+        } finally {
+            execute("ALTER TABLE legal_admin_elevation_log DISABLE TRIGGER test_refuse_remote_use")
+        }
+        assertEquals(1L, uses(id, "%"), "the failed use left no row")
+        assertHeadMatchesLog()
+        assertEquals(200, live(TARGET_SUB).statusCode(), "the elevation itself is untouched")
+
+        assertEquals(200, use(id, TARGET_SUB).statusCode())
+        assertEquals(2L, uses(id, "%"))
+        assertHeadMatchesLog()
+    }
+
+    private fun assertHeadMatchesLog() = dataSource.connection.use { db ->
+        db.createStatement().use { st ->
+            st.executeQuery(
+                "SELECT h.last_seq = l.seq AND h.last_hash = l.record_hash FROM legal_admin_elevation_chain_head h, " +
+                    "(SELECT seq, record_hash FROM legal_admin_elevation_log ORDER BY seq DESC LIMIT 1) l",
+            ).use {
+                it.next()
+                assertTrue(it.getBoolean(1), "the chain head points at the newest committed row")
+            }
+        }
+    }
+
+    private fun execute(sql: String) = dataSource.connection.use { db ->
+        db.createStatement().use { it.execute(sql) }
     }
 
     private fun grant(subject: String): UUID = store.request(

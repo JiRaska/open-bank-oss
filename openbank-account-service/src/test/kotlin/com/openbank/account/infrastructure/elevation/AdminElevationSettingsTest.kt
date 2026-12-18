@@ -28,7 +28,11 @@ class AdminElevationSettingsTest {
             "production", "prod", "staging",
         )
         for (env in refused) {
-            assertThrows(IllegalStateException::class.java, { settings(enabled = true, environment = env) }, "env=[$env]")
+            assertThrows(
+                IllegalStateException::class.java,
+                { settings(enabled = true, environment = env) },
+                "env=[$env]",
+            )
         }
     }
 
