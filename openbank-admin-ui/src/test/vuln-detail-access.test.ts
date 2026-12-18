@@ -3,12 +3,13 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { PERMISSIONS, ROLES, hasPermission, pathAllowedByRoles } from '@/lib/auth/roles'
 
 const auth = vi.hoisted(() => vi.fn())
 vi.mock('@/auth', () => ({ auth }))
 vi.mock('@/lib/security/vulnPostureSource', () => ({
-  readPosture: async () => ({ summary: { state: 'ok', counts: { critical: 3, high: 0, medium: 0 } }, findings: [], impactAt: null, unrated: 0, zones: { internet: { critical: 2 } } }),
+  readPosture: async () => ({ summary: { state: 'ok', counts: { critical: 3, high: 0, medium: 0 } }, findings: [], impactAt: null, zones: { internet: { critical: 2 } } }),
 }))
 
 const as = (...roles: string[]) => auth.mockResolvedValue({ user: { roles } })
@@ -25,7 +26,11 @@ describe('vulns:detail', () => {
     expect(summary.counts.critical).toBe(3)
     expect(summary).not.toHaveProperty('zones')
     expect((await (await import('@/app/api/security/vulns/findings/route')).GET()).status).toBe(403)
-    expect(pathAllowedByRoles('/security/vulnerabilities', [role])).toBe(false)
+    for (const path of ['/security/vulnerabilities', '/api/security/vulns/findings']) expect(pathAllowedByRoles(path, [role])).toBe(false)
+  })
+
+  it('the badge links to the detail only for a role that may open it', () => {
+    expect(readFileSync('src/components/layout/Header.tsx', 'utf8')).toContain("canOpenDetail={hasPermission(roles, 'vulns:detail')}")
   })
 
   it('an operator gets zones and findings', async () => {

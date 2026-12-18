@@ -10,14 +10,14 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { Globe, IdCard, Server, Lock, Play, type LucideIcon } from 'lucide-react'
+import { Globe, HelpCircle, IdCard, Server, Lock, Play, type LucideIcon } from 'lucide-react'
 import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { useLanguage, type Language } from '@/lib/i18n/LanguageContext'
-import { ZONE_IDS, type Audience, type ZoneId, type ZonePosture, type ZoneSummary } from '@/lib/security/vulnZones'
+import { ZONE_IDS, type AudienceSplit, type GroupPosture, type ZoneId, type ZoneKey, type ZonePosture, type ZoneSummary } from '@/lib/security/vulnZones'
 import styles from './VulnZones.module.css'
 
 type Pair = Bilingual
-export const ZONE_TEXT: Record<ZoneId, { icon: LucideIcon; name: Pair; place: Pair; who: Pair; what: Pair; step: Pair }> = {
+export const ZONE_TEXT: Record<ZoneKey, { icon: LucideIcon; name: Pair; place: Pair; who: Pair; what: Pair; step: Pair }> = {
   internet: { icon: Globe, name: bi('Veřejné', 'Public'), place: bi('Přepážka', 'Counter'),
     who: bi('Aplikace odpovídá komukoli z internetu, i když pak chce přihlášení.', 'The app answers anyone on the internet, even if it then asks to sign in.'),
     what: bi('Bankovní rozhraní pro zákazníky, společná vstupní brána a naše nástroje, které mají vlastní přihlášení.', 'Customer banking interfaces, the shared front gate, and our tools that have their own sign-in.'),
@@ -34,10 +34,15 @@ export const ZONE_TEXT: Record<ZoneId, { icon: LucideIcon; name: Pair; place: Pa
     who: bi('Smí sem jen vyjmenované služby.', 'Only named services may enter.'),
     what: bi('Veřejná služba se sem nepřipojí.', 'A public service cannot connect here.'),
     step: bi('Dveře trezoru veřejné službě neotevřou.', 'The vault door does not open for a public service.') },
+  unplaced: { icon: HelpCircle, name: bi('Nezařazeno', 'Not placed'), place: bi('Nezařazeno', 'Not placed'),
+    who: bi('Nové služby, u kterých ještě není změřeno, kdo se k nim dostane.', 'New services; who can reach them is not measured yet.'),
+    what: bi('Do zóny se zařadí při dalším měření síťových pravidel.', 'They get a zone at the next measurement of the network rules.'),
+    step: bi('Zařadí se při dalším měření.', 'Placed at the next measurement.') },
 }
 
-const AUDIENCE_TEXT: Record<Audience, Pair> = {
+const AUDIENCE_TEXT: Record<AudienceSplit['id'], Pair> = {
   customer: bi('Služby pro zákazníky', 'Customer services'), tool: bi('Naše nástroje', 'Our own tools'), edge: bi('Společná vstupní brána', 'Shared front gate'),
+  unassigned: bi('Zatím nerozdělené', 'Not assigned yet'),
 }
 
 const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0
@@ -46,21 +51,25 @@ const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number
 export function zoneBarView(raw: unknown): ZoneSummary | null {
   const s = raw as ZoneSummary | null
   if (!s || typeof s !== 'object' || !Array.isArray(s.zones) || s.zones.length !== ZONE_IDS.length) return null
-  const ok = s.zones.every((z, i) => z?.id === ZONE_IDS[i] && z.counts
-    && [z.counts.critical, z.counts.high, z.counts.medium, z.running, z.scanned, z.bundled].every(isCount)
-    && (z.unrated === null || isCount(z.unrated))
-    && (z.kev === null || isCount(z.kev)) && z.scanned <= z.running)
+  const wellFormed = (z: GroupPosture | null | undefined) => !!z?.counts
+    && [z.counts.critical, z.counts.high, z.counts.medium, z.running, z.scanned, z.bundled, z.unrated].every(isCount)
+    && (z.kev === null || isCount(z.kev)) && z.scanned <= z.running
+  const ok = s.zones.every((z, i) => z?.id === ZONE_IDS[i] && wellFormed(z))
+    && (s.unplaced === null || wellFormed(s.unplaced))
+    && Array.isArray(s.audiences) && s.audiences.every(a => a.id in AUDIENCE_TEXT && wellFormed(a))
   return ok ? s : null
 }
 
-const total = (z: ZonePosture) => z.counts.critical + z.counts.high + z.counts.medium
+/** The zones plus the workloads the map does not know: nothing that was counted is left out. */
+const shownZones = (s: ZoneSummary): ZonePosture[] => [...s.zones, ...(s.unplaced ? [s.unplaced] : [])]
+const total = (z: GroupPosture) => z.counts.critical + z.counts.high + z.counts.medium
 /** Zero findings is only good news when every container of the zone was scanned. */
-export const zoneState = (z: ZonePosture): 'findings' | 'unrated' | 'clean' | 'unchecked' =>
-  total(z) > 0 ? 'findings' : (z.unrated ?? 0) > 0 ? 'unrated'
-    : z.running > 0 && z.scanned === z.running && z.unrated === 0 ? 'clean' : 'unchecked'
-const bound = (z: ZonePosture) => (z.scanned < z.running ? '≥' : '')
+export const zoneState = (z: GroupPosture): 'findings' | 'unrated' | 'clean' | 'unchecked' =>
+  total(z) > 0 ? 'findings' : z.unrated > 0 ? 'unrated'
+    : z.running > 0 && z.scanned === z.running ? 'clean' : 'unchecked'
+const bound = (z: GroupPosture) => (z.scanned < z.running ? '≥' : '')
 
-function Numbers({ z, language }: { z: ZonePosture; language: Language }) {
+function Numbers({ z, language }: { z: GroupPosture; language: Language }) {
   const state = zoneState(z)
   if (state === 'clean') return <span className={styles.clean}>{language === 'cs' ? 'bez nálezu' : 'no findings'}</span>
   if (state === 'unrated') return <span className={styles.muted}>{language === 'cs' ? `${bound(z)}${z.unrated} bez závažnosti` : `${bound(z)}${z.unrated} unrated`}</span>
@@ -77,8 +86,8 @@ function Numbers({ z, language }: { z: ZonePosture; language: Language }) {
 function describe(z: ZonePosture, language: Language): string {
   const i = language, x = ZONE_TEXT[z.id], ge = bound(z)
   const extra = language === 'cs'
-    ? `\nJen přibalené (předběžně): ${z.bundled} · Bez závažnosti: ${z.unrated ?? 'neznámé'}`
-    : `\nOnly bundled (preliminary): ${z.bundled} · Unrated: ${z.unrated ?? 'unknown'}`
+    ? `\nJen přibalené (předběžně): ${z.bundled} · Bez závažnosti: ${z.unrated}`
+    : `\nOnly bundled (preliminary): ${z.bundled} · Unrated: ${z.unrated}`
   return `${x.name[i]}: ${x.who[i]}\n` + ((language === 'cs'
     ? `${ge}${z.counts.critical} kritických, ${ge}${z.counts.high} vysokých, ${ge}${z.counts.medium} středních, KEV ${z.kev === null ? 'neznámé' : `${ge}${z.kev}`} (opravit přednostně)\nZkontrolováno ${z.scanned} z ${z.running} kontejnerů`
     : `${ge}${z.counts.critical} critical, ${ge}${z.counts.high} high, ${ge}${z.counts.medium} medium, KEV ${z.kev === null ? 'unknown' : `${ge}${z.kev}`} (fix first)\nChecked ${z.scanned} of ${z.running} containers`) + extra)
@@ -87,7 +96,7 @@ function describe(z: ZonePosture, language: Language): string {
 export function VulnZoneBar({ summary, canOpenDetail, observedAt }: { summary: ZoneSummary; canOpenDetail: boolean; observedAt: string | null }) {
   const { language } = useLanguage()
   return <nav className={styles.bar} aria-label={language === 'cs' ? 'Zranitelnosti podle zóny' : 'Vulnerabilities by zone'} data-testid="vuln-zone-bar">
-    {summary.zones.map(z => {
+    {shownZones(summary).map(z => {
       const { icon: Icon, name } = ZONE_TEXT[z.id]
       const body = <>
         <span className={styles.name}><Icon size={12} aria-hidden="true" /><span className={styles.label}>{name[language]}</span></span>{' '}
@@ -105,7 +114,7 @@ export function VulnZoneBar({ summary, canOpenDetail, observedAt }: { summary: Z
 const STOP: Record<ZoneId, number> = { internet: 149, staff: 218, inside: 449, vault: 518 }
 
 export function VulnZoneMap({ summary, act, selected, onSelect }: {
-  summary: ZoneSummary; act: Record<ZoneId, number> | null; selected: ZoneId | null; onSelect: (z: ZoneId | null) => void
+  summary: ZoneSummary; act: Record<ZoneKey, number> | null; selected: ZoneKey | null; onSelect: (z: ZoneKey | null) => void
 }) {
   const { language } = useLanguage()
   const [at, setAt] = useState<ZoneId | null>(null)
@@ -117,7 +126,7 @@ export function VulnZoneMap({ summary, act, selected, onSelect }: {
     timers.current = ZONE_IDS.map((z, n) => setTimeout(() => setAt(z), 150 + n * 2600))
   }
   const shown = at ?? selected
-  const zone = summary.zones.find(z => z.id === selected)
+  const zone = shownZones(summary).find(z => z.id === selected)
   return <section aria-label={language === 'cs' ? 'Zóny podle vzdálenosti od internetu' : 'Zones by distance from the internet'} data-testid="vuln-zone-map" className={styles.map}>
     <h2 className={styles.title}>{language === 'cs' ? 'Jak daleko je to od ulice' : 'How far it is from the street'}</h2>
     <p className={styles.lead}>{language === 'cs'
@@ -141,7 +150,7 @@ export function VulnZoneMap({ summary, act, selected, onSelect }: {
       <button type="button" className="btn btn-secondary" onClick={play}><Play size={14} aria-hidden="true" /> {language === 'cs' ? 'Ukázat cestu' : 'Show the way'}</button>
       <span aria-live="polite">{at ? ZONE_TEXT[at].step[language] : language === 'cs' ? 'Čím dál od ulice, tím víc dveří je v cestě.' : 'The further from the street, the more doors are in the way.'}</span>
     </div>
-    <div className={styles.cards}>{summary.zones.map(z => {
+    <div className={styles.cards}>{shownZones(summary).map(z => {
       const { icon: Icon, name, who } = ZONE_TEXT[z.id]
       return <button type="button" key={z.id} data-zone={z.id} aria-pressed={selected === z.id} className={styles.card} onClick={() => onSelect(selected === z.id ? null : z.id)}>
         <span className={styles.name}><Icon size={15} aria-hidden="true" />{name[language]}</span>
@@ -158,8 +167,8 @@ export function VulnZoneMap({ summary, act, selected, onSelect }: {
       <strong>{ZONE_TEXT[zone.id].name[language]}</strong>: {ZONE_TEXT[zone.id].what[language]}{' '}
       {describe(zone, language).split('\n')[1]}.
       {act && <> {language === 'cs' ? 'Z toho řešit hned' : 'Of these, act now'}: <strong>{bound(zone)}{act[zone.id]}</strong>.</>}
-      {zone.id === 'internet' && Array.isArray(summary.audiences) && <ul className={styles.split}>{summary.audiences.map(a => <li key={a.id}>
-        {AUDIENCE_TEXT[a.id][language]}:{' '}<span className={styles.nums}><Numbers z={{ ...zone, ...a, id: 'internet', bundled: 0, unrated: 0 }} language={language} /></span>
+      {zone.id === 'internet' && summary.audiences.length > 0 && <ul className={styles.split}>{summary.audiences.map(a => <li key={a.id}>
+        {AUDIENCE_TEXT[a.id][language]}:{' '}<span className={styles.nums}><Numbers z={a} language={language} /></span>
       </li>)}</ul>}
     </div>}
     <p className={styles.who}>{language === 'cs'
@@ -167,7 +176,6 @@ export function VulnZoneMap({ summary, act, selected, onSelect }: {
       : 'Only bundled = the component is in the service image, but no running program had it loaded in a one-off measurement. Preliminary; it does not lower the totals. KEV items never count here.'}</p>
     <p className={styles.who}>
       {language === 'cs' ? 'Síťová pravidla změřena' : 'Network rules measured'}: {new Date(summary.measuredAt).toLocaleString(language === 'cs' ? 'cs-CZ' : 'en-GB')}
-      {summary.unplaced > 0 && ` · ${language === 'cs' ? `Nezařazeno ${summary.unplaced} kontejnerů, v zónách chybí` : `${summary.unplaced} containers not placed, missing from the zones`}`}
     </p>
   </section>
 }

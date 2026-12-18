@@ -14,10 +14,11 @@ const answer = async (q: string) =>
   q.startsWith('up') ? [sample({})]
     : q.includes('timestamp(up') ? [sample({}, NOW / 1000)]
       : q.startsWith('max by (vuln_id, vuln_title)') ? [sample({ vuln_id: 'CVE-1', vuln_title: 'A title' })]
+        : q.startsWith('max by (vuln_id, vuln_score') ? [sample({ ...w, vuln_id: 'CVE-2', severity: 'Unknown', vuln_score: '9.8', image_repository: 'i' }), sample({ ...w, vuln_id: 'CVE-3', severity: 'Unknown', image_repository: 'i' })]
         : q.startsWith('max by') ? [sample({ ...w, vuln_id: 'CVE-1', severity: 'High', image_repository: 'i' })]
           : q.startsWith('count by (namespace') ? [sample({ ...w, container_name: 'c' })]
             : q.startsWith('kube_pod_container_info') ? [sample({ namespace: 'a', pod: 'p', container: 'c' })]
-              : q.startsWith('kube_') || q.startsWith('count by (vuln_id') ? [] : [sample({}, 1)]
+              : q.startsWith('kube_') ? [] : [sample({}, 1)]
 
 beforeEach(() => { vi.resetModules(); promQuery.mockReset(); vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))) })
 
@@ -27,8 +28,8 @@ it('shares one read for a minute and carries the title', async () => {
   const [a, b] = await Promise.all([readPosture(NOW), readPosture(NOW + 1000)])
   const calls = promQuery.mock.calls.length
   expect(a).toBe(b)
-  expect(a.summary).toMatchObject({ state: 'ok', counts: { high: 1 } })
-  expect(a.findings[0].title).toBe('A title')
+  expect(a.summary).toMatchObject({ state: 'ok', counts: { critical: 1, high: 1 }, unrated: 1 })
+  expect(a.findings.map(f => [f.vulnId, f.title])).toEqual([['CVE-2', null], ['CVE-1', 'A title']])
   await readPosture(NOW + 61_000)
   expect(promQuery.mock.calls.length).toBe(calls * 2)
 })

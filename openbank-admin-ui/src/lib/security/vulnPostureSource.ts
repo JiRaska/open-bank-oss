@@ -12,7 +12,7 @@ import {
   summarisePosture, foldFindings, rateByScore, COVERAGE_GRACE_S,
   type PromSample, type VexIndex, type PostureSummary, type Finding,
 } from './vulnPosture'
-import { parseZoneIndex, summariseZones, zonesOfFinding, type ZoneId, type ZoneIndex, type ZoneSummary } from './vulnZones'
+import { parseZoneIndex, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary } from './vulnZones'
 import { assessImpact, parseImpactIndex, placementsOf, type Impact, type ImpactIndex } from './vulnImpact'
 
 export const KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
@@ -93,9 +93,9 @@ export async function zoneIndex(): Promise<ZoneIndex | null> {
   try { return parseZoneIndex(await fs.readFile(process.env.OPENBANK_VULN_ZONES ?? '/config/infra-vulns/vuln-zones.json', 'utf8')) } catch { return null }
 }
 
-export type AssessedFinding = Finding & { impact: Impact | null; zones: ZoneId[] }
+export type AssessedFinding = Finding & { impact: Impact | null; zones: ZoneKey[] }
 
-export interface PostureRead { summary: PostureSummary; findings: AssessedFinding[]; impactAt: string | null; zones: ZoneSummary | null; unrated: number | null }
+export interface PostureRead { summary: PostureSummary; findings: AssessedFinding[]; impactAt: string | null; zones: ZoneSummary | null }
 
 const READ_TTL_MS = 60_000
 let shared: { at: number; read: Promise<PostureRead> } | null = null
@@ -117,11 +117,10 @@ async function loadPosture(now: number): Promise<PostureRead> {
     settle(QUERIES.severityTotal), settle(QUERIES.vulnerabilityRows), settle(QUERIES.reportKeys),
     settle(QUERIES.runningContainers), settle(QUERIES.podOwners), settle(QUERIES.cronJobJobs), vexIndex(), kevCatalogue(now), settle(QUERIES.unratedRows), settle(QUERIES.titles),
   ])
-  const { rated, unrated: stillUnrated } = rateByScore(noSeverityRows ?? [])
+  const { rated, unrated: unratedRows } = rateByScore(noSeverityRows ?? [])
   const vulnerabilityRows = ratedRows && [...ratedRows, ...rated]
-  const unratedRows = noSeverityRows && stillUnrated
   const summary = summarisePosture({
-    operatorUp, operatorScrapedAt, inventorySize, severityTotal, vulnerabilityRows, reportKeys,
+    operatorUp, operatorScrapedAt, inventorySize, severityTotal, vulnerabilityRows: ratedRows, unratedRows: noSeverityRows, reportKeys,
     runningContainers, podOwners, cronJobJobs, vex, kev, now,
   })
   const counted = summary.state === 'ok' || summary.state === 'partial'
@@ -134,5 +133,5 @@ async function loadPosture(now: number): Promise<PostureRead> {
   const assessed = findings.map(f => ({ ...f, title: titleOf.get(f.vulnId) || f.title, zones: zix ? zonesOfFinding(f, zix) : [], impact: ix && places ? assessImpact(f, places.get(f.vulnId) ?? [], ix) : null }))
   // Only an assessed run reorders: act-now first, then the severity order foldFindings produced.
   if (ix) assessed.sort((a, b) => (a.impact?.priority ?? 9) - (b.impact?.priority ?? 9))
-  return { summary, findings: assessed, impactAt: ix?.generatedAt ?? null, zones, unrated: counted && unratedRows ? new Set(unratedRows.map(r => r.metric.vuln_id)).size : null }
+  return { summary, findings: assessed, impactAt: ix?.generatedAt ?? null, zones }
 }

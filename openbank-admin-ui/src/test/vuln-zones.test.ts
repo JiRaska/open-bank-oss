@@ -33,22 +33,24 @@ describe('vulnerability zones', () => {
     const z = Object.fromEntries(s.zones.map(x => [x.id, x]))
     expect(z.internet).toMatchObject({ counts: { critical: 1, high: 0 }, kev: 1, running: 1, scanned: 1 })
     expect(z.vault).toMatchObject({ counts: { critical: 0, high: 1 }, kev: 1, running: 1, scanned: 0 })
-    expect(s.unplaced).toBe(1)
+    expect(s.unplaced).toMatchObject({ id: 'unplaced', counts: { critical: 1 }, running: 1, scanned: 0 })
   })
   it('an unreadable KEV catalogue is null, not zero; no index is no zones', () => {
     expect(summariseZones(inputs, VEX, null, ix)!.zones.every(z => z.kev === null)).toBe(true)
     expect(summariseZones(inputs, VEX, null, null)).toBeNull()
-    for (const raw of ['', '{}', '{"generatedAt":"x","zones":{}}', '{"generatedAt":"x","zones":{"a":"moon"}}']) expect(parseZoneIndex(raw)).toBeNull()
+    const at = (generatedAt: string, zone = 'vault') => JSON.stringify({ generatedAt, zones: { a: zone } })
+    const now = Date.parse('2026-12-20T00:00:00Z')
+    expect(parseZoneIndex(at('2026-12-18T00:00:00Z'), now)).not.toBeNull()
+    for (const raw of ['', '{}', at('2026-12-18T00:00:00Z', 'moon'), at('x'), at('2026-12-01T00:00:00Z')]) expect(parseZoneIndex(raw, now)).toBeNull()
   })
   it('lists the zones of a finding for the page filter', () => {
     const f = foldFindings(inputs.vulnerabilityRows, VEX, null).findings
     expect(zonesOfFinding(f.find(x => x.vulnId === 'CVE-1')!, ix)).toEqual(['internet', 'vault'])
-    expect(zonesOfFinding(f.find(x => x.vulnId === 'CVE-2')!, ix)).toEqual([])
+    expect(zonesOfFinding(f.find(x => x.vulnId === 'CVE-2')!, ix)).toEqual(['unplaced'])
   })
   it('zero findings is clean only after a complete scan', () => {
     const z = (running: number, scanned: number): ZonePosture => ({ id: 'staff', counts: { critical: 0, high: 0, medium: 0 }, kev: 0, bundled: 0, unrated: 0, running, scanned })
     expect(zoneState({ ...z(3, 3), unrated: 4 })).toBe('unrated')
-    expect(zoneState({ ...z(3, 3), unrated: null })).toBe('unchecked')
     expect([zoneState(z(3, 3)), zoneState(z(3, 2)), zoneState(z(0, 0))]).toEqual(['clean', 'unchecked', 'unchecked'])
   })
   it('counts as bundled only what every copy was measured as not loaded, and never KEV', () => {
@@ -63,18 +65,27 @@ describe('vulnerability zones', () => {
     expect(bundled([row, second], { [key('a')]: { lib: 'not-loaded' } })).toBe(0)
     expect(bundled([row], { [key('a')]: { lib: 'not-loaded' } }, new Set(['CVE-1']))).toBe(0)
   })
-  it('reports unrated findings apart from the counts, and unknown when they cannot be read', () => {
-    const read = summariseZones(inputs, VEX, null, ix, {}, [vuln('CVE-9', 'ReplicaSet', 'web-5d9f7c8b6d', 'Unknown')])!
-    expect(read.zones[0]).toMatchObject({ unrated: 1, counts: { critical: 1 } })
-    expect(summariseZones(inputs, VEX, null, ix)!.zones[0].unrated).toBeNull()
+  it('reports unrated findings apart from the counts, never one CVE in both, and honours VEX', () => {
+    const unrated = ['CVE-9', 'CVE-1'].map(id => vuln(id, 'ReplicaSet', 'web-5d9f7c8b6d', 'Unknown'))
+    expect(summariseZones(inputs, VEX, null, ix, {}, unrated)!.zones[0]).toMatchObject({ unrated: 1, counts: { critical: 1 } })
+    const cleared = { fleet: { 'CVE-9': 'not_affected' as const }, components: {} }
+    const ours = unrated.map(r => ({ ...r, metric: { ...r.metric, image_repository: 'openbank-web' } }))
+    expect(summariseZones(inputs, cleared, null, ix, {}, ours)!.zones[0].unrated).toBe(0)
   })
   it('splits the public zone by whom it serves', () => {
     const s = summariseZones(inputs, VEX, new Set(), { ...ix, audience: { 'a/ReplicaSet/web': 'customer' } })!
-    expect(s.audiences.map(a => [a.id, a.counts.critical])).toEqual([['customer', 1], ['tool', 0], ['edge', 0]])
+    expect(s.audiences.map(a => [a.id, a.counts.critical, a.running])).toEqual([['customer', 1, 1], ['tool', 0, 0], ['edge', 0, 0]])
+    // An empty group ran nothing, so it must not read as clean.
+    expect(s.audiences.map(zoneState)).toEqual(['findings', 'unchecked', 'unchecked'])
+  })
+  it('never hides public workloads whose audience is unknown', () => {
+    expect(summariseZones(inputs, VEX, new Set(), ix)!.audiences).toEqual([])
+    const s = summariseZones(inputs, VEX, new Set(), { ...ix, audience: { 'a/ReplicaSet/other': 'tool' } })!
+    expect(s.audiences.at(-1)).toMatchObject({ id: 'unassigned', counts: { critical: 1 }, running: 1 })
   })
   it('the badge shows zones only when well-formed, and never for a stale posture', () => {
     const zones = summariseZones(inputs, VEX, null, ix)!
-    const ok = { state: 'ok', counts: { critical: 1, high: 0, medium: 0 }, kev: { state: 'ok', count: 0 } }
+    const ok = { state: 'ok', unrated: 0, counts: { critical: 1, high: 0, medium: 0 }, kev: { state: 'ok', count: 0 } }
     expect(badgeView({ ...ok, zones })).toMatchObject({ kind: 'ok', zones })
     expect(badgeView(ok)).not.toHaveProperty('zones')
     expect(zoneBarView({ ...zones, zones: zones.zones.slice(1) })).toBeNull()

@@ -22,12 +22,12 @@ import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { useLanguage, type Language } from '@/lib/i18n/LanguageContext'
 import type { Finding, PostureSummary, Severity } from '@/lib/security/vulnPosture'
 import { VulnZoneMap, zoneBarView } from '@/components/security/VulnZones'
-import { ZONE_IDS, type ZoneId, type ZoneSummary } from '@/lib/security/vulnZones'
+import { ZONE_IDS, type ZoneKey, type ZoneSummary } from '@/lib/security/vulnZones'
 import type { Impact, Verdict } from '@/lib/security/vulnImpact'
 
-type Row = Finding & { impact: Impact | null; zones: ZoneId[] }
+type Row = Finding & { impact: Impact | null; zones: ZoneKey[] }
 type ImpactCounts = { act: number; plan: number; verify: number; low: number; notApplicable: number }
-type Payload = { summary: PostureSummary; findings: Row[]; truncated: boolean; impactAt: string | null; impactCounts: ImpactCounts | null; zones: ZoneSummary | null; actByZone: Record<ZoneId, number> | null; unrated: number | null }
+type Payload = { summary: PostureSummary; findings: Row[]; truncated: boolean; impactAt: string | null; impactCounts: ImpactCounts | null; zones: ZoneSummary | null; actByZone: Record<ZoneKey, number> | null }
 const VERDICT: Record<Verdict, { cs: string; en: string; tone: Tone }> = {
   affects: { cs: 'Týká se nás', en: 'Affects us', tone: 'danger' },
   conditional: { cs: 'Jen při zapnuté funkci', en: 'Only if a feature is on', tone: 'warning' },
@@ -42,7 +42,7 @@ const PLATFORM: Record<string, Bilingual> = {
 /** The evidence behind a verdict, in words: the reader must be able to disagree with it. */
 function reason(i: Impact, language: Language): string {
   const out: string[] = []
-  if (i.verdict === 'not_applicable') out.push(`${language === 'cs' ? 'Platí' : 'Applies to'} ${PLATFORM[i.facts?.platform ?? '']?.[language] ?? i.facts?.platform}; ${language === 'cs' ? 'naše uzly jsou Linux arm64' : 'our nodes run Linux arm64'}`)
+  if (i.verdict === 'not_applicable') out.push(`${language === 'cs' ? 'Platí' : 'Applies to'} ${PLATFORM[i.facts?.platform ?? '']?.[language] ?? i.facts?.platform}; ${language === 'cs' ? 'takový uzel nemáme' : 'we run no such node'}`)
   else {
     const n = i.usage
     out.push(language === 'cs' ? `Image: načteno ${n['in-use']}, nenačteno ${n['not-loaded']}, neměřeno ${n.unknown}`
@@ -73,8 +73,11 @@ function Vulnerabilities() {
   const router = useRouter()
   const pathname = usePathname()
   const param = useSearchParams().get('zone')
-  const zone = ZONE_IDS.find(z => z === param) ?? null
-  const setZone = (z: ZoneId | null) => router.replace(z ? `${pathname}?zone=${z}` : pathname, { scroll: false })
+  const zones = zoneBarView(data?.zones)
+  // A link to a zone must not empty the list when there is no zone map, or nothing left to place.
+  const zoneKeys: ZoneKey[] = zones ? [...ZONE_IDS, ...(zones.unplaced ? ['unplaced' as const] : [])] : []
+  const zone = zoneKeys.find(z => z === param) ?? null
+  const setZone = (z: ZoneKey | null) => router.replace(z ? `${pathname}?zone=${z}` : pathname, { scroll: false })
 
   useEffect(() => {
     fetch('/api/security/vulns/findings', { cache: 'no-store' })
@@ -97,7 +100,6 @@ function Vulnerabilities() {
   }, [data, query, severity, kevOnly, impact, zone])
 
   const s = data?.summary
-  const zones = zoneBarView(data?.zones)
   const counted = (s?.state === 'ok' || s?.state === 'partial') && s.counts
   const ge = s?.state === 'partial' ? '≥' : ''
   return <AuthGuard permission="vulns:detail"><div style={{ padding: '28px 32px', maxWidth: 1400 }}>
@@ -122,7 +124,7 @@ function Vulnerabilities() {
       <StatCard label={t('Vysoké', 'High')} value={`${ge}${s.counts!.high}`} tone="warning" />
       <StatCard label={t('Střední', 'Medium')} value={`${ge}${s.counts!.medium}`} tone="info" />
       <StatCard label="KEV" value={s.kev.state === 'ok' ? `${ge}${s.kev.count}` : t('neznámé', 'unknown')} />
-      <StatCard label={t('Bez závažnosti', 'Unrated')} value={data?.unrated == null ? t('neznámé', 'unknown') : `${ge}${data.unrated}`} />
+      <StatCard label={t('Bez závažnosti', 'Unrated')} value={`${ge}${s.unrated ?? '?'}`} />
       <StatCard label={t('Potlačeno VEX', 'Suppressed by VEX')} value={s.suppressedByVex === null ? '—' : `${ge}${s.suppressedByVex}`} />
     </div>}
     {counted && zones && <VulnZoneMap summary={zones} act={data?.actByZone ?? null} selected={zone} onSelect={setZone} />}
@@ -151,10 +153,11 @@ function Vulnerabilities() {
           <option value={ALL}>{t('Vše', 'All')}</option>
           <option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option>
         </select>
-        {zones && <select aria-label={t('Zóna', 'Zone')} value={zone ?? ALL} onChange={e => setZone(ZONE_IDS.find(z => z === e.target.value) ?? null)}>
+        {zones && <select aria-label={t('Zóna', 'Zone')} value={zone ?? ALL} onChange={e => setZone(zoneKeys.find(z => z === e.target.value) ?? null)}>
           <option value={ALL}>{t('Zóna: vše', 'Zone: all')}</option>
           <option value="internet">{t('Veřejné', 'Public')}</option><option value="staff">{t('Za přihlášením', 'Behind sign-in')}</option>
           <option value="inside">{t('Uvnitř', 'Inside')}</option><option value="vault">{t('Trezor', 'Vault')}</option>
+          {zones.unplaced && <option value="unplaced">{t('Nezařazeno', 'Not placed')}</option>}
         </select>}
         {data?.impactCounts && <select aria-label={t('Dopad', 'Impact')} value={impact} onChange={e => setImpact(e.target.value)}>
           <option value={ALL}>{t('Dopad: vše', 'Impact: all')}</option>

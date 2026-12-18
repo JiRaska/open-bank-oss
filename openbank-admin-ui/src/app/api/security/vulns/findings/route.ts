@@ -29,12 +29,12 @@ function countImpact(findings: AssessedFinding[]) {
 
 export async function GET() {
   if (!hasPermission((await auth())?.user?.roles ?? [], 'vulns:detail')) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
-  const { summary, findings, impactAt, zones, unrated } = await readPosture()
+  const { summary, findings, impactAt, zones } = await readPosture()
   return NextResponse.json(
     {
       summary, findings: findings.slice(0, MAX_FINDINGS), truncated: findings.length > MAX_FINDINGS,
-      impactAt, impactCounts: impactAt ? countImpact(findings) : null, zones, unrated,
-      actByZone: impactAt ? Object.fromEntries(ZONE_IDS.map(z => [z, findings.filter(f => f.impact?.priority === 1 && f.zones.includes(z)).length])) : null,
+      impactAt, impactCounts: impactAt ? countImpact(findings) : null, zones,
+      actByZone: impactAt ? Object.fromEntries([...ZONE_IDS, 'unplaced' as const].map(z => [z, findings.filter(f => f.impact?.priority === 1 && f.zones.includes(z)).length])) : null,
     },
     { headers: { 'Cache-Control': 'no-store' } },
   )

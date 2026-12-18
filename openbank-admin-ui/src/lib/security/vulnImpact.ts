@@ -103,6 +103,7 @@ export function parseImpactIndex(raw: string): ImpactIndex | null {
   try {
     const j = JSON.parse(raw) as Partial<ImpactIndex>
     if (!j.generatedAt || !j.facts || !j.evidence || !Array.isArray(j.architectures)) return null
+    if (!Array.isArray(j.exposed ?? []) || typeof (j.epss ?? {}) !== 'object') return null
     return { generatedAt: j.generatedAt, architectures: j.architectures, facts: j.facts, evidence: j.evidence, epss: j.epss ?? {}, exposed: j.exposed ?? [] }
   } catch { return null }
 }

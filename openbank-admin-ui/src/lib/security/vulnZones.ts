@@ -7,37 +7,42 @@
 // must never be added up; the distinct total stays in PostureSummary.counts.
 
 import {
-  coverageKeys, foldFindings,
+  countUnrated, coverageKeys, foldFindings,
   type Finding, type PostureInputs, type PromSample, type Severity, type VexIndex,
 } from './vulnPosture'
 import { imageKey, type ImpactIndex } from './vulnImpact'
 
 export const ZONE_IDS = ['internet', 'staff', 'inside', 'vault'] as const
 export type ZoneId = (typeof ZONE_IDS)[number]
+/** `unplaced`: the workload is newer than the map, so its distance from the internet is not known. */
+export type ZoneKey = ZoneId | 'unplaced'
+/** Network rules and workloads change; an older map no longer answers "who can reach it". */
+export const ZONE_INDEX_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 export const AUDIENCES = ['customer', 'tool', 'edge'] as const
 /** Who a public workload serves: customers, our own staff, or everyone as the shared front door. */
 export type Audience = (typeof AUDIENCES)[number]
 export interface ZoneIndex { generatedAt: string; zones: Record<string, ZoneId>; audience?: Record<string, Audience> }
-export interface AudienceSplit { id: Audience; counts: Record<Severity, number>; kev: number | null }
-export interface ZonePosture {
-  id: ZoneId
+/** What a group of workloads carries. Zero findings means clean only with running === scanned. */
+export interface GroupPosture {
   counts: Record<Severity, number>
   /** null = the KEV catalogue could not be read. */
   kev: number | null
   /** Part of `counts`: present in the image, but no running process had it loaded. Never KEV. */
   bundled: number
-  /** Findings no source has rated yet; NOT part of `counts`. null = could not be read. */
-  unrated: number | null
+  /** Findings no source has rated yet; NOT part of `counts`. */
+  unrated: number
   running: number
   scanned: number
 }
+export type ZonePosture = GroupPosture & { id: ZoneKey }
+export type AudienceSplit = GroupPosture & { id: Audience | 'unassigned' }
 export interface ZoneSummary {
   measuredAt: string
   zones: ZonePosture[]
-  /** The public zone split by whom it serves. */
+  /** The public zone split by whom it serves; empty when the map does not say. */
   audiences: AudienceSplit[]
-  /** Running containers of workloads the zone map does not know yet. */
-  unplaced: number
+  /** Workloads the map does not know yet, with their findings; null when there are none. */
+  unplaced: ZonePosture | null
 }
 
 /** Stable identity across rollouts: a ReplicaSet drops its hash, a bare Pod its ordinal. */
@@ -46,10 +51,11 @@ export function workloadKey(namespace: string, kind: string, name: string): stri
   return `${namespace}/${kind}/${stem}`
 }
 
-export function parseZoneIndex(raw: string): ZoneIndex | null {
+export function parseZoneIndex(raw: string, now = Date.now()): ZoneIndex | null {
   try {
     const j = JSON.parse(raw) as Partial<ZoneIndex>
     if (!j.generatedAt || !j.zones || typeof j.zones !== 'object') return null
+    if (!(now - Date.parse(j.generatedAt) <= ZONE_INDEX_MAX_AGE_MS)) return null
     const entries = Object.entries(j.zones)
     if (entries.length === 0 || entries.some(([, z]) => !ZONE_IDS.includes(z))) return null
     const audience = Object.fromEntries(Object.entries(j.audience ?? {}).filter(([, a]) => AUDIENCES.includes(a)))
@@ -57,12 +63,9 @@ export function parseZoneIndex(raw: string): ZoneIndex | null {
   } catch { return null }
 }
 
-const zoneOfRow = (m: Record<string, string>, ix: ZoneIndex): ZoneId | undefined =>
-  ix.zones[workloadKey(m.namespace ?? '', m.resource_kind ?? '', m.resource_name ?? '')]
-
-export function zonesOfFinding(f: Finding, ix: ZoneIndex): ZoneId[] {
+export function zonesOfFinding(f: Finding, ix: ZoneIndex): ZoneKey[] {
   const hit = new Set(f.workloads.map(w => { const [ns, kind, name] = w.split('/'); return ix.zones[workloadKey(ns, kind, name)] }))
-  return ZONE_IDS.filter(z => hit.has(z))
+  return [...ZONE_IDS.filter(z => hit.has(z)), ...(hit.has(undefined as never) ? ['unplaced' as const] : [])]
 }
 
 function countBySeverity(findings: Finding[]): Record<Severity, number> {
@@ -79,38 +82,40 @@ function bundledOnly(f: Finding, rows: PromSample[], evidence: ImpactIndex['evid
 export function summariseZones(
   i: Pick<PostureInputs, 'vulnerabilityRows' | 'runningContainers' | 'podOwners' | 'reportKeys' | 'cronJobJobs'>,
   vex: VexIndex, kev: ReadonlySet<string> | null, ix: ZoneIndex | null,
-  evidence: ImpactIndex['evidence'] = {}, unratedRows: PromSample[] | null = null,
+  evidence: ImpactIndex['evidence'] = {}, unratedRows: PromSample[] = [],
 ): ZoneSummary | null {
   if (!ix || !i.vulnerabilityRows || !i.runningContainers || !i.podOwners || !i.reportKeys) return null
+  const all = i.vulnerabilityRows
   const { required, missing } = coverageKeys(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs ?? [])
   const gone = new Set(missing)
-  const rows = new Map<ZoneId, PromSample[]>(ZONE_IDS.map(z => [z, []]))
-  for (const r of i.vulnerabilityRows) { const z = zoneOfRow(r.metric, ix); if (z) rows.get(z)!.push(r) }
-  const unrated = new Map<ZoneId, Set<string>>(ZONE_IDS.map(z => [z, new Set()]))
-  for (const r of unratedRows ?? []) { const z = zoneOfRow(r.metric, ix); if (z && r.metric.vuln_id) unrated.get(z)!.add(r.metric.vuln_id) }
-  const running: Record<ZoneId, number> = { internet: 0, staff: 0, inside: 0, vault: 0 }
-  const scanned: Record<ZoneId, number> = { internet: 0, staff: 0, inside: 0, vault: 0 }
-  let unplaced = 0
-  for (const k of required) {
-    const [ns, kind, name] = k.split('/')
-    const z = ix.zones[workloadKey(ns, kind, name)]
-    if (!z) { unplaced += 1; continue }
-    running[z] += 1
-    if (!gone.has(k)) scanned[z] += 1
+  const keyOf = (m: Record<string, string>) => workloadKey(m.namespace ?? '', m.resource_kind ?? '', m.resource_name ?? '')
+  const containers = required.map(k => { const [ns, kind, name] = k.split('/'); return { workload: workloadKey(ns, kind, name), scanned: !gone.has(k) } })
+
+  /** Every figure of a group comes from the same membership test, so none can borrow another's. */
+  const group = (has: (workload: string) => boolean): GroupPosture => {
+    const rows = all.filter(r => has(keyOf(r.metric)))
+    const { findings } = foldFindings(rows, vex, kev)
+    const byId = new Map<string, PromSample[]>()
+    for (const r of rows) byId.set(r.metric.vuln_id, [...(byId.get(r.metric.vuln_id) ?? []), r])
+    const own = containers.filter(c => has(c.workload))
+    return {
+      counts: countBySeverity(findings), kev: kev ? findings.filter(f => f.kev).length : null,
+      bundled: findings.filter(f => bundledOnly(f, byId.get(f.vulnId) ?? [], evidence)).length,
+      unrated: countUnrated(unratedRows.filter(r => has(keyOf(r.metric))), rows, vex),
+      running: own.length, scanned: own.filter(c => c.scanned).length,
+    }
   }
+  const present = (g: GroupPosture) => g.running + g.unrated + g.counts.critical + g.counts.high + g.counts.medium > 0
+  const audience = ix.audience ?? {}
+  const unassigned = { id: 'unassigned' as const, ...group(w => ix.zones[w] === 'internet' && !audience[w]) }
+  const unplaced = { id: 'unplaced' as const, ...group(w => !ix.zones[w]) }
   return {
-    measuredAt: ix.generatedAt, unplaced,
-    audiences: AUDIENCES.map(id => {
-      const own = rows.get('internet')!.filter(r => ix.audience?.[workloadKey(r.metric.namespace ?? '', r.metric.resource_kind ?? '', r.metric.resource_name ?? '')] === id)
-      const { findings } = foldFindings(own, vex, kev)
-      return { id, counts: countBySeverity(findings), kev: kev ? findings.filter(f => f.kev).length : null }
-    }),
-    zones: ZONE_IDS.map(id => {
-      const { findings } = foldFindings(rows.get(id)!, vex, kev)
-      const byId = new Map<string, PromSample[]>()
-      for (const r of rows.get(id)!) byId.set(r.metric.vuln_id, [...(byId.get(r.metric.vuln_id) ?? []), r])
-      return { id, counts: countBySeverity(findings), bundled: findings.filter(f => bundledOnly(f, byId.get(f.vulnId) ?? [], evidence)).length,
-        unrated: unratedRows ? unrated.get(id)!.size : null, kev: kev ? findings.filter(f => f.kev).length : null, running: running[id], scanned: scanned[id] }
-    }),
+    measuredAt: ix.generatedAt,
+    zones: ZONE_IDS.map(id => ({ id, ...group(w => ix.zones[w] === id) })),
+    unplaced: present(unplaced) ? unplaced : null,
+    audiences: Object.keys(audience).length === 0 ? [] : [
+      ...AUDIENCES.map(id => ({ id, ...group(w => ix.zones[w] === 'internet' && audience[w] === id) })),
+      ...(present(unassigned) ? [unassigned] : []),
+    ],
   }
 }

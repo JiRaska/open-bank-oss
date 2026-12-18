@@ -62,3 +62,9 @@ it('a rebuilt image loses its evidence', () => {
 it('a malformed index is no assessment', () => {
   for (const raw of ['', '{}', '{"generatedAt":"x","facts":{}}', 'nope']) expect(parseImpactIndex(raw)).toBeNull()
 })
+
+it('a malformed optional index is no assessment, never an exception', () => {
+  const base = { generatedAt: 'x', facts: {}, evidence: {}, architectures: ['arm64'] }
+  expect(parseImpactIndex(JSON.stringify(base))).not.toBeNull()
+  for (const bad of [{ exposed: {} }, { exposed: 'a' }, { epss: 'a' }]) expect(parseImpactIndex(JSON.stringify({ ...base, ...bad }))).toBeNull()
+})

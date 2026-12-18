@@ -50,6 +50,8 @@ export interface Finding {
 export interface PostureSummary {
   state: PostureState
   counts: Record<Severity, number> | null
+  /** Open findings no source has rated; NOT part of `counts`. null when counts are not shown. */
+  unrated: number | null
   kev: { state: 'ok' | 'unknown'; count: number | null }
   suppressedByVex: number | null
   observedAt: string | null
@@ -165,6 +167,13 @@ export function foldFindings(rows: PromSample[], vex: VexIndex, kev: ReadonlySet
   return { findings, suppressed }
 }
 
+/** Distinct CVEs without any severity: not counted anywhere else, and not cleared by VEX. */
+export function countUnrated(unrated: PromSample[], counted: PromSample[], vex: VexIndex): number {
+  const known = new Set(counted.map(r => r.metric.vuln_id))
+  const rows = unrated.filter(r => !known.has(r.metric.vuln_id)).map(r => ({ ...r, metric: { ...r.metric, severity: 'Medium' } }))
+  return foldFindings(rows, vex, null).findings.length
+}
+
 export interface PostureInputs {
   /** `up{job="trivy-operator"}` samples; null = Prometheus unreachable. */
   operatorUp: PromSample[] | null
@@ -187,6 +196,8 @@ export interface PostureInputs {
   vex: VexIndex
   /** KEV catalogue ids; null when the catalogue could not be read. */
   kev: ReadonlySet<string> | null
+  /** Findings stored without a severity, as scraped. [rateByScore] places those with a score. */
+  unratedRows: PromSample[] | null
   now: number
 }
 
@@ -238,7 +249,7 @@ export function coverageKeys(runningContainers: PromSample[], podOwners: PromSam
 
 function unknown(reason: string, kevKnown: boolean, observedAt: string | null = null): PostureSummary {
   return {
-    state: 'unknown', counts: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
+    state: 'unknown', counts: null, unrated: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
     suppressedByVex: null, observedAt, source: 'trivy-operator', reason, coverage: null,
   }
 }
@@ -248,7 +259,7 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   const kevKnown = i.kev !== null
   if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null || i.vulnerabilityRows === null
     || i.severityTotal === null || i.reportKeys === null || i.runningContainers === null || i.podOwners === null
-    || i.cronJobJobs === null) {
+    || i.cronJobJobs === null || i.unratedRows === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
   // One state per input (ADR-0408 D3), first match wins:
@@ -260,7 +271,7 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   const scrapedAtSec = i.operatorScrapedAt.length ? Math.max(...i.operatorScrapedAt.map(s => s.value)) : NaN
   const observedAt = Number.isFinite(scrapedAtSec) ? new Date(scrapedAtSec * 1000).toISOString() : null
   const stale = (reason: string): PostureSummary => ({
-    state: 'stale', counts: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
+    state: 'stale', counts: null, unrated: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
     suppressedByVex: null, observedAt, source: 'trivy-operator', reason, coverage: null,
   })
   if (!i.operatorUp.some(s => s.value === 1)) return stale('operator-down')
@@ -276,12 +287,14 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   }
   const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs)
   if (cov.running === 0) return unknown('no-running-inventory', kevKnown, observedAt)
-  const { findings, suppressed } = foldFindings(i.vulnerabilityRows, i.vex, i.kev)
+  const { rated, unrated } = rateByScore(i.unratedRows)
+  const counted = [...i.vulnerabilityRows, ...rated]
+  const { findings, suppressed } = foldFindings(counted, i.vex, i.kev)
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0 }
   for (const f of findings) counts[f.severity] += 1
   const complete = cov.scanned === cov.running
   return {
-    state: complete ? 'ok' : 'partial', counts,
+    state: complete ? 'ok' : 'partial', counts, unrated: countUnrated(unrated, counted, i.vex),
     kev: kevKnown ? { state: 'ok', count: findings.filter(f => f.kev).length } : { state: 'unknown', count: null },
     suppressedByVex: suppressed, observedAt, source: 'trivy-operator',
     reason: complete ? null : `${cov.running - cov.scanned}-of-${cov.running}-containers-unscanned`,
