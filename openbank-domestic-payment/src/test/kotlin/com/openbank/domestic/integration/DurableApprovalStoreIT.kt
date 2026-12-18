@@ -20,8 +20,6 @@ import com.openbank.libs.authz.PolicyDecisionPoint
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import com.openbank.libs.vertx.runOnSafeVertxContext
-import io.quarkus.test.common.QuarkusTestResource
-import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -59,19 +57,27 @@ import javax.sql.DataSource
  */
 @QuarkusTest
 @TestProfile(DurableApprovalStoreIT.Profile::class)
-@QuarkusTestResource(DomesticPaymentBootSmokeIT.InMemoryKafkaResource::class, restrictToAnnotatedClass = true)
-@QuarkusTestResource(
-    value = PostgresRedisTestResource::class,
-    initArgs = [ResourceArg(name = "db", value = "openbank_domestic_payment_it")],
-    restrictToAnnotatedClass = true,
-)
 class DurableApprovalStoreIT {
     class Profile : QuarkusTestProfile {
+        // Resources of other domestic tests are global, and one of them switches the outbox dispatcher
+        // off. That would leave the publication test with nothing to inspect.
+        override fun disableGlobalTestResources(): Boolean = true
+
+        override fun testResources(): List<QuarkusTestProfile.TestResourceEntry> = listOf(
+            QuarkusTestProfile.TestResourceEntry(DomesticPaymentBootSmokeIT.InMemoryKafkaResource::class.java),
+            QuarkusTestProfile.TestResourceEntry(
+                PostgresRedisTestResource::class.java,
+                mapOf("db" to "openbank_domestic_payment_it"),
+            ),
+        )
+
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "openbank.approval.store" to "postgres",
             PostgresApprovalStore.MAX_PENDING_CONFIG_KEY to "3",
             "authz.enforce" to "true",
             "authz.four-eyes.enforce" to "true",
+            "openbank.outbox.dispatch-enabled" to "true",
+            "openbank.outbox.poll-interval" to "1s",
         )
 
         override fun getEnabledAlternatives(): Set<Class<*>> = setOf(StatusTransitionFourEyesPdp::class.java)
