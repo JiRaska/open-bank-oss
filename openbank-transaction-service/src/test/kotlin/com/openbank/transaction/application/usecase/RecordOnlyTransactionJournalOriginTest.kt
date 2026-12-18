@@ -38,6 +38,9 @@ import java.util.UUID
 class RecordOnlyTransactionJournalOriginTest {
 
     private val pocket = UUID.fromString("0a1b2c3d-3333-4abc-8def-0123456789ab")
+    private val seller = UUID.fromString("b0000000-0000-0000-0000-000000000001")
+    private val debtor = UUID.fromString("b0000000-0000-0000-0000-000000000002")
+    private val pairs = listOf("CREDIT:$seller", "DEBIT:$debtor")
     private val day = LocalDate.of(2026, 11, 30)
     private val rows = mutableListOf<Transaction>()
     private val registry = SimpleMeterRegistry()
@@ -48,7 +51,8 @@ class RecordOnlyTransactionJournalOriginTest {
         requireOrigin: Boolean,
         failSave: Boolean = false,
         synthetic: Boolean = false,
-        pockets: Set<UUID> = setOf(pocket),
+        bindings: List<String>? = listOf("DEBIT:$pocket"),
+        line: LedgerJournalLineView = LedgerJournalLineView(pocket, "DEBIT", BigDecimal("9.00"), "CZK"),
     ) = RecordOnlyTransactionService(
         transactionRepository = Repo(rows, failSave),
         ledgerJournals = object : LedgerJournalPort {
@@ -58,7 +62,7 @@ class RecordOnlyTransactionJournalOriginTest {
                 status = "POSTED",
                 entryDate = day,
                 valueDate = day,
-                lines = listOf(LedgerJournalLineView(pocket, "DEBIT", BigDecimal("9.00"), "CZK")),
+                lines = listOf(line),
                 originSubmitter = submitter,
                 synthetic = synthetic,
             )
@@ -66,7 +70,7 @@ class RecordOnlyTransactionJournalOriginTest {
         eventPublisher = Payloads,
         metrics = MicrometerRecordOnlyMetrics(registry),
         clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
-        policy = ConfiguredRecordOnlyPolicy(requireOrigin, Optional.of(pockets.map { it.toString() })),
+        policy = ConfiguredRecordOnlyPolicy(requireOrigin, Optional.ofNullable(bindings)),
     )
 
     private fun billingFee(txId: UUID) = RecordOnlyTransactionCommand(
@@ -182,34 +186,68 @@ class RecordOnlyTransactionJournalOriginTest {
         assertThat(result.transaction.synthetic).isTrue()
     }
 
-    @Test
-    fun `factoring against an account outside the configured set is refused, and an empty set refuses all`() {
-        listOf(setOf(UUID.randomUUID()), emptySet()).forEach { pockets ->
-            val txId = UUID.randomUUID()
-            val svc = service(
-                txId,
-                "service-account-openbank-factoring",
-                requireOrigin = false,
-                synthetic = true,
-                pockets = pockets,
-            )
-            val e = runCatching { runBlocking { svc.record(factoringCollection(txId)) } }
-                .exceptionOrNull() as? RecordOnlyRejectedException
-            assertThat(e?.reason).isEqualTo(RecordOnlyFailureReason.LEDGER_MISMATCH)
-            assertThat(DomainExceptionMapper().toResponse(e!!).status).isEqualTo(422)
-        }
+    /** Records [type] on [account], whose ledger journal is otherwise exactly right, under [bindings]. */
+    private fun factoringBinding(type: TransactionType, account: UUID, bindings: List<String>?): Result<Boolean> {
+        val txId = UUID.randomUUID()
+        val svc = service(
+            txId,
+            "service-account-openbank-factoring",
+            requireOrigin = false,
+            synthetic = true,
+            bindings = bindings,
+            line = LedgerJournalLineView(account, type.name, BigDecimal("9.00"), "CZK"),
+        )
+        val command = factoringCollection(txId)
+            .copy(type = type, side = PocketSide.valueOf(type.name), accountId = account)
+        return runCatching { runBlocking { svc.record(command) }.created }
+    }
+
+    private fun assertNotBound(result: Result<Boolean>) {
+        val e = result.exceptionOrNull() as? RecordOnlyRejectedException
+        assertThat(e?.reason).isEqualTo(RecordOnlyFailureReason.TYPE_NOT_ALLOWED)
+        assertThat(DomainExceptionMapper().toResponse(e!!).status).isEqualTo(422)
         assertThat(rows).isEmpty()
     }
 
     @Test
-    fun `the account set binds factoring only, and an unset or malformed one never opens it`() {
+    fun `factoring records exactly its two configured pairs`() {
+        assertThat(factoringBinding(TransactionType.CREDIT, seller, pairs).getOrThrow()).isTrue()
+        assertThat(factoringBinding(TransactionType.DEBIT, debtor, pairs).getOrThrow()).isTrue()
+        assertThat(rows).hasSize(2)
+    }
+
+    @Test
+    fun `factoring on another customer's account is refused`() {
+        val other = UUID.fromString("7d3c1f0a-52be-4c1e-9a44-6f0b8e2d9c15")
+        assertNotBound(factoringBinding(TransactionType.CREDIT, other, pairs))
+        assertNotBound(factoringBinding(TransactionType.DEBIT, other, pairs))
+    }
+
+    @Test
+    fun `factoring with the two accounts swapped is refused`() {
+        assertNotBound(factoringBinding(TransactionType.CREDIT, debtor, pairs))
+        assertNotBound(factoringBinding(TransactionType.DEBIT, seller, pairs))
+    }
+
+    @Test
+    fun `factoring without any configured pair is refused`() {
+        listOf(null, emptyList<String>()).forEach {
+            assertNotBound(factoringBinding(TransactionType.CREDIT, seller, it))
+            assertNotBound(factoringBinding(TransactionType.DEBIT, debtor, it))
+        }
+    }
+
+    @Test
+    fun `the pairs bind factoring only, the port default is closed and a malformed pair fails`() {
         val unset = ConfiguredRecordOnlyPolicy(false, Optional.empty())
-        assertThat(unset.mayRecordAgainst(RecordOnlyProducer.FACTORING, pocket)).isFalse()
-        assertThat(unset.mayRecordAgainst(RecordOnlyProducer.INTEREST, pocket)).isTrue()
-        assertThat(unset.mayRecordAgainst(RecordOnlyProducer.BILLING, pocket)).isTrue()
-        assertThat(RecordOnlyPolicy { false }.mayRecordAgainst(RecordOnlyProducer.FACTORING, pocket)).isFalse()
-        assertThat(runCatching { ConfiguredRecordOnlyPolicy(false, Optional.of(listOf("*"))) }.exceptionOrNull())
-            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(unset.mayRecord(RecordOnlyProducer.INTEREST, pocket, TransactionType.INTEREST)).isTrue()
+        assertThat(unset.mayRecord(RecordOnlyProducer.BILLING, pocket, TransactionType.FEE)).isTrue()
+        assertThat(RecordOnlyPolicy { false }.mayRecord(RecordOnlyProducer.FACTORING, pocket, TransactionType.DEBIT))
+            .isFalse()
+        listOf("*", "DEBIT:*", "FEE:$pocket", "$pocket").forEach {
+            assertThat(runCatching { ConfiguredRecordOnlyPolicy(false, Optional.of(listOf(it))) }.exceptionOrNull())
+                .describedAs(it).isInstanceOf(IllegalArgumentException::class.java)
+        }
     }
 
     @Test

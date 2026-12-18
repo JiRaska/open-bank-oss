@@ -36,8 +36,8 @@ journal's `transactionId`.
   no origin is accepted and counted as `journal_origin_missing` while
   `openbank.transaction.record-only.require-journal-origin` is false (default), and is 422 once it is true),
   for factoring always with an origin (no grace, whatever the flag) and marked synthetic by the Ledger
-  (a real journal is 422 `RECORD_ONLY_LEDGER_MISMATCH`), and only for accounts in
-  `openbank.transaction.record-only.factoring-accounts` (empty means none; any other account is the same 422),
+  (a real journal is 422 `RECORD_ONLY_LEDGER_MISMATCH`), and only for the (account, type) pairs in
+  `openbank.transaction.record-only.factoring-bindings` (none configured refuses all; 422 `RECORD_ONLY_TYPE_NOT_ALLOWED`),
   same `journalId` and `transactionId`, and a line with that `subAccountId`, `side`,
   `amount` and `currencyCode`. Booking and value date are the journal's.
 - The verified Ledger journal supplies the synthetic classification. The transaction row and its

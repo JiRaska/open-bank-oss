@@ -194,7 +194,7 @@ class RecordOnlyTransactionIT {
         stubJournal(journal, tx, unlisted, syntheticField = "$synthetic$own")
         val refusal = record(tx, journal, unlisted, "CREDIT")
         assertThat(refusal.statusCode).isEqualTo(422)
-        assertThat(refusal.jsonPath().getString("code")).isEqualTo("RECORD_ONLY_LEDGER_MISMATCH")
+        assertThat(refusal.jsonPath().getString("code")).isEqualTo("RECORD_ONLY_TYPE_NOT_ALLOWED")
         assertThat(rows(tx)).isZero()
 
         stubJournal(journal, tx, pocket, syntheticField = "$synthetic$own")
