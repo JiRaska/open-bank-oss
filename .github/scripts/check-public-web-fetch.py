@@ -49,6 +49,10 @@
 #   - across ALL egress rules of ALL policies selecting the broker (policies are additive), no
 #     ipBlock reaches 10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, 0/8, 127/8 or the IPv6
 #     ULA / link-local / loopback / IPv4-embedding prefixes, and no rule omits `to`;
+#   - pods are found in workload pod templates, bare `kind: Pod` manifests and any manifest with
+#     spec.template.metadata.labels (e.g. ReplicaSet). Pod templates at OTHER paths -- a CRD's
+#     spec.podTemplate and similar -- are NOT inspected; a List wrapper (kind *List or a top-level
+#     `items` list) is a finding, since nothing inside `items` would be judged;
 #   - namespaces are resolved from the nearest ancestor kustomization.yaml `namespace:` (which
 #     overrides metadata.namespace), else metadata.namespace; an agent-plane workload or a
 #     NetworkPolicy with neither is a finding — never assumed `default`;
@@ -336,15 +340,37 @@ def agent_plane_pods(docs: list[dict], modules: set[str]) -> list[tuple[str, dic
     return out
 
 
+class PodShapeError(Exception):
+    pass
+
+
 def _bare_pod(doc: dict) -> tuple[dict, dict] | None:
     """(pod labels, pod spec) of a non-WORKLOAD_KINDS manifest that runs pods, else None:
-    a bare Pod (metadata.labels) or anything carrying spec.template.metadata.labels."""
+    a bare Pod (metadata.labels) or anything carrying spec.template.metadata.labels. Pod
+    templates at any OTHER path (a CRD's spec.podTemplate, spec.jobTemplate of a non-CronJob, ...)
+    are NOT inspected. A malformed shape (non-mapping labels/spec, non-list containers) raises
+    PodShapeError, which the caller reports as a finding instead of crashing."""
+    def _map(v, what):
+        if v is None:
+            return {}
+        if not isinstance(v, dict):
+            raise PodShapeError(f"{what} is {type(v).__name__}, not a mapping")
+        return v
+    meta = _map(doc.get("metadata"), "metadata")
+    spec = _map(doc.get("spec"), "spec")
     if doc.get("kind") == "Pod":
-        return ((doc.get("metadata") or {}).get("labels") or {}), (doc.get("spec") or {})
-    tpl = (doc.get("spec") or {}).get("template") if isinstance(doc.get("spec"), dict) else None
-    if isinstance(tpl, dict) and (tpl.get("metadata") or {}).get("labels"):
-        return (tpl["metadata"]["labels"]), (tpl.get("spec") or {})
-    return None
+        labels, pspec = _map(meta.get("labels"), "metadata.labels"), spec
+    else:
+        tpl = _map(spec.get("template"), "spec.template")
+        tmeta = _map(tpl.get("metadata"), "spec.template.metadata")
+        labels = _map(tmeta.get("labels"), "spec.template.metadata.labels")
+        if not labels:
+            return None
+        pspec = _map(tpl.get("spec"), "spec.template.spec")
+    for key in ("containers", "initContainers"):
+        if pspec.get(key) is not None and not isinstance(pspec.get(key), list):
+            raise PodShapeError(f"pod spec {key} is {type(pspec.get(key)).__name__}, not a list")
+    return labels, pspec
 
 
 def _selects(selector: dict | None, labels: dict) -> bool:
@@ -552,6 +578,15 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
                 continue
             kind = str(doc.get("kind") or "")
             meta = doc.get("metadata") or {}
+            # Fail closed on List wrappers: their pods/policies sit under `items`, where none of the
+            # checks below look. None exist under gitops today; split the documents instead.
+            if kind.endswith("List") or isinstance(doc.get("items"), list):
+                findings.append(f"{path}: {kind or 'document'} with `items` — List wrappers are not allowed under "
+                                f"gitops; split the documents so each pod and policy can be judged")
+                continue
+            if not isinstance(meta, dict):
+                findings.append(f"{path}: {kind} metadata is not a mapping — cannot be judged")
+                continue
             if kind.endswith("NetworkPolicy"):
                 if kind != "NetworkPolicy" or doc.get("apiVersion", "networking.k8s.io/v1") != "networking.k8s.io/v1":
                     findings.append(f"{path}: {doc.get('apiVersion')}/{kind} {meta.get('name')} — this gate judges only "
@@ -565,27 +600,23 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
                 policies.append((path, doc, ns))
                 continue
             if kind not in WORKLOAD_KINDS:
-                # Any OTHER manifest that runs pods (a bare Pod, a ReplicaSet, a PodTemplate-bearing
-                # CRD) is still a pod a NetworkPolicy selector can match. It is not judged as
-                # agent-plane here, but it counts for the exact-one binding of a declared
-                # external-egress exemption, so a look-alike cannot inherit it.
-                bare = _bare_pod(doc)
+                # Any OTHER manifest that runs pods (a bare Pod, a ReplicaSet, anything with
+                # spec.template labels) is still a pod a NetworkPolicy selector can match and an
+                # image that can run an agent. It is judged exactly like a workload below: it
+                # counts for the exact-one binding of a declared exemption, and if it runs an agent
+                # image it is agent-plane and needs an egress policy. It is never the broker.
+                try:
+                    bare = _bare_pod(doc)
+                except PodShapeError as e:
+                    findings.append(f"{path}: {kind}/{meta.get('name')}: {e} — cannot be judged")
+                    continue
                 if bare is None:
                     continue
-                b_labels, b_spec = bare
-                b_mods = {_image_module(str(c.get("image", ""))) for c in
-                          (b_spec.get("containers") or []) + (b_spec.get("initContainers") or []) if isinstance(c, dict)}
-                b_ns = _resolve_ns(path, meta, kns)
-                if b_ns is None:
-                    unresolved_pods.append((path, kind, str(meta.get("name")), b_labels))
-                    continue
-                all_other_pods.append((b_ns, b_labels))
-                all_workloads.append((path, str(meta.get("name")), b_ns, b_labels,
-                                      frozenset(m for m in b_mods if m.startswith("openbank-"))))
-                continue
-            tpl = _pod_template(doc)
-            labels = (tpl.get("metadata") or {}).get("labels") or {}
-            pspec = tpl.get("spec") or {}
+                labels, pspec = bare
+            else:
+                tpl = _pod_template(doc)
+                labels = (tpl.get("metadata") or {}).get("labels") or {}
+                pspec = tpl.get("spec") or {}
             mods = {_image_module(str(c.get("image", ""))) for c in
                     (pspec.get("containers") or []) + (pspec.get("initContainers") or []) if isinstance(c, dict)}
             app_mods = {m for m in mods if m.startswith("openbank-")}
@@ -599,7 +630,8 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
                 else:
                     unresolved_pods.append((path, kind, str(meta.get("name")), labels))
                 continue
-            if path.startswith(BROKER_DIR) and meta.get("name") == BROKER and app_mods == {BROKER}:
+            if (kind in WORKLOAD_KINDS and path.startswith(BROKER_DIR) and meta.get("name") == BROKER
+                    and app_mods == {BROKER}):
                 broker_pods.append((ns, labels))
                 continue
             if wears_name:
@@ -898,6 +930,18 @@ def self_test() -> int:
             extra=[{"kind": "ReplicaSet", "metadata": {"name": "rs", "namespace": decl_ns},
                     "spec": {"template": {"metadata": {"labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
                                           "spec": {"containers": [{"image": "docker.io/library/busybox:1"}]}}}}]), 1),
+        ("a List wrapping a watcher-labelled Pod", decl(FIX_CIDRS[:1],
+            extra=[{"apiVersion": "v1", "kind": "List", "items": [{"kind": "Pod", "metadata": {"name": "p", "namespace": decl_ns,
+                    "labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
+                    "spec": {"containers": [{"image": "docker.io/library/busybox:1"}]}}]}]), 1),
+        ("bare Pod with an agent image and no egress policy", {"x/p.yaml": [{"kind": "Pod",
+            "metadata": {"name": "rogue", "namespace": "docs-truth-agent", "labels": {"app.kubernetes.io/name": "rogue"}},
+            "spec": {"containers": [{"image": "reg.example/openbank-docs-truth-agent:1"}]}}]}, 1),
+        ("bare Pod whose labels are not a mapping", {"x/p.yaml": [{"kind": "Pod",
+            "metadata": {"name": "odd", "namespace": "docs-truth-agent", "labels": ["a"]}, "spec": {}}]}, 1),
+        ("ReplicaSet whose template spec is not a mapping", {"x/r.yaml": [{"kind": "ReplicaSet",
+            "metadata": {"name": "odd", "namespace": "docs-truth-agent"},
+            "spec": {"template": {"metadata": {"labels": {"a": "b"}}, "spec": "x"}}}]}, 1),
         ("declared policy selector matches an unnamespaced labelled workload",
             (lambda d: {**d, "openbank-infra/gitops/components/stray/w.yaml": [{"kind": "Deployment", "metadata": {"name": "stray"},
                 "spec": {"template": {"metadata": {"labels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}},
