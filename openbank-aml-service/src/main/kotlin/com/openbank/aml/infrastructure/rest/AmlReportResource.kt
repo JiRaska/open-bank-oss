@@ -115,6 +115,7 @@ class AmlReportResource(private val reports: SuspiciousTransactionReportService)
                 request?.filedAt,
                 request?.outcomeCode,
                 identity.principal.name,
+                request?.receiptSha256,
             )
                 .toResponse(),
         ).build()

@@ -12,6 +12,8 @@ import com.openbank.tax.domain.returns.ReturnHistoryFilter
 import com.openbank.tax.domain.returns.ReturnStatus
 import com.openbank.tax.domain.returns.StatutoryReturn
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.confirmVerified
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -53,6 +55,8 @@ class StatutoryReturnHistoryServiceTest {
                     (r.assembledAt == after.assembledAt && r.id < after.id)
             }
             .take(limit)
+
+        override suspend fun allHeaders() = rows
 
         override suspend fun revisions(
             catalogueId: String,
@@ -105,5 +109,24 @@ class StatutoryReturnHistoryServiceTest {
             .isInstanceOf(IllegalArgumentException::class.java)
         assertThatThrownBy { runBlocking { service.page(ReturnHistoryFilter(), null, 201) } }
             .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    /**
+     * The deprecated unpaged list used to go through the lifecycle repository, which loads every
+     * line of every revision (one query per revision) only for the response to drop them. It must
+     * now be a single header-only read and never touch the lifecycle side at all.
+     */
+    @Test
+    fun `the unpaged list reads headers once and never loads lines through the lifecycle`(): Unit = runBlocking {
+        val headers = mockk<StatutoryReturnHistoryRepository>()
+        val strictLifecycle = mockk<StatutoryReturnService>()
+        coEvery { headers.allHeaders() } returns rows
+
+        val listed = StatutoryReturnHistoryService(headers, strictLifecycle).all()
+
+        assertThat(listed).isEqualTo(rows)
+        assertThat(listed).allSatisfy { assertThat(it.lines).isEmpty() }
+        coVerify(exactly = 1) { headers.allHeaders() }
+        confirmVerified(headers, strictLifecycle)
     }
 }
