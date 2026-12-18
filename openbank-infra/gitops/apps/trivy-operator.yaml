@@ -3,9 +3,9 @@
 # Replaces the nightly Grype CronJob of ADR-0079 (components/infra-vuln-scanner) as the
 # source of "what runs and what is in it". The operator watches workloads, scans each new
 # image digest once, and re-scans on its own TTL, so a CVE published after the deploy shows
-# up without anyone re-releasing anything. Results land as VulnerabilityReport CRs and as
-# Prometheus metrics (trivy_vulnerability_id, one series per CVE x workload), which is what
-# the admin-ui posture badge reads (ADR-0408 D3) and what VulnPostureStale alerts on.
+# up without anyone re-releasing anything. Results land as VulnerabilityReport CRs, which the
+# admin-ui posture reads (ADR-0408 D3). Prometheus gets only health and per-image totals, for
+# coverage and the VulnPosture alerts.
 #
 # Scope is deliberately narrow: vulnerability scanning only. Config audit, RBAC, infra and
 # exposed-secret scanners stay off: Kyverno (ADR-0081) and the CI gates already own those
@@ -61,7 +61,9 @@ spec:
           exposedSecretScannerEnabled: false
           sbomGenerationEnabled: false
           builtInTrivyServer: true
-          metricsVulnIdEnabled: true
+          # One series per CVE and workload: ~140k series at full coverage, which exhausted the
+          # memory of the sandbox Prometheus. The findings are read from the reports instead.
+          metricsVulnIdEnabled: false
         trivy:
           image:
             registry: mirror.gcr.io
@@ -91,8 +93,7 @@ spec:
         serviceMonitor:
           enabled: true
         resources:
-          # One series per CVE x workload (metricsVulnIdEnabled): ~70k series need ~660Mi at
-          # full coverage, so 512Mi was OOMKilled in a loop once the reports filled in.
+          # The operator caches every report; 512Mi was OOMKilled in a loop once they filled in.
           requests: { cpu: 100m, memory: 768Mi }
           limits: { cpu: "1", memory: 2Gi }
   destination:
