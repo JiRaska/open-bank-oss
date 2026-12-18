@@ -77,6 +77,23 @@ class UserRoleParity(unittest.TestCase):
                 self.assertIn(name, err)
                 self.assertIn(name, rep["realms"]["openbank-customers"]["undeclaredServiceAccountGrants"])
 
+    def test_restricted_clients_map_the_client_roles_their_account_holds(self):
+        """With fullScopeAllowed false a held role reaches the token only through a scope mapping.
+        Without it Keycloak answers 403 although the account holds the role."""
+        for template in (TEMPLATE, CUSTOMERS_TEMPLATE):
+            doc = json.loads(template.read_text())
+            restricted = {c["clientId"] for c in doc["clients"] if c.get("fullScopeAllowed") is False}
+            mapped = {(m.get("client"), owner, role)
+                      for owner, ms in (doc.get("clientScopeMappings") or {}).items()
+                      for m in ms for role in m["roles"]}
+            held = {(u["serviceAccountClientId"], owner, role)
+                    for u in doc["users"] if u.get("serviceAccountClientId") in restricted
+                    for owner, roles in (u.get("clientRoles") or {}).items() for role in roles}
+            with self.subTest(template=template.name):
+                self.assertEqual(held - mapped, set())
+                if template == CUSTOMERS_TEMPLATE:
+                    self.assertTrue(held, "no subject: the check would pass vacuously")
+
     def test_template_shaped_snapshot_is_clean(self):
         rc, err, rep = run(template_snapshot())
         self.assertEqual(rc, 0, err)

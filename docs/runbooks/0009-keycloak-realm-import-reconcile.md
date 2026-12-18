@@ -93,16 +93,8 @@ survives in it.
    (`es-*-oidc.yaml`) must use the SAME value, or the cold-started realm issues a
    secret the service does not present.
 
-   **Two confidential clients in the customers template have no secret field at
-   all** — `customer-edge-admin` and `openbank-edge-webauthn` are
-   `publicClient: false` and carry neither a literal nor a `__PLACEHOLDER__`. On
-   import Keycloak generates a random secret for each, so a cold-started realm would
-   issue credentials neither service presents. (The two secret-less clients in the
-   `openbank` template, `openbank-grafana` and `apicurio-registry`, are
-   `publicClient: true` and correct as they stand.) Add placeholders for those two
-   in the same change as the reconcile, or the customers realm is reproducible in
-   name only. This is a template defect the reconcile surfaces; it is not caused by
-   it.
+   `openbank-grafana` and `apicurio-registry` carry no secret because they are
+   `publicClient: true`. Any other client without one gets a random secret on import.
 
 4. **Render and verify against a LOCAL Keycloak before writing anything to
    Vault — use `openbank-infra/scripts/render-verify-keycloak-realm-import.sh`,
