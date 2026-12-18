@@ -71,8 +71,10 @@ spec:
         serviceMonitor:
           enabled: true
         resources:
-          requests: { cpu: 50m, memory: 128Mi }
-          limits: { cpu: 500m, memory: 512Mi }
+          # One series per CVE x workload (metricsVulnIdEnabled): ~70k series need ~660Mi at
+          # full coverage, so 512Mi was OOMKilled in a loop once the reports filled in.
+          requests: { cpu: 100m, memory: 768Mi }
+          limits: { cpu: "1", memory: 2Gi }
   destination:
     server: https://kubernetes.default.svc
     namespace: trivy-system
