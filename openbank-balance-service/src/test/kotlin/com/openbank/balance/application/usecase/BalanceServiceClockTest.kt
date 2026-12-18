@@ -7,6 +7,7 @@ import com.openbank.balance.application.port.out.BalanceMovementPort
 import com.openbank.balance.application.port.out.BalanceRepository
 import com.openbank.balance.application.port.out.HoldRepository
 import com.openbank.balance.domain.model.Balance
+import com.openbank.balance.domain.model.BalanceHold
 import com.openbank.libs.domain.money.Money
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -71,6 +72,9 @@ class BalanceServiceClockTest {
         // the stub has to exist or mockk fails the call rather than the assertion.
         coEvery { holdRepo.findByNaturalKey(any(), any(), any()) } returns null
         // #8510: the reservation + hold + event go through ONE transactional repository method.
+        coEvery { holdRepo.withReservationLock(any(), any(), any()) } coAnswers {
+            thirdArg<suspend () -> BalanceHold>()()
+        }
         coEvery { holdRepo.saveWithEvent(any(), any(), any()) } answers { firstArg() }
 
         val result = service.placeHold(

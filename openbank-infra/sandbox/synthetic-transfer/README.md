@@ -53,7 +53,9 @@ dedicated customer identity and enables the dedicated verifier in the sandbox is
 credential delivered through the fixture Secret.
 
 The standalone `customer-persona.json` declares an unbound, disabled transfer client without a
-secret. The shared customer realm has no transfer-customer secret dependency. After the fixture owner approves
+secret. Its access token carries the `openbank-edge` custom audience; the shared customers realm
+does not declare an `openbank-edge` client for a client-linked audience mapper. The shared customer
+realm has no transfer-customer secret dependency. After the fixture owner approves
 sandbox provisioning, use
 `openbank-infra/scripts/provision-synthetic-customer.sh` with `PERSONA=transfer`,
 `ENABLE_TRANSFER_PERSONA=1`, the existing dedicated `SYNTHETIC_PARTY_ID`, and the approved

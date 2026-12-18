@@ -4,6 +4,8 @@
 
 package com.openbank.finrep.infrastructure.persistence
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.finrep.application.port.out.SupervisorySubmissionHistoryRepository
 import com.openbank.finrep.application.port.out.SupervisorySubmissionRepository
 import com.openbank.finrep.domain.model.SubmissionAcknowledgement
@@ -12,8 +14,10 @@ import com.openbank.finrep.domain.model.SubmissionHistoryCursor
 import com.openbank.finrep.domain.model.SubmissionHistoryFilter
 import com.openbank.finrep.domain.model.SubmissionKey
 import com.openbank.finrep.domain.model.SubmissionState
+import com.openbank.finrep.domain.model.SubmissionValidationFailure
 import com.openbank.finrep.domain.model.SupervisorySubmission
 import com.openbank.finrep.domain.model.TransportOutcome
+import com.openbank.finrep.domain.model.ValidationFailure
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheEntityBase
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepositoryBase
@@ -104,6 +108,16 @@ class SubmissionEntity : PanacheEntityBase {
 
     @Column(name = "claim_id")
     var claimId: UUID? = null
+
+    /** JSON array of {ruleId, message}: the rules the last blocked package attempt failed. */
+    @Column(name = "validation_failures")
+    var validationFailures: String? = null
+
+    @Column(name = "validation_failed_by")
+    var validationFailedBy: String? = null
+
+    @Column(name = "validation_failed_at")
+    var validationFailedAt: Instant? = null
 }
 
 @Entity
@@ -177,16 +191,23 @@ class PanacheSupervisorySubmissionRepository(
         }
     }.awaitSuspending().map { it.toDomain() }
 
-    override suspend fun approve(next: SupervisorySubmission): Boolean = Panache.withTransaction {
-        submissions.update(
-            "state = 'APPROVED', approvedBy = ?2, approvedAt = ?3 where id = ?1 and state = 'PACKAGED' " +
-                "and packageHash = ?4",
-            next.id,
-            requireNotNull(next.approvedBy),
-            requireNotNull(next.approvedAt),
-            requireNotNull(next.packageHash),
-        )
-    }.awaitSuspending() == 1
+    override suspend fun transition(from: SupervisorySubmission, next: SupervisorySubmission): Boolean =
+        Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                session.find(SubmissionEntity::class.java, from.id, LockMode.PESSIMISTIC_WRITE).flatMap { row ->
+                    // validationFailedAt tells two blocked attempts apart: state and hash alone do not.
+                    val unchanged = row != null &&
+                        row.state == from.state.name &&
+                        row.packageHash == from.packageHash &&
+                        row.validationFailedAt == from.validationFailure?.at
+                    if (!unchanged) {
+                        Uni.createFrom().item(false)
+                    } else {
+                        session.merge(next.toEntity()).map { true }
+                    }
+                }
+            }
+        }.awaitSuspending()
 
     override suspend fun save(submission: SupervisorySubmission): SupervisorySubmission = Panache.withTransaction {
         Panache.getSession().flatMap { it.merge(submission.toEntity()) }
@@ -355,6 +376,19 @@ private fun SupervisorySubmission.toEntity() = SubmissionEntity().also {
     it.ackRecordedAt = acknowledgement?.recordedAt
     it.claimedAt = claimedAt
     it.claimId = claimId
+    it.validationFailures = validationFailure?.let { f -> FAILURES_JSON.writeValueAsString(f.failures) }
+    it.validationFailedBy = validationFailure?.by
+    it.validationFailedAt = validationFailure?.at
+}
+
+private val FAILURES_JSON = jacksonObjectMapper()
+
+private fun SubmissionEntity.validationFailureOrNull(): SubmissionValidationFailure? = validationFailures?.let {
+    SubmissionValidationFailure(
+        failures = FAILURES_JSON.readValue<List<ValidationFailure>>(it),
+        by = requireNotNull(validationFailedBy),
+        at = requireNotNull(validationFailedAt),
+    )
 }
 
 private fun SubmissionEntity.toDomain() = SupervisorySubmission(
@@ -375,6 +409,7 @@ private fun SubmissionEntity.toDomain() = SupervisorySubmission(
     transportReference = transportReference,
     claimedAt = claimedAt,
     claimId = claimId,
+    validationFailure = validationFailureOrNull(),
     acknowledgement = ackReference?.let {
         SubmissionAcknowledgement(
             accepted = requireNotNull(ackAccepted),

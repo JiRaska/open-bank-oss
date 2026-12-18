@@ -4,6 +4,7 @@
 
 package com.openbank.billing.infrastructure.persistence.entity
 
+import com.openbank.billing.domain.FeeLedgerProtocol
 import com.openbank.billing.domain.PostingStatus
 import com.openbank.libs.domain.identifiers.Ids
 import io.quarkus.hibernate.reactive.panache.PanacheEntityBase
@@ -106,6 +107,13 @@ class AssessedFeeEntity : PanacheEntityBase() {
     @Column(name = "posting_status", nullable = false)
     @Enumerated(EnumType.STRING)
     lateinit var postingStatus: PostingStatus
+
+    @Column(name = "ledger_protocol", length = 16, nullable = false)
+    @Enumerated(EnumType.STRING)
+    var ledgerProtocol: FeeLedgerProtocol = FeeLedgerProtocol.LEGACY
+
+    @Column(name = "ledger_synthetic", nullable = false)
+    var ledgerSynthetic: Boolean = false
 
     @Column(name = "journal_id", columnDefinition = "uuid")
     var journalId: UUID? = null
