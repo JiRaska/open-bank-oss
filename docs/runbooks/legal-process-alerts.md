@@ -199,6 +199,21 @@ during debugging or repair in the sandbox, where the elevation flag is enabled.
    `POST /api/v1/admin-elevations/current/end`.
 3. Preserve the append-only, hash-chained audit log.
 
+## LegalAdminElevationRestrictedInUse
+
+Critical. Legal Process admitted at least one request under an ADR-0406 D7 restricted
+(tipping-off) elevation: a second person approved it, and it lasts at most 30 minutes. The alert
+deliberately names no case, subject or person, because a page that did would itself be tipping-off.
+Do not add those details to an incident, a chat message or a ticket title.
+
+1. Read `legal_admin_elevation_log` for recent `REQUEST` rows with `restricted = true`. Each row
+   carries the touched `case_id` (where the request had one) and never content.
+2. Confirm that the requester and approver are different people and that the ticket justifies
+   restricted access. If it does not, treat it as suspected misuse and escalate through the
+   restricted legal channel only.
+3. If the elevation is still open and no longer needed, have the administrator end it through
+   `POST /api/v1/admin-elevations/current/end`. Preserve the append-only, hash-chained log.
+
 ## LegalAdminElevationAnchorVerificationFailed
 
 The production verifier recomputes the local hash chain and compares its exact head with the

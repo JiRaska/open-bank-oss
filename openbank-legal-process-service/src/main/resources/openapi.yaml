@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.11.0
+  version: 1.12.0
 security:
   - operatorToken: []
 paths:
@@ -854,6 +854,13 @@ components:
           minItems: 1
           items: {type: string, enum: [ROLE_LEGAL_INTAKE, ROLE_LEGAL_OFFICER, ROLE_LEGAL_APPROVER, ROLE_LEGAL_COUNSEL, ROLE_LEGAL_SUPERVISOR]}
         access: {type: string, enum: [READ, WRITE]}
+        restricted:
+          type: boolean
+          default: false
+          description: >-
+            ADR-0406 D7: request the restricted (tipping-off) scope. Never implied by WRITE or by a
+            legal role. Always needs a second admin's approval, in every environment, and is
+            granted for at most 30 minutes.
     AdminElevation:
       type: object
       required: [id, subject, roles, access, reason, ticketRef, status, requestedAt]
@@ -869,6 +876,7 @@ components:
         approvedBy: {type: [string, "null"]}
         grantedAt: {type: [string, "null"], format: date-time}
         expiresAt: {type: [string, "null"], format: date-time}
+        restricted: {type: boolean}
     AdminElevationConfig:
       type: object
       required: [enabled, requireApproval, ttlMinutes, elevatableRoles]
@@ -877,6 +885,8 @@ components:
         requireApproval: {type: boolean}
         ttlMinutes: {type: integer}
         elevatableRoles: {type: array, items: {type: string}}
+        restrictedTtlMinutes: {type: integer}
+        restrictedRequiresApproval: {type: boolean}
     LegalRestrictionScope:
       type: object
       additionalProperties: false

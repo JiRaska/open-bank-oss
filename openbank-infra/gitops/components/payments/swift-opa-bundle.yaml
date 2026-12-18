@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: swift-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "5e06fcc91f45aa08"
+    openbank.tech/policy-checksum: "df1682f85a7e7ae6"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -931,8 +931,12 @@ data:
     #  - a machine principal can never act under an elevation;
     #  - missing or malformed policy data or elevation attributes deny elevated application actions;
     #  - an expired elevation is refused, whatever the service cached;
-    #  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, open question in
-    #    the ADR) is refused even when elevated;
+    #  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces) is refused even when
+    #    elevated, UNLESS it is also in admin_elevation.restricted.actions and the elevation carries a
+    #    live, second-person-approved restricted scope (ADR-0406 D7, owner decision 2026-12-18);
+    #  - a restricted scope (the explicit flag, or legal:restricted on the principal) that is not
+    #    approved by another person, or is older than admin_elevation.restricted.ttl_minutes, denies
+    #    every elevated application action: restricted is never implied by WRITE or by a legal role;
     #  - a READ elevation reaches only admin_elevation.read_actions (fail closed: an unlisted action
     #    counts as a write), plus the five lifecycle actions so the admin can always END it.
     # ---------------------------------------------------------------------------------------
@@ -1005,6 +1009,7 @@ data:
     	admin_elevated
     	not input.action in admin_elevation_lifecycle_actions
     	input.action in data.rules.admin_elevation.excluded_actions
+    	not admin_elevation_restricted_action_open
     }
 
     prohibited if {
@@ -1012,6 +1017,52 @@ data:
     	input.attributes.admin_elevation_access == "READ"
     	not input.action in admin_elevation_lifecycle_actions
     	not input.action in data.rules.admin_elevation.read_actions
+    	not admin_elevation_restricted_read_open
+    }
+
+    # ADR-0406 D7: the restricted (tipping-off) scope. Hard ceiling 30 minutes even if the data says more.
+    admin_elevation_restricted_max_ttl_minutes := 30
+
+    admin_elevation_restricted_ttl_seconds := ttl * 60 if {
+    	ttl := data.rules.admin_elevation.restricted.ttl_minutes
+    	is_number(ttl)
+    	ttl > 0
+    	ttl <= admin_elevation_restricted_max_ttl_minutes
+    }
+
+    admin_elevation_restricted_requested if input.attributes.admin_elevation_restricted == true
+
+    admin_elevation_restricted_requested if "legal:restricted" in input.principal.roles
+
+    # Live restricted scope: an ordinary live elevation, explicitly flagged restricted, approved by a
+    # second person (in every environment), and still within the restricted TTL from its grant.
+    admin_elevation_restricted_live if {
+    	admin_elevation_live
+    	attrs := input.attributes
+    	attrs.admin_elevation_restricted == true
+    	attrs.admin_elevation_approved == true
+    	is_number(attrs.admin_elevation_granted_at)
+
+    	# admin_elevation_live already requires now < expires_at, so bounding expires_at by the ceiling
+    	# is what makes "older than the restricted TTL" a deny (a separate now < ceiling would be implied).
+    	attrs.admin_elevation_expires_at <= attrs.admin_elevation_granted_at + admin_elevation_restricted_ttl_seconds
+    }
+
+    admin_elevation_restricted_action_open if {
+    	admin_elevation_restricted_live
+    	input.action in data.rules.admin_elevation.restricted.actions
+    }
+
+    admin_elevation_restricted_read_open if {
+    	admin_elevation_restricted_live
+    	input.action in data.rules.admin_elevation.restricted.read_actions
+    }
+
+    prohibited if {
+    	admin_elevated
+    	not input.action in admin_elevation_lifecycle_actions
+    	admin_elevation_restricted_requested
+    	not admin_elevation_restricted_live
     }
   swift_rest_ext.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2379,10 +2430,21 @@ data:
         - legal.case.inspect
         - legal.case.timeline.inspect
         - account.protected.read
-      # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
-      # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
+      # Refused under an ordinary elevation: tipping-off and AML surfaces. Resolved by the owner on
+      # 2026-12-18 (ADR-0406 D7): admitted ONLY under the separate restricted scope below.
       excluded_actions:
         - legal.court-notification.unmatched.read
+      # The restricted (tipping-off) scope: an explicit `restricted: true` on the request, never implied
+      # by WRITE or by a legal role; always second-person approved, sandbox included; at most 30 minutes
+      # (rest.rego also hard-caps 30). rest.rego READS ttl_minutes, actions and read_actions.
+      restricted:
+        ttl_minutes: 30
+        # excluded_actions a live, approved restricted scope re-opens.
+        actions:
+          - legal.court-notification.unmatched.read
+        # Extra actions a READ restricted scope reaches (a read of the restricted surface).
+        read_actions:
+          - legal.court-notification.unmatched.read
 
     step_up:
       gate: step-up-actions

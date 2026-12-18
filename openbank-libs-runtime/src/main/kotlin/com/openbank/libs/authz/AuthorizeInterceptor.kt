@@ -578,6 +578,12 @@ internal fun adminElevationAttributes(identity: SecurityIdentity?): Map<String, 
         (raw["roles"] as? Collection<*>)?.takeIf { roles -> roles.all { it is String } }
             ?.let { put("admin_elevation_roles", it.toList()) }
         (raw["access"] as? String)?.let { put("admin_elevation_access", it) }
+        // Restricted (tipping-off) scope, ADR-0406 D7: forwarded only as booleans/epoch seconds the
+        // service read from its own row. Absent or malformed ⇒ not restricted (the policy then keeps
+        // every tipping-off action vetoed), never "restricted by default".
+        (raw["restricted"] as? Boolean)?.let { put("admin_elevation_restricted", it) }
+        (raw["approved"] as? Boolean)?.let { put("admin_elevation_approved", it) }
+        (raw["granted_at"] as? Long)?.let { put("admin_elevation_granted_at", it) }
     }
 }
 

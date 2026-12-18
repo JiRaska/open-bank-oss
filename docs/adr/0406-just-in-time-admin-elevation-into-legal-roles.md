@@ -8,7 +8,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [authz, security, admin-ui, audit]
-summary: "An ADMIN may take over named ADR-0397 legal roles for a fixed 60-minute TTL with a reason and ticket, from a server-side record OPA vetoes via input; every use is hash-chain audited and alerted. Sandbox on, prod off by gate."
+summary: "An ADMIN may take over named ADR-0397 legal roles for a fixed 60-minute TTL with a reason and ticket, from a server-side record OPA vetoes via input; every use is hash-chain audited and alerted. Tipping-off scope only via an explicit, second-approved 30-minute restricted flag. Sandbox on, prod off by gate."
 ---
 
 # ADR-0406 — Just-in-time admin elevation into legal roles
@@ -53,7 +53,7 @@ malformed is a 400. One open elevation per admin.
 The TTL is fixed by config (`openbank.authz.admin-elevation.ttl`, 60 minutes, capped at 60 — the
 service refuses to start with more). It starts at grant, not at request. Elevatable roles are
 `ROLE_LEGAL_INTAKE`, `_OFFICER`, `_APPROVER`, `_COUNSEL`, `_SUPERVISOR`; `legal:restricted` is
-never elevatable. `READ` reaches only `rules.yaml: admin_elevation.read_actions`; an unlisted
+never an elevatable *role* (it is reachable only through the separate scope in D7). `READ` reaches only `rules.yaml: admin_elevation.read_actions`; an unlisted
 action counts as a write (fail closed). Second-person approval is a per-environment flag
 (`openbank.authz.admin-elevation.require-approval`, default **true**): the request is then
 `PENDING_APPROVAL` until a *different* ADMIN approves it (maker ≠ checker, also a table CHECK).
@@ -111,17 +111,43 @@ and, while elevated, a banner on every page with a live countdown to expiry and 
 button. The console widens the legal pages only while the service reports a live elevation; the
 service remains the control.
 
-### D7. Tipping-off and AML stay excluded
+### D7. Tipping-off and AML: a separate restricted scope
 
-`legal:restricted` (criminal-seizure, FIU and other tipping-off bases) is not elevatable, and
+`legal:restricted` (criminal seizures, AML-restricted cases, FIU and other tipping-off bases) and
 `rules.yaml: admin_elevation.excluded_actions` (today `legal.court-notification.unmatched.read`)
-is refused even under a WRITE elevation. See Open questions.
+stay closed to an ordinary elevation, READ or WRITE. They open only under a separate, stricter
+**restricted scope** (owner decision 2026-12-18, Open question 1):
+
+- **Explicit.** `restricted: true` on the request. It is never implied by `WRITE` or by any legal
+  role, and an elevation that names `legal:restricted` as a role is still a 400.
+- **Second person, every environment.** A restricted request is always `PENDING_APPROVAL` until a
+  *different* ADMIN approves it, sandbox included. This is per scope and independent of
+  `require-approval` (which still governs the ordinary scope). The store refuses a self-granted
+  restricted row; the table refuses an active one without a different approver; the augmentor adds
+  `legal:restricted` only for an approved one; `rest.rego` vetoes every elevated application action
+  while the restricted flag (or `legal:restricted` on the principal) lacks a forwarded approval.
+- **30 minutes.** `openbank.authz.admin-elevation.restricted-ttl` (default and cap 30 minutes, never
+  longer than the ordinary TTL), enforced by the service, a table CHECK, and `rest.rego`, which
+  hard-caps `rules.yaml: admin_elevation.restricted.ttl_minutes` at 30 and bounds the forwarded
+  expiry by the forwarded grant time.
+- **Machines never.** The existing machine veto applies unchanged.
+- **Critical, content-free alert.** Each admitted restricted request increments an unlabelled
+  counter; `LegalAdminElevationRestrictedInUse` pages as `critical` with a static summary that
+  names no case, subject or person (`critical-alert-egress`).
+- **Case id, never content.** Each restricted `REQUEST` log row carries the `caseId` path parameter
+  it touched, inside the hash chain. Nothing from a query string, body or response is recorded.
+- **UI.** The admin-ui banner marks a restricted elevation "Restricted"; the request form offers it
+  only as a separate, unticked checkbox that states the approval and TTL.
+
+`admin_elevation.restricted.actions` lists the excluded actions the scope re-opens; a READ
+restricted scope additionally reaches `admin_elevation.restricted.read_actions`.
 
 ## Open questions
 
-1. **Tipping-off and AML scopes (owner decision).** Should an elevation ever reach
-   `legal:restricted` or AML-sourced restrictions? Default here: no. Admitting them would need a
-   separate, stricter elevation (mandatory second approver in every environment, shorter TTL).
+1. ~~**Tipping-off and AML scopes (owner decision).** Should an elevation ever reach
+   `legal:restricted` or AML-sourced restrictions?~~ Resolved by the owner on 2026-12-18: include
+   them, under the separate restricted scope of D7 (explicit flag, second approver in every
+   environment, 30-minute TTL, critical alert, case-id audit).
 2. ~~Should the log also be forwarded into audit-service's ADR-0133 chain?~~ Resolved by D4:
    every post-V14 commitment is chained and watermarked there; legacy chains without an exact
    independent watermark deliberately fail verification rather than being silently blessed.
@@ -150,6 +176,9 @@ is refused even under a WRITE elevation. See Open questions.
 - READ scope is enforced by OPA, so it depends on `AUTHZ_ENFORCE=true` (true in the deployed
   legal-process manifest); with enforcement advisory a READ elevation can write.
 - One extra indexed query per ADMIN request in legal-process while the flag is on.
+- The restricted scope (D7) lets one administrator, with a second one's approval, see tipping-off
+  cases for up to 30 minutes. That residual risk is accepted by the owner and is bounded by the
+  approval, the TTL, the critical alert and the per-case audit, not eliminated.
 - Slice 1 covers legal-process only; protected accounts (account-service) and funds release need
   the same augmentor there (slice 2).
 
@@ -160,7 +189,9 @@ is refused even under a WRITE elevation. See Open questions.
 
 - `python3 .github/scripts/check-admin-elevation-prod-disabled.py` exits 0 on `main`.
 - `opa test openbank-libs/governance/policies openbank-infra/opa/policies openbank-infra/gitops/components/legal-process/legal_process_rest_ext*.rego`
-  passes, including `test_expired_elevation_is_denied` and `test_machine_can_never_request_elevation`.
+  passes, including `test_expired_elevation_is_denied`, `test_machine_can_never_request_elevation`
+  and the D7 `test_restricted_*` cases (denied without the flag, without approval, after 30 minutes,
+  to machines; allowed with flag and approval).
 - `git grep -l AdminElevationAugmentor -- 'openbank-*/src/main'` lists legal-process today; slice 2
   adds account-service and balance-service.
 

@@ -42,6 +42,7 @@ internal class AdminElevationAuditFilter : ContainerRequestFilter {
                 elevationSubject(identity).orEmpty(),
                 request.method,
                 request.uriInfo.path,
+                if (elevation.restricted) caseIdOf(request) else null,
             )
             if (!admitted) {
                 request.abortWith(Response.status(Response.Status.FORBIDDEN).build())
@@ -53,9 +54,18 @@ internal class AdminElevationAuditFilter : ContainerRequestFilter {
             return
         }
         metrics.admitted(elevation.access)
+        if (elevation.restrictedGranted()) metrics.restrictedAdmitted()
     }
 
-    private companion object {
+    internal companion object {
+        /**
+         * The case a restricted read touched, for the audit row (ADR-0406 D7): the `caseId` path
+         * parameter only, and only when it is a UUID. Never a query string, a body or a response.
+         */
+        fun caseIdOf(request: ContainerRequestContext): java.util.UUID? =
+            request.uriInfo.pathParameters?.getFirst("caseId")
+                ?.let { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
+
         val log: Logger = Logger.getLogger(AdminElevationAuditFilter::class.java)
     }
 }

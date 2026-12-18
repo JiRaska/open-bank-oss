@@ -29,6 +29,7 @@ constructor(
     @JsonProperty("ticketRef") val ticketRef: String?,
     @JsonProperty("roles") val roles: List<String>?,
     @JsonProperty("access") val access: String?,
+    @JsonProperty("restricted") val restricted: Boolean? = null,
 )
 
 internal data class ElevationConfig(
@@ -36,6 +37,9 @@ internal data class ElevationConfig(
     val requireApproval: Boolean,
     val ttlMinutes: Long,
     val elevatableRoles: List<String>,
+    val restrictedTtlMinutes: Long,
+    /** Always true: restricted access needs a second person in every environment (ADR-0406 D7). */
+    val restrictedRequiresApproval: Boolean = true,
 )
 
 /**
@@ -64,6 +68,7 @@ internal class AdminElevationResource(
                     settings.requireApproval,
                     settings.ttl.toMinutes(),
                     ELEVATABLE_ROLES.toList(),
+                    settings.ttlFor(restricted = true).toMinutes(),
                 ),
             ),
         )
@@ -83,14 +88,21 @@ internal class AdminElevationResource(
     fun request(body: ElevationRequestBody?): Response {
         val subject = admin()
         val request = try {
-            ElevationRequest.validate(body?.reason, body?.ticketRef, body?.roles, body?.access)
+            ElevationRequest.validate(body?.reason, body?.ticketRef, body?.roles, body?.access, body?.restricted)
         } catch (e: IllegalArgumentException) {
             throw BadRequestException(e.message, e)
         }
         return conflictAware {
             Response.status(
                 Response.Status.CREATED,
-            ).entity(store.request(subject, request, settings.requireApproval, settings.ttl))
+            ).entity(
+                store.request(
+                    subject,
+                    request,
+                    settings.approvalRequired(request.restricted),
+                    settings.ttlFor(request.restricted),
+                ),
+            )
         }
     }
 
@@ -107,10 +119,10 @@ internal class AdminElevationResource(
     @Authorize(action = "legal.admin-elevation.approve")
     fun approve(@PathParam("elevationId") id: UUID): Response {
         val approver = admin()
-        if (!settings.requireApproval) throw NotFoundException()
         return conflictAware {
             try {
-                Response.ok(store.approve(id, approver, settings.ttl))
+                // A restricted request is approvable even where ordinary approval is switched off.
+                Response.ok(store.approve(id, approver, settings))
             } catch (e: NoSuchElementException) {
                 throw NotFoundException(e)
             }

@@ -28,6 +28,8 @@ export const elevationSchema = z.object({
   grantedAt: z.string().nullable().optional(),
   // Null while PENDING_APPROVAL: the TTL starts at grant (ADR-0406 D2).
   expiresAt: z.string().nullable(),
+  // ADR-0406 D7: the explicit tipping-off scope. Absent from an older service means not restricted.
+  restricted: z.boolean().optional().default(false),
 })
 export type Elevation = z.infer<typeof elevationSchema>
 
@@ -36,10 +38,15 @@ export const elevationConfigSchema = z.object({
   requireApproval: z.boolean(),
   ttlMinutes: z.number(),
   elevatableRoles: z.array(z.string()),
+  restrictedTtlMinutes: z.number().optional(),
 })
 export type ElevationConfig = z.infer<typeof elevationConfigSchema>
 
-export type ElevationRequest = { reason: string; ticketRef: string; roles: string[]; access: 'READ' | 'WRITE' }
+export type ElevationRequest = {
+  reason: string; ticketRef: string; roles: string[]; access: 'READ' | 'WRITE'
+  /** ADR-0406 D7: explicit opt-in only; always needs a second person's approval, 30 min max. */
+  restricted?: boolean
+}
 export type ElevationRequestError = 'reason' | 'ticket' | 'roles' | 'access'
 
 /** Client-side mirror of the service's 400 rules; the service validates again. */

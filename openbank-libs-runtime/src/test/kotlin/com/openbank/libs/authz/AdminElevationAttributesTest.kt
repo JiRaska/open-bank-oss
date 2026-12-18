@@ -61,6 +61,36 @@ class AdminElevationAttributesTest {
     }
 
     @Test
+    fun `a restricted elevation forwards its restricted, approved and granted_at facts`() {
+        val attrs = adminElevationAttributes(
+            identity(
+                mapOf(
+                    "id" to "e-1",
+                    "expires_at" to 1_900_001_800L,
+                    "roles" to listOf("ROLE_LEGAL_SUPERVISOR"),
+                    "access" to "READ",
+                    "restricted" to true,
+                    "approved" to true,
+                    "granted_at" to 1_900_000_000L,
+                ),
+            ),
+        )
+        assertEquals(true, attrs["admin_elevation_restricted"])
+        assertEquals(true, attrs["admin_elevation_approved"])
+        assertEquals(1_900_000_000L, attrs["admin_elevation_granted_at"])
+    }
+
+    @Test
+    fun `malformed restricted facts are dropped, never coerced to true`() {
+        val attrs = adminElevationAttributes(
+            identity(mapOf("id" to "e-1", "restricted" to "true", "approved" to 1, "granted_at" to "now")),
+        )
+        assertFalse(attrs.containsKey("admin_elevation_restricted"))
+        assertFalse(attrs.containsKey("admin_elevation_approved"))
+        assertFalse(attrs.containsKey("admin_elevation_granted_at"))
+    }
+
+    @Test
     fun `an identity that cannot answer getAttribute is treated as not elevated`() {
         val strict = io.mockk.mockk<io.quarkus.security.identity.SecurityIdentity>()
         assertEquals(emptyMap<String, Any?>(), adminElevationAttributes(strict))

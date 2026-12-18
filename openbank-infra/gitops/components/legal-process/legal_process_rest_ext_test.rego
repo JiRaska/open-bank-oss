@@ -888,3 +888,44 @@ test_unknown_lifecycle_action_is_not_granted_to_admin if {
 	not allow with input as elev_req(admin, "legal.admin-elevation.unknown", {})
 	not allow with input as elev_req(admin, "legal.admin-elevation.end.unknown", {})
 }
+
+# --- ADR-0406 D7 restricted (tipping-off) scope, against the REAL legal-staff grant ---------------
+elev_restricted_rules := object.union(elev_rules, {"restricted": {"ttl_minutes": 30, "actions": ["legal.court-notification.unmatched.read"], "read_actions": ["legal.court-notification.unmatched.read"]}})
+
+restricted_attrs(access, granted_at, approved, flag) := {
+	"admin_elevation_id": "e-1",
+	"admin_elevation_expires_at": granted_at + 1800,
+	"admin_elevation_access": access,
+	"admin_elevation_roles": ["ROLE_LEGAL_SUPERVISOR"],
+	"admin_elevation_restricted": flag,
+	"admin_elevation_approved": approved,
+	"admin_elevation_granted_at": granted_at,
+}
+
+restricted_admin := elevated(["ROLE_LEGAL_SUPERVISOR", "legal:restricted"], "READ", 0)
+
+test_restricted_scope_with_flag_and_approval_reads_unmatched if {
+	allow with input as elev_req(restricted_admin, "legal.court-notification.unmatched.read", restricted_attrs("READ", elev_now - 60, true, true))
+		with data.rules.admin_elevation as elev_restricted_rules
+}
+
+test_restricted_scope_without_flag_is_denied if {
+	not allow with input as elev_req(elevated(["ROLE_LEGAL_SUPERVISOR"], "WRITE", 0), "legal.court-notification.unmatched.read", restricted_attrs("WRITE", elev_now - 60, true, false))
+		with data.rules.admin_elevation as elev_restricted_rules
+}
+
+test_restricted_scope_without_approval_is_denied if {
+	not allow with input as elev_req(restricted_admin, "legal.court-notification.unmatched.read", restricted_attrs("READ", elev_now - 60, false, true))
+		with data.rules.admin_elevation as elev_restricted_rules
+}
+
+test_restricted_scope_after_30_minutes_is_denied if {
+	not allow with input as elev_req(restricted_admin, "legal.court-notification.unmatched.read", restricted_attrs("READ", elev_now - 1801, true, true))
+		with data.rules.admin_elevation as elev_restricted_rules
+}
+
+test_restricted_scope_machine_is_denied if {
+	machine := object.union(admin_machine, {"roles": ["ROLE_ADMIN", "ROLE_LEGAL_SUPERVISOR", "legal:restricted"]})
+	not allow with input as elev_req(machine, "legal.court-notification.unmatched.read", restricted_attrs("READ", elev_now - 60, true, true))
+		with data.rules.admin_elevation as elev_restricted_rules
+}

@@ -37,6 +37,8 @@ internal class PostgresAdminElevationStore(
 
     fun request(subject: String, request: ElevationRequest, requireApproval: Boolean, ttl: Duration): AdminElevation =
         transaction { db ->
+            // ADR-0406 D7: a restricted scope is never self-granted, whatever the caller passed.
+            check(!request.restricted || requireApproval) { "a restricted elevation always requires approval" }
             if (open(db, subject) != null) throw ElevationConflictException("an elevation is already open")
             val now = Instant.now(clock)
             val id = Ids.newId()
@@ -44,8 +46,8 @@ internal class PostgresAdminElevationStore(
             db.prepareStatement(
                 """
                 INSERT INTO legal_admin_elevation
-                  (elevation_id, subject, roles, access, reason, ticket_ref, status, requested_at, granted_at, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  (elevation_id, subject, roles, access, reason, ticket_ref, status, requested_at, granted_at, expires_at, restricted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
             ).use {
                 it.setObject(1, id)
@@ -61,6 +63,7 @@ internal class PostgresAdminElevationStore(
                 it.setTimestamp(8, Timestamp.from(now))
                 it.setTimestamp(9, granted?.let(Timestamp::from))
                 it.setTimestamp(10, granted?.plus(ttl)?.let(Timestamp::from))
+                it.setBoolean(11, request.restricted)
                 it.executeUpdate()
             }
             val created = byId(db, id)!!
@@ -69,8 +72,27 @@ internal class PostgresAdminElevationStore(
             created
         }
 
-    fun approve(id: UUID, approver: String, ttl: Duration): AdminElevation = transaction { db ->
+    /** Ordinary-scope approval with [ttl]; a restricted row still gets at most the restricted TTL. */
+    fun approve(id: UUID, approver: String, ttl: Duration): AdminElevation =
+        approve(id, approver, true, ttl, AdminElevationSettings.MAX_RESTRICTED_TTL)
+
+    fun approve(id: UUID, approver: String, settings: AdminElevationSettings): AdminElevation =
+        approve(id, approver, settings.requireApproval, settings.ttlFor(false), settings.ttlFor(true))
+
+    /**
+     * Approves a pending elevation. Ordinary scope is approvable only where [ordinaryApproval] is on;
+     * a restricted one always is (ADR-0406 D7), and it is granted [restrictedTtl], never the longer TTL.
+     */
+    fun approve(
+        id: UUID,
+        approver: String,
+        ordinaryApproval: Boolean,
+        ttl: Duration,
+        restrictedTtl: Duration,
+    ): AdminElevation = transaction { db ->
         val pending = byId(db, id, forUpdate = true) ?: throw NoSuchElementException()
+        if (!pending.restricted && !ordinaryApproval) throw NoSuchElementException()
+        val grantTtl = if (pending.restricted) minOf(ttl, restrictedTtl) else ttl
         if (pending.status !=
             ElevationStatus.PENDING_APPROVAL
         ) {
@@ -87,7 +109,7 @@ internal class PostgresAdminElevationStore(
         ).use {
             it.setString(1, approver)
             it.setTimestamp(2, Timestamp.from(now))
-            it.setTimestamp(3, Timestamp.from(now.plus(ttl)))
+            it.setTimestamp(3, Timestamp.from(now.plus(grantTtl)))
             it.setObject(4, id)
             it.executeUpdate()
         }
@@ -124,7 +146,13 @@ internal class PostgresAdminElevationStore(
      * A successful post-audit expiry check is the authorization point: an end or expiry ordered
      * after it does not retract a request already admitted to its handler.
      */
-    fun recordUse(elevation: AdminElevation, callerSubject: String, method: String, path: String): Boolean =
+    fun recordUse(
+        elevation: AdminElevation,
+        callerSubject: String,
+        method: String,
+        path: String,
+        caseId: UUID? = null,
+    ): Boolean =
         transaction { db ->
             val current = byId(db, elevation.id, forUpdate = true) ?: return@transaction false
             if (current != elevation || current.subject != callerSubject) return@transaction false
@@ -132,12 +160,12 @@ internal class PostgresAdminElevationStore(
                 if (current.status == ElevationStatus.ACTIVE) {
                     // This is an attempted use discovered expired at admission: retain the audit row,
                     // then close the grant and refuse the request before its handler runs.
-                    append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH))
+                    append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH), caseId)
                     close(db, current, "system:expiry")
                 }
                 return@transaction false
             }
-            append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH))
+            append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH), caseId)
             // append() may wait for the chain-wide advisory lock. Recheck after it so such a wait
             // cannot admit a grant that expired meanwhile; the request attempt remains audited.
             if (!current.liveAt(Instant.now(clock))) {
@@ -202,7 +230,7 @@ internal class PostgresAdminElevationStore(
                         rs.getString("reason"), rs.getString("ticket_ref"),
                         rs.getTimestamp("expires_at")?.toInstant()?.toString().orEmpty(),
                         rs.getTimestamp("recorded_at").toInstant().toString(),
-                    ),
+                    ) + restrictedFields(rs.getBoolean("restricted"), rs.getObject("case_id", UUID::class.java)),
                 )
                 if (rs.getString("prev_hash") != prev ||
                     rs.getString("record_hash") != expected
@@ -259,7 +287,10 @@ internal class PostgresAdminElevationStore(
         actor: String,
         method: String? = null,
         path: String? = null,
+        caseId: UUID? = null,
     ) {
+        // Only a restricted elevation's REQUEST rows carry a case id (ADR-0406 D7): the id, never content.
+        val auditedCase = caseId?.takeIf { e.restricted && event == "REQUEST" }
         // Serialise appenders and verifiers so neither can observe a partially advanced chain.
         lockChain(db)
         val prev = chainHead(db).second
@@ -275,13 +306,13 @@ internal class PostgresAdminElevationStore(
                 ),
                 e.access.name,
                 e.reason, e.ticketRef, expires?.toString().orEmpty(), recordedAt.toString(),
-            ),
+            ) + restrictedFields(e.restricted, auditedCase),
         )
         val seq = db.prepareStatement(
             """
             INSERT INTO legal_admin_elevation_log
-              (elevation_id, event, actor_subject, http_method, path, roles, access, reason, ticket_ref, expires_at, recorded_at, prev_hash, record_hash)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              (elevation_id, event, actor_subject, http_method, path, roles, access, reason, ticket_ref, expires_at, recorded_at, prev_hash, record_hash, restricted, case_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING seq
             """.trimIndent(),
         ).use {
@@ -298,6 +329,8 @@ internal class PostgresAdminElevationStore(
             it.setTimestamp(11, Timestamp.from(recordedAt))
             it.setString(12, prev)
             it.setString(13, recordHash)
+            it.setBoolean(14, e.restricted)
+            it.setObject(15, auditedCase)
             it.executeQuery().use { rs ->
                 check(rs.next()) { "admin elevation audit insert returned no sequence" }
                 rs.getLong(1)
@@ -383,6 +416,7 @@ internal class PostgresAdminElevationStore(
         approvedBy = rs.getString("approved_by"),
         grantedAt = rs.getTimestamp("granted_at")?.toInstant(),
         expiresAt = rs.getTimestamp("expires_at")?.toInstant(),
+        restricted = rs.getBoolean("restricted"),
     )
 
     @Suppress("TooGenericExceptionCaught")
@@ -402,6 +436,13 @@ internal class PostgresAdminElevationStore(
         const val EVENT_TYPE = "ADMIN_ELEVATION_AUDIT_COMMITTED"
         const val VERIFY_RACE_RETRIES = 8
         val GENESIS = "0".repeat(64)
+
+        /**
+         * Hashed only when restricted, so every pre-V15 (non-restricted) row keeps its exact hash and
+         * the existing chain and external watermark still verify.
+         */
+        fun restrictedFields(restricted: Boolean, caseId: UUID?): List<String> =
+            if (restricted) listOf("restricted", caseId?.toString().orEmpty()) else emptyList()
 
         fun hash(prev: String, fields: List<String>): String {
             val digest = MessageDigest.getInstance("SHA-256")

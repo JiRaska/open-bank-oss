@@ -17,7 +17,7 @@ const NOW = Date.parse('2026-12-13T10:00:00Z')
 const elevation = (over: Partial<Elevation> = {}): Elevation => ({
   id: '11111111-1111-4111-8111-111111111111', subject: 'admin', roles: [ROLES.LEGAL_OFFICER], access: 'READ',
   reason: 'repair stuck reply outbox row', ticketRef: '#1234', status: 'ACTIVE',
-  grantedAt: '2026-12-13T09:30:00Z', expiresAt: '2026-12-13T10:01:05Z', ...over,
+  grantedAt: '2026-12-13T09:30:00Z', expiresAt: '2026-12-13T10:01:05Z', restricted: false, ...over,
 })
 const wrap = (node: React.ReactNode) => render(<LanguageProvider>{node}</LanguageProvider>)
 
@@ -61,7 +61,7 @@ describe('request validation', () => {
   it('never submits from the form without a reason or with a bad ticket', () => {
     const onSubmit = vi.fn(async () => null)
     wrap(<AdminElevationRequest config={{ enabled: true, requireApproval: false, ttlMinutes: 60, elevatableRoles: [ROLES.LEGAL_OFFICER] }} onSubmit={onSubmit} />)
-    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Officer|Referent/ }))
     fireEvent.change(screen.getByLabelText(/Ticket|Tiket/), { target: { value: 'nope' } })
     fireEvent.click(screen.getByRole('button', { name: /Take over|Převzít/ }))
     expect(screen.getAllByRole('alert')).toHaveLength(2)
@@ -105,6 +105,37 @@ describe('banner', () => {
   it('renders nothing without an elevation', () => {
     wrap(<AdminElevationBannerView elevation={null} now={NOW} onEnd={() => {}} />)
     expect(screen.queryByTestId('admin-elevation-banner')).toBeNull()
+  })
+})
+
+describe('restricted scope (ADR-0406 D7)', () => {
+  it('is off by default and only sent when explicitly ticked', async () => {
+    const onSubmit = vi.fn(async (_r: unknown) => null)
+    const config = { enabled: true, requireApproval: false, ttlMinutes: 60, elevatableRoles: [ROLES.LEGAL_SUPERVISOR], restrictedTtlMinutes: 30 }
+    wrap(<AdminElevationRequest config={config} onSubmit={onSubmit} />)
+    const restricted = screen.getByTestId('elev-restricted') as HTMLInputElement
+    expect(restricted.checked).toBe(false)
+    expect(screen.queryByTestId('elev-restricted-note')).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: /Supervisor|Supervizor/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /Read and write|zápis/ }))
+    fireEvent.change(screen.getByLabelText(/Reason|Důvod/), { target: { value: 'repair stuck reply outbox row #1234' } })
+    fireEvent.change(screen.getByLabelText(/Ticket|Tiket/), { target: { value: '#1234' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Take over|Převzít/ })) })
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ access: 'WRITE', restricted: false }))
+    fireEvent.click(restricted)
+    expect(screen.getByTestId('elev-restricted-note').textContent).toMatch(/30/)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Take over|Převzít/ })) })
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ restricted: true }))
+  })
+  it('the banner shows "restricted" clearly, and only for a restricted elevation', () => {
+    const { rerender } = wrap(<AdminElevationBannerView elevation={elevation({ restricted: true })} now={NOW} onEnd={() => {}} />)
+    expect(screen.getByTestId('admin-elevation-restricted').textContent).toMatch(/Restricted|Omezený/)
+    rerender(<LanguageProvider><AdminElevationBannerView elevation={elevation()} now={NOW} onEnd={() => {}} /></LanguageProvider>)
+    expect(screen.queryByTestId('admin-elevation-restricted')).toBeNull()
+  })
+  it('parses an older record without the flag as not restricted', () => {
+    const { restricted: _r, ...legacy } = elevation()
+    expect(elevationSchema.parse(legacy).restricted).toBe(false)
   })
 })
 

@@ -438,10 +438,21 @@ admin_elevation:
     - legal.case.inspect
     - legal.case.timeline.inspect
     - account.protected.read
-  # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
-  # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
+  # Refused under an ordinary elevation: tipping-off and AML surfaces. Resolved by the owner on
+  # 2026-12-18 (ADR-0406 D7): admitted ONLY under the separate restricted scope below.
   excluded_actions:
     - legal.court-notification.unmatched.read
+  # The restricted (tipping-off) scope: an explicit `restricted: true` on the request, never implied
+  # by WRITE or by a legal role; always second-person approved, sandbox included; at most 30 minutes
+  # (rest.rego also hard-caps 30). rest.rego READS ttl_minutes, actions and read_actions.
+  restricted:
+    ttl_minutes: 30
+    # excluded_actions a live, approved restricted scope re-opens.
+    actions:
+      - legal.court-notification.unmatched.read
+    # Extra actions a READ restricted scope reaches (a read of the restricted surface).
+    read_actions:
+      - legal.court-notification.unmatched.read
 
 step_up:
   gate: step-up-actions
