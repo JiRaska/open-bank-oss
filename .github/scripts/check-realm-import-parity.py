@@ -78,7 +78,7 @@
 # WHAT IT DELIBERATELY DOES NOT DO
 #   It does not compare secret VALUES, and it must not: the template carries `__PLACEHOLDER__`
 #   tokens where the import artifact carries real client secrets and passwords. Only names are
-#   read — role names, clientIds, usernames, authorization policy names — so this script's output is safe to publish into a
+#   read — role names, clientIds, usernames, authorization policy names and the clientIds they admit — so this script's output is safe to publish into a
 #   ConfigMap. Anything that diffed the documents wholesale would leak credentials into the
 #   drift report.
 #
@@ -131,6 +131,19 @@ IMPORT_BASELINE: dict = {}
 DIMENSIONS = ("roles", "clients", "users", "authorizations")
 
 
+def _policy_label(client_id: str, policy: dict) -> str:
+    """`client/policy`, and for a client policy also the clientIds it admits.
+
+    Who may act is the security-relevant part, so an artifact admitting one client more has to
+    differ. ClientIds only: no other policy config is published.
+    """
+    label = f"{client_id}/{policy['name']}"
+    if policy.get("type") == "client":
+        admitted = json.loads((policy.get("config") or {}).get("clients") or "[]")
+        label += f" admits {', '.join(sorted(admitted))}"
+    return label
+
+
 def _names(doc: dict) -> dict:
     """{dimension: {names}} for one realm document — template or import artifact alike.
 
@@ -149,7 +162,7 @@ def _names(doc: dict) -> dict:
         # realm-management client is ignored above, yet it carries the ones that let customer-edge
         # mint a passkey session, and an artifact without them breaks that login on a cold start.
         "authorizations": {
-            f"{c['clientId']}/{p['name']}" for c in (doc.get("clients") or [])
+            _policy_label(c["clientId"], p) for c in (doc.get("clients") or [])
             for p in ((c.get("authorizationSettings") or {}).get("policies") or [])},
     }
 
@@ -363,6 +376,15 @@ def _self_test() -> int:
             "policies": [{"name": "exchange"}]}}]
         check("a permission the artifact lacks must be red",
               run(permitted, _doc("openbank"), None) == 1)
+        def admits(*who):
+            d = _doc("openbank")
+            d["clients"] = [{"clientId": "realm-management", "authorizationSettings": {"policies": [
+                {"name": "p", "type": "client", "config": {"clients": json.dumps(who)}}]}}]
+            return d
+        check("an artifact policy admitting one more client must be red",
+              run(admits("a"), admits("a", "b"), None) == 1)
+        check("the order of admitted clients does not matter",
+              run(admits("a", "b"), admits("b", "a"), None) == 0)
         check("the same permission on both sides must be clean",
               run(permitted, permitted, None) == 0)
 

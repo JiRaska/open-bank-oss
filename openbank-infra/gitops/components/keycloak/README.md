@@ -381,17 +381,28 @@ when an account of a declared client holds a role live and the template omits th
 
 ### `clients[realm-management]` (customers realm)
 
-Keycloak creates this client itself and adds its built-in roles on import. The template
-declares it only to carry the permissions behind the passkey token exchange. Keycloak checks
+Keycloak creates this client itself. The template declares it only to carry the permissions
+behind the passkey token exchange. For a token with the `openbank-app` audience Keycloak checks
 two, and either one alone answers `Client not allowed to exchange`:
 
 - `admin-impersonating.permission.users`: who may act for a customer;
 - `token-exchange.permission.client.<id>`: who may request a token for `openbank-app`.
 
-Both name one policy, `edge-webauthn-tx`, which admits `openbank-edge-webauthn` only. Keycloak
-looks the permissions up by these exact names, and `<id>` is the `id` of `openbank-app`, which is
-why that client has a fixed one in the template. The id differs from an already running realm's;
-nothing outside the realm refers to it.
+The first alone also admits an exchange to the requesting client itself. Both name one policy,
+`edge-webauthn-tx`, which admits `openbank-edge-webauthn` only. Keycloak looks the permissions up
+by these exact names, and `<id>` is the `id` of `openbank-app`, which is why that client has a
+fixed one in the template. It differs from an already running realm's id.
+
+Declaring the client changes how Keycloak imports it:
+
+- **Roles:** `roles.client.realm-management` has to list the built-in roles and the composites of
+  `realm-admin`, or `realm-admin` loses the roles the `users` section references. After a Keycloak
+  upgrade compare the list with a realm created without a template.
+- **Service account:** the import gives the client a service account, whatever the template says.
+  It holds only `uma_protection` and the default roles.
+- **Scopes:** both resources list every scope Keycloak manages. With fewer, the admin API answers
+  400 when an operator opens the permissions. The users permission view still reports
+  `enabled: false` until someone enables it there; the exchange works either way.
 
 ## MCP connect (ADR-0385 D3, #16672) — REQUIRED owner apply step
 
