@@ -42,7 +42,8 @@ Deployment selector, verifies its requested image and repository-qualified runti
 `imageID`, then forwards to that pod. It rechecks the same Pod UID, container ID and runtime
 digest after the response. The receipt stores the requested digest and runtime digest as
 separate values: a requested OCI index digest may differ from the platform manifest
-reported by the runtime. If the runtime exposes only a config hash, the check fails
+reported by the runtime, and their equivalence is recorded as `unverified`, not compared.
+If the runtime exposes only a config hash, the check fails
 without publishing a verified receipt. The runner cannot read ReplicaSets, so it records
 the ReplicaSet controller reference without claiming the complete owner chain to the
 Deployment.

@@ -30,6 +30,9 @@ permissions:
 jobs:
   restore-verify:
     name: Restore ledger-db and verify integrity
+    # Manual dispatch from any other ref would run unreviewed code on the
+    # cluster-attached runner; only main may drive it.
+    if: github.ref == 'refs/heads/main'
     # openbank-dr (ADR-0277, #8388): scheduled-only lane, no IRSA, ClusterRole
     # openbank-dr (gitops components/platform/dr-runner-rbac.yaml) covers exactly
     # the verbs below. The gate step stays: it now verifies the RBAC live.
@@ -37,6 +40,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # This gate used to `::notice::` and set run=false, which SKIPPED the restore step
       # and left the job GREEN. Measured on run 31278708228 (2026-08-08, the workflow's
@@ -69,6 +74,8 @@ jobs:
           NS="dr-verify-${RUN_ID}"
           FY="${FISCAL_YEAR:-$(date -u +%Y)}"
           NS_CREATED=false
+          NS_DELETED=false
+          RTO_TARGET=1800
           PF=""
           AUTH_DIR=""
           cleanup() {
@@ -84,6 +91,7 @@ jobs:
             if [ "$NS_CREATED" = true ]; then
               kubectl delete namespace "$NS" --ignore-not-found --wait=true --timeout=2m
               NS_CREATED=false
+              NS_DELETED=true
             fi
           }
           trap cleanup EXIT
@@ -154,7 +162,13 @@ jobs:
           # A verified balance alone cannot attest that teardown succeeded.
           cleanup
           trap - EXIT
-          python3 - "$FY" "$RTO" <<'PY'
+          [ "$NS_DELETED" = true ] || { echo "::error::restore namespace was not deleted; no receipt."; exit 1; }
+          if [ "$RTO" -gt "$RTO_TARGET" ]; then
+            echo "RTO_SECONDS=${RTO} (target ${RTO_TARGET}s MISSED)" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::restore took ${RTO}s, over the ${RTO_TARGET}s target — not retained as a passing drill."
+            exit 1
+          fi
+          python3 - "$FY" "$RTO" "$RTO_TARGET" "$NS_DELETED" <<'PY'
           import json
           import os
           import sys
@@ -162,8 +176,13 @@ jobs:
           from pathlib import Path
 
           seconds = int(sys.argv[2])
+          target = int(sys.argv[3])
           if seconds < 0:
               raise SystemExit("restore duration cannot be negative")
+          if seconds > target:
+              raise SystemExit("restore exceeded the RTO target; not a passing receipt")
+          if sys.argv[4] != "true":
+              raise SystemExit("namespace deletion was not observed")
           receipt = {
               "schema_version": 1,
               "workflow_path": ".github/workflows/dr-restore-verify.yml",
@@ -175,16 +194,19 @@ jobs:
               # an OCI index digest; it is not a claim about a platform child imageID.
               "requested_image_digest": os.environ["IMAGE_DIGEST"],
               "runtime_image_digest": os.environ["RUNTIME_IMAGE_DIGEST"],
+              # Nothing resolves the requested (possibly index) digest to its
+              # platform children, so the two are NOT compared.
+              "runtime_digest_equivalence": "unverified",
               "recorded_at": datetime.now(timezone.utc).isoformat(),
               "fiscal_year": int(sys.argv[1]),
-              "result": "verified-ledger-restore" if seconds <= 1800 else "verified-ledger-restore-target-missed",
+              "result": "verified-ledger-restore",
               "restore_verified": True,
               "restore_check_seconds": seconds,
-              "rto_target_seconds": 1800,
-              "rto_target_met": seconds <= 1800,
+              "rto_target_seconds": target,
+              "rto_target_met": True,
               "rpo_seconds": None,
               "checks": ["restored_database_ready", "ledger_ready", "trial_balance_verified", "namespace_deleted"],
-              "namespace_deleted": True,
+              "namespace_deleted": sys.argv[4] == "true",
           }
           path = Path(os.environ["RUNNER_TEMP"]) / "dr-restore-receipt.json"
           path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")

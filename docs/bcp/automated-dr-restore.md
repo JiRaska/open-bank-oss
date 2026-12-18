@@ -43,15 +43,18 @@ The runner cannot read ReplicaSets, so this does not prove the full ReplicaSet-t
 owner chain. It reads the same Pod again after validating the response and requires its UID,
 container ID and image digest to be unchanged. The receipt records the requested spec digest
 and repository-qualified runtime `imageID` digest separately. They may differ when the spec
-digest names an OCI index and the runtime reports a platform manifest; the receipt makes no
-equivalence claim. If the runtime exposes only a config hash or no repository digest, or
+digest names an OCI index and the runtime reports a platform manifest. Nothing resolves
+the index to its platform children, so the receipt records
+`runtime_digest_equivalence: "unverified"` rather than claiming the two match. If the runtime exposes only a config hash or no repository digest, or
 the Pod changes during the check, the workflow fails without publishing a verified receipt.
 Only the digest values are retained, not registry names, image references, pod names or
 namespaces. The receipt also records the GitHub event (`schedule` or `workflow_dispatch`),
-run/attempt, source commit, verified result and an explicit namespace-deleted fact. Its
-elapsed value is the restore-start-to-trial-balance response interval, not a customer-facing
-RTO. The GitHub artifact service's SHA-256 digest binds the retained receipt bytes to that
-run and attempt.
+run/attempt, source commit, verified result and a namespace-deleted value derived from the
+cleanup having actually deleted the namespace. Its elapsed value is the
+restore-start-to-trial-balance response interval, not a customer-facing RTO; an interval over
+the 1800 s target fails the job and no receipt is retained. The artifact digest GitHub reports
+for the upload is a GitHub-side property of its artifact store: it identifies the bytes GitHub
+holds for that run and attempt, and is not a signature this workflow produces or verifies.
 
 The manifests live in `openbank-infra/gitops/dr-restore-templates/`. The ledger image is
 read from the existing Rollout. The check connects directly to the generated Deployment,

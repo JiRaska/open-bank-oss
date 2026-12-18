@@ -152,6 +152,17 @@ if case == 'cross-currency':
 print(json.dumps(body))
 '''
 
+# Epoch clock: real time, except the slow-restore case reports 1801 s between samples.
+DATE = r'''
+import os, pathlib, subprocess, sys
+if os.environ['DR_TEST_CASE'] == 'slow-restore' and sys.argv[1:] == ['-u', '+%s']:
+    marker = pathlib.Path(os.environ['DR_TEST_STATE']) / 'clock'
+    print(1000 + 1801 if marker.exists() else 1000)
+    marker.touch()
+    sys.exit(0)
+sys.exit(subprocess.run(['/bin/date', *sys.argv[1:]]).returncode)
+'''
+
 
 class DrRestoreWorkflowTest(unittest.TestCase):
     def test_receipt_is_uploaded_only_after_cleanup_and_bound_to_run_attempt(self):
@@ -167,7 +178,10 @@ class DrRestoreWorkflowTest(unittest.TestCase):
         self.assertIn('"workflow_event": os.environ["GITHUB_EVENT_NAME"]', restore)
         self.assertIn('"requested_image_digest": os.environ["IMAGE_DIGEST"]', restore)
         self.assertIn('"runtime_image_digest": os.environ["RUNTIME_IMAGE_DIGEST"]', restore)
-        self.assertIn('"namespace_deleted": True', restore)
+        self.assertNotIn('"namespace_deleted": True', restore)
+        self.assertEqual(workflow['jobs']['restore-verify']['if'], "github.ref == 'refs/heads/main'")
+        checkout = next(s for s in steps if s.get('uses', '').startswith('actions/checkout@'))
+        self.assertIs(checkout['with']['persist-credentials'], False)
         retain = steps[retain_index]
         self.assertEqual(retain['with']['retention-days'], 90)
         self.assertEqual(retain['with']['if-no-files-found'], 'error')
@@ -179,7 +193,7 @@ class DrRestoreWorkflowTest(unittest.TestCase):
                     if s.get('name') == 'Restore, verify, teardown')
         with tempfile.TemporaryDirectory(prefix='dr-workflow-test-') as tmp:
             root = Path(tmp)
-            for command, source in [('kubectl', KUBECTL), ('curl', CURL),
+            for command, source in [('kubectl', KUBECTL), ('curl', CURL), ('date', DATE),
                                     ('sleep', 'import time; time.sleep(0.05)')]:
                 path = root / command
                 path.write_text(f'#!{sys.executable}\n' + source)
@@ -207,6 +221,7 @@ class DrRestoreWorkflowTest(unittest.TestCase):
                 self.assertEqual(receipt['source_commit'], 'b' * 40)
                 self.assertEqual(receipt['requested_image_digest'], 'a' * 64)
                 self.assertEqual(receipt['runtime_image_digest'], 'b' * 64)
+                self.assertEqual(receipt['runtime_digest_equivalence'], 'unverified')
                 self.assertIs(receipt['restore_verified'], True)
                 self.assertIs(receipt['namespace_deleted'], True)
                 self.assertEqual(receipt['fiscal_year'], 2026)
@@ -490,6 +505,14 @@ class DrRestoreWorkflowTest(unittest.TestCase):
         large['sections'][0]['lines'][3]['totalCredit'] = 1
         large.update(totalDebit=1e30, totalCredit=1e30)
         check(large, False)
+
+    def test_restore_over_rto_target_fails_without_receipt(self):
+        result, calls, stopped = self.run_step('slow-restore')
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('over the 1800s target', result.stdout)
+        self.assertNotIn('restore verified:', result.stdout)
+        self.assertTrue(any(c[:2] == ['delete', 'namespace'] for c in calls))
+        self.assertTrue(stopped)
 
     def test_cleanup_failure_is_not_a_successful_drill(self):
         result, _, stopped = self.run_step('delete-failure')
