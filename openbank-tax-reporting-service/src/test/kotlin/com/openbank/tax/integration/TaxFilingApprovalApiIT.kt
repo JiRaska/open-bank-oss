@@ -14,6 +14,7 @@ import io.quarkus.test.security.TestSecurity
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
+import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
@@ -26,6 +27,7 @@ import java.security.MessageDigest
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
+import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -33,6 +35,8 @@ import java.time.temporal.ChronoUnit
  * The §38d maker-checker step over real HTTP, Flyway and Postgres. The domain tests prove the
  * rules; this proves what they cannot: the route, the status codes, the UPDATE that writes the
  * approval, and the V9 constraints behind it. Rows are checked by plain JDBC, not through the API.
+ * OPA is advisory in the test profile, so the 403s come from the roles and the domain rule; the
+ * policy has its own tests.
  */
 @QuarkusTest
 @QuarkusTestResource(
@@ -45,6 +49,10 @@ import java.time.temporal.ChronoUnit
 class TaxFilingApprovalApiIT {
     // Force a separate Quarkus boot for this class-scoped database resource.
     class ApprovalProfile : QuarkusTestProfile
+
+    /** The application's own clock: this module's tests may run with a pinned one. */
+    @Inject
+    lateinit var clock: Clock
 
     private val path = "/api/v1/tax/filings/2025-08"
 
@@ -67,7 +75,7 @@ class TaxFilingApprovalApiIT {
         }
         assertThat(row()["status"]).isEqualTo("ASSEMBLED")
 
-        val before = Instant.now()
+        val before = Instant.now(clock)
         approve() Then {
             statusCode(200)
             body("status", equalTo("APPROVED"))
@@ -84,7 +92,7 @@ class TaxFilingApprovalApiIT {
         assertThat(approved["approved_hash"]).isEqualTo(attestedHash)
         assertThat(approved["total_tax_amount"]).isEqualTo("1234.500000")
         assertThat(approved["version"]).isEqualTo("2")
-        assertThat(approvedAt()).isBetween(before.minus(1, ChronoUnit.SECONDS), Instant.now())
+        assertThat(approvedAt()).isBetween(before.minus(1, ChronoUnit.SECONDS), Instant.now(clock))
 
         file() Then {
             statusCode(200)
