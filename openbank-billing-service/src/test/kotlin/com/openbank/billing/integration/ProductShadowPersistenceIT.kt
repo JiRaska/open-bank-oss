@@ -14,6 +14,7 @@ import com.openbank.billing.it.PostgresRedisTestResource
 import com.openbank.billing.shadow.ShadowFixtures
 import com.openbank.libs.product.WaiveReason
 import com.openbank.libs.productrevision.IrSignature
+import com.openbank.libs.productrevision.MlDsaIrSignature
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.vertx.VertxContextSupport
@@ -178,8 +179,11 @@ class ProductShadowPersistenceIT {
                 "a".repeat(64),
                 ShadowFixtures.IR,
                 IrSignature("k", "hmac-sha256", "c2ln"),
+                mlDsa = MlDsaIrSignature("ml-dsa", "aGFsZg=="),
             )
         copies.store(first)
+        // V15: the ML-DSA half survives the database, so a copy re-read after a restart still verifies.
+        assertThat(copies.find(revisionId)).isEqualTo(first)
         val racing = copies.store(first.copy(irJson = "{}"))
         assertThat(racing.irJson).isEqualTo(ShadowFixtures.IR)
         assertThat(copies.find(revisionId)!!.signature!!.signature).isEqualTo("c2ln")

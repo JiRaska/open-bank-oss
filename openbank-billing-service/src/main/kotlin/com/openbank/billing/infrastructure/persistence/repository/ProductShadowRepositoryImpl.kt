@@ -16,6 +16,7 @@ import com.openbank.billing.infrastructure.persistence.entity.ProductShadowInput
 import com.openbank.libs.audit.CanonicalJson
 import com.openbank.libs.product.ir.IrJson
 import com.openbank.libs.productrevision.IrSignature
+import com.openbank.libs.productrevision.MlDsaIrSignature
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.PersistenceException
@@ -242,6 +243,8 @@ class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, privat
             keyId = copy.signature?.keyId
             algorithm = copy.signature?.algorithm
             signature = copy.signature?.signature
+            mlDsaKeyId = copy.mlDsa?.keyId
+            mlDsaSignature = copy.mlDsa?.signature
             fetchedAt = clock.instant()
         }
         try {
@@ -261,6 +264,11 @@ class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, privat
         identity = ShadowIdentityRows.decode(actualRevisionIdentity),
         signature = if (keyId != null && algorithm != null && signature != null) {
             IrSignature(keyId!!, algorithm!!, signature!!)
+        } else {
+            null
+        },
+        mlDsa = if (mlDsaKeyId != null && mlDsaSignature != null) {
+            MlDsaIrSignature(mlDsaKeyId!!, mlDsaSignature!!)
         } else {
             null
         },

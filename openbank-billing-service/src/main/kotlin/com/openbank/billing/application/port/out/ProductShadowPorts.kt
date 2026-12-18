@@ -56,6 +56,8 @@ data class StoredRevisionIr(
     val irJson: String?,
     val signature: IrSignature?,
     val identity: com.openbank.billing.domain.ShadowRevisionIdentity? = null,
+    /** ADR-0403 D5: the ML-DSA-87 half of a dual-signed revision; null on a classical-only one. */
+    val mlDsa: com.openbank.libs.productrevision.MlDsaIrSignature? = null,
 )
 
 /** Billing's immutable local copies of pinned revisions' IR; written once per revision id. */
@@ -70,7 +72,7 @@ interface RevisionIrCopyPort {
  * The catalog answered with a revision other than the one asked for. Never stored, never retried: the
  * copy would be filed under an id it does not belong to.
  */
-class CatalogRevisionMismatchException(message: String) : RuntimeException(message)
+class CatalogRevisionMismatchException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
 /** The catalog could not answer (transport, HTTP status or an unreadable body); the input is retried. */
 class CatalogRevisionUnavailableException(message: String, cause: Throwable) : RuntimeException(message, cause)
