@@ -139,7 +139,10 @@ class DeliverStepSafeVertxContextIT {
                 statement.setObject(1, id)
                 statement.setString(
                     2,
-                    """[{"order":0,"primary":{"channel":"EMAIL","template":"MARKETING_PRODUCT_OFFER"}}]""",
+                    """
+                    [{"order":0,"template":"MARKETING_PRODUCT_OFFER","channel":"EMAIL",
+                      "variables":{"offerTitle":"T","offerText":"X","ctaText":"Go"},"delaySeconds":0}]
+                    """.trimIndent(),
                 )
                 statement.setString(3, "fixture")
                 statement.setObject(4, now)
