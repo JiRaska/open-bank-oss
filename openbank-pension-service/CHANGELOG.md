@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.6](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.5...pension-service-v3.1.6) (2026-12-19)
+
+
+### Bug Fixes
+
+* **pension:** keep activity continuations on the safe Vert.x context ([#19376](https://github.com/JiRaska/open-bank-oss/issues/19376)) ([204680b](https://github.com/JiRaska/open-bank-oss/commit/204680bd2d9c0b448e35ebfb067866dbe1e800d9))
+
 ## [3.1.5](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.4...pension-service-v3.1.5) (2026-12-12)
 
 
