@@ -37,6 +37,7 @@ import { sameOriginPath } from "@/lib/auth/safeCallbackPath"
  */
 export const TOOL_PERMISSIONS: Record<string, Permission> = {
   grafana: "system:view",
+  "posture-reports": "posture-reports:view",
   alertmanager: "system:view",
   pyrra: "system:view",
 }
@@ -76,6 +77,9 @@ export const TOOL_PERMISSIONS: Record<string, Permission> = {
  */
 const TOOL_DENIED_ROLES: Record<string, readonly string[]> = {
   alertmanager: ["ROLE_DEMO"],
+  // Open findings with evidence. The public account must never read them, even if someone
+  // later gives it the client role by mistake.
+  "posture-reports": ["ROLE_DEMO"],
 }
 
 export type GateDecision = "allow" | "unauthenticated" | "forbidden"
