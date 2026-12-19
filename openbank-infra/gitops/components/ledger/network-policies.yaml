@@ -50,6 +50,9 @@ spec:
               kubernetes.io/metadata.name: billing
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: factoring
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: finrep
         - namespaceSelector:
             matchLabels:

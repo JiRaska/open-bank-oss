@@ -12,3 +12,4 @@ openbank-sepa-payment -> openbank-clearing-simulator  # sandbox scheme simulator
 openbank-pension-service -> openbank-domestic-payment  # #12378: a committed pact needs a @PactFolder REST replay in domestic-payment (it has message replays only) and the provider does not yet admit service-account-openbank-pension — both provider-side, #12387
 openbank-pension-service -> openbank-sdd-service  # #12378: no @PactFolder provider replay exists in sdd-service and sdd.create/delete deny service-account-openbank-pension — provider-side, #12387
 openbank-pension-service -> openbank-standing-order-service  # #12378: no @PactFolder provider replay exists in standing-order-service; adding one is a provider-side change — #12387
+openbank-factoring-service -> openbank-transaction-service  # #19283: the provider on main does not admit service-account-openbank-factoring yet, so a provider replay cannot pass — provider-side
