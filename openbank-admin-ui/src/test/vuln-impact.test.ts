@@ -46,6 +46,7 @@ describe('assessImpact', () => {
     const base = ix({ evidence: ev('in-use'), exposed: ['iam/keycloak'] })
     expect(assessImpact(f(), [{ ...at[0], workload: 'iam/keycloak-db-1' }], base)).toMatchObject({ exposed: false, priority: 2 })
     expect(assessImpact(f(), [{ ...at[0], workload: 'iam/keycloak-5d9f7c8b6d' }], base)).toMatchObject({ exposed: true, priority: 1 })
+    expect(assessImpact(f(), [{ ...at[0], workload: 'iam/keycloak-1' }], base)).toMatchObject({ exposed: true })
   })
   it('an exposed critical in use is act-now; a feature condition needs a verified quote', () => {
     const base = { evidence: ev('in-use'), exposed: ['accounts/account-service'] }

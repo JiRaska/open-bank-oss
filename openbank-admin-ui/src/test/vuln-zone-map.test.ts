@@ -21,8 +21,7 @@ function build(cluster: Record<string, Obj[]>, audience: Record<string, string> 
   const all = Object.fromEntries(KINDS.map(k => [k, cluster[k] ?? []]))
   const out = execFileSync('python3', ['-c', `${data['build.py'].split('if __name__')[0]}\nc, a = json.load(sys.stdin)\nprint(json.dumps(build(c, a, "${NOW}")))`],
     { input: JSON.stringify([all, audience]), stdio: ['pipe', 'pipe', 'ignore'] }).toString()
-  const [index, lost] = JSON.parse(out) as [unknown, string[]]
-  return { ...parseZoneIndex(JSON.stringify(index), Date.parse(NOW))!, lost }
+  return parseZoneIndex(out, Date.parse(NOW))!
 }
 
 const meta = (name: string, namespace = 'a', rest: Obj = {}) => ({ metadata: { name, namespace, ...rest } })
@@ -31,7 +30,7 @@ const rs = (app: string, { ns = 'a', hash = '5d9f7c8b6d', replicas = 1, labels =
 const svc = (name: string, { ns = 'a', type = 'ClusterIP', selector = { app: name } as Obj, ...rest } = {}) => ({ ...meta(name, ns), spec: { type, selector, ...rest } })
 const route = (name: string, backend = name, ns = 'a') => ({ ...meta(name, ns), spec: { rules: [{ backendRefs: [{ name: backend }] }] } })
 const policy = (app: string, ingress: Obj[], ns = 'a') => ({ ...meta(`p-${app}`, ns), spec: { podSelector: { matchLabels: { app } }, policyTypes: ['Ingress'], ingress } })
-const gate = (target: Obj) => ({ ...meta('gate'), spec: { extAuth: {}, targetRefs: [{ kind: 'HTTPRoute', ...target }] } })
+const gate = (target: Obj, spec: Obj = { extAuth: {} }) => ({ ...meta('gate'), spec: { ...spec, targetRefs: [{ kind: 'HTTPRoute', ...target }] } })
 const namespaces = [{ metadata: { name: 'a' } }, { metadata: { name: 'b', labels: { team: 'b' } } }]
 const web = { namespaces, replicasets: [rs('web')], services: [svc('web')], httproutes: [route('web')] }
 const zoneOf = (cluster: Record<string, Obj[]>, key: string) =>
@@ -45,6 +44,9 @@ describe('zone map job', () => {
     expect(zoneOf({ ...tool, policies: [gate({ name: 'tool' })] }, key)).toBe('staff')
     expect(zoneOf({ ...tool, policies: [gate({ name: 'tool', sectionName: 'admin' })] }, key)).toBe('internet')
     expect(zoneOf({ ...tool, policies: [gate({ name: 'tool', kind: 'Gateway' })] }, key)).toBe('internet')
+    expect(zoneOf({ ...tool, policies: [gate({ name: 'tool' }), gate({ name: 'tool', sectionName: 'x' })] }, key)).toBe('staff')
+    expect(zoneOf({ ...tool, policies: [gate({ name: 'tool' }), gate({ name: 'tool', sectionName: 'x' }, { cors: {} })] }, key)).toBe('internet')
+    expect(zoneOf({ ...tool, policies: [gate({ name: 'tool' }, { extAuth: { failOpen: true } })] }, key)).toBe('internet')
     expect(zoneOf({ ...tool, policies: [gate({ name: 'tool' })], httproutes: [route('tool'), route('side', 'tool')] }, key)).toBe('internet')
     expect(zoneOf({ ...tool, policies: [gate({ name: 'tool' })], httproutes: [route('side', 'tool'), route('tool')] }, key)).toBe('internet')
   })
@@ -54,7 +56,15 @@ describe('zone map job', () => {
     const ingress = (annotations: Obj) => ({ ...meta('old', 'a', { annotations }), spec: { rules: [{ http: { paths: [{ backend: { service: { name: 'old' } } }] } }] } })
     expect(zoneOf({ ...app, services: [svc('old')], ingresses: [ingress({})] }, 'a/ReplicaSet/old')).toBe('internet')
     expect(zoneOf({ ...app, services: [svc('old')], ingresses: [ingress({ 'nginx.ingress.kubernetes.io/auth-url': 'x' })] }, 'a/ReplicaSet/old')).toBe('staff')
-    expect(zoneOf({ ...app, services: [svc('old', { type: 'LoadBalancer' })] }, 'a/ReplicaSet/old')).toBe('internet')
+    const fallback = { ...meta('old'), spec: { defaultBackend: { service: { name: 'old' } } } }
+    expect(zoneOf({ ...app, services: [svc('old')], ingresses: [fallback] }, 'a/ReplicaSet/old')).toBe('internet')
+    for (const open of [{ type: 'LoadBalancer' }, { type: 'NodePort' }, { externalIPs: ['192.0.2.1'] }]) {
+      expect(zoneOf({ ...app, services: [svc('old', open)] }, 'a/ReplicaSet/old')).toBe('internet')
+    }
+    const mirror = { ...meta('m'), spec: { rules: [{ filters: [{ requestMirror: { backendRef: { name: 'old' } } }] }] } }
+    expect(zoneOf({ ...app, services: [svc('old')], httproutes: [mirror] }, 'a/ReplicaSet/old')).toBe('internet')
+    const signIn = gate({ name: 'web' }, { extAuth: { http: { backendRefs: [{ name: 'old' }] } } })
+    expect(zoneOf({ ...app, services: [svc('old')], policies: [signIn] }, 'a/ReplicaSet/old')).toBe('internet')
   })
 
   it('vault needs a policy that lets no public workload in', () => {
@@ -67,6 +77,10 @@ describe('zone map job', () => {
     expect(at(from({ podSelector: { matchLabels: { app: 'other' } } }))).toBe('vault')
     expect(at(from({ namespaceSelector: { matchLabels: { team: 'b' } } }))).toBe('vault')
     expect(at(from({ namespaceSelector: {} }))).toBe('inside')
+    const app = (operator: string, values?: string[]) => from({ podSelector: { matchExpressions: [{ key: 'app', operator, values }] } })
+    for (const [peers, zone] of [[app('In', ['web']), 'inside'], [app('In', ['x']), 'vault'], [app('NotIn', ['web']), 'vault'], [app('NotIn', ['x']), 'inside'], [app('Exists'), 'inside'], [app('DoesNotExist'), 'vault']] as const) {
+      expect(at(peers), JSON.stringify(peers)).toBe(zone)
+    }
     // In a namespace with no public workload, so only the address range can let anyone in.
     expect(zoneOf({ replicasets: [rs('db', { ns: 'b' })], netpols: [policy('db', [{ from: [{ ipBlock: { cidr: '10.0.0.0/8' } }] }], 'b')] }, 'b/ReplicaSet/db')).toBe('inside')
     expect(at([policy('db', [])], { hostNetwork: true })).toBe('inside')
@@ -76,30 +90,45 @@ describe('zone map job', () => {
     const pinned = [svc('pay', { selector: { app: 'pay', 'rollouts-pod-template-hash': 'new' } })]
     const old = rs('pay', { hash: '6ffdb54599', replicas: 0, labels: { 'rollouts-pod-template-hash': 'old' } })
     expect(zoneOf({ replicasets: [old], services: pinned, httproutes: [route('pay')] }, 'a/ReplicaSet/pay')).toBe('internet')
-    const keda = { services: [svc('lazy', { type: 'ExternalName', selector: undefined, externalName: 'proxy.keda.svc.cluster.local' }), svc('lazy-app', { selector: { app: 'lazy' } })],
+    const proxy = { ns: 'keda' }
+    const keda = { services: [svc('proxy', proxy), svc('lazy', { type: 'ExternalName', selector: undefined, externalName: 'proxy.keda.svc.cluster.local' }), svc('lazy-app', { selector: { app: 'lazy' } })],
       scaled: [{ ...meta('lazy'), spec: { hosts: ['lazy.a.svc'], scaleTargetRef: { service: 'lazy-app' } } }] }
-    expect(zoneOf({ ...keda, replicasets: [rs('lazy', { replicas: 0 })], httproutes: [route('lazy')] }, 'a/ReplicaSet/lazy')).toBe('internet')
+    const lazy = { ...keda, replicasets: [rs('lazy', { replicas: 0 }), rs('proxy', proxy)], httproutes: [route('lazy')] }
+    expect(zoneOf(lazy, 'a/ReplicaSet/lazy')).toBe('internet')
+    expect(zoneOf(lazy, 'keda/ReplicaSet/proxy')).toBe('internet')
+    expect(zoneOf({ ...lazy, scaled: [{ ...keda.scaled[0], spec: { ...keda.scaled[0].spec, hosts: ['shop.example.com'] } }] }, 'a/ReplicaSet/lazy')).toBe('internet')
   })
 
   it('the newest revision decides, not one left over from before', () => {
     const revision = (n: string) => ({ 'deployment.kubernetes.io/revision': n })
     const sets = [rs('x', { hash: 'aaaaaaaaaa', replicas: 0, labels: { role: 'old' }, annotations: revision('9') }), rs('x', { hash: 'bbbbbbbbbb', annotations: revision('10') })]
+    const hidden = { netpols: [{ ...meta('p'), spec: { podSelector: { matchLabels: { role: 'old' } }, ingress: [] } }] }
     for (const replicasets of [sets, [...sets].reverse()]) {
-      expect(zoneOf({ replicasets, services: [svc('x', { selector: { role: 'old' } })], httproutes: [route('x')] }, 'a/ReplicaSet/x')).toBe('inside')
+      expect(zoneOf({ replicasets, ...hidden }, 'a/ReplicaSet/x')).toBe('inside')
     }
+    // An older revision still serving traffic, and a label only the running pod carries.
+    const pod = (kind: string, name: string, labels: Obj) => ({ ...meta(`${name}-0`, 'a', { labels, ownerReferences: [{ controller: true, kind, name }] }), spec: {} })
+    const role = { services: [svc('x', { selector: { role: 'old' } })], httproutes: [route('x')] }
+    expect(zoneOf({ ...role, replicasets: sets, pods: [pod('ReplicaSet', 'x-aaaaaaaaaa', { role: 'old' })] }, 'a/ReplicaSet/x')).toBe('internet')
+    expect(zoneOf({ ...role, statefulsets: [{ ...meta('x'), spec: { template: { spec: {} } } }], pods: [pod('StatefulSet', 'x', { role: 'old' })] }, 'a/StatefulSet/x')).toBe('internet')
   })
 
   it('names every kind the findings use and leaves out CronJob runs', () => {
-    const owner = (kind: string) => ({ ownerReferences: [{ controller: true, kind }] })
+    const owner = (kind: string) => ({ ownerReferences: [{ controller: true, kind, name: 'gone' }] })
     const tpl = { template: { spec: {} } }
     const { zones } = build({ ...web, pods: [{ ...meta('db-1', 'a', owner('Cluster')), spec: {} }, { ...meta('web-5d9f7c8b6d-x', 'a', owner('ReplicaSet')), spec: {} }],
       statefulsets: [{ ...meta('s'), spec: tpl }], daemonsets: [{ ...meta('d'), spec: tpl }], jobs: [{ ...meta('once'), spec: tpl }, { ...meta('tick-29960605', 'a', owner('CronJob')), spec: tpl }] })
     expect(Object.keys(zones).sort()).toEqual(['a/DaemonSet/d', 'a/Job/once', 'a/Pod/db', 'a/ReplicaSet/web', 'a/StatefulSet/s'])
   })
 
-  it('refuses a map without a public zone and reports a route that leads nowhere', () => {
+  it('refuses a map it cannot vouch for', () => {
     expect(() => build({ namespaces, replicasets: [rs('web')] })).toThrow()
-    expect(build({ ...web, httproutes: [route('web'), route('gone')] }).lost).toEqual(['a/gone'])
+    // The Service is there but its workload is not found: someone would be missing from the public zone.
+    expect(() => build({ ...web, services: [svc('web'), svc('odd')], httproutes: [route('web'), route('odd')] })).toThrow()
+    expect(() => build({ ...web, httproutes: [route('web'), { ...meta('e'), spec: { rules: [{ backendRefs: [{ kind: 'Backend', name: 'x' }] }] } }] })).toThrow()
+    // No Service, or one outside the cluster: no workload of ours is exposed.
+    const away = svc('away', { type: 'ExternalName', selector: undefined, externalName: 'www.example.com' })
+    expect(Object.keys(build({ ...web, services: [svc('web'), away], httproutes: [route('web'), route('gone'), route('away')] }).zones)).toEqual(['a/ReplicaSet/web'])
   })
 
   it('assigns an audience only to public workloads on the list', () => {
