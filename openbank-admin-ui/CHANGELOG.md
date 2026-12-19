@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.3.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.2.0...admin-ui-v6.3.0) (2026-12-19)
+
+
+### Features
+
+* **admin-ui:** show private sandbox scan reports in the console ([#19381](https://github.com/JiRaska/open-bank-oss/issues/19381)) ([8426078](https://github.com/JiRaska/open-bank-oss/commit/84260789146dc7a57da21de2b7b28e1fba36d8b2))
+* **party:** scan uploaded documents for malware ([#19041](https://github.com/JiRaska/open-bank-oss/issues/19041)) ([17cc1b0](https://github.com/JiRaska/open-bank-oss/commit/17cc1b0ff361b2d2f137b03d38d55171f4e124c5))
+
 ## [6.2.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.1.0...admin-ui-v6.2.0) (2026-12-19)
 
 
