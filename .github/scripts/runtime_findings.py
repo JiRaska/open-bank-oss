@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+"""Read the ADR-0408 runtime findings export that the vuln-findings CronJob writes.
+
+The file is the same gzip JSON admin-ui mounts from ConfigMap infra-vulns:
+version 1, generatedAt, workloads, delta-coded image findings, rows of
+(CVE, resource, severity, score, fixedVersion).
+
+A missing, unreadable, empty, future-dated or stale file is not an empty estate.
+Callers that require the export must fail closed. Age limit is 3 hours, matching
+the posture page: the job is hourly, so one missed run is still usable and two
+missed runs are not.
+
+Usage:
+  runtime_findings.py --self-test
+  runtime_findings.py --print-queue PATH
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import sys
+import tempfile
+import zlib
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+MAX_AGE_SECONDS = 3 * 60 * 60
+FUTURE_SKEW_SECONDS = 5 * 60
+RANK = {"Critical": 4, "High": 3, "Medium": 2, "Low": 1, "Unknown": 0}
+# Trivy reports CVE and GHSA identifiers. Dropping either class would hide a
+# High finding the posture page still counts. The 2026-12-19 export held 19 GHSA ids.
+ID_PREFIXES = ("CVE-", "GHSA-")
+
+
+class FindingsError(Exception):
+    """The export cannot be trusted as a picture of the running estate."""
+
+
+@dataclass(frozen=True)
+class Finding:
+    cve: str
+    severity: str
+    score: float | None
+    fixed_version: str
+    images: tuple[str, ...]
+
+
+def _parse_time(value: str) -> datetime:
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError) as exc:
+        raise FindingsError(f"generatedAt is not UTC: {value!r}") from exc
+
+
+def load(path: str | Path, now: datetime | None = None) -> dict[str, Finding]:
+    """CVE -> worst finding. Raises FindingsError when the file is not usable."""
+    now = now or datetime.now(timezone.utc)
+    try:
+        raw = Path(path).read_bytes()
+        doc = json.loads(gzip.decompress(raw))
+    except (OSError, EOFError, gzip.BadGzipFile, zlib.error, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise FindingsError(f"cannot read findings export: {type(exc).__name__}") from exc
+    if not isinstance(doc, dict) or doc.get("version") != 1:
+        raise FindingsError("findings export is not version 1")
+    generated = _parse_time(doc.get("generatedAt"))
+    age = (now - generated).total_seconds()
+    if age < -FUTURE_SKEW_SECONDS:
+        raise FindingsError("findings export is dated in the future")
+    if age > MAX_AGE_SECONDS:
+        raise FindingsError(f"findings export is {int(age)}s old, older than {MAX_AGE_SECONDS}s")
+    workloads = doc.get("workloads")
+    rows = doc.get("rows")
+    images = doc.get("images")
+    if not isinstance(workloads, list) or not workloads:
+        raise FindingsError("findings export has no workloads")
+    if not isinstance(rows, list) or not isinstance(images, list):
+        raise FindingsError("findings export is missing rows or images")
+
+    worst: dict[str, Finding] = {}
+    seen_images: dict[str, set[str]] = {}
+    try:
+        for workload in workloads:
+            index = workload[3]
+            image = images[index]["image"]
+            label = f"{image[1]}:{image[2]}" if image[2] else str(image[1])
+            cursor = 0
+            steps = images[index]["findings"]
+            if not isinstance(steps, list):
+                raise FindingsError("findings export image findings are not a list")
+            for step in steps:
+                # Delta coding starts at 0. A negative or non-integer step would
+                # wrap through rows[-1] and attribute a different finding.
+                if isinstance(step, bool) or not isinstance(step, int) or step < 0:
+                    raise FindingsError("findings export delta is not a non-negative integer")
+                cursor += step
+                if cursor >= len(rows):
+                    raise FindingsError("findings export delta points past the row table")
+                cve, _resource, severity, score, fixed = rows[cursor]
+                if not isinstance(cve, str) or not cve.startswith(ID_PREFIXES):
+                    raise FindingsError(f"findings export id is not a CVE or GHSA: {cve!r}")
+                seen_images.setdefault(cve, set()).add(label)
+                if isinstance(score, bool) or score is None:
+                    score_n = None
+                elif isinstance(score, (int, float)):
+                    score_n = float(score)
+                else:
+                    score_n = None
+                current = worst.get(cve)
+                if current is None or RANK.get(severity, -1) > RANK.get(current.severity, -1):
+                    worst[cve] = Finding(cve, str(severity), score_n, str(fixed or ""), ())
+                elif current is not None and not current.fixed_version and fixed:
+                    worst[cve] = Finding(cve, current.severity, current.score, str(fixed), ())
+    except (IndexError, KeyError, TypeError, ValueError) as exc:
+        raise FindingsError(f"findings export row is malformed: {type(exc).__name__}") from exc
+
+    return {
+        cve: Finding(item.cve, item.severity, item.score, item.fixed_version, tuple(sorted(seen_images.get(cve, ()))))
+        for cve, item in worst.items()
+    }
+
+
+def needs_triage(finding: Finding, kev: set[str]) -> bool:
+    """Critical, High, any KEV, and an unrated finding whose CVSS is at least High.
+
+    Medium stays off this queue. The 2026-12-19 sandbox export held about a thousand
+    Medium CVEs; opening them in one weekly run would miss the job timeout and bury
+    the KEV and Critical clocks this slice exists to start.
+    """
+    if finding.cve in kev:
+        return True
+    if finding.severity in {"Critical", "High"}:
+        return True
+    if finding.severity == "Unknown" and finding.score is not None and finding.score >= 7:
+        return True
+    return False
+
+
+def triage_queue(findings: dict[str, Finding], kev: set[str], kev_only: bool = False) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for cve, finding in findings.items():
+        if kev_only and cve not in kev:
+            continue
+        if not kev_only and not needs_triage(finding, kev):
+            continue
+        if kev_only and not needs_triage(finding, kev):
+            continue
+        out[cve] = list(finding.images)
+    return out
+
+
+def _fixture(generated_at: str) -> bytes:
+    doc = {
+        "version": 1,
+        "generatedAt": generated_at,
+        "workloads": [["payments", "Deployment", "api", 0, "app"]],
+        "rows": [
+            ["CVE-2026-1000", "openssl", "Critical", 9.8, "3.0.1"],
+            ["CVE-2026-1001", "zlib", "High", 7.5, ""],
+            ["CVE-2026-1002", "jquery", "Medium", 6.1, "3.5.0"],
+            ["CVE-2026-1003", "lib", "Unknown", 8.8, "1.2.3"],
+            ["CVE-2026-1004", "lib", "Unknown", None, ""],
+            ["CVE-2026-1005", "lib", "Medium", 5.0, ""],
+            ["GHSA-xxxx-yyyy-zzzz", "lib", "High", 8.1, ""],
+        ],
+        "images": [{"image": ["ghcr.io", "example/api", "1", "sha256:abc"], "findings": [0, 1, 1, 1, 1, 1, 1]}],
+        "titles": {},
+    }
+    return gzip.compress(json.dumps(doc).encode())
+
+
+def self_test() -> int:
+    now = datetime(2026, 12, 19, 16, 0, tzinfo=timezone.utc)
+    fresh = "2026-12-19T15:25:07Z"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "findings.json.gz"
+        path.write_bytes(_fixture(fresh))
+        findings = load(path, now)
+        kev = {"CVE-2026-1002"}
+        queue = triage_queue(findings, kev)
+        expect = {"CVE-2026-1000", "CVE-2026-1001", "CVE-2026-1002", "CVE-2026-1003", "GHSA-xxxx-yyyy-zzzz"}
+        if set(queue) != expect:
+            print(f"self-test FAIL: queue {sorted(queue)} != {sorted(expect)}")
+            return 1
+        if queue["CVE-2026-1000"] != ["example/api:1"]:
+            print(f"self-test FAIL: image label {queue['CVE-2026-1000']}")
+            return 1
+        hourly = triage_queue(findings, kev, kev_only=True)
+        if set(hourly) != {"CVE-2026-1002"}:
+            print(f"self-test FAIL: hourly queue {sorted(hourly)}")
+            return 1
+
+        stale = Path(tmp) / "stale.json.gz"
+        stale.write_bytes(_fixture("2026-12-19T12:00:00Z"))
+        try:
+            load(stale, now)
+        except FindingsError:
+            pass
+        else:
+            print("self-test FAIL: stale export was accepted")
+            return 1
+
+        bad = Path(tmp) / "bad.json.gz"
+        bad.write_bytes(b"not-gzip")
+        try:
+            load(bad, now)
+        except FindingsError:
+            pass
+        else:
+            print("self-test FAIL: unreadable export was accepted")
+            return 1
+
+        empty = Path(tmp) / "empty.json.gz"
+        empty.write_bytes(gzip.compress(json.dumps({
+            "version": 1, "generatedAt": fresh, "workloads": [], "rows": [], "images": [],
+        }).encode()))
+        try:
+            load(empty, now)
+        except FindingsError:
+            pass
+        else:
+            print("self-test FAIL: empty export was accepted")
+            return 1
+
+        wrapped = Path(tmp) / "wrapped.json.gz"
+        doc = json.loads(gzip.decompress(_fixture(fresh)))
+        doc["images"][0]["findings"] = [-1]
+        wrapped.write_bytes(gzip.compress(json.dumps(doc).encode()))
+        try:
+            load(wrapped, now)
+        except FindingsError:
+            pass
+        else:
+            print("self-test FAIL: a negative delta was accepted")
+            return 1
+
+        corrupt = Path(tmp) / "corrupt.json.gz"
+        corrupt.write_bytes(b"\x1f\x8b\x08\x00xxxx")
+        try:
+            load(corrupt, now)
+        except FindingsError:
+            pass
+        else:
+            print("self-test FAIL: a truncated gzip was accepted")
+            return 1
+    print("self-test ok: runtime findings parser")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--print-queue")
+    args = parser.parse_args()
+    if args.self_test:
+        return self_test()
+    if args.print_queue:
+        findings = load(args.print_queue)
+        queue = triage_queue(findings, set())
+        print(json.dumps({"findings": len(findings), "queued": len(queue)}, sort_keys=True))
+        return 0
+    parser.error("choose --self-test or --print-queue")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
