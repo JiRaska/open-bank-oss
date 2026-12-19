@@ -476,3 +476,22 @@ The edge gets the signer from the customer JWT and resolves the selected company
 acting-for guard. Delegation independently verifies the current statutory roster. The edge
 creates a device approval from the operation it fetched for that exact human and company.
 The response is marked no-store. Personal profiles cannot create company signing requests.
+
+## Customer-requested review of an automated lending decline
+
+- **Identity.** The edge admits the authenticated customer role and takes the applicant from the token.
+  With `X-Acting-For`, the applicant is the named company, and only after party-service confirms an
+  active mandate (fail-closed 403). A representative can therefore request a review of the company's
+  decline. Lending decides whether the application belongs to the applicant.
+- **Replay.** A request without an idempotency key is rejected before Lending is called. Lending scopes
+  replay records to the applicant.
+- **Disclosure.** Lending's answer is reduced to the documented outcomes. Its text is not forwarded, so
+  a refusal written for the edge as a caller does not reach the customer. An absent application and
+  another party's application share one 404. A 404 without Lending's own body, which an older Lending
+  release gives for the missing route, is a 502 and not a statement about the application.
+- **Audit.** The event records the human as the actor and, under a mandate, the represented company. It
+  carries the application identifier and Lending's status. The reply is marked no-store.
+- **Scope.** The route declares no OAuth scope, like `POST /loan-applications`. The edge enforces the
+  customer role, not scopes, and the customers realm issues no lending write scope.
+- **Condition for the app.** The app must not offer this review until a customer can attach a statement
+  that the reviewer sees (#19273). Until then the review rests on the data the engine already had.

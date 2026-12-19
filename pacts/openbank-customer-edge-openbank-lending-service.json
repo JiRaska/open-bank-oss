@@ -1,0 +1,147 @@
+{
+  "consumer": {
+    "name": "openbank-customer-edge"
+  },
+  "interactions": [
+    {
+      "description": "POST a request for human review of another party's engine decline",
+      "providerStates": [
+        {
+          "name": "an engine-declined application of the pact customer has no review yet"
+        }
+      ],
+      "request": {
+        "body": {
+
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "decline-review-pact",
+          "X-Customer-Party-Id": "0190a4c0-0000-7000-8000-0000000c0003"
+        },
+        "method": "POST",
+        "path": "/api/v1/lending/intake/applications/0190a4c0-0000-7000-8000-0000000a0002/decline-review"
+      },
+      "response": {
+        "body": {
+          "error": "application not found"
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 404
+      }
+    },
+    {
+      "description": "POST the applicant's request for human review of an engine decline",
+      "providerStates": [
+        {
+          "name": "an engine-declined application of the pact customer has no review yet"
+        }
+      ],
+      "request": {
+        "body": {
+
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "decline-review-pact",
+          "X-Customer-Party-Id": "0190a4c0-0000-7000-8000-0000000c0002"
+        },
+        "method": "POST",
+        "path": "/api/v1/lending/intake/applications/0190a4c0-0000-7000-8000-0000000a0002/decline-review"
+      },
+      "response": {
+        "body": {
+          "applicationId": "0190a4c0-0000-7000-8000-0000000a0002",
+          "id": "0190a4c0-0000-7000-8000-0000000d0002",
+          "requestedAt": "2026-12-01T10:00:00Z",
+          "status": "REQUESTED"
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.requestedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 201
+      }
+    },
+    {
+      "description": "POST a request for human review of an engine decline with no M2M identity",
+      "providerStates": [
+        {
+          "name": "no valid identity is presented"
+        }
+      ],
+      "request": {
+        "body": {
+
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "decline-review-pact",
+          "X-Customer-Party-Id": "0190a4c0-0000-7000-8000-0000000c0002"
+        },
+        "method": "POST",
+        "path": "/api/v1/lending/intake/applications/0190a4c0-0000-7000-8000-0000000a0002/decline-review"
+      },
+      "response": {
+        "status": 401
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-lending-service"
+  }
+}
