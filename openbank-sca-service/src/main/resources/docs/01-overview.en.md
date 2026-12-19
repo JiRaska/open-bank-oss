@@ -6,7 +6,7 @@
 
 - **ScaChallenge aggregate** — a single authentication challenge: party, purpose (PAYMENT_INITIATION / CONSENT_GRANT / LOGIN / AGENT_ACTION / SENSITIVE_DATA_ACCESS), method (TOTP / PUSH_NOTIFICATION / BIOMETRIC), status (PENDING / COMPLETED / FAILED / EXPIRED / CANCELLED), attempt counter, expiry, and optional **dynamic-linking data** (amount, currency, creditor IBAN/name, reference) per PSD2 RTS Art. 5.
 - **EnrolledDevice** — a device credential (public key + algorithm ES256/ED25519) enrolled to a party, used to verify later out-of-band approval signatures (ADR-0021). The private key never leaves the device's hardware keystore (Secure Enclave / Android Keystore).
-- **DeviceApprovalDecision** — a signature-verified, dynamic-linking-bound APPROVED/DENIED decision recorded out-of-band by the enrolled device; stored transiently (it only needs to outlive its challenge).
+- **DeviceApprovalDecision** — a signature-verified, dynamic-linking-bound APPROVED/DENIED decision recorded out-of-band by the enrolled device; stored durably in PostgreSQL as evidence (`sca_device_decisions`).
 
 ## What the service **does NOT** do
 
@@ -33,7 +33,7 @@
    │ enrolled device  │ ───────────────►  └───────────────────┘
    │ (customer app)   │  POST /decision
    └──────────────────┘
-                          PostgreSQL (openbank_sca) + Redis (OTP / idempotency / decisions)
+                          PostgreSQL (openbank_sca) + Redis (OTP / idempotency)
 ```
 
 ## Key use cases
@@ -58,8 +58,8 @@
 ## Dependencies
 
 - **PostgreSQL** (`openbank-postgres`, database `openbank_sca`)
-- **Kafka** (`openbank-kafka`, topic `openbank.sca.challenge.event`)
-- **Redis (Valkey)** — transient OTP store, idempotency keys, decoupled decisions
+- **Kafka** (`openbank-kafka`, topic `openbank.sca.events`)
+- **Redis (Valkey)** — transient OTP store and idempotency keys; signed decisions are in PostgreSQL
 - **Keycloak** — OIDC auth
 - **OPA sidecar** — `@Authorize` policy evaluation (ADR-0034, advisory by default)
 - **openbank-libs** — `IdempotencyStore`, `@Authorize`/authz, `ApiError`/`ErrorCode`, outbox plumbing, BuildInfo, DocsResource

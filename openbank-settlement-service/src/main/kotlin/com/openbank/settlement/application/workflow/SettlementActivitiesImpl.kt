@@ -7,6 +7,7 @@ package com.openbank.settlement.application.workflow
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.audit.AuditResult
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.settlement.application.port.out.CreditPort
 import com.openbank.settlement.application.port.out.DebitPort
 import com.openbank.settlement.application.port.out.LedgerJournalLookupPort
@@ -19,13 +20,9 @@ import com.openbank.settlement.application.port.out.SettlementStep
 import com.openbank.settlement.application.port.out.SettlementStepOutcome
 import com.openbank.settlement.domain.model.Settlement
 import com.openbank.settlement.domain.model.SettlementStatus
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import io.temporal.failure.ApplicationFailure
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 import java.util.UUID
@@ -159,6 +156,8 @@ open class SettlementActivitiesImpl(
     override fun reverseBookToLedger(settlementId: UUID): Unit = step(SettlementStep.REVERSE_LEDGER_BOOK) {
         val posted = try {
             ledgerJournalLookupPort.countJournalsForSettlement(settlementId) > 0
+        } catch (ex: CancellationException) {
+            throw ex
         } catch (ex: Exception) {
             log.errorf(
                 ex,
@@ -223,6 +222,9 @@ open class SettlementActivitiesImpl(
     ) {
         try {
             movement()
+        } catch (ex: CancellationException) {
+            // The movement may have happened. Temporal retries it under the same reference id.
+            throw ex
         } catch (ex: Throwable) {
             log.errorf(
                 ex,
@@ -305,14 +307,12 @@ open class SettlementActivitiesImpl(
      * Vertx context found` and the reactive Panache session cannot open. (Surfaced by the ADR-0101 P3
      * settlement go-live e2e: the settlement workflow REJECTED because every activity's repo access threw.)
      *
-     * [VertxContextSupport.subscribeAndAwait] establishes a fresh duplicated context, subscribes the
-     * resulting Uni on it and blocks the worker thread until it completes — the activity-thread equivalent
-     * of a request thread's ambient context. Mirrors `SepaPaymentActivitiesImpl.runOnVertxContext`.
+     * [runOnSafeVertxContext] runs [block] on a fresh duplicated context and blocks the worker thread until
+     * it completes. It also brings the block back to that context after a call that completes on another
+     * thread, so the status write that follows a balance or ledger movement is accepted (#18759).
      * `protected open` so tests can override it to run synchronously.
      */
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }
 
 /**

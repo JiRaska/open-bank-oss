@@ -26,6 +26,7 @@ enum class PartyClassification { CUSTOMER, SYNTHETIC }
  */
 enum class PartyStatus { PENDING_KYC, ACTIVE, SUSPENDED, CLOSED, MERGED }
 enum class DocumentType { NATIONAL_ID, PASSPORT, DRIVING_LICENCE, COMPANY_REGISTRATION, TAX_ID }
+enum class DocumentScanStatus { PENDING, CLEAN, INFECTED }
 
 data class Party(
     val id: UUID,
@@ -155,4 +156,8 @@ data class PartyDocumentFile(
     val mimeType: String,
     val content: ByteArray,
     val uploadedAt: java.time.Instant,
+    val scanStatus: DocumentScanStatus = DocumentScanStatus.PENDING,
+    val contentSha256: String? = null,
+    val scannedAt: Instant? = null,
+    val scanSignature: String? = null,
 )

@@ -112,8 +112,6 @@ DEPLOYED_BASELINE: dict[str, str] = {
         "#9167 — bounded context, not yet modelled",
     "openbank-onboarding-service":
         "#9167 — bounded context, not yet modelled",
-    "openbank-party-service":
-        "#9167 — bounded context, not yet modelled",
     "openbank-pid-service":
         "#9167 — bounded context, not yet modelled",
     "openbank-pyroscope-agent":

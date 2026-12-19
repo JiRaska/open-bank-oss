@@ -28,12 +28,15 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `INCENTIVE_CONFLICT` | `CONFLICT` | false | The incentive request conflicts with the current state | openbank-incentive-service.IncentiveErrorCode |
 | `INCENTIVE_NOT_FOUND` | `NOT_FOUND` | false | The incentive resource does not exist | openbank-incentive-service.IncentiveErrorCode |
 | `INTERNAL_ERROR` | `INTERNAL` | false | An unexpected error occurred | openbank-libs-domain.PlatformErrorCode |
+| `MALWARE_DETECTED` | `RULE_VIOLATION` | false | Document rejected by malware scanning | openbank-party-service.DocumentScanError |
+| `MALWARE_SCAN_UNAVAILABLE` | `UNAVAILABLE` | true | Document malware scanning is temporarily unavailable | openbank-party-service.DocumentScanError |
 | `MANDATE_CHANGED` | `CONFLICT` | false | The spending mandate changed concurrently | openbank-delegation-service.McpMandateErrorCode |
 | `MANDATE_CHECK_UNAVAILABLE` | `UNAVAILABLE` | true | Spending mandate check unavailable | openbank-delegation-service.McpMandateErrorCode |
 | `MANDATE_WIDENING_REQUIRES_SCA` | `FORBIDDEN` | false | This mandate change requires strong customer authentication | openbank-delegation-service.McpMandateErrorCode |
 | `MCP_MANDATE_GRANT_NOT_FOUND` | `NOT_FOUND` | false | MCP grant not found | openbank-delegation-service.McpMandateErrorCode |
 | `NOT_FOUND` | `NOT_FOUND` | false | The resource does not exist | openbank-libs-domain.PlatformErrorCode |
 | `POLICY_DECISION_POINT_UNAVAILABLE` | `UNAVAILABLE` | true | Authorization is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
+| `PRODUCT_CATALOG_UNAVAILABLE` | `UNAVAILABLE` | true | The product catalog is temporarily unavailable | openbank-account-service.ProtectedAccountErrorCode |
 | `PRODUCT_CODE_ALREADY_EXISTS` | `CONFLICT` | false | The product code already exists | openbank-product-catalog.CatalogErrorCode |
 | `PRODUCT_IR_REJECTED` | `RULE_VIOLATION` | false | The product's opening rules refused this opening | openbank-account-service.ProductIrOpeningErrorCode |
 | `PRODUCT_IR_UNAVAILABLE` | `UNAVAILABLE` | true | The product's opening rules are temporarily unavailable | openbank-account-service.ProductIrOpeningErrorCode |
@@ -43,6 +46,7 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `PRODUCT_SIMULATION_INVALID` | `RULE_VIOLATION` | false | The revision's publish simulation is not valid | openbank-product-catalog.CatalogErrorCode |
 | `PRODUCT_SIMULATION_STALE` | `CONFLICT` | false | The publish simulation's baseline is no longer current | openbank-product-catalog.CatalogErrorCode |
 | `PROPOSAL_MANDATE_REFUSED` | `RULE_VIOLATION` | false | Refused by the customer's spending mandate | openbank-delegation-service.McpMandateErrorCode |
+| `PROTECTED_ACCOUNT_PRODUCT_NOT_UNIQUE` | `CONFLICT` | false | Exactly one published protected-account offering is required | openbank-account-service.ProtectedAccountErrorCode |
 | `RATE_LIMIT_EXCEEDED` | `RATE_LIMITED` | true | Too many requests | openbank-libs-domain.PlatformErrorCode |
 | `RECORD_ONLY_FACT_MISMATCH` | `CONFLICT` | false | The transaction id is recorded with different facts | openbank-transaction-service.RecordOnlyErrorCode |
 | `RECORD_ONLY_JOURNAL_NOT_FOUND` | `UNAVAILABLE` | true | The journal is not visible in the ledger yet | openbank-transaction-service.RecordOnlyErrorCode |

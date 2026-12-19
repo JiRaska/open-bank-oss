@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.contract
 
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.DelegationAuthorityPort
 import com.openbank.domestic.application.usecase.CzechDomesticIban
@@ -120,11 +121,11 @@ class BoundCreatePactAccountLookup : AccountLookupPort {
         null
     }
 
-    override suspend fun findAccountIdByIban(iban: String): UUID? = if (iban ==
+    override suspend fun findAccountIdByIban(iban: String): AccountIdLookup = if (iban ==
         DomesticBoundCreatePactFixture.DEBTOR_IBAN
     ) {
-        DomesticBoundCreatePactFixture.DEBTOR_ACCOUNT_ID
+        AccountIdLookup.Found(DomesticBoundCreatePactFixture.DEBTOR_ACCOUNT_ID)
     } else {
-        null
+        AccountIdLookup.NotFound
     }
 }

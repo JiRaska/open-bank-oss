@@ -11,6 +11,7 @@ import java.math.BigDecimal
 import java.net.InetSocketAddress
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /** HTTP seam for the held payment's real account client, including its bearer token exchange. */
@@ -42,6 +43,16 @@ class HeldPaymentBalanceHttpResource : QuarkusTestResourceLifecycleManager {
                         )
                     }
                 }
+            }
+        }
+        http.createContext("/api/v1/accounts/iban/") { exchange ->
+            val iban = exchange.requestURI.path.substringAfterLast('/')
+            ibanLookups.computeIfAbsent(iban) { AtomicInteger() }.incrementAndGet()
+            val accountId = accountsByIban[iban]
+            when {
+                ibanLookupDown.get() -> exchange.reply(503, "{}")
+                accountId == null -> exchange.reply(404, """{"code":"ACCOUNT_NOT_FOUND"}""")
+                else -> exchange.reply(200, """{"id":"$accountId","partyId":"${UUID.randomUUID()}"}""")
             }
         }
         http.start()
@@ -79,12 +90,24 @@ class HeldPaymentBalanceHttpResource : QuarkusTestResourceLifecycleManager {
         val balances = ConcurrentHashMap<UUID, BigDecimal>()
         val unavailable: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
 
+        /** The accounts this bank holds; any other IBAN is answered 404. */
+        val accountsByIban = ConcurrentHashMap<String, UUID>()
+        val ibanLookupDown = AtomicBoolean(false)
+        private val ibanLookups = ConcurrentHashMap<String, AtomicInteger>()
+
+        fun ibanLookups(iban: String): Int = ibanLookups[iban]?.get() ?: 0
+
+        fun anyIbanLookup(): Boolean = ibanLookups.isNotEmpty()
+
         fun calls(accountId: UUID): Int = hits[accountId]?.get() ?: 0
 
         fun reset() {
             hits.clear()
             balances.clear()
             unavailable.clear()
+            accountsByIban.clear()
+            ibanLookupDown.set(false)
+            ibanLookups.clear()
         }
     }
 }

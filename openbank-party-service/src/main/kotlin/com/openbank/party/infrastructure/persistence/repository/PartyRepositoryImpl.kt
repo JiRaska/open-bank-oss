@@ -16,6 +16,7 @@ import com.openbank.party.application.port.out.PartyRepository
 import com.openbank.party.application.port.out.PartyWrite
 import com.openbank.party.domain.model.Address
 import com.openbank.party.domain.model.AmlStatus
+import com.openbank.party.domain.model.DocumentScanStatus
 import com.openbank.party.domain.model.DocumentType
 import com.openbank.party.domain.model.KycStatus
 import com.openbank.party.domain.model.Party
@@ -394,6 +395,10 @@ class PartyDocumentFileRepositoryImpl :
             it.mimeType = file.mimeType
             it.content = file.content
             it.uploadedAt = file.uploadedAt
+            it.scanStatus = file.scanStatus.name
+            it.contentSha256 = file.contentSha256
+            it.scannedAt = file.scannedAt
+            it.scanSignature = file.scanSignature
         }
         Panache.withTransaction { persist(e) }.awaitSuspending()
         return file
@@ -405,6 +410,23 @@ class PartyDocumentFileRepositoryImpl :
     override suspend fun findByIdAndPartyId(id: UUID, partyId: UUID): PartyDocumentFile? = Panache.withSession {
         find("id = ?1 AND partyId = ?2", id, partyId).firstResult()
     }.awaitSuspending()?.toDomain()
+
+    override suspend fun updateScanEvidence(file: PartyDocumentFile): PartyDocumentFile {
+        Panache.withTransaction {
+            find("id", file.id).firstResult().map { entity ->
+                requireNotNull(entity) { "Document disappeared while recording scan evidence" }
+                check(entity.partyId == file.partyId) { "Document party changed while recording scan evidence" }
+                check(entity.content.contentEquals(file.content)) {
+                    "Document bytes changed while recording scan evidence"
+                }
+                entity.scanStatus = file.scanStatus.name
+                entity.contentSha256 = file.contentSha256
+                entity.scannedAt = file.scannedAt
+                entity.scanSignature = file.scanSignature
+            }
+        }.awaitSuspending()
+        return file
+    }
 
     override suspend fun deleteByPartyId(partyId: UUID) {
         Panache.withTransaction { delete("partyId", partyId) }.awaitSuspending()
@@ -418,6 +440,10 @@ class PartyDocumentFileRepositoryImpl :
         mimeType = mimeType,
         content = content,
         uploadedAt = uploadedAt,
+        scanStatus = DocumentScanStatus.valueOf(scanStatus),
+        contentSha256 = contentSha256,
+        scannedAt = scannedAt,
+        scanSignature = scanSignature,
     )
 }
 
