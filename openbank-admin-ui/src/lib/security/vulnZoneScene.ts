@@ -73,15 +73,9 @@ export function holePlan(z: GroupPosture, cap = HOLE_CAP): Hole[] {
   const state = sceneState(z)
   if (state === 'clean' || state === 'unchecked') return []
   const counts = { ...z.counts, unrated: z.unrated }
-  const holes = sampleKinds(counts, cap)
-  const kev = z.kev && z.kev > 0 ? z.kev : 0
-  let marked = 0
-  for (const hole of holes) {
-    if (marked >= kev) break
-    hole.kev = true
-    marked++
-  }
-  return holes
+  // Aggregate counts cannot say which hole is the KEV finding, so no sampled hole is marked.
+  // The door keeps the KEV count; a ring on the wrong hole would name the wrong finding.
+  return sampleKinds(counts, cap)
 }
 
 function sampleKinds(counts: Record<HoleKind, number>, cap: number): Hole[] {

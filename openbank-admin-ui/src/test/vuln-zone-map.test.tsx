@@ -38,9 +38,7 @@ it('keeps every present severity on the floor when the room is too full to draw 
   expect(plan.holes).toHaveLength(HOLE_BUDGET)
   expect(plan.hidden).toBe(1 + 2 + 40 + 3 - HOLE_BUDGET)
   expect(new Set(plan.holes.map(h => h.kind))).toEqual(new Set(['critical', 'high', 'medium', 'unrated']))
-  expect(plan.holes.filter(h => h.kev)).toHaveLength(1)
-  expect(plan.holes[0]).toMatchObject({ kind: 'critical', kev: true })
-  expect(plan.holes.filter(h => h.kind === 'unrated').every(h => !h.kev)).toBe(true)
+  expect(plan.holes.every(h => !h.kev)).toBe(true)
   const tight = planHoles(group({ counts: { critical: 2, high: 2, medium: 12 }, unrated: 1 }))
   expect(tight.holes).toHaveLength(HOLE_BUDGET)
   expect(new Set(tight.holes.map(h => h.kind))).toEqual(new Set(['critical', 'high', 'medium', 'unrated']))
@@ -54,10 +52,10 @@ it('keeps every present severity when the small unplaced door can draw only six 
   expect(hiddenHoles(z, 6)).toBe(1)
 })
 
-it('marks an unrated KEV hole and keeps the KEV count on an unrated door', () => {
+it('keeps the KEV count on an unrated door without ringing a hole it cannot identify', () => {
   const plan = planHoles(group({ unrated: 2, kev: 1 }))
   expect(plan.holes).toHaveLength(2)
-  expect(plan.holes.filter(h => h.kev)).toHaveLength(1)
+  expect(plan.holes.every(h => !h.kev)).toBe(true)
   render(<LanguageProvider initialLanguage="en"><VulnZoneMap
     summary={summary([
       zone('internet', { unrated: 2, kev: 1 }),
@@ -69,7 +67,8 @@ it('marks an unrated KEV hole and keeps the KEV count on an unrated door', () =>
   const door = screen.getByTestId('vuln-zone-map').querySelector('[data-zone="internet"]')!
   expect(door.textContent).toMatch(/2 unrated/)
   expect(door.textContent).toMatch(/KEV\s*1/)
-  expect(door.querySelector('[data-kev="true"]')).not.toBeNull()
+  expect(door.querySelector('[data-kev="true"]')).toBeNull()
+  expect(screen.getByTestId('vuln-zone-map').querySelector('button[data-zone="internet"]')?.textContent).toMatch(/KEV\s*1/)
 })
 
 it('prints the live counts in each room and does not call an unscanned vault clean', () => {
@@ -79,7 +78,8 @@ it('prints the live counts in each room and does not call an unscanned vault cle
   expect(counter.textContent).toMatch(/C\s*2/)
   expect(counter.textContent).toMatch(/H\s*1/)
   expect(counter.querySelectorAll('[data-kind="critical"]')).toHaveLength(2)
-  expect(counter.querySelector('[data-kev="true"]')).not.toBeNull()
+  expect(counter.textContent).toMatch(/KEV\s*1/)
+  expect(counter.querySelector('[data-kev="true"]')).toBeNull()
   expect(map.querySelector('[data-zone="staff"]')?.textContent).toMatch(/no findings/)
   expect(map.querySelector('[data-zone="vault"]')?.getAttribute('data-state')).toBe('unchecked')
   expect(map.querySelector('[data-zone="vault"]')?.textContent).toMatch(/\? 0 of 1/)
@@ -123,7 +123,8 @@ it('marks overflow and selected detail as lower bounds after a partial scan', ()
     act={null} selected="internet" onSelect={() => {}} /></LanguageProvider>)
   const map = screen.getByTestId('vuln-zone-map')
   expect(map.querySelector('[data-zone="internet"]')?.textContent).toMatch(/\+≥/)
-  expect(map.querySelector('[role="status"]')?.textContent).toMatch(/Unrated: 1/)
+  expect(map.querySelector('[role="status"]')?.textContent).toMatch(/Unrated: ≥1/)
+  expect(map.textContent).toMatch(/≥1 unrated/)
   expect(map.querySelector('[role="status"]')?.textContent).toMatch(/Checked 3 of 4/)
   expect(map.textContent).toMatch(/partial scan marks them as lower bounds/)
 })
@@ -154,6 +155,8 @@ it('names the attacker class that could exploit each boundary, without calling t
   expect(map.querySelector('[data-cast]')).toBeNull()
   expect(map.querySelector('[data-testid="vuln-zone-scene"] image[href="/lion-quest/game_lion_f01.webp"]')).toBeNull()
   expect(map.textContent).toMatch(/does not represent an incident in progress/)
+  expect(map.textContent).toMatch(/A hole does not say which finding is already exploited/)
+  expect(map.querySelector('.swatchKev, [class*="swatchKev"]')).toBeNull()
   expect(map.textContent).not.toMatch(/Pickpocket|Vampire|Show the way|Lion Quest/)
   expect(map.querySelector('[data-door="vault"]')?.textContent).toMatch(/Vault door/)
   expect(map.querySelector('[data-zone="internet"] [data-kind]')).not.toBeNull()

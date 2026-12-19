@@ -68,7 +68,10 @@ const bound = (z: GroupPosture) => (z.scanned < z.running ? '≥' : '')
 function Numbers({ z, language }: { z: GroupPosture; language: Language }) {
   const state = zoneState(z)
   if (state === 'clean') return <span className={styles.clean}>{language === 'cs' ? 'bez nálezu' : 'no findings'}</span>
-  if (state === 'unrated') return <span className={styles.muted}>{language === 'cs' ? `${bound(z)}${z.unrated} bez závažnosti` : `${bound(z)}${z.unrated} unrated`}</span>
+  if (state === 'unrated') return <>
+    <span className={styles.muted}>{language === 'cs' ? `${bound(z)}${z.unrated} bez závažnosti` : `${bound(z)}${z.unrated} unrated`}</span>
+    {z.kev !== null && z.kev > 0 && <>{' '}<span className={styles.k}>KEV&nbsp;{bound(z)}{z.kev}</span></>}
+  </>
   if (state === 'unchecked') return <span className={styles.muted}>{language === 'cs' ? `? ${z.scanned} z ${z.running}` : `? ${z.scanned} of ${z.running}`}</span>
   const ge = bound(z)
   return <>
@@ -76,14 +79,15 @@ function Numbers({ z, language }: { z: GroupPosture; language: Language }) {
     <span className={styles.h}>H&nbsp;{ge}{z.counts.high}</span>{' '}
     <span className={styles.m}>M&nbsp;{ge}{z.counts.medium}</span>{' '}
     {z.kev !== null && z.kev > 0 && <span className={styles.k}>KEV&nbsp;{ge}{z.kev}</span>}
+    {z.unrated > 0 && <>{' '}<span className={styles.muted}>{language === 'cs' ? `${ge}${z.unrated} bez záv.` : `${ge}${z.unrated} unrated`}</span></>}
   </>
 }
 
 function describe(z: ZonePosture, language: Language): string {
   const i = language, x = ZONE_TEXT[z.id], ge = bound(z)
   const extra = language === 'cs'
-    ? `\nJen přibalené (předběžně): ${z.bundled} · Bez závažnosti: ${z.unrated}`
-    : `\nOnly bundled (preliminary): ${z.bundled} · Unrated: ${z.unrated}`
+    ? `\nJen přibalené (předběžně): ${ge}${z.bundled} · Bez závažnosti: ${ge}${z.unrated}`
+    : `\nOnly bundled (preliminary): ${ge}${z.bundled} · Unrated: ${ge}${z.unrated}`
   return `${x.name[i]}: ${x.who[i]}\n` + ((language === 'cs'
     ? `${ge}${z.counts.critical} kritických, ${ge}${z.counts.high} vysokých, ${ge}${z.counts.medium} středních, KEV ${z.kev === null ? 'neznámé' : `${ge}${z.kev}`} (opravit přednostně)\nZkontrolováno ${z.scanned} z ${z.running} kontejnerů`
     : `${ge}${z.counts.critical} critical, ${ge}${z.counts.high} high, ${ge}${z.counts.medium} medium, KEV ${z.kev === null ? 'unknown' : `${ge}${z.kev}`} (fix first)\nChecked ${z.scanned} of ${z.running} containers`) + extra)
@@ -309,7 +313,7 @@ export function VulnZoneMap({ summary, act, selected, onSelect }: {
         <li><i className={styles.swatch} data-kind="high" />{t('Vysoká', 'High')}</li>
         <li><i className={styles.swatch} data-kind="medium" />{t('Střední', 'Medium')}</li>
         <li><i className={styles.swatch} data-kind="unrated" />{t('Bez závažnosti', 'Unrated')}</li>
-        <li><i className={`${styles.swatch} ${styles.swatchKev}`} data-kind="critical" />{t('KEV: už se zneužívá', 'KEV: already exploited')}</li>
+        <li>{t('KEV je počet u dveří. Otvor sám neříká, který nález se už zneužívá.', 'KEV is the count beside the door. A hole does not say which finding is already exploited.')}</li>
       </ul>
     </div>
     <p className={styles.who}>{t(
@@ -325,8 +329,8 @@ export function VulnZoneMap({ summary, act, selected, onSelect }: {
           : `Threat model: ${ZONE_ATTACKER[z.id].name.en}`}</span>
         <span className={styles.nums}><Numbers z={z} language={language} /></span>
         {zoneState(z) === 'findings' && <span className={styles.who}>{language === 'cs'
-          ? `Z toho jen přibalené: ${z.bundled}${z.unrated ? ` · navíc bez závažnosti: ${z.unrated}` : ''}`
-          : `Of these, only bundled: ${z.bundled}${z.unrated ? ` · plus unrated: ${z.unrated}` : ''}`}</span>}
+          ? `Z toho jen přibalené: ${bound(z)}${z.bundled}${z.unrated ? ` · navíc bez závažnosti: ${bound(z)}${z.unrated}` : ''}`
+          : `Of these, only bundled: ${bound(z)}${z.bundled}${z.unrated ? ` · plus unrated: ${bound(z)}${z.unrated}` : ''}`}</span>}
         <span className={styles.who}>{language === 'cs' ? `Zkontrolováno ${z.scanned} z ${z.running}` : `Checked ${z.scanned} of ${z.running}`}</span>
         <span className={styles.track} aria-hidden="true"><span style={{ width: `${z.running ? Math.round(z.scanned / z.running * 100) : 0}%` }} /></span>
       </button>
