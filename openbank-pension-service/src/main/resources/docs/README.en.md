@@ -193,7 +193,7 @@ The premium instruction (key `pension-annuity-<payoutId>-premium`) decides wheth
 
 | Instruction | Who writes it | Meaning | Next attempt |
 |---|---|---|---|
-| none | | No attempt has decided. While the payout account is not configured, or malformed, every attempt ends here | Decides as above |
+| none | | No attempt has decided. While a payout account setting is missing, or its `account-id` is not a UUID, every attempt ends here | Decides as above |
 | `REFUSED`, with `refusal_reason` | The attempt that refuses, before it calls the partner | Final. The premium is never sent under this key | Finishes the cancellation at the partner and returns the money as the pack says |
 | `PENDING`, no payment reference | The attempt that will pay, before it calls the payment service | An attempt may have paid | Repeats the payment with the same key, even if the partner has since been disabled or changed. domestic-payment returns the payment it already has; if it has none, it makes the payment now, to the approved terms stored with the application. If the configured payout account has changed since the first call, domestic-payment refuses the repeated key as a conflict (409); the purchase then waits for an operator |
 | `SENT` | The attempt that paid, from `PENDING` | The premium was handed to the payment service | Uses the reference; no payment is sent |

@@ -440,8 +440,10 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
   called for a `REFUSED` key, and nothing is cancelled or compensated for any other status. No code changes
   `PENDING` to `REFUSED`, because another attempt may be paying. What the payment service can never take
   (the currency or account of the order) is refused before the claim, so it does not leave an undecided
-  payment. A missing or malformed payout account is a deployment mistake, not a refusal: the attempt fails
-  before the claim and is retried, and the log names the settings without their values.
+  payment. A missing payout account setting, or an `account-id` that is not a UUID, is a deployment
+  mistake, not a refusal: the attempt fails before the claim and is retried, and the log names the settings
+  without their values. A wrong account number or bank code is not recognised here: it reaches the payment
+  service after the claim.
 - **Denial of service:** the exit workflow does not retry an `IllegalStateException`, so a failed write after
   an annuity payment, or a partner error while cancelling a refused application, ended it. Both now have a
   type that is retried within the existing limit of 10 attempts. Workflow code and retry options are

@@ -170,7 +170,7 @@ O tom, zda se pojistné zaplatí, nebo odmítne, rozhoduje jeho platební instru
 
 | Instrukce | Kdo ji zapisuje | Význam | Další pokus |
 |---|---|---|---|
-| žádná | | Žádný pokus zatím nerozhodl. Dokud výplatní účet není nastaven, nebo je nastaven chybně, končí tady každý pokus | Rozhodne, jak je popsáno výše |
+| žádná | | Žádný pokus zatím nerozhodl. Dokud některé nastavení výplatního účtu chybí, nebo `account-id` není UUID, končí tady každý pokus | Rozhodne, jak je popsáno výše |
 | `REFUSED` s `refusal_reason` | Pokus, který odmítá, před voláním partnera | Konečný stav. Pojistné se pod tímto klíčem nikdy neodešle | Dokončí zrušení u partnera a vrátí peníze podle balíčku pravidel |
 | `PENDING` bez reference platby | Pokus, který bude platit, před voláním platební služby | Některý pokus mohl zaplatit | Zopakuje platbu se stejným klíčem, i když byl partner mezitím vypnut nebo změněn. domestic-payment vrátí platbu, kterou už má; pokud žádnou nemá, provede ji nyní, a to za schválených podmínek uložených se žádostí. Pokud se od prvního volání změnil nastavený výplatní účet, domestic-payment opakovaný klíč odmítne jako konflikt (409) a nákup čeká na operátora |
 | `SENT` | Pokus, který zaplatil, ze stavu `PENDING` | Pojistné bylo předáno platební službě | Použije referenci; žádná platba se neposílá |

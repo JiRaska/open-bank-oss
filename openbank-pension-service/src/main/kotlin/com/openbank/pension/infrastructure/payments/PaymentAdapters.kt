@@ -43,16 +43,21 @@ data class PayoutAccount(val accountId: UUID, val accountNumber: String, val ban
         /** The account from its four settings, or [PaymentRailNotConfiguredException] naming the faulty ones. */
         fun from(accountId: String?, accountNumber: String?, bankCode: String?, name: String?): PayoutAccount {
             val id = accountId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-            if (id != null && accountNumber != null && bankCode != null && name != null) {
-                return PayoutAccount(id, accountNumber, bankCode, name)
-            }
             val faults = listOfNotNull(
                 "account-id is ${if (accountId == null) "missing" else "not a UUID"}".takeIf { id == null },
                 "account-number is missing".takeIf { accountNumber == null },
                 "bank-code is missing".takeIf { bankCode == null },
                 "name is missing".takeIf { name == null },
             )
-            throw PaymentRailNotConfiguredException("openbank.pension.payments.payout: ${faults.joinToString()}")
+            if (faults.isNotEmpty()) {
+                throw PaymentRailNotConfiguredException("openbank.pension.payments.payout: ${faults.joinToString()}")
+            }
+            return PayoutAccount(
+                requireNotNull(id),
+                requireNotNull(accountNumber),
+                requireNotNull(bankCode),
+                requireNotNull(name),
+            )
         }
     }
 }
