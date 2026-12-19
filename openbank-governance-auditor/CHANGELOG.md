@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.7](https://github.com/JiRaska/open-bank-oss/compare/governance-auditor-v0.6.6...governance-auditor-v0.6.7) (2026-12-19)
+
+
+### Bug Fixes
+
+* **governance-auditor:** keep activities on the safe Vert.x context ([#19343](https://github.com/JiRaska/open-bank-oss/issues/19343)) ([e629159](https://github.com/JiRaska/open-bank-oss/commit/e6291597d23b7c76d95e322be2cb47b386d1e475))
+
 ## [0.6.6](https://github.com/JiRaska/open-bank-oss/compare/governance-auditor-v0.6.5...governance-auditor-v0.6.6) (2026-10-17)
 
 

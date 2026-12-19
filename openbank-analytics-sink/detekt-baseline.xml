@@ -24,8 +24,6 @@
     <ID>MagicNumber:HttpReconciliationSource.kt$HttpReconciliationSource$299</ID>
     <ID>MagicNumber:HttpReconciliationSource.kt$HttpReconciliationSource$30</ID>
     <ID>MagicNumber:HttpReconciliationSource.kt$HttpReconciliationSource$500</ID>
-    <ID>MagicNumber:IngestHealthCheck.kt$IngestHealthCheck$100</ID>
-    <ID>MagicNumber:IngestHealthCheck.kt$IngestHealthCheck$900</ID>
     <ID>MagicNumber:LoggingDeadLetterSink.kt$LoggingDeadLetterSink$500</ID>
     <ID>MagicNumber:ReconciliationJob.kt$ReconciliationJob$12</ID>
     <ID>MagicNumber:S3WormArchive.kt$S3WormArchive$0xFF</ID>

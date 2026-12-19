@@ -347,3 +347,11 @@ market country's pack is still in state `design`. The jurisdiction packs are bun
 studio: `bound`, the binding, and per market country the pack revision, state, manifest SHA-256,
 the selected requirements and the pack parameters. An unbound offering answers `bound: false`.
 The reference seeder creates `CZ_PROTECTED_ACCOUNT` (CZK, no fees) as a draft only.
+
+`GET /api/v2/qualifying-offerings?capability=&country=[&effectiveAt=]` (`catalog.read`) returns every
+offering in the market whose revision published and effective at that instant (default now) declares
+the capability, each with the revision itself. `capability` and `country` are required; a missing or
+malformed value answers `400`. No match answers an empty list. The endpoint never picks one: the
+caller decides what zero or several mean, and account-service refuses to open in both cases. An
+offering that does not declare the capability cannot affect the answer. A stored offering that does
+declare it but cannot be read fails the whole request, so the list is never silently shorter.

@@ -15,7 +15,6 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
-import jakarta.annotation.Priority
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.context.Dependent
 import jakarta.enterprise.inject.Alternative
@@ -64,8 +63,8 @@ class CeuDailyOverviewSchedulerIT {
         override fun getEnabledAlternatives(): Set<Class<*>> = setOf(PinnedClock::class.java)
     }
 
+    /** No `@Priority`: that would enable it for every test in the module, not only this profile. */
     @Alternative
-    @Priority(1)
     @ApplicationScoped
     class PinnedClock {
         @Produces
@@ -75,6 +74,14 @@ class CeuDailyOverviewSchedulerIT {
 
     @Inject
     lateinit var registry: MeterRegistry
+
+    @Inject
+    lateinit var clock: Clock
+
+    @Test
+    fun `the application runs on this profile's pinned clock`() {
+        assertThat(clock.instant()).isEqualTo(Instant.parse("2026-11-10T10:30:00Z"))
+    }
 
     @Test
     @TestSecurity(user = "alice", roles = ["ROLE_OPERATOR"])

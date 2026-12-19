@@ -236,6 +236,12 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
     override suspend fun update(payment: DomesticPayment, outboxMessage: OutboxMessage): DomesticPayment =
         writeLifecycle(payment, listOf(outboxMessage))
 
+    override suspend fun updateUnderApproval(
+        payment: DomesticPayment,
+        outboxMessage: OutboxMessage,
+        consumedApprovalId: UUID,
+    ): DomesticPayment = writeLifecycle(payment, listOf(outboxMessage), consumedApprovalId = consumedApprovalId)
+
     override suspend fun transition(payment: DomesticPayment, events: List<OutboxMessage>): DomesticPayment =
         writeLifecycle(payment, events)
 
@@ -363,6 +369,7 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
         outboxMessages: List<OutboxMessage>,
         acceptedBooking: Boolean = false,
         provenTransactionId: UUID? = null,
+        consumedApprovalId: UUID? = null,
     ): DomesticPayment = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
             session.createQuery(
@@ -410,7 +417,10 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
                 // One after another on the one session; every row is part of this transaction.
                 .flatMap {
                     outboxMessages.fold(Uni.createFrom().voidItem()) { written, message ->
-                        written.flatMap { outboxRepository.persistWithinCurrentTransaction(message).replaceWithVoid() }
+                        written.flatMap {
+                            outboxRepository.persistWithinCurrentTransaction(message, consumedApprovalId)
+                                .replaceWithVoid()
+                        }
                     }.replaceWith(payment)
                 }
         }

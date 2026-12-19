@@ -617,8 +617,10 @@ disbursement controls (§7) are passed.
 
 **Residual risks / gaps:**
 
-- **Not yet reachable by a customer**: no customer-edge proxy route or admin-ui screen exists in
-  this change, so the control is not live end to end until both land.
+- **Not yet offered to a customer in the app**: customer-edge exposes the request route, and a pact
+  replay on every pull request holds its path and caller. The first-party app does not show it yet.
+- **The request carries no statement**: the customer can ask for a review but cannot add a point of
+  view or grounds for contesting the decline through this route.
 - **No staff-to-party conflict-of-interest check** (see the EoP row): needs an identity mapping the
   platform does not have. Follow-up.
 - **The successor is not re-priced and not re-evaluated.** It keeps the declined application's

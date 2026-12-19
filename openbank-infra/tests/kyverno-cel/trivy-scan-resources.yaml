@@ -1,0 +1,19 @@
+# Fixtures for trivy-scan-pull-policy-cel: only a Trivy scan pod in trivy-system, and only
+# its Never containers, may change.
+apiVersion: v1
+kind: Pod
+metadata: {name: scan, namespace: trivy-system, labels: {app.kubernetes.io/managed-by: trivy-operator}}
+spec:
+  containers:
+    - {name: never, image: ghcr.io/example/a:1, imagePullPolicy: Never, env: [{name: TRIVY_SEVERITY, value: HIGH}]}
+    - {name: always, image: ghcr.io/example/b:1, imagePullPolicy: Always}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: lookalike, namespace: default, labels: {app.kubernetes.io/managed-by: trivy-operator}}
+spec: {containers: [{name: never, image: ghcr.io/example/a:1, imagePullPolicy: Never}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: unlabelled, namespace: trivy-system}
+spec: {containers: [{name: never, image: ghcr.io/example/a:1, imagePullPolicy: Never}]}

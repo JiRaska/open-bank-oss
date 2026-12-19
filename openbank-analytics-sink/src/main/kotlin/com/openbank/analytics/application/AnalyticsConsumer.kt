@@ -119,6 +119,7 @@ class AnalyticsConsumer {
         if (::schemaGovernance.isInitialized && !schemaGovernance.accept(envelope.eventType, envelope.schemaVersion)) {
             val why = "unknown schema ${envelope.eventType}:${envelope.schemaVersion}"
             deadLetters.quarantine(deadLetter(storable(payload, address), why))
+            if (::freshness.isInitialized) freshness.recordDeadLetter()
             settle(message)
             return
         }
