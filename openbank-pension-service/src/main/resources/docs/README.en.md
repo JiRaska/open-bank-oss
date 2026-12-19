@@ -181,6 +181,12 @@ Partner responses may add fields without breaking parsing; decimal amounts
 and date handling retain the protocol contract. The protocol contract tests
 validate outgoing requests and parse the documented offer examples.
 
+## Workflow activities and calls to other services
+
+Exit, onboarding and transfer activities run on Temporal threads and read and write the database on a Vert.x context. After a call that completes on another thread, such as the annuity partner's HTTP answer, the activity returns to that context before it continues, so the write that records the answer is made in the same attempt (#18759). An annuity purchase that stays `SELECTED` after the partner accepted the application, or a transfer-out without a redemption reference after the fund accepted the order, is therefore a fault and not an expected wait.
+
+The partner application carries the key `pension-annuity-<payoutId>-apply`, the same on every attempt. The service relies on the partner to return the existing application for a repeated key, as the reference protocol requires. If the premium payment is cancelled before its outcome is known, the application is kept and the next attempt repeats the payment with its original key. Only a rejection cancels the application at the partner.
+
 ## Build-time wiring
 
 - **OPA policy decision point.** `openbank.authz.opa-pdp-producer.enabled: true` makes libs-runtime's `OpaPolicyDecisionPointProducer` supply the OPA sidecar client, configured by `opa.url`, `opa.path` and `opa.timeout-ms` (default 500 ms). It is read at build time.
