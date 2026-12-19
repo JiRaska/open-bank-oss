@@ -360,10 +360,12 @@ variable "arc_reaper_idle_threshold_minutes" {
 variable "keda_http_add_on_version" {
   description = "KEDA HTTP add-on Helm chart version (kedacore/keda-add-ons-http). The add-on installs the interceptor and HTTPScaledObject CRD that enable T1 (HTTP → 0) scaling without a synchronous-caller 5xx — the interceptor parks the first request while the deployment scales 0 → 1. Required by ADR-0083 pilot (product-catalog T1)."
   type        = string
-  # 0.15.0: gcr.io/kubebuilder/kube-rbac-proxy sidecar removed (GCR defunct for this image);
-  # label selectors changed between 0.10 and 0.15 — requires uninstall+reinstall, not upgrade.
-  # 0.15.x is compatible with KEDA 2.19 per the upstream compatibility matrix.
-  default = "0.15.0"
+  # 0.16.0 is the chart that can run the 0.16.1 images. Those images move
+  # github.com/kedacore/keda/v2 to 2.21.1 and clear CVE-2026-77524, which the
+  # 0.15.0 and 0.16.0 images still carry. Chart 0.16.0 alone is not the fix:
+  # upstream did not re-release the chart for the patch, so images.tag must be
+  # 0.16.1. Apply is a manual sandbox-platform dispatch.
+  default = "0.16.0"
 }
 
 variable "arc_batch_max_runners" {
