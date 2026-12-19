@@ -30,4 +30,20 @@ class McpPiiMaskerDetailTest {
         assertEquals("ACCOUNT_RESTRICTION_UNKNOWN", code.path("standing").path("restrictionReason").asText())
         assertEquals("***", text.path("standing").path("restrictionReason").asText())
     }
+
+    @Test
+    fun `exchange legs keep amount, currency and direction code but never free text`() {
+        val out = McpPiiMasker(mapper).mask(
+            mapper.readTree(
+                """{"exchangeLegs":[{"currencyCode":"EUR","amount":10.00,"direction":"DBIT"},
+                    {"currencyCode":"CZK","amount":250.00,"direction":"Paid by Jana Testova"}]}""",
+            ),
+        )
+
+        val legs = out.path("exchangeLegs")
+        assertEquals("EUR", legs.path(0).path("currencyCode").asText())
+        assertEquals("10.0", legs.path(0).path("amount").asDouble().toString())
+        assertEquals("DBIT", legs.path(0).path("direction").asText())
+        assertEquals("***", legs.path(1).path("direction").asText())
+    }
 }

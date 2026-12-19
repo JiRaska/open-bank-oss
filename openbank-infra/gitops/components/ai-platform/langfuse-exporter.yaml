@@ -285,7 +285,7 @@ spec:
       containers:
         - name: exporter
           # Same pinned image holmes-rca and the gate-health puller run their ConfigMap scripts on.
-          image: docker.io/library/python:3.14.8-slim
+          image: docker.io/library/python:3.14.11-slim
           command: ["python", "/app/langfuse_exporter.py"]
           ports:
             - name: metrics

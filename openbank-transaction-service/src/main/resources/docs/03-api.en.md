@@ -49,6 +49,9 @@ journal's `transactionId`.
   `503` + `Retry-After` journal not found, still PENDING, or ledger unavailable. 409/422 are
   terminal, 503 is retryable. The body is the shared typed error (ADR-0326) with `code`
   `RECORD_ONLY_<REASON>` and `retryable`.
+- Open vocabularies: `producer` in the response and `code` in the error body may gain values without a
+  new API major. A client must accept a `producer` it does not know. For a `code` it does not know, it
+  decides by the HTTP status and `retryable`.
 - Producer convention (ADR-0392, gate `pocket-posting-record-only`): each producer module declares its OWN MicroProfile REST client interface named exactly `RecordOnlyTransactionClient` in its `src/main` and calls it from another file there; there is deliberately no shared client in openbank-libs.
 - Emits `openbank.transactions.transaction.completed` only — never `initiated`, which fraud
   velocity and AML read as a customer initiation.
@@ -143,3 +146,7 @@ Domain invariants that must surface as 422 deliberately throw `IllegalStateExcep
 
 - **API contract axis:** `openapi.yaml:info.version` (1.21.0); its major == URL `/api/v{N}` == `openbank.api.version` (1). An API change classifies its own bump from the OpenAPI diff (ADR-0048).
 - **Release axis:** `version.txt` (1.2.1), owned by release-please — independent of the API axis.
+
+## Same-account currency exchange
+
+Transaction search returns optional `exchangeLegs` for transfers between two currency pockets of the same account. The sell leg has direction `DBIT` and uses the booked base amount and currency. The buy leg has direction `CRDT` and uses the booked transaction amount and currency. The top-level `amount` and `currencyCode` continue to describe the buy leg.

@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+'use client'
+
+// ADR-0408 D3: the findings behind the top-bar count. Read-only. Triage, SLA and VEX
+// verdicts stay in the ADR-0030 lifecycle (vex-triage issues + openbank-libs/governance/vex);
+// this page only shows what runs and what is still unexplained.
+
+import { Suspense, useEffect, useMemo, useState } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { ShieldAlert, Search } from 'lucide-react'
+import { AuthGuard } from '@/components/auth/AuthGuard'
+import { DataUnavailable } from '@/components/feedback/DataUnavailable'
+import { classifyBffFailure, type BffFailure } from '@/lib/services/bff'
+import { PageHeader } from '@/components/ui/PageHeader'
+import { StatCard } from '@/components/ui/StatCard'
+import { StatusBadge } from '@/components/ui/StatusBadge'
+import type { Tone } from '@/components/ui/tone'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
+import { useLanguage, type Language } from '@/lib/i18n/LanguageContext'
+import type { Finding, PostureSummary, Severity } from '@/lib/security/vulnPosture'
+import { VulnZoneMap, zoneBarView } from '@/components/security/VulnZones'
+import { ZONE_IDS, type ZoneKey, type ZoneSummary } from '@/lib/security/vulnZones'
+import type { Impact, Verdict } from '@/lib/security/vulnImpact'
+
+type Row = Finding & { impact: Impact | null; zones: ZoneKey[] }
+type ImpactCounts = { act: number; plan: number; verify: number; low: number; notApplicable: number }
+type Payload = { summary: PostureSummary; findings: Row[]; truncated: boolean; impactAt: string | null; impactCounts: ImpactCounts | null; zones: ZoneSummary | null; actByZone: Record<ZoneKey, number> | null }
+const VERDICT: Record<Verdict, { cs: string; en: string; tone: Tone }> = {
+  affects: { cs: 'Týká se nás', en: 'Affects us', tone: 'danger' },
+  conditional: { cs: 'Jen při zapnuté funkci', en: 'Only if a feature is on', tone: 'warning' },
+  unverified: { cs: 'Neověřeno', en: 'Not verified', tone: 'neutral' },
+  dormant: { cs: 'Jen přibalené', en: 'Only bundled', tone: 'info' },
+  not_applicable: { cs: 'Netýká se naší platformy', en: 'Not our platform', tone: 'success' },
+}
+const PLATFORM: Record<string, Bilingual> = {
+  '32bit-only': bi('jen 32bitové systémy', '32-bit systems only'), 'windows-only': bi('jen Windows', 'Windows only'),
+  'macos-only': bi('jen macOS', 'macOS only'), 'x86-only': bi('jen procesory x86', 'x86 processors only'),
+}
+/** The evidence behind a verdict, in words: the reader must be able to disagree with it. */
+function reason(i: Impact, language: Language): string {
+  const out: string[] = []
+  if (i.verdict === 'not_applicable') out.push(`${language === 'cs' ? 'Platí' : 'Applies to'} ${PLATFORM[i.facts?.platform ?? '']?.[language] ?? i.facts?.platform}; ${language === 'cs' ? 'takový uzel nemáme' : 'we run no such node'}`)
+  else {
+    const n = i.usage
+    out.push(language === 'cs' ? `Image: načteno ${n['in-use']}, nenačteno ${n['not-loaded']}, neměřeno ${n.unknown}`
+      : `Images: loaded ${n['in-use']}, not loaded ${n['not-loaded']}, not measured ${n.unknown}`)
+    if (i.verdict === 'conditional') out.push(`${language === 'cs' ? 'Podmínka' : 'Condition'}: ${i.facts?.feature}`)
+    if (i.exposed) out.push(language === 'cs' ? 'Za veřejnou adresou' : 'Behind a public route')
+  }
+  if (i.kev) out.push(language === 'cs' ? 'KEV: opravit přednostně' : 'KEV: fix first')
+  else if (i.epss !== null && i.epss >= 0.1) out.push(`EPSS ${Math.round(i.epss * 100)} %`)
+  return out.join(' · ')
+}
+const SEVERITY_TONE: Record<Severity, Tone> = { critical: 'danger', high: 'warning', medium: 'info' }
+const ALL = '__ALL__'
+
+export default function VulnerabilitiesPage() {
+  return <Suspense fallback={null}><Vulnerabilities /></Suspense>
+}
+
+function Vulnerabilities() {
+  const { t, language } = useLanguage()
+  const [data, setData] = useState<Payload | null>(null)
+  const [failure, setFailure] = useState<BffFailure | null>(null)
+  const [query, setQuery] = useState('')
+  const [severity, setSeverity] = useState<string>(ALL)
+  const [kevOnly, setKevOnly] = useState(false)
+  const [impact, setImpact] = useState<string>(ALL)
+  // The zone lives in the URL: the top bar links to it, also while this page is open.
+  const router = useRouter()
+  const pathname = usePathname()
+  const param = useSearchParams().get('zone')
+  const zones = zoneBarView(data?.zones)
+  // A link to a zone must not empty the list when there is no zone map, or nothing left to place.
+  const zoneKeys: ZoneKey[] = zones ? [...ZONE_IDS, ...(zones.unplaced ? ['unplaced' as const] : [])] : []
+  const zone = zoneKeys.find(z => z === param) ?? null
+  const setZone = (z: ZoneKey | null) => router.replace(z ? `${pathname}?zone=${z}` : pathname, { scroll: false })
+
+  useEffect(() => {
+    fetch('/api/security/vulns/findings', { cache: 'no-store' })
+      .then(async r => {
+        if (!r.ok) { setFailure(await classifyBffFailure(r) as BffFailure); return }
+        setData(await r.json() as Payload)
+      })
+      .catch(() => setFailure('unreachable'))
+  }, [])
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return (data?.findings ?? []).filter(f =>
+      (severity === ALL || f.severity === severity)
+      && (!kevOnly || f.kev)
+      && (!zone || f.zones.includes(zone))
+      && (impact === ALL || (f.impact && String(f.impact.priority ?? 'na') === impact))
+      && (!q || f.vulnId.toLowerCase().includes(q) || (f.title ?? '').toLowerCase().includes(q)
+        || f.images.some(i => i.toLowerCase().includes(q)) || f.workloads.some(w => w.toLowerCase().includes(q))))
+  }, [data, query, severity, kevOnly, impact, zone])
+
+  const s = data?.summary
+  const counted = (s?.state === 'ok' || s?.state === 'partial') && s.counts
+  const ge = s?.state === 'partial' ? '≥' : ''
+  return <AuthGuard permission="vulns:detail"><div style={{ padding: '28px 32px', maxWidth: 1400 }}>
+    <PageHeader
+      icon={<ShieldAlert size={20} />}
+      title={t('Zranitelnosti v běžícím clusteru', 'Vulnerabilities in the running cluster')}
+      subtitle={t(
+        'Trivy Operator skenuje každý běžící image. Počítá se každé CVE jednou, bez verdiktů VEX not_affected. Triage a SLA běží ve vex-triage (ADR-0030).',
+        'Trivy Operator scans every running image. Each CVE counts once, minus VEX not_affected verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
+    />
+    {failure && <DataUnavailable kind={failure} feature={t('Zranitelnosti v clusteru', 'Cluster vulnerabilities')} lang={language} />}
+    {s?.state === 'partial' && s.coverage && <p role="status" data-testid="posture-partial">
+      {t('Neúplné pokrytí', 'Incomplete coverage')}: {s.coverage.scanned}/{s.coverage.running}{' '}
+      {t('běžících kontejnerů má report. Počty níže jsou spodní mez.', 'running containers have a report. Counts below are a lower bound.')}
+    </p>}
+    {s && s.state !== 'ok' && s.state !== 'partial' && <p role="alert" data-testid="posture-not-ok">
+      {s.state === 'stale' ? t('Inventář není čerstvý', 'Inventory is not fresh') : t('Stav není znám', 'Posture unknown')}
+      {' '}({s.reason}){s.observedAt ? ` — ${s.observedAt}` : ''}
+    </p>}
+    {counted && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0,1fr))', gap: 12, margin: '16px 0' }}>
+      <StatCard label={t('Kritické', 'Critical')} value={`${ge}${s.counts!.critical}`} tone="danger" />
+      <StatCard label={t('Vysoké', 'High')} value={`${ge}${s.counts!.high}`} tone="warning" />
+      <StatCard label={t('Střední', 'Medium')} value={`${ge}${s.counts!.medium}`} tone="info" />
+      <StatCard label="KEV" value={s.kev.state === 'ok' ? `${ge}${s.kev.count}` : t('neznámé', 'unknown')} />
+      <StatCard label={t('Bez závažnosti', 'Unrated')} value={`${ge}${s.unrated ?? '?'}`} />
+      <StatCard label={t('Potlačeno VEX', 'Suppressed by VEX')} value={s.suppressedByVex === null ? '—' : `${ge}${s.suppressedByVex}`} />
+    </div>}
+    {counted && zones && <VulnZoneMap summary={zones} act={data?.actByZone ?? null} selected={zone} onSelect={setZone} />}
+    {counted && data?.impactCounts && <section aria-label={t('Dopad na nás', 'Impact on us')} data-testid="impact-summary" style={{ margin: '4px 0 16px' }}>
+      <h2 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 4px' }}>{t('Dopad na nás', 'Impact on us')}</h2>
+      <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 10px' }}>
+        {t('Agent vytáhl podmínky zneužití z advisory, pravidla je porovnala s tím, co v kontejnerech běží. Počty nahoře to nemění, nález odebere jen schválený verdikt VEX.',
+          'The agent extracted exploit preconditions from advisories; rules compared them with what runs in the containers. The counts above do not change: only an approved VEX verdict removes a finding.')}
+        {data.impactAt && ` ${t('Vyhodnoceno', 'Assessed')}: ${new Date(data.impactAt).toLocaleString(language === 'cs' ? 'cs-CZ' : 'en-GB')}`}
+      </p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0,1fr))', gap: 12 }}>
+        <StatCard label={t('Řešit hned', 'Act now')} value={`${ge}${data.impactCounts.act}`} tone="danger" />
+        <StatCard label={t('Naplánovat', 'Plan')} value={`${ge}${data.impactCounts.plan}`} tone="warning" />
+        <StatCard label={t('Ověřit', 'Verify')} value={`${ge}${data.impactCounts.verify}`} />
+        <StatCard label={t('Nízký dopad', 'Low impact')} value={`${ge}${data.impactCounts.low}`} tone="info" />
+        <StatCard label={t('Netýká se nás', 'Does not apply')} value={`${ge}${data.impactCounts.notApplicable}`} tone="success" />
+      </div>
+    </section>}
+    {counted && !data?.impactCounts && <p role="status">{t('Dopad zatím není vyhodnocený.', 'Impact has not been assessed yet.')}</p>}
+    {counted && <>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+        <Search size={14} aria-hidden="true" />
+        <input aria-label={t('Hledat', 'Search')} value={query} onChange={e => setQuery(e.target.value)}
+          placeholder={t('CVE, image, workload…', 'CVE, image, workload…')} style={{ flex: 1, padding: 6 }} />
+        <select aria-label={t('Závažnost', 'Severity')} value={severity} onChange={e => setSeverity(e.target.value)}>
+          <option value={ALL}>{t('Vše', 'All')}</option>
+          <option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option>
+        </select>
+        {zones && <select aria-label={t('Zóna', 'Zone')} value={zone ?? ALL} onChange={e => setZone(zoneKeys.find(z => z === e.target.value) ?? null)}>
+          <option value={ALL}>{t('Zóna: vše', 'Zone: all')}</option>
+          <option value="internet">{t('Veřejné', 'Public')}</option><option value="staff">{t('Za přihlášením', 'Behind sign-in')}</option>
+          <option value="inside">{t('Uvnitř', 'Inside')}</option><option value="vault">{t('Trezor', 'Vault')}</option>
+          {zones.unplaced && <option value="unplaced">{t('Nezařazeno', 'Not placed')}</option>}
+        </select>}
+        {data?.impactCounts && <select aria-label={t('Dopad', 'Impact')} value={impact} onChange={e => setImpact(e.target.value)}>
+          <option value={ALL}>{t('Dopad: vše', 'Impact: all')}</option>
+          <option value="1">{t('Řešit hned', 'Act now')}</option><option value="2">{t('Naplánovat', 'Plan')}</option>
+          <option value="3">{t('Ověřit', 'Verify')}</option><option value="4">{t('Nízký dopad', 'Low impact')}</option>
+          <option value="na">{t('Netýká se nás', 'Does not apply')}</option>
+        </select>}
+        <label><input type="checkbox" checked={kevOnly} onChange={e => setKevOnly(e.target.checked)} /> {t('Jen KEV', 'KEV only')}</label>
+      </div>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+        <thead><tr style={{ textAlign: 'left' }}>
+          <th>CVE</th><th>{t('Závažnost', 'Severity')}</th><th>{t('Dopad na nás', 'Impact on us')}</th><th>{t('Popis', 'Title')}</th>
+          <th>{t('Opraveno v', 'Fixed in')}</th><th>{t('Image', 'Images')}</th><th>{t('Workloady', 'Workloads')}</th>
+        </tr></thead>
+        <tbody>{rows.map(f => <tr key={f.vulnId} style={{ borderTop: '1px solid var(--border)' }}>
+          <td style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+            <a href={`https://osv.dev/vulnerability/${encodeURIComponent(f.vulnId)}`} target="_blank" rel="noopener noreferrer">{f.vulnId}</a>
+            {f.kev && <> <StatusBadge status="KEV" tone="neutral" /></>}
+          </td>
+          <td><StatusBadge status={f.severity} tone={SEVERITY_TONE[f.severity]} /></td>
+          <td style={{ minWidth: 220, padding: '6px 10px 6px 0' }}>{f.impact ? <>
+            <StatusBadge status={f.impact.verdict} label={VERDICT[f.impact.verdict][language === 'cs' ? 'cs' : 'en']} tone={VERDICT[f.impact.verdict].tone} />
+            {f.impact.raised && <> <StatusBadge status="raised" label={t('Povýšeno', 'Raised')} tone="danger" /></>}
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>{reason(f.impact, language)}</div>
+          </> : '—'}</td>
+          <td>{f.title ?? '—'}{language === 'cs' && f.impact?.facts?.whyCs && <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{f.impact.facts.whyCs}</div>}</td>
+          <td style={{ fontFamily: 'monospace' }}>{f.fixedVersions.join(', ') || '—'}</td>
+          <td title={f.images.join('\n')}>{f.images.length}</td>
+          <td title={f.workloads.join('\n')}>{f.workloads.length}</td>
+        </tr>)}</tbody>
+      </table>
+      {data?.truncated && <p>{t('Zobrazeno prvních 2000 nálezů.', 'Showing the first 2000 findings.')}</p>}
+    </>}
+  </div></AuthGuard>
+}

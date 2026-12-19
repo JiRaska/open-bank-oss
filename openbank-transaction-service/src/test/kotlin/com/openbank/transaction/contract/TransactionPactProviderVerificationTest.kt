@@ -74,6 +74,7 @@ import javax.sql.DataSource
  */
 @QuarkusTest
 @QuarkusTestResource(com.openbank.transaction.it.PostgresRedpandaTestResource::class)
+@QuarkusTestResource(com.openbank.transaction.integration.LedgerWireMockResource::class)
 @TestSecurity(user = "pact-verifier", roles = ["ROLE_OPERATOR"])
 @Provider("openbank-transaction-service")
 @PactBroker(enablePendingPacts = "\${pactbroker.enablePending:true}")
@@ -130,8 +131,14 @@ class TransactionPactProviderVerificationTest {
         if (context != null && context.interaction.providerStates.any { it.name == NEGATIVE_AUTH_STATE }) {
             testIdentityAssociation.setTestIdentity(null)
         }
+        if (context?.interaction?.providerStates?.any { it.name == BILLING_RECORD_ONLY_STATE } == true) {
+            testIdentityAssociation.setTestIdentity(BillingRecordOnlyPactFixture.identity())
+        }
         context?.verifyInteraction()
     }
+
+    @State(BILLING_RECORD_ONLY_STATE)
+    fun statePostedBillingFeeJournal() = BillingRecordOnlyPactFixture.postedJournal()
 
     /**
      * Serves the negative-auth interactions of the interest, sdd, sepa-payment and swift pacts.

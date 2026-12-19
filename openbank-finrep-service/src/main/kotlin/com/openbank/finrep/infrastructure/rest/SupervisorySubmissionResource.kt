@@ -8,13 +8,16 @@ import com.openbank.finrep.application.port.inbound.ReconcileCommand
 import com.openbank.finrep.application.port.inbound.RecordAcknowledgementCommand
 import com.openbank.finrep.application.port.inbound.SupervisorySubmissionUseCase
 import com.openbank.finrep.domain.model.SubmissionAttempt
+import com.openbank.finrep.domain.model.SubmissionHistoryCursor
 import com.openbank.finrep.domain.model.SubmissionKey
 import com.openbank.finrep.domain.model.SupervisorySubmission
+import com.openbank.libs.api.pagination.CursorEncoder
 import com.openbank.libs.security.Roles
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
@@ -53,13 +56,36 @@ data class SubmissionResponse(
     val taxonomyVersion: String?,
     val packageHash: String?,
     val packagedAt: Instant?,
+    val packagedBy: String?,
+    val approvedBy: String?,
+    val approvedAt: Instant?,
     val submittedAt: Instant?,
     val transportReference: String?,
     val acknowledgementAccepted: Boolean?,
     val acknowledgementReference: String?,
     val acknowledgedAt: Instant?,
+    val acknowledgementMessage: String?,
+    val acknowledgedBy: String?,
     val claimedAt: Instant?,
+    val validationFailures: List<ValidationFailureResponse>?,
+    val validationFailedBy: String?,
+    val validationFailedAt: Instant?,
 )
+
+data class ValidationFailureResponse(val ruleId: String, val message: String)
+
+data class SubmissionEventResponse(val kind: String, val actor: String?, val at: Instant, val detail: String?)
+
+internal fun encodeSubmissionCursor(cursor: SubmissionHistoryCursor): String =
+    CursorEncoder.encode("${cursor.createdAt}|${cursor.id}")
+
+internal fun decodeSubmissionCursor(value: String): SubmissionHistoryCursor {
+    val parts = runCatching { CursorEncoder.decode(value) }.getOrNull()?.split('|')
+    val parsed = parts?.takeIf { it.size == 2 }?.let {
+        runCatching { SubmissionHistoryCursor(Instant.parse(it[0]), UUID.fromString(it[1])) }.getOrNull()
+    }
+    return requireNotNull(parsed) { "cursor is not a cursor this endpoint issued" }
+}
 
 data class SubmissionAttemptResponse(
     val attemptNo: Int,
@@ -99,16 +125,23 @@ class SupervisorySubmissionResource(
     }
 
     @GET
+    @RolesAllowed(Roles.ADMIN, Roles.OPERATOR, Roles.AUDITOR, Roles.VIEWER, Roles.COMPLIANCE)
     suspend fun list(@QueryParam("templateId") templateId: String?): List<SubmissionResponse> =
         useCase.list(templateId?.takeIf { it.isNotBlank() }).map { it.toResponse() }
 
     @GET
     @Path("/{id}")
+    @RolesAllowed(Roles.ADMIN, Roles.OPERATOR, Roles.AUDITOR, Roles.VIEWER, Roles.COMPLIANCE)
     suspend fun get(@PathParam("id") id: UUID): SubmissionResponse = useCase.get(id).toResponse()
 
     @POST
     @Path("/{id}/package")
     suspend fun pkg(@PathParam("id") id: UUID): SubmissionResponse = useCase.pkg(id, actor()).toResponse()
+
+    /** Four-eyes: a second person — never the packager — attests the frozen package hash. */
+    @POST
+    @Path("/{id}/approve")
+    suspend fun approve(@PathParam("id") id: UUID): SubmissionResponse = useCase.approve(id, namedActor()).toResponse()
 
     @POST
     @Path("/{id}/submit")
@@ -142,12 +175,11 @@ class SupervisorySubmissionResource(
         return useCase.reconcile(id, command, actor()).toResponse()
     }
 
-    @GET
-    @Path("/{id}/attempts")
-    suspend fun attempts(@PathParam("id") id: UUID): List<SubmissionAttemptResponse> =
-        useCase.attempts(id).map { it.toResponse() }
-
     private fun actor(): String = identity.principal?.name ?: "unknown"
+
+    /** Four-eyes needs a real name: "unknown" vs "unknown" would read as two people. */
+    private fun namedActor(): String = identity.principal?.name?.takeIf { it.isNotBlank() && it != "unknown" }
+        ?: throw ForbiddenException("approval requires an authenticated, named principal")
 }
 
 internal fun SupervisorySubmission.toResponse() = SubmissionResponse(
@@ -162,12 +194,20 @@ internal fun SupervisorySubmission.toResponse() = SubmissionResponse(
     taxonomyVersion = taxonomyVersion,
     packageHash = packageHash,
     packagedAt = packagedAt,
+    packagedBy = packagedBy,
+    approvedBy = approvedBy,
+    approvedAt = approvedAt,
     submittedAt = submittedAt,
     transportReference = transportReference,
     acknowledgementAccepted = acknowledgement?.accepted,
     acknowledgementReference = acknowledgement?.reference,
     acknowledgedAt = acknowledgement?.recordedAt,
+    acknowledgementMessage = acknowledgement?.message,
+    acknowledgedBy = acknowledgement?.recordedBy,
     claimedAt = claimedAt,
+    validationFailures = validationFailure?.failures?.map { ValidationFailureResponse(it.ruleId, it.message) },
+    validationFailedBy = validationFailure?.by,
+    validationFailedAt = validationFailure?.at,
 )
 
 internal fun SubmissionAttempt.toResponse() = SubmissionAttemptResponse(

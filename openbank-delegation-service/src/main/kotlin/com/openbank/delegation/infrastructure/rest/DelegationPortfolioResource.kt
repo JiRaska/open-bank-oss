@@ -24,7 +24,7 @@ import jakarta.ws.rs.core.Response
 import java.time.OffsetDateTime
 import java.util.UUID
 
-data class DelegationPortfolioRequest(val ownerPartyId: UUID?, val name: String?, val accountIds: Set<UUID>?)
+data class DelegationPortfolioRequest(val ownerPartyId: UUID?, val name: String?, val accountIds: Set<UUID?>?)
 
 data class DelegationPortfolioResponse(
     val id: UUID,
@@ -76,7 +76,8 @@ class DelegationPortfolioResource(
                 customerPartyId,
                 ownerPartyId,
                 requireNotNull(request.name) { "name is required" },
-                requireNotNull(request.accountIds) { "accountIds is required" },
+                requireNotNull(request.accountIds) { "accountIds is required" }
+                    .mapTo(mutableSetOf()) { requireNotNull(it) { "accountIds must not contain null" } },
             )
             val response = DelegationPortfolioResponse.from(created)
             Triple(Response.Status.CREATED.statusCode, objectMapper.writeValueAsString(response), null)

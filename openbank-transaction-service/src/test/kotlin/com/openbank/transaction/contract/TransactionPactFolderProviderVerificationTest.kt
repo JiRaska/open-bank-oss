@@ -26,6 +26,7 @@ import com.openbank.transaction.infrastructure.persistence.repository.PanacheTra
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.restassured.module.kotlin.extensions.Given
@@ -96,6 +97,7 @@ import java.util.concurrent.TimeUnit
  */
 @QuarkusTest
 @QuarkusTestResource(com.openbank.transaction.it.PostgresRedpandaTestResource::class)
+@QuarkusTestResource(com.openbank.transaction.integration.LedgerWireMockResource::class)
 @TestSecurity(user = "pact-verifier", roles = ["ROLE_OPERATOR"])
 @Provider("openbank-transaction-service")
 @PactFolder("../pacts")
@@ -111,6 +113,9 @@ class TransactionPactFolderProviderVerificationTest {
 
     @ConfigProperty(name = "quarkus.http.test-port", defaultValue = "8081")
     lateinit var testPort: String
+
+    @Inject
+    lateinit var testIdentityAssociation: TestIdentityAssociation
 
     @Inject
     lateinit var transactionRepository: PanacheTransactionRepository
@@ -136,8 +141,14 @@ class TransactionPactFolderProviderVerificationTest {
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
+        if (context?.interaction?.providerStates?.any { it.name == BILLING_RECORD_ONLY_STATE } == true) {
+            testIdentityAssociation.setTestIdentity(BillingRecordOnlyPactFixture.identity())
+        }
         context?.verifyInteraction()
     }
+
+    @State(BILLING_RECORD_ONLY_STATE)
+    fun statePostedBillingFeeJournal() = BillingRecordOnlyPactFixture.postedJournal()
 
     @State("the transaction service is available")
     fun stateServiceAvailable() {

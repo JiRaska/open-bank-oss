@@ -3,21 +3,24 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.lending.contract
 
+import au.com.dius.pact.provider.PactVerifyProvider
 import au.com.dius.pact.provider.junit5.HttpTestTarget
+import au.com.dius.pact.provider.junit5.MessageTestTarget
 import au.com.dius.pact.provider.junit5.PactVerificationContext
 import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider
 import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
 import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
+import com.openbank.lending.integration.MoneyWireShapeIT
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
+import io.quarkus.redis.datasource.RedisDataSource
 import io.quarkus.test.common.QuarkusTestResource
-import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.ConfigProvider
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -33,15 +36,30 @@ import java.sql.DriverManager
  * Postgres. Always runs on a PR: no broker, no gate. This is the half that can catch a wrong PATH —
  * the consumer's mock answers any path it is asked for (CLAUDE.md, Contract tests).
  *
- * Authentication: the endpoint admits ROLE_API (the risk engine's M2M token), so Pact replays as
+ * Customer-edge's decline-review pact is replayed here too, as the edge's own service account
+ * ([DeclineReviewPactState]), because the customer route refuses every other caller.
+ *
+ * Authentication: the loan-book endpoint admits ROLE_API (the risk engine's M2M token), so Pact replays as
  * that role; OPA is not enforced in tests, the rego rule is held by `lending_rest_ext_test.rego`.
  *
  * This is the git-pact half of the sanctioned pair; [LendingLoanBookPactBrokerProviderVerificationTest] is the
  * broker half (main-push only), which publishes the verification `can-i-deploy` reads. Both use
  * [LoanBookPactState], so an added `@State` cannot land in one and not the other.
+ *
+ * ## Both interaction kinds, one class (party-service precedent)
+ *
+ * Since anacredit-service's `loan.stage_changed` message pact landed, this provider holds HTTP
+ * interactions (risk-engine loan-book) AND an asynchronous message interaction. They are verified by
+ * THIS one class, not split: two `@Provider("openbank-lending-service")` classes each load every pact
+ * for the provider from their source, so a message-only sibling would still try to replay the HTTP
+ * interactions (and this class would fail the message one with no producer). Instead the target is
+ * chosen per interaction in [configureTarget] — `HttpTestTarget` for requests, package-scoped
+ * `MessageTestTarget` for asynchronous messages (the classpath-wide ClassGraph scan throws on the JDK
+ * 25 toolchain). The message producer is [LoanStageChangedPactState], shared with the broker twin.
  */
 @QuarkusTest
-@QuarkusTestResource(LendingLoanBookPactProviderVerificationTest.InMemoryKafkaResource::class)
+@TestProfile(MoneyWireShapeIT.IntakeEnabledProfile::class)
+@QuarkusTestResource(MoneyWireShapeIT.InMemoryKafkaResource::class)
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_lending_it")],
@@ -52,28 +70,26 @@ import java.sql.DriverManager
 @IgnoreNoPactsToVerify(ignoreIoErrors = "true")
 class LendingLoanBookPactProviderVerificationTest {
 
-    class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
-        override fun start(): Map<String, String> {
-            val props = InMemoryConnector.switchOutgoingChannelsToInMemory("lending-events-out").toMutableMap()
-            props["quarkus.kafka.devservices.enabled"] = "false"
-            props["openbank.outbox.dispatch-enabled"] = "false"
-            return props
-        }
-
-        override fun stop() = InMemoryConnector.clear()
-    }
-
     @ConfigProperty(name = "quarkus.http.test-port", defaultValue = "8081")
     lateinit var testPort: String
 
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
-        context?.target = HttpTestTarget("localhost", testPort.toInt())
-        context?.addStateChangeHandlers(this)
+        if (context == null) return
+        // Package-scoped scan: the default classpath-wide ClassGraph scan throws on the JDK 25 toolchain.
+        context.target = if (context.interaction.isAsynchronousMessage()) {
+            MessageTestTarget(listOf("com.openbank.lending.contract"))
+        } else {
+            HttpTestTarget("localhost", testPort.toInt())
+        }
+        context.addStateChangeHandlers(this)
     }
 
     @Inject
     lateinit var testIdentity: TestIdentityAssociation
+
+    @Inject
+    lateinit var redis: RedisDataSource
 
     /**
      * The class-level `@TestSecurity` authenticates every request, which would turn the consumer's
@@ -84,8 +100,12 @@ class LendingLoanBookPactProviderVerificationTest {
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
-        if (context?.interaction?.providerStates?.any { it.name == LoanBookPactState.NO_IDENTITY } == true) {
-            testIdentity.setTestIdentity(null)
+        val states = context?.interaction?.providerStates.orEmpty().map { it.name }
+        when {
+            LoanBookPactState.NO_IDENTITY in states -> testIdentity.setTestIdentity(null)
+
+            DeclineReviewPactState.NAME in states ->
+                testIdentity.setTestIdentity(DeclineReviewPactState.edgeIdentity())
         }
         context?.verifyInteraction()
     }
@@ -93,10 +113,21 @@ class LendingLoanBookPactProviderVerificationTest {
     @State(LoanBookPactState.NAME)
     fun oneFixedLoan() = LoanBookPactState.seed()
 
+    @State(DeclineReviewPactState.NAME)
+    fun engineDeclinedApplication() = DeclineReviewPactState.seed(redis)
+
     @State(LoanBookPactState.NO_IDENTITY)
     fun noIdentity() {
         // Intentionally empty: the state IS the absence of an identity (see verifyPacts).
     }
+
+    @State(LoanStageChangedPactState.NAME)
+    fun loanStageChanged() {
+        // No setup: the message is produced deterministically by the @PactVerifyProvider method below.
+    }
+
+    @PactVerifyProvider(LoanStageChangedPactState.DESCRIPTION)
+    fun produceLoanStageChangedEvent(): String = LoanStageChangedPactState.payload()
 }
 
 /**

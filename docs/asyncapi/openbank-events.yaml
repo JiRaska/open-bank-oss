@@ -7,7 +7,8 @@ info:
   # 2.5.0 -> 2.6.0 (#10760): additive CZ_TERRORISTS value on sanctions list enums.
   # 2.7.0 -> 2.8.0 (#15723): additive optional screening-profile fields on sanctions check events.
   # 2.8.0 -> 2.9.0 (ADR-0376): additive MONITORED_SUBJECT_MATCHED message on the sanctions channel.
-  version: 2.9.0
+  # 2.9.0 -> 2.10.0: optional KYC terminal decision provenance.
+  version: 2.10.0
   description: |
     Kafka event streams across OpenBank services.
 
@@ -1689,6 +1690,12 @@ components:
           type: [string, 'null']
         actorType:
           type: [string, 'null']
+        decisionOrigin:
+          type: string
+          enum: [AUTHENTICATED_REVIEWER, SANDBOX_AUTOMATION]
+          description: >
+            Decision path on KYC_CASE_APPROVED and KYC_CASE_REJECTED. Absence means unknown on
+            terminal events. This field does not attest to application-specific clearance.
 
     AmlCaseCreatedPayload:
       type: object
