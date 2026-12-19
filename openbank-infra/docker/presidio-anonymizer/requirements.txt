@@ -1,5 +1,9 @@
 # Python libraries newer than the ones in the pinned Presidio image: minimum fixed versions, by hash.
 # Drop a line once the base image ships that version or newer.
+# anyio 4.12.1 is CVE-2026-63374 (CRITICAL). The analyzer recipe already pins the fix;
+# this image ships the same version and needs the same pin.
+anyio==4.14.2 \
+    --hash=sha256:9f505dda5ac9f0c8309b5e8bd445a8c2bf7246f3ce950121e45ea15bc41d1494
 certifi==2026.10.18 \
     --hash=sha256:73191c47aaa79da394e8fee2dbc2ec827432cab56311122c9e47abf79e390f62
 cryptography==50.0.0 \
