@@ -5,15 +5,11 @@
 
 package com.openbank.releasesteward.application.workflow
 
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.releasesteward.application.port.out.GitHubOpenPrReadPort
 import com.openbank.releasesteward.application.port.out.RepoStateReadPort
 import com.openbank.releasesteward.domain.model.ReleaseStewardSnapshot
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 
 @ApplicationScoped
@@ -41,8 +37,5 @@ open class CollectRepoStateActivityImpl(
         )
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }
