@@ -53,6 +53,9 @@ class InterestIrDecisionServiceTest {
         val rows = mutableMapOf<String, StoredRevisionIr>()
         override suspend fun find(revisionId: String) = rows[revisionId]
         override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
+        override suspend fun firstDualRevisionNumber(productCode: String) =
+            rows.values.filter { it.mlDsa != null && it.identity?.productCode == productCode }
+                .minOfOrNull { it.identity!!.revisionNumber }
     }
 
     private fun signed(id: String): StoredRevisionIr {

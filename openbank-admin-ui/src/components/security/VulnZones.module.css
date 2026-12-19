@@ -7,32 +7,87 @@ a.seg:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nums { display: flex; flex-wrap: wrap; gap: 3px; font-size: 11px; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bar .nums { flex-wrap: nowrap; }
 .nums > span { padding: 0 4px; border-radius: 4px; }
-.c { background: rgba(220, 38, 38, .12); color: var(--danger, #dc2626); font-weight: 600; }
-.h { background: rgba(217, 119, 6, .12); color: var(--warning, #d97706); font-weight: 600; }
-.m, .muted { color: var(--text-secondary); }
+.c { background: var(--danger-bg); color: var(--danger-text); font-weight: 600; }
+.h { background: var(--warning-bg); color: var(--warning-text); font-weight: 600; }
+.m { background: var(--info-bg); color: var(--info-text); }
+.muted { color: var(--text-secondary); }
 .k { box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text-primary); }
-.clean { color: var(--success, #16a34a); }
+.clean { color: var(--success-text); }
 
-.map { margin: 16px 0; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.map {
+  --hole-void: var(--text-primary);
+  --hole-critical: var(--danger);
+  --hole-high: var(--warning);
+  --hole-medium: var(--info);
+  --hole-unrated: var(--text-tertiary);
+  margin: 16px 0; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+}
+:global(.dark) .map { --hole-void: var(--bg); }
 .title { margin: 0 0 4px; font-size: 15px; font-weight: 700; }
-.lead { margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); }
-.svg { display: block; width: 100%; max-width: 860px; }
-.room rect, .roomOn rect { fill: var(--surface-2); stroke: var(--border); transition: fill .4s ease, stroke .4s ease; }
-.roomOn rect { fill: var(--accent-light); stroke: var(--accent); }
-.place { font-size: 13px; font-weight: 600; fill: var(--text-primary); }
-.caption { font-size: 12px; fill: var(--text-secondary); }
+.lead { margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+.hint { margin: 0; max-height: 0; overflow: hidden; font-size: 12px; color: var(--text-secondary); }
+@media (max-width: 980px) { .hint { max-height: 3em; margin: -6px 0 10px; } }
+.board { overflow-x: auto; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-2); }
+.svg { display: block; width: 100%; min-width: 920px; height: auto; }
+.street { fill: var(--surface-3); stroke: var(--border-strong); }
+.approach { fill: var(--surface-2); stroke: var(--border); stroke-dasharray: 3 3; }
+.reach { stroke: var(--text-primary); stroke-width: 2; stroke-dasharray: 4 3; }
+.approachName { font-size: 10px; font-weight: 700; fill: var(--text-primary); }
+.outside { font-size: 10px; font-weight: 700; fill: var(--text-secondary); }
+.room, .roomOn { cursor: pointer; }
+.room rect:first-of-type, .roomOn rect:first-of-type { fill: var(--surface-3); stroke: var(--border-strong); }
+.roomOn rect:first-of-type { fill: var(--accent-light); stroke: var(--accent); stroke-width: 2; }
+.room:focus-visible, .roomOn:focus-visible { outline: none; }
+.room:focus-visible rect:first-of-type, .roomOn:focus-visible rect:first-of-type { stroke: var(--accent); stroke-width: 2; }
+.doorFrame { fill: var(--surface-3); stroke: var(--border-strong); stroke-width: 2; }
+.doorLeaf { fill: var(--surface-4); stroke: var(--border-strong); }
+.doorGlass { fill: var(--info-bg); stroke: var(--border-strong); }
+.doorMullion { stroke: var(--border-strong); stroke-width: 2; }
+.doorKnob { fill: var(--text-secondary); stroke: none; }
+.vaultDoor { fill: var(--surface-4); stroke: var(--text-secondary); stroke-width: 4; }
+.vaultHub { fill: var(--surface); stroke: var(--text-secondary); stroke-width: 2; }
+.vaultSpoke { stroke: var(--text-secondary); stroke-width: 3; stroke-linecap: round; }
+.vaultRoom { fill: var(--surface); stroke: var(--border-strong); }
+.boards { fill: var(--surface-4); opacity: .55; }
+.place { font-size: 14px; font-weight: 700; fill: var(--text-primary); }
+.caption { font-size: 11px; fill: var(--text-secondary); }
+.counts { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.countC { fill: var(--danger-text); }
+.countH { fill: var(--warning-text); }
+.countM { fill: var(--info-text); }
+.countK { fill: var(--text-primary); }
+.countClean { font-size: 12px; font-weight: 700; fill: var(--success-text); }
+.countMuted { font-size: 12px; fill: var(--text-secondary); }
 .door, .open { stroke: var(--text-secondary); stroke-width: 5; stroke-linecap: round; }
-.open { stroke: var(--success, #16a34a); }
-.walker { fill: var(--accent); transition: transform 1.2s ease-in-out; }
-.play { display: flex; align-items: center; gap: 12px; min-height: 40px; margin: 4px 0 12px; font-size: 13px; color: var(--text-secondary); }
-.play button { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.open { stroke: var(--success); }
+.holeRim { fill: var(--hole-medium); }
+[data-kind="critical"] .holeRim { fill: var(--hole-critical); }
+[data-kind="high"] .holeRim { fill: var(--hole-high); }
+[data-kind="medium"] .holeRim { fill: var(--hole-medium); }
+[data-kind="unrated"] .holeRim { fill: var(--hole-unrated); }
+.holeWell { fill: var(--hole-void); }
+.holeCore { fill: var(--surface); opacity: .22; }
+[data-kind="unrated"] .holeRim { stroke: var(--text-secondary); stroke-dasharray: 2 2; stroke-width: 1; }
+.holeKev { fill: none; stroke: var(--danger-text); stroke-width: 1.4; stroke-dasharray: 3 2; }
+.more, .unknown { font-size: 12px; font-weight: 700; fill: var(--text-primary); }
+.intact { font-size: 11px; font-weight: 700; fill: var(--success-text); }
+.figure { opacity: 1; }
+.figureWait { opacity: .84; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; padding: 8px 12px 10px; list-style: none; font-size: 12px; color: var(--text-secondary); border-top: 1px solid var(--border); background: var(--surface); }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 16px; height: 9px; border-radius: 50%; background: var(--hole-void); box-shadow: 0 0 0 3px var(--hole-unrated); }
+.swatch[data-kind="critical"] { box-shadow: 0 0 0 3px var(--hole-critical); }
+.swatch[data-kind="high"] { box-shadow: 0 0 0 3px var(--hole-high); }
+.swatch[data-kind="medium"] { box-shadow: 0 0 0 3px var(--hole-medium); }
+.swatch[data-kind="unrated"] { box-shadow: 0 0 0 3px var(--hole-unrated); }
+.swatchKev { outline: 1px dashed var(--danger-text); outline-offset: 2px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 12px; }
 .card { display: flex; flex-direction: column; gap: 6px; padding: 12px; text-align: left; font: inherit; color: var(--text-primary); cursor: pointer; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
 .card[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .card .name { font-size: 14px; }
 .card .nums { font-size: 13px; }
-.who { margin: 0; font-size: 12px; color: var(--text-secondary); }
+.who { margin: 0; font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
 .track { display: block; height: 5px; overflow: hidden; background: var(--surface-3); border-radius: 3px; }
 .track > span { display: block; height: 5px; background: var(--text-secondary); }
 .split { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
@@ -43,4 +98,3 @@ a.seg:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .narrow { display: none; }
 @media (max-width: 1700px) { .seg { padding: 4px 5px; } .bar .nums { gap: 1px; font-size: 10px; } .bar .nums > span { padding: 0 2px; } }
 @media (max-width: 1440px) { .wide { display: none; } .narrow { display: contents; } }
-@media (prefers-reduced-motion: reduce) { .walker, .room rect, .roomOn rect { transition: none; } }
