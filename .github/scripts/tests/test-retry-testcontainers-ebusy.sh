@@ -107,8 +107,11 @@ steps = job['steps']
 build = next(s for s in steps if s.get('name', '').startswith('Build + test'))
 limit = build['env'].get('SERVICE_CI_JOB_TIMEOUT_MINUTES')
 assert limit == str(job['timeout-minutes']), f"{sys.argv[1]}: budget {limit} != timeout-minutes {job['timeout-minutes']}"
-first_run = next(s for s in steps if 'run' in s)
-assert 'SERVICE_CI_JOB_STARTED_AT=$(date +%s)' in first_run['run'], f'{sys.argv[1]}: job start is not recorded first'
+record = next(s for s in steps if s.get('name') == 'Record service CI job start')
+assert record.get('run') == 'echo "SERVICE_CI_JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"', f'{sys.argv[1]}: job start is not recorded by the dedicated step'
+assert steps.index(record) < steps.index(build), f'{sys.argv[1]}: job start must be recorded before the build'
+stage = next(s for s in steps if s.get('name') == 'Stage trusted service CI step helpers')
+assert 'SERVICE_CI_JOB_STARTED_AT' not in stage.get('run', ''), f'{sys.argv[1]}: job start must stay out of the closed staging recipe'
 PY
   controls=$((controls + 1))
 done

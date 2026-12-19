@@ -12,7 +12,7 @@
 # killed by its time limit ends `cancelled`, with no result for the caller.
 #
 # Budget inputs (set by the workflow; both or neither):
-#   SERVICE_CI_JOB_STARTED_AT       epoch seconds, recorded in the job's first own step
+#   SERVICE_CI_JOB_STARTED_AT       epoch seconds, recorded before the build
 #   SERVICE_CI_JOB_TIMEOUT_MINUTES  the job's timeout-minutes
 set -uo pipefail
 
