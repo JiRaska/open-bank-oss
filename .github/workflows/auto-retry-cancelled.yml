@@ -591,6 +591,7 @@ jobs:
             .github/scripts
             .github/workflows/auto-retry-cancelled.yml
             .github/workflows/_service-ci-push-lane.yml
+            .github/workflows/_service-ci-pr.yml
             .github/workflows/_service-ci-build.yml
             .github/workflows/_service-ci-contract.yml
             .github/workflows/_service-ci.yml
