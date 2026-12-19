@@ -80,6 +80,7 @@ NO_CORPUS = {
     "record-deployment-version-resolver",
     "runtime-conformance-comparators",
     "standing-critical-digest-guards",
+    "runtime-findings-parser",
     "supersede-deploy-prs-ancestry",
 
     # SELF-TEST SUITES THAT DO READ THE REAL TREE, and are fail-closed about it. These are the

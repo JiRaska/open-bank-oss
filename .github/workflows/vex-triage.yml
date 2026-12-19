@@ -58,7 +58,10 @@ jobs:
     name: VEX triage lifecycle
     # Public repo ⇒ hosted runners are free; no cluster access needed (FinOps: hosted-first).
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The first runtime queue is a few hundred issues, each with an OSV and EPSS
+    # lookup. A timed-out run is resumable because an existing title is skipped,
+    # but 45 minutes is tight for that first pass.
+    timeout-minutes: 90
     permissions:
       contents: read
       issues: write

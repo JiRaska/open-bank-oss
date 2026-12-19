@@ -8959,6 +8959,7 @@ gates:
       python3 .github/scripts/check-vex-resolved-version.py
 
   - id: runtime-findings-parser
+    selftest_exempt: "is-a-test-suite — the run is the parser self-test; a second invocation is the same signal"
     name: "the runtime findings export parser rejects a stale, empty or unreadable file (ADR-0408 S3b, enforced)"
     group: supplychain
     mode: enforced
@@ -8967,9 +8968,7 @@ gates:
       stale or empty export would close those issues or report a silent zero. The
       self-test feeds both the usable file and the cases the parser must reject.
     review_after: "2027-03-19"
-    selftest: python3 .github/scripts/runtime_findings.py --self-test
-    selftest_expect: pass
-    selftest_inputs: [".github/scripts/runtime_findings.py"]
+    budget_seconds: 15  # self-test only; a few gzip fixtures
     run: |
       python3 .github/scripts/runtime_findings.py --self-test
 

@@ -312,6 +312,17 @@ def open_issue(cve: str, comps: list[str], sev: str, kev_due: str | None, dry: b
         origin = (
             f"`{cve}` is `under_investigation` in the latest release VEX of: {shown}.\n\n"
         )
+    if runtime:
+        close_rule = (
+            "A release VEX verdict does not close this issue while the running digest "
+            "still reports the finding. The weekly run closes it only after the runtime "
+            "inventory no longer reports it.\n\n"
+        )
+    else:
+        close_rule = (
+            "The next release's evidence bundle folds it in and this issue auto-closes "
+            "on the next weekly run.\n\n"
+        )
     body = (
         f"{origin}"
         f"**Severity:** {sev} → SLA **{slas.get(sev, slas['high'])} days** from this "
@@ -320,8 +331,7 @@ def open_issue(cve: str, comps: list[str], sev: str, kev_due: str | None, dry: b
         "## Triage verdict\n\n"
         "Add a statement to `openbank-libs/governance/vex/<component>.openvex.json` "
         "(status: `not_affected` + justification / `affected` + fix plan / `fixed`). "
-        "The next release's evidence bundle folds it in and this issue auto-closes "
-        "on the next weekly run.\n\n"
+        f"{close_rule}"
         f"Links: [OSV](https://osv.dev/vulnerability/{cve}) · "
         f"[NVD](https://nvd.nist.gov/vuln/detail/{cve})\n\n"
         "_Opened automatically by vex-triage.yml (ADR-0030 D1, ADR-0408 S3b)._"
@@ -380,6 +390,12 @@ def main() -> int:
     release_queue, inventory_had_data = triage_queue()
     existing = open_triage_issues()
     kev = kev_catalog()
+    # An empty catalogue is a failed read, not "nothing is exploited". Continuing
+    # would drop Medium KEV findings from the runtime queue and then auto-close
+    # their issues, which resets the SLA clock. The hourly path already fails here.
+    if not kev:
+        print("::error::KEV catalog unavailable: weekly triage was not attempted")
+        return 2
     runtime = load_runtime_queue(kev, kev_only=False)
     queue = merge_queue(release_queue, runtime)
     now = datetime.now(timezone.utc)

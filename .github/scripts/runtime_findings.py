@@ -23,6 +23,7 @@ import gzip
 import json
 import sys
 import tempfile
+import zlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,6 +31,9 @@ from pathlib import Path
 MAX_AGE_SECONDS = 3 * 60 * 60
 FUTURE_SKEW_SECONDS = 5 * 60
 RANK = {"Critical": 4, "High": 3, "Medium": 2, "Low": 1, "Unknown": 0}
+# Trivy reports CVE and GHSA identifiers. Dropping either class would hide a
+# High finding the posture page still counts. The 2026-12-19 export held 19 GHSA ids.
+ID_PREFIXES = ("CVE-", "GHSA-")
 
 
 class FindingsError(Exception):
@@ -58,7 +62,7 @@ def load(path: str | Path, now: datetime | None = None) -> dict[str, Finding]:
     try:
         raw = Path(path).read_bytes()
         doc = json.loads(gzip.decompress(raw))
-    except (OSError, EOFError, gzip.BadGzipFile, json.JSONDecodeError, UnicodeDecodeError) as exc:
+    except (OSError, EOFError, gzip.BadGzipFile, zlib.error, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise FindingsError(f"cannot read findings export: {type(exc).__name__}") from exc
     if not isinstance(doc, dict) or doc.get("version") != 1:
         raise FindingsError("findings export is not version 1")
@@ -84,13 +88,27 @@ def load(path: str | Path, now: datetime | None = None) -> dict[str, Finding]:
             image = images[index]["image"]
             label = f"{image[1]}:{image[2]}" if image[2] else str(image[1])
             cursor = 0
-            for step in images[index]["findings"]:
+            steps = images[index]["findings"]
+            if not isinstance(steps, list):
+                raise FindingsError("findings export image findings are not a list")
+            for step in steps:
+                # Delta coding starts at 0. A negative or non-integer step would
+                # wrap through rows[-1] and attribute a different finding.
+                if isinstance(step, bool) or not isinstance(step, int) or step < 0:
+                    raise FindingsError("findings export delta is not a non-negative integer")
                 cursor += step
+                if cursor >= len(rows):
+                    raise FindingsError("findings export delta points past the row table")
                 cve, _resource, severity, score, fixed = rows[cursor]
-                if not isinstance(cve, str) or not cve.startswith("CVE-"):
-                    continue
+                if not isinstance(cve, str) or not cve.startswith(ID_PREFIXES):
+                    raise FindingsError(f"findings export id is not a CVE or GHSA: {cve!r}")
                 seen_images.setdefault(cve, set()).add(label)
-                score_n = float(score) if isinstance(score, (int, float)) else None
+                if isinstance(score, bool) or score is None:
+                    score_n = None
+                elif isinstance(score, (int, float)):
+                    score_n = float(score)
+                else:
+                    score_n = None
                 current = worst.get(cve)
                 if current is None or RANK.get(severity, -1) > RANK.get(current.severity, -1):
                     worst[cve] = Finding(cve, str(severity), score_n, str(fixed or ""), ())
@@ -146,8 +164,9 @@ def _fixture(generated_at: str) -> bytes:
             ["CVE-2026-1003", "lib", "Unknown", 8.8, "1.2.3"],
             ["CVE-2026-1004", "lib", "Unknown", None, ""],
             ["CVE-2026-1005", "lib", "Medium", 5.0, ""],
+            ["GHSA-xxxx-yyyy-zzzz", "lib", "High", 8.1, ""],
         ],
-        "images": [{"image": ["ghcr.io", "example/api", "1", "sha256:abc"], "findings": [0, 1, 1, 1, 1, 1]}],
+        "images": [{"image": ["ghcr.io", "example/api", "1", "sha256:abc"], "findings": [0, 1, 1, 1, 1, 1, 1]}],
         "titles": {},
     }
     return gzip.compress(json.dumps(doc).encode())
@@ -162,7 +181,7 @@ def self_test() -> int:
         findings = load(path, now)
         kev = {"CVE-2026-1002"}
         queue = triage_queue(findings, kev)
-        expect = {"CVE-2026-1000", "CVE-2026-1001", "CVE-2026-1002", "CVE-2026-1003"}
+        expect = {"CVE-2026-1000", "CVE-2026-1001", "CVE-2026-1002", "CVE-2026-1003", "GHSA-xxxx-yyyy-zzzz"}
         if set(queue) != expect:
             print(f"self-test FAIL: queue {sorted(queue)} != {sorted(expect)}")
             return 1
@@ -204,6 +223,28 @@ def self_test() -> int:
             pass
         else:
             print("self-test FAIL: empty export was accepted")
+            return 1
+
+        wrapped = Path(tmp) / "wrapped.json.gz"
+        doc = json.loads(gzip.decompress(_fixture(fresh)))
+        doc["images"][0]["findings"] = [-1]
+        wrapped.write_bytes(gzip.compress(json.dumps(doc).encode()))
+        try:
+            load(wrapped, now)
+        except FindingsError:
+            pass
+        else:
+            print("self-test FAIL: a negative delta was accepted")
+            return 1
+
+        corrupt = Path(tmp) / "corrupt.json.gz"
+        corrupt.write_bytes(b"\x1f\x8b\x08\x00xxxx")
+        try:
+            load(corrupt, now)
+        except FindingsError:
+            pass
+        else:
+            print("self-test FAIL: a truncated gzip was accepted")
             return 1
     print("self-test ok: runtime findings parser")
     return 0
