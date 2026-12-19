@@ -28,10 +28,14 @@ Application has not pruned them. The controller cannot be deleted yet: DNS for
 Grafana itself is served under admin `/tools/grafana`.
 `memory`, `registry` and `posture-sandbox` are live Ingresses with no manifest in this
 repository, so Phase 5 also needs those hosts brought under GitOps or retired.
-`developer.open-bank.tech` is the remaining GitOps host, and its ModSecurity/OWASP CRS
-WAF has no Envoy Gateway equivalent (see the annotation table). The first GitOps step is
-an HTTPRoute held out of DNS; cutting that host over drops the WAF until a replacement
-is decided.
+`developer.open-bank.tech` is the remaining GitOps host. The HTTPRoute and Gateway
+listener `https-developer-portal` are live and `--resolve` against every Envoy NLB
+address returns the portal, but DNS still points at ingress-nginx. The nginx
+ModSecurity/OWASP CRS WAF has no native Envoy Gateway equivalent (see the annotation
+table). The replacement is Coraza via the Composer dynamic module, loaded on the
+shared proxy first and attached to the developer-portal HTTPRoute only after that
+load is healthy. DNS must not move until that route-scoped filter blocks the same
+SQLi/XSS probes nginx blocks today.
 
 ## Context
 
@@ -98,7 +102,7 @@ The nginx annotations map as follows:
 | `limit-rps`, `limit-burst-multiplier`, `limit-connections` | `BackendTrafficPolicy.rateLimit` (local) and connection limits |
 | `proxy-body-size`, `proxy-*-timeout`, `proxy-buffering` | `ClientTrafficPolicy` / `BackendTrafficPolicy` limits and timeouts; the 32k OIDC header buffer becomes `ClientTrafficPolicy` header limits |
 | `use-regex` | HTTPRoute `RegularExpression` path match |
-| `enable-modsecurity`, `enable-owasp-core-rules`, `modsecurity-snippet` | **no native equivalent.** The developer portal's WAF moves to its own edge (ADR-0093), or to a Coraza extension decided in that host's phase |
+| `enable-modsecurity`, `enable-owasp-core-rules`, `modsecurity-snippet` | **no native equivalent.** Developer portal: Coraza via the Composer Envoy dynamic module, route-scoped, blocking, CRS paranoia 1. DNS stays on nginx until that filter is live and proven. |
 
 Snippets have no place in the target design. Each one becomes a typed field, which removes
 the reason the controller was run at `Critical` risk.
