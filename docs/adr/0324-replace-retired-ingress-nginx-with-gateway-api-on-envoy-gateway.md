@@ -2,7 +2,7 @@
 date: 2026-09-28
 decision-status: proposed
 delivery-status: partial
-followup: "none — remaining ingress-nginx applications and component ingresses must be retired"
+followup: "#11258 — four public hosts still resolve to the ingress-nginx NLB, cut-over hosts still keep nginx Ingress rollback objects, and Phase 5 cannot delete the controller"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -14,6 +14,24 @@ summary: "ingress-nginx is archived upstream with no further fixes; the edge mov
 # ADR-0324 — Replace retired ingress-nginx with Gateway API on Envoy Gateway
 
 **Delivery audit (2026-12-08).** The Gateway migration is substantial and no longer merely planned. Retained ingress-nginx artifacts falsify completion of the retirement phase.
+
+**Delivery audit (2026-12-19).** DNS for `admin`, `api`, `customer`, `kc`, `langfuse`,
+`glitchtip`, `rum`, `pact`, `copilot`, `pricing`, `mcp` and `ci-metrics` already points at
+the Envoy NLB. Live nginx Ingress objects marked `gateway-api-cutover-pending` remain as
+rollback for `admin`, `api` (`payments-api` only), `customer`, `kc`, `langfuse`,
+`glitchtip`, `rum`, `pact`, `copilot` and `pricing`. `mcp` and `ci-metrics` have no live
+Ingress. Some of those rollback objects are already gone from Git while the live
+Application has not pruned them. The controller cannot be deleted yet: DNS for
+`developer.open-bank.tech`, `memory.open-bank.tech`, `registry.open-bank.tech` and
+`posture-sandbox.open-bank.tech` still resolves to the ingress-nginx NLB.
+`grafana.open-bank.tech` also still resolves there, with no Ingress left in the cluster;
+Grafana itself is served under admin `/tools/grafana`.
+`memory`, `registry` and `posture-sandbox` are live Ingresses with no manifest in this
+repository, so Phase 5 also needs those hosts brought under GitOps or retired.
+`developer.open-bank.tech` is the remaining GitOps host, and its ModSecurity/OWASP CRS
+WAF has no Envoy Gateway equivalent (see the annotation table). The first GitOps step is
+an HTTPRoute held out of DNS; cutting that host over drops the WAF until a replacement
+is decided.
 
 ## Context
 
