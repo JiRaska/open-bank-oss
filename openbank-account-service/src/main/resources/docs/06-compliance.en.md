@@ -129,9 +129,9 @@ Endpoint for audit query: `audit-service /api/v1/audit/events?aggregateId=acc-..
 
 ## Time-limited administrator elevation (ADR-0406)
 
-An administrator can hold a legal role for a limited time and use it for protected-account actions. This works only where the deployment turns it on
-(`OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED`, default `false`), and the service then refuses to start
-unless `OPENBANK_DEPLOYMENT_ENVIRONMENT` is exactly `sandbox`.
+An administrator can hold a legal role for a limited time and use it for protected-account actions.
+This is off by default. Where a deployment turns it on, the service refuses to start unless that
+deployment is labelled as the sandbox. ADR-0406 D5 describes the switch and the label.
 
 - **Source of truth.** legal-process holds the elevation. For each request by a human administrator
   this service asks it for a live record for the token's `sub`, as `service-account-openbank-account`.

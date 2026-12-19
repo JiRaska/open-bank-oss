@@ -130,9 +130,9 @@ Endpoint pro audit query: `audit-service /api/v1/audit/events?aggregateId=acc-..
 
 ## Časově omezené povýšení administrátora (ADR-0406)
 
-Administrátor může na omezenou dobu získat právní roli a použít ji pro akce s chráněným účtem. Funguje to jen tam, kde to nasazení zapne
-(`OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED`, výchozí `false`). Služba se pak odmítne spustit, pokud
-`OPENBANK_DEPLOYMENT_ENVIRONMENT` není přesně `sandbox`.
+Administrátor může na omezenou dobu získat právní roli a použít ji pro akce s chráněným účtem. Ve
+výchozím stavu je to vypnuté. Když to nasazení zapne, služba se odmítne spustit, pokud toto nasazení
+není označené jako sandbox. Přepínač i označení popisuje ADR-0406 D5.
 
 - **Zdroj pravdy.** Povýšení eviduje legal-process. Při každém požadavku lidského administrátora se ho
   tato služba ptá na platný záznam pro `sub` z tokenu, pod identitou `service-account-openbank-account`.
