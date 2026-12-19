@@ -1144,6 +1144,40 @@ class CustomerEdgeResource(
     }
 
     /**
+     * Ask for a human review of an automated decline. The applicant is the caller, or the company named
+     * by a mandate-checked `X-Acting-For`; Lending decides whether the application is theirs. Only the
+     * outcomes in the contract reach the customer, see [DeclineReviewReply].
+     */
+    @POST
+    @Path("/credit-applications/{applicationId}/decline-review")
+    @Consumes(MediaType.WILDCARD)
+    @Authorize(action = "customer.profile.write", resource = "#applicationId")
+    @Blocking
+    fun requestLoanDeclineReview(
+        @PathParam("applicationId") applicationId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        require(!idempotencyKey.isNullOrBlank()) { "Idempotency-Key header is required" }
+        require(idempotencyKey.length <= MAX_IDEMPOTENCY_KEY_LENGTH) { "Idempotency-Key is too long" }
+        val customer = customer()
+        val resp = upstream.post(
+            "$lendingServiceUrl/api/v1/lending/intake/applications/$applicationId/decline-review",
+            customer.partyId.toString(),
+            "{}",
+            idempotencyKey,
+        )
+        audit.emit(
+            eventType = "LOAN_DECLINE_REVIEW_REQUESTED",
+            partyId = customer.human.toString(),
+            operation = "creditApplications.declineReview",
+            result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
+            resourceId = applicationId.toString(),
+            details = mapOf("upstreamStatus" to resp.status.toString()) + actingForAuditDetails(customer),
+        )
+        return Response.fromResponse(DeclineReviewReply.of(resp)).header("Cache-Control", "no-store").build()
+    }
+
+    /**
      * The repayment schedule for one of the caller's OWN loans. Ownership enforced HERE: the loan is
      * fetched and its partyId compared to the caller (403 otherwise) — lending-service scopes by loan
      * id only. Projects each installment to {number, dueDate, payment, principal, interest, paid}.
@@ -4855,7 +4889,7 @@ class CustomerEdgeResource(
             partyId = customer.human.toString(),
             operation = "sca.enrollDevice",
             result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
-            details = scaContext(customer),
+            details = actingForAuditDetails(customer),
         )
         return resp
     }
@@ -4931,7 +4965,9 @@ class CustomerEdgeResource(
             operation = "sca.decision",
             result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
             resourceId = id.toString(),
-            details = mapOf("decision" to extractTextField(objectMapper, body, "decision")) + scaContext(customer),
+            details = mapOf(
+                "decision" to extractTextField(objectMapper, body, "decision"),
+            ) + actingForAuditDetails(customer),
         )
         return resp
     }
@@ -6416,8 +6452,8 @@ class CustomerEdgeResource(
         return CustomerIdentity(effective, human)
     }
 
-    /** Audit context for an SCA action: the entity acted for, when there is one. */
-    private fun scaContext(customer: CustomerIdentity): Map<String, String?> =
+    /** The represented party on an audit event whose actor is the authenticated customer. */
+    private fun actingForAuditDetails(customer: CustomerIdentity): Map<String, String?> =
         customer.actingFor?.let { mapOf("actingForPartyId" to it.toString()) }.orEmpty()
 
     private sealed interface ActivePartyResult {

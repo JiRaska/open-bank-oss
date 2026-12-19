@@ -276,7 +276,7 @@ spec:
         # at :8016; the service's FlagdProvider points at localhost:8016. Flag-as-code is
         # mounted from the party-feature-flags ConfigMap; flagd hot-reloads on change.
         - name: flagd
-          image: ghcr.io/open-feature/flagd:v0.11.4
+          image: ghcr.io/open-feature/flagd:v0.19.0@sha256:ff8a3331927805db001af431d27580a404e3dbcdcc1b94426984c46f7564d808
           imagePullPolicy: IfNotPresent
           # flagd default ports (do not override): 8013 gRPC, 8014 management
           # (/healthz,/readyz), 8016 OFREP HTTP. The service's FlagdProvider speaks

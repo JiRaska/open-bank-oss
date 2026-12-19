@@ -275,7 +275,7 @@ internal fun pinFor(
     if (!matches) return null
     val json = stored.irJson ?: return null
     val signature = stored.signature ?: return null
-    return identity to SignedRevisionCopy(json, identity, signature)
+    return identity to SignedRevisionCopy(json, identity, signature, stored.mlDsa)
 }
 
 /**

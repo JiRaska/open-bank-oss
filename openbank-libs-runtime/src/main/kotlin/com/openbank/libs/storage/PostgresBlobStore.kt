@@ -71,7 +71,13 @@ class ObjectStoreBlobEntity : PanacheEntityBase {
     lateinit var createdAt: Instant
 }
 
+/**
+ * The Panache extension is compileOnly in libs-runtime. Keep this bean absent from services that
+ * select another object-store backend so Arc does not load a Panache repository type they do not
+ * provide at runtime. The adapter and repository share the same explicit opt-in.
+ */
 @ApplicationScoped
+@IfBuildProperty(name = "openbank.objectstore.backend", stringValue = "postgres", enableIfMissing = false)
 class ObjectStoreBlobRepository : PanacheRepositoryBase<ObjectStoreBlobEntity, String>
 
 /**

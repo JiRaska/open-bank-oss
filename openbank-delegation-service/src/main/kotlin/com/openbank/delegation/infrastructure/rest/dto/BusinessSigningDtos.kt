@@ -117,7 +117,7 @@ data class SigningPolicyResponse(
 
 data class ProposePolicyRequest(
     val initiatorPartyId: UUID?,
-    val rules: List<RuleBody>?,
+    val rules: List<RuleBody?>?,
     val trustedPayeeCap: MoneyBody? = null,
 )
 
@@ -131,7 +131,7 @@ data class ProposeGroupRequest(
     val initiatorPartyId: UUID?,
     val id: String?,
     val name: String?,
-    val memberPartyIds: List<UUID>?,
+    val memberPartyIds: List<UUID?>?,
 )
 
 data class TrustedPayeeResponse(
