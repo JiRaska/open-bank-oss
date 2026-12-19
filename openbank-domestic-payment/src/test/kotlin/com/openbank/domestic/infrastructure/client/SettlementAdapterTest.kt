@@ -7,6 +7,7 @@ package com.openbank.domestic.infrastructure.client
 import com.openbank.clients.transaction.TransactionCompletionUncertainException
 import com.openbank.clients.transaction.model.InitiateTransactionRequest
 import com.openbank.clients.transaction.model.TransactionResponse
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.SettlementUnavailableException
 import com.openbank.domestic.domain.model.DomesticPayment
@@ -21,6 +22,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.CancellationException
@@ -48,8 +50,7 @@ class SettlementAdapterTest {
 
     @BeforeEach
     fun setUp() {
-        // Default: no internal creditor resolved → debit-only booking (existing behaviour).
-        coEvery { accountLookup.findAccountIdByIban(any()) } returns null
+        coEvery { accountLookup.findAccountIdByIban(any()) } returns AccountIdLookup.Found(UUID.randomUUID())
     }
 
     /** A COMPLETED transaction that echoes whatever request was sent: the matching booking. */
@@ -110,8 +111,6 @@ class SettlementAdapterTest {
             "rail" to { r -> echo(r).copy(rail = "SEPA_CT") },
             "instructionType" to { r -> echo(r).copy(instructionType = "STANDING_ORDER") },
         )
-        val creditor = UUID.randomUUID()
-        coEvery { accountLookup.findAccountIdByIban(any()) } returns creditor
         mismatches.forEach { (field, body) ->
             answer(body = body)
             assertThat(settleFails())
@@ -205,7 +204,7 @@ class SettlementAdapterTest {
         val p = payment() // INTERNAL_CLIENT, creditor 9876543211 / bank 0100
         val creditorId = UUID.randomUUID()
         val ibanSlot = slot<String>()
-        coEvery { accountLookup.findAccountIdByIban(capture(ibanSlot)) } returns creditorId
+        coEvery { accountLookup.findAccountIdByIban(capture(ibanSlot)) } returns AccountIdLookup.Found(creditorId)
         val reqSlot = slot<InitiateTransactionRequest>()
         every { client.initiateTransaction(capture(reqSlot)) } answers {
             Uni.createFrom().item(Response.status(201).entity(echo(reqSlot.captured)).build())
@@ -229,7 +228,8 @@ class SettlementAdapterTest {
         // the base slot, so the payee lookup asked about a different account.
         val p = payment().copy(creditorAccountNumber = "19-19", creditorBankCode = "0800")
         val ibanSlot = slot<String>()
-        coEvery { accountLookup.findAccountIdByIban(capture(ibanSlot)) } returns UUID.randomUUID()
+        coEvery { accountLookup.findAccountIdByIban(capture(ibanSlot)) } returns
+            AccountIdLookup.Found(UUID.randomUUID())
         val reqSlot = slot<InitiateTransactionRequest>()
         every { client.initiateTransaction(capture(reqSlot)) } answers {
             Uni.createFrom().item(Response.status(201).entity(echo(reqSlot.captured)).build())
@@ -241,17 +241,39 @@ class SettlementAdapterTest {
     }
 
     @Test
-    fun `settle does not look up a creditor whose account fails the national mod-11 checksum`(): Unit = runBlocking {
-        val p = payment().copy(creditorAccountNumber = "1234567890")
-        val reqSlot = slot<InitiateTransactionRequest>()
-        every { client.initiateTransaction(capture(reqSlot)) } answers {
-            Uni.createFrom().item(Response.status(201).entity(echo(reqSlot.captured)).build())
-        }
+    fun `an in-house payee that is not resolved is never booked debit-only`() {
+        answer()
+        val cases = listOf(
+            AccountIdLookup.NotFound to "payee-unresolved",
+            AccountIdLookup.Unavailable to "payee-lookup-unavailable",
+        )
+        val expected = mutableMapOf<String, Double>()
+        listOf(DomesticTransferScope.INTERNAL_CLIENT, DomesticTransferScope.OWN_ACCOUNTS).forEach { scope ->
+            cases.forEach { (lookup, outcome) ->
+                coEvery { accountLookup.findAccountIdByIban(any()) } returns lookup
 
-        adapter().settle(p)
+                assertThat(settleFails(payment().copy(transferScope = scope)))
+                    .isInstanceOf(SettlementUnavailableException::class.java)
+                    .hasMessageContaining("this attempt requested no booking")
+                expected[outcome] = (expected[outcome] ?: 0.0) + 1.0
+                assertUnsettledCounts(expected)
+            }
+        }
+        verify(exactly = 0) { client.initiateTransaction(any()) }
+    }
+
+    @Test
+    fun `an in-house payee whose account fails the national mod-11 checksum is neither looked up nor booked`() {
+        answer()
+
+        assertThat(settleFails(payment().copy(creditorAccountNumber = "1234567890")))
+            .isInstanceOf(SettlementUnavailableException::class.java)
+            .hasMessageContaining("this attempt requested no booking")
+            .hasMessageNotContaining("1234567890")
 
         coVerify(exactly = 0) { accountLookup.findAccountIdByIban(any()) }
-        assertThat(reqSlot.captured.targetAccountId).isNull()
+        verify(exactly = 0) { client.initiateTransaction(any()) }
+        assertUnsettledCounts(mapOf("payee-unresolved" to 1.0))
     }
 
     @Test
@@ -329,7 +351,7 @@ class SettlementAdapterTest {
             """openbank_payment_unsettled_total{outcome="mismatch",rail="DOMESTIC_CZK",} 0.0""",
         )
         // Only bounded rail/outcome labels: never payment, account, card or caller identities.
-        assertThat(registry.meters).hasSize(5)
+        assertThat(registry.meters).hasSize(7)
         registry.meters.forEach { meter ->
             assertThat(meter.id.tags.map { it.key }).containsExactlyInAnyOrder("rail", "outcome")
             assertThat(meter.id.getTag("rail")).isEqualTo("DOMESTIC_CZK")
@@ -350,7 +372,15 @@ class SettlementAdapterTest {
     }
 
     private fun assertUnsettledCounts(expected: Map<String, Double>) {
-        listOf("mismatch", "failed-replay", "conflict", "unexpected-status", "transport-error").forEach { outcome ->
+        listOf(
+            "mismatch",
+            "failed-replay",
+            "conflict",
+            "unexpected-status",
+            "transport-error",
+            "payee-unresolved",
+            "payee-lookup-unavailable",
+        ).forEach { outcome ->
             assertThat(
                 registry.get("openbank.payment.unsettled")
                     .tags("rail", "DOMESTIC_CZK", "outcome", outcome).counter().count(),

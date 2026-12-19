@@ -10,9 +10,10 @@ import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.audit.AuditResult
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.flags.FeatureClient
-import com.openbank.libs.flags.enabledSuspending
 import com.openbank.libs.flags.FeatureFlag
+import com.openbank.libs.flags.enabledSuspending
 import com.openbank.party.application.port.`in`.AddDocumentCommand
 import com.openbank.party.application.port.`in`.CreatePartyCommand
 import com.openbank.party.application.port.`in`.ErasePartyCommand
@@ -26,6 +27,7 @@ import com.openbank.party.application.port.`in`.SelfRegisterPartyCommand
 import com.openbank.party.application.port.`in`.UpdateMarketingConsentCommand
 import com.openbank.party.application.port.`in`.UpdatePartyCommand
 import com.openbank.party.application.port.`in`.UploadDocumentCommand
+import com.openbank.party.application.usecase.UnsupportedDocumentContentException
 import com.openbank.party.domain.model.Address
 import com.openbank.party.domain.model.DocumentType
 import com.openbank.party.domain.model.KycStatus
@@ -608,15 +610,28 @@ class PartyResource {
                 .entity(mapOf("code" to "FILE_TOO_LARGE", "maxBytes" to maxBytes))
                 .build()
         }
-        val file = partyUseCase.uploadDocument(
-            UploadDocumentCommand(
-                partyId = id,
-                documentType = DocumentType.valueOf(form.documentType.uppercase()),
-                fileName = form.fileName,
-                mimeType = form.mimeType ?: "application/octet-stream",
-                content = form.content,
-            ),
-        )
+        val file = try {
+            partyUseCase.uploadDocument(
+                UploadDocumentCommand(
+                    partyId = id,
+                    documentType = DocumentType.valueOf(form.documentType.uppercase()),
+                    fileName = form.fileName,
+                    mimeType = form.mimeType ?: "application/octet-stream",
+                    content = form.content,
+                ),
+            )
+        } catch (_: UnsupportedDocumentContentException) {
+            val status = Response.Status.UNSUPPORTED_MEDIA_TYPE
+            return Response.status(status).entity(
+                ApiError(
+                    Ids.randomId().toString(),
+                    status.statusCode,
+                    "UNSUPPORTED_DOCUMENT_CONTENT",
+                    "Only PDF, JPEG and PNG document content is supported",
+                    timestamp = Instant.now(),
+                ),
+            ).build()
+        }
         return Response.status(201).entity(
             mapOf(
                 "id" to file.id,

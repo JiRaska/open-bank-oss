@@ -85,6 +85,17 @@ feature setting.
 
 ## 6. Change log
 
+- **2026-12-17** — **Received Catalog cursor responses are counted (#8481).**
+  The existing authenticated read of `GET /api/v2/events` adds a response observer. It counts
+  HTTP `401` and `403` on Interest's existing management metrics endpoint with two fixed
+  status values. No bearer, identity, headers, query, response body or document data enters
+  the metric. It does not read or change the OIDC client, transport, authorization or cursor
+  behavior. Use it as evidence of a received response. Pre-dispatch failures and successful
+  synchronization require their own evidence. Roll back by removing the observer and its
+  registration. Both status series are registered at startup and read `0` on a cold pod, and the
+  events path is matched by suffix so a prefixed base URL is counted; alert on growth, never on
+  an absent series.
+
 - **2026-12-17** — **ACTIVE account discovery uses the published cursor fields (#18989).**
   The generated Account client reads `hasNextPage` directly. `AccountDirectoryAdapter` follows
   `nextCursor` when another page is indicated, preventing an accrual sweep from silently stopping
@@ -501,3 +512,16 @@ interest dispatcher runs a version that handles this internal command and transa
 serves the record-only API with the authenticated synthetic classification preserved from the
 ledger read to the transaction and its event. Stop enqueueing and drain outstanding commands
 before rolling back to a version that routes all outbox rows to Kafka.
+
+## 2026-12-18 — OpenBao listener certificate reload and TLS on 8200 (#18710 phase 2)
+
+Closes the residual recorded for this service's OpenBao leg: OpenBao re-read its listener certificate only on
+restart or SIGHUP, and nothing sent one, so a renewed Secret never reached the running listener. A `tls-reloader`
+sidecar in the OpenBao pod now sends SIGHUP when the mounted certificate changes, and a blackbox probe measures
+the certificate the listener actually serves on 8200 and 8203, with alerts before expiry, when it falls behind the
+Secret, and when the measurement is missing (**D/S**: an expired listener certificate is a total outage of the leg
+and would tempt an operator to skip verification). Both listeners now require TLS 1.3 and prefer the hybrid
+X25519MLKEM768 group; the former plaintext 8200 listener is TLS as well (**I/T**). No new caller, route, role or
+authority; this service's client, CA and port are unchanged. **Residual:** a reloader that stops working is caught
+by the served-certificate alerts, not prevented; the operator reload is in runbook 0027. Rollback: revert and
+restart the OpenBao pod.

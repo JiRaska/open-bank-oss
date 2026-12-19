@@ -48,7 +48,7 @@ verify (volající)  ──► COMPLETED jen pokud existuje platné APPROVED roz
 | Přenositelnost (čl. 20) | N/A (autentizační stav není přenositelná data poskytnutá zákazníkem) |
 
 ### Toky dat ven
-- → **Kafka** `openbank.sca.challenge.event` (`DEVICE_ENROLLED`): `deviceId`, `partyId`, `credentialId`, `algorithm`, `occurredAt` — intra-OpenBank, konzumuje onboarding read-model (ADR-0068). Žádné privátní klíče, OTP ani podpisy.
+- → **Kafka** `openbank.sca.events` (`DEVICE_ENROLLED`): `deviceId`, `partyId`, `credentialId`, `algorithm`, `occurredAt` — intra-OpenBank, konzumuje onboarding read-model (ADR-0068). Žádné privátní klíče, OTP ani podpisy.
 - → **audit/evidence pipeline**: export autentizačních důkazů (`evidenceExported: true`).
 - Žádná data neopouštějí region EU/EHP.
 

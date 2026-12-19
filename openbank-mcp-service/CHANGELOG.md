@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.31.3](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.31.2...mcp-service-v0.31.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **mcp:** look up domestic payments when SEPA answers 404 ([#19384](https://github.com/JiRaska/open-bank-oss/issues/19384)) ([62d89f3](https://github.com/JiRaska/open-bank-oss/commit/62d89f39be8daf5efd19dfdac1244cb16cb00311)), closes [#19337](https://github.com/JiRaska/open-bank-oss/issues/19337)
+
+## [0.31.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.31.1...mcp-service-v0.31.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **mcp:** classify transaction exchangeLegs in the PII masker ([#19290](https://github.com/JiRaska/open-bank-oss/issues/19290)) ([5cdf287](https://github.com/JiRaska/open-bank-oss/commit/5cdf28702c3a594677441ce2c207b630664f3cd9)), closes [#19287](https://github.com/JiRaska/open-bank-oss/issues/19287)
+
 ## [0.31.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.31.0...mcp-service-v0.31.1) (2026-12-12)
 
 

@@ -6,6 +6,7 @@ package com.openbank.account.shadow
 
 import com.openbank.account.application.usecase.ProductShadowService
 import com.openbank.account.infrastructure.scheduler.ProductShadowScheduler
+import com.openbank.account.infrastructure.shadow.IrVerificationKeys
 import com.openbank.account.infrastructure.shadow.ProductIrModeGuard
 import com.openbank.account.infrastructure.shadow.ProductShadowWiring
 import com.openbank.libs.observability.DomainMetrics
@@ -110,7 +111,7 @@ class ProductShadowSchedulerTest {
 
     private fun wiring(mode: String, secret: String? = null, caFile: String? = null) = ProductShadowWiring(
         mode,
-        "product-ir-publish",
+        IrVerificationKeys("product-ir-publish", Optional.empty(), Optional.empty(), Optional.empty()),
         Optional.ofNullable(secret),
         "https://openbao.invalid:8203",
         "account-ir-verify",

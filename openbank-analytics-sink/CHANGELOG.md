@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.2](https://github.com/JiRaska/open-bank-oss/compare/analytics-sink-v0.2.1...analytics-sink-v0.2.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **analytics-sink:** keep signed evidence bytes out of analytics events ([#19414](https://github.com/JiRaska/open-bank-oss/issues/19414)) ([3fed88e](https://github.com/JiRaska/open-bank-oss/commit/3fed88e2bffc5bd2b34875a5bb0a01f17cc7c6f7))
+
+## [0.2.1](https://github.com/JiRaska/open-bank-oss/compare/analytics-sink-v0.2.0...analytics-sink-v0.2.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **analytics-sink:** keep the sink ready during replays and park original record bytes ([#19307](https://github.com/JiRaska/open-bank-oss/issues/19307)) ([66c3e6a](https://github.com/JiRaska/open-bank-oss/commit/66c3e6acd5e266790dbd6af8b49c75ffa178be8e))
+
 ## [0.2.0](https://github.com/JiRaska/open-bank-oss/compare/analytics-sink-v0.1.0...analytics-sink-v0.2.0) (2026-12-16)
 
 

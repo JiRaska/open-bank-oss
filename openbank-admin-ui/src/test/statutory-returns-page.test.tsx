@@ -32,14 +32,15 @@ describe('statutory returns read-only view', () => {
         entityId: 'fund-a', period: '2026-09', dueDate: '2026-10-20', kind: 'NOT_ASSEMBLED' }])
       return response([{ id: '0bb2d245-c3b8-4bbb-9ea6-70f24f3732e7', catalogueId: 'cz-pension-cnb',
         returnCode: 'PSP10-12-FUND', entityId: 'fund-a', period: '2026-08', revision: 1,
-        status: 'ASSEMBLED', dueDate: '2026-09-20', submittedAt: null, submissionReference: null }])
+        status: 'ASSEMBLED', assembledBy: 'checker-sub', dueDate: '2026-09-20', submittedAt: null, submissionReference: null }])
     })
     vi.stubGlobal('fetch', fetchMock)
     render(<LanguageProvider initialLanguage="cs"><StatutoryReturnsPage /></LanguageProvider>)
 
     expect(await screen.findByText('Source not bound')).toBeInTheDocument()
     expect(screen.getAllByText(/PSP10-12-FUND/)).toHaveLength(2)
-    expect(screen.getByText(/NOT_ASSEMBLED/)).toBeInTheDocument()
+    expect(screen.getByTitle('NOT_ASSEMBLED')).toHaveTextContent('zatím nesestaveno')
+    expect(screen.getByTitle('checker-sub')).toHaveTextContent('Vy')
     expect(screen.getByText(/Datový zdroj: nedostupný/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /schválit|odeslat|approve|submit/i })).not.toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(4)
@@ -78,7 +79,7 @@ describe('statutory returns read-only view', () => {
     const section = (await screen.findByRole('heading', { name: /CEÚ – daily change overview/ })).closest('section')!
     const rows = section.querySelectorAll('tbody tr')
     expect(rows).toHaveLength(2)
-    expect(rows[0].textContent).toContain('ACKNOWLEDGED')
+    expect(rows[0].textContent).toContain('Accepted by the regulator')
     expect(rows[0].textContent).toContain('CEU-ACK-1')
     expect(rows[0].textContent).toContain('2 / 1')
     expect(rows[0].textContent).not.toContain('XSD error')
@@ -153,7 +154,7 @@ describe('statutory returns catalogue and operator lifecycle', () => {
     render(<LanguageProvider initialLanguage="en"><StatutoryReturnsPage /></LanguageProvider>)
 
     const live = await screen.findByTestId('return-cz-gsft-GSFT-DIW-LIVE')
-    expect(live.textContent).toContain('2026-11-14 · revision 1 · ASSEMBLED')
+    expect(live.textContent).toContain('2026-11-14 · revision 1 · Assembled, awaiting approval')
     expect(live.textContent).toContain('yes')
     for (const code of ['cz-pension-cnb-PSP10-12-FUND', 'cz-tax-information-exchange-CRS', 'cz-tax-information-exchange-FATCA', 'cz-ceu-CEUSIFE10', 'cz-gsft-GSFT-DIW-TEST']) {
       expect(screen.getByTestId(`return-${code}`).textContent).toContain('not assembled yet')
@@ -206,7 +207,7 @@ describe('statutory returns catalogue and operator lifecycle', () => {
 
     fireEvent.change(await screen.findByLabelText('Submission reference'), { target: { value: 'B-1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Encrypt and deliver to GSFT' }))
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Done: GSFT-DIW-LIVE · 2026-11-14 · SUBMITTED'))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Done: GSFT-DIW-LIVE · 2026-11-14 · Filed'))
     const download = screen.getByRole('link', { name: /Download encrypted package/ })
     expect(download).toHaveAttribute('download', 'x.zip.pgp')
     expect(download.getAttribute('href')).toBe('data:application/pgp-encrypted;base64,AA==')

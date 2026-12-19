@@ -16,7 +16,10 @@ The only way a governed agent reads the public web (ADR-0387). It serves one MCP
 4. robots.txt is honoured: 4xx means no restriction, and 5xx or unreachable means full disallow.
    Each host has a minimum interval between requests, and the User-Agent is generic.
 5. `static` hosts are fetched through `SafeHttpClient` (ADR-0320). Text is extracted in-cluster
-   from HTML, PDF (PDFBox) and plain text. `js` hosts go to the hosted browser renderer's stateless
+   from HTML, PDF (PDFBox) and plain text. JSON (`application/json` or any `application/*+json`)
+   is passed through as text, never parsed or evaluated, and is wrapped in the same untrusted
+   envelope; it serves structured advisory APIs such as OSV (ADR-0408 D4) and widens no host,
+   method or query rule. `js` hosts go to the hosted browser renderer's stateless
    REST API. If that renderer is not configured or fails, the outcome is
    `NOT_RENDERABLE`.
 

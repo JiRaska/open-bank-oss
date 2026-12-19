@@ -259,11 +259,24 @@ class ScaFourEyesFlowIT {
 
     @Test
     @Order(13)
-    @TestSecurity(user = "536a4369-2604-439e-bab1-3c681e5a513d", roles = ["ROLE_CUSTOMER"])
-    fun `owner grant is parked for approval and a foreign party is refused`() {
-        given().delete("/api/v1/sca/parties/536a4369-2604-439e-bab1-3c681e5a513d/devices/$secondDevice")
-            .then().statusCode(202)
-        given().delete(path(secondDevice)).then().statusCode(403)
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+        ],
+    )
+    fun `the edge revokes with the customer step-up and is not parked for a checker`() {
+        val owner = UUID.randomUUID()
+        val device = UUID.randomUUID()
+        seedDevices(owner, listOf(device))
+        val devicePath = "/api/v1/sca/parties/$owner/devices/$device"
+        given().delete(devicePath).then().statusCode(400)
+        assertThat(revoked(device)).isFalse()
+        given().header("X-SCA-Challenge-Id", approvedRevocation(owner, device)).delete(devicePath)
+            .then().statusCode(204)
+        assertThat(revoked(device)).isTrue()
     }
 
     @Test
@@ -352,19 +365,37 @@ class ScaFourEyesFlowIT {
 
     private fun enrollmentPath() = "/api/v1/sca/parties/$party/devices"
 
-    private fun seedDevices() {
+    private fun seedDevices(partyId: UUID = party, devices: List<UUID> = listOf(firstDevice, secondDevice)) {
         dataSource.connection.use { connection ->
             connection.prepareStatement(
                 "INSERT INTO sca_enrolled_devices " +
                     "(id, party_id, credential_id, public_key_spki, algorithm, created_at) " +
                     "VALUES (?, ?, ?, 'test-public-key', 'ES256', now())",
             ).use { query ->
-                for (device in listOf(firstDevice, secondDevice)) {
+                for (device in devices) {
                     query.setObject(1, device)
-                    query.setObject(2, party)
+                    query.setObject(2, partyId)
                     query.setString(3, "flow-$device")
                     assertThat(query.executeUpdate()).isEqualTo(1)
                 }
+            }
+        }
+    }
+
+    private fun approvedRevocation(owner: UUID, device: UUID): UUID = UUID.randomUUID().also { id ->
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "INSERT INTO sca_challenges (id, party_id, purpose, method, status, expires_at, created_at, " +
+                    "attempt_count, max_attempts, dynamic_device_id, decided_by_party_id, decided_by_credential_id) " +
+                    "VALUES (?, ?, 'DEVICE_REVOCATION', 'PUSH_NOTIFICATION', 'COMPLETED', " +
+                    "now() + interval '5 minutes', now(), 0, 3, ?, ?, ?)",
+            ).use { query ->
+                query.setObject(1, id)
+                query.setObject(2, owner)
+                query.setObject(3, device)
+                query.setObject(4, owner)
+                query.setString(5, "flow-$device")
+                assertThat(query.executeUpdate()).isEqualTo(1)
             }
         }
     }

@@ -21,3 +21,7 @@ The production adapter is introduced with this integration, so the initial rollo
 Adds nullable `settled_at` and `settlement_event_revision` to payout instructions. Deploy the additive domestic-payment event field before upgrading the pension consumer. Historical rows are not backfilled from processing or order time; reporting refuses an unknown settlement time. The SQL file documents reconciliation and rollback, including taking a backup before removing the recorded timestamps.
 
 This draft migration follows the integration branch's V14 fund-order journal. Its number is reserved as V15 before deployment; no applied migration is renumbered.
+
+### V18 — refused payment instructions
+
+Adds the instruction status `REFUSED` and `refusal_reason`. A refusal claims the same unique key as a payment, so an annuity premium is either paid or refused (#19354). Existing rows are unchanged. The previous application version works with the new schema, so a rollback keeps it; the SQL file states what must hold before the old constraints are restored. Never change a `REFUSED` row to `PENDING`.

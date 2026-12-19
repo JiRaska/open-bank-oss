@@ -22,12 +22,15 @@ IDEMPOTENCY_REQUEST_IN_PROGRESS	CONFLICT	true	A request with this idempotency ke
 INCENTIVE_CONFLICT	CONFLICT	false	The incentive request conflicts with the current state
 INCENTIVE_NOT_FOUND	NOT_FOUND	false	The incentive resource does not exist
 INTERNAL_ERROR	INTERNAL	false	An unexpected error occurred
+MALWARE_DETECTED	RULE_VIOLATION	false	Document rejected by malware scanning
+MALWARE_SCAN_UNAVAILABLE	UNAVAILABLE	true	Document malware scanning is temporarily unavailable
 MANDATE_CHANGED	CONFLICT	false	The spending mandate changed concurrently
 MANDATE_CHECK_UNAVAILABLE	UNAVAILABLE	true	Spending mandate check unavailable
 MANDATE_WIDENING_REQUIRES_SCA	FORBIDDEN	false	This mandate change requires strong customer authentication
 MCP_MANDATE_GRANT_NOT_FOUND	NOT_FOUND	false	MCP grant not found
 NOT_FOUND	NOT_FOUND	false	The resource does not exist
 POLICY_DECISION_POINT_UNAVAILABLE	UNAVAILABLE	true	Authorization is temporarily unavailable
+PRODUCT_CATALOG_UNAVAILABLE	UNAVAILABLE	true	The product catalog is temporarily unavailable
 PRODUCT_CODE_ALREADY_EXISTS	CONFLICT	false	The product code already exists
 PRODUCT_IR_REJECTED	RULE_VIOLATION	false	The product's opening rules refused this opening
 PRODUCT_IR_UNAVAILABLE	UNAVAILABLE	true	The product's opening rules are temporarily unavailable
@@ -37,6 +40,7 @@ PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED	RULE_VIOLATION	false	The publish sim
 PRODUCT_SIMULATION_INVALID	RULE_VIOLATION	false	The revision's publish simulation is not valid
 PRODUCT_SIMULATION_STALE	CONFLICT	false	The publish simulation's baseline is no longer current
 PROPOSAL_MANDATE_REFUSED	RULE_VIOLATION	false	Refused by the customer's spending mandate
+PROTECTED_ACCOUNT_PRODUCT_NOT_UNIQUE	CONFLICT	false	Exactly one published protected-account offering is required
 RATE_LIMIT_EXCEEDED	RATE_LIMITED	true	Too many requests
 RECORD_ONLY_FACT_MISMATCH	CONFLICT	false	The transaction id is recorded with different facts
 RECORD_ONLY_JOURNAL_NOT_FOUND	UNAVAILABLE	true	The journal is not visible in the ledger yet

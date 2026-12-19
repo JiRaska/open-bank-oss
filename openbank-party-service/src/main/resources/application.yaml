@@ -3,6 +3,10 @@ quarkus:
     name: openbank-party-service
   http:
     port: 8111
+    limits:
+      # 10 MiB decoded file plus a 64 KiB multipart framing allowance. RESTEasy's streaming
+      # entity counter excludes part headers, so 10 MiB alone would reject valid boundary files.
+      max-body-size: "${PARTY_HTTP_MAX_BODY_SIZE:10304K}"
     cors:
       ~: true
       origins: "http://localhost:3000"
@@ -282,6 +286,16 @@ mp:
   authz:
     enforce: false
 openbank:
+  malware-scanner:
+    backend: clamav
+    host: "${OPENBANK_MALWARE_SCANNER_HOST:localhost}"
+    port: "${OPENBANK_MALWARE_SCANNER_PORT:3310}"
+    connect-timeout: "${OPENBANK_MALWARE_SCANNER_CONNECT_TIMEOUT:2S}"
+    read-timeout: "${OPENBANK_MALWARE_SCANNER_READ_TIMEOUT:10S}"
+    timeout: "${OPENBANK_MALWARE_SCANNER_TIMEOUT:15S}"
+    max-response-bytes: 4096
+    max-concurrent-scans: "${OPENBANK_MALWARE_SCANNER_MAX_CONCURRENT_SCANS:4}"
+    queue-timeout: "${OPENBANK_MALWARE_SCANNER_QUEUE_TIMEOUT:5S}"
   party:
     sandbox-mcp-native-age-exceptions: ${PARTY_SANDBOX_MCP_NATIVE_AGE_EXCEPTIONS:false}
     sandbox-mcp-native-age-policy: ${PARTY_SANDBOX_MCP_NATIVE_AGE_POLICY:false}

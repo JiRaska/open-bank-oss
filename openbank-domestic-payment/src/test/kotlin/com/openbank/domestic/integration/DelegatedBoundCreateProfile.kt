@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.integration
 
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.DelegationAuthorityPort
 import com.openbank.libs.fincrime.admission.DelegationFact
@@ -32,7 +33,7 @@ class DeterministicAccountLookup : AccountLookupPort {
 
     override suspend fun findPartyByAccountId(accountId: UUID): UUID = ownerOf(accountId)
 
-    override suspend fun findAccountIdByIban(iban: String): UUID = accountOf(iban)
+    override suspend fun findAccountIdByIban(iban: String): AccountIdLookup = AccountIdLookup.Found(accountOf(iban))
 
     companion object {
         fun accountOf(iban: String): UUID = UUID.nameUUIDFromBytes("account:$iban".toByteArray())

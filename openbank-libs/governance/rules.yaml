@@ -844,6 +844,10 @@ change_requirements:
         reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0387 S4)."
       - edge: "openbank-regulatory-obligations-watcher->github:api"
         reason: "Issue creation through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0387 S4)."
+      - edge: "openbank-fetch-broker->openbank-vuln-intel-watcher:api"
+        reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0408 D4)."
+      - edge: "openbank-vuln-intel-watcher->github:api"
+        reason: "Issue create/comment through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0408 D4)."
       - edge: "openbank-document-service->openbank-document-renderer:api"
         reason: "HttpPdfRenderAdapter POSTs HTML to /render through plain java.net.http.HttpClient, not a per-target @RegisterRestClient; the document-service Deployment env WEASYPRINT_URL=http://document-renderer.documents.svc:8200 is the independent witness (ADR-0162 D3)."
       - edge: "openbank-copilot-service->openbank-balance-service:api"
@@ -1925,7 +1929,7 @@ four_eyes_enforcement:
       reason: "catalog.publish/publish-ir: no ApprovalStore wired (maker != checker is enforced in-service by the revision-approval flow); enforcing answers 503 on every publish."
     openbank-sca-service:
       expires: "2027-03-10"
-      reason: "device.revoke has a customer self-revocation path (device-self-revocation, ROLE_CUSTOMER) with no exemption; enforcing would park a customer revoking a lost device behind an operator approval."
+      reason: "device.enroll/device.revoke: admin-ui has the checker workbench for the sca approval queue, but no maker flow that starts either action or retries it with X-Approval-Id. The customer step-up path through customer-edge is exempt in sca_rest_ext.rego."
     openbank-sdd-service:
       expires: "2027-01-29"
       reason: "sdd.approve: the service wires no ApprovalStore, so enforcing answers 503 on every mandate confirmation."
@@ -1944,6 +1948,45 @@ four_eyes_enforcement:
     openbank-treasury-service:
       expires: "2027-01-29"
       reason: "treasury.deal.settle/reverse: no shared ApprovalStore wired (deal approval is its own in-service four-eyes); enforcing answers 503 on settle and reverse."
+
+# JIT admin elevation into the ADR-0397 legal roles (ADR-0406). An ADMIN is denied legal data by
+# default; the elevation switch (on in the sandbox only, refused elsewhere at service startup, with
+# the admin-elevation-prod-disabled gate as defence in depth) lets one take over named legal roles
+# for a fixed TTL with a reason and a ticket. rest.rego READS read_actions and excluded_actions.
+admin_elevation:
+  gate: admin-elevation-prod-disabled
+  ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
+  ttl_minutes: 60
+  # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
+  sandbox_manifests:
+    - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+  # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
+  # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
+  elevatable_roles:
+    - ROLE_LEGAL_INTAKE
+    - ROLE_LEGAL_OFFICER
+    - ROLE_LEGAL_APPROVER
+    - ROLE_LEGAL_COUNSEL
+    - ROLE_LEGAL_SUPERVISOR
+  # A READ elevation reaches only these actions; anything unlisted counts as a write (fail closed).
+  read_actions:
+    - legal.inbox.runs.inspect
+    - legal.inbox.browse
+    - legal.inbox.receipt.inspect
+    - legal.inbox.evidence.download
+    - legal.reply.browse
+    - legal.reply.inspect
+    - legal.reply.attachment.download
+    - legal.court-notification.browse
+    - legal.court-notification.inspect
+    - legal.case.browse
+    - legal.case.inspect
+    - legal.case.timeline.inspect
+    - account.protected.read
+  # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
+  # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
+  excluded_actions:
+    - legal.court-notification.unmatched.read
 
 # ---------------------------------------------------------------------------------------
 # Staff step-up authentication (ADR-0399, proposed; #16327). A listed action is allowed only when
@@ -2227,6 +2270,7 @@ dependencies:
         - openbank-communication-service/
         - openbank-fetch-broker/
         - openbank-regulatory-obligations-watcher/
+        - openbank-vuln-intel-watcher/
       reason: "open-core: AGPL-3.0-only + commercial dual-licensing of the AI agent services"
       adr: ADR-0136
   license_boundary_exceptions:
@@ -2257,7 +2301,8 @@ dependencies:
                                              # "under ADR-0197 like the rest of that plane"
         - openbank-fetch-broker             # ADR-0387 D9 -- agent-plane public-web fetch broker
         - openbank-regulatory-obligations-watcher  # ADR-0367 D6 / ADR-0387 S4 -- register-source watcher agent
-      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker'|':openbank-regulatory-obligations-watcher') as a dependency"
+        - openbank-vuln-intel-watcher  # ADR-0408 D4 -- advisory-to-inventory triage agent
+      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker'|':openbank-regulatory-obligations-watcher'|':openbank-vuln-intel-watcher') as a dependency"
       license: "AGPL-3.0-only"
       adr: ADR-0136
   block_on_cve_severity: [CRITICAL, HIGH]
@@ -5982,6 +6027,12 @@ signing_algorithm_exceptions:
       reason: "Verifies CMS signatures made by the state data-box system; the algorithm is fixed by that issuer, the bank only verifies."
       owner: platform-security
       issue: "#18533"
+    - id: "code-signer:openbank-account-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faccount%2Finfrastructure%2Fpersistence%2Fentity%2FProductShadowEntities.kt"
+      pq_status: dual
+      evidence: "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/shadow/ProductShadowWiring.kt"
+      reason: "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with account's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing."
+      owner: platform-security
+      issue: "#18533"
     - id: "code-signer:openbank-libs-domain%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FDpopProofVerifier.kt"
       pq_status: classical-exception
       counterparty: "DPoP clients, RFC 9449"
@@ -6003,10 +6054,16 @@ signing_algorithm_exceptions:
       reason: "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature, V25) of a dual-signed IR revision; signs nothing itself."
       owner: platform-security
       issue: "#18533"
+    - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FConsumerIrSignatureVerifier.kt"
+      pq_status: dual
+      evidence: "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/ConsumerIrSignatureVerifier.kt"
+      reason: "ADR-0403 D5 consumer side: accepts only configured classical key ids and requires a valid ML-DSA-87 half (local verify against configured public keys) for dual-required keys; verifies, never signs."
+      owner: platform-security
+      issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt"
       pq_status: dual
       evidence: "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
-      reason: "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. DualIrSignatureVerifier (key marker, data-derived cutover) exists in the library, but no consumer calls it yet: billing, interest and simulation still verify the classical half only, so consumer enforcement is pending (#18533)."
+      reason: "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. Consumers enforce the half through ConsumerIrSignatureVerifier, which wraps DualIrSignatureVerifier (key marker, cutover)."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FJose4jDpopProofParser.kt"
@@ -6174,19 +6231,6 @@ crypto_inventory_exceptions:
       owner: platform-security
       issue: "#18710"
       review_after: "2027-06-30"
-    - kind: openbao-listener
-      status: gap
-      files: "^openbank-infra/gitops/apps/openbao\\.yaml$"
-      reason: "Listener 8200 is plaintext inside the cluster (ESO and rotation jobs). The TLS listener 8203 exists for clients that refuse http. Moving the remaining clients is tracked in the issue."
-      owner: platform-security
-      issue: "#18710"
-      review_after: "2027-03-31"
-    - kind: openbao-listener
-      status: unknown-default
-      reason: "TLS listener 8203 leaves group selection to OpenBao's Go crypto/tls defaults. Not pinned in the repo and not yet measured live."
-      owner: platform-security
-      issue: "#18710"
-      review_after: "2027-03-31"
     - kind: postgres-server
       status: unknown-default
       reason: "No CNPG cluster sets ssl_groups or ssl_ecdh_curve, so the server build's default group list decides. Not yet measured live."
