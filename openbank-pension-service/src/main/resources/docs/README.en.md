@@ -185,7 +185,21 @@ validate outgoing requests and parse the documented offer examples.
 
 Exit, onboarding and transfer activities run on Temporal threads and read and write the database on a Vert.x context. After a call that completes on another thread, such as the annuity partner's HTTP answer, the activity returns to that context before it continues, so the write that records the answer is made in the same attempt (#18759). An annuity purchase that stays `SELECTED` after the partner accepted the application, or a transfer-out without a redemption reference after the fund accepted the order, is therefore a fault and not an expected wait.
 
-The partner application carries the key `pension-annuity-<payoutId>-apply`, the same on every attempt. The service relies on the partner to return the existing application for a repeated key, as the reference protocol requires. If the premium payment is cancelled before its outcome is known, the application is kept and the next attempt repeats the payment with its original key. Only a rejection cancels the application at the partner.
+The partner application carries the key `pension-annuity-<payoutId>-apply`, the same on every attempt. The service relies on the partner to return the existing application for a repeated key, as the reference protocol requires. If the premium payment is cancelled before its outcome is known, the application is kept and the next attempt repeats the payment with its original key. Only a refusal that provably came before any payment cancels the application at the partner.
+
+### Annuity premium: what each stored state means
+
+The premium instruction (key `pension-annuity-<payoutId>-premium`) is written before the payment service is called, so the instruction decides what a retry may do (#19354):
+
+| Instruction | Meaning | Next attempt |
+|---|---|---|
+| none | No attempt has reached the payment service | The partner must still be active under the quoted terms. If it is not, or the payment is refused before it is sent, the application is cancelled and the money is returned as the pack says |
+| `PENDING`, no payment reference | An earlier attempt may have paid | The payment is repeated with the same key, even if the partner has since been disabled or changed. domestic-payment returns the payment it already has; if it has none, it makes the payment now, to the approved terms stored with the application |
+| with a payment reference | The premium was handed to the payment service | The reference is used and no payment is sent |
+
+A failure after the payment, for example a failed write of the reference, is reported as `AnnuityPaymentUnresolvedException`. The workflow retries it and neither cancels nor compensates. The same applies to a client refund of an annuity. A refusal stored on an `APPLIED` purchase (`failureReason`) is final: later attempts only finish the cancellation.
+
+The workflow makes at most 10 attempts and then ends as failed; nothing restarts it on a schedule. If the purchase is still `APPLIED` without a `failureReason`, do not return the money by hand: look up the instruction key in domestic-payment first, because the premium may have been paid. If a retry is refused before sending while the instruction is `PENDING` (for example because the payout account configuration is missing), restore the configuration; the service does not compensate by itself in that state.
 
 ## Build-time wiring
 

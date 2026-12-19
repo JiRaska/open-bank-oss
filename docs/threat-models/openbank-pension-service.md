@@ -189,7 +189,7 @@ configuration; `SimulatorAnnuityAdapter` exists only in dev/test builds.
 | **Elevation of privilege** | One operator registers or re-points a partner (new premium IBAN, new endpoint) and activates it alone | Four-eyes in the `AnnuityProvider` aggregate: the approver must differ from the terms editor and the activation requester (403 otherwise); any amendment returns the partner to DRAFT; only real human staff reach the registry routes (OPA `operator-pension-annuity-manage`, `ContractAccessGuard.staffActor`) |
 | **Tampering** | The participant approves one offer and another insurer, offer or amount is bought | The selection SCA challenge signs `selectionHash` (payout, contract, partner, offer id, premium, monthly amount, type); the payout confirmation requires that binding selection, unexpired and for the same net premium (`requireBindingSelection`) |
 | **Tampering** | A partner answers with an offer for another premium, currency or type | Normalisation is enforced in `AnnuityMarketplaceService.offerFits`, not trusted from the adapter; such offers are dropped and listed as partner failures |
-| **Repudiation / tampering** | A policy is recorded for a premium that never left, or money is lost when a partner refuses | Application first; the premium leaves once (`PaymentInstructionRepository`, key `pension-annuity-<payout>-premium`); a definitive payment rejection cancels the application; `markActive` is refused unless the premium was sent; a refusal after payment waits for the partner's `refundRef`, then the pack decides (contract re-subscription or the signed client account) |
+| **Repudiation / tampering** | A policy is recorded for a premium that never left, or money is lost when a partner refuses | Application first; the premium leaves once (`PaymentInstructionRepository`, key `pension-annuity-<payout>-premium`); only a payment refusal that provably came before any payment cancels the application (#19354); `markActive` is refused unless the premium was sent; a refusal after payment waits for the partner's `refundRef`, then the pack decides (contract re-subscription or the signed client account) |
 | **Spoofing / SSRF** | An operator-supplied endpoint targets an internal address or leaks credentials | HTTPS only outside dev/test, no user-info/query/fragment, redirects not followed; the credential is configuration keyed by partner id, never stored in the registry; no credential → no call |
 | **Denial of service** | A slow partner blocks the quote round | Partners are asked in parallel, each bounded by `openbank.pension.annuity.quote-timeout`; partial results are returned |
 | **Information disclosure** | A partner receives more personal data than needed to quote | The quote carries premium, date(s) of birth, jurisdiction and dates; the application a pseudonymous holder reference (party id) — identity data is exchanged under the partner agreement |
@@ -428,3 +428,24 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
   stands, and the next attempt repeats the payment with its original idempotency key.
 - Unchanged: a rejection by the payment rail still cancels the application. No new caller, endpoint,
   credential or privilege.
+
+## 2026-12-19 — An annuity premium that may have been paid is never compensated (#19354)
+
+- **Tampering / repudiation:** any `IllegalStateException` or `IllegalArgumentException` around the premium
+  payment was read as a rejection, including a failed write after the payment. The application was then
+  cancelled and the same money paid out again. The partner gate had the same effect when a partner was
+  disabled between a payment and its retry. Now the stored instruction decides: without one, a refusal
+  before the call (`PaymentRailRefusedException`) or a partner no longer live cancels and compensates; with
+  one, the payment is repeated with its original key and nothing is cancelled or compensated. The refusal is
+  stored before the partner is called, so a retry cannot pay a premium whose application was cancelled.
+- **Denial of service:** the exit workflow does not retry an `IllegalStateException`, so a failed write after
+  an annuity payment ended it. The failure now has its own type, which is retried within the existing limit
+  of 10 attempts. Workflow code and retry options are unchanged, so running workflows replay as before.
+- **Residual:** disabling a partner does not stop a premium whose instruction is already recorded. If the
+  earlier attempt never reached domestic-payment, the retry makes the payment to the approved terms stored
+  with the application. Holding it instead would leave a possible payment unresolved, because the outcome
+  can be learned only by repeating the key.
+- **Residual:** if storing a refusal fails, or a payment refused before sending has an earlier attempt, the
+  purchase stays `APPLIED` and needs an operator once the attempts are used up. Money is not returned
+  automatically in that state.
+- No new caller, endpoint, credential, privilege or stored field.

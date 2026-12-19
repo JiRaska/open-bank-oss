@@ -6,6 +6,7 @@ package com.openbank.pension.infrastructure.payments
 
 import com.openbank.libs.domain.account.CzechAccountNumber
 import com.openbank.pension.application.exit.PaymentOrder
+import com.openbank.pension.application.exit.PaymentRailRefusedException
 import com.openbank.pension.application.exit.PayoutPaymentPort
 import com.openbank.pension.application.port.out.MandateRequest
 import com.openbank.pension.application.port.out.PaymentMandatePort
@@ -22,9 +23,6 @@ import java.time.Clock
 import java.time.LocalDate
 import java.util.Optional
 import java.util.UUID
-
-/** A payment rail refused, or this deployment lacks the configuration to address it. Never papered over. */
-class PaymentRailRefusedException(message: String) : IllegalStateException(message)
 
 private fun refuse(message: String): Nothing = throw PaymentRailRefusedException(message)
 

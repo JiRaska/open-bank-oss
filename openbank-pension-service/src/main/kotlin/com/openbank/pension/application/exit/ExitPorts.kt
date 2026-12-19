@@ -79,6 +79,14 @@ interface PayoutPaymentPort {
     suspend fun pay(order: PaymentOrder): String
 }
 
+/**
+ * A payment rail refused, or this deployment lacks the configuration to address it. Never papered over.
+ *
+ * Thrown only BEFORE the rail is called: an annuity premium refused this way is compensated (#19354).
+ * An answer that leaves the outcome open (a timeout, any HTTP error, an unreadable body) is never this type.
+ */
+class PaymentRailRefusedException(message: String) : IllegalStateException(message)
+
 /** sca-service: consumes a challenge bound to [documentSha256] for [partyId] (RTS Art. 5). */
 /**
  * The pension operation a document-bound SCA challenge was raised for. sca-service reserves the
@@ -140,6 +148,13 @@ interface AnnuityPlacementPort {
 
 /** The partner has not decided yet (policy or refund pending). NOT an IllegalStateException: it is retried. */
 class AnnuityStepPendingException(message: String) : RuntimeException(message)
+
+/**
+ * An annuity payment that may have left, but whose outcome is not recorded (#19354). Repeating the step
+ * repeats the payment with its original key. NOT an IllegalStateException, which the exit workflows mark
+ * as do-not-retry: one failed write after the payment would end the workflow.
+ */
+class AnnuityPaymentUnresolvedException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
 data class ClaimantKyc(
     val name: String,

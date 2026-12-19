@@ -5,9 +5,19 @@
 package com.openbank.pension.integration
 
 import com.openbank.libs.vertx.runOnSafeVertxContext
+import com.openbank.pension.application.annuity.AnnuityAdapterCatalog
+import com.openbank.pension.application.annuity.AnnuityMarketplaceService
 import com.openbank.pension.application.annuity.AnnuityProviderRepository
 import com.openbank.pension.application.annuity.AnnuityPurchaseRepository
+import com.openbank.pension.application.annuity.AnnuityRails
+import com.openbank.pension.application.annuity.AnnuityStores
+import com.openbank.pension.application.exit.AnnuityPaymentUnresolvedException
+import com.openbank.pension.application.exit.ExitContext
 import com.openbank.pension.application.exit.ExitExecutionService
+import com.openbank.pension.application.exit.PaymentInstructionRepository
+import com.openbank.pension.application.exit.PaymentOrder
+import com.openbank.pension.application.exit.PaymentRailRefusedException
+import com.openbank.pension.application.exit.PayoutPaymentPort
 import com.openbank.pension.application.exit.PayoutRequestRepository
 import com.openbank.pension.application.onboarding.TransferRequestRepository
 import com.openbank.pension.application.onboarding.TransferService
@@ -65,9 +75,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * #18759: an activity whose dependency answers on a foreign thread must still commit the write that
@@ -88,6 +100,9 @@ class PensionActivityContextIT {
             "openbank.pension.exit.task-queue" to "it-context-pension-exit",
             "openbank.pension.annuity.partners.context-safe.token" to "it-token",
             "openbank.pension.annuity.partners.context-unconfined.token" to "it-token",
+            "openbank.pension.annuity.partners.paid-unrecorded.token" to "it-token",
+            "openbank.pension.annuity.partners.paid-disabled.token" to "it-token",
+            "openbank.pension.annuity.partners.premium-refused.token" to "it-token",
         )
     }
 
@@ -123,6 +138,15 @@ class PensionActivityContextIT {
 
     @Inject
     lateinit var exitActivities: ExitActivitiesImpl
+
+    @Inject
+    lateinit var exitContext: ExitContext
+
+    @Inject
+    lateinit var instructions: PaymentInstructionRepository
+
+    @Inject
+    lateinit var annuityAdapters: AnnuityAdapterCatalog
 
     @ConfigProperty(name = "quarkus.datasource.jdbc.url")
     lateinit var jdbcUrl: String
@@ -185,6 +209,114 @@ class PensionActivityContextIT {
 
         assertThat(partner.applicationKeys).containsExactly(applyKey(payout), applyKey(payout))
         assertThat(purchaseRow(payout)).startsWith("ACTIVE|")
+    }
+
+    // ---- annuity: the premium left, but the write that records it failed (#19354) ----
+
+    @Test
+    fun `a premium that was paid but not recorded completes on the retry with one payment`() {
+        val payout = annuityPayout("paid-unrecorded")
+        val rail = PremiumRail()
+        val activities = annuityActivities(rail, failingWrites = 1)
+
+        assertPaidButNotRecorded(payout, rail, activities)
+        onWorkerThread { activities.payoutSingle(payout.toString()) }
+
+        assertIssuedWithOnePayment(payout, rail)
+    }
+
+    /** The partner gate must not decide a retry: the payment left while the partner was still active. */
+    @Test
+    fun `a partner disabled after the premium was paid is neither cancelled nor compensated on the retry`() {
+        val payout = annuityPayout("paid-disabled")
+        val rail = PremiumRail()
+        val activities = annuityActivities(rail, failingWrites = 1)
+
+        assertPaidButNotRecorded(payout, rail, activities)
+        runOnSafeVertxContext {
+            providers.save(requireNotNull(providers.find("paid-disabled")).disable(clock.instant()))
+        }
+        onWorkerThread { activities.payoutSingle(payout.toString()) }
+
+        assertIssuedWithOnePayment(payout, rail)
+    }
+
+    @Test
+    fun `a premium the rail refuses cancels the application and is compensated once`() {
+        val payout = annuityPayout("premium-refused")
+        val rail = PremiumRail(refuses = true)
+        val activities = annuityActivities(rail)
+
+        repeat(2) { onWorkerThread { activities.payoutSingle(payout.toString()) } }
+
+        assertThat(rail.payments).isEmpty()
+        assertThat(partner.cancellationKeys).containsExactly("pension-annuity-$payout-cancel-unpaid")
+        assertThat(rail.compensations).containsExactly("pension-annuity-$payout-resubscribe")
+        assertThat(purchaseRow(payout)).startsWith("FAILED|")
+        assertThat(payoutRow(payout)).startsWith("REVERSED|")
+    }
+
+    private fun assertPaidButNotRecorded(payout: UUID, rail: PremiumRail, activities: ExitActivitiesImpl) {
+        assertThatThrownBy { onWorkerThread { activities.payoutSingle(payout.toString()) } }
+            .isExactlyInstanceOf(AnnuityPaymentUnresolvedException::class.java)
+        assertThat(rail.payments.keys).describedAs("the money left").containsExactly(premiumKey(payout))
+        assertThat(premiumRow(payout)).isEqualTo("PENDING")
+        assertThat(purchaseRow(payout)).startsWith("APPLIED|")
+    }
+
+    private fun assertIssuedWithOnePayment(payout: UUID, rail: PremiumRail) {
+        assertThat(rail.calls).describedAs("the retry asks the rail again").hasSize(2)
+        assertThat(rail.calls.distinct()).describedAs("with the same instruction").hasSize(1)
+        assertThat(rail.payments.keys).containsExactly(premiumKey(payout))
+        assertThat(partner.cancellationKeys).isEmpty()
+        assertThat(rail.compensations).isEmpty()
+        assertThat(premiumRow(payout)).isEqualTo("SENT")
+        assertThat(purchaseRow(payout)).startsWith("ACTIVE|")
+    }
+
+    /** One payment per idempotency key, as domestic-payment keeps it; also counts the re-subscriptions. */
+    private class PremiumRail(private val refuses: Boolean = false) : PayoutPaymentPort {
+        val calls = CopyOnWriteArrayList<PaymentOrder>()
+        val payments = ConcurrentHashMap<String, String>()
+        val compensations = CopyOnWriteArrayList<String>()
+
+        override suspend fun pay(order: PaymentOrder): String {
+            if (refuses) throw PaymentRailRefusedException("the rail cannot address this account")
+            calls += order
+            return payments.computeIfAbsent(order.idempotencyKey) { "PAY-${UUID.randomUUID()}" }
+        }
+    }
+
+    /** The production activity bean's code over the real repositories; only the outbound rails are replaced. */
+    private fun annuityActivities(rail: PremiumRail, failingWrites: Int = 0): ExitActivitiesImpl {
+        val remaining = AtomicInteger(failingWrites)
+        val recording = object : PaymentInstructionRepository by instructions {
+            override suspend fun markSent(idempotencyKey: String, paymentRef: String) {
+                check(remaining.getAndDecrement() <= 0) { "the payment reference could not be written" }
+                instructions.markSent(idempotencyKey, paymentRef)
+            }
+        }
+        val countingFund = object : FundAdministrationPort by fund {
+            override suspend fun subscribe(
+                contractId: UUID,
+                amount: BigDecimal,
+                currency: String,
+                idempotencyKey: String,
+            ): String {
+                rail.compensations += idempotencyKey
+                return fund.subscribe(contractId, amount, currency, idempotencyKey)
+            }
+        }
+        val marketplace = AnnuityMarketplaceService(
+            contractUseCase,
+            AnnuityStores(purchases, providers, payouts, recording),
+            AnnuityRails(annuityAdapters, exitContext.gateways.sca, rail, countingFund),
+            exitContext.packs,
+            clock,
+            Duration.ofSeconds(5),
+        )
+        val gateways = exitContext.gateways.copy(annuities = marketplace)
+        return ExitActivitiesImpl(ExitExecutionService(exitContext.copy(gateways = gateways)))
     }
 
     // ---- transfer-out: a redemption that completes on a foreign thread, then the transfer write ----
@@ -372,7 +504,7 @@ class PensionActivityContextIT {
 
     private fun premiumRow(payout: UUID) = query(
         "SELECT status FROM pension_payment_instructions WHERE idempotency_key = ?",
-        "pension-annuity-$payout-premium",
+        premiumKey(payout),
     )
 
     private fun query(sql: String, key: Any): String? =
@@ -385,11 +517,14 @@ class PensionActivityContextIT {
 
     private fun firstValue(rows: ResultSet): String? = if (rows.next()) rows.getString(1) else null
 
+    private fun premiumKey(payout: UUID) = "pension-annuity-$payout-premium"
+
     private fun applyKey(payout: UUID) = "pension-annuity-$payout-apply"
 
-    /** The two reference-protocol routes a purchase uses. It answers late, so the caller really suspends. */
+    /** The reference-protocol routes a purchase uses. It answers late, so the caller really suspends. */
     private class PartnerStub {
         val applicationKeys = CopyOnWriteArrayList<String>()
+        val cancellationKeys = CopyOnWriteArrayList<String>()
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/annuity/v1/policies") { exchange -> exchange.use(::answer) }
             start()
@@ -400,7 +535,10 @@ class PensionActivityContextIT {
 
         private fun answer(exchange: HttpExchange) {
             exchange.requestBody.readAllBytes()
-            val body = if (exchange.requestMethod == "POST") {
+            val body = if (exchange.requestURI.path.endsWith("/cancellation")) {
+                cancellationKeys += exchange.requestHeaders.getFirst("Idempotency-Key")
+                """{"applicationRef":"APP-1","state":"CANCELLED"}"""
+            } else if (exchange.requestMethod == "POST") {
                 applicationKeys += exchange.requestHeaders.getFirst("Idempotency-Key")
                 """{"applicationRef":"APP-1","state":"APPLIED"}"""
             } else {

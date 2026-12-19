@@ -5,6 +5,7 @@
 package com.openbank.pension.infrastructure.payments
 
 import com.openbank.pension.application.exit.PaymentOrder
+import com.openbank.pension.application.exit.PaymentRailRefusedException
 import com.openbank.pension.application.port.out.MandateRequest
 import com.openbank.pension.domain.contribution.MandateKind
 import com.openbank.pension.domain.model.ContributionFrequency

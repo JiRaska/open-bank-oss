@@ -162,7 +162,21 @@ příklady nabídek.
 
 Aktivity výplat a ukončení, onboardingu a převodů běží na vláknech Temporalu a s databází pracují na Vert.x kontextu. Po volání, které skončí na jiném vlákně, například po HTTP odpovědi partnera pro renty, se aktivita před pokračováním vrátí na tento kontext, takže odpověď zapíše tentýž pokus (#18759). Nákup renty, který zůstane ve stavu `SELECTED`, přestože partner žádost přijal, nebo odchozí převod bez reference odkupu, přestože fond pokyn přijal, je proto závada, ne očekávané čekání.
 
-Žádost partnerovi nese klíč `pension-annuity-<payoutId>-apply`, stejný při každém pokusu. Služba spoléhá na to, že partner pro opakovaný klíč vrátí existující žádost, jak vyžaduje referenční protokol. Je-li platba pojistného zrušena dřív, než je znám její výsledek, žádost zůstává platná a další pokus zopakuje platbu s původním klíčem. Žádost u partnera ruší jen zamítnutí platby.
+Žádost partnerovi nese klíč `pension-annuity-<payoutId>-apply`, stejný při každém pokusu. Služba spoléhá na to, že partner pro opakovaný klíč vrátí existující žádost, jak vyžaduje referenční protokol. Je-li platba pojistného zrušena dřív, než je znám její výsledek, žádost zůstává platná a další pokus zopakuje platbu s původním klíčem. Žádost u partnera ruší jen odmítnutí, které prokazatelně předcházelo jakékoli platbě.
+
+### Pojistné na rentu: co znamená uložený stav
+
+Platební instrukce pojistného (klíč `pension-annuity-<payoutId>-premium`) se zapisuje před voláním platební služby, proto o dalším pokusu rozhoduje ona (#19354):
+
+| Instrukce | Význam | Další pokus |
+|---|---|---|
+| žádná | Žádný pokus se k platební službě nedostal | Partner musí být stále aktivní za nabídnutých podmínek. Není-li, nebo je-li platba odmítnuta před odesláním, žádost se zruší a peníze se vrátí podle balíčku pravidel |
+| `PENDING` bez reference platby | Dřívější pokus mohl zaplatit | Platba se zopakuje se stejným klíčem, i když byl partner mezitím vypnut nebo změněn. domestic-payment vrátí platbu, kterou už má; pokud žádnou nemá, provede ji nyní, a to za schválených podmínek uložených se žádostí |
+| s referencí platby | Pojistné bylo předáno platební službě | Použije se reference a žádná platba se neposílá |
+
+Chyba po platbě, například neúspěšný zápis reference, se hlásí jako `AnnuityPaymentUnresolvedException`. Workflow ji opakuje a nic neruší ani nevrací. Totéž platí pro vrácení peněz za rentu klientovi. Odmítnutí uložené u nákupu ve stavu `APPLIED` (`failureReason`) je konečné: další pokusy už jen dokončí zrušení.
+
+Workflow udělá nejvýše 10 pokusů a pak skončí chybou; podle plánu ho nic znovu nespustí. Zůstane-li nákup ve stavu `APPLIED` bez `failureReason`, nevracejte peníze ručně: nejdřív v domestic-payment dohledejte klíč instrukce, protože pojistné mohlo být zaplaceno. Je-li opakovaný pokus odmítnut před odesláním a instrukce je `PENDING` (například proto, že chybí konfigurace výplatního účtu), obnovte konfiguraci; služba v tomto stavu sama nic nevrací.
 
 ## Zapojení při buildu
 

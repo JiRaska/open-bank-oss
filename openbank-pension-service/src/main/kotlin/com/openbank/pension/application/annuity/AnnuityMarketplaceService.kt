@@ -4,6 +4,7 @@
 
 package com.openbank.pension.application.annuity
 
+import com.openbank.pension.application.exit.AnnuityPaymentUnresolvedException
 import com.openbank.pension.application.exit.AnnuityPlacement
 import com.openbank.pension.application.exit.AnnuityPlacementPort
 import com.openbank.pension.application.exit.AnnuityStepPendingException
@@ -13,6 +14,7 @@ import com.openbank.pension.application.exit.InstructionStatus
 import com.openbank.pension.application.exit.PaymentInstruction
 import com.openbank.pension.application.exit.PaymentInstructionRepository
 import com.openbank.pension.application.exit.PaymentOrder
+import com.openbank.pension.application.exit.PaymentRailRefusedException
 import com.openbank.pension.application.exit.PayoutPaymentPort
 import com.openbank.pension.application.exit.PayoutRequestRepository
 import com.openbank.pension.application.exit.ScaOperation
@@ -326,24 +328,48 @@ class AnnuityMarketplaceService(
     }
 
     /**
-     * The single premium leaves through the payout payment rail, recorded once per key. A
-     * DEFINITIVE rejection by the rail (a domain refusal, not a transport error) cancels the
-     * application at the partner: premium not sent → no policy.
+     * The single premium leaves through the payout payment rail, recorded once per key. Only a refusal
+     * that PROVABLY came before any payment cancels the application at the partner: premium not sent →
+     * no policy. Every other failure propagates and the retry repeats the same instruction (#19354).
      */
     private suspend fun sendPremium(purchase: AnnuityPurchase): AnnuityPurchase {
         val provider = snapshot(purchase)
+        val decided = if (purchase.premiumRefusal == null) {
+            untilRecorded(key(purchase.id, "premium")) { instructPremium(purchase, provider) }
+        } else {
+            purchase
+        }
+        val refusal = decided.premiumRefusal ?: return decided
+        log.warnf("annuity %s: %s; cancelling the application", purchase.id, refusal)
+        adapterOf(provider).cancel(
+            provider,
+            requireNotNull(purchase.applicationRef),
+            PartnerCancellationReason.PREMIUM_NOT_SENT,
+            key(purchase.id, "cancel-unpaid"),
+        )
+        return stores.purchases.save(decided.fail(refusal, clock.instant()))
+    }
+
+    /**
+     * PREMIUM_SENT, or still APPLIED with a stored refusal. The instruction row decides, because it is
+     * written before the rail is called:
+     * - no row: no attempt has reached the rail, so the partner gate applies and a refusal is final;
+     * - a row without a reference: an earlier attempt may have paid. The same key is sent again, even
+     *   when the partner is no longer live: the rail answers with the payment it has, or makes it now
+     *   to the approved snapshot the instruction was recorded under;
+     * - a row with a reference: the premium left, and [pay] answers from the row without a call.
+     */
+    private suspend fun instructPremium(purchase: AnnuityPurchase, provider: ApprovedPartner): AnnuityPurchase {
+        val key = key(purchase.id, "premium")
+        val instructed = stores.instructions.findByContract(purchase.contractId).any { it.idempotencyKey == key }
         // Last gate before money moves: still the same approved, live version (a disable or an
         // approved edit since the application cancels it — premium not sent, no policy).
-        if (livePinned(requireNotNull(purchase.selectedOffer)) == null) {
-            return premiumNotSent(
-                purchase,
-                provider,
-                IllegalStateException("partner no longer active under the quoted terms"),
-            )
+        if (!instructed && livePinned(requireNotNull(purchase.selectedOffer)) == null) {
+            return premiumRefused(purchase, "partner no longer active under the quoted terms")
         }
         val ref = try {
             pay(
-                key(purchase.id, "premium"),
+                key,
                 purchase.contractId,
                 "ANNUITY_PREMIUM",
                 provider.terms.legalName,
@@ -352,34 +378,40 @@ class AnnuityMarketplaceService(
                 purchase.currency,
                 premiumReference(purchase),
             )
-        } catch (e: CancellationException) {
-            // An IllegalStateException on the JVM, but not a rejection: the premium may have left.
-            throw e
-        } catch (e: IllegalStateException) {
-            return premiumNotSent(purchase, provider, e)
-        } catch (e: IllegalArgumentException) {
-            return premiumNotSent(purchase, provider, e)
+        } catch (e: PaymentRailRefusedException) {
+            if (instructed) {
+                throw AnnuityPaymentUnresolvedException(
+                    "payment $key was refused before this attempt sent it (${e.message}), but an earlier " +
+                        "attempt may have paid; the application stands and nothing is compensated",
+                    e,
+                )
+            }
+            return premiumRefused(purchase, e.message)
         }
         return stores.purchases.save(purchase.markPremiumSent(ref, clock.instant()))
     }
 
-    private suspend fun premiumNotSent(
-        purchase: AnnuityPurchase,
-        provider: ApprovedPartner,
-        cause: Exception,
-    ): AnnuityPurchase {
-        log.warnf(
-            "annuity %s: premium rejected by the payment rail (%s); cancelling the application",
-            purchase.id,
-            cause.message,
-        )
-        adapterOf(provider).cancel(
-            provider,
-            requireNotNull(purchase.applicationRef),
-            PartnerCancellationReason.PREMIUM_NOT_SENT,
-            key(purchase.id, "cancel-unpaid"),
-        )
-        return stores.purchases.save(purchase.fail("premium not sent: ${cause.message}", clock.instant()))
+    private suspend fun premiumRefused(purchase: AnnuityPurchase, reason: String?): AnnuityPurchase =
+        stores.purchases.save(purchase.refusePremium("premium not sent: $reason", clock.instant()))
+
+    /**
+     * Runs a payment AND the writes that record it. The workflow never retries an IllegalStateException
+     * or IllegalArgumentException, and after the payment either would leave the money unaccounted for,
+     * so both surface as [AnnuityPaymentUnresolvedException], which it does retry.
+     */
+    private suspend fun <T> untilRecorded(key: String, block: suspend () -> T): T = try {
+        block()
+    } catch (e: IllegalStateException) {
+        throw retryable(key, e)
+    } catch (e: IllegalArgumentException) {
+        throw retryable(key, e)
+    }
+
+    private fun retryable(key: String, e: RuntimeException): RuntimeException = when (e) {
+        // Both are IllegalStateExceptions on the JVM; neither type is excluded from the retries.
+        is CancellationException, is PaymentRailRefusedException -> e
+
+        else -> AnnuityPaymentUnresolvedException("the outcome of payment $key is not recorded: ${e.message}", e)
     }
 
     /** Policy issued → ACTIVE. Refused → FAILED once the partner has RETURNED the premium; until then, pending. */
@@ -423,20 +455,9 @@ class AnnuityMarketplaceService(
             ?: RefusedPremiumDestination.CONTRACT
         return when (destination) {
             RefusedPremiumDestination.CLIENT -> {
-                val ref = pay(
-                    key(purchase.id, "refund-client"),
-                    purchase.contractId,
-                    "ANNUITY_REFUND",
-                    contract.participantPartyId.toString(),
-                    requireNotNull(payout.payoutIban) { "the payout has no signed account" },
-                    purchase.premium,
-                    purchase.currency,
-                    "PENSION ANNUITY REFUND ${purchase.contractId}",
-                )
-                stores.purchases.save(
-                    purchase.markCompensated(AnnuityCompensation.RETURNED_TO_CLIENT, ref, clock.instant()),
-                )
-                AnnuityPlacement.ReturnedToClient(ref)
+                val iban = requireNotNull(payout.payoutIban) { "the payout has no signed account" }
+                val refunded = refundToClient(purchase, contract, iban, "refund-client", "ANNUITY_REFUND")
+                AnnuityPlacement.ReturnedToClient(requireNotNull(refunded.compensationRef))
             }
             RefusedPremiumDestination.CONTRACT -> {
                 val order = rails.fund.subscribe(
@@ -456,17 +477,28 @@ class AnnuityMarketplaceService(
     /** A cooling-off refund always goes to the client: the contract is already paid out. */
     private suspend fun refundCancelledToClient(purchase: AnnuityPurchase, contract: PensionContract): AnnuityPurchase {
         val payout = requireNotNull(stores.payouts.findById(purchase.id)) { "payout ${purchase.id} vanished" }
+        val iban = requireNotNull(payout.payoutIban)
+        return refundToClient(purchase, contract, iban, "refund-cooling-off", "ANNUITY_COOLING_OFF_REFUND")
+    }
+
+    private suspend fun refundToClient(
+        purchase: AnnuityPurchase,
+        contract: PensionContract,
+        iban: String,
+        step: String,
+        purpose: String,
+    ): AnnuityPurchase = untilRecorded(key(purchase.id, step)) {
         val ref = pay(
-            key(purchase.id, "refund-cooling-off"),
+            key(purchase.id, step),
             purchase.contractId,
-            "ANNUITY_COOLING_OFF_REFUND",
+            purpose,
             contract.participantPartyId.toString(),
-            requireNotNull(payout.payoutIban),
+            iban,
             purchase.premium,
             purchase.currency,
             "PENSION ANNUITY REFUND ${purchase.contractId}",
         )
-        return stores.purchases.save(
+        stores.purchases.save(
             purchase.markCompensated(AnnuityCompensation.RETURNED_TO_CLIENT, ref, clock.instant()),
         )
     }
