@@ -189,7 +189,7 @@ configuration; `SimulatorAnnuityAdapter` exists only in dev/test builds.
 | **Elevation of privilege** | One operator registers or re-points a partner (new premium IBAN, new endpoint) and activates it alone | Four-eyes in the `AnnuityProvider` aggregate: the approver must differ from the terms editor and the activation requester (403 otherwise); any amendment returns the partner to DRAFT; only real human staff reach the registry routes (OPA `operator-pension-annuity-manage`, `ContractAccessGuard.staffActor`) |
 | **Tampering** | The participant approves one offer and another insurer, offer or amount is bought | The selection SCA challenge signs `selectionHash` (payout, contract, partner, offer id, premium, monthly amount, type); the payout confirmation requires that binding selection, unexpired and for the same net premium (`requireBindingSelection`) |
 | **Tampering** | A partner answers with an offer for another premium, currency or type | Normalisation is enforced in `AnnuityMarketplaceService.offerFits`, not trusted from the adapter; such offers are dropped and listed as partner failures |
-| **Repudiation / tampering** | A policy is recorded for a premium that never left, or money is lost when a partner refuses | Application first; the premium leaves once (`PaymentInstructionRepository`, key `pension-annuity-<payout>-premium`); a definitive payment rejection cancels the application; `markActive` is refused unless the premium was sent; a refusal after payment waits for the partner's `refundRef`, then the pack decides (contract re-subscription or the signed client account) |
+| **Repudiation / tampering** | A policy is recorded for a premium that never left, or money is lost when a partner refuses | Application first; the premium leaves once (`PaymentInstructionRepository`, key `pension-annuity-<payout>-premium`); only a payment refusal that provably came before any payment cancels the application (#19354); `markActive` is refused unless the premium was sent; a refusal after payment waits for the partner's `refundRef`, then the pack decides (contract re-subscription or the signed client account) |
 | **Spoofing / SSRF** | An operator-supplied endpoint targets an internal address or leaks credentials | HTTPS only outside dev/test, no user-info/query/fragment, redirects not followed; the credential is configuration keyed by partner id, never stored in the registry; no credential → no call |
 | **Denial of service** | A slow partner blocks the quote round | Partners are asked in parallel, each bounded by `openbank.pension.annuity.quote-timeout`; partial results are returned |
 | **Information disclosure** | A partner receives more personal data than needed to quote | The quote carries premium, date(s) of birth, jurisdiction and dates; the application a pseudonymous holder reference (party id) — identity data is exchanged under the partner agreement |
@@ -416,3 +416,49 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
+
+- **Denial of service / tampering:** after a call that completed on another thread, an exit, onboarding
+  or transfer activity could resume off its Vert.x context, and the write that followed was refused. The
+  partner had then accepted an annuity application, or the fund a redemption, that this service had not
+  recorded. Continuations now return to the context, so the same attempt records the answer.
+- **Tampering:** a cancelled premium payment is rethrown. It was read as a rejection by the payment rail,
+  which cancels the application at the partner although the premium may have left. The application now
+  stands, and the next attempt repeats the payment with its original idempotency key.
+- Unchanged: a rejection by the payment rail still cancels the application. No new caller, endpoint,
+  credential or privilege.
+
+## 2026-12-19 — An annuity premium that may have been paid is never compensated (#19354)
+
+- **Tampering / repudiation:** any `IllegalStateException` or `IllegalArgumentException` around the premium
+  payment was read as a rejection, including a failed write after the payment. The application was then
+  cancelled and the same money paid out again. The partner gate had the same effect when a partner was
+  disabled between a payment and its retry. Two overlapping attempts could also decide differently. Now the
+  instruction row is the only arbiter: "pay" (`PENDING`) and "refuse" (`REFUSED`, V18) claim the same unique
+  key, the database lets one in, and every attempt follows the stored row. The payment service is never
+  called for a `REFUSED` key, and nothing is cancelled or compensated for any other status. No code changes
+  `PENDING` to `REFUSED`, because another attempt may be paying. What the payment service can never take
+  (the currency or account of the order) is refused before the claim, so it does not leave an undecided
+  payment. A missing payout account setting, or an `account-id` that is not a UUID, is a deployment
+  mistake, not a refusal: the attempt fails before the claim and is retried, and the log names the settings
+  without their values. A wrong account number or bank code is not recognised here: it reaches the payment
+  service after the claim.
+- **Denial of service:** the exit workflow does not retry an `IllegalStateException`, so a failed write after
+  an annuity payment, or a partner error while cancelling a refused application, ended it. Both now have a
+  type that is retried within the existing limit of 10 attempts. Workflow code and retry options are
+  unchanged, so running workflows replay as before.
+- **Residual:** disabling a partner does not stop a premium whose instruction is already `PENDING`. If the
+  earlier attempt never reached domestic-payment, the retry makes the payment to the approved terms stored
+  with the application. Holding it instead would leave a possible payment unresolved, because the outcome
+  can be learned only by repeating the key.
+- **Residual:** after the last attempt an `APPLIED` purchase is restarted only by the participant repeating
+  the confirmation with its original key. A changed payout account makes domestic-payment refuse the repeated
+  premium key as a conflict, and the purchase stays `APPLIED` until the configuration is restored.
+- **Residual:** an earlier version running during the rollout or after a rollback still compensates after a
+  failed write. It also checks the partner before it reads any instruction, so a partner disabled after a new
+  pod has paid can make an old pod cancel and compensate: disable no partner during the rollout, or stop the
+  old pods completely first. It does not pay a `REFUSED` key. The service docs hold a read-only query, to be
+  run before and after the rollout, for purchases it cancelled or may have cancelled.
+- New stored data: the instruction status `REFUSED` and `refusal_reason` (no personal data). No new caller,
+  endpoint, credential or privilege.

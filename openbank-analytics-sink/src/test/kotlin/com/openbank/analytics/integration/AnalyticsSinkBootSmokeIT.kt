@@ -4,14 +4,17 @@
 
 package com.openbank.analytics.integration
 
+import com.openbank.analytics.application.IngestFreshness
 import com.openbank.analytics.it.RedpandaTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
+import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Instant
 
 /**
  * Boot smoke test guarding the "released-but-never-booted" defect class (CLAUDE.md pitfall):
@@ -27,6 +30,23 @@ import org.junit.jupiter.api.Test
 @QuarkusTest
 @QuarkusTestResource(RedpandaTestResource::class)
 class AnalyticsSinkBootSmokeIT {
+
+    @Inject
+    lateinit var freshness: IngestFreshness
+
+    /**
+     * #19268: a late or replayed event must not take the sink out of readiness. The old check read
+     * `now - occurredAt` of the last event, so an event this old turned `/q/health/ready` into 503 on a
+     * fully caught-up sink. It also quarantines far more than the old count threshold. Reintroducing
+     * a readiness check over either value makes this fail.
+     */
+    @Test
+    fun `an old event and a large quarantine count leave readiness UP`() {
+        freshness.recordIngest(Instant.parse("2020-01-01T00:00:00Z"))
+        repeat(1_000) { freshness.recordDeadLetter() }
+
+        Given { this } When { get("/q/health/ready") } Then { statusCode(200) }
+    }
 
     @Test
     fun `the app boots and the readiness probe reports UP`() {

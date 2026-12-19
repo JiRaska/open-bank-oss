@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# #18710 phase 2: the OpenBao listener certificate AS SERVED. OpenBao reads tls.crt only at
+# start and on SIGHUP; the tls-reloader sidecar (apps/openbao.yaml) sends that SIGHUP when
+# cert-manager renews Secret vault/openbao-tls. If the sidecar ever stops doing its job, the
+# Secret looks healthy (InternalCertRenewalFailing stays quiet) while clients are handed an
+# expiring cert. This probe measures the handshake itself; alerts in
+# prometheus-rules-openbao-tls.yaml. Both listeners are probed: they share one cert today, but
+# a config edit that points one of them at another file must not go unseen.
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: openbao-served-cert
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  jobName: openbao-served-cert
+  interval: 5m
+  scrapeTimeout: 12s
+  module: https_openbao_cert
+  prober:
+    url: blackbox-exporter:9115
+  targets:
+    staticConfig:
+      static:
+        - https://openbao.vault.svc:8200/v1/sys/health
+        - https://openbao.vault.svc:8203/v1/sys/health
+      labels:
+        tier: platform

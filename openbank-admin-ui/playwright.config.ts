@@ -105,6 +105,8 @@ export default defineConfig({
       // same secret (falls back to the same default) — keep the two in sync.
       NEXTAUTH_URL: e2eBaseUrl,
       NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET ?? 'e2e-test-secret',
+      // Feature flag for /tools/posture-reports; the host is never contacted.
+      OPENBANK_SANDBOX_POSTURE_REPORTS_URL: 'https://posture.e2e.invalid/',
       ...(useProductionServer ? {
         // Exercise the production URL policy without depending on a live identity provider.
         // E2E sessions are minted locally; the reserved .invalid host is never contacted.
