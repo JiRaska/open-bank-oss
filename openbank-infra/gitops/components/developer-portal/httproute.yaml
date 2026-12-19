@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# developer.open-bank.tech on the shared Gateway (ADR-0324), the Gateway API translation
+# of ingress.yaml. This is step 1 of the three-step cutover used by the other hosts:
+#   1. this file — Certificate, ReferenceGrant, HTTPRoute held out of DNS, policy;
+#   2. the Gateway listener https-developer-portal, after the grant is live
+#      (a listener in the same sync as its grant left langfuse RefNotPermitted on 2026-10-03);
+#   3. DNS cutover, which moves the pending annotation from this route to the Ingress.
+#
+# DNS STAYS ON NGINX. The route carries
+# `external-dns.kubernetes.io/controller: gateway-api-cutover-pending`, so external-dns
+# keeps publishing the host from the Ingress. The Ingress remains the rollback.
+#
+# WAF. ingress.yaml enables ModSecurity + OWASP CRS in blocking mode. Envoy Gateway has
+# no native equivalent (ADR-0324). This route therefore does NOT cut DNS. Cutting over
+# before a WAF replacement is decided would drop that control. Rate limit, body cap,
+# timeouts and response headers are mapped; the WAF is the residual that blocks step 3.
+#
+# WHY ITS OWN CERTIFICATE. cert-manager runs with --enable-certificate-owner-ref, so
+# `developer-portal-tls` is owned by the Ingress. Deleting that Ingress after cutover
+# would garbage-collect the Secret. This host is not SPKI-pinned.
+#
+# Annotation mapping from ingress.yaml:
+#   ssl-redirect                 -> the Gateway http listener redirects every host
+#   custom-headers               -> ResponseHeaderModifier, same values as the ConfigMap
+#                                   plus the controller HSTS / nosniff / hide X-Powered-By
+#   limit-rps 30 x burst 3       -> local rate limit PER CLIENT IP (sourceCIDR Distinct), 30/s.
+#                                   Envoy's bucket size equals its refill, so the burst is 30
+#                                   where nginx allowed 90; the sustained rate is the same.
+#   limit-connections 20         -> no per-client connection limit on Envoy Gateway (same residual
+#                                   as the Phase 4 amendment for api.open-bank.tech)
+#   nginx default body 1m / 60s  -> BackendTrafficPolicy requestBuffer and requestTimeout
+#   enable-modsecurity / CRS     -> no mapping; DNS cutover waits on that decision
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: developer-portal-edge-tls
+  namespace: developer-portal
+spec:
+  secretName: developer-portal-edge-tls
+  dnsNames:
+    - developer.open-bank.tech
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: edge-gateway-tls
+  namespace: developer-portal
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      namespace: envoy-gateway-system
+  to:
+    - group: ""
+      kind: Secret
+      name: developer-portal-tls
+    - group: ""
+      kind: Secret
+      name: developer-portal-edge-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: developer-portal
+  namespace: developer-portal
+  annotations:
+    external-dns.kubernetes.io/controller: gateway-api-cutover-pending
+spec:
+  parentRefs:
+    - name: edge
+      namespace: envoy-gateway-system
+      sectionName: https-developer-portal
+  hostnames:
+    - developer.open-bank.tech
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: "max-age=63072000; includeSubDomains; preload"
+              - name: X-Content-Type-Options
+                value: nosniff
+              - name: X-Frame-Options
+                value: DENY
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+            remove:
+              - X-Powered-By
+      backendRefs:
+        - name: developer-portal
+          port: 8080
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: developer-portal
+  namespace: developer-portal
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: developer-portal
+  requestBuffer:
+    limit: 1Mi
+  timeout:
+    http:
+      requestTimeout: 60s
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 30
+            unit: Second
