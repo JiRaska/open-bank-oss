@@ -73,7 +73,7 @@ class KycEventsTest {
 
     @Test
     fun `caseApproved envelope carries eventType and sourceService for AuditConsumer attribution`() {
-        val event = KycEvents.caseApproved(case(), at)
+        val event = KycEvents.caseApproved(case(), at, KycDecisionOrigin.AUTHENTICATED_REVIEWER)
 
         assertThat(event.envelope["sourceService"]).isEqualTo("kyc-service")
 
@@ -84,12 +84,34 @@ class KycEventsTest {
 
     @Test
     fun `caseRejected envelope carries eventType and sourceService for AuditConsumer attribution`() {
-        val event = KycEvents.caseRejected(case(), at)
+        val event = KycEvents.caseRejected(case(), at, KycDecisionOrigin.AUTHENTICATED_REVIEWER)
 
         assertThat(event.envelope["sourceService"]).isEqualTo("kyc-service")
 
         val node = objectMapper.readTree(objectMapper.writeValueAsString(event.envelope))
         assertThat(node.get("eventType").asText()).isEqualTo("KYC_CASE_REJECTED")
         assertThat(node.get("sourceService").asText()).isEqualTo("kyc-service")
+    }
+
+    @Test
+    fun `decision origin is always stamped on terminal events and never inferred from the reviewer string`() {
+        val subject = case(reviewedBy = "sandbox-auto-approval")
+
+        val authenticated = KycEvents.caseApproved(subject, at, KycDecisionOrigin.AUTHENTICATED_REVIEWER)
+        val automation = KycEvents.caseApproved(subject, at, KycDecisionOrigin.SANDBOX_AUTOMATION)
+        val rejected = KycEvents.caseRejected(subject, at, KycDecisionOrigin.AUTHENTICATED_REVIEWER)
+        val node = objectMapper.readTree(objectMapper.writeValueAsString(automation.envelope))
+
+        // The reviewer string says "sandbox-auto-approval", yet the origin is whatever the caller
+        // classified — proof the field is not derived from reviewedBy.
+        assertThat(authenticated.envelope["decisionOrigin"]).isEqualTo("AUTHENTICATED_REVIEWER")
+        assertThat(rejected.envelope["decisionOrigin"]).isEqualTo("AUTHENTICATED_REVIEWER")
+        assertThat(node.get("decisionOrigin").asText()).isEqualTo("SANDBOX_AUTOMATION")
+        // Non-terminal events carry no decision, so no origin.
+        assertThat(KycEvents.caseOpened(subject, at).envelope).doesNotContainKey("decisionOrigin")
+        assertThat(KycEvents.caseStatusChanged(subject, at).envelope).doesNotContainKey("decisionOrigin")
+        // Only the origin differs between the two paths; the rest of the envelope is identical.
+        assertThat(automation.envelope.filterKeys { it != "decisionOrigin" })
+            .isEqualTo(authenticated.envelope.filterKeys { it != "decisionOrigin" })
     }
 }
