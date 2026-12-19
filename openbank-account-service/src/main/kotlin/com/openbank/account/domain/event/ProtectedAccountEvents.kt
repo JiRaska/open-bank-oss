@@ -240,6 +240,23 @@ data class ProtectedAccountRedesignationEscalatedEvent(
     override val eventType = "ProtectedAccountRedesignationEscalated"
 }
 
+/** Durable audit fact committed atomically with the client-document tombstone. */
+data class ClientDocumentErasedEvent(
+    override val aggregateId: UUID,
+    val requestId: UUID?,
+    val actorId: String,
+    val actorType: String,
+    val reason: String,
+    override val occurredAt: Instant,
+    val operation: String = "account.protected.client-document-erase",
+    val channel: String,
+    val sourceService: String = SOURCE_SERVICE,
+) : DomainEvent(occurredAt) {
+    override val version = 1L
+    override val aggregateType = "protected-account-client-document"
+    override val eventType = "ClientDocumentErased"
+}
+
 private const val SOURCE_SERVICE = "account-service"
 private const val AGGREGATE_TYPE = "ProtectedAccountRequest"
 const val ENFORCEMENT_SCOPE_EXCLUDED = "EXCLUDED_FROM_GENERAL_ENFORCEMENT"

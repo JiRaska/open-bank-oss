@@ -186,3 +186,9 @@ odlišného od domova, `HOME` vyžaduje shodu a chybějící řádek domova inse
 Trigger neměnnosti z V37 nově hlídá i sloupce ujednání a programu a JPA mapování je označuje
 `updatable = false`. Žádný sloupec tenanta ani entity se nepřidává (ADR-0152). Poznámka k rollbacku
 je v hlavičce migrace.
+
+## Migrace dokumentů chráněného účtu
+
+V45 zaznamenává totožnost pracovníka, který žádost podal. V47 vytváří tabulku klientských dokumentů a V48 přidává uchovávání a řízený výmaz. Migrace se aplikují v tomto pořadí a zachovávají existující historii Flyway.
+
+Výmaz odstraní obsah, jeho odvozený otisk a název souboru a volný text reference nahradí pevnou hodnotou `ERASED`. V záznamu po výmazu zůstává pracovník, čas a důvod. V téže transakci vzniká auditní událost v outboxu. Návratový postup je v hlavičkách migrací. Vymazaný obsah ze záznamu obnovit nelze.

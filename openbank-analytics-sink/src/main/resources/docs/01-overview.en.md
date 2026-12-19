@@ -5,7 +5,7 @@
 `openbank-analytics-sink` is the **single ingestion path into the analytics/reporting warehouse** (ADR-0022). It:
 
 - **Consumes the platform's domain-event stream** — the same outbox-published Kafka topics the audit service ingests (`account`, `transaction`, `balance`, `party`, `kyc`, `consent` events). It is fed from the existing event stream (ADR-0003), so reporting adds **zero read load** on the operational databases.
-- **Normalises** each raw event into a canonical `AnalyticsEnvelope` and **masks PII at the boundary** (`PayloadMasker`) before anything durable is written — the bronze layer is kept ≥10 years and must never hold raw identifiers.
+- **Normalises** each raw event into a canonical `AnalyticsEnvelope` and applies the **masking rules** (`PayloadMasker`) before the event is written to bronze, which is kept ≥10 years.
 - **Writes the medallion warehouse** in ClickHouse: **bronze** (append-only log of record), **silver** (current-state-per-aggregate views, last-writer-wins), **gold** (BI rollups).
 - **Hardens the warehouse for regulators** (ADR-0023): tamper-evidence anchors, dead-letter quarantine, four-eyes recovery loads, reconciliation against the source of record, GDPR Art. 17 erasure, data-residency guard.
 
