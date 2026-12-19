@@ -166,17 +166,41 @@ Aktivity výplat a ukončení, onboardingu a převodů běží na vláknech Temp
 
 ### Pojistné na rentu: co znamená uložený stav
 
-Platební instrukce pojistného (klíč `pension-annuity-<payoutId>-premium`) se zapisuje před voláním platební služby, proto o dalším pokusu rozhoduje ona (#19354):
+O tom, zda se pojistné zaplatí, nebo odmítne, rozhoduje jeho platební instrukce (klíč `pension-annuity-<payoutId>-premium`, #19354). Pokus, který instrukci nenajde, ověří, že partner je stále aktivní za nabídnutých podmínek a že platební služba může příkaz přijmout, a výsledek zapíše: `PENDING` (zaplatit), nebo `REFUSED` (nikdy neplatit). Klíč je jedinečný, takže ze dvou souběžných pokusů zapíše jen jeden; druhý si tento řádek přečte a řídí se jím.
 
-| Instrukce | Význam | Další pokus |
-|---|---|---|
-| žádná | Žádný pokus se k platební službě nedostal | Partner musí být stále aktivní za nabídnutých podmínek. Není-li, nebo je-li platba odmítnuta před odesláním, žádost se zruší a peníze se vrátí podle balíčku pravidel |
-| `PENDING` bez reference platby | Dřívější pokus mohl zaplatit | Platba se zopakuje se stejným klíčem, i když byl partner mezitím vypnut nebo změněn. domestic-payment vrátí platbu, kterou už má; pokud žádnou nemá, provede ji nyní, a to za schválených podmínek uložených se žádostí |
-| s referencí platby | Pojistné bylo předáno platební službě | Použije se reference a žádná platba se neposílá |
+| Instrukce | Kdo ji zapisuje | Význam | Další pokus |
+|---|---|---|---|
+| žádná | | Žádný pokus zatím nerozhodl | Rozhodne, jak je popsáno výše |
+| `REFUSED` s `refusal_reason` | Pokus, který odmítá, před voláním partnera | Konečný stav. Pojistné se pod tímto klíčem nikdy neodešle | Dokončí zrušení u partnera a vrátí peníze podle balíčku pravidel |
+| `PENDING` bez reference platby | Pokus, který bude platit, před voláním platební služby | Některý pokus mohl zaplatit | Zopakuje platbu se stejným klíčem, i když byl partner mezitím vypnut nebo změněn. domestic-payment vrátí platbu, kterou už má; pokud žádnou nemá, provede ji nyní, a to za schválených podmínek uložených se žádostí. Pokud se od prvního volání změnil nastavený výplatní účet, domestic-payment opakovaný klíč odmítne jako konflikt (409) a nákup čeká na operátora |
+| `SENT` | Pokus, který zaplatil, ze stavu `PENDING` | Pojistné bylo předáno platební službě | Použije referenci; žádná platba se neposílá |
+| `SETTLED`, `REJECTED` | Události o vypořádání z domestic-payment, podle reference platby | Výsledek platby | Použije referenci; žádná platba se neposílá |
 
-Chyba po platbě, například neúspěšný zápis reference, se hlásí jako `AnnuityPaymentUnresolvedException`. Workflow ji opakuje a nic neruší ani nevrací. Totéž platí pro vrácení peněz za rentu klientovi. Odmítnutí uložené u nákupu ve stavu `APPLIED` (`failureReason`) je konečné: další pokusy už jen dokončí zrušení.
+`PENDING` se nikdy nemění na `REFUSED` ani naopak: pokus, který přečetl `PENDING`, může právě volat platební službu.
 
-Workflow udělá nejvýše 10 pokusů a pak skončí chybou; podle plánu ho nic znovu nespustí. Zůstane-li nákup ve stavu `APPLIED` bez `failureReason`, nevracejte peníze ručně: nejdřív v domestic-payment dohledejte klíč instrukce, protože pojistné mohlo být zaplaceno. Je-li opakovaný pokus odmítnut před odesláním a instrukce je `PENDING` (například proto, že chybí konfigurace výplatního účtu), obnovte konfiguraci; služba v tomto stavu sama nic nevrací.
+Chyba po platbě, například neúspěšný zápis reference, se hlásí jako `AnnuityPaymentUnresolvedException`. Když partner při rušení žádosti po odmítnutí není dostupný nebo odpoví chybou, hlásí se `AnnuityStepPendingException`. Workflow obojí opakuje. První z nich platí i pro vrácení peněz za rentu klientovi a při synchronizaci spuštěné operátorem vrací 409.
+
+Workflow udělá nejvýše 10 pokusů a pak skončí chybou. Nákup, který zůstal ve stavu `APPLIED`, znovu nespustí nic jiného než opakované potvrzení výplaty účastníkem s původním `Idempotency-Key`; operátorský `sync` se stavem `APPLIED` nic nedělá. Do té doby může operátor:
+
+- `REFUSED`: odstranit příčinu, například obnovit spojení s partnerem, a nechat potvrzení zopakovat. Zbytek se dokončí automaticky.
+- `PENDING`: nejdřív dohledat klíč instrukce v domestic-payment a peníze nevracet ručně, protože pojistné mohlo být zaplaceno. Po chybě 409 obnovit nastavení výplatního účtu použité při prvním volání a pak nechat potvrzení zopakovat.
+
+Před nasazením této verze vypište nákupy, které dřívější verze zrušila jako nezaplacené, přestože k nim zapsala instrukci. Dotaz pouze čte:
+
+```sql
+SELECT p.aggregate_id, p.status, p.body::jsonb ->> 'compensation' AS compensation,
+       i.status AS instruction, i.payment_ref, p.updated_at
+  FROM pension_annuity_purchases p
+  JOIN pension_payment_instructions i
+    ON i.idempotency_key = 'pension-annuity-' || p.aggregate_id || '-premium'
+ WHERE p.status = 'FAILED' AND p.body::jsonb ->> 'failureReason' LIKE 'premium not sent%'
+   AND i.status IN ('PENDING', 'SENT', 'SETTLED')
+ ORDER BY p.updated_at;
+```
+
+`SENT` nebo `SETTLED` znamená, že pojistné odešlo. U `PENDING` dohledejte klíč v domestic-payment: dřívější verze tento stav nechávala i po skutečném odmítnutí. Řádky, kde je `compensation` `NONE` a pojistné odešlo, vyřešte dřív, než se potvrzení zopakuje, protože každá verze peníze za nákup ve stavu `FAILED` vrátí. Má-li `compensation` jinou hodnotu, peníze už byly také vráceny.
+
+Během nasazování a po návratu ke starší verzi platí, že starší verze stále považuje chybu po platbě za odmítnutí. Uloženým `REFUSED` se ale řídí: tento stav neumí přečíst a bere to jako odmítnutí platební službou, takže neplatí. Při návratu ke starší verzi ponechte schéma V18.
 
 ## Zapojení při buildu
 

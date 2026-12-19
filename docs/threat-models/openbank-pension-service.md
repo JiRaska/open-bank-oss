@@ -434,18 +434,25 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
 - **Tampering / repudiation:** any `IllegalStateException` or `IllegalArgumentException` around the premium
   payment was read as a rejection, including a failed write after the payment. The application was then
   cancelled and the same money paid out again. The partner gate had the same effect when a partner was
-  disabled between a payment and its retry. Now the stored instruction decides: without one, a refusal
-  before the call (`PaymentRailRefusedException`) or a partner no longer live cancels and compensates; with
-  one, the payment is repeated with its original key and nothing is cancelled or compensated. The refusal is
-  stored before the partner is called, so a retry cannot pay a premium whose application was cancelled.
+  disabled between a payment and its retry. Two overlapping attempts could also decide differently. Now the
+  instruction row is the only arbiter: "pay" (`PENDING`) and "refuse" (`REFUSED`, V18) claim the same unique
+  key, the database lets one in, and every attempt follows the stored row. The payment service is never
+  called for a `REFUSED` key, and nothing is cancelled or compensated for any other status. No code changes
+  `PENDING` to `REFUSED`, because another attempt may be paying. What the payment service can never take is
+  refused before the claim, so it does not leave an undecided payment.
 - **Denial of service:** the exit workflow does not retry an `IllegalStateException`, so a failed write after
-  an annuity payment ended it. The failure now has its own type, which is retried within the existing limit
-  of 10 attempts. Workflow code and retry options are unchanged, so running workflows replay as before.
-- **Residual:** disabling a partner does not stop a premium whose instruction is already recorded. If the
+  an annuity payment, or a partner error while cancelling a refused application, ended it. Both now have a
+  type that is retried within the existing limit of 10 attempts. Workflow code and retry options are
+  unchanged, so running workflows replay as before.
+- **Residual:** disabling a partner does not stop a premium whose instruction is already `PENDING`. If the
   earlier attempt never reached domestic-payment, the retry makes the payment to the approved terms stored
   with the application. Holding it instead would leave a possible payment unresolved, because the outcome
   can be learned only by repeating the key.
-- **Residual:** if storing a refusal fails, or a payment refused before sending has an earlier attempt, the
-  purchase stays `APPLIED` and needs an operator once the attempts are used up. Money is not returned
-  automatically in that state.
-- No new caller, endpoint, credential, privilege or stored field.
+- **Residual:** after the last attempt an `APPLIED` purchase is restarted only by the participant repeating
+  the confirmation with its original key. A changed payout account makes domestic-payment refuse the repeated
+  premium key as a conflict, and the purchase stays `APPLIED` until the configuration is restored.
+- **Residual:** an earlier version running during the rollout or after a rollback still compensates after a
+  failed write. It does not pay a `REFUSED` key. The service docs hold a read-only query for purchases it
+  already cancelled.
+- New stored data: the instruction status `REFUSED` and `refusal_reason` (no personal data). No new caller,
+  endpoint, credential or privilege.

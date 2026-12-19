@@ -133,11 +133,13 @@ class ParticipantReportingApiIT {
     ) = exec(
         "INSERT INTO pension_payment_instructions (idempotency_key, contract_id, purpose, amount, currency, " +
             "creditor_iban, " +
-            "status, payment_ref, created_at, updated_at, settled_at) VALUES (?, ?, ?, ?::numeric, ?, " +
+            "status, payment_ref, refusal_reason, created_at, updated_at, settled_at) " +
+            "VALUES (?, ?, ?, ?::numeric, ?, " +
             "'CZ6508000000192000145399', " +
-            "?, ?, ?::timestamptz, ?::timestamptz, ?::timestamptz)",
+            "?, ?, ?, ?::timestamptz, ?::timestamptz, ?::timestamptz)",
         "rep-${UUID.randomUUID()}", ids.getValue(key), purpose, amount, currency, status,
-        if (status == "PENDING") null else "ref-${UUID.randomUUID()}", at, at, settledAt,
+        if (status in setOf("PENDING", "REFUSED")) null else "ref-${UUID.randomUUID()}",
+        if (status == "REFUSED") "never sent" else null, at, at, settledAt,
     )
 
     private fun Connection.transfer(key: String, direction: String, net: String, at: String) = exec(
@@ -180,6 +182,8 @@ class ParticipantReportingApiIT {
             c.instruction("D", "PHASED_WITHDRAWAL", "25", "SENT", "2009-03-28T09:00:00Z", currency = "EUR")
             // Rejected by the bank: never counted as paid.
             c.instruction("D", "PHASED_WITHDRAWAL", "999", "REJECTED", "2009-03-29T09:00:00Z")
+            // Refused before it was sent (#19354): no pensioner and no payout.
+            c.instruction("B", "ANNUITY_PREMIUM", "888", "REFUSED", "2009-03-29T09:00:00Z")
             // 1 April 00:30 UTC is April, whatever the session time zone.
             c.instruction("A", "EARLY_WITHDRAWAL", "777", "SETTLED", "2009-03-31T23:30:00Z", "2009-04-01T00:30:00Z")
 

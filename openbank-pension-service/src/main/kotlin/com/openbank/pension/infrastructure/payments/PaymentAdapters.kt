@@ -6,7 +6,6 @@ package com.openbank.pension.infrastructure.payments
 
 import com.openbank.libs.domain.account.CzechAccountNumber
 import com.openbank.pension.application.exit.PaymentOrder
-import com.openbank.pension.application.exit.PaymentRailRefusedException
 import com.openbank.pension.application.exit.PayoutPaymentPort
 import com.openbank.pension.application.port.out.MandateRequest
 import com.openbank.pension.application.port.out.PaymentMandatePort
@@ -23,6 +22,9 @@ import java.time.Clock
 import java.time.LocalDate
 import java.util.Optional
 import java.util.UUID
+
+/** A payment rail refused, or this deployment lacks the configuration to address it. Never papered over. */
+class PaymentRailRefusedException(message: String) : IllegalStateException(message)
 
 private fun refuse(message: String): Nothing = throw PaymentRailRefusedException(message)
 
@@ -180,12 +182,25 @@ fun interface PayoutRail {
  */
 class PayoutOrders(private val rail: PayoutRail, private val payoutAccount: () -> PayoutAccount?) : PayoutPaymentPort {
 
-    override suspend fun pay(order: PaymentOrder): String {
+    override fun refusal(order: PaymentOrder): String? = try {
+        route(order)
+        null
+    } catch (e: PaymentRailRefusedException) {
+        e.message
+    }
+
+    /** The payout account and the creditor's account number and bank code, or a refusal before any call. */
+    private fun route(order: PaymentOrder): Triple<PayoutAccount, String, String> {
         val from = payoutAccount() ?: refuse("no payout account is configured (openbank.pension.payments.payout.*)")
         if (!order.currency.equals(CZK, ignoreCase = true)) {
             refuse("domestic-payment pays CZK only; payout ${order.idempotencyKey} is in ${order.currency}")
         }
         val (accountNumber, bankCode) = czechAccount(order.creditorIban)
+        return Triple(from, accountNumber, bankCode)
+    }
+
+    override suspend fun pay(order: PaymentOrder): String {
+        val (from, accountNumber, bankCode) = route(order)
         val payment = rail.create(
             order.idempotencyKey,
             CreateDomesticPaymentDto(
@@ -327,4 +342,6 @@ class DomesticPayoutPaymentAdapter : PayoutPaymentPort {
     }
 
     override suspend fun pay(order: PaymentOrder): String = logic.pay(order)
+
+    override fun refusal(order: PaymentOrder): String? = logic.refusal(order)
 }

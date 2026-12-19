@@ -189,17 +189,41 @@ The partner application carries the key `pension-annuity-<payoutId>-apply`, the 
 
 ### Annuity premium: what each stored state means
 
-The premium instruction (key `pension-annuity-<payoutId>-premium`) is written before the payment service is called, so the instruction decides what a retry may do (#19354):
+The premium instruction (key `pension-annuity-<payoutId>-premium`) decides whether the premium is paid or refused (#19354). An attempt that finds no instruction checks that the partner is still active under the quoted terms and that the payment service can take the order, and then writes the result: `PENDING` (pay) or `REFUSED` (never pay). The key is unique, so of two overlapping attempts only one writes; the other reads that row and follows it.
 
-| Instruction | Meaning | Next attempt |
-|---|---|---|
-| none | No attempt has reached the payment service | The partner must still be active under the quoted terms. If it is not, or the payment is refused before it is sent, the application is cancelled and the money is returned as the pack says |
-| `PENDING`, no payment reference | An earlier attempt may have paid | The payment is repeated with the same key, even if the partner has since been disabled or changed. domestic-payment returns the payment it already has; if it has none, it makes the payment now, to the approved terms stored with the application |
-| with a payment reference | The premium was handed to the payment service | The reference is used and no payment is sent |
+| Instruction | Who writes it | Meaning | Next attempt |
+|---|---|---|---|
+| none | | No attempt has decided | Decides as above |
+| `REFUSED`, with `refusal_reason` | The attempt that refuses, before it calls the partner | Final. The premium is never sent under this key | Finishes the cancellation at the partner and returns the money as the pack says |
+| `PENDING`, no payment reference | The attempt that will pay, before it calls the payment service | An attempt may have paid | Repeats the payment with the same key, even if the partner has since been disabled or changed. domestic-payment returns the payment it already has; if it has none, it makes the payment now, to the approved terms stored with the application. If the configured payout account has changed since the first call, domestic-payment refuses the repeated key as a conflict (409); the purchase then waits for an operator |
+| `SENT` | The attempt that paid, from `PENDING` | The premium was handed to the payment service | Uses the reference; no payment is sent |
+| `SETTLED`, `REJECTED` | The settlement events of domestic-payment, matched by payment reference | Outcome of the payment | Uses the reference; no payment is sent |
 
-A failure after the payment, for example a failed write of the reference, is reported as `AnnuityPaymentUnresolvedException`. The workflow retries it and neither cancels nor compensates. The same applies to a client refund of an annuity. A refusal stored on an `APPLIED` purchase (`failureReason`) is final: later attempts only finish the cancellation.
+Nothing turns `PENDING` into `REFUSED` or back: an attempt that has read `PENDING` may be calling the payment service at that moment.
 
-The workflow makes at most 10 attempts and then ends as failed; nothing restarts it on a schedule. If the purchase is still `APPLIED` without a `failureReason`, do not return the money by hand: look up the instruction key in domestic-payment first, because the premium may have been paid. If a retry is refused before sending while the instruction is `PENDING` (for example because the payout account configuration is missing), restore the configuration; the service does not compensate by itself in that state.
+A failure after the payment, for example a failed write of the reference, is reported as `AnnuityPaymentUnresolvedException`. A partner that cannot be reached or answers with an error while the application is cancelled after a refusal is reported as `AnnuityStepPendingException`. The workflow retries both. The first also covers a client refund of an annuity, and answers 409 when an operator's sync meets it.
+
+The workflow makes at most 10 attempts and then ends as failed. Nothing restarts a purchase that is still `APPLIED`, except the participant repeating the payout confirmation with its original `Idempotency-Key`; the operator's `sync` does not act on `APPLIED`. Until then an operator can:
+
+- `REFUSED`: remove the cause, for example restore the connection to the partner, and have the confirmation repeated. The rest is completed automatically.
+- `PENDING`: look up the instruction key in domestic-payment first, and do not return the money by hand, because the premium may have been paid. After a 409 restore the payout account configuration the first call used, then have the confirmation repeated.
+
+Before this version is deployed, list the purchases an earlier version cancelled as unpaid although it had recorded an instruction. The query only reads:
+
+```sql
+SELECT p.aggregate_id, p.status, p.body::jsonb ->> 'compensation' AS compensation,
+       i.status AS instruction, i.payment_ref, p.updated_at
+  FROM pension_annuity_purchases p
+  JOIN pension_payment_instructions i
+    ON i.idempotency_key = 'pension-annuity-' || p.aggregate_id || '-premium'
+ WHERE p.status = 'FAILED' AND p.body::jsonb ->> 'failureReason' LIKE 'premium not sent%'
+   AND i.status IN ('PENDING', 'SENT', 'SETTLED')
+ ORDER BY p.updated_at;
+```
+
+`SENT` or `SETTLED` means the premium left. With `PENDING`, look up the key in domestic-payment: the earlier version left that status after a true refusal too. Resolve each row whose `compensation` is `NONE` and whose premium left before its confirmation is repeated, because any version returns the money of a `FAILED` purchase. Where `compensation` has another value, the money was returned as well.
+
+During the rollout and after a rollback, an earlier version still treats a failure after the payment as a refusal. It does follow a stored `REFUSED`: it cannot read that status and takes this as a refusal by the payment service, so it does not pay. Keep the V18 schema when rolling back.
 
 ## Build-time wiring
 

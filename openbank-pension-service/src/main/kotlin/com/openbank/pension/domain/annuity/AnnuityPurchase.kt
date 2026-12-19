@@ -148,10 +148,6 @@ data class AnnuityPurchase(
     val selectedOffer: AnnuityOffer?
         get() = offers.firstOrNull { it.offerId == selectedOfferId && it.partnerId == selectedPartnerId }
 
-    /** The refusal of [refusePremium]; null while the premium may still be sent or may have left. */
-    val premiumRefusal: String?
-        get() = failureReason.takeIf { status == AnnuityPurchaseStatus.APPLIED }
-
     fun offer(partnerId: String, offerId: String): AnnuityOffer =
         offers.firstOrNull { it.partnerId == partnerId && it.offerId == offerId }
             ?: throw IllegalArgumentException("offer $partnerId/$offerId is not one of the presented offers")
@@ -235,15 +231,6 @@ data class AnnuityPurchase(
         AnnuityPurchaseStatus.APPLIED ->
             copy(status = AnnuityPurchaseStatus.PREMIUM_SENT, premiumPaymentRef = ref, updatedAt = now)
         else -> error("the premium is sent for an APPLIED purchase, was $status")
-    }
-
-    /**
-     * The premium was refused before any attempt could send it (#19354). Stored BEFORE the application
-     * is cancelled at the partner, so a retry goes on cancelling and never pays the premium after all.
-     */
-    fun refusePremium(reason: String, now: Instant): AnnuityPurchase {
-        check(status == AnnuityPurchaseStatus.APPLIED) { "the premium is refused for an APPLIED purchase, was $status" }
-        return copy(failureReason = reason.take(MAX_REASON), updatedAt = now)
     }
 
     /** The policy exists only for a premium that left (the "premium not sent → no policy" invariant). */

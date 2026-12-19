@@ -77,15 +77,13 @@ data class PaymentOrder(
 /** domestic-payment: credit transfer from the provider's payout account. Returns the payment reference. */
 interface PayoutPaymentPort {
     suspend fun pay(order: PaymentOrder): String
-}
 
-/**
- * A payment rail refused, or this deployment lacks the configuration to address it. Never papered over.
- *
- * Thrown only BEFORE the rail is called: an annuity premium refused this way is compensated (#19354).
- * An answer that leaves the outcome open (a timeout, any HTTP error, an unreadable body) is never this type.
- */
-class PaymentRailRefusedException(message: String) : IllegalStateException(message)
+    /**
+     * Why [order] cannot be sent, judged from the order and the configuration alone; null when it can.
+     * Calls nothing, so it can be asked before an instruction exists (#19354).
+     */
+    fun refusal(order: PaymentOrder): String?
+}
 
 /** sca-service: consumes a challenge bound to [documentSha256] for [partyId] (RTS Art. 5). */
 /**
@@ -147,7 +145,7 @@ interface AnnuityPlacementPort {
 }
 
 /** The partner has not decided yet (policy or refund pending). NOT an IllegalStateException: it is retried. */
-class AnnuityStepPendingException(message: String) : RuntimeException(message)
+class AnnuityStepPendingException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
 /**
  * An annuity payment that may have left, but whose outcome is not recorded (#19354). Repeating the step
@@ -195,8 +193,13 @@ interface DeathClaimRepository {
     suspend fun list(status: DeathClaimStatus?, limit: Int): List<DeathClaim>
 }
 
-/** SETTLED / REJECTED are written back from domestic-payment's status events (#12378, V7). */
-enum class InstructionStatus { PENDING, SENT, SETTLED, REJECTED }
+/**
+ * SETTLED / REJECTED are written back from domestic-payment's status events (#12378, V7).
+ *
+ * A row starts as PENDING (it will be paid) or REFUSED (it never will be, V18). The unique key lets only
+ * one of the two in, and neither ever becomes the other: a PENDING row may already have been paid.
+ */
+enum class InstructionStatus { PENDING, SENT, SETTLED, REJECTED, REFUSED }
 
 /** One money movement out of a contract, unique by its idempotency key (V4: unique index). */
 data class PaymentInstruction(
@@ -208,6 +211,8 @@ data class PaymentInstruction(
     val creditorIban: String,
     val status: InstructionStatus,
     val paymentRef: String? = null,
+    /** Why a REFUSED instruction was never sent. */
+    val refusalReason: String? = null,
 )
 
 interface PaymentInstructionRepository {

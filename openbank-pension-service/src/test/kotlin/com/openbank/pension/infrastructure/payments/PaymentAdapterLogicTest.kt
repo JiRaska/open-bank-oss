@@ -5,7 +5,6 @@
 package com.openbank.pension.infrastructure.payments
 
 import com.openbank.pension.application.exit.PaymentOrder
-import com.openbank.pension.application.exit.PaymentRailRefusedException
 import com.openbank.pension.application.port.out.MandateRequest
 import com.openbank.pension.domain.contribution.MandateKind
 import com.openbank.pension.domain.model.ContributionFrequency
@@ -200,6 +199,10 @@ class PaymentAdapterLogicTest {
             DomesticPaymentDto(UUID.randomUUID())
         }, { payoutAccount })
 
+        assertThat(logic.refusal(order())).isNull()
+        assertThat(logic.refusal(order(currency = "EUR"))).contains("CZK")
+        assertThat(logic.refusal(order(iban = "CZ6508000000192000145398"))).contains("mod-11")
+        assertThat(PayoutOrders({ _, _ -> error("unreachable") }, { null }).refusal(order())).contains("payout account")
         assertThatThrownBy { runBlocking { logic.pay(order(currency = "EUR")) } }
             .isInstanceOf(PaymentRailRefusedException::class.java).hasMessageContaining("CZK")
         assertThatThrownBy { runBlocking { logic.pay(order(iban = "DE89370400440532013000")) } }
