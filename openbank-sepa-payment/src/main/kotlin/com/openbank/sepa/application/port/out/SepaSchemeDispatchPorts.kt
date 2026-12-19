@@ -43,15 +43,20 @@ interface SepaSchemeDispatchPort {
 }
 
 /**
- * Start of the oldest VALIDATED payment in each dispatch state, null when there is none: claimed without
- * a finished answer, unknown (validated by a release without the marker), and provably not sent.
+ * The VALIDATED payments per dispatch state: claimed without a finished answer (held), validated by a
+ * release without the marker (unknown), and provably not sent (unsent). For each the start of the oldest,
+ * null when there is none, and the number. [overdueHeldCount] leaves out claims of a running attempt.
  */
 data class SepaSchemeDispatchSnapshot(
     val oldestHeldAt: Instant?,
     val oldestUnknownAt: Instant?,
     val oldestUnsentAt: Instant?,
+    val overdueHeldCount: Long,
+    val unknownCount: Long,
+    val unsentCount: Long,
 )
 
 interface SepaSchemeDispatchQuery {
-    suspend fun snapshot(): SepaSchemeDispatchSnapshot
+    /** A claim made before [overdueBefore] counts as overdue. */
+    suspend fun snapshot(overdueBefore: Instant): SepaSchemeDispatchSnapshot
 }

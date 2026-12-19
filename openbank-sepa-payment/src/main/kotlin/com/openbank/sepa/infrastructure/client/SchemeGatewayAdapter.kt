@@ -82,7 +82,9 @@ class SchemeGatewayAdapter(
             val status = statusReader.read(self.submitWithResilience(pacs008, transmission))
             when (status.status) {
                 PaymentStatus.ACSC -> SchemeSubmissionOutcome(accepted = true, reasonCode = status.reasonCode)
+
                 PaymentStatus.RJCT -> SchemeSubmissionOutcome(accepted = false, reasonCode = status.reasonCode)
+
                 // Received or in process: the scheme has the payment and may still settle it.
                 PaymentStatus.RCVD, PaymentStatus.ACSP -> error("scheme answered without a final status")
             }
@@ -109,17 +111,7 @@ class SchemeGatewayAdapter(
     @Retry(maxRetries = 2, delay = 300, jitter = 150, retryOn = [SchemeNotReachedException::class])
     @Timeout(5_000)
     open suspend fun submitWithResilience(pacs008Xml: String, transmission: SchemeTransmission): String {
-        // Acquire the service token explicitly and pass it as the Authorization header. The
-        // OidcClientRequestReactiveFilter does not attach a token when this call runs on a
-        // Temporal-activity Vert.x duplicated context (production path) → 401 (ADR-0104 BUG #3).
-        // OidcClient caches and refreshes the token, so this stays cheap across retries.
-        val token = try {
-            oidcClient.get().tokens.awaitSuspending().accessToken
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Exception) {
-            throw SchemeNotReachedException(ex)
-        }
+        val token = serviceToken()
         transmission.begin()
         return try {
             client.submitCreditTransfer("Bearer $token", pacs008Xml).awaitSuspending()
@@ -128,6 +120,20 @@ class SchemeGatewayAdapter(
             transmission.provenNotSent()
             throw SchemeNotReachedException(ex)
         }
+    }
+
+    /**
+     * Acquire the service token explicitly and pass it as the Authorization header. The
+     * OidcClientRequestReactiveFilter does not attach a token when this call runs on a
+     * Temporal-activity Vert.x duplicated context (production path) → 401 (ADR-0104 BUG #3).
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun serviceToken(): String = try {
+        oidcClient.get().tokens.awaitSuspending().accessToken
+    } catch (ex: CancellationException) {
+        throw ex
+    } catch (ex: Exception) {
+        throw SchemeNotReachedException(ex)
     }
 
     /**

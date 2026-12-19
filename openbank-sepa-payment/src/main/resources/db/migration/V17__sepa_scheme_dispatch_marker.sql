@@ -14,10 +14,10 @@
 -- marker and can send a held payment again, so first resolve every row returned by
 --   SELECT payment_id FROM sepa_payments WHERE status = 'VALIDATED' AND scheme_dispatched_at IS NOT NULL;
 -- Only after that, and after exporting the columns:
---   DROP INDEX idx_sepa_validated_dispatch;
 --   ALTER TABLE sepa_payments DROP CONSTRAINT sepa_scheme_verdict_known,
 --   DROP CONSTRAINT sepa_sent_payment_not_failed, DROP COLUMN scheme_dispatched_at,
 --   DROP COLUMN scheme_verdict, DROP COLUMN scheme_reason_code, DROP COLUMN scheme_dispatch_tracked;
+-- (PostgreSQL drops the index of V19 with the column.)
 -- Locking: nullable columns without a default are catalogue-only. The checks are added NOT VALID and
 -- validated by V18.
 SET LOCAL lock_timeout = '5s';
@@ -43,6 +43,3 @@ ALTER TABLE sepa_payments
         OR scheme_dispatched_at IS NULL
         OR (status = 'REJECTED' AND scheme_verdict IS NOT DISTINCT FROM 'REJECTED')
     ) NOT VALID;
-
-CREATE INDEX idx_sepa_validated_dispatch ON sepa_payments (scheme_dispatched_at, updated_at)
-    WHERE status = 'VALIDATED';

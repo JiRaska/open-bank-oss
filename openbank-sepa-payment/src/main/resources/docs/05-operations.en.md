@@ -226,7 +226,15 @@ The activity commits `scheme_dispatched_at` before it calls the scheme. An attem
 
 Within one call, the gateway client (`@Retry`, up to 3 attempts) repeats only an attempt that sent nothing. After its 5 second `@Timeout`, a reset or an HTTP error it does not send again. A payment validated by a release without the marker (`scheme_dispatch_tracked` is null) is treated as possibly sent.
 
-`openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA",state="held|unknown|unsent"}` is the age of the oldest `VALIDATED` payment in each state, refreshed every 30 seconds. `SepaPaymentDispatchHeld` (held or unknown over 15 minutes) and `SepaPaymentNotSubmitted` (unsent over 1 hour) read it. Operator steps, and the steps for the first deployment and a rollback, are in `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
+| Metric (`rail="SEPA"`) | Meaning |
+|---|---|
+| `openbank_payment_scheme_dispatch_oldest_age_seconds{state}` | Age of the oldest `VALIDATED` payment in the state. |
+| `openbank_payment_scheme_dispatch_payments{state}` | Number of such payments. `held` counts only claims older than 15 minutes. |
+| `openbank_payment_scheme_submission_enabled` | 1 when the service submits to the scheme, 0 when it is switched off. |
+
+The states are `held` (possibly sent, no finished answer), `unknown` (validated by a release without the marker) and `unsent` (never left). They are refreshed every 30 seconds. `unsent` is exported only while submission is switched on, so a deliberate stop raises no alert.
+
+Alerts: `SepaPaymentDispatchHeld` (held over 15 minutes, critical), `SepaPaymentDispatchHeldMore` (another held payment, critical), `SepaPaymentDispatchUnknown` (warning) and `SepaPaymentNotSubmitted` (unsent over 1 hour, warning). Operator steps, and the three-step rollout and rollback with submission switched off, are in `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
 
 ## Schema management
 

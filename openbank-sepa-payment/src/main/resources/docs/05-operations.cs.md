@@ -194,4 +194,12 @@ Aktivita před voláním schématu uloží `scheme_dispatched_at`. Pokus, který
 
 V rámci jednoho volání klient brány (`@Retry`, nejvýš 3 pokusy) opakuje jen pokus, při kterém nic neodešlo. Po vypršení `@Timeout` (5 sekund), přerušení spojení nebo chybě HTTP už platbu znovu neodešle. Platba, kterou ověřila verze bez této značky (`scheme_dispatch_tracked` je null), se bere jako možná odeslaná.
 
-`openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA",state="held|unknown|unsent"}` udává stáří nejstarší platby ve stavu `VALIDATED` pro každou z těchto možností a obnovuje se každých 30 sekund. Čtou ho alarmy `SepaPaymentDispatchHeld` (held nebo unknown déle než 15 minut) a `SepaPaymentNotSubmitted` (unsent déle než 1 hodinu). Postup operátora i kroky pro první nasazení a rollback jsou v `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
+| Metrika (`rail="SEPA"`) | Význam |
+|---|---|
+| `openbank_payment_scheme_dispatch_oldest_age_seconds{state}` | Stáří nejstarší platby ve stavu `VALIDATED` pro danou možnost. |
+| `openbank_payment_scheme_dispatch_payments{state}` | Počet takových plateb. `held` počítá jen značky starší než 15 minut. |
+| `openbank_payment_scheme_submission_enabled` | 1, když služba odesílá platby do schématu, 0, když je odesílání vypnuté. |
+
+Možnosti jsou `held` (možná odeslaná, bez dokončené odpovědi), `unknown` (ověřila ji verze bez značky) a `unsent` (nikdy neodešla). Obnovují se každých 30 sekund. `unsent` služba vystavuje jen při zapnutém odesílání, takže záměrné vypnutí alarm nevyvolá.
+
+Alarmy: `SepaPaymentDispatchHeld` (held déle než 15 minut, kritický), `SepaPaymentDispatchHeldMore` (další čekající platba, kritický), `SepaPaymentDispatchUnknown` (varování) a `SepaPaymentNotSubmitted` (unsent déle než 1 hodinu, varování). Postup operátora i třífázové nasazení a rollback s vypnutým odesíláním jsou v `docs/runbooks/0032-payment-rail-unsettled-booking.md`.

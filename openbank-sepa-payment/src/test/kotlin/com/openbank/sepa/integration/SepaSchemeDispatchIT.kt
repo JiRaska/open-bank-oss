@@ -23,6 +23,7 @@ import com.openbank.sepa.application.workflow.SepaPaymentActivitiesImpl
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
+import com.openbank.sepa.domain.model.SepaRejectReason
 import com.openbank.sepa.it.PostgresRedisTestResource
 import io.mockk.mockk
 import io.quarkus.test.common.QuarkusTestResource
@@ -276,6 +277,43 @@ class SepaSchemeDispatchIT {
         }
     }
 
+    /** The checks must not stop the writes an earlier release makes while both run. */
+    @Test
+    fun `the database lets a pod of an earlier release accept and complete a payment`() {
+        val claimed = validatedPayment()
+        attempt(claimed) { throw SchemeGatewayUnavailableException(IOException("timeout")) }
+        val untracked = validatedPayment()
+        execute("UPDATE sepa_payments SET scheme_dispatch_tracked = NULL WHERE payment_id = '$untracked'")
+
+        for (id in listOf(claimed, untracked)) {
+            for (status in listOf("PROCESSING", "COMPLETED")) {
+                execute("UPDATE sepa_payments SET status = '$status' WHERE payment_id = '$id'")
+                assertThat(column(id, "status")).isEqualTo(status)
+            }
+        }
+    }
+
+    @Test
+    fun `an accepted payment can no longer be rejected, whether or not it carries the marker`() {
+        val accepted = validatedPayment()
+        attempt(accepted) { throw SchemeGatewayUnavailableException(IOException("timeout")) }
+        execute(
+            "UPDATE sepa_payments SET status = 'PROCESSING', scheme_verdict = 'ACCEPTED' " +
+                "WHERE payment_id = '$accepted'",
+        )
+        val older = validatedPayment()
+        execute(
+            "UPDATE sepa_payments SET status = 'PROCESSING', scheme_dispatch_tracked = NULL " +
+                "WHERE payment_id = '$older'",
+        )
+
+        for (id in listOf(accepted, older)) {
+            assertThatThrownBy { transition(id, SepaPaymentStatus.REJECTED) }
+                .isInstanceOf(ResourceConflictException::class.java)
+            assertThat(column(id, "status")).isEqualTo("PROCESSING")
+        }
+    }
+
     @Test
     fun `validation by this release makes the payment eligible and repeating it changes nothing`() {
         val id = payment(SepaPaymentStatus.RECEIVED)
@@ -304,11 +342,17 @@ class SepaSchemeDispatchIT {
         )
         execute("UPDATE sepa_payments SET updated_at = '1992-01-01T00:00:00Z' WHERE payment_id = '$unsent'")
 
-        val snapshot = runOnSafeVertxContext { dispatchQuery.snapshot() }
+        val snapshot = runOnSafeVertxContext { dispatchQuery.snapshot(Instant.now().minusSeconds(900)) }
 
         assertThat(snapshot.oldestHeldAt).isEqualTo(Instant.parse("1990-01-01T00:00:00Z"))
         assertThat(snapshot.oldestUnknownAt).isEqualTo(Instant.parse("1991-01-01T00:00:00Z"))
         assertThat(snapshot.oldestUnsentAt).isEqualTo(Instant.parse("1992-01-01T00:00:00Z"))
+        val validated = "SELECT count(*) FROM sepa_payments WHERE status = 'VALIDATED' AND "
+        assertThat(snapshot.overdueHeldCount.toString())
+            .isEqualTo(query(validated + "scheme_dispatched_at < now() - interval '15 minutes'").single())
+        val unclaimed = validated + "scheme_dispatched_at IS NULL AND scheme_dispatch_tracked IS "
+        assertThat(snapshot.unknownCount.toString()).isEqualTo(query(unclaimed + "NOT TRUE").single())
+        assertThat(snapshot.unsentCount.toString()).isEqualTo(query(unclaimed + "TRUE").single())
         execute("DELETE FROM sepa_payments WHERE payment_id IN ('$held', '$unknown', '$unsent')")
     }
 
@@ -350,7 +394,8 @@ class SepaSchemeDispatchIT {
 
     private fun transition(id: UUID, target: SepaPaymentStatus) = onWorkerThread {
         runOnSafeVertxContext {
-            val next = checkNotNull(payments.findById(id)).transitionTo(target, clock = Clock.systemUTC())
+            val reason = if (target == SepaPaymentStatus.REJECTED) SepaRejectReason.TECHNICAL_ERROR else null
+            val next = checkNotNull(payments.findById(id)).transitionTo(target, reason, clock = Clock.systemUTC())
             payments.update(next, message(id, "sepa.payment.status-changed", """{"status":"$target"}"""))
         }
     }

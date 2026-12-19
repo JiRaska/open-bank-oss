@@ -715,14 +715,17 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
   the submission.
 - **Repudiation towards the customer:** under the aggregate's row lock, a payment that may have been sent can
   be rejected only on the scheme's rejection and cannot be cancelled. A database CHECK holds the same rule
-  against a pod of an earlier release.
+  against a pod of an earlier release. A `PROCESSING` payment can no longer be rejected either, because the
+  scheme accepted it.
 - **Elevation of privilege:** no new caller, endpoint, credential or role. Clearing a claim or recording an
   answer by hand is a four-eyes database change in runbook 0032, with no API.
 - **Residual risks:**
   - If the process stops between the scheme's answer and the first write, or both writes fail, the answer is
     lost. The payment is then held for an operator, because the scheme offers no query for a credit transfer.
-  - A release without the marker does not honour it. While such pods run beside new ones, or after a
-    rollback, a second submission is possible. Runbook 0032 switches submission off for that time.
+  - A release without the marker does not honour it. Runbook 0032 therefore switches submission off before the
+    first deployment and before a rollback, and waits until no pod can submit. If that step is skipped, a
+    second submission is possible while both releases run.
   - A payment validated before this release has no proof either way. It is never submitted automatically.
+    Only a payment validated while submission was provably off may be released without the scheme's evidence.
   - An operator with database write access who records a wrong answer can cause a second submission or a
     missing debit. The control is the second person and the scheme's evidence on the ticket.

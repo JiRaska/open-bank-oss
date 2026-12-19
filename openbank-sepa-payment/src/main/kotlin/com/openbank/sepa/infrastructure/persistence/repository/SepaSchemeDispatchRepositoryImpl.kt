@@ -70,7 +70,7 @@ class SepaSchemeDispatchRepositoryImpl(private val outbox: SepaPaymentOutboxRepo
     override suspend fun rejectByScheme(payment: SepaPayment, outbox: SepaPaymentOutboxMessage): SepaPayment =
         updateWithMessages(payment, listOf(outbox), this.outbox, schemeAnswer = SchemeVerdict.REJECTED)
 
-    override suspend fun snapshot(): SepaSchemeDispatchSnapshot = Panache.withSession {
+    override suspend fun snapshot(overdueBefore: Instant): SepaSchemeDispatchSnapshot = Panache.withSession {
         Panache.getSession().flatMap { session ->
             session.createQuery(
                 "select new com.openbank.sepa.application.port.out.SepaSchemeDispatchSnapshot(" +
@@ -78,10 +78,15 @@ class SepaSchemeDispatchRepositoryImpl(private val outbox: SepaPaymentOutboxRepo
                     "min(case when p.schemeDispatchedAt is null and p.schemeDispatchTracked is not true " +
                     "then p.updatedAt else null end), " +
                     "min(case when p.schemeDispatchedAt is null and p.schemeDispatchTracked = true " +
-                    "then p.updatedAt else null end)) " +
+                    "then p.updatedAt else null end), " +
+                    "count(case when p.schemeDispatchedAt < :overdueBefore then p.id else null end), " +
+                    "count(case when p.schemeDispatchedAt is null and p.schemeDispatchTracked is not true " +
+                    "then p.id else null end), " +
+                    "count(case when p.schemeDispatchedAt is null and p.schemeDispatchTracked = true " +
+                    "then p.id else null end)) " +
                     "from SepaPaymentEntity p where p.status = 'VALIDATED'",
                 SepaSchemeDispatchSnapshot::class.java,
-            ).singleResult
+            ).setParameter("overdueBefore", overdueBefore).singleResult
         }
     }.awaitSuspending()
 }

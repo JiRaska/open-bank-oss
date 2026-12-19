@@ -104,6 +104,21 @@ class SchemeGatewaySingleTransmissionIT {
         assertThat(received(TOKEN_PATH)).isGreaterThanOrEqualTo(ATTEMPTS)
     }
 
+    /** The token arrives after the call timed out. The abandoned attempt must not send with it. */
+    @Test
+    fun `a token slower than the timeout sends nothing, not even when it arrives`() {
+        server.stubFor(
+            post(urlEqualTo(TOKEN_PATH)).willReturn(
+                okJson("""{"access_token":"late-token","token_type":"Bearer","expires_in":300}""")
+                    .withFixedDelay(SLOWER_THAN_TIMEOUT_MS),
+            ),
+        )
+        assertThat(failure().requestLeftThisProcess).isFalse()
+        Thread.sleep(LATE_TOKEN_WAIT_MS)
+        assertThat(received(TOKEN_PATH)).isEqualTo(1)
+        assertThat(received(TRANSFER_PATH)).isZero()
+    }
+
     @Test
     fun `an open circuit breaker is reported as not sent`() {
         scheme(aResponse().withStatus(503))
@@ -152,6 +167,7 @@ class SchemeGatewaySingleTransmissionIT {
         const val TRANSFER_PATH = ClearingSimulatorWireMockResource.CREDIT_TRANSFERS_PATH
         const val TOKEN_PATH = "/token"
         const val SLOWER_THAN_TIMEOUT_MS = 6_500
+        const val LATE_TOKEN_WAIT_MS = 3_000L
         const val ATTEMPTS = 3
         const val BREAKER_VOLUME = 4
     }
