@@ -65,7 +65,7 @@ Standard outbox table: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_id UUI
 | `public_key_spki` | devices | non-secret (public key) | safe to persist; the matching private key stays on-device |
 | OTP | Redis only | secret, transient | 300 s TTL, invalidated on success, never persisted to Postgres |
 | signed device decision: `signature_b64`, `signed_payload_b64`, `credential_id`, `deciding_party_id` | `sca_device_decisions` (Postgres); copied into the `SCA_DEVICE_DECIDED` outbox event without `deciding_party_id`, but with the challenge's `partyId` | PII (authentication evidence) | holds the signature and the exact bytes the device signed (Base64, not encrypted). For a payment these include the amount and the creditor IBAN; for a device revocation, the id of the device being removed |
-| `SCA_DEVICE_DECIDED` event: both fields above, `credentialId`, `partyId` | Kafka topic `openbank.sca.events`; copied to audit-service and analytics-sink | PII (authentication evidence) | for a device revocation the event carries the id of the removed device, as the `DEVICE_REVOKED` event does (`aggregateId`). Retention of the copies is below |
+| `SCA_DEVICE_DECIDED` event: both fields above, `credentialId`, `partyId` | Kafka topic `openbank.sca.events`; copied to audit-service; stored by analytics-sink without the signature and the signed bytes | PII (authentication evidence) | for a device revocation the event carries the id of the removed device, as the `DEVICE_REVOKED` event does (`aggregateId`). Retention is below |
 
 Overall data classification (`governance.yaml`): **restricted**.
 
@@ -76,7 +76,7 @@ Overall data classification (`governance.yaml`): **restricted**.
 | `sca_device_decisions` | `openbank.sca.decision-retention-days` after `decided_at` (default **1826** days, 5 years), then deleted daily by `DecisionEvidencePurgeScheduler` (`openbank.sca.decision-purge.enabled`, default `true`) |
 | `sca_challenges`, `sca_enrolled_devices` | **5 years** intended (`governance.yaml: retentionPolicy`), consistent with PSD2/AMLD authentication-evidence keeping. **Not enforced yet:** no job deletes these rows (#19286) |
 | `sca_outbox` | `SENT` rows are deleted after **7 days** by default; other rows are never deleted automatically (see below) |
-| Copies of the published events | Kafka topic: **7 days**; audit-service: **10 years**; analytics-sink: **10 years** |
+| Published events | Kafka topic `openbank.sca.events`: **7 days**; stored by audit-service: **10 years**; stored by analytics-sink: **10 years** |
 | OTPs, idempotency keys (Redis) | seconds–minutes (TTL, default 300 s) |
 
 `evidenceExported: true` — authentication-evidence records are exported to the audit/evidence pipeline.
