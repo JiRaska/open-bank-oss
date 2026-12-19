@@ -54,7 +54,7 @@ to a beneficiary — a primary fraud target.
 | **T**ampering | An older rail ignores new release metadata and executes an approval without the original-key guard | Mode-bound Edge releases use a dedicated route with a mandatory digest and verified workload identity. Older provider versions lack this writer. The route shares the existing atomic payment and outbox transaction. |
 | **T**ampering / **I**nfo disclosure | An ordinary payment uses an approval UUID as its rail key and is mistaken for a released approval | Named customer-edge supplies the rail key, debit account, customer scope and original submission digest. PostgreSQL matches all four. FOUND echoes the stored digest so an older provider's response without proof remains inconclusive. Ordinary direct lookup requires a null digest. |
 | **T**ampering / **E**oP | Forged, replayed or reordered delegated reservation snapshot authorizes a payment | The default-OFF Kafka consumer accepts the exact version-1 envelope and complete immutable tuple only. A domain-separated SHA-256 binds the raw Idempotency-Key without retaining it. PostgreSQL stores the monotonic reservation revision; same/stale revisions are idempotent, contradictory tuples fail to DLQ, and cross-pod timestamps never override the version. Source timestamps are truncated to PostgreSQL's microsecond precision before both persistence and comparison, so a nanosecond-bearing first delivery/redelivery cannot become a false contradiction. The create transaction locks PENDING and revalidates grantee, grantor/debit owner, account, amount, currency, operation, delegation and key hash before atomically inserting payment+created outbox and moving to BOUND. |
-| **T**ampering / **E**oP | A delegated request names the reserved account id but supplies another debtor account number/bank code, or the account has moved to another owner | Before any payment/outbox/workflow side effect, the default-OFF use-case rebuilds the canonical Czech IBAN from the normalized debtor coordinates, requires account-service to resolve it to the exact reserved resource id, and independently requires that id's owner to equal the reservation grantor. A different resolved id/owner is a permanent tuple mismatch; a null result (404 and outage are intentionally indistinguishable in the existing narrow port) is retryable `AccountAuthorityUnavailable`, never authorization. The repository still locks and revalidates the tuple in the create transaction. |
+| **T**ampering / **E**oP | A delegated request names the reserved account id but supplies another debtor account number/bank code, or the account has moved to another owner | Before any payment/outbox/workflow side effect, the default-OFF use-case rebuilds the canonical Czech IBAN from the normalized debtor coordinates, requires account-service to resolve it to the exact reserved resource id, and independently requires that id's owner to equal the reservation grantor. A different resolved id/owner is a permanent tuple mismatch; an unresolved result (404 and outage are deliberately treated alike here) is retryable `AccountAuthorityUnavailable`, never authorization. The repository still locks and revalidates the tuple in the create transaction. |
 | **T**ampering / **R**epudiation | Create races an absence finalizer, or a future code path inserts a standalone payment against PENDING and later releases its reservation | Pessimistic row lock plus deferred two-way FKs serialize the race. The inverse link is composite `(reservation_id,payment_id)`, backed by a non-partial unique target, so PENDING+NULL cannot authorize any delegated payment and only the exact BOUND pair can commit; owner rows pass via `MATCH SIMPLE` NULL reservation. Exactly BOUND+payment+created outbox or permanent FINALIZED_ABSENT+absence outbox can commit; failures roll back the entire transaction. Tombstones are retained and delayed RESERVED cannot reopen them. No HTTP callback and no blind delegation TTL release exists. |
 | **I**nfo disclosure | Indefinitely compacted state retains caller-controlled Idempotency-Key text | Only lowercase domain-separated SHA-256 is published and persisted (`openbank.delegation.spend-reservation.idempotency-key.v1`, NUL delimiter, raw UTF-8 key). The callback also carries only this digest. |
 | **R**epudiation | Customer/operator denies initiating | AuditEvent + SCA evidence + correlation id |
@@ -1242,7 +1242,7 @@ not prove the account is issuable.
   and its audit detail reads "rejected before transmission". The scheme-dispatch marker the
   activity claims before calling the adapter is cleared again, so `scheme_dispatched_at` never
   claims a dispatch that did not happen. It is neither held as an ambiguous
-  dispatch nor re-driven forever. The settlement lookup skips such a creditor (booking debit-only).
+  dispatch nor re-driven forever. The settlement lookup skips such a creditor (since 2026-12-19 it books nothing; see #19345 below).
   The confirmation shows `number/bankCode` as entered instead of making up an IBAN.
 - **Spoofing / input validation:** an invalid account gets a 400 `VALIDATION_ERROR` naming the field
   at the REST edge, before the Idempotency-Key is bound or anything persists.
@@ -1329,3 +1329,59 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
   unresolved account, which books the debit without crediting an in-house payee.
 - Unchanged: a cancellation after the scheme call was made is still an ambiguous dispatch. The
   dispatch marker stays and the payment is not submitted again. No new caller, endpoint or privilege.
+
+## 2026-12-19 — An in-house transfer is never booked without its payee (#19345)
+
+- **Tampering / repudiation:** settlement read every failed payee lookup as "unresolved" and booked the
+  debit alone. The payer was debited, the payee was not credited, and the payment read `SETTLED`. The
+  idempotency key `domestic-settlement-<paymentId>` made that booking permanent. The lookup now answers
+  found, not found (only a 404 with account-service's code `ACCOUNT_NOT_FOUND`) or unavailable (everything else). For `OWN_ACCOUNTS`
+  and `INTERNAL_CLIENT`, only *found* leads to a booking request. The other answers, and coordinates that
+  denote no issuable account, throw `SettlementUnavailableException` before transaction-service is called.
+- **Decision:** debit-only for an unresolved payee came with #2682 as a fallback that "never blocks
+  settlement". No ADR requires it. A delayed payment is visible and recoverable; a one-sided booking that
+  reads `SETTLED` is neither.
+- **Denial of service:** an account-service outage now delays in-house settlement. The settlement activity
+  retries for 7 days, at most 5 minutes apart. `openbank_payment_unsettled_total` counts the refusals as
+  `payee-lookup-unavailable` and `payee-unresolved`, and `DomesticPaymentBookingUnsettled` pages after 1h.
+- **Tampering / denial of service:** a customer can enter an unknown own-bank account with a valid checksum.
+  Found only at settlement, it would leave a booking clock that nothing closes and a critical alert that
+  fires or is silenced, hiding later unbooked debits. `submitScheme` therefore asks for the payee first. If
+  account-service does not hold the account, or on coordinates that denote no issuable account, it rejects the payment with
+  `INVALID_ACCOUNT_NUMBER`: nothing is submitted, no dispatch marker is claimed, no clock opens, and the
+  customer is told as for any invalid account number. A payment that already carries the marker may have
+  been sent and is never rejected by this check.
+- **Tampering (race):** a reset or second run can work on the same payment. The rejection commits only while
+  the dispatch marker is null, decided under the row lock, and the dispatch claim requires `VALIDATED`. So a
+  claimed payment is not rejected as unsent, and a rejected one is not sent.
+- **Outage:** no answer is never a rejection. The payment goes on to the scheme and settlement refuses to
+  book until the payee is known. Failing the activity instead would strand it: `submitScheme` gets three
+  attempts within seconds and nothing re-drives a `VALIDATED` payment.
+- **Information disclosure:** the rejection tells the payer that the account number was not accepted, so a
+  payment can probe whether an own-bank number exists. It takes an authenticated, screened payment each
+  time, and the reason and detail are those already used for an invalid account number.
+- **Residual risk:** an account that disappears between the two lookups, or that could not be looked up the
+  first time and turns out not to exist, is refused at settlement. The payment stays `SENT_TO_CLEARING` until
+  an operator rejects it, and its booking clock stays open after that, because this rail has no waiver.
+  Nothing is held for it meanwhile, so the payer can spend the money and a later booking can fail on cover.
+  After 7 days the workflow fails and needs the reset in runbook 0032.
+- **Spoofing / denial of service:** a 404 from a wrong route, a gateway or an ownership refusal must not reject
+  valid payments. Without the code `ACCOUNT_NOT_FOUND` it counts as no answer.
+- **Residual risk:** this client has no consumer contract of its own for the IBAN lookup, so no contract test
+  guards that route or the code. If account-service changed the code, nothing would be rejected before
+  submission, and an unknown payee would be held at settlement as `payee-lookup-unavailable`.
+- **Residual risk:** the lookup says that an account exists, not that it may be credited. A closed or frozen
+  payee account counts as found, and neither transaction-service nor the ledger refuses the credit.
+- **Residual risk:** an operator's rejection does not cancel a booking in flight, so money can move on a
+  `REJECTED` payment. Pods of the older version book debit-only until the rollout is complete. Runbook 0032
+  has the second check for the first case and a read-only query for the second.
+- A payment already booked one-sided under its key is not repaired: if it is presented again, the replayed
+  transaction no longer matches the request and is refused as a mismatch.
+- Unchanged: external transfers, the classification lookups, and the debtor checks that use the same lookup.
+  No new caller, endpoint, credential or privilege.
+
+Tests: `DomesticTransactionClientWorkerThreadIT` drives the real account-service and transaction-service
+clients through 401, 429, 500, 503, malformed answers, a dropped connection, a timeout, 404 and recovery.
+`SettlementAdapterTest` covers both in-house scopes and the counted outcomes. `SubmitSchemePayeeCheckTest`
+covers the check before submission, and `PaymentAdmissionJourneyIT` reads its columns from the real database.
+`DomesticBookingClockIT` runs the claim and the rejection in both orders against the real database.
