@@ -72,6 +72,10 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/',
 }))
 
+// A server page that checks the session itself: no session, as for an anonymous visitor. The real
+// module starts next-auth, which needs the Next server runtime.
+vi.mock('@/auth', () => ({ auth: async () => null }))
+
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => undefined, getAll: () => [], has: () => false }),
   headers: async () => new Headers(),
