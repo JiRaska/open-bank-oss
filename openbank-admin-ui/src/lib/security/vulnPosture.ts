@@ -293,7 +293,7 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   // If images report findings but the file has none, counting the rows would read as a clean zero.
   const totalFindings = i.severityTotal.reduce((n, s) => n + s.value, 0)
   if (totalFindings > 0 && i.vulnerabilityRows.length === 0) {
-    return unknown('per-cve-metric-missing', kevKnown, observedAt)
+    return unknown('findings-without-rows', kevKnown, observedAt)
   }
   const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs)
   if (cov.running === 0) return unknown('no-running-inventory', kevKnown, observedAt)

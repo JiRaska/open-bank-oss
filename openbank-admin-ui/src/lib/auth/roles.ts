@@ -106,6 +106,7 @@ export const PERMISSIONS = {
   // Credit-risk console (ADR-0230 D1): the same set CreditRiskResource admits — the desk that may
   // read the ADR-0214 evidence bundle, and nobody wider (it exposes every applicant's income).
   "lending:risk:view":          [ROLES.ADMIN, ROLES.COMPLIANCE, ROLES.CREDIT_RISK, ROLES.LENDING_OFFICER],
+  "lending:decline-review:manage": [ROLES.ADMIN, ROLES.CREDIT_RISK],
   // Balance sheet & risk (#10618). Reads mirror RiskResource/CurveSetResource's class-level
   // @RolesAllowed minus OPERATOR/API — the section belongs to the two departments and ADMIN. The
   // writes mirror the method-level @RolesAllowed on POST /snapshots and POST /curve-sets: FINANCE
@@ -454,10 +455,11 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
  * be stricter than `/system` without an exception in a page component.
  *
  * A prefix maps to one permission, or to an OR-set admitting the route with ANY member.
- * Two OR-sets exist today, both ADR-0285 D6: /communication/edit hosts the maker AND
+ * ADR-0285 D6 uses OR-sets for /communication/edit, which hosts the maker AND
  * checker sections of the style editor, and /approvals/communication is the checker's
  * four-eyes workbench — in both, requiring the queue/view permission alone would wall
- * ROLE_COMMS_APPROVER out of the only pages their publish decision lives on.
+ * ROLE_COMMS_APPROVER out of the only pages their publish decision lives on. Credit Risk
+ * also needs to follow the decline review queue's link to application evidence.
  */
 const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[], readonly string[]]> = [
   ['dashboard:view', ['/dashboard']],
@@ -525,6 +527,8 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['referral:program:create', ['/campaigns/referrals/new']],
   ['lending:compliance:view', ['/lending/compliance-packs']],
   ['lending:risk:view', ['/lending/risk']],
+  ['lending:decline-review:manage', ['/lending/decline-reviews']],
+  [['payments:view', 'lending:decline-review:manage'], ['/lending/applications']],
   ['balance-sheet:view', ['/balance-sheet']],
   ['ledger-backfill:view', ['/balance-sheet/ledger-backfill']],
   ['treasury:view', ['/treasury']],

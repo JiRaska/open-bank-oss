@@ -116,7 +116,8 @@ class BusinessSigningResource(
     @Operation(summary = "Propose a policy change (creates a POLICY_CHANGE approval request)")
     suspend fun proposePolicy(@PathParam("entityId") entityId: UUID, body: ProposePolicyRequest?): Response {
         requireNotNull(body) { "request body is required" }
-        val rules = requireNotNull(body.rules) { "rules is required" }.map { it.toDomain() }
+        val rules = requireNotNull(body.rules) { "rules is required" }
+            .map { requireNotNull(it) { "rules must not contain null" }.toDomain() }
         val request = service.proposePolicy(
             entityId,
             initiator(body.initiatorPartyId),
@@ -143,7 +144,8 @@ class BusinessSigningResource(
             id = requireNotNull(body.id) { "id is required" },
             entityPartyId = entityId,
             name = requireNotNull(body.name) { "name is required" }.trim(),
-            memberPartyIds = requireNotNull(body.memberPartyIds) { "memberPartyIds is required" }.toSet(),
+            memberPartyIds = requireNotNull(body.memberPartyIds) { "memberPartyIds is required" }
+                .mapTo(mutableSetOf()) { requireNotNull(it) { "memberPartyIds must not contain null" } },
         )
         return accepted(service.proposeGroup(entityId, initiator(body.initiatorPartyId), group))
     }
