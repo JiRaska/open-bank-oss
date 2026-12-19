@@ -144,6 +144,24 @@ kafka-console-producer.sh --bootstrap-server "$BROKER" --producer.config client.
 
 This is safe for `openbank.agent.audit.events` because audit-service is its only consumer (agent-service and flaky-test-hunter only produce to it). Do NOT replay `openbank.dlq.audit.audit-events-in` the same way: the legacy channel subscribes to shared domain topics (ledger, payments, …), and republishing onto them re-triggers every other consumer of those topics. Legacy DLQ records need a targeted replay that reaches audit-service only, which does not exist yet (#17809). Records that land in the DLQ again after a replay are genuine poison.
 
+## External producer watermark for legal admin elevations
+
+The production-enabled `admin-elevation-audit-in` channel (`AUDIT_ADMIN_ELEVATION_KAFKA_ENABLED`) consumes `openbank.legal.admin-elevation.audit-chain`. `AdminElevationAnchorService` accepts a payload of at most 16,384 characters with exactly 14 fields. It strictly requires `producer` and `sourceService` to be `legal-process-service`, `eventType=ADMIN_ELEVATION_AUDIT_COMMITTED`, `schemaVersion=1`, `aggregateType=LEGAL_ADMIN_ELEVATION`, canonical UUIDs, a positive `seq`, and lowercase 64-character hexadecimal `prevHash` and `hash` values.
+
+`PanacheAdminElevationWatermarkStore` records the external producer watermark in `audit_producer_watermark`, keyed by producer. While holding the row's `FOR UPDATE` lock, it accepts only the next sequence (`seq=current+1`) with the matching `previousHash`, or an exact redelivery of any link it already accepted (same sequence, previous hash, hash and event id), which changes nothing. `audit_producer_commitment` keeps every accepted link for that comparison; a different link at a used sequence is refused. The audit entry, watermark and commitment are written atomically in one transaction. `audit_producer_commitment` is append-only: the database refuses UPDATE, DELETE and TRUNCATE with an error. Do not edit either table manually.
+
+Operators with `ROLE_API` and OPA permission `audit.producer.watermark.inspect` can inspect the committed position through `GET /api/v1/audit/producer-watermarks/legal-process-service`; the response is `{seq,hash}`. Only that producer is exposed, and an absent watermark returns 404. Consumption acknowledges a record only after success. `nackRouted` sends only transient infrastructure failures through the delayed-retry schedule (10 s, 60 s and 600 s, up to 25 retries or 4 hours) and then to the DLQ `openbank.dlq.audit.admin-elevation-audit-in`. Validation errors, poison payloads and other non-transient failures are NACKed with that DLQ as the topic override and go directly to it without those retries.
+
+This watermark is external database evidence of the legal-process producer's hash-chain position. It is not a KMS signature or an attestation of the complete audit chain.
+
+## KMS-backed audit-chain attestation
+
+`AuditAnchorService` creates checkpoints of the complete audit hash chain, by default 30 seconds after startup and then every hour. An empty chain produces no anchor. The checkpoint digest covers the entry and head hashes, entry count, status and time. `signer=hmac` is for development only; production attestation uses `signer=kms` with a dedicated asymmetric key identified by `kms-key-id`.
+
+With `signing-required=true`, a signing failure prevents the checkpoint from being persisted. If signing is not required, an unsigned checkpoint is diagnostic only and is not an attestation. Verification recomputes the digest, verifies the configured classical and ML-DSA signatures, and compares the attested head with the live chain. A historical key missing from the trusted set makes that verification unverifiable; it is not a successful verification.
+
+`format=dual` requires `signing-required=true`, a fresh classical key, a different `legacy-kms-key-id`, a different ML-DSA-87 key in `ml-dsa-kms-key-id`, and `dual-required-key-ids` containing the current classical key. Before persistence, the ML-DSA signature is verified locally against the trusted public key. Keep retired verification keys in `ml-dsa-trusted-key-ids` so historical dual anchors remain verifiable.
+
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

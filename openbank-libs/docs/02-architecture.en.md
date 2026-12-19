@@ -52,6 +52,12 @@ Shared libraries and services use Quarkus **3.40.1.1 LTS** from the same catalog
 
 `RedisApprovalStoreProducer` (four-eyes `ApprovalStore`, opt-in `openbank.approval.store: redis`) and `OpaPolicyDecisionPointProducer` (OPA sidecar PDP, opt-in `openbank.authz.opa-pdp-producer.enabled: true`) are gated with `@IfBuildProperty`, off when the property is missing. Neither is `@DefaultBean`: a service that opts in and also keeps its own producer fails `quarkusBuild` as an ambiguous dependency. Bean presence matters because `AuthorizeInterceptor` switches four-eyes on when an `ApprovalStore` exists.
 
+## Temporary legal-role elevation (ADR-0406)
+
+The Legal Process identity augmentor attaches the database-backed elevation to the server-side security identity. `AuthorizeInterceptor` forwards the elevation ID, expiry, roles, and access mode to OPA. The shared policy validates those attributes and restricts elevated access to the configured roles and actions. Its lifecycle exceptions cover the five declared management actions so an administrator can end an elevation even when its configuration is invalid.
+
+The Legal Process admission filter independently revalidates the database record and records the request before dispatch. It orders admission and revocation under the same row lock. See [ADR-0406](../../docs/adr/0406-just-in-time-admin-elevation-into-legal-roles.md) for the service boundary and audit behavior.
+
 ## Optional object-store backend
 
 `PostgresBlobStore` and `ObjectStoreBlobRepository` use Hibernate Reactive Panache. `openbank-libs-runtime` declares the Panache Kotlin extension as `compileOnly`, so a service using another object-store backend does not inherit Panache on its runtime classpath. The adapter and its CDI repository are both enabled only when the build-time property `openbank.objectstore.backend=postgres` is explicitly set (`@IfBuildProperty`, `enableIfMissing=false`). A service selecting S3 keeps the Postgres repository bean out of its CDI container; it can run without Panache classes. The shared entity may still be indexed by ORM-enabled consumers, and the startup warm-up skips it when the Postgres adapter is absent.

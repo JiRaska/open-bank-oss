@@ -16,10 +16,12 @@ import com.openbank.domestic.infrastructure.rest.dto.DomesticPaymentSubmissionLo
 import com.openbank.domestic.infrastructure.rest.dto.TransitionDomesticPaymentStatusRequest
 import com.openbank.domestic.infrastructure.rest.dto.toResponse
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.FourEyesConsumption
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.web.SYNTHETIC_TAINT_PROPERTY
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
+import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DefaultValue
@@ -57,6 +59,10 @@ class DomesticPaymentResource(
     // in suspend resource methods (smallrye-context-propagation carries it across dispatches).
     @Inject
     lateinit var identity: SecurityIdentity
+
+    /** Which four-eyes approval `@Authorize` consumed for this request, if any. */
+    @Inject
+    lateinit var fourEyesConsumption: Instance<FourEyesConsumption>
 
     private val actorId: UUID?
         get() = (identity.principal as? JsonWebToken)?.subject?.let {
@@ -259,7 +265,11 @@ class DomesticPaymentResource(
         @PathParam("paymentId") paymentId: UUID,
         request: TransitionDomesticPaymentStatusRequest,
     ): Response {
-        val payment = paymentUseCase.transitionStatus(request.toCommand(paymentId))
+        // Never a reason to refuse: the approval is already spent, so an id this service cannot
+        // record must cost the reconciliation evidence and not the transition itself.
+        val consumedApprovalId = fourEyesConsumption.get().consumedApprovalId
+            ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        val payment = paymentUseCase.transitionStatus(request.toCommand(paymentId, consumedApprovalId))
         return Response.ok(payment.toResponse()).build()
     }
 
