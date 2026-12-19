@@ -229,7 +229,9 @@ describe('protected-account BFF', () => {
       expect((await list()).status, role).toBe(403)
       expect((await erase()).status, role).toBe(403)
     }
-    expect(fetchMock).not.toHaveBeenCalled()
+    // ADMIN costs one elevation lookup per request (none is live here); nobody refused reaches account-service.
+    const lookup = 'http://legal.test/api/v1/admin-elevations/current'
+    expect(fetchMock.mock.calls.map(c => String(c[0]))).toEqual([lookup, lookup])
   })
   it.each<[string, 'GET' | 'POST', string[]]>([
     ['an erasure of a malformed document id', 'POST', ['client-documents', 'not-a-uuid', 'erasure']],
