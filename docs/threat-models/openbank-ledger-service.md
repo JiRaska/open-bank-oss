@@ -1243,8 +1243,8 @@ this rule file but prohibits every machine it does not name, so neither grant re
 **Synthetic marking (the trust entry).** The factoring client marks every request synthetic. The entry
 makes the Ledger book its journals as synthetic, outside the regulatory aggregates.
 
-This is for synthetic data only, in the sandbox. Binding factoring's journals to synthetic accounts in
-ledger-service follows in a separate change and must be in place before any real use. The entry is an
+This is for synthetic data only, in the sandbox. The next entry binds factoring's journals to synthetic
+accounts in ledger-service. The trust entry is an
 exception with an end date: `check-synthetic-customer-identity.py` admits the name in
 `ledger-service.yaml` only, refuses it in every other manifest, and fails after that date until the
 name is removed, bound or consciously renewed. The second ledger instance (pension company) sets no
@@ -1254,7 +1254,7 @@ trusted principals.
 terms as every other admitted caller.
 
 **Information disclosure.** `ledger.read` carries no ownership condition, as for settlement and treasury.
-The account binding above is the place to narrow it for factoring.
+The account binding is the place to narrow it for factoring.
 
 **Rollback.** Revert the rules, the trust entry and the caller declaration together. Posted journals stay.
 
