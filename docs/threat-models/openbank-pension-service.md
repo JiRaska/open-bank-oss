@@ -416,3 +416,15 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
+
+- **Denial of service / tampering:** after a call that completed on another thread, an exit, onboarding
+  or transfer activity could resume off its Vert.x context, and the write that followed was refused. The
+  partner had then accepted an annuity application, or the fund a redemption, that this service had not
+  recorded. Continuations now return to the context, so the same attempt records the answer.
+- **Tampering:** a cancelled premium payment is rethrown. It was read as a rejection by the payment rail,
+  which cancels the application at the partner although the premium may have left. The application now
+  stands, and the next attempt repeats the payment with its original idempotency key.
+- Unchanged: a rejection by the payment rail still cancels the application. No new caller, endpoint,
+  credential or privilege.

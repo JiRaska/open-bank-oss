@@ -11,6 +11,7 @@ import { accountApi } from '@/lib/api'
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'account-7' }) }))
 vi.mock('@/components/auth/AuthGuard', () => ({ Can: ({ children }: { children: ReactNode }) => children }))
 vi.mock('@/components/entities/EntityChip', () => ({ EntityChip: () => null }))
+vi.mock('@/components/legal/ProtectionStatus', () => ({ ProtectedAccountBadge: () => null }))
 vi.mock('@/lib/api', () => ({ accountApi: { getBalance: vi.fn() } }))
 
 const ACCOUNT = {

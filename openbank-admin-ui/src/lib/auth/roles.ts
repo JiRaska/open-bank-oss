@@ -291,11 +291,19 @@ export const PERMISSIONS = {
   // Protected-account requests (account-service ProtectedAccountResource). Front-line staff
   // (operator, supervisor) serve the debtor who asked for the account: they read requests, file them
   // and record the client's withdrawal. Recording the court notice (evidence) and every decision
-  // stay legal-only.
-  "legal:protected-read":   [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.OPERATOR, ROLES.SUPERVISOR],
+  // stay legal-only. Compliance reads a request to erase its client documents (GDPR).
+  "legal:protected-read":   [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.COMPLIANCE, ROLES.OPERATOR, ROLES.SUPERVISOR],
   "legal:protected-record": [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.OPERATOR, ROLES.SUPERVISOR],
   "legal:court-notice":     [ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL],
   "legal:propose":          [ROLES.LEGAL_OFFICER],
+  // Protection status (account-service account.protected.status): front-line, the four legal
+  // roles, compliance and audit. No ADMIN, no VIEWER (ADR-0397 D5) — mirrors the endpoint's
+  // @RolesAllowed and account_rest_ext.rego exactly.
+  "account:protected-status": [ROLES.OPERATOR, ROLES.SUPERVISOR, ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.COMPLIANCE, ROLES.AUDITOR],
+  // Front-line hand-over of a client-supplied (UNVERIFIED) document (account.protected.client-document).
+  "account:protected-client-document": [ROLES.OPERATOR, ROLES.SUPERVISOR, ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER],
+  // List and GDPR erasure of those documents (account.protected.client-document-inventory / -erase).
+  "account:protected-client-document-erase": [ROLES.COMPLIANCE, ROLES.LEGAL_COUNSEL],
   // Release of a permitted legal debit that never booked (balance-service void-requests).
   "legal:funds-request":    [ROLES.LEGAL_SUPERVISOR],
   // The release screen: its requester (supervisor) and its checker (approver).
@@ -498,7 +506,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ]],
   ['interest:view', ['/interest']],
   // Each BFF additionally requires the exact action permission (legal:evidence, legal:intake, legal:approve, …).
-  // '/api/legal-protected-accounts' is gated below: legal staff OR front-line protected-read.
+  // '/api/legal-protected-accounts' is gated below: legal staff OR front-line / compliance protected-read.
   ['legal:view', ['/legal-process', '/api/legal-inbox', '/api/legal-process', '/api/legal-funds']],
   [['legal:view', 'legal:protected-read'], ['/api/legal-protected-accounts']],
   // Longest prefix wins: each legal screen is gated by the permission of the API it reads.
