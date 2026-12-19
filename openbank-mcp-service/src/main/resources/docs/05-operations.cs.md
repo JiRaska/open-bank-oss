@@ -8,6 +8,8 @@
 
 Čtecí porty volají account-service přes klienta generovaného z jejího `openapi.yaml` (`openbank-client-account`, ADR-0319, #13169) místo ručně psaného REST klienta. `AccountDirectory` čte obě vyhledávání (`GET /api/v1/accounts/iban/{iban}` a `GET /api/v1/accounts/{accountId}`, obě downstream s `@Authorize(account.read)`) přes sdílenou fasádu `AccountClient`. Odpověď 404 stále vyvolá `NotFoundException`, takže volání nástroje je zamítnuto a nikdy se neodpoví prázdným účtem; jakýkoli jiný status nebo neúspěšné volání se propaguje beze změny. Čtení zůstávají blokující, stejně jako u předchozího klienta. Odpověď o účtu bez `id` (vyhledání podle IBAN) nebo bez `accountNumber` (vyhledání plátce pro domácí platbu) se považuje za poškozenou a volání selže.
 
+`get_payment_confirmation` dostává id platby bez údaje o platebním schématu. Nejprve se ptá sepa-payment a na domestic-payment přejde jen tehdy, když první odpoví HTTP 404. Platba se hlásí jako nenalezená pouze tehdy, když 404 odpoví obě služby. Jakýkoli jiný status nebo neúspěšné volání ukončí volání nástroje chybou a nikdy se nevykládá jako „nenalezeno“. Volající v obou případech dostane obecné `tool error`; rozdíl je vidět v logu služby.
+
 ## Konfigurace testovacího profilu
 
 `application.yaml` obsahuje sekci `%test`, která vypíná OIDC resource server (`quarkus.oidc.tenant-enabled`) a odchozí `oidc-client`, protože třídy `@QuarkusTest` běží bez Keycloaku. Platí pouze v testovacím profilu a nemění chování nasazené služby.

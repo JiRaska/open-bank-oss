@@ -43,6 +43,7 @@ import com.openbank.pension.domain.pack.JurisdictionPackRegistry
 import com.openbank.pension.infrastructure.pack.JurisdictionPackLoader
 import com.openbank.pension.testsupport.ContractFixtures
 import com.openbank.pension.testsupport.ProviderFixtures
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -206,6 +207,22 @@ class AnnuityMarketplaceServiceTest {
             // Retried: compensation is not repeated.
             w.service.place(w.inPayment(), w.contract)
             assertThat(w.fund.subscribed).hasSize(1)
+        }
+
+    @Test
+    fun `a cancelled premium payment is not a rejection - the application stands and a retry completes it`(): Unit =
+        runBlocking {
+            val w = world()
+            w.select("alpha")
+            w.payments.cancel = true
+            assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+                .isInstanceOf(CancellationException::class.java)
+            assertThat(w.adapter.cancelled).isEmpty()
+            assertThat(w.purchases.rows.getValue(w.payout.id).status).isEqualTo(AnnuityPurchaseStatus.APPLIED)
+
+            w.payments.cancel = false
+            assertThat(w.service.place(w.inPayment(), w.contract)).isInstanceOf(AnnuityPlacement.Issued::class.java)
+            assertThat(w.payments.orders.map { it.idempotencyKey }.distinct()).hasSize(1)
         }
 
     @Test
@@ -551,9 +568,13 @@ class AnnuityMarketplaceServiceTest {
     class Payments : PayoutPaymentPort {
         val orders = CopyOnWriteArrayList<PaymentOrder>()
         var reject = false
+
+        /** The order reaches the rail and the call is then cancelled, so its outcome is unknown. */
+        var cancel = false
         override suspend fun pay(order: PaymentOrder): String {
             check(!reject) { "creditor account closed" }
             orders += order
+            if (cancel) throw CancellationException("cancelled")
             return "PAY-${orders.size}"
         }
     }

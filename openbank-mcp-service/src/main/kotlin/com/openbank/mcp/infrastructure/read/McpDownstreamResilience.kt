@@ -39,6 +39,13 @@ object McpDownstreamResilience {
 /** A downstream 5xx: an outage, counted by the circuit breaker. Still a [WebApplicationException]. */
 class McpDownstreamFault(status: Int) : WebApplicationException("downstream answered HTTP $status", status)
 
+/**
+ * Whether the called service answered 404. Test the status, not the type: the REST client throws
+ * `ClientWebApplicationException` for every 4xx and never `NotFoundException` (#19337).
+ */
+internal fun WebApplicationException.isDownstreamNotFound(): Boolean =
+    response.status == Response.Status.NOT_FOUND.statusCode
+
 /** Maps a 5xx to [McpDownstreamFault]; 4xx falls through to the default mapper unchanged. */
 class McpDownstreamFaultMapper : ResponseExceptionMapper<McpDownstreamFault> {
     override fun handles(status: Int, headers: MultivaluedMap<String, Any>?): Boolean = status >= SERVER_ERROR

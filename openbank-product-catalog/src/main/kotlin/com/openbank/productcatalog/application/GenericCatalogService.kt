@@ -450,6 +450,24 @@ class GenericCatalogService(
         )
     }
 
+    /**
+     * Offerings in [country] whose revision published and effective at [effectiveAt] declares
+     * attribute `capability` == [capability] (ADR-0405 D6). Returns every match: the caller, not the
+     * catalog, decides what zero or several mean.
+     */
+    suspend fun qualifyingOfferings(
+        capability: String,
+        country: String,
+        effectiveAt: Instant,
+    ): List<Pair<ProductOffering, ProductRevision>> = repository.listOfferingsDeclaring(capability, country)
+        .mapNotNull { offering ->
+            repository.findPublished(offering.id, effectiveAt)
+                ?.takeIf {
+                    it.content.attributes.values[CAPABILITY_ATTRIBUTE] == CatalogValue.TextValue(capability)
+                }
+                ?.let { offering to it }
+        }
+
     private fun requireLegalBinding(
         offering: ProductOffering,
         schemaRef: SchemaRef,
@@ -479,6 +497,7 @@ class GenericCatalogService(
 
     private companion object {
         const val MAX_APPROVAL_REASON_LENGTH = 4_096
+        const val CAPABILITY_ATTRIBUTE = "capability"
 
         /** The attribute the simulated holdings take their currency from; the gate's default otherwise. */
         const val CURRENCY_ATTRIBUTE = "currency"
