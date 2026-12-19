@@ -136,7 +136,6 @@
 1 openbank-infra/gitops/components/onboarding/onboarding-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/onboarding/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/openbank-fetch-broker/fetch-broker.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/pact-broker/pact-broker.yaml|pactfoundation/pact-broker
 1 openbank-infra/gitops/components/pact-broker/postgres.yaml|ghcr/cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/party/namespace.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/party/party-service.yaml|openpolicyagent/opa
@@ -159,7 +158,6 @@
 1 openbank-infra/gitops/components/referral/postgres.yaml|cloudnative-pg/postgresql
 3 openbank-infra/gitops/components/registry-cache/registry-cache.yaml|library/registry
 1 openbank-infra/gitops/components/release-steward/postgres.yaml|ghcr/cloudnative-pg/postgresql
-1 openbank-infra/gitops/components/reposilite/reposilite.yaml|dzikoysk/reposilite
 1 openbank-infra/gitops/components/risk/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/risk/risk-engine.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/sanctions-service/postgres.yaml|cloudnative-pg/postgresql
