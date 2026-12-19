@@ -19,15 +19,12 @@ import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.PinnedRevisionLoader
 import com.openbank.libs.productrevision.PinnedRevisionUnavailableException
-import com.openbank.libs.productrevision.RevisionIdentity
 import com.openbank.libs.productrevision.RevisionLoadOutcome
-import com.openbank.libs.productrevision.SignedRevisionCopy
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The verdict kinds of the `ir` decision path, each its own value: an opening the IR could not decide
@@ -99,13 +96,12 @@ fun interface ProductIrOpeningDecision {
 class IrOpeningDecider(
     private val copies: RevisionIrCopyPort,
     private val catalog: CatalogRevisionIrPort,
-    verifier: IrSignatureVerifierPort?,
+    private val verifier: IrSignatureVerifierPort?,
     /** [OpeningShadowComparator.compare] in production; a function so a test can hand in any rule set. */
     private val compare: (ProductRevisionIr, ShadowLegacyOpening) -> List<OpeningShadowResult>,
     private val meters: MeterRegistry? = null,
 ) : ProductIrOpeningDecision {
-    private val inFlight = ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>()
-    private val loader = verifier?.let { PinnedRevisionLoader({ pin -> inFlight[pin] }, it, meters) }
+    private val loader = verifier?.let { PinnedRevisionLoader({ null }, it, meters) }
     private val log = Logger.getLogger(IrOpeningDecider::class.java)
 
     override suspend fun decide(opening: ShadowLegacyOpening): IrOpeningOutcome {
@@ -134,8 +130,9 @@ class IrOpeningDecider(
         }
         if (!stored.hasIr) return refused(IrOpeningRefusal.PIN_MISMATCH)
         val (pin, copy) = pinFor(stored, opening.pin) ?: return refused(IrOpeningRefusal.PIN_MISMATCH)
+        seedStoredCutover(verifier, copies, pin, stored)
         val revision: ProductRevisionIr = try {
-            loadVerified(loader, inFlight, pin, copy)
+            loadVerified(loader, pin, copy)
         } catch (e: PinnedRevisionUnavailableException) {
             return refused(
                 if (e.outcome == RevisionLoadOutcome.VERIFIER_UNAVAILABLE) {
