@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gatelib
 import merge_authorization_proof as proof
 
 spec = importlib.util.spec_from_file_location("merge_recorder", Path(__file__).with_name("record-agent-merge.py"))
@@ -690,11 +691,14 @@ class RecomputedMergeTests(unittest.TestCase):
     def test_recomputed_merge_matches_only_the_clean_tree(self):
         with tempfile.TemporaryDirectory() as root:
             def git(*args):
-                return subprocess.run(
+                # run-gates exports GIT_INDEX_FILE for the checkout under test. A fixture
+                # commit that inherits it stages the real tree and fails on the runner.
+                done = subprocess.run(
                     ["git", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
-                    cwd=root, check=True, capture_output=True, text=True,
-                    env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
-                         "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"})
+                    cwd=root, capture_output=True, text=True, env=gatelib.hermetic_git_env())
+                if done.returncode:
+                    raise AssertionError(f"git {args} failed: {done.stderr.strip()}")
+                return done
             git("init", "-q", "-b", "main")
             Path(root, "base.md").write_text("base\n")
             git("add", "base.md")
