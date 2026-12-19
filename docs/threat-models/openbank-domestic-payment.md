@@ -1335,7 +1335,7 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
 - **Tampering / repudiation:** settlement read every failed payee lookup as "unresolved" and booked the
   debit alone. The payer was debited, the payee was not credited, and the payment read `SETTLED`. The
   idempotency key `domestic-settlement-<paymentId>` made that booking permanent. The lookup now answers
-  found, not found (only a 404 from account-service) or unavailable (everything else). For `OWN_ACCOUNTS`
+  found, not found (only a 404 with account-service's code `ACCOUNT_NOT_FOUND`) or unavailable (everything else). For `OWN_ACCOUNTS`
   and `INTERNAL_CLIENT`, only *found* leads to a booking request. The other answers, and coordinates that
   denote no issuable account, throw `SettlementUnavailableException` before transaction-service is called.
 - **Decision:** debit-only for an unresolved payee came with #2682 as a fallback that "never blocks
@@ -1346,11 +1346,14 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
   `payee-lookup-unavailable` and `payee-unresolved`, and `DomesticPaymentBookingUnsettled` pages after 1h.
 - **Tampering / denial of service:** a customer can enter an unknown own-bank account with a valid checksum.
   Found only at settlement, it would leave a booking clock that nothing closes and a critical alert that
-  fires or is silenced, hiding later unbooked debits. `submitScheme` therefore asks for the payee first. On
-  a 404, or coordinates that denote no issuable account, it rejects the payment with
+  fires or is silenced, hiding later unbooked debits. `submitScheme` therefore asks for the payee first. If
+  account-service does not hold the account, or on coordinates that denote no issuable account, it rejects the payment with
   `INVALID_ACCOUNT_NUMBER`: nothing is submitted, no dispatch marker is claimed, no clock opens, and the
   customer is told as for any invalid account number. A payment that already carries the marker may have
   been sent and is never rejected by this check.
+- **Tampering (race):** a reset or second run can work on the same payment. The rejection commits only while
+  the dispatch marker is null, decided under the row lock, and the dispatch claim requires `VALIDATED`. So a
+  claimed payment is not rejected as unsent, and a rejected one is not sent.
 - **Outage:** no answer is never a rejection. The payment goes on to the scheme and settlement refuses to
   book until the payee is known. Failing the activity instead would strand it: `submitScheme` gets three
   attempts within seconds and nothing re-drives a `VALIDATED` payment.
@@ -1362,8 +1365,13 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
   an operator rejects it, and its booking clock stays open after that, because this rail has no waiver.
   Nothing is held for it meanwhile, so the payer can spend the money and a later booking can fail on cover.
   After 7 days the workflow fails and needs the reset in runbook 0032.
-- **Residual risk:** a 404 is trusted as account-service's answer. A 404 from anything else on that address
-  would reject valid in-house payments. The provider contract replay covers the route.
+- **Spoofing / denial of service:** a 404 from a wrong route, a gateway or an ownership refusal must not reject
+  valid payments. Without the code `ACCOUNT_NOT_FOUND` it counts as no answer.
+- **Residual risk:** this client has no consumer contract of its own for the IBAN lookup, so no contract test
+  guards that route or the code. If account-service changed the code, nothing would be rejected before
+  submission, and an unknown payee would be held at settlement as `payee-lookup-unavailable`.
+- **Residual risk:** the lookup says that an account exists, not that it may be credited. A closed or frozen
+  payee account counts as found, and neither transaction-service nor the ledger refuses the credit.
 - **Residual risk:** an operator's rejection does not cancel a booking in flight, so money can move on a
   `REJECTED` payment. Pods of the older version book debit-only until the rollout is complete. Runbook 0032
   has the second check for the first case and a read-only query for the second.
@@ -1374,5 +1382,6 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
 
 Tests: `DomesticTransactionClientWorkerThreadIT` drives the real account-service and transaction-service
 clients through 401, 429, 500, 503, malformed answers, a dropped connection, a timeout, 404 and recovery.
-`SettlementAdapterTest` covers both in-house scopes and the counted outcomes. `DomesticPaymentActivitiesImplTest`
+`SettlementAdapterTest` covers both in-house scopes and the counted outcomes. `SubmitSchemePayeeCheckTest`
 covers the check before submission, and `PaymentAdmissionJourneyIT` reads its columns from the real database.
+`DomesticBookingClockIT` runs the claim and the rejection in both orders against the real database.

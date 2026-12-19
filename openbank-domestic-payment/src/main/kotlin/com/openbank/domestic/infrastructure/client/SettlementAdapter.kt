@@ -75,7 +75,7 @@ class SettlementAdapter(
         throw ex
     } catch (ex: Exception) {
         throw SettlementUnavailableException(
-            "transaction-service unavailable for payment ${payment.id}",
+            "settlement attempt failed (${ex.javaClass.simpleName}) for payment ${payment.id}",
             ex,
         )
     }

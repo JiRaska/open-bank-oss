@@ -93,20 +93,22 @@ Samotný čítač pokusů nedokládá trvalé stáří ani reconciliation. Samos
 
 Interní převod (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) se zaúčtuje s účtem příjemce, nebo vůbec. Na tento účet se služba ptá account-service dvakrát.
 
-**Před odesláním do schématu.** Pokud účet neexistuje (404) nebo údaje neoznačují platné české číslo účtu, platba skončí v `REJECTED` s důvodem `INVALID_ACCOUNT_NUMBER`. Nic se neodešle ani nezaúčtuje, hodiny bookingu se neotevřou a zákazník dostane oznámení. Pokud account-service neodpoví, platba se nezamítne; pokračuje dál a settlement se zeptá znovu.
+**Před odesláním do schématu.** Pokud account-service odpoví, že účet nevede (404 s kódem `ACCOUNT_NOT_FOUND`), nebo údaje neoznačují platné české číslo účtu, platba skončí v `REJECTED` s důvodem `INVALID_ACCOUNT_NUMBER`. Nic se neodešle ani nezaúčtuje, hodiny bookingu se neotevřou a zákazník dostane oznámení. Pokud account-service neodpoví, platba se nezamítne; pokračuje dál a settlement se zeptá znovu.
 
 **Při settlementu**, dřív než se o zaúčtování požádá:
 
 | Odpověď | Započtený výsledek | Co se stane |
 |---|---|---|
 | Účet nalezen | žádný | Jedno zaúčtování: plátci se částka odepíše, příjemci připíše. |
-| Jakákoli chyba kromě 404, odmítnuté nebo přerušené spojení, nečitelná odpověď | `payee-lookup-unavailable` | Tento pokus o zaúčtování nežádá. Temporal se ptá znovu s rostoucími pauzami, nejvýše 5 minut, až 7 dní. Jakmile account-service odpoví, platba se dokončí sama. |
+| Jakákoli jiná chyba včetně 404 bez tohoto kódu, odmítnuté nebo přerušené spojení, nečitelná odpověď | `payee-lookup-unavailable` | Tento pokus o zaúčtování nežádá. Temporal se ptá znovu s rostoucími pauzami, nejvýše 5 minut, až 7 dní. Jakmile account-service odpoví, platba se dokončí sama. |
 | Žádná odpověď v 8sekundovém limitu jednoho pokusu | žádný (pokus se zruší) | Tento pokus o zaúčtování nežádá. Hned následují dva další pokusy, potom opakuje Temporal jako výše. |
-| 404 nebo údaje, které neoznačují platné české číslo účtu | `payee-unresolved` | Tento pokus o zaúčtování nežádá. Běží stejná opakování, uspějí ale jen tehdy, když účet vznikne. |
+| 404 `ACCOUNT_NOT_FOUND` nebo údaje, které neoznačují platné české číslo účtu | `payee-unresolved` | Tento pokus o zaúčtování nežádá. Běží stejná opakování, uspějí ale jen tehdy, když účet vznikne. |
 
 Výsledek popisuje jeden pokus. Dřívější pokus nebo pod starší verze mohl zaúčtovat pod stejným klíčem, takže pohyb peněz ukáže jen dohledání `domestic-settlement-<paymentId>` v transaction-service. Dokud není nic zaúčtováno, plátci se nic neodepsalo a transaction-service nedrží žádnou blokaci: platba zůstává `SENT_TO_CLEARING` a plátce může peníze dál utratit. `DomesticPaymentBookingUnsettled` se spustí po 1 h v obou případech bez ohledu na label výsledku.
 
 U `payee-unresolved` postupujte podle části „In-house payment whose payee is not resolved“ v runbooku 0032. Popisuje, jak platbu najít, ověřit zaúčtování, potvrdit, že účet neexistuje, a po souhlasu financí platbu zamítnout: `PATCH /{id}/status` s tělem `{"targetStatus":"REJECTED","rejectReason":"INVALID_ACCOUNT_NUMBER"}` (`rejectReason` je povinný; role `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_PAYMENTS`). Rozběhnutý pokus může zaúčtovat i po změně stavu, proto po skončení workflow ověřte zaúčtování znovu. Hodiny bookingu zůstanou po zamítnutí otevřené. Odepsání neúčtujte ručně.
+
+Pokud dohledání ukáže zaúčtování bez příjemce, platbu nezamítejte. Runbook ho stornuje a platbu ukončí jako `RETURNED`; příjemci zaplatí jen nová platba. Platba, která už je `SETTLED`, nemá žádný další přechod a eskaluje se.
 
 Externí převod se na příjemce nikdy neptá. Jeho odepsání nemá interního příjemce.
 

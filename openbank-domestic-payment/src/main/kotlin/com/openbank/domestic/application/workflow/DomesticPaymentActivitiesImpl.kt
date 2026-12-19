@@ -369,13 +369,7 @@ open class DomesticPaymentActivitiesImpl(
         // either way is worse than stopping. Recovering it is an operator action against the
         // scheme's own record — see the index the migration adds.
         if (!paymentRepository.claimSchemeDispatch(paymentId, Instant.now(clock))) {
-            log.errorf(
-                "Payment %s is VALIDATED but the scheme dispatch is already claimed — " +
-                    "NOT re-submitting (#4218). A clearing item may exist without a recorded " +
-                    "outcome; reconcile against the scheme before releasing this payment.",
-                paymentId,
-            )
-            return@vtx DomesticPaymentStatus.VALIDATED
+            return@vtx statusAfterRefusedClaim(paymentId)
         }
 
         // The catch covers the GATEWAY CALL ONLY (#4218). It used to wrap the status write below as
@@ -402,47 +396,73 @@ open class DomesticPaymentActivitiesImpl(
             return@vtx DomesticPaymentStatus.VALIDATED
         }
 
-        // Everything below is local bookkeeping of a verdict we already hold. It is deliberately
+        // What follows is local bookkeeping of a verdict we already hold. It is deliberately
         // NOT inside a catch: swallowing a failure here is exactly what merged "never submitted"
         // with "submitted, bookkeeping failed". Let it propagate — Temporal retries the activity,
         // and the marker above makes that retry safe.
-        run {
-            val (nextStatus, reason) = if (outcome.accepted) {
-                DomesticPaymentStatus.SENT_TO_CLEARING to null
-            } else {
-                DomesticPaymentStatus.REJECTED to rejectReasonFor(outcome.reasonCode)
-            }
-            val rejectDetail = if (nextStatus == DomesticPaymentStatus.REJECTED) rejectDetailFor(outcome) else null
-            // #16772: a verdict reached locally sent nothing, so the marker claimed above must not
-            // keep asserting a dispatch. Cleared before the status write: if that write fails,
-            // Temporal retries, re-claims, and the adapter answers the same local AC01 again.
-            if (!outcome.transmitted) paymentRepository.clearSchemeDispatch(paymentId)
-            val updated = payment.transitionTo(nextStatus, reason, rejectDetail, clock = clock)
-            val event = OutboxMessage(
-                aggregateId = updated.id,
-                eventType = PAYMENT_STATUS_CHANGED_EVENT,
-                payload = eventPublisher.statusChangedPayload(payment, updated),
-            )
-            if (outcome.accepted) {
-                // Commit the booking obligation before the next activity or any provider call.
-                bookingWrites.acceptForBooking(updated, event)
-            } else {
-                paymentRepository.update(updated, event)
-            }
-            if (nextStatus == DomesticPaymentStatus.REJECTED) {
-                notifyPaymentFailed(updated, reason)
-            }
-            nextStatus
-        }
+        recordSchemeVerdict(payment, outcome)
     }
 
-    /** #19345: nothing was sent, so no dispatch marker and no booking clock; the payer is told as for AC01. */
+    /** Writes the scheme's verdict and opens the booking obligation if it accepted. A failure here propagates. */
+    private suspend fun recordSchemeVerdict(
+        payment: DomesticPayment,
+        outcome: SchemeSubmissionOutcome,
+    ): DomesticPaymentStatus {
+        val (nextStatus, reason) = if (outcome.accepted) {
+            DomesticPaymentStatus.SENT_TO_CLEARING to null
+        } else {
+            DomesticPaymentStatus.REJECTED to rejectReasonFor(outcome.reasonCode)
+        }
+        val rejectDetail = if (nextStatus == DomesticPaymentStatus.REJECTED) rejectDetailFor(outcome) else null
+        // #16772: a verdict reached locally sent nothing, so the marker claimed above must not
+        // keep asserting a dispatch. Cleared before the status write: if that write fails,
+        // Temporal retries, re-claims, and the adapter answers the same local AC01 again.
+        if (!outcome.transmitted) paymentRepository.clearSchemeDispatch(payment.id)
+        val updated = payment.transitionTo(nextStatus, reason, rejectDetail, clock = clock)
+        val event = OutboxMessage(
+            aggregateId = updated.id,
+            eventType = PAYMENT_STATUS_CHANGED_EVENT,
+            payload = eventPublisher.statusChangedPayload(payment, updated),
+        )
+        if (outcome.accepted) {
+            // Commit the booking obligation before the next activity or any provider call.
+            bookingWrites.acceptForBooking(updated, event)
+        } else {
+            paymentRepository.update(updated, event)
+        }
+        if (nextStatus == DomesticPaymentStatus.REJECTED) {
+            notifyPaymentFailed(updated, reason)
+        }
+        return nextStatus
+    }
+
+    /** The claim is refused for a payment already claimed, or no longer VALIDATED: answer what the row says. */
+    private suspend fun statusAfterRefusedClaim(paymentId: UUID): DomesticPaymentStatus {
+        val status = paymentRepository.findById(paymentId)?.status
+            ?: error("Payment $paymentId not found after a refused dispatch claim")
+        if (status == DomesticPaymentStatus.VALIDATED) {
+            log.errorf(
+                "Payment %s is VALIDATED but the scheme dispatch is already claimed — " +
+                    "NOT re-submitting (#4218). A clearing item may exist without a recorded " +
+                    "outcome; reconcile against the scheme before releasing this payment.",
+                paymentId,
+            )
+        } else {
+            log.warnf("Payment %s became %s before its dispatch claim; not submitting", paymentId, status)
+        }
+        return status
+    }
+
+    /**
+     * #19345: nothing was sent, so no dispatch marker and no booking clock; the payer is told as for AC01.
+     * If another attempt claims the dispatch first, the write throws and the retry reads the row again.
+     */
     private suspend fun rejectUnknownPayee(payment: DomesticPayment): DomesticPaymentStatus {
         val verdict = SchemeSubmissionOutcome(accepted = false, reasonCode = "AC01", transmitted = false)
         val reason = rejectReasonFor(verdict.reasonCode)
         val updated =
             payment.transitionTo(DomesticPaymentStatus.REJECTED, reason, rejectDetailFor(verdict), clock = clock)
-        paymentRepository.update(
+        paymentRepository.rejectUndispatched(
             updated,
             OutboxMessage(
                 aggregateId = updated.id,
@@ -555,8 +575,8 @@ open class DomesticPaymentActivitiesImpl(
 // its intended class silently steals that annotation.
 
 /**
- * True only when the payee of an in-house payment definitely does not exist: account-service answered 404,
- * or the coordinates denote no issuable account (#19345).
+ * True only when the payee of an in-house payment definitely does not exist: account-service said so, or the
+ * coordinates denote no issuable account (#19345).
  *
  * No answer is never "does not exist". It is not a failure of the activity either: submitScheme gets three
  * attempts within about six seconds and nothing re-drives a VALIDATED payment, so failing here would strand

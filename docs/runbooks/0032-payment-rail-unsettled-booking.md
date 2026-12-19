@@ -245,25 +245,58 @@ $T workflow describe --workflow-id "domestic-payment-$ID"
 
 | Last failure of the pending `SettlePayment` | Outcome | What to do |
 |---|---|---|
-| `account-service did not resolve the payee`, or a timeout | `payee-lookup-unavailable` (a timeout is not counted) | Restore account-service. The next retry completes the payment. Do not reject it. |
+| `account-service did not resolve the payee` | `payee-lookup-unavailable` | account-service gave no usable answer. A 404 without the code `ACCOUNT_NOT_FOUND` (wrong route, gateway) counts as that too. Restore it. The next retry completes the payment. Do not reject it. |
+| `settlement attempt failed (TimeoutException)` | none | account-service or transaction-service did not answer within 8 seconds. Check both. The attempt may have booked, so run P2. Do not reject it because of a timeout. |
 | `the payee's account does not exist`, or `denote no issuable account` | `payee-unresolved` | Continue with P2. |
 
-**P2 — run step 1 for `domestic-settlement-<paymentId>`.** If there is a row, use the table in step 2 and do
-not reject. Without a `target_account_id` the payer was debited and the payee was not credited: **reverse**
-it (section 4) after finance agrees.
+P2 and P3 need these columns. Read-only, on `domestic-payment-db`:
 
-**P3 — confirm that the account is really absent.** Read-only, on `accounts-db`:
+```sql
+SELECT status, transfer_scope, debtor_account_id, creditor_bank_code, creditor_account_number
+FROM domestic_payments WHERE payment_id = '<paymentId>';
+```
+
+**P2 — run step 1 for `domestic-settlement-<paymentId>`.**
+
+- **No row:** continue with P3.
+- **A row with a `target_account_id`, or one that is not `COMPLETED`:** use the table in step 2. Do not reject.
+- **A `COMPLETED` row without a `target_account_id`:** the payer was debited and nobody was credited. Waiting
+  does not help, because the key answers with this booking forever and it never matches. Do not reject. With
+  finance's agreement on a ticket:
+  1. **Reverse** it (section 4). This puts the money back on the payer's account. The key stays used, so no
+     retry can book the payment again.
+  2. Read the payment's `status` again (query above).
+     - `SENT_TO_CLEARING`: set it to `RETURNED`, with the call in P4 and the body
+       `{"targetStatus":"RETURNED"}`. This is the final status for money that left the payer and came back.
+       The workflow ends at its next attempt.
+     - `SETTLED` (booked by a version before #19345): **stop here and escalate** to the domestic rail owner
+       and finance. `SETTLED` is final, no transition leaves it, and the payment keeps saying that it was
+       paid. Do not edit the row by hand.
+  3. The payee has received nothing and this payment will never pay them. Only a new payment ordered by the
+     payer does. Have the payer told: this service sends no notification for `RETURNED`.
+  4. Continue with "Closing a corrected payment".
+
+**P3 — confirm that the account is really absent.** account-service finds an account by `account_number`, which
+holds the whole IBAN. The column `iban` is never filled, so do not use it. Read-only, on `accounts-db`:
 
 ```bash
 kubectl cnpg psql accounts-db -n accounts -- -d openbank_accounts
 ```
 
 ```sql
--- The payee's coordinates from the payment row: bank code (4 digits), prefix (6) and number (10), zero-padded.
-SELECT id, status FROM accounts WHERE substr(iban, 5) = '<bankCode><prefix><number>';
+-- a) Control: the payer's account, which exists (debtor_account_id of the payment).
+SELECT id, status, substr(account_number, 5) AS coordinates FROM accounts WHERE id = '<debtor_account_id>';
+
+-- b) Run this twice: first with the coordinates that a) returned, then with the payee's.
+--    The payee's come from the payment row: bank code (4 digits), prefix (6) and number (10), zero-padded.
+SELECT id, status FROM accounts WHERE substr(account_number, 5) = '<bankCode><prefix><number>';
 ```
 
-If there is a row, the account exists: do not reject, find out why the lookup answers 404.
+- **a) returns no row, or b) does not find the payer's account:** the check itself does not work (wrong
+  database, role or format). **Stop. Do not reject.**
+- **b) finds the payee's account, in any status:** it exists. Do not reject, find out why the lookup does not
+  find it.
+- **b) finds the payer's account and not the payee's:** the account is absent. Continue with P4.
 
 **P4 — reject it, with finance's agreement on a ticket,** because the payment has passed the scheme step.
 The caller needs `ROLE_OPERATOR`, `ROLE_ADMIN` or `ROLE_PAYMENTS`. `rejectReason` is mandatory. The customer
@@ -286,7 +319,11 @@ flight, and that attempt can still book the money of a payment that now reads `R
 P4 (the limit of one attempt). Then run step 1:
 
 - **No row:** nothing was booked. Continue with "Closing a corrected payment".
-- **A row:** the money moved on a rejected payment. **Reverse** it (section 4) and record it on the ticket.
+- **A row without a `target_account_id`:** the payer was debited. **Reverse** it (section 4) and record it on
+  the ticket. The payment stays `REJECTED`.
+- **A row with a `target_account_id`:** the payee was paid on a payment that now reads `REJECTED`, and
+  `REJECTED` is final. A reversal would refund the payer and leave the payee's credit in place (section 4).
+  **Stop and escalate** to finance and the domestic rail owner.
 
 Never book the debit by hand.
 
@@ -299,6 +336,7 @@ SELECT replace(k.idempotency_key, 'domestic-settlement-', '') AS payment_id, t.i
 FROM transaction_idempotency_keys k
 JOIN transactions t ON t.id = k.transaction_id AND t.booking_date = k.booking_date
 WHERE k.idempotency_key LIKE 'domestic-settlement-%' AND t.target_account_id IS NULL
+  AND t.status = 'COMPLETED'
   AND t.initiated_at >= '<start of the period to check>';
 ```
 
@@ -309,8 +347,8 @@ SELECT payment_id, status, transfer_scope FROM domestic_payments
 WHERE transfer_scope IN ('OWN_ACCOUNTS', 'INTERNAL_CLIENT') AND payment_id IN (<the payment ids above>);
 ```
 
-Every row here is a payment that debited the payer and credited nobody. Take it to finance and **reverse** it
-(section 4). Start the period before the rollout to find older cases as well.
+Every row here is a payment that debited the payer and credited nobody. Follow the third case of P2 for each.
+Start the period before the rollout to find older cases as well.
 
 ### SWIFT outbound booking
 
@@ -487,6 +525,10 @@ FROM transaction_idempotency_keys k JOIN transactions t ON t.id = k.transaction_
 WHERE k.idempotency_key = 'ops-reverse-<transactionId>';
 SELECT status FROM transactions WHERE id = '<transactionId>';
 ```
+
+A reversal returns the money to the payer only. It debits the bank's clearing account, not the payee, unless
+both accounts are booked in branch mode. So never reverse a booking that credited a payee (`target_account_id`
+is set) without finance: the payee would keep the money.
 
 **Reconcile** means recording the decision with finance against the payment id, the key and the
 transaction row from step 1: either "booked correctly (historical labels)", or "corrected by journal

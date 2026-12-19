@@ -10,10 +10,10 @@ import java.util.UUID
 sealed interface AccountIdLookup {
     data class Found(val accountId: UUID) : AccountIdLookup
 
-    /** account-service answered 404: it holds no account with this IBAN. */
+    /** account-service answered 404 `ACCOUNT_NOT_FOUND`: it holds no account with this IBAN. */
     data object NotFound : AccountIdLookup
 
-    /** No usable answer (another HTTP error, a transport failure, a malformed body): nothing is known. */
+    /** No usable answer (any other 404 or HTTP error, a transport failure, a malformed body): nothing is known. */
     data object Unavailable : AccountIdLookup
 }
 

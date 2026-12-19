@@ -21,6 +21,7 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
+import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.math.BigDecimal
@@ -65,6 +66,18 @@ data class AccountBalanceDto(
 )
 
 private const val HTTP_NOT_FOUND = 404
+
+/** The code account-service gives when it looked and holds no such account. */
+private const val ACCOUNT_NOT_FOUND = "ACCOUNT_NOT_FOUND"
+
+data class AccountErrorDto(val code: String? = null)
+
+/**
+ * A bare 404 can also come from a wrong route, a gateway or an ownership refusal. Only the code proves that
+ * account-service looked (#19345); an unreadable body proves nothing.
+ */
+private fun Response.saysAccountNotFound(): Boolean = status == HTTP_NOT_FOUND &&
+    runCatching { readEntity(AccountErrorDto::class.java)?.code }.getOrNull() == ACCOUNT_NOT_FOUND
 
 /**
  * What an account lookup says about standing. A response with no `standing`, or a `standing` with
@@ -173,7 +186,7 @@ class AccountServiceClient(
     } catch (ex: CancellationException) {
         throw ex
     } catch (ex: jakarta.ws.rs.WebApplicationException) {
-        if (ex.response.status == HTTP_NOT_FOUND) {
+        if (ex.response.saysAccountNotFound()) {
             AccountIdLookup.NotFound
         } else {
             log.warnf("Account id lookup failed with HTTP %d", ex.response.status)

@@ -288,6 +288,10 @@ class DomesticTransactionClientWorkerThreadIT {
         Stub.body = body(UUID.randomUUID())
         val payment = payment(DomesticTransferScope.INTERNAL_CLIENT)
         val unavailable = listOf(401, 429, 500, 503).associate { "HTTP $it" to Stub.json(it, "{}") } + mapOf(
+            "a 404 without a code" to Stub.json(404, """{"error":"Account not found"}"""),
+            "a 404 with another code" to Stub.json(404, """{"code":"NOT_FOUND"}"""),
+            "a 404 that is not JSON" to Stub.json(404, "<html>ACCOUNT_NOT_FOUND</html>"),
+            "a 404 without a body" to { exchange: HttpExchange -> exchange.sendResponseHeaders(404, -1) },
             "an id that is not a UUID" to Stub.json(200, """{"id":"not-a-uuid","partyId":"${UUID.randomUUID()}"}"""),
             "a body without an id" to Stub.json(200, "{}"),
             "a dropped connection" to { _: HttpExchange -> },
@@ -336,7 +340,10 @@ class DomesticTransactionClientWorkerThreadIT {
     fun `an in-house payment whose payee account does not exist is refused, not booked debit-only`() {
         Stub.status = 201
         Stub.body = body(UUID.randomUUID())
-        Stub.accountAnswer = Stub.json(404, """{"code":"NOT_FOUND"}""")
+        Stub.accountAnswer = Stub.json(
+            404,
+            """{"traceId":"t","status":404,"code":"ACCOUNT_NOT_FOUND","message":"No account","details":[]}""",
+        )
 
         assertThat(settleFails(payment(DomesticTransferScope.INTERNAL_CLIENT)))
             .isInstanceOf(SettlementUnavailableException::class.java)

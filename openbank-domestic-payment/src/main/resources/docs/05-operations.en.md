@@ -93,20 +93,22 @@ The attempt counter alone does not establish durable age or reconciliation. The 
 
 An in-house transfer (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) is booked with the payee's account or not at all. account-service is asked for that account twice.
 
-**Before submission to the scheme.** If the account does not exist (404), or the coordinates denote no issuable Czech account, the payment is `REJECTED` with `INVALID_ACCOUNT_NUMBER`. Nothing is sent or booked, no booking clock opens, and the customer is notified. If account-service gives no answer, the payment is not rejected; it goes on and settlement asks again.
+**Before submission to the scheme.** If account-service answers that it does not hold the account (404 with the code `ACCOUNT_NOT_FOUND`), or the coordinates denote no issuable Czech account, the payment is `REJECTED` with `INVALID_ACCOUNT_NUMBER`. Nothing is sent or booked, no booking clock opens, and the customer is notified. If account-service gives no answer, the payment is not rejected; it goes on and settlement asks again.
 
 **At settlement**, before the booking is requested:
 
 | Answer | Outcome counted | What happens |
 |---|---|---|
 | Account found | none | One booking: payer debited, payee credited. |
-| Any error except 404, a refused or dropped connection, an unreadable answer | `payee-lookup-unavailable` | This attempt requests no booking. Temporal asks again with growing pauses, at most 5 minutes apart, for up to 7 days. The payment completes on its own once account-service answers. |
+| Any other error, including a 404 without that code, a refused or dropped connection, an unreadable answer | `payee-lookup-unavailable` | This attempt requests no booking. Temporal asks again with growing pauses, at most 5 minutes apart, for up to 7 days. The payment completes on its own once account-service answers. |
 | No answer within the 8-second limit of one attempt | none (the attempt is cancelled) | This attempt requests no booking. Two more attempts follow at once, then Temporal retries as above. |
-| 404, or coordinates that denote no issuable Czech account | `payee-unresolved` | This attempt requests no booking. The same retries run, but they succeed only if the account appears. |
+| 404 `ACCOUNT_NOT_FOUND`, or coordinates that denote no issuable Czech account | `payee-unresolved` | This attempt requests no booking. The same retries run, but they succeed only if the account appears. |
 
 The outcome describes one attempt. An earlier attempt, or a pod of an older version, may have booked under the same key, so only a lookup of `domestic-settlement-<paymentId>` in transaction-service shows whether the money moved. While nothing is booked, the payer is not debited and transaction-service holds no cover: the payment stays `SENT_TO_CLEARING` and the payer can still spend the money. `DomesticPaymentBookingUnsettled` fires after 1h in both cases, whatever the outcome label.
 
 For `payee-unresolved`, follow "In-house payment whose payee is not resolved" in runbook 0032. It covers finding the payment, checking for a booking, confirming that the account is absent, and the rejection with finance's agreement: `PATCH /{id}/status` with `{"targetStatus":"REJECTED","rejectReason":"INVALID_ACCOUNT_NUMBER"}` (`rejectReason` is mandatory; roles `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_PAYMENTS`). An attempt in flight can still book after the status change, so check for a booking again once the workflow has ended. The booking clock stays open after the rejection. Do not book the debit by hand.
+
+If the lookup shows a booking without a payee, do not reject. The runbook reverses it and ends the payment as `RETURNED`; the payee is paid only by a new payment. A payment that already reads `SETTLED` has no transition left and is escalated.
 
 An external transfer never asks this question. Its debit has no internal payee.
 
