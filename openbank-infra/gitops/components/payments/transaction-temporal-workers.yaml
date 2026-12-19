@@ -463,6 +463,8 @@ spec:
           value: payment-execution
         - name: OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID
           value: b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
+        - name: QUARKUS_FLYWAY_MIGRATE_AT_START
+          value: 'false'
         startupProbe:
           tcpSocket:
             port: management
