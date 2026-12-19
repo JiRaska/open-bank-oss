@@ -106,6 +106,13 @@ still counts. A SWIFT row with `ordering_customer_account_id IS NULL` never call
 counter does not count it. Neither does a stored value date that no longer parses. Both hold the clock
 open, so the age alert is the only thing that sees them. Step 1 then finds no row.
 
+**`DOMESTIC_CZK` with `payee-lookup-unavailable` or `payee-unresolved` means no booking was requested.**
+Settlement of an in-house transfer asks account-service for the payee's account first and books nothing
+without it, so the payer is not debited and step 1 finds no row. For `payee-lookup-unavailable`, restore
+account-service; the next Temporal retry completes the payment. For `payee-unresolved`, retrying helps
+only if the account appears. Once step 1 confirms there is no row and finance agrees (the payment has
+passed the scheme step), move it to `REJECTED` through the status endpoint and then follow "Closing a corrected payment". Never book the debit by hand.
+
 ## 1. Query transaction-service by key
 
 transaction-service has no REST lookup by idempotency key, so read its database. Read-only:
@@ -128,7 +135,7 @@ Compare the row with the payment row from step 0. The rail sends:
 | Rail | type | source | target | rail | instructionType |
 |---|---|---|---|---|---|
 | sepa-payment | `TRANSFER` | `debtor_account_id` | none | `SEPA_CT` (SCT) / `SEPA_INST` (SCT_INST) | `ONE_OFF` |
-| domestic-payment | `DEBIT` | `debtor_account_id` | payee account for an in-house payee, else none | `DOMESTIC` | `ONE_OFF` |
+| domestic-payment | `DEBIT` | `debtor_account_id` | payee account for an in-house payee (never none), else none | `DOMESTIC` | `ONE_OFF` |
 | swift-service | `DEBIT` | `ordering_customer_account_id` | none | `SWIFT` | `ONE_OFF` |
 
 Amount and currency must equal the payment's exactly (for SWIFT, `amount_minor_units` divided by the

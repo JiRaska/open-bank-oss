@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.infrastructure.client
 
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.oidc.client.OidcClient
@@ -37,7 +38,7 @@ class AccountServiceClientLogPrivacyTest {
         val records = captureAccountClientLogs {
             runBlocking {
                 assertThat(client.findPartyByIban(ATTACKER_IBAN)).isNull()
-                assertThat(client.findAccountIdByIban(ATTACKER_IBAN)).isNull()
+                assertThat(client.findAccountIdByIban(ATTACKER_IBAN)).isEqualTo(AccountIdLookup.Unavailable)
             }
         }
 
@@ -60,7 +61,7 @@ class AccountServiceClientLogPrivacyTest {
             runBlocking {
                 assertThat(client.findPartyByIban(ATTACKER_IBAN)).isNull()
                 assertThat(client.findPartyByAccountId(accountId)).isNull()
-                assertThat(client.findAccountIdByIban(ATTACKER_IBAN)).isNull()
+                assertThat(client.findAccountIdByIban(ATTACKER_IBAN)).isEqualTo(AccountIdLookup.Unavailable)
             }
         }
 

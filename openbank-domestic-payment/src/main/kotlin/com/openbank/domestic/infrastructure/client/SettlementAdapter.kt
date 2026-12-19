@@ -11,6 +11,7 @@ import com.openbank.clients.transaction.TransactionCompletionUncertainException
 import com.openbank.clients.transaction.TransactionHttpException
 import com.openbank.clients.transaction.model.InitiateTransactionRequest
 import com.openbank.clients.transaction.model.TransactionResponse
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.SettlementOutcome
 import com.openbank.domestic.application.port.out.SettlementPort
@@ -43,6 +44,9 @@ import java.util.UUID
  *    transaction-service replays a repeated key as 201 with the existing transaction, so the payment-scoped
  *    `domestic-settlement-<paymentId>` key is what keeps every retry from booking twice;
  *  - an unreadable or non-final 2xx is completion-UNCERTAIN and retried under that same key.
+ *
+ * An in-house transfer is booked two-sided or not at all (#19345): until account-service names the payee's
+ * account, no booking is requested, because the key above would make a one-sided booking permanent.
  *
  * The bearer comes from the named `m2m` oidc-client filter on [TransactionServiceClient] (#13224).
  */
@@ -198,30 +202,30 @@ class SettlementAdapter(
     }
 
     /**
-     * Resolve the payee's internal accountId for an in-house transfer (OWN_ACCOUNTS / INTERNAL_CLIENT),
-     * or null for external transfers / when it cannot be resolved (then the booking stays one-sided
-     * and the debit lands in cash-clearing as before — best-effort, never blocks settlement).
+     * The payee's account id for an in-house transfer (OWN_ACCOUNTS / INTERNAL_CLIENT); null only for an
+     * external transfer, where the money leaves the bank. An in-house payee that is not resolved refuses
+     * BEFORE the booking request. The refusal aborts the in-process [Retry]; the activity's own retry
+     * policy asks again, so an outage only delays the payment.
      */
     private suspend fun resolveInternalCreditorAccountId(payment: DomesticPayment): UUID? {
         if (!isInHouse(payment)) return null
         val iban = toCzIban(payment.creditorAccountNumber, payment.creditorBankCode)
-            ?: run {
-                log.warnf(
-                    "Cannot derive creditor IBAN for internal payment %s (acct=%s bank=%s)",
-                    payment.id,
-                    payment.creditorAccountNumber,
-                    payment.creditorBankCode,
-                )
-                return null
-            }
-        return accountLookup.findAccountIdByIban(iban).also {
-            if (it == null) {
-                log.warnf(
-                    "Internal payment %s: creditor account %s unresolved — booking debit-only",
-                    payment.id,
-                    iban,
-                )
-            }
+            ?: refuse(
+                PAYEE_UNRESOLVED,
+                "In-house payment ${payment.id}: the payee's coordinates denote no issuable account; nothing booked",
+            )
+        return when (val payee = accountLookup.findAccountIdByIban(iban)) {
+            is AccountIdLookup.Found -> payee.accountId
+
+            AccountIdLookup.NotFound -> refuse(
+                PAYEE_UNRESOLVED,
+                "In-house payment ${payment.id}: the payee's account does not exist; nothing booked",
+            )
+
+            AccountIdLookup.Unavailable -> refuse(
+                PAYEE_LOOKUP_UNAVAILABLE,
+                "In-house payment ${payment.id}: account-service did not resolve the payee; nothing booked",
+            )
         }
     }
 
@@ -260,7 +264,17 @@ class SettlementAdapter(
         const val CONFLICT = "conflict"
         const val UNEXPECTED_STATUS = "unexpected-status"
         const val TRANSPORT_ERROR = "transport-error"
-        val UNSETTLED_OUTCOMES = setOf(MISMATCH, FAILED_REPLAY, CONFLICT, UNEXPECTED_STATUS, TRANSPORT_ERROR)
+        const val PAYEE_UNRESOLVED = "payee-unresolved"
+        const val PAYEE_LOOKUP_UNAVAILABLE = "payee-lookup-unavailable"
+        val UNSETTLED_OUTCOMES = setOf(
+            MISMATCH,
+            FAILED_REPLAY,
+            CONFLICT,
+            UNEXPECTED_STATUS,
+            TRANSPORT_ERROR,
+            PAYEE_UNRESOLVED,
+            PAYEE_LOOKUP_UNAVAILABLE,
+        )
         const val HTTP_CREATED = 201
         const val HTTP_CONFLICT = 409
         const val CONFIRMED_STATUS = "COMPLETED"

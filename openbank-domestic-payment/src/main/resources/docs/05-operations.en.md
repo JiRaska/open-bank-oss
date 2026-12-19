@@ -83,11 +83,28 @@ These clocks are separate from payment creation, clearing dispatch, refunds and 
 
 ### Unsettled internal booking outcomes
 
-`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` counts unsuccessful transaction-service attempts. Its Micrometer name is `openbank.payment.unsettled`. The bounded outcomes are `mismatch`, `failed-replay`, `conflict`, `unexpected-status` and `transport-error`; five zero series are registered before any attempt. Retries count as separate attempts, not unique payments. Cancellation and matched successful responses do not increment it. `failed-replay` denotes a decoded FAILED response, not proof that this call was a replay. The metric rail label is `DOMESTIC_CZK`; the transaction request still uses `rail=DOMESTIC` and `instructionType=ONE_OFF`.
+`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` counts unsuccessful settlement attempts. Its Micrometer name is `openbank.payment.unsettled`. The bounded outcomes are `mismatch`, `failed-replay`, `conflict`, `unexpected-status` and `transport-error` for the transaction-service call, and `payee-lookup-unavailable` and `payee-unresolved` for an in-house payee that was not resolved; seven zero series are registered before any attempt. Retries count as separate attempts, not unique payments. Cancellation and matched successful responses do not increment it. `failed-replay` denotes a decoded FAILED response, not proof that this call was a replay. The metric rail label is `DOMESTIC_CZK`; the transaction request still uses `rail=DOMESTIC` and `instructionType=ONE_OFF`.
 
 Settlement requires HTTP 201, a COMPLETED transaction with an id, and a match to the submitted type, account identities, amount, currency, rail and instruction type. A failed or uncertain attempt does not advance the payment from SENT_TO_CLEARING to SETTLED. The existing provider resilience and Temporal activity policies may retry; this counter does not change those policies or count the outer exception wrapper again. Preserve `domestic-settlement-<paymentId>` during investigation: a 409 or uncertain response is not proof that no booking occurred. Establish the transaction outcome through approved reconciliation tooling before corrective action; do not rotate the key or use a new booking POST as a lookup.
 
 The attempt counter alone does not establish durable age or reconciliation. The separate tracked booking clock above adds partial durable coverage, not a public transaction lookup by idempotency key or a recovery endpoint; the age alert is below. The existing stranded-payment gauge remains unchanged and does not establish those missing guarantees. Neither a zero counter nor a successful local build proves reconciliation or deployment readiness.
+
+### In-house transfer whose payee is not resolved
+
+An in-house transfer (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) is booked with the payee's account or not at all. Settlement asks account-service for that account before it requests the booking:
+
+| Answer | Outcome counted | What happens |
+|---|---|---|
+| Account found | none | One booking: payer debited, payee credited. |
+| Any error except 404, a refused or dropped connection, an unreadable answer | `payee-lookup-unavailable` | Nothing is booked. Temporal asks again with growing pauses, at most 5 minutes apart, for up to 7 days. The payment completes on its own once account-service answers. |
+| No answer within the 8-second limit of one attempt | none (the attempt is cancelled) | Nothing is booked. Two more attempts follow at once, then Temporal retries as above. |
+| 404, or coordinates that denote no issuable Czech account | `payee-unresolved` | Nothing is booked. The same retries run, but they succeed only if the account appears. |
+
+While nothing is booked, the payer is not debited and transaction-service holds no cover: the payment stays `SENT_TO_CLEARING` and the payer can still spend the money. `DomesticPaymentBookingUnsettled` fires after 1h in both cases, whatever the outcome label.
+
+For `payee-unresolved`, first confirm with account-service that the account does not exist and that no transaction exists under `domestic-settlement-<paymentId>`. The payment has already passed the scheme step, so agree the rejection with finance. Then end it with `PATCH /{id}/status` to `REJECTED`; the next settlement attempt sees that status, books nothing and ends the workflow. The booking clock stays open, so silence the alert as runbook 0032 describes. Do not book the debit by hand.
+
+An external transfer never asks this question. Its debit has no internal payee.
 
 ### Payments stuck in RECEIVED
 

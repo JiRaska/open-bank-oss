@@ -15,6 +15,7 @@ import com.openbank.domestic.infrastructure.client.SettlementAdapter
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import com.openbank.libs.vertx.runOnSafeVertxContext
+import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
@@ -33,7 +34,9 @@ import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -43,7 +46,8 @@ import java.util.concurrent.TimeUnit
  * endpoint) and the REAL adapter from a plain non-Vert.x thread, through the same wrapper every activity
  * uses (`DomesticPaymentActivitiesImpl.vtx` = `runOnSafeVertxContext`), and asserts what
  * reaches the wire: the m2m bearer, minted by the filter. It also drives real HTTP 409 / 202 / non-final /
- * mismatched answers through the real Quarkus client (#13217, #13225).
+ * mismatched answers through the real Quarkus client (#13217, #13225), and the in-house payee lookup
+ * through the real account-service client (#19345).
  */
 @QuarkusTest
 @TestProfile(DomesticTransactionClientWorkerThreadIT.OidcEnabled::class)
@@ -64,6 +68,7 @@ class DomesticTransactionClientWorkerThreadIT {
 
     class Stub : QuarkusTestResourceLifecycleManager {
         private var server: HttpServer? = null
+        private val workers = Executors.newCachedThreadPool()
 
         override fun start(): Map<String, String> {
             val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -77,7 +82,7 @@ class DomesticTransactionClientWorkerThreadIT {
                 exchange.close()
             }
             http.createContext("/api/v1/transactions") { exchange ->
-                exchange.requestBody.readAllBytes()
+                bookings += String(exchange.requestBody.readAllBytes())
                 authorizations += exchange.requestHeaders.getFirst("Authorization") ?: "<none>"
                 val bytes = body.toByteArray()
                 exchange.responseHeaders.add("Content-Type", "application/json")
@@ -85,6 +90,13 @@ class DomesticTransactionClientWorkerThreadIT {
                 if (bytes.isNotEmpty()) exchange.responseBody.write(bytes)
                 exchange.close()
             }
+            http.createContext("/api/v1/accounts/iban/") { exchange ->
+                accountLookups += exchange.requestURI.path.substringAfterLast('/')
+                accountAnswer(exchange)
+                exchange.close()
+            }
+            // Not the default single dispatcher thread: one test keeps a lookup waiting.
+            http.executor = workers
             http.start()
             server = http
             val base = "http://127.0.0.1:${http.address.port}"
@@ -94,11 +106,15 @@ class DomesticTransactionClientWorkerThreadIT {
                     "quarkus.oidc-client.${client}discovery-enabled" to "false",
                     "quarkus.oidc-client.${client}token-path" to "/token",
                 )
-            }.toMap() + mapOf("quarkus.rest-client.transaction-service.url" to base)
+            }.toMap() + mapOf(
+                "quarkus.rest-client.transaction-service.url" to base,
+                "quarkus.rest-client.account-service.url" to base,
+            )
         }
 
         override fun stop() {
             server?.stop(0)
+            workers.shutdownNow()
         }
 
         companion object {
@@ -108,6 +124,20 @@ class DomesticTransactionClientWorkerThreadIT {
             @Volatile var status = 201
 
             @Volatile var body = "{}"
+
+            /** The JSON bodies of the booking requests that reached transaction-service. */
+            val bookings = CopyOnWriteArrayList<String>()
+            val accountLookups = CopyOnWriteArrayList<String>()
+
+            /** How account-service answers the IBAN lookup; answering nothing drops the connection. */
+            @Volatile var accountAnswer: (HttpExchange) -> Unit = {}
+
+            fun json(status: Int, body: String): (HttpExchange) -> Unit = { exchange ->
+                val bytes = body.toByteArray()
+                exchange.responseHeaders.add("Content-Type", "application/json")
+                exchange.sendResponseHeaders(status, bytes.size.toLong())
+                exchange.responseBody.write(bytes)
+            }
         }
     }
 
@@ -119,10 +149,12 @@ class DomesticTransactionClientWorkerThreadIT {
     @BeforeEach
     fun reset() {
         Stub.authorizations.clear()
+        Stub.bookings.clear()
+        Stub.accountLookups.clear()
     }
 
-    /** EXTERNAL scope: a debit-only booking, so no account-service lookup is involved. */
-    private fun payment() = DomesticPayment(
+    /** EXTERNAL scope by default: a debit-only booking, so no account-service lookup is involved. */
+    private fun payment(scope: DomesticTransferScope = DomesticTransferScope.EXTERNAL) = DomesticPayment(
         id = UUID.randomUUID(),
         idempotencyKey = "worker-thread-it",
         status = DomesticPaymentStatus.SENT_TO_CLEARING,
@@ -139,7 +171,7 @@ class DomesticTransactionClientWorkerThreadIT {
         constantSymbol = null,
         messageForPayee = "Worker thread IT",
         priority = DomesticPaymentPriority.STANDARD,
-        transferScope = DomesticTransferScope.EXTERNAL,
+        transferScope = scope,
         technicalAccountCode = null,
         statementLabel = null,
         endToEndId = "DOM-WORKER-001",
@@ -151,8 +183,9 @@ class DomesticTransactionClientWorkerThreadIT {
         updatedAt = Instant.now(),
     )
 
-    private fun body(id: UUID, status: String = "COMPLETED", currency: String = "CZK") =
+    private fun body(id: UUID, status: String = "COMPLETED", currency: String = "CZK", target: UUID? = null) =
         """{"id":"$id","status":"$status","type":"DEBIT","sourceAccountId":"$debtor","amount":500.00,""" +
+            target?.let { """"targetAccountId":"$it",""" }.orEmpty() +
             """"currencyCode":"$currency","rail":"DOMESTIC","instructionType":"ONE_OFF","valueDate":"2026-01-20"}"""
 
     /** Runs [block] the way a Temporal activity does: a plain SDK-owned thread, then the activity wrapper. */
@@ -167,14 +200,14 @@ class DomesticTransactionClientWorkerThreadIT {
             }
         }, "temporal-activity-like-worker").start()
         return try {
-            result.get(30, TimeUnit.SECONDS)
+            result.get(WORKER_WAIT_SECONDS, TimeUnit.SECONDS)
         } catch (e: ExecutionException) {
             throw e.cause ?: e
         }
     }
 
-    private fun settleFails(): Throwable =
-        runCatching { onWorkerThread { settlement.settle(payment()) } }.exceptionOrNull()
+    private fun settleFails(payment: DomesticPayment = payment()): Throwable =
+        runCatching { onWorkerThread { settlement.settle(payment) } }.exceptionOrNull()
             ?: error("settle() unexpectedly succeeded")
 
     @Test
@@ -188,6 +221,7 @@ class DomesticTransactionClientWorkerThreadIT {
         assertThat(outcome.settled).isTrue()
         assertThat(outcome.transactionId).isEqualTo(txId)
         assertThat(Stub.authorizations).containsExactly("Bearer ${Stub.M2M_TOKEN}")
+        assertThat(Stub.accountLookups).describedAs("an external transfer asks nothing about the payee").isEmpty()
     }
 
     @Test
@@ -229,5 +263,86 @@ class DomesticTransactionClientWorkerThreadIT {
 
         assertThat(settleFails()).isInstanceOf(SettlementUnavailableException::class.java)
             .hasMessageContaining("does not match")
+    }
+
+    /** account-service recovered: the SAME payment, as Temporal re-presents it, is booked once and two-sided. */
+    private fun assertBookedOnceAfterRecovery(payment: DomesticPayment) {
+        val payee = UUID.randomUUID()
+        val txId = UUID.randomUUID()
+        Stub.accountAnswer = Stub.json(200, """{"id":"$payee","partyId":"${UUID.randomUUID()}"}""")
+        Stub.status = 201
+        Stub.body = body(txId, target = payee)
+
+        val outcome = onWorkerThread { settlement.settle(payment) }
+
+        assertThat(outcome.transactionId).isEqualTo(txId)
+        assertThat(Stub.bookings).hasSize(1)
+        assertThat(Stub.bookings.single())
+            .contains(""""targetAccountId":"$payee"""", """"idempotencyKey":"domestic-settlement-${payment.id}"""")
+    }
+
+    @Test
+    fun `an in-house payment is not booked while account-service cannot answer, then once and two-sided`() {
+        // The stub would accept a debit-only booking, so only the refusal to send one keeps this test green.
+        Stub.status = 201
+        Stub.body = body(UUID.randomUUID())
+        val payment = payment(DomesticTransferScope.INTERNAL_CLIENT)
+        val unavailable = listOf(401, 429, 500, 503).associate { "HTTP $it" to Stub.json(it, "{}") } + mapOf(
+            "an id that is not a UUID" to Stub.json(200, """{"id":"not-a-uuid","partyId":"${UUID.randomUUID()}"}"""),
+            "a body without an id" to Stub.json(200, "{}"),
+            "a dropped connection" to { _: HttpExchange -> },
+        )
+
+        unavailable.forEach { (answer, behaviour) ->
+            Stub.accountAnswer = behaviour
+            Stub.accountLookups.clear()
+
+            assertThat(settleFails(payment)).describedAs(answer)
+                .isInstanceOf(SettlementUnavailableException::class.java)
+                .hasMessageContaining("did not resolve the payee")
+            assertThat(Stub.accountLookups).describedAs(answer).isNotEmpty()
+            assertThat(Stub.bookings).describedAs(answer).isEmpty()
+        }
+
+        assertBookedOnceAfterRecovery(payment)
+    }
+
+    /** Runs for the adapter's whole in-process budget: three attempts of eight seconds. */
+    @Test
+    fun `an in-house payment is not booked when the payee lookup times out, then once and two-sided`() {
+        Stub.status = 201
+        Stub.body = body(UUID.randomUUID())
+        val payment = payment(DomesticTransferScope.INTERNAL_CLIENT)
+        val release = CountDownLatch(1)
+        Stub.accountAnswer = { exchange ->
+            release.await()
+            Stub.json(503, "{}")(exchange)
+        }
+
+        try {
+            assertThat(settleFails(payment)).isInstanceOf(SettlementUnavailableException::class.java)
+            assertThat(Stub.bookings).isEmpty()
+        } finally {
+            release.countDown()
+        }
+
+        assertBookedOnceAfterRecovery(payment)
+    }
+
+    @Test
+    fun `an in-house payment whose payee account does not exist is refused, not booked debit-only`() {
+        Stub.status = 201
+        Stub.body = body(UUID.randomUUID())
+        Stub.accountAnswer = Stub.json(404, """{"code":"NOT_FOUND"}""")
+
+        assertThat(settleFails(payment(DomesticTransferScope.INTERNAL_CLIENT)))
+            .isInstanceOf(SettlementUnavailableException::class.java)
+            .hasMessageContaining("does not exist")
+        assertThat(Stub.accountLookups).hasSize(1)
+        assertThat(Stub.bookings).isEmpty()
+    }
+
+    private companion object {
+        const val WORKER_WAIT_SECONDS = 60L
     }
 }

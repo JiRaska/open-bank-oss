@@ -83,11 +83,28 @@ Tyto hodiny se liší od vytvoření platby, clearingu, refundů i původního g
 
 ### Nevyřešené výsledky interního zaúčtování
 
-`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` počítá neúspěšné pokusy vůči transaction-service. Název v Micrometeru je `openbank.payment.unsettled`. Povolené výsledky jsou `mismatch`, `failed-replay`, `conflict`, `unexpected-status` a `transport-error`; všech pět řad se registruje s nulou před prvním pokusem. Opakované pokusy se počítají samostatně, nejde o počet unikátních plateb. Zrušení coroutine ani úspěšná odpovídající reakce čítač nezvyšují. `failed-replay` označuje dekódovanou odpověď FAILED, nikoli důkaz, že tento požadavek byl replay. Metrika používá label `DOMESTIC_CZK`; požadavek na transakci nadále obsahuje `rail=DOMESTIC` a `instructionType=ONE_OFF`.
+`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` počítá neúspěšné pokusy o zaúčtování. Název v Micrometeru je `openbank.payment.unsettled`. Povolené výsledky jsou `mismatch`, `failed-replay`, `conflict`, `unexpected-status` a `transport-error` pro volání transaction-service a `payee-lookup-unavailable` a `payee-unresolved` pro nedohledaného příjemce interního převodu; všech sedm řad se registruje s nulou před prvním pokusem. Opakované pokusy se počítají samostatně, nejde o počet unikátních plateb. Zrušení coroutine ani úspěšná odpovídající reakce čítač nezvyšují. `failed-replay` označuje dekódovanou odpověď FAILED, nikoli důkaz, že tento požadavek byl replay. Metrika používá label `DOMESTIC_CZK`; požadavek na transakci nadále obsahuje `rail=DOMESTIC` a `instructionType=ONE_OFF`.
 
 Zaúčtování vyžaduje HTTP 201, transakci COMPLETED s identifikátorem a shodu typu, identit účtů, částky, měny, railu a typu instrukce s odeslanými údaji. Neúspěšný či nejistý pokus neposune platbu ze SENT_TO_CLEARING do SETTLED. Existující resilience vůči provideru a politika Temporal activity mohou pokus opakovat; čítač tyto politiky nemění ani znovu nezapočítává vnější obalení výjimky. Při šetření zachovejte `domestic-settlement-<paymentId>`: 409 ani nejistá odpověď nedokazují, že zaúčtování neproběhlo. Před nápravnou akcí ověřte výsledek schváleným reconciliation nástrojem; neměňte klíč ani nepoužívejte nový booking POST jako vyhledávání.
 
 Samotný čítač pokusů nedokládá trvalé stáří ani reconciliation. Samostatné hodiny výše přidávají částečné trvalé pokrytí, nikoli veřejné vyhledání transakce podle idempotentního klíče nebo recovery endpoint; alarm stáří je níže. Existující gauge uvízlých plateb zůstává beze změny a tyto chybějící záruky nedokládá. Nulový čítač ani úspěšný lokální build nedokazují dokončenou reconciliation nebo připravenost nasazení.
+
+### Interní převod s nedohledaným příjemcem
+
+Interní převod (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) se zaúčtuje s účtem příjemce, nebo vůbec. Settlement se na tento účet zeptá account-service dřív, než o zaúčtování požádá:
+
+| Odpověď | Započtený výsledek | Co se stane |
+|---|---|---|
+| Účet nalezen | žádný | Jedno zaúčtování: plátci se částka odepíše, příjemci připíše. |
+| Jakákoli chyba kromě 404, odmítnuté nebo přerušené spojení, nečitelná odpověď | `payee-lookup-unavailable` | Nic se nezaúčtuje. Temporal se ptá znovu s rostoucími pauzami, nejvýše 5 minut, až 7 dní. Jakmile account-service odpoví, platba se dokončí sama. |
+| Žádná odpověď v 8sekundovém limitu jednoho pokusu | žádný (pokus se zruší) | Nic se nezaúčtuje. Hned následují dva další pokusy, potom opakuje Temporal jako výše. |
+| 404 nebo údaje, které neoznačují platné české číslo účtu | `payee-unresolved` | Nic se nezaúčtuje. Běží stejná opakování, uspějí ale jen tehdy, když účet vznikne. |
+
+Dokud není nic zaúčtováno, plátci se nic neodepsalo a transaction-service nedrží žádnou blokaci: platba zůstává `SENT_TO_CLEARING` a plátce může peníze dál utratit. `DomesticPaymentBookingUnsettled` se spustí po 1 h v obou případech bez ohledu na label výsledku.
+
+U `payee-unresolved` nejdřív ověřte v account-service, že účet neexistuje, a že pod klíčem `domestic-settlement-<paymentId>` neexistuje žádná transakce. Platba už prošla krokem schématu, zamítnutí proto odsouhlaste s financemi. Potom ji ukončete přes `PATCH /{id}/status` do `REJECTED`; další pokus o settlement tento stav uvidí, nic nezaúčtuje a workflow skončí. Hodiny bookingu zůstanou otevřené, alarm proto ztište podle runbooku 0032. Odepsání neúčtujte ručně.
+
+Externí převod se na příjemce nikdy neptá. Jeho odepsání nemá interního příjemce.
 
 ### Platby uvíznuté v RECEIVED
 

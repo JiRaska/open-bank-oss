@@ -5,6 +5,7 @@
 package com.openbank.domestic.infrastructure.client
 
 import com.openbank.domestic.application.port.out.AccountBalancePort
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.AccountStandingLookup
 import com.openbank.domestic.application.port.out.AccountStandingPort
@@ -165,20 +166,21 @@ class AccountServiceClient(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    override suspend fun findAccountIdByIban(iban: String): UUID? = try {
+    override suspend fun findAccountIdByIban(iban: String): AccountIdLookup = try {
         val token = oidcClient.get().tokens.awaitSuspending().accessToken
         val dto = httpClient.getByIban("Bearer $token", iban).awaitSuspending()
-        UUID.fromString(dto.id)
+        AccountIdLookup.Found(UUID.fromString(dto.id))
     } catch (ex: CancellationException) {
-        // Not "unresolved": settlement reads null as a debit-only booking, which would not credit the payee.
         throw ex
     } catch (ex: jakarta.ws.rs.WebApplicationException) {
-        if (ex.response.status != HTTP_NOT_FOUND) {
+        if (ex.response.status == HTTP_NOT_FOUND) {
+            AccountIdLookup.NotFound
+        } else {
             log.warnf("Account id lookup failed with HTTP %d", ex.response.status)
+            AccountIdLookup.Unavailable
         }
-        null
     } catch (ex: Exception) {
         log.warnf("Account id lookup failed (%s)", ex.javaClass.simpleName)
-        null
+        AccountIdLookup.Unavailable
     }
 }
