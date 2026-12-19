@@ -66,12 +66,12 @@ workloads directly, or execute a V22/application rollback as a substitute.
    `MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED`: SmallRye resolves that env spelling as
    `mp.messaging.incoming.payment.scheme.accepted.enabled`, discovers an unconfigured `payment`
    channel, and aborts startup with `SRMSG00071`. The renderer also sets
-   `QUARKUS_FLYWAY_MIGRATE_AT_START=false` on every retained worker, legacy and versioned: the API
-   Rollout alone owns startup schema migration. A pinned image must neither migrate nor validate its
-   shorter migration history against the newer backward-compatible schema. Before adding a migration,
-   confirm that every retained image still works with the new schema. Do not use Flyway repair to
-   hide those newer rows. The same restart boundary applies to the original mixed
-   API/worker while it retains the SDK 1.25.1 image after V22–V28 have committed:
+   `QUARKUS_FLYWAY_MIGRATE_AT_START=false` on every retained worker, legacy and candidate. A pinned
+   worker never migrates and never validates its shorter migration history against the newer
+   backward-compatible schema. Every migration must therefore stay compatible with all retained
+   workers, and the tables a new worker needs must exist before it is deployed. Do not use
+   Flyway repair to hide those newer rows. The same restart boundary applies to
+   the original mixed API/worker while it retains the SDK 1.25.1 image after V22–V28 have committed:
    keep `QUARKUS_FLYWAY_MIGRATE_AT_START=false` on that old Rollout until its reviewed replacement.
    The renderer replaces any inherited value of this switch.
 3. Render a second worker from the new SDK 1.40 image, omitting `--legacy`. Confirm
@@ -103,6 +103,10 @@ The GitOps change is preparation, not execution. It does not release #13231/#138
 approve a held image, mutate Temporal routing or promote the API Rollout. The following
 steps require a separate owner authorization after merge and Argo sync. Record their
 outputs in #13888; none has been performed by the manifest change.
+
+Precondition for routing: every migration of the candidate image is present and successful
+in `flyway_schema_history`. If one is missing, stop. Neither the retained worker nor the
+paused API Rollout applies it.
 
 1. Confirm `transaction-worker-legacy-4098cd84fd6c` and
    `transaction-worker-b776da75fb77` are Available with one ready replica, zero restarts
@@ -195,7 +199,9 @@ Use a new candidate image digest for this caller change. Before the pilot, verif
 
 ## Subsequent rollout and rollback
 
-Deploy the next immutable version alongside the previous one. Use the Temporal
+Deploy the next immutable version alongside the previous one, but only once every
+migration of its image is present and successful in `flyway_schema_history`. If one is
+missing, stop: the worker does not apply it. Use the Temporal
 worker-deployment CLI to ramp or change Current, with the intended namespace and
 deployment explicitly selected. Verify both workflow and activity pollers; do not
 bypass missing-task-queue or missing-poller checks.
