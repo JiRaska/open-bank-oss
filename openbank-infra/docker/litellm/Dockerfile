@@ -33,11 +33,13 @@ FROM ghcr.io/berriai/litellm:${LITELLM_VERSION}@sha256:625981c83410a3ea68eb06975
 # 20260611-r1 because world still said `ca-certificates-bundle=20260611-r1`. Drop only that
 # pin, then upgrade the bundle. Leave the other exact pins (glibc, openssl, busybox) alone:
 # those hold the ABI that guard 2 checks. Do not hard-code the replacement version.
+# After `--no-cache`, `apk info -v` prints an empty version, so the guard reads the installed db.
 RUN apk upgrade --no-cache \
     && sed -i '/^ca-certificates-bundle=/d' /etc/apk/world \
     && apk add --no-cache --upgrade ca-certificates-bundle \
-    && apk info -v ca-certificates-bundle | grep -q '^ca-certificates-bundle-' \
-    && ! apk info -v ca-certificates-bundle | grep -q 'ca-certificates-bundle-20260611-r1'
+    && ver=$(awk '/^P:ca-certificates-bundle$/{p=1;next} p&&/^V:/{print substr($0,3); exit}' /lib/apk/db/installed) \
+    && test -n "$ver" \
+    && test "$ver" != "20260611-r1"
 
 # PyJWT: v1.99.4 shipped 2.13.0 and this file force-installed a hashed 2.14.0 wheel for
 # CVE-2026-102268. Upstream v1.104.0 ships 2.15.0 in /app/.venv, so the override is gone; the
