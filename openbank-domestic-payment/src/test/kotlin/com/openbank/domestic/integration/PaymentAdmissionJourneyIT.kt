@@ -1157,12 +1157,12 @@ class PaymentAdmissionJourneyIT {
             connection.prepareStatement(
                 """
                 INSERT INTO domestic_payments
-                  (payment_id, idempotency_key, status, debtor_account_id, debtor_account_number,
+                  (id, payment_id, idempotency_key, status, debtor_account_id, debtor_account_number,
                    debtor_bank_code, debtor_name, creditor_account_number, creditor_bank_code,
                    creditor_name, amount, currency, priority, end_to_end_id, transfer_scope,
                    created_at, updated_at)
-                VALUES (?, ?, ?, ?, '1234567899', '0800', 'Alice Example', '9876543211', '0100',
-                        'Brno Utility', 100.00, 'CZK', 'STANDARD', 'E2E-CONTEXT-IT', 'EXTERNAL', now(), now())
+                VALUES (nextval('domestic_payments_seq'), ?, ?, ?, ?, '1234567899', '0800', 'Alice Example',
+                        '9876543211', '0100', 'Brno Utility', 100.00, 'CZK', 'STANDARD', 'E2E-CONTEXT-IT', 'EXTERNAL', now(), now())
                 """.trimIndent(),
             ).use { statement ->
                 statement.setObject(1, id)
