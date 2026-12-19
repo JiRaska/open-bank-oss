@@ -81,6 +81,11 @@ github:
       issue: 19160
       review_by: 2027-01-15
     - kind: variable
+      names: [SANDBOX_EKS_PRIVATE_ENDPOINT_ONLY]
+      reason: "staged EKS endpoint hardening switch; the workflow defaults it to false, so it stays unset until the owner approves the private-endpoint cutover"
+      issue: 19145
+      review_by: 2027-01-15
+    - kind: variable
       names: [ADR0356_OWNED_TXN_READ_ENABLED]
       reason: "repository-level pilot switch stays unset until an independently approved sandbox fixture is available"
       issue: 7284
