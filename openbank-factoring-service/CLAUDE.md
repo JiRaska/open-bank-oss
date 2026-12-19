@@ -13,7 +13,7 @@ keep an older image. #19283 tracks the adoption. Before it:
 - Register the Temporal namespace and admit the service at Temporal (separate pull request, merged first).
 - Merge the factoring grants in transaction-service and ledger.
 - Scale the database to two instances before the manifests merge. Merging makes the alert rules expect two, and
-  the critical `PostgresClusterDegraded` fires while the sandbox runs one.
+  the critical alert for a degraded database cluster fires while the sandbox runs one.
 - Configure and prove a database backup.
 - Delete the hand-made PodMonitor `factoring-service`. The fleet monitor covers the namespace, so both together
   count every request twice.
