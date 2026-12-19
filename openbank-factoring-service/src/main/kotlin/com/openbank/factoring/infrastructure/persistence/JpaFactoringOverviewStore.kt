@@ -80,7 +80,8 @@ class JpaFactoringOverviewStore @Inject constructor(private val em: EntityManage
             parameters["today"] = it
         }
         filter.search?.let {
-            conditions += "(${lower("r.invoiceNumber")} LIKE :search ESCAPE '!' OR r.debtorIco LIKE :search ESCAPE '!' " +
+            conditions +=
+                "(${lower("r.invoiceNumber")} LIKE :search ESCAPE '!' OR r.debtorIco LIKE :search ESCAPE '!' " +
                 "OR ${lower("r.sellerId")} LIKE :search ESCAPE '!')"
             parameters["search"] = containing(it)
         }
@@ -150,7 +151,7 @@ class JpaFactoringOverviewStore @Inject constructor(private val em: EntityManage
     }
 
     /** The database locale is C, whose LOWER leaves Czech capitals alone, so the collation is named here. */
-    private fun lower(field: String) = "sql('LOWER(? COLLATE \"und-x-icu\")', $field)"
+    private fun lower(field: String) = "CAST(sql('LOWER(? COLLATE \"und-x-icu\")', $field) AS String)"
 
     private fun containing(text: String) =
         "%${text.lowercase().replace(Regex("[!%_]")) { match -> "!${match.value}" }}%"
