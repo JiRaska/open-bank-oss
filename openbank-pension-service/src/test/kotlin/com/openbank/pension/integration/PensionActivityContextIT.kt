@@ -35,7 +35,6 @@ import com.openbank.pension.it.PostgresTestResource
 import com.openbank.pension.testsupport.ContractFixtures
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -59,6 +58,7 @@ import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.net.InetSocketAddress
 import java.sql.DriverManager
+import java.sql.ResultSet
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -108,6 +108,9 @@ class PensionActivityContextIT {
 
     @Inject
     lateinit var transfers: TransferRequestRepository
+
+    @Inject
+    lateinit var transferServices: Instance<TransferService>
 
     @Inject
     lateinit var fund: FundAdministrationPort
@@ -315,8 +318,10 @@ class PensionActivityContextIT {
     )
 
     private fun activitiesOver(service: TransferService): PensionActivitiesImpl {
-        val instance = mockk<Instance<TransferService>>()
-        every { instance.get() } returns service
+        // Delegation, not a mock: MockK cannot load the return type through the Quarkus class loader.
+        val instance = object : Instance<TransferService> by transferServices {
+            override fun get(): TransferService = service
+        }
         return PensionActivitiesImpl(mockk(), instance)
     }
 
@@ -374,9 +379,11 @@ class PensionActivityContextIT {
         DriverManager.getConnection(jdbcUrl, dbUser, dbPassword).use { connection ->
             connection.prepareStatement(sql).use { statement ->
                 statement.setObject(1, key)
-                statement.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+                statement.executeQuery().use(::firstValue)
             }
         }
+
+    private fun firstValue(rows: ResultSet): String? = if (rows.next()) rows.getString(1) else null
 
     private fun applyKey(payout: UUID) = "pension-annuity-$payout-apply"
 
