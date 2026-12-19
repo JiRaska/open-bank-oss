@@ -49,7 +49,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sanctions-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "6ebf80733fbf540d"
+        openbank.tech/policy-checksum: "6e690de4716eac1d"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -61,7 +61,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sanctions-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sanctions-service:sandbox-383ea2f9@sha256:784b65bda7da968b9bf1c8fcf7acc3fe7dd4dc5e5365d72b110c4c1f923e955d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sanctions-service:sandbox-64d8f3ef@sha256:1e867d3817de66c25f778be4b069dc0bb3166b20c90a8a19dbe5e28a5ab581f9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

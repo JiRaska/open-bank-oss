@@ -12,7 +12,7 @@ services:
   # copilot is not in this compose file.
   # ─────────────────────────────────────────────
   postgres:
-    image: ${POSTGRES_IMAGE:-postgres:18.6-alpine}
+    image: ${POSTGRES_IMAGE:-postgres:18.7-alpine}
     container_name: openbank-postgres
     restart: unless-stopped
     command: >
@@ -157,10 +157,10 @@ services:
 
   # ─────────────────────────────────────────────
   # OpenBao (dev mode for local) — same LF/MPL-2.0 fork production runs
-  # (runbook 0005, openbank-infra/gitops/apps/openbao.yaml pins quay.io/openbao/openbao:2.7.1).
+  # (runbook 0005, openbank-infra/gitops/apps/openbao.yaml pins quay.io/openbao/openbao:2.7.3).
   # ─────────────────────────────────────────────
   openbao:
-    image: quay.io/openbao/openbao:2.7.1
+    image: quay.io/openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
     container_name: openbank-openbao
     restart: unless-stopped
     environment:
@@ -235,7 +235,7 @@ services:
   # Kafka UI (development convenience)
   # ─────────────────────────────────────────────
   kafka-ui:
-    image: ghcr.io/kafbat/kafka-ui:v1.5.0
+    image: ghcr.io/kafbat/kafka-ui:v1.5.1@sha256:c0585fdfed6a9b8adedc3b0965113d4a84f292d61e58a2c7dcc603394defb7d1
     container_name: openbank-kafka-ui
     restart: unless-stopped
     environment:

@@ -55,6 +55,8 @@ dependency-submission.yml|job:raise-issue|issues
 deception-drill.yml|job:drill|id-token
 # Opens/refreshes one tracking issue on a CT/CAA finding or an unverifiable CT source (#16292).
 ct-caa-watch.yml|job:watch|issues
+# Opens/refreshes one tracking issue when GitHub /meta API CIDRs drift from the watcher egress allowlist (ADR-0387 D7).
+github-api-cidrs-drift.yml|job:drift|issues
 # Opens/refreshes one tracking issue per class when a CI credential or apt pin needs action (#15483).
 date-driven-expiry-watch.yml|job:apt-pins|issues
 date-driven-expiry-watch.yml|job:credentials|issues
@@ -188,6 +190,7 @@ services-ci.yml|job:build_other_openbank_products|id-token
 services-ci.yml|job:build_other_openbank_psd2_service|id-token
 services-ci.yml|job:build_other_openbank_referral_service|id-token
 services-ci.yml|job:build_other_openbank_regulatory_obligations_watcher|id-token
+services-ci.yml|job:build_other_openbank_vuln_intel_watcher|id-token
 services-ci.yml|job:build_other_openbank_release_steward|id-token
 services-ci.yml|job:build_other_openbank_risk_engine|id-token
 services-ci.yml|job:build_other_openbank_sanctions_service|id-token
@@ -281,6 +284,7 @@ services-ci-pr.yml|job:build_pr_openbank_products|id-token
 services-ci-pr.yml|job:build_pr_openbank_psd2_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_referral_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_regulatory_obligations_watcher|id-token
+services-ci-pr.yml|job:build_pr_openbank_vuln_intel_watcher|id-token
 services-ci-pr.yml|job:build_pr_openbank_release_steward|id-token
 services-ci-pr.yml|job:build_pr_openbank_risk_engine|id-token
 services-ci-pr.yml|job:build_pr_openbank_sanctions_service|id-token
@@ -398,6 +402,7 @@ services-ci.yml|job:contract_build_other_openbank_products|id-token
 services-ci.yml|job:contract_build_other_openbank_psd2_service|id-token
 services-ci.yml|job:contract_build_other_openbank_referral_service|id-token
 services-ci.yml|job:contract_build_other_openbank_regulatory_obligations_watcher|id-token
+services-ci.yml|job:contract_build_other_openbank_vuln_intel_watcher|id-token
 services-ci.yml|job:contract_build_other_openbank_release_steward|id-token
 services-ci.yml|job:contract_build_other_openbank_risk_engine|id-token
 services-ci.yml|job:contract_build_other_openbank_sanctions_service|id-token
@@ -491,6 +496,7 @@ services-ci.yml|job:publish_build_other_openbank_products|id-token
 services-ci.yml|job:publish_build_other_openbank_psd2_service|id-token
 services-ci.yml|job:publish_build_other_openbank_referral_service|id-token
 services-ci.yml|job:publish_build_other_openbank_regulatory_obligations_watcher|id-token
+services-ci.yml|job:publish_build_other_openbank_vuln_intel_watcher|id-token
 services-ci.yml|job:publish_build_other_openbank_release_steward|id-token
 services-ci.yml|job:publish_build_other_openbank_risk_engine|id-token
 services-ci.yml|job:publish_build_other_openbank_sanctions_service|id-token

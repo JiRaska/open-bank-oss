@@ -165,6 +165,8 @@ class BranchReversalRecoveryIT {
         assertThat(pending.targetBookingContext).isEqualTo(original.sourceBookingContext)
         assertThat(onVertxContext { transactionRepository.findById(original.id) }!!.status)
             .isEqualTo(TransactionStatus.REVERSED)
+        val source = requireNotNull(pending.sourceAccountId)
+        if (synthetic) LedgerWireMockResource.stubSyntheticCoverSuccess(source, pending.id)
         stubBranchReceipt(pending)
         java.sql.DriverManager.getConnection(jdbc, databaseUser, databasePassword).use { db ->
             db.createStatement().use {
@@ -175,6 +177,7 @@ class BranchReversalRecoveryIT {
             assertThat(onVertxContext { transactionRepository.findById(pending.id) }!!.status)
                 .isEqualTo(TransactionStatus.COMPLETED)
         }
+        LedgerWireMockResource.verifyScopedCoverRequest(source, pending.id, synthetic)
         val completed = onVertxContext { transactionRepository.findById(pending.id) }!!
         assertThat(completed.sourceBookingContext).isEqualTo(original.targetBookingContext)
         assertThat(completed.targetBookingContext).isEqualTo(original.sourceBookingContext)

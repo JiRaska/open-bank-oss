@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.0.0](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v1.0.0...tax-reporting-service-v2.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **regulatory:** POST /api/v1/finrep/submissions/{id}/submit on a PACKAGED return now answers 409 NOT_APPROVED; it must be approved by a different person first. A return packaged before V2 has no frozen content and must be packaged again.
+
+### Features
+
+* **regulatory:** [#19214](https://github.com/JiRaska/open-bank-oss/issues/19214) follow-ups: §38d four-eyes, FINREP VALIDATION_FAILED, report forms ([#19231](https://github.com/JiRaska/open-bank-oss/issues/19231)) ([c28c627](https://github.com/JiRaska/open-bank-oss/commit/c28c627bb0131a96997122df38e54b241b9e5ec1))
+
+## [1.0.0](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v0.54.4...tax-reporting-service-v1.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* POST /api/v1/finrep/submissions/{id}/submit on a PACKAGED return now answers 409 NOT_APPROVED; it must be approved by a different person first. A return packaged before V2 has no frozen content and must be packaged again.
+
+### Features
+
+* regulatory submission register (statutory history, FINREP four-eyes, admin-ui register) ([#19215](https://github.com/JiRaska/open-bank-oss/issues/19215)) ([fa14ec1](https://github.com/JiRaska/open-bank-oss/commit/fa14ec151d8b1a246ce9cb114a55ef6bbd6e198a))
+
 ## [0.54.4](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v0.54.3...tax-reporting-service-v0.54.4) (2026-12-04)
 
 

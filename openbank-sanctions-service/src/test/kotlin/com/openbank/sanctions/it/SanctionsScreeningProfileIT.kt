@@ -12,6 +12,7 @@ import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import jakarta.inject.Inject
+import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasItem
 import org.hamcrest.Matchers.hasKey
@@ -21,6 +22,7 @@ import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -211,6 +213,80 @@ class SanctionsScreeningProfileIT {
             body("status", equalTo("CLEAR"))
             body("pepStatus", equalTo("CLEAR"))
             body("matches", hasSize<Any>(0))
+        }
+    }
+
+    @Test
+    fun `customer subject stays stable across distinct screening keys while replay retains old evidence`() {
+        val subject = UUID.randomUUID().toString()
+        val firstKey = UUID.randomUUID().toString()
+        val secondKey = UUID.randomUUID().toString()
+        val first = customerScreen(subject, firstKey, "CLEAR")
+        val firstStoredAt = originalCheckedAt(first.id)
+        sql(
+            """
+            INSERT INTO sanctions_entries (list_type, external_id, entity_type, primary_name, search_text)
+            VALUES ('PEP_GLOBAL', 'profile-it-replay-witness', 'INDIVIDUAL', '$HARMLESS', lower('$HARMLESS'))
+            """.trimIndent(),
+        )
+        val second = customerScreen(subject, secondKey, "HIT")
+        val replay = customerScreen(subject, firstKey, "CLEAR")
+
+        assertThat(second.id).isNotEqualTo(first.id)
+        assertThat(replay.id).isEqualTo(first.id)
+        assertThat(replay.checkedAt).isEqualTo(firstStoredAt)
+        assertThat(originalCheckedAt(first.id)).isEqualTo(firstStoredAt)
+        assertThat(storedScreenEvidence(first.id)).isEqualTo(1)
+        assertThat(storedScreenEvidence(second.id)).isEqualTo(1)
+    }
+
+    private data class StoredScreen(val id: UUID, val checkedAt: Instant)
+
+    private fun customerScreen(subject: String, key: String, pepStatus: String): StoredScreen {
+        val payload = """
+            {"idempotencyKey":"$key","subjectId":"$subject","entityType":"INDIVIDUAL",
+             "name":"$HARMLESS","profile":"CUSTOMER"}
+        """.trimIndent()
+        val response = Given {
+            contentType("application/json")
+            body(payload)
+        } When {
+            post("/api/v3/sanctions/screen")
+        } Then {
+            statusCode(201)
+            body("subjectId", equalTo(subject))
+            body("idempotencyKey", equalTo(key))
+            body("profile", equalTo("CUSTOMER"))
+            body("status", equalTo("CLEAR"))
+            body("pepStatus", equalTo(pepStatus))
+        }
+        val fields = response.extract().jsonPath()
+        return StoredScreen(UUID.fromString(fields.getString("id")), Instant.parse(fields.getString("checkedAt")))
+    }
+
+    private fun originalCheckedAt(checkId: UUID): Instant {
+        val fields = Given {
+            contentType("application/json")
+        } When {
+            get("/api/v3/sanctions/$checkId")
+        } Then {
+            statusCode(200)
+        }
+        return Instant.parse(fields.extract().path<String>("checkedAt"))
+    }
+
+    private fun storedScreenEvidence(checkId: UUID): Int = dataSource.connection.use { conn ->
+        conn.prepareStatement(
+            """
+            SELECT count(*) FROM sanctions_checks c JOIN sanctions_outbox o ON o.aggregate_id = c.id
+            WHERE c.id = ? AND o.event_type = 'SanctionChecked'
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setObject(1, checkId)
+            ps.executeQuery().use { rs ->
+                check(rs.next())
+                rs.getInt(1)
+            }
         }
     }
 

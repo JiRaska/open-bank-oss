@@ -78,7 +78,9 @@
 # WHAT IT DELIBERATELY DOES NOT DO
 #   It does not compare secret VALUES, and it must not: the template carries `__PLACEHOLDER__`
 #   tokens where the import artifact carries real client secrets and passwords. Only names are
-#   read — role names, clientIds, usernames — so this script's output is safe to publish into a
+#   read: role names and composites, clientIds, usernames, and what decides a fine-grained
+#   permission (enforcement mode, scopes, policies, the clientIds they admit). Any other policy
+#   setting is compared as a digest. So this script's output is safe to publish into a
 #   ConfigMap. Anything that diffed the documents wholesale would leak credentials into the
 #   drift report.
 #
@@ -91,6 +93,7 @@
 # A realm with no --import snapshot is reported as unchecked, never as clean.
 
 import argparse
+import hashlib
 import json
 import pathlib
 import sys
@@ -128,7 +131,78 @@ BUILTIN_ROLES = frozenset({"offline_access", "uma_authorization", "uma_protectio
 # ---------------------------------------------------------------------------
 IMPORT_BASELINE: dict = {}
 
-DIMENSIONS = ("roles", "clients", "users")
+DIMENSIONS = ("roles", "clients", "users", "authorizations", "composites")
+
+
+# What decides who a policy or permission admits. Anything else in a policy's config (a script, a
+# regular expression) is compared as a digest only, so its text is never published.
+PUBLISHED_POLICY_CONFIG = ("clients", "resources", "scopes", "applyPolicies")
+
+
+def _joined(value) -> str:
+    """A list of names in stable order; Keycloak keeps these config lists as JSON text."""
+    names = json.loads(value) if isinstance(value, str) else value
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise SystemExit("a list of names was expected in authorizationSettings, so the realm cannot be compared")
+    return ", ".join(sorted(names)) or "nothing"
+
+
+def _policy_label(client_id: str, policy: dict) -> str:
+    """`client/policy` with everything that decides whom it admits.
+
+    A name alone matches an artifact whose permission was inverted, widened or left without a
+    policy, and each of those changes who may act for a customer.
+    """
+    config = dict(policy.get("config") or {})
+    parts = [str(policy.get(k)) for k in ("type", "logic", "decisionStrategy")]
+    parts += [f"{k}: {_joined(config.pop(k))}" for k in PUBLISHED_POLICY_CONFIG if k in config]
+    rest = {k: v for k, v in policy.items() if k not in (
+        "id", "name", "description", "type", "logic", "decisionStrategy", "config")}
+    if config or rest:
+        digest = hashlib.sha256(json.dumps([config, rest], sort_keys=True).encode()).hexdigest()
+        parts.append(f"other settings sha256:{digest[:16]}")
+    return f"{client_id}/{policy['name']} ({'; '.join(parts)})"
+
+
+def _owner(resource: str, owners: dict) -> str:
+    prefix = "client.resource."
+    if not resource.startswith(prefix):
+        return ""
+    return f" of {' and '.join(owners.get(resource[len(prefix):], ['no declared client']))}"
+
+
+def _authorizations(client: dict, owners: dict) -> set:
+    """Labels for one client's fine-grained authorization: enforcement, resources, policies.
+
+    `owners` maps a client's `id` to its clientId. Keycloak names a client's resource by that id, so
+    an artifact giving the id to another client moves the permission there with every name unchanged.
+    """
+    settings = client.get("authorizationSettings")
+    if not settings:
+        return set()
+    cid = client["clientId"]
+    # DISABLED admits every confidential client, with all policies still in place.
+    enforcement = "; ".join(f"{k}: {settings.get(k)}" for k in (
+        "policyEnforcementMode", "decisionStrategy", "allowRemoteResourceManagement"))
+    return {f"{cid} (enabled: {client.get('authorizationServicesEnabled')}; {enforcement})"} | {
+        f"{cid}/resource {r['name']}{_owner(r['name'], owners)} "
+        f"(scopes: {_joined([s['name'] for s in r.get('scopes') or []])})"
+        for r in settings.get("resources") or []} | {
+        _policy_label(cid, p) for p in settings.get("policies") or []}
+
+
+def _composites(roles: dict) -> set:
+    """`role includes role` pairs. A composite missing one grants less under an unchanged name."""
+    out = set()
+    owners = [("", roles.get("realm") or [])]
+    owners += [(f"{c}/", rs or []) for c, rs in (roles.get("client") or {}).items()]
+    for prefix, owned in owners:
+        for role in owned:
+            parts = role.get("composites") or {}
+            included = set(parts.get("realm") or [])
+            included |= {f"{c}/{n}" for c, ns in (parts.get("client") or {}).items() for n in ns}
+            out |= {f"{prefix}{role['name']} includes {n}" for n in included}
+    return out
 
 
 def _names(doc: dict) -> dict:
@@ -138,6 +212,10 @@ def _names(doc: dict) -> dict:
     whole defect class this script exists for is two artifacts nobody compared.
     """
     roles = doc.get("roles", {}) or {}
+    owners = {}
+    for c in doc.get("clients") or []:
+        if c.get("id"):
+            owners.setdefault(c["id"], []).append(c["clientId"])
     role_names = {r["name"] for r in (roles.get("realm") or [])}
     for client_roles in (roles.get("client", {}) or {}).values():
         role_names |= {r["name"] for r in client_roles or []}
@@ -145,6 +223,10 @@ def _names(doc: dict) -> dict:
         "roles": role_names - BUILTIN_ROLES - {f"default-roles-{doc.get('realm', '').lower()}"},
         "clients": {c["clientId"] for c in (doc.get("clients") or [])} - BUILTIN_CLIENTS,
         "users": {u["username"] for u in (doc.get("users") or [])},
+        # Read off EVERY client: the built-in realm-management client is ignored above, yet it
+        # carries the permissions that let customer-edge mint a passkey session.
+        "authorizations": {a for c in (doc.get("clients") or []) for a in _authorizations(c, owners)},
+        "composites": _composites(roles),
     }
 
 
@@ -350,6 +432,94 @@ def _self_test() -> int:
         check("identical sets must be clean",
               run(_doc("openbank", ["R"], ["c"], ["u"]),
                   _doc("openbank", ["R"], ["c"], ["u"]), None) == 0)
+
+        # 1b. a permission on a BUILT-IN client is compared although the client itself is ignored
+        permitted = _doc("openbank")
+        permitted["clients"] = [{"clientId": "realm-management", "authorizationSettings": {
+            "policies": [{"name": "exchange"}]}}]
+        check("a permission the artifact lacks must be red",
+              run(permitted, _doc("openbank"), None) == 1)
+
+        def granted(change=None, **policy):
+            """One client policy and one permission bound to it, optionally altered."""
+            d = _doc("openbank")
+            p = {"name": "p", "type": "client", "logic": "POSITIVE", "decisionStrategy": "UNANIMOUS",
+                 "config": {"clients": '["a", "b"]'}, **policy}
+            perm = {"name": "perm", "type": "scope", "logic": "POSITIVE", "decisionStrategy": "UNANIMOUS",
+                    "config": {"resources": '["Users"]', "scopes": '["impersonate"]', "applyPolicies": '["p"]'}}
+            c = {"clientId": "realm-management", "authorizationServicesEnabled": True,
+                 "authorizationSettings": {
+                     "policyEnforcementMode": "ENFORCING", "decisionStrategy": "UNANIMOUS",
+                     "allowRemoteResourceManagement": False, "policies": [p, perm],
+                     "resources": [{"name": "Users", "scopes": [{"name": "view"}, {"name": "impersonate"}]}]}}
+            d["clients"] = [c]
+            if change:
+                change(c, c["authorizationSettings"], perm)
+            return d
+
+        check("the order of admitted clients does not matter",
+              run(granted(), granted(config={"clients": '["b", "a"]'}), None) == 0)
+        check("a server-generated policy id is not drift", run(granted(), granted(id="x"), None) == 0)
+        for label, weakened in {
+            "one more client": granted(config={"clients": '["a", "b", "c"]'}),
+            "a negative policy": granted(logic="NEGATIVE"),
+            "a policy of another type": granted(type="role"),
+            "a config key git does not declare": granted(config={"clients": '["a", "b"]', "x": "y"}),
+            "enforcement DISABLED": granted(lambda c, s, p: s.update(policyEnforcementMode="DISABLED")),
+            "enforcement PERMISSIVE": granted(lambda c, s, p: s.update(policyEnforcementMode="PERMISSIVE")),
+            "enforcement not stated": granted(lambda c, s, p: s.pop("policyEnforcementMode")),
+            "authorization switched off": granted(lambda c, s, p: c.update(authorizationServicesEnabled=False)),
+            "remote resource management": granted(lambda c, s, p: s.update(allowRemoteResourceManagement=True)),
+            "a permission with no policy": granted(lambda c, s, p: p["config"].update(applyPolicies="[]")),
+            "a permission without applyPolicies": granted(lambda c, s, p: p["config"].pop("applyPolicies")),
+            "a permission on another scope": granted(lambda c, s, p: p["config"].update(scopes='["view"]')),
+            "an affirmative permission": granted(lambda c, s, p: p.update(decisionStrategy="AFFIRMATIVE")),
+            "a permission combined differently": granted(lambda c, s, p: s.update(decisionStrategy="AFFIRMATIVE")),
+            "a policy field git does not declare": granted(owner="x"),
+            "a resource missing a scope": granted(lambda c, s, p: s["resources"][0]["scopes"].pop()),
+        }.items():
+            check(f"an artifact with {label} must be red", run(granted(), weakened, None) == 1)
+
+        unpublished = _authorizations(granted(config={"code": "TEXT"})["clients"][0], {})
+        check("other policy settings are published as a digest only",
+              not any("TEXT" in a for a in unpublished) and any("sha256:" in a for a in unpublished))
+        try:
+            run(granted(), granted(config={"clients": '"a"'}), None)
+            failures.append("a client list that is not a list must abort")
+        except SystemExit:
+            pass
+
+        def client_permission(owner, other="b"):
+            """A permission on the client whose id is X; only the ids differ between variants."""
+            d = granted(lambda c, s, p: s["resources"].append({"name": "client.resource.X", "scopes": []}))
+            d["clients"] += [{"clientId": "app", "id": owner}, {"clientId": "other", "id": other}]
+            return d
+        check("a client permission on the same client must be clean",
+              run(client_permission("X"), client_permission("X"), None) == 0)
+        check("a client permission moved to another client must be red",
+              run(client_permission("X"), client_permission("b", "X"), None) == 1)
+        check("a client permission whose client has another id must be red",
+              run(client_permission("X"), client_permission("c"), None) == 1)
+
+        def realm_composite(*names):
+            d = _doc("openbank", ["R"])
+            d["roles"]["realm"][0]["composites"] = {"realm": list(names)}
+            return d
+        check("a realm role composite gaining a role must be red",
+              run(realm_composite("a"), realm_composite("a", "b"), None) == 1)
+
+        def composite(*names):
+            d = _doc("openbank")
+            d["roles"]["client"] = {"realm-management": [
+                {"name": "realm-admin", "composites": {"client": {"realm-management": list(names)}}}]}
+            return d
+        check("a composite missing a role must be red",
+              run(composite("view-users", "manage-users"), composite("view-users"), None) == 1)
+        check("the order of a composite does not matter",
+              run(composite("a", "b"), composite("b", "a"), None) == 0)
+
+        check("the same permission on both sides must be clean",
+              run(permitted, permitted, None) == 0)
 
         # 2. an unbaselined realm is held to full parity — a role the artifact lacks is red.
         check("declared-not-imported role must be red without a baseline",

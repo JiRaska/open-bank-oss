@@ -14,6 +14,7 @@ import com.openbank.legalprocess.review.LEGAL_COUNSEL
 import com.openbank.legalprocess.review.LEGAL_INTAKE
 import com.openbank.legalprocess.review.LEGAL_OFFICER
 import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
+import com.openbank.legalprocess.review.triagerSub
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.BadRequestException
@@ -111,6 +112,7 @@ internal class ReplyHttp(
             InboxOperator(subject, mailboxes),
             supervisor = identity.hasRole(LEGAL_SUPERVISOR),
             restrictedClearance = identity.hasRole(LEGAL_RESTRICTED),
+            triagerSub = triagerSub(identity),
         )
     }
 

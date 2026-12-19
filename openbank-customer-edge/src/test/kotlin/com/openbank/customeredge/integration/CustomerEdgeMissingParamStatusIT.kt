@@ -96,6 +96,16 @@ class CustomerEdgeMissingParamStatusIT {
     }
 
     @Test
+    fun `an absent key on a decline review answers 400 naming the header`() {
+        Given { this } When {
+            post("/customer/v1/credit-applications/$MISSING_PARAM_PAYMENT_ID/decline-review")
+        } Then {
+            statusCode(400)
+            body(containsString("Idempotency-Key"))
+        }
+    }
+
+    @Test
     fun `control - a present accountId gets past the guard and fails on the absent upstream`() {
         Given {
             queryParam("accountId", MISSING_PARAM_ACCOUNT_ID)

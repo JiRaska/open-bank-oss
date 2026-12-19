@@ -62,7 +62,7 @@ spec:
               # Slim, not alpine: musl's DNS resolver has bitten this fleet before on
               # cross-namespace/external lookups elsewhere; glibc-based slim avoids re-litigating
               # that here for a job whose whole job IS a DNS lookup to api.github.com.
-              image: docker.io/library/python:3.14.8-slim
+              image: docker.io/library/python:3.14.11-slim
               imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false
@@ -114,7 +114,7 @@ spec:
             # ClickHouse credentials, and a separate workload would duplicate all three.
             # Separate container so a failure in one pull never masks the other's.
             - name: runs
-              image: docker.io/library/python:3.14.8-slim
+              image: docker.io/library/python:3.14.11-slim
               imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false

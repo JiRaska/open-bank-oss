@@ -1,5 +1,43 @@
 # Changelog
 
+## [6.0.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v5.0.1...admin-ui-v6.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **regulatory:** POST /api/v1/finrep/submissions/{id}/submit on a PACKAGED return now answers 409 NOT_APPROVED; it must be approved by a different person first. A return packaged before V2 has no frozen content and must be packaged again.
+
+### Features
+
+* **libs,account:** accept the v2 product IR key and enforce its ML-DSA-87 half (ADR-0403 D5) ([#19237](https://github.com/JiRaska/open-bank-oss/issues/19237)) ([161dc9d](https://github.com/JiRaska/open-bank-oss/commit/161dc9df6b3ad1f3d7764350fc5f6c4f115c6b4c))
+* **regulatory:** [#19214](https://github.com/JiRaska/open-bank-oss/issues/19214) follow-ups: §38d four-eyes, FINREP VALIDATION_FAILED, report forms ([#19231](https://github.com/JiRaska/open-bank-oss/issues/19231)) ([c28c627](https://github.com/JiRaska/open-bank-oss/commit/c28c627bb0131a96997122df38e54b241b9e5ec1))
+* **vuln-intel-watcher:** add the vuln-intel-watcher agent (ADR-0408 S4) ([#19216](https://github.com/JiRaska/open-bank-oss/issues/19216)) ([f664b39](https://github.com/JiRaska/open-bank-oss/commit/f664b399db24605696368386580ffecaf61cc4ea))
+
+
+### Bug Fixes
+
+* **admin-ui:** show overdue filings and readable values in the submission register ([#19310](https://github.com/JiRaska/open-bank-oss/issues/19310)) ([cd103b5](https://github.com/JiRaska/open-bank-oss/commit/cd103b55187656086ddbfdd64eebd93c5b9f7715))
+
+## [5.0.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v5.0.0...admin-ui-v5.0.1) (2026-12-18)
+
+
+### Security
+
+* **admin-ui:** update Next.js to 16.5.2 ([#19189](https://github.com/JiRaska/open-bank-oss/issues/19189)) ([8178d78](https://github.com/JiRaska/open-bank-oss/commit/8178d78fd32261838ccf202ba85b046f40e7f892))
+
+## [5.0.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.48.1...admin-ui-v5.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* POST /api/v1/finrep/submissions/{id}/submit on a PACKAGED return now answers 409 NOT_APPROVED; it must be approved by a different person first. A return packaged before V2 has no frozen content and must be packaged again.
+
+### Features
+
+* **admin-ui:** live vulnerability posture badge and page (ADR-0408 S2) ([#19208](https://github.com/JiRaska/open-bank-oss/issues/19208)) ([84f381d](https://github.com/JiRaska/open-bank-oss/commit/84f381d828f1430abd608a0b997b952ee0fb9bf7))
+* **infra:** run Trivy Operator for live vulnerability posture (ADR-0408 S1) ([#19207](https://github.com/JiRaska/open-bank-oss/issues/19207)) ([949ce4a](https://github.com/JiRaska/open-bank-oss/commit/949ce4a8d20f55ce4264446554c49c14fbb054a3))
+* regulatory submission register (statutory history, FINREP four-eyes, admin-ui register) ([#19215](https://github.com/JiRaska/open-bank-oss/issues/19215)) ([fa14ec1](https://github.com/JiRaska/open-bank-oss/commit/fa14ec151d8b1a246ce9cb114a55ef6bbd6e198a))
+
 ## [4.48.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.48.0...admin-ui-v4.48.1) (2026-12-18)
 
 

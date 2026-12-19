@@ -9,6 +9,7 @@ import com.openbank.devops.application.port.out.PrometheusQueryPort
 import com.openbank.devops.infrastructure.client.PrometheusRestClient
 import com.openbank.devops.infrastructure.config.DevOpsConfig
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.rest.client.RestClientBuilder
 import org.jboss.logging.Logger
@@ -47,6 +48,8 @@ class PrometheusQueryAdapter(private val config: DevOpsConfig) : PrometheusQuery
         val result = client.queryInstant(promql).await()
         result.data.result.firstOrNull()
             ?.value?.getOrNull(1)?.toString()?.toDoubleOrNull()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (ex: Exception) {
         log.warnf("Prometheus query failed for '%s': %s", promql, ex.message)
         null
@@ -69,6 +72,8 @@ class PrometheusQueryAdapter(private val config: DevOpsConfig) : PrometheusQuery
                 if (ts != null && value != null) ts to value else null
             }
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (ex: Exception) {
         log.warnf("Prometheus range query failed for '%s': %s", promql, ex.message)
         emptyList()

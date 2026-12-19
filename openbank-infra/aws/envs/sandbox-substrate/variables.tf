@@ -29,3 +29,9 @@ variable "admin_access_principal_arns" {
   type        = list(string)
   default     = []
 }
+
+variable "eks_private_endpoint_only" {
+  description = "Disable the public EKS API after the private runner and operator paths have been verified."
+  type        = bool
+  default     = false
+}

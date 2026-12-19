@@ -11,9 +11,10 @@
 #      declares (its own Postgres, Keycloak, the fetch broker, LiteLLM, Tempo). The OPA sidecar
 #      is localhost, which a NetworkPolicy does not police.
 #   2. regulatory-obligations-watcher-egress-github: the GitHub REST API on TCP 443, which
-#      draft.ticket files issues through. check-public-web-fetch.py holds this policy to the
-#      CIDRs in its DECLARED_EXTERNAL_EGRESS (GitHub's published `api` ranges), so widening it
-#      here alone fails the gate. The cluster's network-policy agent matches CIDRs, not names.
+#      draft.ticket files issues through. check-public-web-fetch.py requires every ipBlock here to
+#      be a member of openbank-libs/governance/egress-allowlists/github-api-cidrs.yaml (generated
+#      from GitHub's published `api` ranges by gen-github-api-cidrs.py, drift-checked weekly), so
+#      widening it here alone fails the gate. The cluster's network-policy agent matches CIDRs, not names.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -105,8 +106,8 @@ spec:
   policyTypes:
     - Egress
   egress:
-    # GitHub REST API (draft.ticket). IPv4 `api` ranges of https://api.github.com/meta, read
-    # 2026-12-01; must stay inside check-public-web-fetch.py GITHUB_API_CIDRS.
+    # GitHub REST API (draft.ticket). IPv4 `api` ranges of https://api.github.com/meta; each must
+    # be a member of openbank-libs/governance/egress-allowlists/github-api-cidrs.yaml.
     - to:
         - ipBlock: {cidr: 192.30.252.0/22}
         - ipBlock: {cidr: 185.199.108.0/22}
