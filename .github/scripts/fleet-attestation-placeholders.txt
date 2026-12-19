@@ -63,4 +63,3 @@
 # manifest pins the commit that introduced the module before any image exists.
 #
 # REMOVE THIS LINE once auto-deploy has built and pushed the service.
-265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-4113fca7
