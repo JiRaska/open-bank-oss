@@ -84,8 +84,8 @@ protected_account_grants := {
 		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
 		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
 	},
-	# The same status by party (Customer 360): the same staff, under its own action so the two
-	# reads can be granted and audited separately. No machine has it.
+	# The same status by party (Customer 360). A separate action so the one machine grant below
+	# (customer-edge) reaches this read and nothing else.
 	"account.protected.partyStatus": {
 		"ROLE_OPERATOR", "ROLE_SUPERVISOR",
 		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
@@ -129,6 +129,22 @@ allowed_reasons contains "legal-protected-account" if {
 prohibited if {
 	principal_is_machine
 	startswith(input.action, "account.protected.")
+	not edge_party_protection_status
+}
+
+# The ONE machine exception: customer-edge's own client reads a party's protection status to show
+# a customer their own protected account. Caller: CustomerProtectedAccountResource, which takes the
+# party only from the customer's token; contract: pacts/openbank-customer-edge-openbank-account-service.json.
+# Identity-pinned via machine_named; the per-account read, the request surface and every other
+# machine stay vetoed.
+edge_party_protection_status if {
+	machine_named("service-account-openbank-edge")
+	input.action == "account.protected.partyStatus"
+}
+
+allowed_reasons contains "service-edge-protected-party-status" if {
+	input.principal.type == "HUMAN"
+	edge_party_protection_status
 }
 
 # Erasure is not part of an elevation (ADR-0406): it belongs to compliance and counsel in their own
