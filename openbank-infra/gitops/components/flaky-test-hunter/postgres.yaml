@@ -1,8 +1,7 @@
 # Single-owner Postgres for flaky-test-hunter (cluster-wide CNPG operator, ADR-0168). Generates the
 # flakytest-db-app secret (username/password) + flakytest-db-rw Service the Deployment uses.
-# NOTE: no S3 WAL/backup here yet — that needs an EKS Pod Identity role (aws/.../db-backups.tf,
-# #863 pattern), tracked as a follow-up. Findings are operational telemetry, not regulated records,
-# so the agent degrades to no-history on data loss rather than breaching a retention obligation.
+# WAL archiving and daily base backups are declared below. Findings are operational
+# telemetry, not regulated records.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -36,9 +35,7 @@ spec:
   # ecr-pull-through-rewrite policy: the operator reconciles the running pod's image against
   # spec.imageName, so a mutating webhook would make the pod permanently drift and get
   # recreated every ~10s. Setting the ref HERE avoids that — no mutation, nothing to drift
-  # from. Same tag (18.1) as before, only the registry changes; verified this ref resolves
-  # via the pull-through cache before this PR (previously only 16.14 had ever been pulled
-  # through). Non-money-path, single-instance, low-traffic DB — safe rollout candidate.
+  # from. Non-money-path, two-instance, low-traffic DB.
   # Bookworm 18.7 still reports Critical zlib, sqlite and libxml2 with no fix.
   # The trixie digest is the one the first non-money wave already runs.
   imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-202612140810-system-trixie@sha256:aa612272d7842711011a266d763111ff0ada3a61b7c040d1e6905654fdd5b0f5
