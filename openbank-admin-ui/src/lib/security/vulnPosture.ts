@@ -44,6 +44,8 @@ export interface Finding {
   images: string[]
   workloads: string[]
   vex: VexStatus | null
+  /** No source has rated this CVE. `severity` is then only the fold placeholder, never a rating. */
+  unrated?: boolean
 }
 
 export interface PostureSummary {
@@ -173,7 +175,8 @@ export function foldFindings(rows: PromSample[], vex: VexIndex, kev: ReadonlySet
 export function openUnrated(unrated: PromSample[], open: Finding[], vex: VexIndex, kev: ReadonlySet<string> | null): Finding[] {
   const known = new Set(open.map(f => f.vulnId))
   const rows = unrated.filter(r => !known.has(r.metric.vuln_id)).map(r => ({ ...r, metric: { ...r.metric, severity: 'Medium' } }))
-  return foldFindings(rows, vex, kev).findings
+  // Medium is only the fold key: an unknown severity is dropped by foldFindings. The flag is the rating.
+  return foldFindings(rows, vex, kev).findings.map(f => ({ ...f, unrated: true }))
 }
 
 export interface PostureInputs {

@@ -6071,7 +6071,7 @@ signing_algorithm_exceptions:
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt"
       pq_status: dual
       evidence: "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
-      reason: "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. Consumers enforce the half through ConsumerIrSignatureVerifier, which wraps DualIrSignatureVerifier (key marker, cutover)."
+      reason: "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. Enforced by account-service and interest-service through ConsumerIrSignatureVerifier, which wraps DualIrSignatureVerifier (key marker, cutover); billing-service still verifies the classical half only (#18533)."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FJose4jDpopProofParser.kt"
@@ -6091,6 +6091,12 @@ signing_algorithm_exceptions:
       pq_status: pending-issuer
       review_date: "2027-06-30"
       reason: "short-lived client assertion/DPoP to the bank's own Keycloak; waits for Keycloak + OpenBao Transit ML-DSA (ADR-0403 D7)"
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-interest-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Finterest%2Finfrastructure%2Fpersistence%2Fentity%2FProductShadowEntities.kt"
+      pq_status: dual
+      evidence: "openbank-interest-service/src/main/kotlin/com/openbank/interest/infrastructure/shadow/ProductShadowWiring.kt"
+      reason: "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with interest's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FPinnedHostedVendorAuthentication.kt"
