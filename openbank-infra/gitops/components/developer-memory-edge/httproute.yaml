@@ -7,6 +7,13 @@
 # The Gateway listeners https-memory and https-registry are a later change,
 # after these ReferenceGrants are live. Do not add those listeners here.
 #
+# The live Ingress backends Service developer-memory, which is ExternalName to
+# the KEDA HTTP interceptor. Envoy Gateway rejects ExternalName backends, so
+# this route names the interceptor ClusterIP in namespace keda. The grant that
+# permits that cross-namespace backend lives in components/keda-memory-edge-grant.
+# The Ingress keeps the ExternalName Service: nginx resolves it, and DNS has
+# not moved.
+#
 # The Ingress TLS Secrets are owned by the Ingress. Each host gets its own
 # edge Certificate so deleting the Ingress later cannot garbage-collect the
 # Secret the Gateway listener will terminate.
@@ -90,7 +97,8 @@ spec:
             type: PathPrefix
             value: /
       backendRefs:
-        - name: developer-memory
+        - name: keda-add-ons-http-interceptor-proxy
+          namespace: keda
           port: 8080
 ---
 apiVersion: gateway.networking.k8s.io/v1

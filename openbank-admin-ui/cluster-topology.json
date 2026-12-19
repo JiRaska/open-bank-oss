@@ -2,7 +2,7 @@
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
   "generatedAt": "2026-12-19T16:21:03.000Z",
-  "inputFingerprint": "sha256:3e8155673deca2f3ae2d58bb6f1442355d43e01528748de2697db7110ad67c2c",
+  "inputFingerprint": "sha256:0a004d39c5be48239ce3b8fa715d58cfb820e1553c8d55887129b53cb87d14f6",
   "counts": {
     "namespaces": 93,
     "networkPolicies": 184,
@@ -495,7 +495,7 @@
         "cs": "KEDA — autoscaling",
         "en": "KEDA — autoscaling"
       },
-      "declared": false
+      "declared": true
     },
     {
       "name": "kyb",
