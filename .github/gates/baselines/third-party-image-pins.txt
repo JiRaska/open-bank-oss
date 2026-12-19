@@ -93,7 +93,6 @@
 1 openbank-infra/gitops/components/fx-service/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/fx-service/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/governance-auditor/postgres.yaml|ghcr/cloudnative-pg/postgresql
-2 openbank-infra/gitops/components/gradle-build-cache/gradle-build-cache.yaml|library/nginx
 1 openbank-infra/gitops/components/incentive/postgres.yaml|cloudnative-pg/postgresql
 2 openbank-infra/gitops/components/infra-vuln-scanner/infra-vuln-scanner.yaml|alpine/k8s
 1 openbank-infra/gitops/components/infra-vuln-scanner/infra-vuln-scanner.yaml|anchore/grype
