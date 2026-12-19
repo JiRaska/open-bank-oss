@@ -131,6 +131,13 @@ prohibited if {
 	startswith(input.action, "account.protected.")
 }
 
+# Erasure is not part of an elevation (ADR-0406): it belongs to compliance and counsel in their own
+# role. Any elevation attribute on the request, whatever its access or state, ends in a deny.
+prohibited if {
+	admin_elevated
+	input.action == "account.protected.client-document-erase"
+}
+
 # M2M callers (verified in-repo, ADR-0034 Phase 5 caller audit).
 #
 # IMPORTANT (issue #266 / #395 fleet audit, PR #403): AuthorizeInterceptor.principalType()

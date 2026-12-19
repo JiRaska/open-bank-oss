@@ -585,3 +585,72 @@ test_client_document_inventory_denies_every_machine if {
 		}
 	}
 }
+
+# --- elevation (ADR-0406): erasure is not part of an elevation ---
+
+elevatable_legal_roles := ["ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"]
+
+elevation_attrs(access, roles, ttl_seconds) := {
+	"admin_elevation_id": "e-1",
+	"admin_elevation_access": access,
+	"admin_elevation_roles": roles,
+	"admin_elevation_expires_at": (time.now_ns() / 1000000000) + ttl_seconds,
+}
+
+elevated_input(action, roles, attributes) := {
+	"principal": {"service_account": false, "type": "HUMAN", "id": "u-adm", "roles": array.concat(["ROLE_ADMIN"], roles)},
+	"action": action,
+	"resource": "d",
+	"attributes": attributes,
+}
+
+erase := "account.protected.client-document-erase"
+
+test_elevation_write_denied_client_document_erase_in_every_legal_role if {
+	every role in elevatable_legal_roles {
+		not rest.allow with input as elevated_input(erase, [role], elevation_attrs("WRITE", [role], 600))
+	}
+	not rest.allow with input as elevated_input(erase, elevatable_legal_roles, elevation_attrs("WRITE", elevatable_legal_roles, 600))
+}
+
+# The veto covers every allow reason: here the role matrix grants the action as well.
+test_elevation_denied_client_document_erase_through_the_matrix if {
+	matrix := {"ROLE_ADMIN": {"grant": [erase]}}
+
+	# control: without an elevation attribute the same matrix line allows it
+	rest.allow.reason == "matrix-allows" with input as elevated_input(erase, [], {})
+		with data.rules.authz.role_action_matrix as matrix
+	not rest.allow with input as elevated_input(erase, ["ROLE_LEGAL_OFFICER"], elevation_attrs("WRITE", ["ROLE_LEGAL_OFFICER"], 600))
+		with data.rules.authz.role_action_matrix as matrix
+}
+
+test_elevation_read_expired_or_malformed_denied_client_document_erase if {
+	counsel := ["ROLE_LEGAL_COUNSEL"]
+	valid := elevation_attrs("WRITE", counsel, 600)
+	every attributes in [
+		elevation_attrs("READ", counsel, 600),
+		elevation_attrs("WRITE", counsel, -5),
+		elevation_attrs("OTHER", counsel, 600),
+		elevation_attrs(null, counsel, 600),
+		elevation_attrs("WRITE", [], 600),
+		elevation_attrs("WRITE", "ROLE_LEGAL_COUNSEL", 600),
+		object.union(valid, {"admin_elevation_expires_at": "later"}),
+		object.union(valid, {"admin_elevation_id": ""}),
+		json.remove(valid, ["/admin_elevation_id"]),
+		{"admin_elevation_access": "WRITE"},
+		{"admin_elevation_id": null},
+		{"admin_elevation_unknown": false},
+	] {
+		not rest.allow with input as elevated_input(erase, counsel, attributes)
+	}
+}
+
+test_client_document_erase_without_elevation_unchanged if {
+	every p in [compliance_officer, legal_counsel] {
+		rest.allow.reason == "legal-protected-account" with input as {"principal": p, "action": erase, "resource": "d", "attributes": {}}
+	}
+}
+
+test_elevation_write_counsel_keeps_client_document_inventory if {
+	rest.allow.reason == "legal-protected-account" with input as elevated_input("account.protected.client-document-inventory", ["ROLE_LEGAL_COUNSEL"], elevation_attrs("WRITE", ["ROLE_LEGAL_COUNSEL"], 600))
+}

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: account-service
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "af3880649bbe3da0"
+    openbank.tech/policy-checksum: "7686cae7f86902fe"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1145,6 +1145,13 @@ data:
     prohibited if {
     	principal_is_machine
     	startswith(input.action, "account.protected.")
+    }
+
+    # Erasure is not part of an elevation (ADR-0406): it belongs to compliance and counsel in their own
+    # role. Any elevation attribute on the request, whatever its access or state, ends in a deny.
+    prohibited if {
+    	admin_elevated
+    	input.action == "account.protected.client-document-erase"
     }
 
     # M2M callers (verified in-repo, ADR-0034 Phase 5 caller audit).
