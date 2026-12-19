@@ -16,7 +16,20 @@ import java.util.concurrent.ConcurrentHashMap
  * A signed, published revision as a consumer keeps it locally: the IR JSON, the identity the
  * publish path signed (as the catalog reported it) and the detached signature over that identity.
  */
-data class SignedRevisionCopy(val irJson: String, val identity: RevisionIdentity, val signature: IrSignature)
+data class SignedRevisionCopy(val irJson: String, val identity: RevisionIdentity, val signature: IrSignature) {
+    /**
+     * ADR-0403 D5: the optional ML-DSA-87 half, checked when the verifier is a [ConsumerIrSignatureVerifier].
+     * Outside the primary constructor so the published ABI stays additive; consequently `copy()` does not
+     * carry it, which can only make verification stricter (a dual-required key then reads as half-missing).
+     */
+    var mlDsa: MlDsaIrSignature? = null
+        private set
+
+    constructor(irJson: String, identity: RevisionIdentity, signature: IrSignature, mlDsa: MlDsaIrSignature?) :
+        this(irJson, identity, signature) {
+        this.mlDsa = mlDsa
+    }
+}
 
 /**
  * Where a consumer keeps its local copies (ADR-0352 §6: product-catalog is a publication authority,
@@ -131,7 +144,11 @@ class PinnedRevisionLoader(
         }
         // Verified against the PIN, never against what the copy claims: the binding holds by construction.
         val valid = try {
-            verifier.verify(pin, copy.signature)
+            if (verifier is ConsumerIrSignatureVerifier) {
+                verifier.verdict(pin, copy.signature, copy.mlDsa).valid
+            } else {
+                verifier.verify(pin, copy.signature)
+            }
         } catch (e: IrSigningException) {
             refuse(RevisionLoadOutcome.VERIFIER_UNAVAILABLE, pin, e)
         }

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.22.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.21.2...product-catalog-v1.22.0) (2026-12-18)
+
+
+### Features
+
+* **product-catalog:** carry product IR in file-defined deposits ([#19282](https://github.com/JiRaska/open-bank-oss/issues/19282)) ([f44e87c](https://github.com/JiRaska/open-bank-oss/commit/f44e87c47887869e9284628864144bb3d45587ba))
+
+## [1.21.2](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.21.1...product-catalog-v1.21.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **product-catalog:** reject invalid publication before signing Product IR ([#19070](https://github.com/JiRaska/open-bank-oss/issues/19070)) ([fd7a686](https://github.com/JiRaska/open-bank-oss/commit/fd7a6863cc09ad7d95aacce83e4565894c6d1293))
+
 ## [1.21.1](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.21.0...product-catalog-v1.21.1) (2026-12-16)
 
 

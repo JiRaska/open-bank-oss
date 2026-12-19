@@ -32,6 +32,7 @@ import com.openbank.ledger.domain.model.YearEndResultAllocationPlan
 import com.openbank.ledger.infrastructure.security.BranchJournalBooks
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
 import com.openbank.libs.web.SYNTHETIC_TAINT_PROPERTY
 import com.openbank.libs.web.SyntheticTaintContext
@@ -268,6 +269,11 @@ class LedgerResource(
         synthetic: Boolean,
         bookingAttribution: JournalBookingAttribution? = null,
     ): Response {
+        if (ServiceAccountIdentity.verifiedPrincipalName(callerIdentity) ==
+            com.openbank.ledger.application.usecase.BillingFeePostingService.BILLING_PRINCIPAL
+        ) {
+            throw jakarta.ws.rs.ForbiddenException("Use the dedicated billing fee action")
+        }
         requireNotNull(request) { "a request body is required" }
         // ADR-0096 D3: this prefix is reserved for the year-end closing journal, whose attribution
         // is written only by the allocation's own transaction. A generic post under it would be an
@@ -477,7 +483,7 @@ private fun JournalLine.toResponse() = JournalLineResponse(
     subAccountId = subAccountId,
 )
 
-private fun JournalEntry.toResponse() = JournalEntryResponse(
+internal fun JournalEntry.toResponse() = JournalEntryResponse(
     id = id,
     entryNumber = entryNumber,
     transactionId = transactionId,

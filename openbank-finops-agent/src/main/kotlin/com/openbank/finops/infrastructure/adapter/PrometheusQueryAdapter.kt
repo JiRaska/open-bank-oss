@@ -11,6 +11,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.QueryParam
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.rest.client.RestClientBuilder
 import org.jboss.logging.Logger
@@ -71,6 +72,8 @@ class PrometheusQueryAdapter(private val config: FinOpsConfig) : PrometheusQuery
         val result = client.queryInstant(promql).await()
         result.data.result.firstOrNull()
             ?.value?.getOrNull(1)?.toString()?.toDoubleOrNull()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (ex: Exception) {
         log.warnf("Prometheus query failed for '%s': %s", promql, ex.message)
         null
@@ -93,6 +96,8 @@ class PrometheusQueryAdapter(private val config: FinOpsConfig) : PrometheusQuery
                 if (ts != null && value != null) ts to value else null
             }
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (ex: Exception) {
         log.warnf("Prometheus range query failed for '%s': %s", promql, ex.message)
         emptyList()

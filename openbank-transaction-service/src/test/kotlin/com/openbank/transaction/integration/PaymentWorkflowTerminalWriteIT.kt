@@ -7,6 +7,8 @@ package com.openbank.transaction.integration
 import com.github.tomakehurst.wiremock.client.WireMock.absent
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath
+import com.github.tomakehurst.wiremock.client.WireMock.okJson
+import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import com.openbank.libs.domain.money.Money
@@ -108,11 +110,32 @@ class PaymentWorkflowTerminalWriteIT {
     @ValueSource(booleans = [false, true])
     fun `workflow reconstructs journal and terminal event origin from the persisted transfer`(synthetic: Boolean) {
         val seeded = seedPendingTransfer(synthetic)
+        val ordinaryHold = "/api/v1/balances/${seeded.sourceAccountId}/holds"
+        val syntheticHold = "$ordinaryHold/synthetic"
+        val reference = matchingJsonPath("$.referenceId", equalTo(seeded.id.toString()))
+        LedgerWireMockResource.server.stubFor(
+            post(urlEqualTo(syntheticHold))
+                .withHeader("Idempotency-Key", equalTo(seeded.id.toString()))
+                .withRequestBody(reference)
+                .willReturn(
+                    okJson("""{"id":"b0000000-0000-0000-0000-000000000003","synthetic":true}""").withStatus(201),
+                ),
+        )
 
         val state = newWorkflow(seeded.id).execute(seeded.id)
 
         // Nothing runs between here and the assertions: this is the "the request died" scenario.
         assertThat(state).isEqualTo(SagaState.COMPLETED)
+        LedgerWireMockResource.server.verify(
+            1,
+            postRequestedFor(urlEqualTo(if (synthetic) syntheticHold else ordinaryHold))
+                .withHeader("Idempotency-Key", if (synthetic) equalTo(seeded.id.toString()) else absent())
+                .withRequestBody(reference),
+        )
+        LedgerWireMockResource.server.verify(
+            0,
+            postRequestedFor(urlEqualTo(if (synthetic) ordinaryHold else syntheticHold)).withRequestBody(reference),
+        )
 
         val reloaded = onVertxContext { transactionRepository.findById(seeded.id) }
         assertThat(reloaded).isNotNull

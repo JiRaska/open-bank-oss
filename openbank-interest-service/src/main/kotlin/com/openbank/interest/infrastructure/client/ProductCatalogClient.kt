@@ -20,6 +20,9 @@ import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import java.time.OffsetDateTime
 import java.util.UUID
 
+internal const val PRODUCT_CATALOG_PATH = "/api/v2"
+internal const val PRODUCT_CATALOG_EVENTS_PATH = "/events"
+
 /**
  * Read-only v2 catalog boundary for the interest rate snapshotter.
  *
@@ -29,15 +32,16 @@ import java.util.UUID
  */
 @RegisterRestClient(configKey = "product-catalog")
 @RegisterProvider(SyntheticTaintClientFilter::class)
+@RegisterProvider(CatalogCursorResponseFilter::class)
 // #8481: catalog reads are minted by the NAMED oidc-client `ledger` - Keycloak client
 // `openbank-interest` holding the narrow catalog:read scope - never the shared `openbank-services`
 // principal. account_rest_ext.rego grants service-account-openbank-interest catalog.read and nothing else there.
 @OidcClientFilter("ledger")
 @Produces(MediaType.APPLICATION_JSON)
-@Path("/api/v2")
+@Path(PRODUCT_CATALOG_PATH)
 interface ProductCatalogClient {
     @GET
-    @Path("/events")
+    @Path(PRODUCT_CATALOG_EVENTS_PATH)
     fun events(
         @QueryParam("after") after: String?,
         @QueryParam("limit") @DefaultValue("1") limit: Int,

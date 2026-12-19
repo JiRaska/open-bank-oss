@@ -4,18 +4,25 @@
 
 package com.openbank.finrep.application.usecase
 
-import com.openbank.finrep.application.port.inbound.GetXbrlCsvPreflightQuery
+import com.openbank.finrep.application.port.inbound.FinrepUseCase
+import com.openbank.finrep.application.port.inbound.GetFinrepTemplateQuery
 import com.openbank.finrep.application.port.inbound.ReconcileCommand
 import com.openbank.finrep.application.port.inbound.RecordAcknowledgementCommand
+import com.openbank.finrep.application.port.inbound.SubmissionHistoryPage
 import com.openbank.finrep.application.port.inbound.SupervisorySubmissionUseCase
 import com.openbank.finrep.application.port.inbound.XbrlCsvPreflightUseCase
+import com.openbank.finrep.application.port.out.SupervisorySubmissionHistoryRepository
 import com.openbank.finrep.application.port.out.SupervisorySubmissionRepository
+import com.openbank.finrep.domain.model.FinrepTemplate
 import com.openbank.finrep.domain.model.SubmissionAcknowledgement
 import com.openbank.finrep.domain.model.SubmissionAttempt
+import com.openbank.finrep.domain.model.SubmissionHistoryCursor
+import com.openbank.finrep.domain.model.SubmissionHistoryFilter
 import com.openbank.finrep.domain.model.SubmissionKey
 import com.openbank.finrep.domain.model.SubmissionState
 import com.openbank.finrep.domain.model.SupervisorySubmission
 import com.openbank.finrep.domain.model.TransportOutcome
+import com.openbank.finrep.domain.model.ValidationFailure
 import com.openbank.finrep.domain.model.XbrlCsvPreflightState
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
@@ -34,7 +41,9 @@ import kotlin.coroutines.cancellation.CancellationException
 @ApplicationScoped
 class SupervisorySubmissionService(
     private val repository: SupervisorySubmissionRepository,
+    private val register: SupervisorySubmissionHistoryRepository,
     private val preflight: XbrlCsvPreflightUseCase,
+    private val finrep: FinrepUseCase,
     private val clock: Clock,
     private val transmitter: SubmissionTransmitter,
 ) : SupervisorySubmissionUseCase {
@@ -63,29 +72,66 @@ class SupervisorySubmissionService(
 
     override suspend fun pkg(id: UUID, actor: String): SupervisorySubmission {
         val current = get(id)
-        if (current.state != SubmissionState.DRAFT) return current
-        val result = preflight.getPreflight(
-            GetXbrlCsvPreflightQuery(current.key.templateId, current.key.referencePeriod),
-        )
+        if (!current.packageable) return current
+        // ONE render: the figures assessed are the figures frozen, never a second fetch that a
+        // ledger correction in between could make differ from what passed preflight.
+        val template = finrep.getTemplate(GetFinrepTemplateQuery(current.key.templateId, current.key.referencePeriod))
+        val result = preflight.assess(template)
         if (result.state != XbrlCsvPreflightState.READY_FOR_RENDERING) {
+            // Record the block FIRST, in its own committed transaction, and only then answer the
+            // error: the write is complete before anything is thrown, so nothing can roll it back.
+            val failures = result.blockers.map { ValidationFailure(it.code, it.reason) }
+                .ifEmpty { listOf(ValidationFailure("PREFLIGHT_BLOCKED", "preflight state ${result.state}")) }
+            if (!repository.transition(current, current.validationFailed(failures, actor, clock.instant()))) {
+                throw changedConcurrently(current.id)
+            }
             throw ResourceConflictException(
-                "preflight BLOCKED: " + result.blockers.joinToString { it.code },
+                "submission ${current.id} preflight BLOCKED: " + failures.joinToString { it.ruleId },
                 code = "PREFLIGHT_BLOCKED",
             )
         }
-        val hash =
-            manifestHash(current.key, result.reportingFrameworkVersion, result.dpmVersion, result.taxonomyVersion)
-        return repository.save(
-            current.packaged(result.reportingFrameworkVersion, result.taxonomyVersion, hash, actor, clock.instant()),
+        val content = packageDocument(
+            current.key,
+            result.reportingFrameworkVersion,
+            result.dpmVersion,
+            result.taxonomyVersion,
+            canonicalCells(template),
         )
+        val hash = sha256(content)
+        val next = current.packaged(
+            result.reportingFrameworkVersion,
+            result.taxonomyVersion,
+            hash,
+            content,
+            actor,
+            clock.instant(),
+        )
+        if (!repository.transition(current, next)) throw changedConcurrently(current.id)
+        return get(id)
+    }
+
+    override suspend fun approve(id: UUID, actor: String): SupervisorySubmission {
+        val current = get(id)
+        if (current.state == SubmissionState.APPROVED && current.approvedBy == actor) return current
+        // The packager approving their own package throws SelfApprovalNotAllowedException → 403 (libs, ADR-0155).
+        val next = current.approved(actor, clock.instant())
+        if (!repository.transition(current, next)) {
+            throw ResourceConflictException("submission $id changed while approving; re-read it", "CONFLICT")
+        }
+        return get(id)
     }
 
     override suspend fun submit(id: UUID, actor: String): SupervisorySubmission {
         val current = get(id)
         when (current.state) {
-            SubmissionState.DRAFT -> throw ResourceConflictException(
+            SubmissionState.DRAFT, SubmissionState.VALIDATION_FAILED -> throw ResourceConflictException(
                 "package the submission before submitting it",
                 "NOT_PACKAGED",
+            )
+
+            SubmissionState.PACKAGED -> throw ResourceConflictException(
+                "a second person must approve the package before it is submitted",
+                "NOT_APPROVED",
             )
 
             SubmissionState.SUBMITTED, SubmissionState.ACKNOWLEDGED, SubmissionState.REJECTED -> return current
@@ -99,7 +145,7 @@ class SupervisorySubmissionService(
                 throw inProgress(id)
             }
 
-            SubmissionState.PACKAGED -> Unit
+            SubmissionState.APPROVED -> Unit
         }
         // Claim BEFORE calling the transport: with a live adapter two concurrent calls would be a
         // double filing. Losing the claim means another caller is transmitting, or has finished.
@@ -186,6 +232,18 @@ class SupervisorySubmissionService(
 
     override suspend fun list(templateId: String?): List<SupervisorySubmission> = repository.list(templateId)
 
+    override suspend fun history(
+        filter: SubmissionHistoryFilter,
+        after: SubmissionHistoryCursor?,
+        limit: Int,
+    ): SubmissionHistoryPage {
+        require(limit in 1..MAX_HISTORY_PAGE) { "limit must be between 1 and $MAX_HISTORY_PAGE (got $limit)" }
+        val rows = register.history(filter, after, limit + 1)
+        val page = rows.take(limit)
+        val next = if (rows.size > limit) page.last().let { SubmissionHistoryCursor(it.createdAt, it.id) } else null
+        return SubmissionHistoryPage(page, next)
+    }
+
     override suspend fun attempts(id: UUID): List<SubmissionAttempt> {
         get(id)
         return repository.attempts(id)
@@ -194,19 +252,36 @@ class SupervisorySubmissionService(
     internal companion object {
         private val SETTLED = setOf(SubmissionState.SUBMITTED, SubmissionState.ACKNOWLEDGED, SubmissionState.REJECTED)
 
-        fun manifestHash(key: SubmissionKey, framework: String, dpm: String, taxonomy: String): String {
-            val canonical = listOf(
-                key.templateId,
-                key.referencePeriod.toString(),
-                key.revision.toString(),
-                framework,
-                dpm,
-                taxonomy,
-            )
-                .joinToString("|")
-            return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
-                .joinToString("") { "%02x".format(it) }
-        }
+        const val MAX_HISTORY_PAGE = 200
+
+        /** One `row|col|currency=value` line per cell, sorted, scale-independent — what is filed. */
+        fun canonicalCells(template: FinrepTemplate): String = template.cells
+            .map { "${it.rowRef}|${it.colRef}|${it.currency}=${it.value.stripTrailingZeros().toPlainString()}" }
+            .sorted()
+            .joinToString("\n", postfix = "\n")
+
+        /**
+         * The frozen package: a manifest line, then the figures. Stored verbatim, hashed verbatim and
+         * served verbatim, so `sha256(download) == packageHash` and attesting the hash attests the numbers.
+         */
+        fun packageDocument(
+            key: SubmissionKey,
+            framework: String,
+            dpm: String,
+            taxonomy: String,
+            cells: String,
+        ): String = listOf(
+            key.templateId,
+            key.referencePeriod.toString(),
+            key.revision.toString(),
+            framework,
+            dpm,
+            taxonomy,
+        ).joinToString("|", prefix = "manifest=", postfix = "\n") + cells
+
+        fun sha256(document: String): String = MessageDigest.getInstance("SHA-256")
+            .digest(document.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
     }
 }
 
@@ -214,6 +289,9 @@ private fun outcomeUnknown(id: UUID) = ResourceConflictException(
     "submission $id may already have been delivered; an ADMIN must reconcile it before any resubmit",
     "OUTCOME_UNKNOWN",
 )
+
+private fun changedConcurrently(id: UUID) =
+    ResourceConflictException("submission $id changed while packaging; re-read it", "CONFLICT")
 
 private fun inProgress(id: UUID) =
     ResourceConflictException("submission $id is being transmitted by another request", "SUBMISSION_IN_PROGRESS")

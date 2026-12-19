@@ -94,6 +94,8 @@ flowchart LR
 - **Tipping-off.** Criminal-proceedings and financial-intelligence bases always produce a
   `restricted` reply, which cannot be lowered. Without the `legal:restricted` clearance
   (legal-orders operating model (PR #17943) D5) a restricted reply does not exist: 404, absent from lists and counts.
+  The same holds for drafting a reply to a restricted receipt. Who may see a
+  restricted receipt in the inbox is the rule in ADR-0406 D7; an admin elevation never does.
 - **Recipient.** The ISDS box id of the verified sender of the inbound message. Unverified
   inbound ⇒ no recipient; only a supervisor may name a box, with a reason, audited.
 - **Four eyes.** The approver approves the exact content digest they reviewed; the maker, a
@@ -208,6 +210,30 @@ The `providerPactTest` task uses a separate Kotlin compilation for the provider 
 `compileProviderPactTestKotlin` task declares main output classes as friend paths, matching the
 ordinary test compilation, so provider tests can use main's `internal` ISDS fixtures without
 making those fixtures public.
+
+## Time-limited administrator elevation (ADR-0406)
+
+Human administrators can use these endpoints where the sandbox feature is enabled.
+
+| Operation | Endpoint |
+| --- | --- |
+| Read feature availability, approval policy and grant lifetime | `GET /api/v1/admin-elevations/config` |
+| Read the caller's current request or grant | `GET /api/v1/admin-elevations/current` |
+| Request specific legal roles and read or write access, with a reason and ticket | `POST /api/v1/admin-elevations` |
+| Approve another administrator's request where approval is required | `POST /api/v1/admin-elevations/{elevationId}/approve` |
+| End the caller's pending request or active grant | `POST /api/v1/admin-elevations/current/end` |
+
+The expiry starts at grant. Application requests under an elevation require a live grant for the
+authenticated caller and an audit entry before the resource handler runs. A revoked or expired
+grant returns 403 at admission. An audit storage failure returns 503. The normal legal
+authorization rules still apply after elevation admission.
+
+## Observability
+
+The Quarkus OpenTelemetry extension traces service requests. The blocking Agroal datasource also
+sets `quarkus.datasource.jdbc.telemetry: true`, because JDBC spans are opt-in; this makes the SQL
+operations inside request transactions visible in the same trace. The restriction-confirmation
+trace contract covers the business update, both outbox writes, and the audit insert.
 
 ## Test JVM heap budget
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.45.1...account-service-v0.46.0) (2026-12-18)
+
+
+### Features
+
+* **libs,account:** accept the v2 product IR key and enforce its ML-DSA-87 half (ADR-0403 D5) ([#19237](https://github.com/JiRaska/open-bank-oss/issues/19237)) ([161dc9d](https://github.com/JiRaska/open-bank-oss/commit/161dc9df6b3ad1f3d7764350fc5f6c4f115c6b4c))
+
 ## [0.45.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.45.0...account-service-v0.45.1) (2026-12-17)
 
 

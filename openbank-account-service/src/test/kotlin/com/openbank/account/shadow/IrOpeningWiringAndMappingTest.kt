@@ -11,6 +11,7 @@ import com.openbank.account.application.usecase.IrOpeningRefusal
 import com.openbank.account.application.usecase.ProductIrOpeningDecision
 import com.openbank.account.application.usecase.ProductIrOpeningRefusedException
 import com.openbank.account.application.usecase.ProductIrOpeningRejectedException
+import com.openbank.account.infrastructure.shadow.IrVerificationKeys
 import com.openbank.account.infrastructure.shadow.ProductIrDecisionWiring
 import com.openbank.account.infrastructure.shadow.ProductShadowWiring
 import com.openbank.libs.api.error.DomainExceptionMapper
@@ -31,7 +32,7 @@ class IrOpeningWiringAndMappingTest {
 
     private fun shadowWiring(mode: String, caFile: String? = null) = ProductShadowWiring(
         mode,
-        "product-ir-publish",
+        IrVerificationKeys("product-ir-publish", Optional.empty(), Optional.empty(), Optional.empty()),
         Optional.empty(),
         "https://openbao.invalid:8203",
         "account-ir-verify",

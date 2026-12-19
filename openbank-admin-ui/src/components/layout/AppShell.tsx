@@ -12,6 +12,8 @@ import { Header } from '@/components/layout/Header'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { SkipLink } from '@/components/layout/SkipLink'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { ElevationProvider } from '@/lib/legal/ElevationContext'
+import { AdminElevationBanner } from '@/components/legal/AdminElevationBanner'
 
 /**
  * The single authenticated operator shell.
@@ -98,6 +100,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [mobileNavOpen, sessionStatus])
   const toggleMobileNav = () => { setMobileNavOpen(open => !open) }
   return (
+    <ElevationProvider>
     <div className="ob-app-shell">
       <SkipLink />
       <Sidebar mobileOpen={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
@@ -111,8 +114,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
       <div className="ob-app-frame">
         <Header mobileNavOpen={mobileNavOpen} onMenuToggle={toggleMobileNav} />
+        <AdminElevationBanner />
         <main id="main-content" className="ob-app-content" tabIndex={-1}>{children}</main>
       </div>
     </div>
+    </ElevationProvider>
   )
 }

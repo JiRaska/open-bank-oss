@@ -10,6 +10,12 @@ plugins {
 // default ~512 MiB heap that OOMed fleet-wide (2026-11-18). Statement-service convention (#16805).
 tasks.test {
     maxHeapSize = "2g"
+    // AdminElevationBootTest starts the packaged application as its own process (ADR-0406 D5).
+    dependsOn("quarkusBuild")
+    systemProperty(
+        "openbank.test.quarkus-run-jar",
+        layout.buildDirectory.file("quarkus-app/quarkus-run.jar").get().asFile.absolutePath,
+    )
 }
 
 dependencies {
@@ -20,6 +26,9 @@ dependencies {
     implementation(libs.quarkus.flyway)
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation(libs.quarkus.scheduler)
+    // Trace contracts (*TraceContractIT) and platform observability: the OTel extension produces
+    // the HTTP/JDBC spans the evidence matrix records per ADR-0273.
+    implementation(libs.quarkus.opentelemetry)
     // §304c(1) court notifications: consumes account-service protected-account events (#18099).
     implementation(libs.quarkus.smallrye.kafka)
     // CMS (CAdES) signature + RFC 3161 timestamp verification of ISDS signed originals.
@@ -56,6 +65,9 @@ tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileProviderPac
 }
 
 tasks.withType<Test>().configureEach {
+    // The additional verifier/relay profiles boot Quarkus twice more; the default 512m fork OOMs.
+    // Keep this per-module, as in the other suites with repeated profile restarts.
+    maxHeapSize = "2g"
     val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
     val opaBundle = rootProject.file("openbank-infra/gitops/components/legal-process/legal-process-opa-bundle.yaml")
     val legalDeployment = rootProject.file("openbank-infra/gitops/components/legal-process/legal-process-service.yaml")

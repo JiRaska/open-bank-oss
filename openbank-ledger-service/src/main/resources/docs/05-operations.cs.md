@@ -181,3 +181,21 @@ podkladech trasa důkaz neposkytne.
 
 Při `openbank.ledger.period-lock.mode=enforce` každé odmítnutí zvýší `openbank_ledger_period_lock_decisions_total{outcome="refused"}` (štítky `operation`, `period_type`) a odpověď HTTP nese `code=ACCOUNTING_PERIOD_FROZEN`. Odmítnutí kvůli fiskálnímu roku nese `ACCOUNTING_YEAR_CLOSED` a nemá vlastní čítač; hledá se podle kódu odpovědi v access logu. Jde jen o dokumentaci: pro žádný z kódů není definováno upozornění a nenulový počet `refused` je očekávaný, kdykoli volající účtuje zpětně do uzavřeného měsíce.
 
+
+### Vyhrazený příjem účetních zápisů poplatků
+
+Rozhraní je ve výchozím stavu vypnuté. Vyžaduje ověřeného klienta billing služby, schválené
+oprávnění `ledger.billing.fee` a zapnutí vyhrazeného rozhraní. Obecné rozhraní pro zápis
+žurnálu tohoto klienta odmítá. Úmysl před zaúčtováním rezervuje datum, mapování účtů a při
+stornu jediný slot pro původní žurnál. Opakování musí použít stejný klíč i obsah. Po ztrátě
+odpovědi dohledá zaúčtování registr idempotence. Pokud se rezervovaný účetní den uzavře dřív,
+než žurnál vznikne, obě operace se liší:
+
+- Storno opakované se stejným klíčem přesune úmysl na otevřený účetní den a zaúčtuje se v něm. Pokud
+  zatím není otevřený žádný pozdější den, vrátí `409` a stejný klíč uspěje po jeho otevření. Ruční zásah
+  není potřeba.
+- Účtování poplatku zůstává odmítnuté s `409 ACCOUNTING_DAY_CLOSED`. Billing označí poplatek za
+  neúspěšný a ten se znovu naúčtuje pod novým schváleným klíčem (runbook 0033). Původní klíč
+  nikdy neopakujte ve snaze zápis vynutit.
+
+Úmysl, ke kterému existuje žurnál, své datum nikdy nemění.

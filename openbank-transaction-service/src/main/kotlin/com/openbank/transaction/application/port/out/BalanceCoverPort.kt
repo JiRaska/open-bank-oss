@@ -27,6 +27,7 @@ interface BalanceCoverPort {
         reason: String,
         referenceId: String,
         ttlSeconds: Long?,
+        synthetic: Boolean,
     ): UUID
 
     /** Release a previously placed reservation. Idempotent enough for compensation best-effort. */

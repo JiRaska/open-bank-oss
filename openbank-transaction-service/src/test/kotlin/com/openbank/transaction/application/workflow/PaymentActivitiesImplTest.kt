@@ -154,7 +154,7 @@ class PaymentActivitiesImplTest {
         val holdId = UUID.randomUUID()
         coEvery { transactionRepository.findById(tx.id) } returns tx
         coEvery {
-            balanceCoverPort.placeHold(any(), any(), any(), any(), any(), any())
+            balanceCoverPort.placeHold(any(), any(), any(), any(), any(), any(), any())
         } returns holdId
 
         val result = activities.placeHold(tx.id)
@@ -168,6 +168,7 @@ class PaymentActivitiesImplTest {
                 reason = "payment ${tx.id}",
                 referenceId = tx.id.toString(),
                 ttlSeconds = 300L,
+                synthetic = false,
             )
         }
     }
@@ -180,7 +181,7 @@ class PaymentActivitiesImplTest {
         val result = activities.placeHold(tx.id)
 
         assertThat(result).isEqualTo(PaymentActivities.SENTINEL_HOLD)
-        coVerify(exactly = 0) { balanceCoverPort.placeHold(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { balanceCoverPort.placeHold(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @ParameterizedTest

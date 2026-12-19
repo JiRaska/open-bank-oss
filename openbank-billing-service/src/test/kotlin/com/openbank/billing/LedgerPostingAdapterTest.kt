@@ -5,9 +5,14 @@
 package com.openbank.billing
 
 import com.openbank.billing.domain.FeeJournalCommand
+import com.openbank.billing.domain.FeeLedgerProtocol
 import com.openbank.billing.domain.FeeReversalCommand
 import com.openbank.billing.infrastructure.adapter.LedgerPostingAdapter
+import com.openbank.billing.infrastructure.client.BillingFeeLedgerRestClient
+import com.openbank.billing.infrastructure.client.BillingJournalFactory
 import com.openbank.billing.infrastructure.client.BillingLedgerConfig
+import com.openbank.billing.infrastructure.client.LedgerBillingFeeRequest
+import com.openbank.billing.infrastructure.client.LedgerFeeOrigin
 import com.openbank.billing.infrastructure.client.LedgerJournalEntryResponse
 import com.openbank.billing.infrastructure.client.LedgerPostJournalRequest
 import com.openbank.billing.infrastructure.client.LedgerRestClient
@@ -42,7 +47,7 @@ class LedgerPostingAdapterTest {
         override fun systemActorId(): UUID = UUID.fromString("00000000-0000-0000-0000-0000000000bb")
     }
 
-    private val adapter = LedgerPostingAdapter(ledgerClient, config, clock, postByClass = true)
+    private val adapter = LedgerPostingAdapter(ledgerClient, config, clock, postByClass = true, mockk())
 
     private fun command(idempotencyKey: String = "fee-2026-07-acc-1-f1-CZK") = FeeJournalCommand(
         idempotencyKey = idempotencyKey,
@@ -74,6 +79,53 @@ class LedgerPostingAdapterTest {
         assertThat(request.lines).hasSize(2)
         verify(exactly = 1) { ledgerClient.postJournal(any()) }
     }
+
+    @Test
+    fun `typed charge sends fee facts and requires the authenticated ledger origin`() {
+        val typed = mockk<BillingFeeLedgerRestClient>()
+        val routed = LedgerPostingAdapter(ledgerClient, config, clock, true, typed)
+        val command = command().copy(ledgerProtocol = FeeLedgerProtocol.TYPED)
+        val posted = slot<LedgerBillingFeeRequest>()
+        val receipt = typedReceipt(command.idempotencyKey)
+        every { typed.charge(command.idempotencyKey, capture(posted)) } returns Uni.createFrom().item(receipt)
+
+        assertThat(runBlocking { routed.post(command) }).isEqualTo(receipt.id)
+        assertThat(posted.captured.pocketId).isEqualTo(BillingJournalFactory.customerPocketId(command.accountId))
+        assertThat(posted.captured.accountingClass).isEqualTo(command.accountingClass)
+        assertThat(posted.captured.amount).isEqualByComparingTo(command.amount)
+        verify(exactly = 0) { ledgerClient.postJournal(any()) }
+
+        every { typed.charge(any(), any()) } returns Uni.createFrom().item(receipt.copy(origin = null))
+        assertThatThrownBy { runBlocking { routed.post(command) } }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("authenticated billing origin")
+    }
+
+    @Test
+    fun `typed reversal keeps the original journal and legacy reversal never calls typed ledger`() {
+        val typed = mockk<BillingFeeLedgerRestClient>()
+        val routed = LedgerPostingAdapter(ledgerClient, config, clock, true, typed)
+        val originalId = UUID.randomUUID()
+        val legacy = reversalCommand()
+        val command = legacy.copy(ledgerProtocol = FeeLedgerProtocol.TYPED, originalJournalId = originalId)
+        val typedReceipt = typedReceipt(command.idempotencyKey)
+        val legacyReceipt = LedgerJournalEntryResponse(UUID.randomUUID(), UUID.randomUUID(), "POSTED")
+        every { typed.reverse(originalId, command.idempotencyKey) } returns Uni.createFrom().item(typedReceipt)
+        every { ledgerClient.postJournal(any()) } returns Uni.createFrom().item(legacyReceipt)
+
+        assertThat(runBlocking { routed.postReversal(command) }).isEqualTo(typedReceipt.id)
+        assertThat(runBlocking { routed.postReversal(legacy) }).isEqualTo(legacyReceipt.id)
+
+        verify(exactly = 1) { typed.reverse(originalId, command.idempotencyKey) }
+        verify(exactly = 1) { ledgerClient.postJournal(any()) }
+    }
+
+    private fun typedReceipt(key: String) = LedgerJournalEntryResponse(
+        UUID.randomUUID(),
+        BillingJournalFactory.transactionId(key),
+        "POSTED",
+        LedgerFeeOrigin("BILLING_FEE", "service-account-openbank-billing"),
+    )
 
     @Test
     fun `a ledger failure propagates instead of being swallowed`() {
@@ -129,7 +181,7 @@ class LedgerPostingAdapterTest {
         every { ledgerClient.postJournal(capture(requestSlot)) } returns Uni.createFrom().item(
             LedgerJournalEntryResponse(UUID.randomUUID(), UUID.randomUUID(), "POSTED"),
         )
-        runBlocking { block(LedgerPostingAdapter(ledgerClient, config, clock, postByClass)) }
+        runBlocking { block(LedgerPostingAdapter(ledgerClient, config, clock, postByClass, mockk())) }
         return requestSlot.captured
     }
 

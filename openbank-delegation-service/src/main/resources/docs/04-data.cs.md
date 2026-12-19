@@ -19,6 +19,11 @@ nabídky se tato služba zeptá služby, která zdroj **vlastní**, jestli ho po
 vlastní. Odpověď je fail-closed v obou chybových směrech: `NOT_OWNED` odmítá a `UNVERIFIABLE` taky —
 dohledání, které se nepovedlo provést, není povolení.
 
+Odpověď 404 od vlastnící služby je jasná odpověď, ne nepovedené dohledání: neznámý zdroj je
+`NOT_OWNED` a neznámý klient v party-service je `DENIED`. Každý jiný chybový stav, timeout nebo
+odmítnuté spojení je `UNVERIFIABLE`. Rozhoduje HTTP stav: REST klient vyhazuje pro všechny chybové
+stavy stejný typ výjimky, nikdy `NotFoundException` (#19315).
+
 | typ zdroje | kdo odpovídá | stav |
 |---|---|---|
 | `ACCOUNT`, `SAVINGS_GOAL` | account-service (spořicí cíl je klíčovaný vlastnícím účtem, ADR-0153) | vyřešeno |
