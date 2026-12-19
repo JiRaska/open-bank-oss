@@ -2491,7 +2491,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The partner gave no usable answer, or a refund may have been sent but is not recorded. Repeat the request; a refund uses the same payment key. }
+        '409': { description: "The partner gave no usable answer, or a refund may have been sent but is not recorded. Repeat the request; a refund uses the same payment key." }
         '503': { description: The payout account of this deployment is not configured. This request sent nothing; repeat it later. }
 components:
   securitySchemes:
