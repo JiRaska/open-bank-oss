@@ -11,10 +11,12 @@ import com.openbank.transaction.integration.LedgerWireMockResource
 import io.quarkus.security.runtime.QuarkusSecurityIdentity
 import org.eclipse.microprofile.jwt.JsonWebToken
 
-internal const val BILLING_RECORD_ONLY_STATE = "a posted billing fee journal is available"
+// Public on purpose: `providerPactTest` compiles the *ProviderVerificationTest classes as their own
+// Kotlin module and sees this file only as compiled test output, where `internal` is inaccessible.
+const val BILLING_RECORD_ONLY_STATE = "a posted billing fee journal is available"
 
 /** Shared by the git-pact and broker replay so both test the same verified producer identity. */
-internal object BillingRecordOnlyPactFixture {
+object BillingRecordOnlyPactFixture {
     fun identity(): QuarkusSecurityIdentity {
         val name = "service-account-openbank-billing"
         val jwt = object : JsonWebToken {

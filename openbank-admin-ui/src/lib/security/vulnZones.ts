@@ -64,6 +64,11 @@ export function parseZoneIndex(raw: string, now = Date.now()): ZoneIndex | null 
   } catch { return null }
 }
 
+/** namespace/workload of everything on the public zone, the form ImpactIndex.exposed uses. */
+export function publicWorkloads(ix: ZoneIndex): string[] {
+  return Object.keys(ix.zones).filter(k => ix.zones[k] === 'internet').map(k => { const [ns, , name] = k.split('/'); return `${ns}/${name}` })
+}
+
 export function zonesOfFinding(f: Finding, ix: ZoneIndex): ZoneKey[] {
   const hit = new Set(f.workloads.map(w => { const [ns, kind, name] = w.split('/'); return ix.zones[workloadKey(ns, kind, name)] }))
   return [...ZONE_IDS.filter(z => hit.has(z)), ...(hit.has(undefined as never) ? ['unplaced' as const] : [])]

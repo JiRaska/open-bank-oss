@@ -77,7 +77,11 @@ it('keeps apart images with different findings and refuses an empty or nameless 
   expect(read.rated.map(r => `${r.metric.namespace} ${r.metric.image_repository} ${r.metric.vuln_id} ${r.metric.severity}`))
     .toEqual(['a i CVE-1 High', 'a i CVE-1 High', 'b other CVE-1 High', 'b other CVE-9 Critical'])
   expect(() => build([])).toThrow()
-  expect(() => build([{ metadata: { namespace: 'a', name: 'x' }, report: {} }])).toThrow()
+  // Without its container a report cannot be counted as coverage, so one nameless report stops the file.
+  for (const missing of Object.keys(report.metadata.labels)) {
+    const labels = Object.fromEntries(Object.entries(report.metadata.labels).filter(([k]) => k !== missing))
+    expect(() => build([report, { ...report, metadata: { ...report.metadata, name: 'x', labels } }]), missing).toThrow()
+  }
 })
 
 it('a workload scanned after the file was written is not covered yet, never clean', async () => {
@@ -96,4 +100,24 @@ it.each([
   readFile.mockImplementation(read)
   const { readPosture } = await import('@/lib/security/vulnPostureSource')
   expect((await readPosture(NOW)).summary).toMatchObject({ state: 'unknown', counts: null, reason: 'findings-unavailable' })
+})
+
+it('takes what is public from the zone map, not from the older impact index', async () => {
+  promQuery.mockImplementation(answer)
+  const generatedAt = new Date(NOW).toISOString()
+  const impact = JSON.stringify({ generatedAt, architectures: ['arm64'], facts: {}, evidence: {}, epss: {}, exposed: ['old/public'] })
+  const readWith = async (zone: string | null) => {
+    vi.resetModules()
+    readFile.mockImplementation(async (p: string) => {
+      if (p.endsWith('vuln-findings.json.gz')) return file()
+      if (p.endsWith('vuln-impact.json')) return zone === null ? impact.replace('old/public', 'a/p') : impact
+      if (p.endsWith('vuln-zones.json') && zone) return JSON.stringify({ generatedAt, zones: { 'a/Pod/p': zone } })
+      throw new Error('ENOENT')
+    })
+    const { readPosture } = await import('@/lib/security/vulnPostureSource')
+    return (await readPosture(NOW)).findings.map(f => f.impact?.exposed)
+  }
+  expect(await readWith('internet')).toEqual([true, true])
+  expect(await readWith('vault')).toEqual([false, false])
+  expect(await readWith(null)).toEqual([true, true])
 })

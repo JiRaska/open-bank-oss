@@ -58,6 +58,14 @@ class DeclineReviewReplyTest {
         assertThat(reply(404, null).status).isEqualTo(502)
     }
 
+    @Test
+    fun `a 404 with another error text is an outage and does not repeat that text`() {
+        val response = reply(404, """{"error":"something else"}""")
+
+        assertThat(response.status).isEqualTo(502)
+        assertThat(response.entity.toString()).doesNotContain("something else")
+    }
+
     @ParameterizedTest
     @ValueSource(ints = [400, 401, 403, 409, 422, 429, 500, 503])
     fun `an undocumented answer is a 502 without the upstream text`(status: Int) {
