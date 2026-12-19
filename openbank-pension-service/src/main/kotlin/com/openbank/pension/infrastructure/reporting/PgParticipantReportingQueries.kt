@@ -95,7 +95,7 @@ class PgParticipantReportingQueries(client: Pool) :
     override suspend fun pensionersBetween(from: LocalDate, to: LocalDate): Long = count(
         """
         SELECT COUNT(DISTINCT contract_id) FROM pension_payment_instructions
-         WHERE purpose IN ($PENSION_PURPOSES) AND status <> 'REJECTED' AND created_at >= $1 AND created_at < $2
+         WHERE purpose IN ($PENSION_PURPOSES) AND status NOT IN ('REJECTED', 'REFUSED') AND created_at >= $1 AND created_at < $2
         """.trimIndent(),
         Tuple.of(start(from), endExclusive(to)),
     )

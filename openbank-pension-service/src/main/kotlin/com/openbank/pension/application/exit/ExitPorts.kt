@@ -4,6 +4,8 @@
 
 package com.openbank.pension.application.exit
 
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.pension.domain.exit.AnnuityPolicy
 import com.openbank.pension.domain.exit.DeathClaim
 import com.openbank.pension.domain.exit.DeathClaimStatus
@@ -77,7 +79,22 @@ data class PaymentOrder(
 /** domestic-payment: credit transfer from the provider's payout account. Returns the payment reference. */
 interface PayoutPaymentPort {
     suspend fun pay(order: PaymentOrder): String
+
+    /**
+     * Why the rail can never take [order] (its currency or account), or null. The answer is final, so a
+     * setting this deployment lacks is not one: that throws [PaymentRailNotConfiguredException]. Calls
+     * nothing, so it can be asked before an instruction exists (#19354).
+     */
+    fun refusal(order: PaymentOrder): String?
 }
+
+/**
+ * This deployment cannot pay yet: a setting is missing or malformed. Says which, never its value. NOT an
+ * IllegalStateException: the workflow retries it, and it completes once the setting is corrected.
+ * A REST caller gets 503 without the name of the setting.
+ */
+class PaymentRailNotConfiguredException(message: String) :
+    Unavailable(clientMessage = "Payments are not available in this deployment", internalDetail = message)
 
 /** sca-service: consumes a challenge bound to [documentSha256] for [partyId] (RTS Art. 5). */
 /**
@@ -139,7 +156,24 @@ interface AnnuityPlacementPort {
 }
 
 /** The partner has not decided yet (policy or refund pending). NOT an IllegalStateException: it is retried. */
-class AnnuityStepPendingException(message: String) : RuntimeException(message)
+class AnnuityStepPendingException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+/**
+ * An annuity payment that may have left, but whose outcome is not recorded (#19354). Repeating the step
+ * repeats the payment with its original key. NOT an IllegalStateException, which the exit workflows mark
+ * as do-not-retry: one failed write after the payment would end the workflow. A REST caller gets 409.
+ */
+class AnnuityPaymentUnresolvedException(message: String, cause: Throwable? = null) :
+    Conflict(
+        clientMessage = UNRESOLVED_PAYMENT,
+        internalDetail = message,
+        cause = cause,
+        // The admin console shows `error`, as on the other annuity refusals.
+        legacyError = UNRESOLVED_PAYMENT,
+    )
+
+private const val UNRESOLVED_PAYMENT =
+    "The outcome of the payment is not recorded; repeating the request uses the same payment key"
 
 data class ClaimantKyc(
     val name: String,
@@ -180,8 +214,13 @@ interface DeathClaimRepository {
     suspend fun list(status: DeathClaimStatus?, limit: Int): List<DeathClaim>
 }
 
-/** SETTLED / REJECTED are written back from domestic-payment's status events (#12378, V7). */
-enum class InstructionStatus { PENDING, SENT, SETTLED, REJECTED }
+/**
+ * SETTLED / REJECTED are written back from domestic-payment's status events (#12378, V7).
+ *
+ * A row starts as PENDING (it will be paid) or REFUSED (it never will be, V18). The unique key lets only
+ * one of the two in, and neither ever becomes the other: a PENDING row may already have been paid.
+ */
+enum class InstructionStatus { PENDING, SENT, SETTLED, REJECTED, REFUSED }
 
 /** One money movement out of a contract, unique by its idempotency key (V4: unique index). */
 data class PaymentInstruction(
@@ -193,6 +232,8 @@ data class PaymentInstruction(
     val creditorIban: String,
     val status: InstructionStatus,
     val paymentRef: String? = null,
+    /** Why a REFUSED instruction was never sent. */
+    val refusalReason: String? = null,
 )
 
 interface PaymentInstructionRepository {

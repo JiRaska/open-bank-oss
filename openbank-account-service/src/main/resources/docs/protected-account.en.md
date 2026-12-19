@@ -31,8 +31,9 @@ needs the debtor's signed document and is confirmed by a second identity.
 the debtor's withdrawal. These are explicit `account.protected.read`, `.request`, and `.withdraw`
 grants; the protected read remains excluded from the generic operator/admin read rule. Front-line
 staff cannot record the court notice, propose or decide an opening, or decide a withdrawal.
-Those evidence and decision duties remain with the legal roles, and every protected-account
-action remains denied to machine principals. A filing from front-line staff must not embed a
+Those evidence and decision duties remain with the legal roles. Machine principals are denied every
+protected-account action, with one exception: customer-edge's own client may read a party's status
+(see [API](03-api.en.md#protected-account-status-api-1390)). A filing from front-line staff must not embed a
 court notice; submit the notice separately through legal intake or counsel.
 
 ## Deadlines
@@ -45,6 +46,17 @@ court notice; submit the notice separately through legal intake or counsel.
 
 `ProtectedAccountDeadlineSweep` escalates once any unfinished request past its date
 (`COURT_NOTICE_MISSING` or `ESTABLISHMENT_OVERDUE`).
+
+## Product (ADR-0405 D6)
+
+Approval asks product-catalog `GET /api/v2/qualifying-offerings?capability=legal.protected-account&country=CZ`
+and opens the account under the single offering whose PUBLISHED revision qualifies, pinned to that
+revision and in its currency. No configuration names the product. Zero or several qualifying
+offerings answer 409 `PROTECTED_ACCOUNT_PRODUCT_NOT_UNIQUE` and open nothing; an unreachable catalog
+answers 503 `PRODUCT_CATALOG_UNAVAILABLE`. So does an offering that does not explicitly exclude an
+overdraft. An approval interrupted after the account was opened resumes on that account and its
+original pin without asking the catalog again. Until the CZ jurisdiction pack leaves `design` and a
+checker publishes the seeded `CZ_PROTECTED_ACCOUNT` draft, approval stays refused with 409.
 
 ## Re-designation of the enforced account (§304c(4))
 
@@ -83,7 +95,6 @@ deadline, or an open re-designation past its deadline.
 
 | Key | Default | Notes |
 |---|---|---|
-| `openbank.protected-account.product-id` | none | Fee-free product the account is opened under. Unset: approval fails closed. |
 | `openbank.protected-account.require-verified-notice` | `true` | `false` only in `%dev`. Never in a deployed environment. |
 | `openbank.protected-account.redesignation.deadline-rule` | `calendar-days-after` | §304c(4) deadline rule for the shared evaluator; `working-days-after` binds CZ-STATUTORY. The CZ pack has no §304c(4) requirement yet, so provenance reads `source=config, verification=unverified`. An unsupported value stops boot. |
 | `openbank.protected-account.redesignation.deadline-amount` | `14` | Period length. Pending legal confirmation (see #18098). |

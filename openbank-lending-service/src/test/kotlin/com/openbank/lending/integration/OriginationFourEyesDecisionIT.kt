@@ -54,7 +54,7 @@ class OriginationFourEyesDecisionIT {
         const val DISBURSER = "four-eyes-it-disburser"
         const val ADVANCES_TO_DISBURSABLE = 3
         const val ADVANCES_TO_FOUR_EYES = 4
-        const val OFFER_FAULT = "reject_four_eyes_test_offer"
+        const val DECISION_FAULT = "reject_four_eyes_test_decision"
     }
 
     private fun storedStatus(): String = dataSource.connection.use { c ->
@@ -88,50 +88,48 @@ class OriginationFourEyesDecisionIT {
     }
 
     // InMemoryKafkaResource disables the dispatcher so it cannot change the event xmin.
-    private fun committedOfferEvidence(): List<Boolean> = dataSource.connection.use { c ->
+    private fun committedEvidence(toState: String): List<Boolean> = dataSource.connection.use { c ->
         c.prepareStatement(
             """
             SELECT a.xmin = o.xmin
             FROM loan_application a JOIN lending_outbox o ON o.aggregate_id = a.id
             WHERE a.id = ? AND o.event_type = 'credit.application.transition'
-              AND o.payload::jsonb ->> 'toState' = 'OFFERED'
+              AND o.payload::jsonb ->> 'toState' = ?
             """.trimIndent(),
         ).use { ps ->
             ps.setObject(1, UUID.fromString(applicationId))
+            ps.setString(2, toState)
             ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getBoolean(1)) } }
         }
     }
 
-    private fun refuseOfferOnOutboxWrite() {
+    private fun refuseDecisionOnOutboxWrite(toState: String, approve: Boolean) {
         val id = UUID.fromString(applicationId)
         outboxDdl(
             """
-            ALTER TABLE lending_outbox ADD CONSTRAINT $OFFER_FAULT CHECK (
+            ALTER TABLE lending_outbox ADD CONSTRAINT $DECISION_FAULT CHECK (
                 aggregate_id <> '$id' OR event_type <> 'credit.application.transition'
-                OR payload::jsonb ->> 'toState' <> 'OFFERED'
+                OR payload::jsonb ->> 'toState' <> '$toState'
             ) NOT VALID
             """.trimIndent(),
         )
         try {
             Given {
                 contentType("application/json")
-                body("""{"approve":true}""")
+                body("""{"approve":$approve}""")
             } When {
                 post("/api/v1/lending/applications/$applicationId/decision")
             } Then {
                 statusCode(409)
             }
             assertThat(storedStatus()).isEqualTo("FOUR_EYES")
-            assertThat(committedOfferEvidence()).isEmpty()
+            assertThat(committedEvidence(toState)).isEmpty()
         } finally {
-            outboxDdl("ALTER TABLE lending_outbox DROP CONSTRAINT $OFFER_FAULT")
+            outboxDdl("ALTER TABLE lending_outbox DROP CONSTRAINT $DECISION_FAULT")
         }
     }
 
-    @Test
-    @Order(1)
-    @TestSecurity(user = PROPOSER, roles = ["ROLE_LENDING_OFFICER", "ROLE_ADMIN"])
-    fun `1 - the proposer applies and drives the application to the four-eyes gate`() {
+    private fun driveNewApplicationToFourEyes() {
         val body = """
             {"partyId":"${UUID.randomUUID()}","requestedAmount":{"amount":"10000.00","currency":{"code":"EUR"}},
             "nominalAnnualRate":0.05,"termPeriods":12,"firstDueDate":"${LocalDate.now().plusMonths(1)}"}
@@ -156,6 +154,13 @@ class OriginationFourEyesDecisionIT {
             }
         }
         assertThat(storedStatus()).isEqualTo("FOUR_EYES")
+    }
+
+    @Test
+    @Order(1)
+    @TestSecurity(user = PROPOSER, roles = ["ROLE_LENDING_OFFICER", "ROLE_ADMIN"])
+    fun `1 - the proposer applies and drives the application to the four-eyes gate`() {
+        driveNewApplicationToFourEyes()
     }
 
     @Test
@@ -197,7 +202,7 @@ class OriginationFourEyesDecisionIT {
     @Order(4)
     @TestSecurity(user = CHECKER, roles = ["ROLE_CREDIT_RISK"])
     fun `4 - a failed offer outbox write rolls back and the checker can retry`() {
-        refuseOfferOnOutboxWrite()
+        refuseDecisionOnOutboxWrite(toState = "OFFERED", approve = true)
         Given {
             contentType("application/json")
             body("""{"approve":true}""")
@@ -209,7 +214,7 @@ class OriginationFourEyesDecisionIT {
             body("decidedBy", equalTo(CHECKER))
         }
         assertThat(storedStatus()).isEqualTo("OFFERED")
-        assertThat(committedOfferEvidence()).containsExactly(true)
+        assertThat(committedEvidence("OFFERED")).containsExactly(true)
     }
 
     @Test
@@ -265,5 +270,31 @@ class OriginationFourEyesDecisionIT {
         }
         assertThat(storedStatus()).isEqualTo("READY_TO_DISBURSE")
         assertThat(refusals("FOUR_EYES_DECISION_MISSING", "DISBURSE")).isEqualTo(1)
+    }
+
+    @Test
+    @Order(8)
+    @TestSecurity(user = PROPOSER, roles = ["ROLE_LENDING_OFFICER", "ROLE_ADMIN"])
+    fun `8 - the proposer drives a second application to the four-eyes gate`() {
+        driveNewApplicationToFourEyes()
+    }
+
+    @Test
+    @Order(9)
+    @TestSecurity(user = CHECKER, roles = ["ROLE_CREDIT_RISK"])
+    fun `9 - a failed decline outbox write rolls back and the checker can retry`() {
+        refuseDecisionOnOutboxWrite(toState = "DECLINED", approve = false)
+        Given {
+            contentType("application/json")
+            body("""{"approve":false}""")
+        } When {
+            post("/api/v1/lending/applications/$applicationId/decision")
+        } Then {
+            statusCode(200)
+            body("status", equalTo("DECLINED"))
+            body("decidedBy", equalTo(CHECKER))
+        }
+        assertThat(storedStatus()).isEqualTo("DECLINED")
+        assertThat(committedEvidence("DECLINED")).containsExactly(true)
     }
 }

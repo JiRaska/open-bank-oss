@@ -123,3 +123,32 @@ For a canonical V2 request, its link identifies the exact request. The payload
 carries neither the handoff token nor the signed approval context. The app
 loads that context from the authenticated owner route. Deploy the compatible
 Notification consumer before the SCA producer.
+
+## Customer device revocation (step-up)
+
+A customer reaches sca-service only through customer-edge, which calls with its own machine identity.
+That identity says nothing about the customer, so a revocation from the edge carries the customer's
+approved `DEVICE_REVOCATION` challenge in `X-SCA-Challenge-Id`.
+
+- **Who.** The caller is classified from verified token claims. Staff (a verified person with an
+  operator or admin role) revoke as before; their header is ignored, neither validated nor spent. The
+  verified customer-edge identity must present the challenge. Everyone else, including customer
+  tokens and other services, gets 403 from the service itself, also when policy enforcement is off.
+- **Proof.** The party comes from the path. The challenge must have been raised for that party,
+  approved by that party's own credential and bound to that device. The device signs
+  `challengeId|decision|DEVICE_REVOCATION|deviceId`, so an approval for one device cannot revoke
+  another. Initiate requires `dynamicLinkingData.deviceId` and nothing else; no other purpose accepts it.
+- **One transaction.** The revocation locks the party's credentials in id order, then the challenge,
+  re-checks it, spends it and revokes. If any part fails, nothing is revoked and nothing is spent.
+  The device being revoked may sign its own revocation.
+- **72 h device floor.** The `MCP_CLIENT_CONNECT` rule applies: a device enrolled less than 72 h ago
+  cannot approve.
+- **No staff checker.** Policy exempts the verified edge, for this action only, from four-eyes.
+- **Evidence.** `DEVICE_REVOKED`, committed with the revocation, names the challenge and the approving
+  credential (null for staff). audit-service subscribes to its topic,
+  `openbank.sca.events`, but that it stores `DEVICE_REVOKED` is not covered by a test: the
+  subscription test there uses `SCA_DEVICE_DECIDED` only.
+- **No other consumer.** `POST /challenges/{id}/consume` refuses the purpose (403).
+
+No edge route or app screen exists yet. When one is built, the edge must take the party from the
+caller's verified token and never from the request.

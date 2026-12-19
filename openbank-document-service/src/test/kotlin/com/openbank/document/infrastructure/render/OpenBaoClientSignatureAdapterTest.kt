@@ -13,7 +13,10 @@ import org.apache.pdfbox.pdmodel.PDPage
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -26,21 +29,25 @@ import java.time.ZoneOffset
  */
 class OpenBaoClientSignatureAdapterTest {
 
-    private fun adapter(requireTrustedIssuer: Boolean = false) = OpenBaoClientSignatureAdapter(
-        baoAddr = "https://openbao.invalid:8203",
-        baoCaFile = java.util.Optional.empty(),
-        role = "document-service-signing",
-        issuePath = "pki-document-signing/issue/client-signing",
-        saTokenPath = "/nonexistent/path/token",
-        ttl = "300s",
-        requireTrustedIssuer = requireTrustedIssuer,
-        objectMapper = ObjectMapper(),
-        partyLookupPort = mockk(relaxed = true),
-        clock = Clock.fixed(Instant.parse("2026-07-20T10:00:00Z"), ZoneOffset.UTC),
-    )
+    private fun adapter(requireTrustedIssuer: Boolean = false, saTokenPath: String = MISSING_TOKEN_PATH) =
+        OpenBaoClientSignatureAdapter(
+            baoAddr = "https://openbao.invalid:8203",
+            baoCaFile = java.util.Optional.empty(),
+            role = "document-service-signing",
+            issuePath = "pki-document-signing/issue/client-signing",
+            saTokenPath = saTokenPath,
+            ttl = "300s",
+            requireTrustedIssuer = requireTrustedIssuer,
+            objectMapper = ObjectMapper(),
+            partyLookupPort = mockk(relaxed = true),
+            clock = Clock.fixed(Instant.parse("2026-07-20T10:00:00Z"), ZoneOffset.UTC),
+        )
 
     @Test
     fun `falls back to a valid ephemeral one-time signature when OpenBao is not reachable`(): Unit = runBlocking {
+        // The fallback must be taken for the reason this test sets up (no projected token at the
+        // configured path), not for an unrelated failure further along the call.
+        assertThat(Path.of(MISSING_TOKEN_PATH)).doesNotExist()
         val pdf = blankPdf()
 
         val signed = adapter().signAsClient(pdf, "party-42")
@@ -57,6 +64,25 @@ class OpenBaoClientSignatureAdapterTest {
         assertThatThrownBy { runBlocking { adapter(requireTrustedIssuer = true).signAsClient(blankPdf(), "party-42") } }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("require-trusted-issuer")
+            .hasMessageContaining("no projected ServiceAccount token")
+    }
+
+    @Test
+    fun `with a token present the refusal names the OpenBao call failure, not the token path`(
+        @TempDir dir: Path,
+    ): Unit = runBlocking {
+        // Control for the case above: the reason in the message tracks the actual failure, so the
+        // "no projected ServiceAccount token" assertion there cannot pass by accident.
+        val token = Files.writeString(dir.resolve("token"), "not-a-real-jwt")
+        assertThatThrownBy {
+            runBlocking {
+                adapter(requireTrustedIssuer = true, saTokenPath = token.toString())
+                    .signAsClient(blankPdf(), "party-42")
+            }
+        }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("require-trusted-issuer")
+            .hasMessageNotContaining("no projected ServiceAccount token")
     }
 
     @Test
@@ -67,6 +93,10 @@ class OpenBaoClientSignatureAdapterTest {
         val signatures = Loader.loadPDF(twice).use { it.signatureDictionaries }
         assertThat(signatures).hasSize(1)
         assertThat(signatures[0].name).isEqualTo("party-42")
+    }
+
+    private companion object {
+        const val MISSING_TOKEN_PATH = "/nonexistent/path/token"
     }
 
     private fun blankPdf(): ByteArray {

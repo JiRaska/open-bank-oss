@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.infrastructure.client
 
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.OpenAmlCaseCommand
 import com.openbank.libs.fincrime.AmlCaseSeverity
@@ -29,7 +30,7 @@ class AmlCaseAdapterTest {
         val accounts = object : AccountLookupPort {
             override suspend fun findPartyByIban(iban: String): UUID? = null
             override suspend fun findPartyByAccountId(accountId: UUID): UUID? = party
-            override suspend fun findAccountIdByIban(iban: String): UUID? = null
+            override suspend fun findAccountIdByIban(iban: String): AccountIdLookup = AccountIdLookup.NotFound
         }
         return AmlCaseAdapter(client).also {
             it.self = it

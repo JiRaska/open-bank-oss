@@ -5,6 +5,7 @@
 package com.openbank.account.contract
 
 import au.com.dius.pact.consumer.MockServer
+import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonArrayMinLike
 import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonBody
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider
 import au.com.dius.pact.consumer.junit5.PactConsumerTestExt
@@ -12,9 +13,11 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.account.domain.model.AccountBookingContext
+import com.openbank.account.infrastructure.client.CatalogQualifyingOfferingResponse
 import com.openbank.account.infrastructure.client.CatalogRevisionResponse
 import com.openbank.account.infrastructure.client.PassportAdmissionClient
 import com.openbank.account.infrastructure.client.ProductCatalogClient
@@ -124,6 +127,51 @@ class ProductCatalogLookupPactConsumerTest {
                 o.uuid("offeringId", UUID.fromString("0191c0de-0000-7000-8000-00000000a111"))
                 o.integerType("number", 1)
                 o.stringValue("state", "PUBLISHED")
+            }.build(),
+        )
+        .toPact()
+
+    /**
+     * ADR-0405 D6: the protected-account opener asks which PUBLISHED offerings declare the
+     * capability in CZ. The path and query are LITERAL; the client's `@Path` is reflected only for
+     * the outgoing request below, so a client pointed at a route the provider lacks goes red at the
+     * provider replay. Every field the adapter re-checks (state, market, capability, currency) is
+     * pinned exactly.
+     */
+    @Pact(consumer = "openbank-account-service", provider = "openbank-product-catalog")
+    fun qualifyingOfferingsPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(PROTECTED_ACCOUNT_QUALIFIES_STATE)
+        .uponReceiving("GET the published offerings that qualify as the CZ protected account")
+        .path(QUALIFYING_OFFERINGS_PATH)
+        .query(QUALIFYING_QUERY)
+        .method("GET")
+        .headers(mapOf("Accept" to "application/json"))
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            // Each-like with a minimum of one: the provider's shared test database may hold other
+            // published protected-account offerings, and every one of them must still satisfy the
+            // fields the adapter re-checks (state, market, capability, currency), which stay exact.
+            newJsonArrayMinLike(1) { array ->
+                array.`object` { o ->
+                    o.uuid("offeringId", UUID.fromString(PROTECTED_OFFERING_ID))
+                    o.stringType("offeringCode", "PACT_PROTECTED_ACCOUNT")
+                    o.`object`("revision") { r ->
+                        r.uuid("id", UUID.fromString(PROTECTED_REVISION_ID))
+                        r.uuid("offeringId", UUID.fromString(PROTECTED_OFFERING_ID))
+                        r.integerType("number", 1)
+                        r.stringValue("state", "PUBLISHED")
+                        r.array("marketCountries") { a -> a.stringValue("CZ") }
+                        r.`object`("content") { c ->
+                            c.`object`("attributes") { at ->
+                                at.stringValue("currency", "CZK")
+                                at.stringValue("capability", "legal.protected-account")
+                                at.`object`("features") { f -> f.booleanValue("overdraft", false) }
+                            }
+                        }
+                    }
+                }
             }.build(),
         )
         .toPact()
@@ -286,6 +334,26 @@ class ProductCatalogLookupPactConsumerTest {
     }
 
     @Test
+    @PactTestFor(pactMethod = "qualifyingOfferingsPact")
+    fun `the revision client deserializes the qualifying protected-account offerings`(mockServer: MockServer) {
+        assertThat(QUALIFYING_PATH_TEMPLATE)
+            .describedAs("ProductCatalogRevisionClient.qualifyingOfferings calls a path the provider does not serve")
+            .isEqualTo(QUALIFYING_OFFERINGS_PATH)
+
+        val (status, body) = get(mockServer, "$QUALIFYING_PATH_TEMPLATE?$QUALIFYING_QUERY")
+
+        assertThat(status).isEqualTo(200)
+        val offerings = mapper.readValue(body, object : TypeReference<List<CatalogQualifyingOfferingResponse>>() {})
+        val only = offerings.single()
+        assertThat(only.revision.state).isEqualTo("PUBLISHED")
+        assertThat(only.revision.marketCountries).containsExactly("CZ")
+        assertThat(only.revision.content.attributes.capability).isEqualTo("legal.protected-account")
+        assertThat(only.revision.content.attributes.currency).isEqualTo("CZK")
+        assertThat(only.revision.content.attributes.features.overdraft?.booleanValue()).isFalse()
+        assertThat(only.revision.offeringId).isEqualTo(only.offeringId)
+    }
+
+    @Test
     @PactTestFor(pactMethod = "noPublishedRevisionPact")
     fun `an unknown product has no published revision to pin and answers 404`(mockServer: MockServer) {
         val (status, _) = get(mockServer, revisionPathFor(MISSING_PRODUCT_ID) + "?effectiveAt=$OPENING_INSTANT")
@@ -402,6 +470,26 @@ class ProductCatalogLookupPactConsumerTest {
         }
 
         private fun revisionPathFor(id: String): String = REVISION_PATH_TEMPLATE.replace("{productId}", id)
+
+        /** ADR-0405 D6, seeded by `CatalogPactProviderFixtures.publishedProtectedAccountOfferingQualifies`. */
+        const val PROTECTED_ACCOUNT_QUALIFIES_STATE = "a published protected-account offering qualifies in CZ"
+        const val PROTECTED_OFFERING_ID = "20000000-0000-0000-0000-000000000405"
+        const val PROTECTED_REVISION_ID = "30000000-0000-0000-0000-000000000405"
+
+        /** LITERAL: product-catalog's openapi.yaml path and the exact query the opener sends. */
+        const val QUALIFYING_OFFERINGS_PATH = "/api/v2/qualifying-offerings"
+        const val QUALIFYING_QUERY = "capability=legal.protected-account&country=CZ&effectiveAt=$OPENING_INSTANT"
+
+        private val QUALIFYING_PATH_TEMPLATE: String = run {
+            val method = ProductCatalogRevisionClient::class.java.getMethod(
+                "qualifyingOfferings",
+                String::class.java,
+                String::class.java,
+                String::class.java,
+            )
+            val classPath = ProductCatalogRevisionClient::class.java.getAnnotation(JaxrsPath::class.java).value
+            "$classPath${method.getAnnotation(JaxrsPath::class.java).value}"
+        }
 
         /** Provider states seeded by `CatalogPactProviderFixtures.consumedAccountPassportPermitExists`. */
         const val CONSUMED_PERMIT_STATE = "a consumed account-opening passport permit exists"

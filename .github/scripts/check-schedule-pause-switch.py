@@ -77,6 +77,7 @@ EXCLUDED: dict[str, str] = {
     "governance-horizon-watch.yml": "governance/compliance date-horizon watch",
     "image-rescan.yml": "container image vulnerability rescan (security)",
     "main-red-watch.yml": "red watch on main (liveness)",
+    "malicious-package-watch.yml": "known-malicious package lookup (security)",
     "merge-train.yml": "the merge train owns its own hold mechanics; out of scope here",
     "merged-past-red-check-watch.yml": "detects merges past a red required check (control)",
     "ops-heartbeat.yml": "operations heartbeat (liveness)",

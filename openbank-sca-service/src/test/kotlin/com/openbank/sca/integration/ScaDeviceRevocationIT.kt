@@ -7,6 +7,8 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
@@ -30,6 +32,13 @@ private const val REVOCATION_OWNER = "536a4369-2604-439e-bab1-3c681e5a513d"
 @QuarkusTestResource(PostgresRedisTestResource::class)
 @TestProfile(OutboxDispatchDisabledProfile::class)
 @TestSecurity(user = "test-revocation-operator", roles = ["ROLE_OPERATOR"])
+@OidcSecurity(
+    claims = [
+        Claim(key = "sub", value = "test-revocation-operator"),
+        Claim(key = "azp", value = "openbank-admin-ui"),
+        Claim(key = "preferred_username", value = "test-revocation-operator"),
+    ],
+)
 class ScaDeviceRevocationIT {
     @Inject lateinit var dataSource: DataSource
 
@@ -76,13 +85,14 @@ class ScaDeviceRevocationIT {
 
     @Test
     @TestSecurity(user = REVOCATION_OWNER, roles = ["ROLE_CUSTOMER"])
-    fun `a customer can revoke their own device but not a different party device`() {
+    fun `a customer token revokes neither its own nor a foreign device`() {
         val own = fixture(UUID.fromString(REVOCATION_OWNER))
         val foreign = fixture()
         revoke(foreign, 403)
-        revoke(own, 204)
-        assertThat(count("sca_outbox", "aggregate_id = '${foreign.device}' AND event_type = 'DEVICE_REVOKED'"))
-            .isZero()
+        revoke(own, 403)
+        assertThat(
+            count("sca_enrolled_devices", "id IN ('${foreign.device}', '${own.device}') AND revoked_at IS NULL"),
+        ).isEqualTo(2)
     }
 
     @Test

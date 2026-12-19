@@ -4,7 +4,10 @@
 
 package com.openbank.pension.infrastructure.payments
 
+import com.openbank.libs.domain.error.ErrorCategory
+import com.openbank.pension.application.exit.AnnuityPaymentUnresolvedException
 import com.openbank.pension.application.exit.PaymentOrder
+import com.openbank.pension.application.exit.PaymentRailNotConfiguredException
 import com.openbank.pension.application.port.out.MandateRequest
 import com.openbank.pension.domain.contribution.MandateKind
 import com.openbank.pension.domain.model.ContributionFrequency
@@ -199,6 +202,9 @@ class PaymentAdapterLogicTest {
             DomesticPaymentDto(UUID.randomUUID())
         }, { payoutAccount })
 
+        assertThat(logic.refusal(order())).isNull()
+        assertThat(logic.refusal(order(currency = "EUR"))).contains("CZK")
+        assertThat(logic.refusal(order(iban = "CZ6508000000192000145398"))).contains("mod-11")
         assertThatThrownBy { runBlocking { logic.pay(order(currency = "EUR")) } }
             .isInstanceOf(PaymentRailRefusedException::class.java).hasMessageContaining("CZK")
         assertThatThrownBy { runBlocking { logic.pay(order(iban = "DE89370400440532013000")) } }
@@ -206,9 +212,21 @@ class PaymentAdapterLogicTest {
         // Last digit changed: the base fails the national mod-11 check.
         assertThatThrownBy { runBlocking { logic.pay(order(iban = "CZ6508000000192000145398")) } }
             .isInstanceOf(PaymentRailRefusedException::class.java).hasMessageContaining("mod-11")
-        assertThatThrownBy { runBlocking { PayoutOrders({ _, _ -> error("unreachable") }, { null }).pay(order()) } }
-            .isInstanceOf(PaymentRailRefusedException::class.java).hasMessageContaining("payout account")
         assertThat(sent).isEmpty()
+    }
+
+    /** #19354: a deployment mistake is corrected later, so it is never an answer about the order. */
+    @Test
+    fun `a missing or malformed payout account names the settings, not their values, and is no refusal`() {
+        val missing = PayoutOrders({ _, _ -> error("unreachable") }, { PayoutAccount.from(null, "1", null, "n") })
+        for (attempt in listOf({ missing.refusal(order()) }, { runBlocking { missing.pay(order()) } })) {
+            assertThatThrownBy { attempt() }.isExactlyInstanceOf(PaymentRailNotConfiguredException::class.java)
+                .isNotInstanceOfAny(IllegalStateException::class.java, IllegalArgumentException::class.java)
+                .hasMessage("openbank.pension.payments.payout: account-id is missing, bank-code is missing")
+        }
+        assertThatThrownBy { PayoutAccount.from("secret-value", "1", "0800", "n") }
+            .hasMessageContaining("account-id is not a UUID").hasMessageNotContaining("secret-value")
+        assertThat(missing.refusal(order(currency = "EUR"))).describedAs("final all the same").contains("CZK")
     }
 
     @Test
@@ -225,5 +243,18 @@ class PaymentAdapterLogicTest {
         assertThat(AccountOwnership.ownAccountId(OwnershipVerificationDto(owned = true, active = false, id))).isNull()
         assertThat(AccountOwnership.ownAccountId(OwnershipVerificationDto(owned = false, active = true, id))).isNull()
         assertThat(AccountOwnership.ownAccountId(null)).isNull()
+    }
+
+    @Test
+    fun `payment faults map to their HTTP category and keep the internal detail off the wire`() {
+        val unconfigured = PaymentRailNotConfiguredException("openbank.pension.payments.payout: account-id is missing")
+        val unresolved = AnnuityPaymentUnresolvedException("the outcome of payment key-1 is not recorded")
+
+        assertThat(unconfigured.category).isEqualTo(ErrorCategory.UNAVAILABLE)
+        assertThat(unconfigured.clientMessage).doesNotContain("account-id")
+        assertThat(unconfigured).hasMessageContaining("account-id")
+        assertThat(unresolved.category).isEqualTo(ErrorCategory.CONFLICT)
+        assertThat(unresolved.clientMessage).doesNotContain("key-1")
+        assertThat(listOf(unconfigured, unresolved)).allMatch { it.isConsistent }
     }
 }

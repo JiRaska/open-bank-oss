@@ -101,6 +101,11 @@
 #     R13 the customers realm's app must carry signed edge and RUM audiences. Both are custom
 #         audiences because target resource IDs are outside the customers realm's client registry.
 #
+#     R14 an `included.client.audience` that names no client declared in the same realm. Keycloak
+#         imports it, then leaves the audience out of every token without an error. A resource that
+#         starts to require the audience then answers 401 to valid tokens. It happened to the
+#         synthetic customer on 2026-12-17, when customer-edge began to require `openbank-edge`.
+#
 #   Measured on the pre-fix templates: 12 findings, covering R1 (×5), R2, R3 (×2), R7, R8 and R9.
 #   Each was independently confirmed against the real container — the customers realm needed all
 #   four import-blockers removed before `Realm 'openbank-customers' imported` appeared.
@@ -427,6 +432,20 @@ def check_realm(name, realm):
                 findings.append(
                     f"[{name}] app audience {audience} must be a custom target in access tokens (R13)."
                 )
+
+    declared_clients = {c.get("clientId") for c in clients}
+    for kind, owners, key in (("client", clients, "clientId"),
+                              ("client scope", realm.get("clientScopes", []) or [], "name")):
+        for owner in owners:
+            for mapper in owner.get("protocolMappers") or []:
+                target = (mapper.get("config") or {}).get("included.client.audience")
+                if target and target not in declared_clients:
+                    findings.append(
+                        f"[{name}] {kind} `{owner.get(key)}` mapper `{mapper.get('name')}` sets "
+                        f"included.client.audience to `{target}`, which is not a client in this realm "
+                        f"(R14) — Keycloak drops it without an error, so tokens carry no such audience "
+                        f"and the resource answers 401. Use included.custom.audience."
+                    )
 
     return findings, (len(clients), len(users))
 
@@ -803,6 +822,24 @@ def self_test():
     f, _ = check_realm("openbank-customers", app)
     cases.append(("R13 absent RUM audience flagged", any("openbank-rum" in x and "(R13)" in x for x in f), f))
 
+    for holder, label in (("clients", "client"), ("clientScopes", "client scope")):
+        d = _clean()
+        d.setdefault("clientScopes", [{"name": "scoped"}])
+        config = {"included.client.audience": "conf", "access.token.claim": "true"}
+        d[holder][0]["protocolMappers"] = [{
+            "name": "aud", "protocolMapper": "oidc-audience-mapper", "config": config,
+        }]
+        f, _ = check_realm("t", d)
+        cases.append((f"R14 {label} audience naming a declared client passes", f == [], f))
+        config["included.client.audience"] = "ghost"
+        f, _ = check_realm("t", d)
+        cases.append((f"R14 {label} audience naming no client flagged",
+                      len(f) == 1 and "(R14)" in f[0] and "ghost" in f[0], f))
+        del config["included.client.audience"]
+        config["included.custom.audience"] = "ghost"
+        f, _ = check_realm("t", d)
+        cases.append((f"R14 {label} custom audience passes", f == [], f))
+
     bad = 0
     for label, passed, detail in cases:
         print(f"  {'PASS' if passed else 'FAIL'}  {label}")
@@ -830,7 +867,7 @@ def main():
     findings, n_clients, n_users = run(paths)
     print(
         f"realm-template-importable: compared {len(paths)} template(s), "
-        f"{n_clients} client(s), {n_users} user(s) against 13 rules."
+        f"{n_clients} client(s), {n_users} user(s) against 14 rules."
     )
     for p in paths:
         print(f"  - {p}")

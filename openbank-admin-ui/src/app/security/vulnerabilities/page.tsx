@@ -91,7 +91,7 @@ function Vulnerabilities() {
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
     return (data?.findings ?? []).filter(f =>
-      (severity === ALL || f.severity === severity)
+      (severity === ALL || (severity === 'unrated' ? !!f.unrated : !f.unrated && f.severity === severity))
       && (!kevOnly || f.kev)
       && (!zone || f.zones.includes(zone))
       && (impact === ALL || (f.impact && String(f.impact.priority ?? 'na') === impact))
@@ -152,6 +152,7 @@ function Vulnerabilities() {
         <select aria-label={t('Závažnost', 'Severity')} value={severity} onChange={e => setSeverity(e.target.value)}>
           <option value={ALL}>{t('Vše', 'All')}</option>
           <option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option>
+          <option value="unrated">{t('Bez závažnosti', 'Unrated')}</option>
         </select>
         {zones && <select aria-label={t('Zóna', 'Zone')} value={zone ?? ALL} onChange={e => setZone(zoneKeys.find(z => z === e.target.value) ?? null)}>
           <option value={ALL}>{t('Zóna: vše', 'Zone: all')}</option>
@@ -177,7 +178,9 @@ function Vulnerabilities() {
             <a href={`https://osv.dev/vulnerability/${encodeURIComponent(f.vulnId)}`} target="_blank" rel="noopener noreferrer">{f.vulnId}</a>
             {f.kev && <> <StatusBadge status="KEV" tone="neutral" /></>}
           </td>
-          <td><StatusBadge status={f.severity} tone={SEVERITY_TONE[f.severity]} /></td>
+          <td>{f.unrated
+            ? <StatusBadge status="unrated" label={t('Bez závažnosti', 'Unrated')} tone="neutral" />
+            : <StatusBadge status={f.severity} tone={SEVERITY_TONE[f.severity]} />}</td>
           <td style={{ minWidth: 220, padding: '6px 10px 6px 0' }}>{f.impact ? <>
             <StatusBadge status={f.impact.verdict} label={VERDICT[f.impact.verdict][language === 'cs' ? 'cs' : 'en']} tone={VERDICT[f.impact.verdict].tone} />
             {f.impact.raised && <> <StatusBadge status="raised" label={t('Povýšeno', 'Raised')} tone="danger" /></>}
