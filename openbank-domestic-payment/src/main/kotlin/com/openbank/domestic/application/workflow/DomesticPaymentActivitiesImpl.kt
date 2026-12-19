@@ -35,12 +35,8 @@ import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -81,8 +77,7 @@ open class DomesticPaymentActivitiesImpl(
 
     private val log = Logger.getLogger(DomesticPaymentActivitiesImpl::class.java)
 
-    protected open fun <T> vtx(block: suspend () -> T): T =
-        VertxContextSupport.subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni() }
+    protected open fun <T> vtx(block: suspend () -> T): T = runOnSafeVertxContext(block)
 
     override fun screenPayment(paymentId: UUID): ScreeningDecision = vtx {
         val payment = paymentRepository.findById(paymentId)

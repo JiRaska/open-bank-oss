@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.1](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.10.0...domestic-payment-v1.10.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **domestic-payment:** keep activity continuations on the safe Vert.x context ([#19375](https://github.com/JiRaska/open-bank-oss/issues/19375)) ([b49f64e](https://github.com/JiRaska/open-bank-oss/commit/b49f64e27ae7f91c8f0de26885b726907d9e91a8))
+
 ## [1.10.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.9.4...domestic-payment-v1.10.0) (2026-12-19)
 
 

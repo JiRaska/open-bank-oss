@@ -205,6 +205,50 @@ describe('protected-account BFF', () => {
       headers: expect.objectContaining({ Authorization: 'Bearer operator-token' }),
     }))
   })
+  it('lists and erases client documents for compliance and counsel only', async () => {
+    const DOC = '22222222-2222-4222-8222-222222222222'
+    const { GET, POST } = await import('@/app/api/legal-protected-accounts/[[...segments]]/route')
+    const h = { origin: 'http://localhost', 'idempotency-key': KEY }
+    const path = `/api/legal-protected-accounts/${ID}/client-documents`
+    const list = () => GET(new NextRequest(`http://localhost${path}`), ctx([ID, 'client-documents']))
+    const erase = () => POST(post(`${path}/${DOC}/erasure`, { reason: 'LEGAL_ORDER' }, h), ctx([ID, 'client-documents', DOC, 'erasure']))
+    for (const role of ['ROLE_COMPLIANCE', 'ROLE_LEGAL_COUNSEL']) {
+      const fetchMock = ok('[]'); vi.stubGlobal('fetch', fetchMock)
+      as([role])
+      const res = await list()
+      expect(res.status, role).toBe(200)
+      expect(res.headers.get('Cache-Control')).toBe('no-store')
+      expect(fetchMock).toHaveBeenLastCalledWith(`http://account.test/api/v1/protected-account-requests/${ID}/client-documents`, expect.anything())
+      expect((await erase()).status, role).toBe(200)
+      expect(fetchMock).toHaveBeenLastCalledWith(`http://account.test/api/v1/protected-account-requests/${ID}/client-documents/${DOC}/erasure`,
+        expect.objectContaining({ method: 'POST', body: '{"reason":"LEGAL_ORDER"}', headers: expect.objectContaining({ 'Idempotency-Key': KEY }) }))
+    }
+    const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
+    for (const role of ['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_SUPERVISOR', 'ROLE_LEGAL_OFFICER']) {
+      as([role])
+      expect((await list()).status, role).toBe(403)
+      expect((await erase()).status, role).toBe(403)
+    }
+    // ADMIN costs one elevation lookup per request (none is live here); nobody refused reaches account-service.
+    const lookup = 'http://legal.test/api/v1/admin-elevations/current'
+    expect(fetchMock.mock.calls.map(c => String(c[0]))).toEqual([lookup, lookup])
+  })
+  it.each<[string, 'GET' | 'POST', string[]]>([
+    ['an erasure of a malformed document id', 'POST', ['client-documents', 'not-a-uuid', 'erasure']],
+    ['a POST to the document list', 'POST', ['client-documents']],
+    ['an extra segment after the list', 'GET', ['client-documents', '22222222-2222-4222-8222-222222222222']],
+    ['an extra segment after the erasure', 'POST', ['client-documents', '22222222-2222-4222-8222-222222222222', 'erasure', 'extra']],
+    ['another action on a document', 'POST', ['client-documents', '22222222-2222-4222-8222-222222222222', 'content']],
+  ])('answers 404 without calling the service for %s', async (_name, method, rest) => {
+    const fetchMock = ok('[]'); vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_COMPLIANCE'])
+    const route = await import('@/app/api/legal-protected-accounts/[[...segments]]/route')
+    const path = `/api/legal-protected-accounts/${[ID, ...rest].join('/')}`
+    const req = method === 'GET' ? new NextRequest(`http://localhost${path}`)
+      : post(path, { reason: 'LEGAL_ORDER' }, { origin: 'http://localhost', 'idempotency-key': KEY })
+    expect((await route[method](req, ctx([ID, ...rest]))).status).toBe(404)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
   it('still requires the exact action permission after admitting front-line read', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
     as(['ROLE_SUPERVISOR'])

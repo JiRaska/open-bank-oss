@@ -4,6 +4,7 @@
 
 package com.openbank.pension.infrastructure.onboarding.temporal
 
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.pension.application.onboarding.DispatchResult
 import com.openbank.pension.application.onboarding.OnboardingService
 import com.openbank.pension.application.onboarding.OnboardingTimers
@@ -19,28 +20,23 @@ import com.openbank.pension.application.onboarding.workflow.TransferOutActivitie
 import com.openbank.pension.application.onboarding.workflow.TransferOutWorkflow
 import com.openbank.pension.domain.transfer.FundsArrival
 import com.openbank.pension.domain.transfer.TransferStatus
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import io.temporal.api.enums.v1.WorkflowIdReusePolicy
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowExecutionAlreadyStarted
 import io.temporal.client.WorkflowOptions
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Instance
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.util.UUID
 
 /**
  * A Temporal activity thread carries no Vert.x context, so a bare `runBlocking` around reactive
- * Panache throws `HR000068` and the step silently does nothing. Same bridge as campaign-service's
- * activities.
+ * Panache throws `HR000068` and the step silently does nothing. [runOnSafeVertxContext] also brings
+ * the step back to its context after a call that completes on another thread.
  */
-internal fun <T> onWorker(block: suspend () -> T): T =
-    VertxContextSupport.subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni() }
+internal fun <T> onWorker(block: suspend () -> T): T = runOnSafeVertxContext(block)
 
 /**
  * Starts and signals the pension workflows. The workflow id is the aggregate id, and an
