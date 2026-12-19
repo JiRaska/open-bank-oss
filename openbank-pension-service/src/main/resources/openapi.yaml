@@ -25,7 +25,9 @@ info:
   # 2.2.0: additive — GET /contracts gains the optional staff free-text search parameter `q`
   #        (contract/participant party id fragment, participant birth date, product line, payment
   #        reference) and Contract gains `participantBirthDate`. MINOR per ADR-0048.
-  version: 2.3.0
+  # 2.4.0: additive (#19354) — error answers of the annuity refund: 409 and 503 on the operator sync,
+  #        503 on the cooling-off cancellation. MINOR per ADR-0048.
+  version: 2.4.0
   description: |
     Participant-side pension contracts (ADR-0334). A contract is created under the jurisdiction
     pack in force on its creation date and PINS that pack version for life; incentive evaluation
@@ -2314,6 +2316,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '503': { description: The payout account of this deployment is not configured. This request sent nothing; repeat it later. }
   /api/v2/pension/operator/annuity-providers:
     get:
       tags: [Pension operations]
@@ -2486,6 +2489,8 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A refund may have been sent but is not recorded. Repeat the request; it uses the same payment key. }
+        '503': { description: The payout account of this deployment is not configured. This request sent nothing; repeat it later. }
 components:
   securitySchemes:
     bearerAuth:
