@@ -124,12 +124,20 @@ what the legacy code decided.
 | `openbank_product_shadow_inputs_total` | inputs queued, counted after the authoritative transaction commits |
 | `openbank_product_shadow_compared_total` | inputs where the IR result was compared with the authoritative one |
 | `openbank_product_shadow_diverged_total` | comparisons that disagreed |
+| `openbank_product_shadow_last_diverged_timestamp_seconds{consumer,product,rule_id}` | Unix timestamp of the most recent disagreement reported by this process for the given consumer, product and rule. The first disagreement creates the series and subsequent agreements leave it alone. |
 | `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it). A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
 
 Inputs arriving while `compared` stays flat is the "shadow compared nothing" state. An
 all-not-comparable shadow reads as quiet, not as broken, so it gets its own alert
 (`ProductShadowComparedNothing`), alongside `ProductShadowStalled` and
 `ProductShadowDiverged`. billing-service is the first consumer.
+
+`ProductShadowDiverged` alerts on a counter increase or a recorded disagreement in
+the last hour. The timestamp detects the first disagreement even when the first
+Prometheus scrape already sees a nonzero counter. A sampled disagreement stays
+visible for the remainder of that hour after the reporting process restarts.
+When the timestamp series is absent, use comparison volume and the
+not-comparable reasons to establish whether the shadow has meaningful evidence.
 
 ## Authoring surfaces and the toolkit (phase 5a)
 
