@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/JiRaska/open-bank-oss/compare/analytics-sink-v0.2.0...analytics-sink-v0.2.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **analytics-sink:** keep the sink ready during replays and park original record bytes ([#19307](https://github.com/JiRaska/open-bank-oss/issues/19307)) ([66c3e6a](https://github.com/JiRaska/open-bank-oss/commit/66c3e6acd5e266790dbd6af8b49c75ffa178be8e))
+
 ## [0.2.0](https://github.com/JiRaska/open-bank-oss/compare/analytics-sink-v0.1.0...analytics-sink-v0.2.0) (2026-12-16)
 
 
