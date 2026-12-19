@@ -24,6 +24,17 @@ WHAT IT REQUIRES, per incoming channel
        `openbank-aml-service`'s DeadLetterQueueConfigResolutionTest proves both directions against
        the real SmallRye YAML source; this gate is the fleet-wide ratchet over that proof.
     4. Fleet-unique topic names — the whole point of (2).
+    7. An EXPLICIT `dead-letter-queue.value.serializer`, nested in application.yaml or set in the
+       msg-override properties. Never the dotted leaf `value.serializer:` under the DLQ block.
+       Without it the DLQ producer's serializer is chosen by the connector, and on
+       analytics-sink's `analytics-events-in` that choice JSON-encoded the already-JSON String a
+       second time: 104 of 104 parked records read `"{\\"eventId\\":...}"`, so a byte-for-byte
+       replay republished a JSON string, not an event, to every consumer of the original topic.
+       The cause was a dotted `value.deserializer:` leaf, which SmallRye's YAML source quotes and
+       the connector never reads; the nested serializer is the one form that cannot be lost that
+       way. The key serializer is NOT required: the measured keys were intact. `delayed-retry-topic`
+       ends in the same DLQ, so it carries the same requirement.
+       Debt that predates this rule is `KNOWN_NO_VALUE_SERIALIZER`, shrink-only (see below).
     5. A `KafkaTopic` CR: this cluster does not auto-create topics.
     6. A KafkaUser `Write` grant on it. Without the ACL the DLQ send itself fails and the consumer
        wedges on the very failure the DLQ was added to park — strictly worse than `fail`.
@@ -49,6 +60,7 @@ from __future__ import annotations
 
 import re
 import sys
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 
@@ -96,6 +108,105 @@ KNOWN_UNWIRED = {
     # the `KafkaTopic` CR now exists in components/kafka/kafka-dlq-topics.yaml. No migration was
     # involved — nothing had ever been parked in a topic that did not exist.
 }
+
+
+# Channels that dead-letter without an explicit `dead-letter-queue.value.serializer` (requirement 7),
+# all tracked by ONE issue. Shrink-only: a channel that gains the setting must leave this dict (the
+# gate reports the stale entry), and a new channel may not enter it. Most of these have NOT been
+# shown to double-encode: they merely lack the explicit setting, and the issue says which ones can.
+KNOWN_NO_VALUE_SERIALIZER: dict[tuple[str, str], str] = {
+    ("openbank-account-service", "restriction-snapshots-in"): "#19272",
+    ("openbank-account-service", "party-events-in"): "#19272",
+    ("openbank-account-service", "delegation-events-in"): "#19272",
+    ("openbank-account-service", "approval-group-revisions-in"): "#19272",
+    ("openbank-agent-service", "oversight-events"): "#19272",
+    ("openbank-aml-service", "party-events-in"): "#19272",
+    ("openbank-anacredit-service", "lending-events-in"): "#19272",
+    ("openbank-audit-service", "context-audit-commitments-in"): "#19272",
+    ("openbank-campaign-service", "incentive-events-in"): "#19272",
+    ("openbank-campaign-service", "engagement-events-in"): "#19272",
+    ("openbank-campaign-service", "notification-outcomes-in"): "#19272",
+    ("openbank-campaign-service", "account-conversions-in"): "#19272",
+    ("openbank-campaign-service", "card-conversions-in"): "#19272",
+    ("openbank-campaign-service", "account-triggers-in"): "#19272",
+    ("openbank-campaign-service", "card-triggers-in"): "#19272",
+    ("openbank-campaign-service", "consent-events-in"): "#19272",
+    ("openbank-card-issuance-service", "party-events-in"): "#19272",
+    ("openbank-card-issuance-service", "delegation-events-in"): "#19272",
+    ("openbank-case-coordinator-agent", "agent-kill-switch-events-in"): "#19272",
+    ("openbank-clearing-service", "clearing-net-settlement-in"): "#19272",
+    ("openbank-context-service", "aml-case-evidence-in"): "#19272",
+    ("openbank-context-service", "delegation-history-in"): "#19272",
+    ("openbank-context-service", "dispute-events-in"): "#19272",
+    ("openbank-context-service", "ict-incident-events-in"): "#19272",
+    ("openbank-context-service", "domestic-payment-events-in"): "#19272",
+    ("openbank-context-service", "transaction-events-in"): "#19272",
+    ("openbank-context-service", "ledger-events-in"): "#19272",
+    ("openbank-context-service", "clearing-events-in"): "#19272",
+    ("openbank-context-service", "sepa-payment-events-in"): "#19272",
+    ("openbank-copilot-service", "party-events-in"): "#19272",
+    ("openbank-customer-edge", "party-events-in"): "#19272",
+    ("openbank-document-service", "account-created-in"): "#19272",
+    ("openbank-document-service", "billing-outbox-events-in"): "#19272",
+    ("openbank-domestic-payment", "delegated-spend-reservation-state-in"): "#19272",
+    ("openbank-domestic-payment", "fraud-hold-resolution-in"): "#19272",
+    ("openbank-engagement-service", "campaign-banner-placements-in"): "#19272",
+    ("openbank-engagement-service", "lending-events-in"): "#19272",
+    ("openbank-engagement-service", "party-events-in"): "#19272",
+    ("openbank-engagement-service", "fraud-hold-events-in"): "#19272",
+    ("openbank-engagement-service", "dispute-events-in"): "#19272",
+    ("openbank-fraud-service", "transaction-signal"): "#19272",
+    ("openbank-interest-service", "interest-withholding-remitted-in"): "#19272",
+    ("openbank-kyb-service", "party-events-in"): "#19272",
+    ("openbank-kyb-service", "sanctions-monitoring-in"): "#19272",
+    ("openbank-kyc-service", "party-events-in"): "#19272",
+    ("openbank-kyc-service", "sanctions-list-changes-in"): "#19272",
+    ("openbank-loyalty-service", "referral-qualified-in"): "#19272",
+    ("openbank-notification-service", "notification-events-in"): "#19272",
+    ("openbank-notification-service", "party-events-in"): "#19272",
+    ("openbank-notification-service", "mcp-payment-proposal-events-in"): "#19272",
+    ("openbank-notification-service", "mcp-assistant-events-in"): "#19272",
+    ("openbank-notification-service", "delegation-events-in"): "#19272",
+    ("openbank-notification-service", "kyc-events-in"): "#19272",
+    ("openbank-notification-service", "consent-events-in"): "#19272",
+    ("openbank-notification-service", "approval-events-in"): "#19272",
+    ("openbank-onboarding-service", "party-events-in"): "#19272",
+    ("openbank-onboarding-service", "kyc-events-in"): "#19272",
+    ("openbank-onboarding-service", "sca-events-in"): "#19272",
+    ("openbank-onboarding-service", "kyb-events-in"): "#19272",
+    ("openbank-party-service", "kyc-events-in"): "#19272",
+    ("openbank-party-service", "aml-events-in"): "#19272",
+    ("openbank-party-service", "kyb-events-in"): "#19272",
+    ("openbank-party-service", "consent-events-in"): "#19272",
+    ("openbank-pension-service", "domestic-payment-events-in"): "#19272",
+    ("openbank-pid-service", "party-events-in"): "#19272",
+    ("openbank-referral-service", "account-created-in"): "#19272",
+    ("openbank-risk-engine", "fx-fixing-in"): "#19272",
+    ("openbank-risk-engine", "cnb-policy-rate-in"): "#19272",
+    ("openbank-risk-engine", "treasury-deal-in"): "#19272",
+    ("openbank-sdd-service", "sdd-collection-authorised-in"): "#19272",
+    ("openbank-standing-order-service", "standing-order-due-in"): "#19272",
+    ("openbank-statement-service", "account-events-in"): "#19272",
+    ("openbank-swift-service", "treasury-payments-in"): "#19272",
+    ("openbank-transaction-service", "account-booking-in"): "#19272",
+}
+
+
+def serializer_problem(p: dict[str, str], o: dict[str, str]) -> str | None:
+    """Why this channel has no EFFECTIVE explicit DLQ value serializer, or None if it has one.
+
+    `p` is the channel's flattened application.yaml properties (dotted leaf keys appear QUOTED, the
+    way SmallRye's YAML source registers them), `o` the msg-override ConfigMap's properties for the
+    same channel, where dots are read correctly. The override wins, as it does at runtime.
+    """
+    if o.get("dead-letter-queue.value.serializer") or p.get("dead-letter-queue.value.serializer"):
+        return None
+    dotted = [k for k in p if "serializer" in k and "dead-letter-queue" in k and '"' in k]
+    if dotted:
+        return (f"DLQ value serializer written as a dotted leaf ({dotted[0]}) — SmallRye quotes it and the "
+                f"connector never reads it. Nest it: `dead-letter-queue:` / `value:` / `serializer:`")
+    return "no explicit `dead-letter-queue.value.serializer` — the connector picks the DLQ serializer, and a JSON one " \
+           "stores the value as a JSON string inside JSON"
 
 
 def channels(text: str) -> list[tuple[str, dict[str, str]]]:
@@ -236,6 +347,7 @@ def findings(root: Path) -> tuple[list[str], int]:
     total = 0
     gitops = gitops_text() if GITOPS.is_dir() else ""
     over = overrides(root)
+    seen_channels: set[tuple[str, str]] = set()
 
     for app in sorted(root.glob("openbank-*/src/main/resources/application.yaml")):
         svc = app.relative_to(root).parts[0]
@@ -287,6 +399,23 @@ def findings(root: Path) -> tuple[list[str], int]:
                 out.extend(chan)
             elif not chan:
                 out.append(f"{svc} :: {ch}: now wired — remove its KNOWN_UNWIRED entry ({baseline})")
+
+            # Requirement 7 is judged on its own list with its own baseline: a channel can be fully
+            # wired in the sense of 1-6 and still store its parked value double-encoded.
+            if strategy in ("dead-letter-queue", "delayed-retry-topic"):
+                ser = serializer_problem(p, o)
+                known = KNOWN_NO_VALUE_SERIALIZER.get((svc, ch))
+                if ser and known is None:
+                    out.append(f"{svc} :: {ch}: {ser}")
+                elif not ser and known is not None:
+                    out.append(f"{svc} :: {ch}: has an explicit DLQ value serializer — remove its "
+                               f"KNOWN_NO_VALUE_SERIALIZER entry ({known})")
+            elif (svc, ch) in KNOWN_NO_VALUE_SERIALIZER:
+                out.append(f"{svc} :: {ch}: no DLQ strategy any more — remove its "
+                           f"KNOWN_NO_VALUE_SERIALIZER entry")
+            seen_channels.add((svc, ch))
+    for key in sorted(set(KNOWN_NO_VALUE_SERIALIZER) - seen_channels):
+        out.append(f"{key[0]} :: {key[1]}: channel no longer exists — remove its KNOWN_NO_VALUE_SERIALIZER entry")
     return out, total
 
 
@@ -314,6 +443,27 @@ SELF_TEST = [
      "        dead-letter-queue:\n          topic: openbank.dlq.a.x-in\n"
      '"%test":\n  mp:\n    messaging:\n      incoming:\n        x-in:\n          enabled: false\n', 0),
 ]
+
+
+def serializer_findings(config_text: str, override: dict[str, str] | None, baselined: bool,
+                        svc_present: bool = True) -> int:
+    """Run the real findings() over a throwaway one-service tree; count requirement-7 findings."""
+    global KNOWN_NO_VALUE_SERIALIZER, overrides
+    key = ("openbank-selftest", "x-in")
+    saved_known, saved_overrides = KNOWN_NO_VALUE_SERIALIZER, overrides
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        if svc_present:
+            res = root / "openbank-selftest/src/main/resources"
+            res.mkdir(parents=True)
+            (res / "application.yaml").write_text("mp:\n  messaging:\n" + config_text, encoding="utf-8")
+        KNOWN_NO_VALUE_SERIALIZER = {key: "#0"} if baselined else {}
+        overrides = lambda _root: {key: dict(override)} if override else {}  # noqa: E731
+        try:
+            out, _total = findings(root)
+        finally:
+            KNOWN_NO_VALUE_SERIALIZER, overrides = saved_known, saved_overrides
+    return sum(1 for f in out if "serializer" in f.lower() or "KNOWN_NO_VALUE_SERIALIZER" in f)
 
 
 def self_test() -> int:
@@ -398,6 +548,43 @@ def self_test() -> int:
             failed += 1
         else:
             print(f"self-test ok: {name}")
+
+    # --- requirement 7: an explicit DLQ value serializer ---------------------------------------
+    # Each case goes through the REAL findings() over a throwaway tree, not through a copy of the
+    # rule, so deleting the wiring in findings() reddens these as well. Only findings that mention
+    # the serializer are counted: the throwaway topic has no KafkaTopic CR, and that is not the point.
+    head = ("    incoming:\n      x-in:\n        failure-strategy: %s\n"
+            "        dead-letter-queue:\n          topic: openbank.dlq.a.x-in\n")
+    ser_nested = "          value:\n            serializer: org.apache.kafka.common.serialization.StringSerializer\n"
+    ser_dotted = "          value.serializer: org.apache.kafka.common.serialization.StringSerializer\n"
+    ser_top_dotted = "        dead-letter-queue.value.serializer: org.apache.kafka.common.serialization.StringSerializer\n"
+    override_ser = {"dead-letter-queue.value.serializer": "org.apache.kafka.common.serialization.StringSerializer"}
+    for name, cfg, override, baselined, expect in (
+        ("no value serializer is flagged", head % "dead-letter-queue", None, False, 1),
+        ("a value serializer in the dotted leaf form is flagged", head % "dead-letter-queue" + ser_dotted, None, False, 1),
+        ("the fully dotted top-level form is flagged", head % "dead-letter-queue" + ser_top_dotted, None, False, 1),
+        ("a key serializer alone does not satisfy it",
+         head % "dead-letter-queue" + "          key:\n            serializer: x.StringSerializer\n", None, False, 1),
+        ("the nested form passes", head % "dead-letter-queue" + ser_nested, None, False, 0),
+        ("the msg-override properties form passes", head % "dead-letter-queue", override_ser, False, 0),
+        ("an override beats the dotted YAML leaf", head % "dead-letter-queue" + ser_dotted, override_ser, False, 0),
+        ("delayed-retry-topic without one is flagged", head % "delayed-retry-topic", None, False, 1),
+        ("delayed-retry-topic with the nested form passes", head % "delayed-retry-topic" + ser_nested, None, False, 0),
+        ("a baselined channel without one is suppressed", head % "dead-letter-queue", None, True, 0),
+        ("a baselined channel that gained one is a STALE entry", head % "dead-letter-queue" + ser_nested, None, True, 1),
+    ):
+        got = serializer_findings(cfg, override, baselined)
+        if got != expect:
+            print(f"SELF-TEST FAIL: {name} (expected {expect}, got {got})")
+            failed += 1
+        else:
+            print(f"self-test ok: {name}")
+    gone = serializer_findings(head % "dead-letter-queue" + ser_nested, None, True, svc_present=False)
+    if gone != 1:
+        print(f"SELF-TEST FAIL: a baseline entry whose channel vanished is stale (expected 1, got {gone})")
+        failed += 1
+    else:
+        print("self-test ok: a baseline entry whose channel vanished is a STALE entry")
 
     # --- overrides(): the msg-override ConfigMap is a real config source ----------------------
     # A gate reading only application.yaml calls notification-service's `party-events-in` and

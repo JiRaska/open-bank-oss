@@ -92,7 +92,8 @@ parameters by owner.
    **Card and credit (owner decision).** A debit card is allowed. An overdraft or any other credit
    facility is forbidden: pack list `protected-account-credit-facilities` carries `forbidden` (the
    `creditFacilities: FORBIDDEN` rule), and the schema's closed `features` object has no other
-   credit facility to set.
+   credit facility to set. account-service checks it again at opening: an offering whose revision does
+   not say `features.overdraft: false` explicitly is refused and nothing is opened.
 
    **Deadlines are typed in the pack.** Establishment within 5 working days of the request
    (s.304c(1)); court notice of a second protected account within 7 days of discovery (s.304c(1));
@@ -124,8 +125,15 @@ parameters by owner.
    consulted for this product. The schema is NOT projected into the v1 compatibility layer: v1 is
    a compatibility surface for deposit products, and widening it to carry a statutory product
    would give a second, older read path the same authority as the revision itself. This follows
-   ADR-0341 D1/D2 (the pinned revision is the single source of terms; billing, interest and
-   account-service already read pinned revisions as `GET /api/v2/revisions/{id}`).
+   ADR-0341 D1/D2 (the pinned revision is the single source of terms). **Billing cannot price this
+   product yet.** It resolves the revision from the account's product id through
+   `/api/v2/legacy-products/{productId}/published-revision`, which has no mapping for a v2-only
+   offering, and does not use the pin stored on the account. Billing must read the account's pinned
+   revision before any usage fee can apply; tracked with the usage-fee rule in #18804.
+
+   An approval interrupted after the account was opened resumes on that account and its original pin,
+   found by the request's idempotency key and checked against the debtor and the stored fingerprint,
+   without asking the catalog again. A later catalog change or outage cannot block it.
 
 ## Alternatives considered
 

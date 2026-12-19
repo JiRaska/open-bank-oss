@@ -460,6 +460,11 @@ data class Withdrawal(
 enum class ProtectedAccountErrorCode(override val category: ErrorCategory, override val title: String) : ErrorCode {
     FOUR_EYES_SAME_IDENTITY(ErrorCategory.FORBIDDEN, "Different staff identities are required"),
     COURT_NOTICE_UNVERIFIED(ErrorCategory.CONFLICT, "Court notice is unverified"),
+    PROTECTED_ACCOUNT_PRODUCT_NOT_UNIQUE(
+        ErrorCategory.CONFLICT,
+        "Exactly one published protected-account offering is required",
+    ),
+    PRODUCT_CATALOG_UNAVAILABLE(ErrorCategory.UNAVAILABLE, "The product catalog is temporarily unavailable"),
     ;
 
     override val code: String get() = name

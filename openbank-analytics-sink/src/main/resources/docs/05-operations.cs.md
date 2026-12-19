@@ -27,18 +27,20 @@ Všechny externí závislosti jsou **opt-in** přes env, výchozí jsou offline 
 | Výmaz | `ANALYTICS_ERASURE_BACKEND` (`vault`), `ANALYTICS_VAULT_*` | NoOpCryptoErasure |
 | Zákaznický MCP ingest | `ANALYTICS_MCP_INGEST_ENABLED` | `false`; při zapnutí startup guard vyžaduje Vault + trvalé ClickHouse bindingy |
 | WORM | `ANALYTICS_WORM_BACKEND` (`s3`), `ANALYTICS_WORM_S3_*` | zrcadlo/logging |
-| Health / RPO | `ANALYTICS_MAX_LAG_SECONDS` (`900`), `ANALYTICS_MAX_DEAD_LETTERS` (`100`) | — |
 | Rezidence | `ANALYTICS_RESIDENCY_REGION` (`eu-north-1`), `..._ALLOWED`, `..._ENFORCE` (`true`) | vynuceno |
 | Auth | `OIDC_CLIENT_SECRET` | dev placeholder (blokován v prod) |
 
 ## Deploy & FinOps tier
 
 - **Mimo request-path** (asynchronní Kafka konzument + nízkoprovozní operátorský REST), takže služba je **kandidátem na scale-to-zero** podle ADR-0057. FinOps klasifikátor čte naměřené signály (Kafka consumer lag + active fraction, HTTP idle ratio, využití CPU/replik) a doporučí tier; páka zpět na `min>0` je naměřený zásah do p95 SLO. Tier je **unclassified/declared v CI**, ne ručně tvrzený (TBD do výstupu klasifikátoru).
-- **Guardrail:** při scale-to-zero musí být Kafka consumer lag dohnán v rámci RPO; readiness probe (níže) chrání proti tichému lagu.
+- **Guardrail:** při scale-to-zero musí být Kafka consumer lag dohnán v rámci RPO; alert `AnalyticsSinkConsumerBacklog` (níže) hlásí sink, který nedrénuje.
 
 ## Health probes
 
-- **Readiness:** `IngestHealthCheck` (`@Readiness`, název `analytics-ingest-freshness`) hlásí **DOWN**, když ingest lag (`now - occurredAt`) překročí `max-lag-seconds` (výchozí 900 s) nebo počet dead-letterů překročí `max-dead-letters` (výchozí 100). Před první událostí je **UP** (čerstvý sink není „stale").
+- **Readiness:** specifická readiness kontrola ingestu záměrně neexistuje (#19268). Předchozí četla stáří poslední události (`now - occurredAt`) a počet karanténovaných zpráv. Stáří události je stáří *jedné* události: přehraná nebo zpožděná událost ho udělala obří i u zcela dohnaného sinku a jedinou repliku srazila na `0/1` až do restartu, zatímco sink, který přestal konzumovat, si nechal poslední malou hodnotu a zůstal Ready. Počet karanténovaných zpráv se v rámci procesu nikdy nesnižuje. Readiness odpovídá na „umí tento pod obsluhovat a ingestovat“; zastaralost a karantény jsou alerty (níže). Hodnoty jsou gauge v sekci Telemetrie. Regresní test (`AnalyticsSinkBootSmokeIT`) ingestuje starou událost a velký počet karanténovaných zpráv a vyžaduje, aby `/q/health/ready` zůstalo 200.
+- **Zastavený nebo zaostávající sink (alert, ne probe):** `AnalyticsSinkConsumerBacklog` (`prometheus-rules-analytics-sink.yaml`) se spustí, když consumer-group lag skupiny `analytics-sink` (a záložní skupiny `openbank-analytics-sink`) za 30 minut nikdy neklesl na nulu, nebo když skupina `analytics-sink` jako celek nemá žádnou lag řadu, zatímco Kafka exporter běží (chybějící jednotlivý partition se nezjistí). Pro výpadek ClickHouse se nespouští, ten se projeví růstem DLQ. Klidné období (lag přesně nula) ho nikdy nespustí. Používá `kafka_consumergroup_lag` z brokeru, ne stáří události ani čas od posledního ingestu.
+- **Karanténované záznamy (alert):** `AnalyticsSinkQuarantinedRecords` se spustí, když `openbank_analytics_dead_letter_total` za posledních 30 minut vzrostlo (gauge per proces; restart na 0 je tichý, záznam po restartu je vidět) a sám zmizí: asi 30 minut po novém záznamu na běžícím podu, asi 10 minut, když záznam už byl při prvním scrapu podu (historii drží počet a `dead_letter_events`). Existuje proto, že karanténované zprávy se ackují a nikdy nedojdou do Kafka DLQ, takže je nevidí ani consumer lag, ani alerty `DeadLetterTopic*`. Počítá se: nezpracovatelný payload, neznámé schéma, party-bearing událost bez party. Zatím se nepočítají dvě karanténní cesty volitelného MCP channel consumeru.
+- **Telemetrie (jen reporting):** `openbank_analytics_ingest_lag_seconds` je **stáří poslední ingestované události** (`now - occurredAt`, `-1` před první událostí). Není to consumer lag a mění se jen s další událostí. `openbank_analytics_last_ingest_epoch_ms` je čas posledního ingestu a `openbank_analytics_dead_letter_total` počet zpráv karanténovaných tímto procesem od startu (po restartu se nuluje).
 - **Liveness:** standardní SmallRye Health.
 - **Startup:** `DataResidencyValidator` přeruší boot, pokud `residency.region` není na allow-listu (při `enforce=true`).
 - **Endpointy:** management port 8086, root-path `/q` (`/q/health`, `/q/metrics`, `/q/openbank/docs`).
@@ -56,8 +58,8 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 
 | Metrika | Cíl |
 |---|---|
-| Ingest freshness (lag) | p95 ≤ 900 s (RPO; readiness blokuje nad tím) |
-| Míra dead-letterů | < 100 nevyřízených (readiness blokuje nad tím) |
+| Ingest freshness (consumer-group lag) | nulový lag aspoň jednou za 30 min (alert `AnalyticsSinkConsumerBacklog`) |
+| Míra dead-letterů | hlásí `openbank_analytics_dead_letter_total`, alert `AnalyticsSinkQuarantinedRecords` a alerty DLQ topicu; readiness podle ní neblokuje |
 | Rekonciliační drift | 0 nevysvětlených per-agregát verzních neshod při denním běhu |
 | Dostupnost (operátorský REST) | best-effort — mimo money-path |
 
@@ -97,8 +99,10 @@ channel na fallback skupinu a změní vlastnictví offsetů; nenahrazuje vypnut�
 
 ## Runbooky
 
-- **Lag / readiness DOWN:** zkontroluj lag Kafka consumer-group `analytics-sink` a health ClickHouse sinku; při scale-to-zero ověř, že workload nastartoval a dohání. `ANALYTICS_MAX_LAG_SECONDS` lač pouze po dohodě s SRE.
+- **Hlásí `AnalyticsSinkQuarantinedRecords`:** přečti `dead_letter_events.error` (obvyklá příčina: producent posílá neznámé nebo novější schéma, nebo party-bearing událost bez party), oprav producenta a pak přehraj `raw_payload` běžnou mapovací cestou.
+- **Hlásí `AnalyticsSinkConsumerBacklog`:** zkontroluj lag Kafka consumer-group `analytics-sink` (`kafka_consumergroup_lag`), že consumer má přidělené partitiony, a jeho topic ACL; výpadek ClickHouse je jiný signál: selhaný zápis se zopakuje a pak se NACKne do `openbank.dlq.analytics-sink.analytics-events-in`, offset postoupí a lag zůstane nula, takže se projeví jako `DeadLetterTopicGrowing` (viz `docs/runbooks/dlq-undrained.md`; podrobnosti `docs/runbooks/analytics-sink-alerts.md`); při scale-to-zero ověř, že workload nastartoval a dohání. Readiness zůstává záměrně UP, takže Ready pod neznamená, že sink drénuje. Vysoké `openbank_analytics_ingest_lag_seconds` samo o sobě závada není (přehraná událost je ze své podstaty stará).
 - **Rostoucí dead-lettery:** prozkoumej `dead_letter_events.error`; obvyklou příčinou je producent emitující neznámé/novější schéma. Po opravě producenta operátor přehraje `raw_payload` normální mapovací cestou. Při `ANALYTICS_SCHEMA_STRICT=true` srovnej i katalog schémat (config nebo Apicurio).
+- **Záznamy zaparkované v `openbank.dlq.analytics-sink.analytics-events-in`:** trvalé selhání zápisu sinku se NACKne a SmallRye zapíše původní záznam do tohoto topicu (key i value StringSerializer, explicitně v `application.yaml`, ověřeno `AnalyticsEventsDlqIT`), takže uložená hodnota jsou bajty producenta. Záznamy zaparkované PŘED touto opravou nesou hodnotu podruhé JSON-zakódovanou: pokud uložená hodnota začíná uvozovkou, před jakýmkoli přehráním odeber právě jednu vrstvu JSON stringu a `eventId` čti až po odebrání. Viz `docs/runbooks/dlq-undrained.md`.
 - **Rekonciliační neshoda:** přečti `GET /api/v1/analytics/reconciliation/last`; spusť **backfill na čtyři oči** (`POST /backfill/proposals` → schválení jiným operátorem → execute) k zaplnění mezery; řádek `backfill_audit` je evidence.
 - **GDPR žádost o výmaz:** `POST /api/v1/analytics/erasure`; očekávej buď crypto-shred, nebo doložené odmítnutí pod zákonným hold.
 - **Integrity challenge:** přepočítej leaf hashe z `bronze_events` a ověř, že reprodukují každý `integrity_anchors.merkle_root` (autoritativní kopie ve WORM/S3 Object Lock).
