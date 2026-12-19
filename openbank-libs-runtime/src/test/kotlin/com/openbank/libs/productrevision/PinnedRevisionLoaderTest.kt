@@ -48,6 +48,29 @@ class PinnedRevisionLoaderTest {
             .isEqualTo(outcome)
     }
 
+    // ---- loading a named copy ----------------------------------------------------------------------
+
+    @Test
+    fun `a named copy is verified itself even when the pin is already cached from another copy`() {
+        val loader = loader({ null })
+        val good = signed(irJson, pin)
+        loader.load(pin, good)
+        val forged = HmacIrSigner("fedcba9876543210fedcba9876543210".toByteArray(), "dev-hmac").sign(pin)
+        refusedAs(RevisionLoadOutcome.SIGNATURE_INVALID) { loader.load(pin, SignedRevisionCopy(irJson, pin, forged)) }
+        // The ML-DSA half is part of the copy, although equals() does not see it.
+        loader.load(pin, SignedRevisionCopy(irJson, pin, good.signature, MlDsaIrSignature("ml-dsa", "aGFsZg==")))
+        assertThat(count(RevisionLoadOutcome.CACHE_HIT)).isZero()
+        assertThat(count(RevisionLoadOutcome.LOADED)).isEqualTo(2.0)
+    }
+
+    @Test
+    fun `the identical copy is served from the cache`() {
+        val loader = loader({ null })
+        loader.load(pin, signed(irJson, pin))
+        loader.load(pin, signed(irJson, pin))
+        assertThat(count(RevisionLoadOutcome.CACHE_HIT)).isEqualTo(1.0)
+    }
+
     // ---- identity binding (negative cases first) -------------------------------------------------
 
     @Test
