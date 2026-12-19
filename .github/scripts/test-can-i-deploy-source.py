@@ -275,5 +275,98 @@ function /tmp/pact/pact/bin/pact-broker { echo pact >> "$UNEXPECTED_CALL"; retur
             self.assertFalse(trace.exists(), "missing broker must refuse before download or Pact invocation")
 
 
+class HandoffContractFreeCollectionTests(unittest.TestCase):
+    """The workflow_run contract-free candidate collection, run as extracted from the driver."""
+
+    @classmethod
+    def setUpClass(cls):
+        source = DRIVER.read_text()
+        cls.prefix = source[source.index("set -uo pipefail"):source.index('arch="$(uname')]
+        start = source.index("wr_probe_map='{}'")
+        end = source.index("for svc in $(echo \"$SERVICES\" | jq -r '.[]'); do\n  if jq -e --arg svc \"$svc\" 'index($svc) != null' >/dev/null <<< \"$reconcile_blocked\"", start)
+        cls.block = source[start:end]
+
+    def collect(self, probes, event="workflow_run", ci_rc=0, proven=None, reconcile="false", names_rc=0):
+        """probes: {service: probe answer}. Returns (calls, wr_proven, wr_transient, probe_map)."""
+        services = list(probes)
+        with tempfile.TemporaryDirectory() as directory:
+            trace = Path(directory) / "trace"
+            env = dict(os.environ, EVENT_NAME=event, SOURCE_COMMIT=SOURCE, GITHUB_SHA=WORKFLOW,
+                       SERVICES=json.dumps(services), PROBES=json.dumps(probes), TRACE=str(trace),
+                       CI_RC=str(ci_rc), NAMES_RC=str(names_rc), RECONCILE_SOURCE_REQUIRED=reconcile,
+                       GITHUB_OUTPUT=str(Path(directory) / "out"), PACT_BROKER_URL="https://broker.invalid",
+                       PROVEN=json.dumps(services if proven is None else proven))
+            stub = r'''
+bash() {
+  if [ "$1" = .github/scripts/probe-pact-version.sh ]; then
+    jq -r --arg svc "$2" '.[$svc]' <<< "$PROBES"
+  else command bash "$@"; fi
+}
+python3() {
+  printf '%s\n' "$*" >> "$TRACE"
+  case "$2" in
+    --names-no-committed-pact) return "$NAMES_RC" ;;
+    --verify-services)
+      jq -cn --argjson want "$PROVEN" --argjson cand "$3" '$cand | with_entries(select(.key as $k | $want | index($k)))'
+      return "$CI_RC" ;;
+  esac
+}
+'''
+            tail = '\nprintf "%s\\n%s\\n%s\\n" "$wr_proven" "$wr_transient" "$wr_probe_map"\n'
+            result = subprocess.run(["bash", "-c", self.prefix + stub + self.block + tail], cwd=ROOT, env=env,
+                                    text=True, capture_output=True, timeout=20, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            calls = trace.read_text().splitlines() if trace.exists() else []
+            proven, transient, probe_map = [json.loads(line) for line in result.stdout.splitlines()[-3:]]
+            return calls, proven, transient, probe_map
+
+    def test_only_absent_or_no_probe_answers_enter_the_contract_free_path(self):
+        for answer in ("yes", f"equivalent:{EQUIVALENT}", "unknown", "", "unrecognized"):
+            with self.subTest(answer=answer):
+                calls, proven, transient, probe_map = self.collect({SERVICE: answer})
+                self.assertEqual(calls, [], "contract-free path entered for probe answer %r" % answer)
+                self.assertEqual((proven, transient), ([], []))
+                self.assertEqual(probe_map, {SERVICE: answer})
+        for answer in ("absent", "no"):
+            with self.subTest(answer=answer):
+                calls, proven, _, _ = self.collect({SERVICE: answer})
+                self.assertTrue(any("--names-no-committed-pact" in call for call in calls))
+                self.assertEqual(proven, [SERVICE])
+
+    def test_other_events_and_strict_reconcile_never_collect(self):
+        for event, reconcile in (("push", "false"), ("workflow_dispatch", "false")):
+            with self.subTest(event=event, reconcile=reconcile):
+                calls, proven, _, probe_map = self.collect({SERVICE: "absent"}, event=event, reconcile=reconcile)
+                self.assertEqual((calls, proven, probe_map), ([], [], {}))
+
+    def test_a_committed_pact_keeps_the_service_out_of_the_ci_proof(self):
+        calls, proven, _, _ = self.collect({SERVICE: "absent"}, names_rc=1)
+        self.assertEqual(proven, [])
+        self.assertFalse(any("--verify-services" in call for call in calls))
+
+    def test_three_candidates_are_proven_in_one_batch_call(self):
+        probes = {"openbank-a-service": "absent", "openbank-b-service": "no", "openbank-c-service": "absent",
+                  "openbank-d-service": "yes"}
+        calls, proven, transient, _ = self.collect(probes, proven=["openbank-a-service", "openbank-c-service"])
+        self.assertEqual(len([c for c in calls if "--verify-services" in c]), 1)
+        self.assertEqual(len([c for c in calls if "--names-no-committed-pact" in c]), 3)
+        batch = [c for c in calls if "--verify-services" in c][0]
+        for service in ("openbank-a-service", "openbank-b-service", "openbank-c-service"):
+            self.assertIn(service, batch)
+        self.assertNotIn("openbank-d-service", batch)
+        # b is not in the result: refused on its own, the others continue.
+        self.assertEqual(sorted(proven), ["openbank-a-service", "openbank-c-service"])
+        self.assertEqual(transient, [])
+
+    def test_quota_exit_marks_every_candidate_transient_and_proves_none(self):
+        probes = {"openbank-a-service": "absent", "openbank-b-service": "yes"}
+        _, proven, transient, _ = self.collect(probes, ci_rc=4)
+        self.assertEqual((proven, transient), ([], ["openbank-a-service"]))
+
+    def test_any_other_ci_failure_proves_nothing_and_is_not_transient(self):
+        _, proven, transient, _ = self.collect({SERVICE: "absent"}, ci_rc=1)
+        self.assertEqual((proven, transient), ([], []))
+
+
 if __name__ == "__main__":
     unittest.main()

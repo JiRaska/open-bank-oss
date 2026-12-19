@@ -137,6 +137,37 @@ for p in yes no absent unknown "equivalent:${SHA_FIXTURE}"; do
   done
 done
 
+# 13b. Completed-CI handoff (#19387). The gate hands the selector `workflow_dispatch`, so the
+#      classifier is told the real trigger via HANDOFF_EVENT. Same class, but the text must not
+#      call a workflow_run refusal "a manual dispatch". Without HANDOFF_EVENT nothing changes.
+for p in no absent; do
+  line="$(PACT_VERSION_PRESENT="$p" EVENT_NAME=workflow_dispatch HANDOFF_EVENT=workflow_run \
+    bash "$CLASSIFY" openbank-demo-service </dev/null)"
+  if [ "$(cut -f1 <<< "$line")" = NOT_ASKED ] && ! grep -qi 'manual dispatch' <<< "$line" \
+     && grep -q 'follows Services CI' <<< "$line"; then
+    echo "  ok   handoff (${p}) → NOT_ASKED without 'manual dispatch'"
+  else
+    echo "  FAIL handoff (${p}): ${line}"
+    fails=$((fails + 1))
+  fi
+done
+for p in yes unknown "equivalent:${SHA_FIXTURE}"; do
+  cls="$(PACT_VERSION_PRESENT="$p" EVENT_NAME=workflow_dispatch HANDOFF_EVENT=workflow_run \
+    bash "$CLASSIFY" openbank-demo-service </dev/null | cut -f1)"
+  plain="$(PACT_VERSION_PRESENT="$p" EVENT_NAME=workflow_dispatch \
+    bash "$CLASSIFY" openbank-demo-service </dev/null | cut -f1)"
+  if [ "$cls" = "$plain" ] && [ "$cls" != NOT_ASKED ]; then
+    echo "  ok   handoff (${p}) keeps class ${cls}"
+  else
+    echo "  FAIL handoff (${p}): ${cls} vs ${plain}"
+    fails=$((fails + 1))
+  fi
+done
+# A real manual dispatch keeps its own wording even if the variable leaks in as something else.
+line="$(PACT_VERSION_PRESENT=no EVENT_NAME=workflow_dispatch HANDOFF_EVENT=workflow_dispatch \
+  bash "$CLASSIFY" openbank-demo-service </dev/null)"
+if grep -q 'manual dispatch' <<< "$line"; then echo "  ok   dispatch keeps 'manual dispatch'"; else echo "  FAIL dispatch wording: ${line}"; fails=$((fails + 1)); fi
+
 # 14-17 (#3223). The counterpart probe decides DURABILITY, and it must beat both classes
 #     that carry a self-clearing promise. The measured case is the one that matters: on run
 #     31080511057 every blocked service had PACT_VERSION_PRESENT=no, so all six reported
