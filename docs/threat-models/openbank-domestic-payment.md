@@ -1344,10 +1344,29 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
 - **Denial of service:** an account-service outage now delays in-house settlement. The settlement activity
   retries for 7 days, at most 5 minutes apart. `openbank_payment_unsettled_total` counts the refusals as
   `payee-lookup-unavailable` and `payee-unresolved`, and `DomesticPaymentBookingUnsettled` pages after 1h.
-- **Residual risk:** a payee that does not exist is found only at settlement, after the scheme step, because
-  classification treats any own-bank creditor as in-house. Such a payment stays `SENT_TO_CLEARING` until an
-  operator rejects it. Nothing is debited or held for it meanwhile, so the payer can spend the money and a
-  later booking can fail on cover. After 7 days the workflow fails and needs the reset in runbook 0032.
+- **Tampering / denial of service:** a customer can enter an unknown own-bank account with a valid checksum.
+  Found only at settlement, it would leave a booking clock that nothing closes and a critical alert that
+  fires or is silenced, hiding later unbooked debits. `submitScheme` therefore asks for the payee first. On
+  a 404, or coordinates that denote no issuable account, it rejects the payment with
+  `INVALID_ACCOUNT_NUMBER`: nothing is submitted, no dispatch marker is claimed, no clock opens, and the
+  customer is told as for any invalid account number. A payment that already carries the marker may have
+  been sent and is never rejected by this check.
+- **Outage:** no answer is never a rejection. The payment goes on to the scheme and settlement refuses to
+  book until the payee is known. Failing the activity instead would strand it: `submitScheme` gets three
+  attempts within seconds and nothing re-drives a `VALIDATED` payment.
+- **Information disclosure:** the rejection tells the payer that the account number was not accepted, so a
+  payment can probe whether an own-bank number exists. It takes an authenticated, screened payment each
+  time, and the reason and detail are those already used for an invalid account number.
+- **Residual risk:** an account that disappears between the two lookups, or that could not be looked up the
+  first time and turns out not to exist, is refused at settlement. The payment stays `SENT_TO_CLEARING` until
+  an operator rejects it, and its booking clock stays open after that, because this rail has no waiver.
+  Nothing is held for it meanwhile, so the payer can spend the money and a later booking can fail on cover.
+  After 7 days the workflow fails and needs the reset in runbook 0032.
+- **Residual risk:** a 404 is trusted as account-service's answer. A 404 from anything else on that address
+  would reject valid in-house payments. The provider contract replay covers the route.
+- **Residual risk:** an operator's rejection does not cancel a booking in flight, so money can move on a
+  `REJECTED` payment. Pods of the older version book debit-only until the rollout is complete. Runbook 0032
+  has the second check for the first case and a read-only query for the second.
 - A payment already booked one-sided under its key is not repaired: if it is presented again, the replayed
   transaction no longer matches the request and is refused as a mismatch.
 - Unchanged: external transfers, the classification lookups, and the debtor checks that use the same lookup.
@@ -1355,4 +1374,5 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
 
 Tests: `DomesticTransactionClientWorkerThreadIT` drives the real account-service and transaction-service
 clients through 401, 429, 500, 503, malformed answers, a dropped connection, a timeout, 404 and recovery.
-`SettlementAdapterTest` covers both in-house scopes and the counted outcomes.
+`SettlementAdapterTest` covers both in-house scopes and the counted outcomes. `DomesticPaymentActivitiesImplTest`
+covers the check before submission, and `PaymentAdmissionJourneyIT` reads its columns from the real database.

@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.application.workflow
 
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.AmlCasePort
 import com.openbank.domestic.application.port.out.CustomerNotificationPort
@@ -45,6 +46,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -387,6 +389,104 @@ class DomesticPaymentActivitiesImplTest {
                 any(),
             )
         }
+    }
+
+    // ---- #19345: an in-house payee that does not exist is rejected before anything is sent ----
+
+    private fun inHouse(scope: DomesticTransferScope = DomesticTransferScope.INTERNAL_CLIENT) =
+        payment(status = DomesticPaymentStatus.VALIDATED).copy(transferScope = scope)
+
+    private fun assertRejectedUnsent(payment: DomesticPayment) {
+        val updated = slot<DomesticPayment>()
+        coEvery { paymentRepository.findById(payment.id) } returns payment
+        coEvery { paymentRepository.update(capture(updated), any()) } answers { firstArg() }
+
+        assertThat(activitiesWithScheme.submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.REJECTED)
+
+        assertThat(updated.captured.rejectReason).isEqualTo(DomesticRejectReason.INVALID_ACCOUNT_NUMBER)
+        assertThat(updated.captured.rejectDetail).isEqualTo("rejected before transmission: AC01")
+        coVerify(exactly = 0) {
+            paymentRepository.claimSchemeDispatch(any(), any())
+            schemeGatewayPort.submit(any())
+            bookingWrites.acceptForBooking(any(), any())
+        }
+        coVerify(exactly = 1) {
+            customerNotificationPort.notifyPaymentFailed(
+                ownerPartyId,
+                any(),
+                any(),
+                customerSafeReason(DomesticRejectReason.INVALID_ACCOUNT_NUMBER),
+            )
+        }
+    }
+
+    private fun assertSubmitted(payment: DomesticPayment) {
+        coEvery { paymentRepository.findById(payment.id) } returns payment
+        coEvery { schemeGatewayPort.submit(any()) } returns SchemeSubmissionOutcome(accepted = true, reasonCode = null)
+
+        assertThat(activitiesWithScheme.submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.SENT_TO_CLEARING)
+        coVerify(exactly = 1) { schemeGatewayPort.submit(payment) }
+    }
+
+    @Test
+    fun `submitScheme rejects an in-house payment whose payee does not exist, unclaimed and unsent`() {
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.NotFound
+
+        assertRejectedUnsent(inHouse())
+
+        coVerify(exactly = 1) { accountLookupPort.findAccountIdByIban("CZ2501000000009876543211") }
+    }
+
+    @Test
+    fun `submitScheme applies the same rejection to a transfer between own accounts`() {
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.NotFound
+
+        assertRejectedUnsent(inHouse(DomesticTransferScope.OWN_ACCOUNTS))
+    }
+
+    @Test
+    fun `submitScheme rejects in-house coordinates that denote no issuable account without asking about them`() {
+        assertRejectedUnsent(inHouse().copy(creditorAccountNumber = "1234567890"))
+
+        coVerify(exactly = 0) { accountLookupPort.findAccountIdByIban(any()) }
+    }
+
+    @Test
+    fun `submitScheme never rejects an in-house payment because account-service cannot answer`() {
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.Unavailable
+
+        assertSubmitted(inHouse())
+    }
+
+    /** Waits out the real eight-second limit. */
+    @Test
+    fun `submitScheme goes on when the payee lookup hangs`() {
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } coAnswers { awaitCancellation() }
+
+        assertSubmitted(inHouse())
+    }
+
+    @Test
+    fun `submitScheme looks up an existing in-house payee once, and an external payee never`() {
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.Found(UUID.randomUUID())
+
+        assertSubmitted(payment(status = DomesticPaymentStatus.VALIDATED))
+        coVerify(exactly = 0) { accountLookupPort.findAccountIdByIban(any()) }
+
+        assertSubmitted(inHouse())
+        coVerify(exactly = 1) { accountLookupPort.findAccountIdByIban(any()) }
+    }
+
+    @Test
+    fun `submitScheme does not reject a payment that may already have been sent, even if its payee is gone`() {
+        val dispatched = inHouse().copy(schemeDispatchedAt = Instant.parse("2026-08-09T10:15:30Z"))
+        coEvery { paymentRepository.findById(dispatched.id) } returns dispatched
+        coEvery { paymentRepository.claimSchemeDispatch(dispatched.id, any()) } returns false
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.NotFound
+
+        assertThat(activitiesWithScheme.submitScheme(dispatched.id)).isEqualTo(DomesticPaymentStatus.VALIDATED)
+
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
     }
 
     // ─── TRANSACTION_FAILED notifications (#8432) ───────────────────────────────

@@ -254,7 +254,7 @@ class SettlementAdapterTest {
 
                 assertThat(settleFails(payment().copy(transferScope = scope)))
                     .isInstanceOf(SettlementUnavailableException::class.java)
-                    .hasMessageContaining("nothing booked")
+                    .hasMessageContaining("this attempt requested no booking")
                 expected[outcome] = (expected[outcome] ?: 0.0) + 1.0
                 assertUnsettledCounts(expected)
             }
@@ -268,7 +268,7 @@ class SettlementAdapterTest {
 
         assertThat(settleFails(payment().copy(creditorAccountNumber = "1234567890")))
             .isInstanceOf(SettlementUnavailableException::class.java)
-            .hasMessageContaining("nothing booked")
+            .hasMessageContaining("this attempt requested no booking")
             .hasMessageNotContaining("1234567890")
 
         coVerify(exactly = 0) { accountLookup.findAccountIdByIban(any()) }

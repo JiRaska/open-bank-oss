@@ -106,12 +106,9 @@ still counts. A SWIFT row with `ordering_customer_account_id IS NULL` never call
 counter does not count it. Neither does a stored value date that no longer parses. Both hold the clock
 open, so the age alert is the only thing that sees them. Step 1 then finds no row.
 
-**`DOMESTIC_CZK` with `payee-lookup-unavailable` or `payee-unresolved` means no booking was requested.**
-Settlement of an in-house transfer asks account-service for the payee's account first and books nothing
-without it, so the payer is not debited and step 1 finds no row. For `payee-lookup-unavailable`, restore
-account-service; the next Temporal retry completes the payment. For `payee-unresolved`, retrying helps
-only if the account appears. Once step 1 confirms there is no row and finance agrees (the payment has
-passed the scheme step), move it to `REJECTED` through the status endpoint and then follow "Closing a corrected payment". Never book the debit by hand.
+**`DOMESTIC_CZK` with `payee-lookup-unavailable` or `payee-unresolved`:** go to "In-house payment whose
+payee is not resolved" in section 3. The label describes one attempt. It does not prove that nothing is
+booked: an earlier attempt, or a pod of an older version, may have booked under the same key. Step 1 decides.
 
 ## 1. Query transaction-service by key
 
@@ -231,6 +228,89 @@ EVENT=$($T workflow show --workflow-id "domestic-payment-$ID" --output json \
       | $e[$i-1].eventId' | tail -1)
 $T workflow reset --workflow-id "domestic-payment-$ID" --event-id "$EVENT" --reason "#13623 re-drive settlement"
 ```
+
+### In-house payment whose payee is not resolved
+
+An in-house payment (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) is rejected before submission when its payee does
+not exist, so it never gets here. One that did get here either could not be checked at that point
+(account-service was down) or lost its payee account afterwards.
+
+**P1 — find the payments and the answer of each.** The metric is an aggregate. Take the open in-house rows
+from step 0 (add `AND transfer_scope IN ('OWN_ACCOUNTS', 'INTERNAL_CLIENT')`) and describe the workflow of
+each one (`$T` as defined in the SEPA section):
+
+```bash
+$T workflow describe --workflow-id "domestic-payment-$ID"
+```
+
+| Last failure of the pending `SettlePayment` | Outcome | What to do |
+|---|---|---|
+| `account-service did not resolve the payee`, or a timeout | `payee-lookup-unavailable` (a timeout is not counted) | Restore account-service. The next retry completes the payment. Do not reject it. |
+| `the payee's account does not exist`, or `denote no issuable account` | `payee-unresolved` | Continue with P2. |
+
+**P2 — run step 1 for `domestic-settlement-<paymentId>`.** If there is a row, use the table in step 2 and do
+not reject. Without a `target_account_id` the payer was debited and the payee was not credited: **reverse**
+it (section 4) after finance agrees.
+
+**P3 — confirm that the account is really absent.** Read-only, on `accounts-db`:
+
+```bash
+kubectl cnpg psql accounts-db -n accounts -- -d openbank_accounts
+```
+
+```sql
+-- The payee's coordinates from the payment row: bank code (4 digits), prefix (6) and number (10), zero-padded.
+SELECT id, status FROM accounts WHERE substr(iban, 5) = '<bankCode><prefix><number>';
+```
+
+If there is a row, the account exists: do not reject, find out why the lookup answers 404.
+
+**P4 — reject it, with finance's agreement on a ticket,** because the payment has passed the scheme step.
+The caller needs `ROLE_OPERATOR`, `ROLE_ADMIN` or `ROLE_PAYMENTS`. `rejectReason` is mandatory. The customer
+can see `rejectDetail`, so keep the ticket number and internal remarks out of it.
+
+```bash
+kubectl -n payments port-forward svc/domestic-payment 8116:8116 &
+curl -sS -X PATCH "http://localhost:8116/api/v1/domestic-payments/$ID/status" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"targetStatus":"REJECTED","rejectReason":"INVALID_ACCOUNT_NUMBER","rejectDetail":"payee account does not exist"}'
+```
+
+The action is marked four-eyes but not enforced on this service yet. If it answers 202 `PENDING_APPROVAL`,
+a different operator approves it at `/api/v1/domestic-payments/approvals/<approvalId>` and the maker
+repeats the call with `X-Approval-Id`, as in section 4.
+
+**P5 — run step 1 again. This is not optional.** The status change does not cancel an attempt already in
+flight, and that attempt can still book the money of a payment that now reads `REJECTED`. Wait until
+`workflow describe` shows that the workflow is no longer running and at least 10 minutes have passed since
+P4 (the limit of one attempt). Then run step 1:
+
+- **No row:** nothing was booked. Continue with "Closing a corrected payment".
+- **A row:** the money moved on a rejected payment. **Reverse** it (section 4) and record it on the ticket.
+
+Never book the debit by hand.
+
+**After the rollout of #19345 — look for one-sided bookings.** Pods of the older version book an unresolved
+in-house payee without a target until the last of them is gone. Once the rollout is complete, run this
+read-only check. First on `transaction-db`:
+
+```sql
+SELECT replace(k.idempotency_key, 'domestic-settlement-', '') AS payment_id, t.id, t.status, t.initiated_at
+FROM transaction_idempotency_keys k
+JOIN transactions t ON t.id = k.transaction_id AND t.booking_date = k.booking_date
+WHERE k.idempotency_key LIKE 'domestic-settlement-%' AND t.target_account_id IS NULL
+  AND t.initiated_at >= '<start of the period to check>';
+```
+
+External payments are in that list too, and are correct. Then on `domestic-payment-db`:
+
+```sql
+SELECT payment_id, status, transfer_scope FROM domestic_payments
+WHERE transfer_scope IN ('OWN_ACCOUNTS', 'INTERNAL_CLIENT') AND payment_id IN (<the payment ids above>);
+```
+
+Every row here is a payment that debited the payer and credited nobody. Take it to finance and **reverse** it
+(section 4). Start the period before the rollout to find older cases as well.
 
 ### SWIFT outbound booking
 
@@ -420,3 +500,7 @@ generic status writes are refused. The alert keeps firing for that payment. Sile
 Alertmanager with the ticket id, scoped to the alert name, and expire the silence when the payment no
 longer heads the age query. There is no supported in-band "mark reconciled" operation yet. Do not
 write `booking_proven_at` by hand.
+
+A `REJECTED` domestic payment keeps its clock open too, because the gauge reads every status, and the
+domestic rail has no counterpart of the SWIFT waiver (S3). While the alert is silenced, a later payment
+with an unbooked debit does not page. So keep the silence short, and run the step 0 query daily while it lasts.

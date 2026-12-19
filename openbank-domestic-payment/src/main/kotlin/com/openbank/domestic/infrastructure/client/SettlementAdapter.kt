@@ -18,7 +18,6 @@ import com.openbank.domestic.application.port.out.SettlementPort
 import com.openbank.domestic.application.port.out.SettlementUnavailableException
 import com.openbank.domestic.application.usecase.CzechDomesticIban
 import com.openbank.domestic.domain.model.DomesticPayment
-import com.openbank.domestic.domain.model.DomesticTransferScope
 import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
@@ -205,26 +204,30 @@ class SettlementAdapter(
      * The payee's account id for an in-house transfer (OWN_ACCOUNTS / INTERNAL_CLIENT); null only for an
      * external transfer, where the money leaves the bank. An in-house payee that is not resolved refuses
      * BEFORE the booking request. The refusal aborts the in-process [Retry]; the activity's own retry
-     * policy asks again, so an outage only delays the payment.
+     * policy asks again, so an outage only delays the payment. A refusal speaks for its own attempt only:
+     * an earlier one may have booked under the same key, so it never claims that nothing is booked.
+     * `submitScheme` rejects a payee that does not exist before anything is sent; this is the backstop for
+     * an account that disappears in between, or that could not be looked up then.
      */
     private suspend fun resolveInternalCreditorAccountId(payment: DomesticPayment): UUID? {
-        if (!isInHouse(payment)) return null
+        if (!payment.transferScope.isInHouse) return null
         val iban = toCzIban(payment.creditorAccountNumber, payment.creditorBankCode)
             ?: refuse(
                 PAYEE_UNRESOLVED,
-                "In-house payment ${payment.id}: the payee's coordinates denote no issuable account; nothing booked",
+                "In-house payment ${payment.id}: the payee's coordinates denote no issuable account; " +
+                    NO_BOOKING_REQUESTED,
             )
         return when (val payee = accountLookup.findAccountIdByIban(iban)) {
             is AccountIdLookup.Found -> payee.accountId
 
             AccountIdLookup.NotFound -> refuse(
                 PAYEE_UNRESOLVED,
-                "In-house payment ${payment.id}: the payee's account does not exist; nothing booked",
+                "In-house payment ${payment.id}: the payee's account does not exist; $NO_BOOKING_REQUESTED",
             )
 
             AccountIdLookup.Unavailable -> refuse(
                 PAYEE_LOOKUP_UNAVAILABLE,
-                "In-house payment ${payment.id}: account-service did not resolve the payee; nothing booked",
+                "In-house payment ${payment.id}: account-service did not resolve the payee; $NO_BOOKING_REQUESTED",
             )
         }
     }
@@ -237,11 +240,6 @@ class SettlementAdapter(
     private fun toCzIban(accountNumber: String, bankCode: String): String? =
         CzechDomesticIban.canonical(accountNumber, bankCode)
 
-    /** In-house transfers (OWN_ACCOUNTS / INTERNAL_CLIENT) settle on the bank's own ledger. */
-    private fun isInHouse(payment: DomesticPayment): Boolean =
-        payment.transferScope == DomesticTransferScope.INTERNAL_CLIENT ||
-            payment.transferScope == DomesticTransferScope.OWN_ACCOUNTS
-
     private fun buildDescription(payment: DomesticPayment): String {
         val info = payment.messageForPayee
             ?: listOfNotNull(
@@ -252,7 +250,7 @@ class SettlementAdapter(
             ?: payment.id.toString()
         // CERTIS is the ČNB interbank clearing scheme — an in-house transfer never traverses it,
         // so labelling it "CERTIS" is factually wrong. Only interbank transfers carry that prefix.
-        val scheme = if (isInHouse(payment)) "Interní převod" else "CERTIS"
+        val scheme = if (payment.transferScope.isInHouse) "Interní převod" else "CERTIS"
         return "$scheme $info".take(MAX_DESCRIPTION)
     }
 
@@ -264,6 +262,7 @@ class SettlementAdapter(
         const val CONFLICT = "conflict"
         const val UNEXPECTED_STATUS = "unexpected-status"
         const val TRANSPORT_ERROR = "transport-error"
+        const val NO_BOOKING_REQUESTED = "this attempt requested no booking"
         const val PAYEE_UNRESOLVED = "payee-unresolved"
         const val PAYEE_LOOKUP_UNAVAILABLE = "payee-lookup-unavailable"
         val UNSETTLED_OUTCOMES = setOf(

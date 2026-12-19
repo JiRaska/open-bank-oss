@@ -307,7 +307,10 @@ class DomesticTransactionClientWorkerThreadIT {
         assertBookedOnceAfterRecovery(payment)
     }
 
-    /** Runs for the adapter's whole in-process budget: three attempts of eight seconds. */
+    /**
+     * Guards the behaviour; it is not a regression test for #19345, because the eight-second limit already
+     * stopped the old code before it could book. Takes all three in-process attempts, about 25 seconds.
+     */
     @Test
     fun `an in-house payment is not booked when the payee lookup times out, then once and two-sided`() {
         Stub.status = 201
