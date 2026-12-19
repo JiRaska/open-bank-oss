@@ -171,8 +171,16 @@ class CustomerProtectedAccountIT {
 
     @Test
     @TestSecurity(user = "operator-1", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "party_id", value = PA_HUMAN),
+            Claim(key = "sub", value = "kc-user"),
+            Claim(key = "azp", value = "openbank-app"),
+            Claim(key = "aud", value = "openbank-edge"),
+        ],
+    )
     fun `staff are refused on both routes and nothing is looked up`() {
-        // The class-level claims stay, so only the missing customer role can refuse this.
+        // Otherwise a valid app session: only the missing customer role can refuse this.
         listOf("", "/accounts/$PA_OWN_ACCOUNT").forEach { path ->
             When { get("/customer/v1/me/protected-account$path") } Then { statusCode(403) }
         }
