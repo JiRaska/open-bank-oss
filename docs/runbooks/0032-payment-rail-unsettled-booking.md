@@ -319,9 +319,11 @@ flight, and that attempt can still book the money of a payment that now reads `R
 P4 (the limit of one attempt). Then run step 1:
 
 - **No row:** nothing was booked. Continue with "Closing a corrected payment".
-- **A row without a `target_account_id`:** the payer was debited. **Reverse** it (section 4) and record it on
-  the ticket. The payment stays `REJECTED`.
-- **A row with a `target_account_id`:** the payee was paid on a payment that now reads `REJECTED`, and
+- **A row that is not `COMPLETED`:** `PENDING` or `PROCESSING` is not final, so repeat this step. `FAILED`
+  booked nothing: treat it as no row. `REVERSED` has already been reversed: check that it was this ticket.
+- **A `COMPLETED` row without a `target_account_id`:** the payer was debited. **Reverse** it (section 4) and
+  record it on the ticket. The payment stays `REJECTED`.
+- **A `COMPLETED` row with a `target_account_id`:** the payee was paid on a payment that now reads `REJECTED`, and
   `REJECTED` is final. A reversal would refund the payer and leave the payee's credit in place (section 4).
   **Stop and escalate** to finance and the domestic rail owner.
 
