@@ -192,6 +192,6 @@ Aktivita před voláním schématu uloží `scheme_dispatched_at`. Pokus, který
 | Současně běží druhý pokus | Značku nezíská a platbu neodešle. |
 | Zrušení nebo zamítnutí platby, která už mohla odejít | 409. Platba může selhat jen tehdy, když ji zamítne schéma. |
 
-Klient brány opakuje jen pokus, který se ke schématu nedostal. Platba, kterou ověřila verze bez této značky (`scheme_dispatch_tracked` je null), se bere jako možná odeslaná.
+V rámci jednoho volání klient brány (`@Retry`, nejvýš 3 pokusy) opakuje jen pokus, při kterém nic neodešlo. Po vypršení `@Timeout` (5 sekund), přerušení spojení nebo chybě HTTP už platbu znovu neodešle. Platba, kterou ověřila verze bez této značky (`scheme_dispatch_tracked` je null), se bere jako možná odeslaná.
 
 `openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA",state="held|unknown|unsent"}` udává stáří nejstarší platby ve stavu `VALIDATED` pro každou z těchto možností a obnovuje se každých 30 sekund. Čtou ho alarmy `SepaPaymentDispatchHeld` (held nebo unknown déle než 15 minut) a `SepaPaymentNotSubmitted` (unsent déle než 1 hodinu). Postup operátora i kroky pro první nasazení a rollback jsou v `docs/runbooks/0032-payment-rail-unsettled-booking.md`.

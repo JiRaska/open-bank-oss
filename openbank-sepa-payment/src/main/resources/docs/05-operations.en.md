@@ -224,7 +224,7 @@ The activity commits `scheme_dispatched_at` before it calls the scheme. An attem
 | A second attempt runs at the same time | It loses the claim and does not submit. |
 | Cancel or reject while the payment may have been sent | 409. It fails only on the scheme's rejection. |
 
-The gateway client repeats only an attempt that did not reach the scheme. A payment validated by a release without the marker (`scheme_dispatch_tracked` is null) is treated as possibly sent.
+Within one call, the gateway client (`@Retry`, up to 3 attempts) repeats only an attempt that sent nothing. After its 5 second `@Timeout`, a reset or an HTTP error it does not send again. A payment validated by a release without the marker (`scheme_dispatch_tracked` is null) is treated as possibly sent.
 
 `openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA",state="held|unknown|unsent"}` is the age of the oldest `VALIDATED` payment in each state, refreshed every 30 seconds. `SepaPaymentDispatchHeld` (held or unknown over 15 minutes) and `SepaPaymentNotSubmitted` (unsent over 1 hour) read it. Operator steps, and the steps for the first deployment and a rollback, are in `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
 

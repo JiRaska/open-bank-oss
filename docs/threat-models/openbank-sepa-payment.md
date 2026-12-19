@@ -693,19 +693,23 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
   `PROCESSING` although the booking was complete. Continuations now return to the context, so the same
   attempt records the answer. The current REST clients did not trigger this in tests, because their own
   context accepts the write; the change removes the dependence on that.
-- **Residual risk, not changed here (closed by the next section):** nothing marks a payment as dispatched before the scheme is called. If
-  the write after an acceptance fails for another reason, or the worker stops before it, the row stays
-  `VALIDATED` and the next attempt of the activity submits the pacs.008 again.
+- **A second submission is prevented separately:** a failed write or a stopped worker after an acceptance no
+  longer leads to another pacs.008. See "One submission per payment" below.
 - No new caller, endpoint, credential or privilege.
 
 ## 2026-12-19 — One submission per payment (#19423)
 
 - **Tampering / repudiation:** a payment could reach the scheme twice. A failed write after an acceptance, a
   stopped worker or an overlapping attempt left the row `VALIDATED`, and the next attempt submitted again.
-  The gateway client also repeated the request after a timeout. The activity now commits a claim
+  Within one attempt, the gateway client's own `@Retry` sent the request again after its 5 second `@Timeout`,
+  a reset or an HTTP error. The activity now commits a claim
   (`scheme_dispatched_at`) by one conditional UPDATE before the call. Only its winner submits, and only proof
   that nothing left (no connection, no service token, open circuit breaker) clears it. A timeout, a reset, an
   HTTP error, an answer without a final status and a cancelled attempt keep it.
+- **The gateway client's retry:** `@Retry` now repeats only an attempt that sent nothing. A call that timed out
+  while it still waited for a service token is closed, so it cannot send later, after the claim is cleared.
+- **AML evidence:** a cancelled party lookup is passed on and no longer read as an unresolved party, which
+  could open a case with the account id in place of the party id.
 - **Recovery without a second submission:** the scheme's answer is stored on its own before the lifecycle
   write. If that write fails, the next attempt finishes the payment from the stored answer, value-dated from
   the submission.
