@@ -89,6 +89,7 @@ spec:
             max by (rail, state) (
               min_over_time(openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state=~"held|unknown"}[5m])
             ) > 900
+          for: 1m
           labels:
             severity: critical
             service: sepa-payment
@@ -105,6 +106,7 @@ spec:
             max by (rail) (
               min_over_time(openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unsent"}[10m])
             ) > 3600
+          for: 1m
           labels:
             severity: warning
             service: sepa-payment

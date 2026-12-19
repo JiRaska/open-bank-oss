@@ -25,7 +25,7 @@ tests:
               absence: "covered-by:SepaPaymentDispatchMetricsAbsent"
               subject_period: 30s
               summary: "SEPA payment may have been sent to the scheme without a recorded answer"
-              description: "The oldest SEPA payment in state held has waited 20m 0s. It stays VALIDATED and is never submitted again automatically. Ask the scheme what it recorded before any other action, then resolve it by the runbook."
+              description: "The oldest SEPA payment in state held has waited 21m 0s. It stays VALIDATED and is never submitted again automatically. Ask the scheme what it recorded before any other action, then resolve it by the runbook."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-held-before-the-schemes-answer"
   - interval: 1m
     name: "SepaPaymentDispatchHeld fires for unknown"
@@ -69,7 +69,7 @@ tests:
     name: "SepaPaymentDispatchHeld is silent: cold pod"
     input_series:
       - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="held", pod="sepa-a"}'
-        values: "NaNx40"
+        values: "NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN"
     alert_rule_test:
       - eval_time: 25m
         alertname: SepaPaymentDispatchHeld
