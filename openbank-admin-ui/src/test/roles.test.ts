@@ -14,7 +14,7 @@ describe('hasPermission', () => {
     'legal:cases', 'legal:case-write', 'legal:replies', 'legal:reply-draft', 'legal:reply-requeue', 'legal:classify', 'legal:protected-read',
     'legal:protected-record', 'legal:court-notice', 'legal:propose', 'legal:funds-request', 'legal:funds-view',
     // account-service account.protected.status / client-document: ADMIN denied (ADR-0397 D5).
-    'account:protected-status', 'account:protected-client-document'])
+    'account:protected-status', 'account:protected-client-document', 'account:protected-client-document-erase'])
 
   it('returns true for admin except specialist-only treasury and pension approvals', () => {
     const admin = [ROLES.ADMIN]

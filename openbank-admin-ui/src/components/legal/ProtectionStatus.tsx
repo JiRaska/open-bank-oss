@@ -13,6 +13,8 @@
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { useSession } from 'next-auth/react'
+import { HelpCircle, LoaderCircle } from 'lucide-react'
+import { StatusBadge } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { hasPermission } from '@/lib/auth/roles'
 import { svcUrl } from '@/lib/services/bff'
@@ -51,7 +53,7 @@ export function useCanSeeProtection(): boolean {
   return hasPermission(session?.user?.roles ?? [], 'account:protected-status')
 }
 
-/** Compact pill for account detail; renders nothing unless the account is protected. */
+/** Compact badge for account detail: protected, checking or unknown; nothing only when read as not protected. */
 export function ProtectedAccountBadge({ accountId }: { accountId: string }) {
   const can = useCanSeeProtection()
   return can ? <ProtectionView subject={{ accountId }} variant="badge" /> : null
@@ -75,8 +77,17 @@ function ProtectionView({ subject, variant }: { subject: Subject; variant: 'badg
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
-  const badge = <span className="pill pill-warning" data-testid="protected-account-badge">{t('Chráněný účet', 'Protected account')}</span>
-  if (variant === 'badge') return load.kind === 'ok' && load.value.protected ? badge : null
+  const badge = <span data-testid="protected-account-badge"><StatusBadge status="PROTECTED" tone="warning" className="whitespace-nowrap" label={t('Chráněný účet', 'Protected account')} /></span>
+  if (variant === 'badge') {
+    if (load.kind === 'ok') return load.value.protected ? badge : null
+    return <span role="status" data-testid={load.kind === 'loading' ? 'protection-loading' : 'protection-unknown'}>
+      {load.kind === 'loading'
+        ? <StatusBadge status="LOADING" tone="neutral" className="whitespace-nowrap" leading={<LoaderCircle size={12} className="animate-spin" />}
+          label={t('Ověřuji ochranu…', 'Checking protection…')} />
+        : <StatusBadge status="UNKNOWN" tone="neutral" className="whitespace-nowrap" leading={<HelpCircle size={12} />}
+          label={t('Ochrana účtu neznámá', 'Protection unknown')} />}
+    </span>
+  }
 
   const statusText = (s: ProtectionStatusValue['status']) => s ? ({
     AWAITING_COURT_NOTICE: t('žádost čeká na oznámení soudu', 'request awaiting court notice'),

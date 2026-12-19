@@ -183,9 +183,9 @@ export function aggregateImages(rows: { image: string; verified?: boolean; conta
 
 interface PromRow { metric: Record<string, string>; value: number }
 
-export async function promQuery(query: string, fetchImpl: FetchLike = fetch): Promise<PromRow[]> {
+export async function promQuery(query: string, fetchImpl: FetchLike = fetch, timeoutMs = PROM_TIMEOUT_MS): Promise<PromRow[]> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), PROM_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const res = await fetchImpl(`${prometheusBase()}/api/v1/query?query=${encodeURIComponent(query)}`, {
       signal: controller.signal,

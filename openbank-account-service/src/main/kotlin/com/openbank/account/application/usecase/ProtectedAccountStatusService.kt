@@ -4,6 +4,7 @@
 
 package com.openbank.account.application.usecase
 
+import com.openbank.account.application.port.out.ClientDocumentInventoryItem
 import com.openbank.account.application.port.out.ClientDocumentKind
 import com.openbank.account.application.port.out.ClientDocumentRepository
 import com.openbank.account.application.port.out.ClientSuppliedDocument
@@ -98,6 +99,12 @@ class ProtectedAccountStatusService(
             retainUntil = now.plus(Duration.ofDays(retentionDays)),
         )
         return documents.append(document)
+    }
+
+    /** The documents handed over for an existing request, so that one of them can be erased. */
+    suspend fun clientDocuments(requestId: UUID): List<ClientDocumentInventoryItem> {
+        requests.findById(requestId) ?: throw ProtectedAccountRequestNotFoundException(requestId)
+        return documents.inventory(requestId)
     }
 
     companion object {

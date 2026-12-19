@@ -36,11 +36,13 @@ info:
   # read protected-account requests, file one for the client and record the client's withdrawal;
   # the court notice and every decision stay with the legal roles.
   # 1.35 -> 1.36 (#18989): document the pagination fields already returned on the wire.
-  # 1.36 -> 1.37: add protected-account status reads and client-document hand-over and
+  # 1.36 -> 1.37 (ADR-0405 D6): additive — protected-account approve documents 409 for a
+  # non-unique catalog offering and 503 for an unreachable catalog.
+  # 1.37 -> 1.38: add protected-account status reads and client-document hand-over and
   # erasure endpoints, including retention and tombstone fields.
-  # 1.37 -> 1.38: additive authorization — customer-edge's own client may read a party's
-  # protected-account status (and no other protected-account operation).
-  version: 1.38.0
+  # 1.38 -> 1.39: additive — customer-edge's own client may read a party's protected-account
+  # status (and no other protected-account operation), with withdrawalPending and own 404 codes.
+  version: 1.39.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -417,8 +419,11 @@ paths:
         ROLE_LEGAL_APPROVER, interactive staff only, never the proposer or the notice recorder.
         Re-validates under the row lock; when require-verified-notice is on (production) an
         UNVERIFIED notice is refused; the debtor must match the party directory, whose legal name is
-        used for screening. Opens a NEW fee-free CZK account; the returned account must belong to
-        the debtor and carry the protected-account product, and is stored before completion
+        used for screening. Opens a NEW account under the single published catalog offering whose
+        revision declares capability legal.protected-account in the CZ market, pinned to that
+        revision and in the revision's currency (ADR-0405 D6); zero or several such offerings refuse
+        with 409, an unreachable catalog with 503. The returned account must belong to
+        the debtor and carry that offering, and is stored before completion
         (repeating the call on OPENING resumes from the stored account only). Another
         protected account held by the same debtor never blocks this (§304c(1), §304e(1)): the
         response carries duplicateOfAccountId, duplicateDiscoveredAt and courtsNotifyBy.
@@ -442,9 +447,13 @@ paths:
         '404':
           description: Unknown request
         '409':
-          description: The court notice is unverified, or the idempotency key is in use or was used for another request.
+          description: >-
+            The court notice is unverified, the idempotency key is in use or was used for another
+            request, or not exactly one published protected-account offering qualifies.
         '422':
           description: No pending proposal, or the account could not be opened (screening, product)
+        '503':
+          description: product-catalog could not resolve the protected-account offering; retry later (Retry-After).
   /api/v1/protected-account-requests/{id}/proposal/reject:
     post:
       tags: [ProtectedAccounts]
@@ -581,7 +590,10 @@ paths:
         Whether this account is a designated protected account (o.s.ř. §304c). protected is true
         only for an ESTABLISHED request designating this account. Operator, supervisor, the four
         legal roles, compliance or auditor; interactive staff only (admin, viewer and machines are
-        refused). Carries no debtor name and no court-notice detail.
+        refused). Carries no debtor name and no court-notice detail. When several requests
+        designate the account, an ESTABLISHED one wins over any newer request.
+        Any non-2xx answer, including a 500 and one not listed here, means the status is unknown:
+        a caller must not present it as established, nor as the absence of protection.
       operationId: getAccountProtectionStatus
       parameters:
         - $ref: '#/components/parameters/accountId'
@@ -598,6 +610,10 @@ paths:
           description: Caller lacks a permitted role, or is not interactive staff
         '404':
           description: Unknown account. The error body's code is PROTECTION_ACCOUNT_NOT_FOUND.
+        '503':
+          description: >-
+            The authorization decision is unavailable (POLICY_DECISION_POINT_UNAVAILABLE); no status
+            was read, so the caller must treat it as unknown
   /api/v1/parties/{partyId}/protection:
     get:
       tags: [ProtectedAccounts]
@@ -609,6 +625,9 @@ paths:
         client (service-account-openbank-edge, ROLE_API), which enforces party ownership itself.
         Action account.protected.partyStatus. 404 when account-service holds neither an account
         nor a protected-account request for the party.
+        Any other non-2xx answer, including a 500, one not listed here and a 404 without the code
+        PROTECTION_PARTY_NOT_FOUND, means the status is unknown: a caller must not present it as
+        established, nor as the absence of protection.
       operationId: getPartyProtectionStatus
       parameters:
         - name: partyId
@@ -635,6 +654,37 @@ paths:
             The authorization decision is unavailable (POLICY_DECISION_POINT_UNAVAILABLE); no status
             was read, so the caller must treat it as unknown
   /api/v1/protected-account-requests/{id}/client-documents:
+    get:
+      tags: [ProtectedAccounts]
+      summary: List the client-supplied documents of a protected-account request
+      description: >
+        Metadata only, oldest first, erased documents included, so that a document can be picked
+        for erasure. Never carries the reference, the file name or the content. Compliance or legal
+        counsel, interactive staff only. Action account.protected.client-document-inventory. Any
+        non-2xx answer means the list is unknown, not empty.
+      operationId: listProtectedAccountClientDocuments
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      responses:
+        '200':
+          description: The documents of the request; empty when none was handed over
+          headers:
+            Cache-Control:
+              schema: {type: string, example: no-store}
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ClientDocumentInventoryEntry'
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller is not compliance or counsel, or not interactive staff
+        '404':
+          description: Unknown request
+        '503':
+          description: The authorization decision is unavailable (POLICY_DECISION_POINT_UNAVAILABLE)
     post:
       tags: [ProtectedAccounts]
       summary: Hand over a client-supplied document for a protected-account request
@@ -644,7 +694,7 @@ paths:
         request's status, escalation or deadlines and never binds a court sourceMessageId; legal
         still records and verifies the court's notice. Content optional; when present it is
         application/pdf, image/png or image/jpeg, at most 5 MiB; the database records
-        its SHA-256.
+        its SHA-256. reference and fileName are stored but never returned.
       operationId: attachProtectedAccountClientDocument
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -817,11 +867,11 @@ paths:
       tags: [ProtectedAccounts]
       summary: Erase the content of a client-supplied document
       description: >
-        GDPR erasure (data-subject request or legal order). The content and fileName are nulled and
-        reference becomes the fixed value ERASED; the row stays as a tombstone recording erasedAt,
-        erasedBy and erasureReason, and is never deleted. Compliance
-        or legal counsel, interactive staff only. Erasing an erased document returns the existing
-        tombstone. RETENTION_EXPIRED is recorded only by the retention sweep.
+        GDPR erasure (data-subject request or legal order). The stored content and file name are
+        nulled and the stored reference is replaced by a fixed value; the row stays as a tombstone
+        recording erasedAt, erasedBy and erasureReason, and is never deleted. Compliance or legal
+        counsel, interactive staff only. Erasing an erased document returns the existing tombstone.
+        RETENTION_EXPIRED is recorded only by the retention sweep.
       operationId: eraseProtectedAccountClientDocument
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -2566,6 +2616,16 @@ components:
         contentBase64:
           type: string
           description: Base64 of at most 5 MiB.
+    ClientDocumentInventoryEntry:
+      type: object
+      required: [id, kind, suppliedAt, erasedAt]
+      properties:
+        id: {type: string, format: uuid}
+        kind:
+          type: string
+          enum: [COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY_DOCUMENT, OTHER]
+        suppliedAt: {type: string, format: date-time}
+        erasedAt: {type: [string, 'null'], format: date-time}
     ClientDocument:
       type: object
       properties:
@@ -2574,8 +2634,6 @@ components:
         kind:
           type: string
           enum: [COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY_DOCUMENT, OTHER]
-        reference: {type: string}
-        fileName: {type: [string, 'null']}
         contentType: {type: [string, 'null']}
         sizeBytes: {type: [integer, 'null']}
         verification:

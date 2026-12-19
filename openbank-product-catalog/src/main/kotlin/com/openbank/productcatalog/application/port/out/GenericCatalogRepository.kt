@@ -25,6 +25,14 @@ interface GenericCatalogRepository {
     suspend fun findSpecification(id: UUID): ProductSpecification?
     suspend fun createOffering(offering: ProductOffering, actorId: String): ProductOffering
     suspend fun listOfferings(specificationId: UUID?): List<ProductOffering>
+
+    /**
+     * Offerings in [country] with any published or superseded revision declaring `capability` ==
+     * [capability], ordered by code. A candidate set: the caller still checks the effective revision.
+     * Selected in the database, so a stored offering that has nothing to do with the capability is
+     * never mapped and cannot fail the read.
+     */
+    suspend fun listOfferingsDeclaring(capability: String, country: String): List<ProductOffering>
     suspend fun findOffering(id: UUID): ProductOffering?
     suspend fun createDraft(revision: ProductRevision, actorId: String): ProductRevision
     suspend fun listRevisions(offeringId: UUID): List<ProductRevision>

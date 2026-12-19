@@ -10,15 +10,16 @@
 // request — the court's notice is still recorded and verified by legal. Rendered only for
 // account:protected-client-document.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { hasPermission } from '@/lib/auth/roles'
+import { CLIENT_DOCUMENT_KINDS, clientDocumentKindLabel } from '@/lib/legal/clientDocuments'
+import { useIdempotencyKey, useSingleFlight } from '@/lib/mutations/singleFlight'
 import { svcUrl } from '@/lib/services/bff'
 
 export const CLIENT_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024
 export const CLIENT_DOCUMENT_TYPES = ['application/pdf', 'image/png', 'image/jpeg'] as const
-const KINDS = ['COURT_LETTER_COPY', 'DEBTOR_REQUEST_COPY', 'IDENTITY_DOCUMENT', 'OTHER'] as const
 
 /** Client-side pre-check; the service enforces the same limits. */
 export function clientDocumentProblem(file: { size: number; type: string } | null): 'type' | 'size' | null {
@@ -35,23 +36,20 @@ async function toBase64(file: File): Promise<string> {
   return btoa(binary)
 }
 
-export function ClientDocumentHandOver({ requestId }: { requestId: string }) {
+export function ClientDocumentHandOver({ requestId, onHandedOver }: { requestId: string; onHandedOver?: () => void }) {
   const { t } = useLanguage()
   const { data: session } = useSession()
   const can = hasPermission(session?.user?.roles ?? [], 'account:protected-client-document')
-  const [kind, setKind] = useState<(typeof KINDS)[number]>('COURT_LETTER_COPY')
+  const [kind, setKind] = useState<string>('COURT_LETTER_COPY')
   const [reference, setReference] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState(false)
+  const flight = useSingleFlight()
+  // One key per distinct payload, kept across failures: a retry after a lost answer must not store a
+  // second copy. Any change of kind, reference or file mints a new key.
+  const idempotency = useIdempotencyKey()
+  const fileInput = useRef<HTMLInputElement>(null)
   if (!can) return null
-
-  const kindLabel: Record<(typeof KINDS)[number], string> = {
-    COURT_LETTER_COPY: t('Kopie dopisu soudu', 'Copy of a court letter'),
-    DEBTOR_REQUEST_COPY: t('Kopie žádosti dlužníka', "Copy of the debtor's request"),
-    IDENTITY_DOCUMENT: t('Doklad totožnosti', 'Identity document'),
-    OTHER: t('Jiné', 'Other'),
-  }
 
   async function submit() {
     setMessage('')
@@ -59,7 +57,6 @@ export function ClientDocumentHandOver({ requestId }: { requestId: string }) {
     if (problem === 'type') { setMessage(t('Povolené jsou PDF, PNG a JPEG.', 'Only PDF, PNG and JPEG are accepted.')); return }
     if (problem === 'size') { setMessage(t('Soubor je větší než 5 MiB.', 'The file is larger than 5 MiB.')); return }
     if (!reference.trim()) return
-    setBusy(true)
     try {
       const body = {
         kind,
@@ -69,39 +66,41 @@ export function ClientDocumentHandOver({ requestId }: { requestId: string }) {
       const res = await fetch(svcUrl('account-service', `/api/v1/protected-account-requests/${encodeURIComponent(requestId)}/client-documents`), {
         method: 'POST',
         cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotency.forPayload({ requestId, ...body }) },
         body: JSON.stringify(body),
       })
       if (res.ok) {
+        idempotency.clear()
         setMessage(t('Dokument předán jako NEOVĚŘENÝ. Oznámení soudu zaznamená a ověří právní oddělení.',
           'Document handed over as UNVERIFIED. Legal still records and verifies the court notice.'))
         setReference('')
         setFile(null)
+        // The file input is uncontrolled: without this it keeps naming a file that is no longer attached.
+        if (fileInput.current) fileInput.current.value = ''
+        onHandedOver?.()
       } else {
         setMessage(res.status === 403 ? t('Pro vaše role nedostupné.', 'Not available for your roles.')
           : t('Dokument se nepodařilo předat.', 'The document could not be handed over.'))
       }
     } catch {
       setMessage(t('Dokument se nepodařilo předat.', 'The document could not be handed over.'))
-    } finally {
-      setBusy(false)
     }
   }
 
   return (
-    <form className="grid gap-2 mt-3" aria-label={t('Předat dokument klienta', 'Hand over a client document')} data-testid="client-document-hand-over"
-      onSubmit={e => { e.preventDefault(); void submit() }}>
-      <h3>{t('Předat dokument klienta (neověřený)', 'Hand over a client document (unverified)')}</h3>
-      <label htmlFor="pa-cd-kind">{t('Druh', 'Kind')}</label>
-      <select id="pa-cd-kind" value={kind} onChange={e => setKind(e.target.value as (typeof KINDS)[number])}>
-        {KINDS.map(k => <option key={k} value={k}>{kindLabel[k]}</option>)}
+    <form className="mt-6 grid gap-2" aria-label={t('Předat dokument klienta', 'Hand over a client document')} data-testid="client-document-hand-over"
+      onSubmit={e => { e.preventDefault(); void flight.run('hand-over', submit) }}>
+      <h3 className="text-sm font-semibold">{t('Předat dokument klienta (neověřený)', 'Hand over a client document (unverified)')}</h3>
+      <label htmlFor="pa-cd-kind" className="text-sm font-medium">{t('Druh', 'Kind')}</label>
+      <select id="pa-cd-kind" className="input" value={kind} onChange={e => setKind(e.target.value)}>
+        {CLIENT_DOCUMENT_KINDS.map(k => <option key={k} value={k}>{clientDocumentKindLabel(t, k)}</option>)}
       </select>
-      <label htmlFor="pa-cd-ref">{t('Reference předání', 'Hand-over reference')}</label>
-      <input id="pa-cd-ref" required maxLength={128} value={reference} onChange={e => setReference(e.target.value)} />
-      <label htmlFor="pa-cd-file">{t('Soubor (PDF/PNG/JPEG, max 5 MiB, nepovinné)', 'File (PDF/PNG/JPEG, max 5 MiB, optional)')}</label>
-      <input id="pa-cd-file" type="file" accept={CLIENT_DOCUMENT_TYPES.join(',')} onChange={e => setFile(e.target.files?.[0] ?? null)} />
-      {message && <p role="status">{message}</p>}
-      <button className="btn btn-secondary" type="submit" disabled={busy}>{t('Předat', 'Hand over')}</button>
+      <label htmlFor="pa-cd-ref" className="text-sm font-medium">{t('Reference předání', 'Hand-over reference')}</label>
+      <input id="pa-cd-ref" className="input" required maxLength={128} value={reference} onChange={e => setReference(e.target.value)} />
+      <label htmlFor="pa-cd-file" className="text-sm font-medium">{t('Soubor (PDF/PNG/JPEG, max 5 MiB, nepovinné)', 'File (PDF/PNG/JPEG, max 5 MiB, optional)')}</label>
+      <input id="pa-cd-file" ref={fileInput} className="input" type="file" accept={CLIENT_DOCUMENT_TYPES.join(',')} onChange={e => setFile(e.target.files?.[0] ?? null)} />
+      {message && <p role="status" className="text-sm">{message}</p>}
+      <button className="btn btn-secondary mt-2 justify-self-start" type="submit" disabled={flight.busy}>{t('Předat', 'Hand over')}</button>
     </form>
   )
 }

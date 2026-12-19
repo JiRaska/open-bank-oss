@@ -67,6 +67,7 @@ class AuthorizeInterceptorSuspendDispatchTest {
         val sc = mockk<SecurityContext>()
         every { sc.userPrincipal } returns JavaPrincipal { "maker-1" }
         val securityIdentity = mockk<SecurityIdentity>()
+        every { securityIdentity.getAttribute<Any?>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) } returns null
         every { securityIdentity.roles } returns emptySet()
         every { securityIdentity.principal } returns JavaPrincipal { "maker-1" }
         return AuthorizeInterceptor().apply {

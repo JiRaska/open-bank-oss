@@ -99,6 +99,9 @@ protected_account_grants := {
 	# GDPR erasure of a client document's content; the row stays as a tombstone. Compliance or
 	# counsel only — never the front-line that supplied it, and machines are vetoed below.
 	"account.protected.client-document-erase": {"ROLE_COMPLIANCE", "ROLE_LEGAL_COUNSEL"},
+	# The list those two pick from: ids, kinds and times only. Deliberately NOT `*.list`/`*.read`,
+	# which operator-read-any would widen to ROLE_OPERATOR and ROLE_ADMIN.
+	"account.protected.client-document-inventory": {"ROLE_COMPLIANCE", "ROLE_LEGAL_COUNSEL"},
 	# The paged work list is for legal, compliance and audit staff. Front-line detail access
 	# stays request-ID based and does not disclose which debtors are in enforcement.
 	# Deliberately NOT named `*.list`/`*.read`: rest.rego's operator-read-any grants every such
@@ -142,6 +145,13 @@ edge_party_protection_status if {
 allowed_reasons contains "service-edge-protected-party-status" if {
 	input.principal.type == "HUMAN"
 	edge_party_protection_status
+}
+
+# Erasure is not part of an elevation (ADR-0406): it belongs to compliance and counsel in their own
+# role. Any elevation attribute on the request, whatever its access or state, ends in a deny.
+prohibited if {
+	admin_elevated
+	input.action == "account.protected.client-document-erase"
 }
 
 # M2M callers (verified in-repo, ADR-0034 Phase 5 caller audit).

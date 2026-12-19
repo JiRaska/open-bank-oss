@@ -71,6 +71,27 @@ describe('ProtectedAccountBadge', () => {
     vi.stubGlobal('fetch', fetchMock)
     wrap(<ProtectedAccountBadge accountId={ACCOUNT} />)
     await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByTestId('protection-loading')).toBeNull())
+    expect(screen.queryByTestId('protected-account-badge')).toBeNull()
+    expect(screen.queryByTestId('protection-unknown')).toBeNull()
+  })
+
+  it('says it is checking while the answer is outstanding', () => {
+    session.roles = ['ROLE_OPERATOR']
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+    wrap(<ProtectedAccountBadge accountId={ACCOUNT} />)
+    expect(screen.getByTestId('protection-loading').textContent).toMatch(/Ověřuji|Checking/)
+  })
+
+  it.each<[string, () => Promise<Response>]>([
+    ['403', async () => json({ error: 'x' }, 403)],
+    ['503', async () => json({ error: 'x' }, 503)],
+    ['a lost connection', async () => { throw new TypeError('network') }],
+  ])('shows "unknown" after %s, never the silence of "not protected"', async (_name, answer) => {
+    session.roles = ['ROLE_OPERATOR']
+    vi.stubGlobal('fetch', vi.fn(answer))
+    wrap(<ProtectedAccountBadge accountId={ACCOUNT} />)
+    expect((await screen.findByTestId('protection-unknown')).textContent).toMatch(/neznámá|unknown/)
     expect(screen.queryByTestId('protected-account-badge')).toBeNull()
   })
 })
@@ -132,5 +153,113 @@ describe('ClientDocumentHandOver', () => {
     expect(init?.method).toBe('POST')
     expect((init?.headers as Record<string, string>)['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/)
     expect(JSON.parse(init?.body as string)).toEqual({ kind: 'COURT_LETTER_COPY', reference: 'branch-1' })
+  })
+
+  it('empties the file field after success, so it never names a file that is no longer attached', async () => {
+    session.roles = ['ROLE_OPERATOR']
+    vi.stubGlobal('fetch', vi.fn(async () => json({ id: 'x' }, 201)))
+    wrap(<ClientDocumentHandOver requestId={REQUEST} />)
+    const file = screen.getByLabelText(/^(Soubor|File)/) as HTMLInputElement
+    fireEvent.change(file, { target: { files: [new File(['x'], 'letter.pdf', { type: 'application/pdf' })] } })
+    // jsdom cannot give a file input a value, so record the component's own assignment to it.
+    const assigned: string[] = []
+    Object.defineProperty(file, 'value', { configurable: true, get: () => 'letter.pdf', set: (v: string) => { assigned.push(v) } })
+    fireEvent.change(screen.getByLabelText(/Hand-over reference|Reference předání/), { target: { value: 'branch-1' } })
+    expect(assigned).toEqual([])
+    fireEvent.submit(screen.getByTestId('client-document-hand-over'))
+    expect(await screen.findByText(/UNVERIFIED|NEOVĚŘENÝ/)).toBeTruthy()
+    expect(assigned).toEqual([''])
+  })
+
+  it('sends no file with a second hand-over when none was chosen after the first one succeeded', async () => {
+    session.roles = ['ROLE_OPERATOR']
+    const bodies: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(init?.body as string))
+      return json({ id: 'x' }, 201)
+    }))
+    wrap(<ClientDocumentHandOver requestId={REQUEST} />)
+    const handOver = async (reference: string, count: number) => {
+      fireEvent.change(screen.getByLabelText(/Hand-over reference|Reference předání/), { target: { value: reference } })
+      fireEvent.submit(screen.getByTestId('client-document-hand-over'))
+      await waitFor(() => expect(bodies).toHaveLength(count))
+      await waitFor(() => expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false))
+    }
+    const letter = new File(['x'], 'letter.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText(/^(Soubor|File)/), { target: { files: [letter] } })
+    await handOver('branch-1', 1)
+    // The first one must really have carried the file, or the second assertion proves nothing.
+    expect(bodies[0]).toEqual({
+      kind: 'COURT_LETTER_COPY', reference: 'branch-1',
+      fileName: 'letter.pdf', contentType: 'application/pdf', contentBase64: btoa('x'),
+    })
+    await handOver('branch-2', 2)
+    expect(bodies[1]).toEqual({ kind: 'COURT_LETTER_COPY', reference: 'branch-2' })
+  })
+
+  it('sends one hand-over for a double click', async () => {
+    session.roles = ['ROLE_OPERATOR']
+    let answer!: (r: Response) => void
+    const fetchMock = vi.fn(() => new Promise<Response>(resolve => { answer = resolve }))
+    vi.stubGlobal('fetch', fetchMock)
+    wrap(<ClientDocumentHandOver requestId={REQUEST} />)
+    fireEvent.change(screen.getByLabelText(/Hand-over reference|Reference předání/), { target: { value: 'branch-1' } })
+    const form = screen.getByTestId('client-document-hand-over')
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    answer(json({ id: 'x' }, 201))
+    expect(await screen.findByText(/UNVERIFIED|NEOVĚŘENÝ/)).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  describe('idempotency key', () => {
+    const REFERENCE = /Hand-over reference|Reference předání/
+    const pdf = (content: string) => new File([content], 'letter.pdf', { type: 'application/pdf' })
+    /** Submits and waits for the answer, so the next submit is a separate attempt. */
+    async function attempts(answers: Array<() => Promise<Response>>, between: Array<() => void>) {
+      session.roles = ['ROLE_OPERATOR']
+      const keys: string[] = []
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+        keys.push((init?.headers as Record<string, string>)['Idempotency-Key'])
+        return answers[keys.length - 1]()
+      }))
+      wrap(<ClientDocumentHandOver requestId={REQUEST} />)
+      fireEvent.change(screen.getByLabelText(REFERENCE), { target: { value: 'branch-1' } })
+      for (let i = 0; i < answers.length; i++) {
+        if (i > 0) between[i - 1]()
+        fireEvent.submit(screen.getByTestId('client-document-hand-over'))
+        await waitFor(() => expect(keys).toHaveLength(i + 1))
+        await waitFor(() => expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false))
+      }
+      return keys
+    }
+    const lost = async () => { throw new DOMException('timeout', 'TimeoutError') }
+    const outage = async () => json({ error: 'x' }, 504)
+    const stored = async () => json({ id: 'x' }, 201)
+    const untouched = () => {}
+
+    it('is reused when a failed submit is retried unchanged', async () => {
+      const keys = await attempts([lost, outage, stored], [untouched, untouched])
+      expect(new Set(keys).size).toBe(1)
+    })
+
+    it('changes after any edited input: reference, kind, or a file of the same name', async () => {
+      const keys = await attempts([lost, lost, lost, lost, lost], [
+        () => fireEvent.change(screen.getByLabelText(REFERENCE), { target: { value: 'branch-2' } }),
+        () => fireEvent.change(screen.getByLabelText(/^(Druh|Kind)$/), { target: { value: 'OTHER' } }),
+        () => fireEvent.change(screen.getByLabelText(/^(Soubor|File)/), { target: { files: [pdf('one')] } }),
+        () => fireEvent.change(screen.getByLabelText(/^(Soubor|File)/), { target: { files: [pdf('two')] } }),
+      ])
+      expect(new Set(keys).size).toBe(5)
+    })
+
+    it('is dropped after success, so an identical later hand-over is a new one', async () => {
+      const keys = await attempts([stored, stored], [
+        () => fireEvent.change(screen.getByLabelText(REFERENCE), { target: { value: 'branch-1' } }),
+      ])
+      expect(keys[1]).not.toBe(keys[0])
+    })
   })
 })

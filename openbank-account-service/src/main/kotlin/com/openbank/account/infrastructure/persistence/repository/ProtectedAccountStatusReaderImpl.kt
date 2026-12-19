@@ -7,6 +7,7 @@ package com.openbank.account.infrastructure.persistence.repository
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountOutboxRepository
 import com.openbank.account.application.port.out.ClientDocumentErasure
+import com.openbank.account.application.port.out.ClientDocumentInventoryItem
 import com.openbank.account.application.port.out.ClientDocumentKind
 import com.openbank.account.application.port.out.ClientDocumentRepository
 import com.openbank.account.application.port.out.ClientSuppliedDocument
@@ -133,6 +134,23 @@ class ClientDocumentRepositoryImpl(
         }
     }.awaitSuspending()?.toDocument()
 
+    override suspend fun inventory(requestId: UUID): List<ClientDocumentInventoryItem> = Panache.withSession {
+        Panache.getSession().flatMap { s ->
+            s.createSelectionQuery(
+                "select d.id, d.documentKind, d.suppliedAt, d.erasedAt from ProtectedAccountClientDocumentEntity d " +
+                    "where d.requestId = :request order by d.suppliedAt, d.id",
+                Array<Any?>::class.java,
+            ).setParameter("request", requestId).resultList
+        }
+    }.awaitSuspending().map { row ->
+        ClientDocumentInventoryItem(
+            id = row[InventoryCol.ID] as UUID,
+            kind = ClientDocumentKind.valueOf(row[InventoryCol.KIND] as String),
+            suppliedAt = row[InventoryCol.SUPPLIED_AT].asInstant()!!,
+            erasedAt = row[InventoryCol.ERASED_AT].asInstant(),
+        )
+    }
+
     override suspend fun erase(
         documentId: UUID,
         erasure: ClientDocumentErasure,
@@ -189,6 +207,14 @@ class ClientDocumentRepositoryImpl(
             query.resultList
         }
     }.awaitSuspending().map { RetentionExpiredDocument(it[0] as UUID, it[1] as Instant) }
+}
+
+/** Column positions of the [ClientDocumentRepositoryImpl.inventory] projection. */
+private object InventoryCol {
+    const val ID = 0
+    const val KIND = 1
+    const val SUPPLIED_AT = 2
+    const val ERASED_AT = 3
 }
 
 /** Column positions of the [ClientDocumentRepositoryImpl.find] projection. */

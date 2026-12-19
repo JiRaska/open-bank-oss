@@ -73,34 +73,41 @@ class ProductCatalogAdapter(private val reads: ResilientProductCatalogReads) : P
             Log.warnf("product-catalog answered revision %s of %s in state %s", body.id, productId, body.state)
             return RevisionResolution.NoPublishedRevision
         }
-        val irHash = body.irSignature?.revisionHash
-        val irVersion = body.content.behaviour?.irVersion
-        require(body.number >= 1) { "catalog revision number must be positive" }
-        body.contentHash?.let { require(HASH.matches(it)) { "invalid catalog content hash" } }
-        // publish rejects IR-bearing content; publish-ir stores its signature atomically.
-        // A partial response is unavailable, never silently downgraded to a revision without IR.
-        require((body.irSignature == null) == (body.content.behaviour == null)) {
-            "catalog IR and signature must travel together"
-        }
-        if (body.irSignature != null) {
-            require(irHash != null && HASH.matches(irHash)) { "invalid catalog IR hash" }
-            require(irVersion != null && irVersion >= 1) { "invalid catalog IR version" }
-        }
-        return RevisionResolution.Published(
-            PublishedRevision(
-                revisionId = UUID.fromString(body.id),
-                offeringId = UUID.fromString(body.offeringId),
-                number = body.number,
-                contentHash = body.contentHash,
-                irRevisionHash = irHash,
-                irVersion = irVersion,
-                marketCountries = body.marketCountries?.takeIf { it.isNotEmpty() }?.let(::OfferingMarkets),
-            ),
-        )
+        return RevisionResolution.Published(body.toPublishedRevision())
     }
 
     private companion object {
         const val PUBLISHED = "PUBLISHED"
-        val HASH = Regex("^[0-9a-f]{64}$")
     }
+}
+
+private val HASH = Regex("^[0-9a-f]{64}$")
+
+/**
+ * The pinnable projection of a catalog revision body, validated rather than trusted (ADR-0341 D1).
+ * Throws [IllegalArgumentException] on a malformed body; callers map that to "unavailable".
+ */
+internal fun CatalogRevisionResponse.toPublishedRevision(): PublishedRevision {
+    val irHash = irSignature?.revisionHash
+    val irVersion = content.behaviour?.irVersion
+    require(number >= 1) { "catalog revision number must be positive" }
+    contentHash?.let { require(HASH.matches(it)) { "invalid catalog content hash" } }
+    // publish rejects IR-bearing content; publish-ir stores its signature atomically.
+    // A partial response is unavailable, never silently downgraded to a revision without IR.
+    require((irSignature == null) == (content.behaviour == null)) {
+        "catalog IR and signature must travel together"
+    }
+    if (irSignature != null) {
+        require(irHash != null && HASH.matches(irHash)) { "invalid catalog IR hash" }
+        require(irVersion != null && irVersion >= 1) { "invalid catalog IR version" }
+    }
+    return PublishedRevision(
+        revisionId = UUID.fromString(id),
+        offeringId = UUID.fromString(offeringId),
+        number = number,
+        contentHash = contentHash,
+        irRevisionHash = irHash,
+        irVersion = irVersion,
+        marketCountries = marketCountries?.takeIf { it.isNotEmpty() }?.let(::OfferingMarkets),
+    )
 }

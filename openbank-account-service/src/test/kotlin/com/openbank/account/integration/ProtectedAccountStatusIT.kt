@@ -46,10 +46,6 @@ class ProtectedAccountStatusIT {
     class Profile : QuarkusTestProfile {
         override fun disableGlobalTestResources() = true
 
-        override fun getConfigOverrides() = mapOf(
-            "openbank.protected-account.product-id" to ProtectedAccountApiIT.PRODUCT,
-        )
-
         override fun getEnabledAlternatives(): MutableSet<Class<*>> =
             mutableSetOf(StubPartyDirectory::class.java, VerifiedCourtNotice::class.java)
 
@@ -110,6 +106,7 @@ class ProtectedAccountStatusIT {
             }
         given().get("/api/v1/accounts/$account/protection").then().statusCode(403)
         handOver(request).then().statusCode(403)
+        given().get(docPath(request)).then().statusCode(403)
         given().get("${ProtectedAccountApiIT.PATH}/$request").then().statusCode(403)
     }
 
@@ -222,7 +219,8 @@ class ProtectedAccountStatusIT {
         repeat(50) { index ->
             val pending = db.seedPending(party, today)
             db.sql(
-                "UPDATE protected_account_requests SET created_at = now() - interval '1 hour' + (? * interval '1 second') WHERE id = ?",
+                "UPDATE protected_account_requests SET created_at = " +
+                    "now() - interval '1 hour' + (? * interval '1 second') WHERE id = ?",
                 index,
                 pending,
             )
@@ -331,7 +329,7 @@ class ProtectedAccountStatusIT {
         assertThat(body.getString("verification")).isEqualTo("UNVERIFIED")
         assertThat(body.getString("suppliedBy")).isEqualTo("front-op")
         assertThat(body.getInt("sizeBytes")).isEqualTo(PDF.size)
-        assertThat(body.getMap<String, Any>("")).doesNotContainKey("contentBase64")
+        assertThat(body.getMap<String, Any>("")).doesNotContainKeys("contentBase64", "reference", "fileName")
 
         assertThat(snapshot(request)).isEqualTo(before)
         assertThat(

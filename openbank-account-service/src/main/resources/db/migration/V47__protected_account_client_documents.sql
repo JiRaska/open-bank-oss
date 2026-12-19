@@ -4,6 +4,7 @@
 -- Nothing here references the request's status, deadlines or court_notice_source_message_id.
 --
 -- Append-only: a trigger refuses UPDATE and DELETE, so the hand-over record cannot be rewritten.
+-- V48 replaces the trigger to admit exactly one UPDATE, lawful erasure.
 -- V45 records the filer of the protected-account request.
 --
 -- Rollback: additive table. Stop the writer (ProtectedAccountClientDocumentResource) and keep the

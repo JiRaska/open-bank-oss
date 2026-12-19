@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { pathAllowedByRoles, permissionForPath } from "@/lib/auth/roles"
+import { serverEffectiveRoles } from "@/lib/legal/elevation-server"
 import { isPublicSurface } from "@/lib/auth/publicSurface"
 import { scriptSourceDirective } from "@/lib/security/contentSecurityPolicy"
 
@@ -114,7 +115,7 @@ export default auth((req) => {
   // of seven hand-maintained role lists. The route map shares the UI permission matrix, so nav,
   // deep links and the initial response cannot disagree about a destination's visibility.
   const permission = permissionForPath(pathname)
-  if (permission && !pathAllowedByRoles(pathname, roles)) {
+  const deny = () => {
     // Fetch callers get a JSON 403 rather than an HTML redirect they would try to parse.
     if (pathname.startsWith("/api/")) {
       return withCsp(NextResponse.json({ error: "forbidden" }, { status: 403 }))
@@ -122,6 +123,17 @@ export default auth((req) => {
     const forbidden = new URL("/auth/forbidden", req.url)
     forbidden.searchParams.set("path", pathname)
     return withCsp(NextResponse.redirect(forbidden))
+  }
+  if (permission && !pathAllowedByRoles(pathname, roles)) {
+    // Admin legal elevation: only for a legal-area path an ADMIN's session alone cannot open,
+    // re-read the admin's live elevation from legal-process-service (fail closed on any error).
+    // Every other path stays synchronous.
+    const legalArea = pathname === "/legal-process" || pathname.startsWith("/legal-process/") || pathname.startsWith("/api/legal-")
+    if (legalArea && roles.includes("ROLE_ADMIN")) {
+      return serverEffectiveRoles(roles, session.user.accessToken)
+        .then(widened => (pathAllowedByRoles(pathname, widened) ? nextWithNonce() : deny()))
+    }
+    return deny()
   }
 
   return nextWithNonce()

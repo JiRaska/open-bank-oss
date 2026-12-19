@@ -16,6 +16,7 @@ import com.openbank.libs.security.EgressResponse
 import com.openbank.libs.security.SafeHttpClient
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.ConfigProvider
@@ -83,6 +84,8 @@ class RemediationProposalAdapter(private val config: DevOpsConfig) : Remediation
                 if (!commitFile(path, branch, title, markdown(finding, remediation))) return@withContext null
                 openPr(branch, title, prBody(finding, path))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (ex: Exception) {
             log.warnf("GitHub proposal PR failed for finding %s: %s", finding.id, ex.message)
             null

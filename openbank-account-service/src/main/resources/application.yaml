@@ -373,6 +373,14 @@ openbank:
       verification:
         mode: "${ACCOUNT_PRODUCT_SHADOW_VERIFICATION_MODE:disabled}"
         key-id: "${ACCOUNT_PRODUCT_SHADOW_VERIFICATION_KEY_ID:product-ir-publish}"
+        # ADR-0403 D5 (#18533). Optional, deliberately no empty default here (unset = classical-only on key-id):
+        #   accepted-key-ids       comma list of classical key ids a revision may be signed under
+        #                          (env OPENBANK_ACCOUNT_PRODUCT_SHADOW_VERIFICATION_ACCEPTED_KEY_IDS); any other id is invalid
+        #   dual-required-key-ids  the key marker: accepted ids whose revisions MUST carry a valid ML-DSA-87 half
+        #                          (env OPENBANK_ACCOUNT_PRODUCT_SHADOW_VERIFICATION_DUAL_REQUIRED_KEY_IDS)
+        #   ml-dsa-trusted-keys    keyId:base64 ML-DSA-87 public keys, comma separated, verified locally
+        #                          (env OPENBANK_ACCOUNT_PRODUCT_SHADOW_VERIFICATION_ML_DSA_TRUSTED_KEYS); required when
+        #                          dual-required-key-ids is set
   rate-limit:
     enabled: true
     max-concurrent-requests: 200
@@ -384,8 +392,9 @@ openbank:
     commit: "${GIT_COMMIT:unknown}"
   outbox:
     dispatch-enabled: true
-  # o.s.ř. §304c protected accounts. product-id (the fee-free product a protected account is
-  # opened under) has no default and is read as Optional: unset, approval fails closed.
+  # o.s.ř. §304c protected accounts. No configuration names the product: approval pins the single
+  # offering product-catalog's v2 qualifying-offerings read returns (ADR-0405 D6), and fails closed
+  # (409) on zero or several and (503) when the catalog is unavailable.
   # require-verified-notice stays true in every deployed environment. Verification calls the
   # legal-process evidence store; unavailable, ambiguous or non-VERIFIED answers fail closed.
   protected-account:

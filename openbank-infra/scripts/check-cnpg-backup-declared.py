@@ -57,6 +57,47 @@ EXEMPT_RECORD = "openbank:cnpg_backup_exempt"
 EXEMPT_RULES_FILE = "components/observability/prometheus-rules-db.yaml"
 
 
+# FOURTH RULE: some exemptions hold only while the agent that writes the database is OFF.
+# (namespace, cluster) -> (Deployment name, kill-switch env var). While the cluster carries the
+# exemption annotation, that Deployment must exist in the same namespace and set the env var to
+# the literal string "false". Turning the agent on therefore needs the backup first (dropping the
+# annotation means declaring a barmanObjectStore, which the first rule then requires).
+# vuln-intel-watcher (ADR-0408 S4): its DEFERRED / NOT_FILED / examination rows are audit evidence
+# of the agent's non-actions that exists nowhere else, so it may not run on an unbacked database.
+KILL_SWITCH_GATED_EXEMPTIONS = {
+    ("vuln-intel-watcher", "vulnintel-db"): ("vuln-intel-watcher", "OPENBANK_VULN_INTEL_WATCHER_ENABLED"),
+}
+
+
+def kill_switch_values(gitops_dir: pathlib.Path):
+    """(namespace, deployment, env name) -> value, for Deployments naming a gated kill switch.
+
+    Only files that contain a switch's name are parsed: parsing the whole tree a second time
+    doubled this gate's runtime. A file skipped here reads as "not found", which fires.
+    """
+    switches = {env for _, env in KILL_SWITCH_GATED_EXEMPTIONS.values()}
+    found = {}
+    for path in sorted(gitops_dir.rglob("*.yaml")):
+        text = path.read_text()
+        if not any(env in text for env in switches):
+            continue
+        try:
+            docs = list(yaml.safe_load_all(text))
+        except yaml.YAMLError:
+            continue
+        for doc in docs:
+            if not isinstance(doc, dict) or doc.get("kind") != "Deployment":
+                continue
+            meta = doc.get("metadata") or {}
+            pod = (((doc.get("spec") or {}).get("template") or {}).get("spec") or {})
+            for c in pod.get("containers") or []:
+                for e in c.get("env") or []:
+                    if isinstance(e, dict) and "name" in e:
+                        key = (meta.get("namespace"), meta.get("name"), e["name"])
+                        found[key] = e.get("value") if "value" in e else "<valueFrom>"
+    return found
+
+
 def exempt_records(gitops_dir: pathlib.Path):
     """(namespace, cluster) pairs declared in the recording rule, or None if it cannot be read."""
     path = gitops_dir / EXEMPT_RULES_FILE
@@ -169,6 +210,21 @@ def check(
                     f"this gate and the alert still pages critical. Add a record with "
                     f"namespace={ns}, cluster={name} in {EXEMPT_RULES_FILE}."
                 )
+    gated = [(ns, name, path) for ns, name, path in annotated_exempt
+             if (ns, name) in KILL_SWITCH_GATED_EXEMPTIONS]
+    if gated:
+        values = kill_switch_values(gitops_dir)
+        for ns, name, path in gated:
+            deploy, env = KILL_SWITCH_GATED_EXEMPTIONS[(ns, name)]
+            value = values.get((ns, deploy, env))
+            if value != "false":
+                findings += 1
+                cluster_messages.append(
+                    f"::error file={path}::CNPG Cluster {ns}/{name} is backup-exempt only while "
+                    f"Deployment {ns}/{deploy} keeps {env}=\"false\", and it reads "
+                    f"{value!r} (None = the Deployment or the env entry was not found). Land the "
+                    f"backup (barmanObjectStore, tofu-first) before enabling the agent."
+                )
     for message in cluster_messages + scheduled_messages:
         print(message)
     return subjects, findings
@@ -262,6 +318,38 @@ def self_test() -> int:
             if rules_doc is not None:
                 (p / EXEMPT_RULES_FILE).parent.mkdir(parents=True)
                 (p / EXEMPT_RULES_FILE).write_text(yaml.safe_dump(rules_doc))
+            _, got = check(p)
+        status = "ok" if got == want else "FAIL"
+        if got != want:
+            failures += 1
+        print(f"  {status:4}  want={want} got={got}  {label}")
+    # FOURTH RULE: a kill-switch-gated exemption holds only while the agent is off.
+    gated_cluster = {
+        "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+        "metadata": {"name": "vulnintel-db", "namespace": "vuln-intel-watcher",
+                     "annotations": {EXEMPT_ANNOTATION: "only while disabled"}},
+        "spec": {"instances": 1},
+    }
+
+    def deployment(value):
+        env = [] if value is None else [{"name": "OPENBANK_VULN_INTEL_WATCHER_ENABLED", "value": value}]
+        return {"apiVersion": "apps/v1", "kind": "Deployment",
+                "metadata": {"name": "vuln-intel-watcher", "namespace": "vuln-intel-watcher"},
+                "spec": {"template": {"spec": {"containers": [{"name": "app", "env": env}]}}}}
+
+    gated_cases = [
+        ("gated exemption, agent off", deployment("false"), 0),
+        ("gated exemption, agent ENABLED — MUST fire", deployment("true"), 1),
+        ("gated exemption, kill-switch env absent — MUST fire (cannot confirm off)", deployment(None), 1),
+        ("gated exemption, no Deployment at all — MUST fire", None, 1),
+    ]
+    for label, dep, want in gated_cases:
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d)
+            docs = [gated_cluster] + ([dep] if dep else [])
+            (p / "m.yaml").write_text(yaml.safe_dump_all(docs))
+            (p / EXEMPT_RULES_FILE).parent.mkdir(parents=True)
+            (p / EXEMPT_RULES_FILE).write_text(yaml.safe_dump(rules(("vuln-intel-watcher", "vulnintel-db"))))
             _, got = check(p)
         status = "ok" if got == want else "FAIL"
         if got != want:

@@ -28,7 +28,7 @@ import java.util.UUID
 @ApplicationScoped
 class UnreachableOpa : PolicyDecisionPoint by OpaSidecarPolicyDecisionPoint(baseUrl = "http://localhost:1")
 
-/** The 503 the spec publishes for the party read: enforced authorization with no reachable PDP. */
+/** The 503 the spec publishes for both protection reads: enforced authorization with no reachable PDP. */
 @QuarkusTest
 @TestProfile(ProtectedAccountPdpOutageIT.Profile::class)
 class ProtectedAccountPdpOutageIT {
@@ -36,7 +36,6 @@ class ProtectedAccountPdpOutageIT {
         override fun disableGlobalTestResources() = true
 
         override fun getConfigOverrides() = mapOf(
-            "openbank.protected-account.product-id" to ProtectedAccountApiIT.PRODUCT,
             "authz.enforce" to "true",
         )
 
@@ -60,10 +59,12 @@ class ProtectedAccountPdpOutageIT {
             Claim(key = "sub", value = "front-op"),
         ],
     )
-    fun `party status answers 503 when no authorization decision can be reached`() {
-        // an unknown party would be 404, so the 503 is decided before the read
-        val body = given().get("/api/v1/parties/${UUID.randomUUID()}/protection").then().statusCode(503)
-            .extract().asString()
-        assertThat(body).contains("POLICY_DECISION_POINT_UNAVAILABLE")
+    fun `both protection reads answer 503 when no authorization decision can be reached`() {
+        // an unknown subject would be 404, so the 503 is decided before the read
+        listOf("parties", "accounts").forEach { subject ->
+            val body = given().get("/api/v1/$subject/${UUID.randomUUID()}/protection").then().statusCode(503)
+                .extract().asString()
+            assertThat(body).describedAs(subject).contains("POLICY_DECISION_POINT_UNAVAILABLE")
+        }
     }
 }

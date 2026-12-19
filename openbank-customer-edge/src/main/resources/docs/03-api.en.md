@@ -40,6 +40,7 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 
 | Method & path | Scope | Notes |
 |---|---|---|
+| `POST /credit-applications/{applicationId}/decline-review` | none | Request human review of an automated decline of the applicant's application; the applicant is the caller, or the company in a mandate-checked `X-Acting-For`. Requires an idempotency key. Upstream text is not passed through: 409 carries a `reason` code, and any undocumented Lending answer is a 502. The app must not offer this before #19273 |
 | `GET /accounts` | `accounts:read` | list the caller's accounts; optional `cursor` query parameter (forwarded unchanged to account-service). Accounts shared with the caller (ACTIVE delegation grants with read capability) are appended to `data` on the first page only (no `cursor`), marked `sharedWithMe: true`, and raise `pagination.totalCount`; they sit outside cursor pagination |
 | `GET /accounts/{accountId}` | `accounts:read` | 403 if not owner |
 | `GET /me/protected-account` | `accounts:read` | Only the first-party app's own session; acting-for, delegated and third-party sessions get 403. Own party comes only from the token's `party_id`; strict response projection. An upstream 404 with code `PROTECTION_PARTY_NOT_FOUND` becomes `{"protected":false,"status":"NONE"}`; every other upstream failure, including any other 404 and an unverifiable party merge, becomes a bare 502 |
@@ -175,6 +176,8 @@ The edge returns small JSON error envelopes of the shape `{"error":"…"}` it ge
 ## Events
 
 **None.** The edge is a stateless proxy — it owns no outbox and publishes no domain events. Audit-relevant events are emitted by the upstream services it calls (account, payment, sca, party).
+
+It does publish customer-audit and telemetry records, described in `openbank-contracts/openbank-customer-edge/asyncapi.yaml`. The customer audit events (`openbank.customer.audit`) are a FLAT body, described by the `AuditEvent` schema, with a producer-minted `eventId`. The credit-funnel, onboarding-funnel and feedback streams use their own envelopes (`CreditFunnelEnvelope`, `OnboardingFunnelEnvelope`, `FeedbackEnvelope`, built on `AnalyticsEnvelope`). `EdgeAsyncApiPublisherSchemaTest` enforces that every AsyncAPI message validates against the schema it references when the real publisher emits it.
 
 ## Versioning
 

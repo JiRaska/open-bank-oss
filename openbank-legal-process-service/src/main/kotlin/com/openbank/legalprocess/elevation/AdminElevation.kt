@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+
+package com.openbank.legalprocess.elevation
+
+import com.openbank.legalprocess.review.LEGAL_APPROVER
+import com.openbank.legalprocess.review.LEGAL_COUNSEL
+import com.openbank.legalprocess.review.LEGAL_INTAKE
+import com.openbank.legalprocess.review.LEGAL_OFFICER
+import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
+import io.quarkus.security.identity.SecurityIdentity
+import org.eclipse.microprofile.jwt.JsonWebToken
+import java.time.Instant
+import java.util.UUID
+
+internal const val ROLE_ADMIN = "ROLE_ADMIN"
+
+/**
+ * The roles an ADMIN may take over (ADR-0406 D2). `legal:restricted` (tipping-off, criminal and FIU
+ * bases) is deliberately NOT here: an elevation never reveals a restricted case. Widening this set
+ * is an ADR amendment, not a config change.
+ */
+internal val ELEVATABLE_ROLES =
+    linkedSetOf(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_APPROVER, LEGAL_COUNSEL, LEGAL_SUPERVISOR)
+
+internal const val MIN_REASON_LENGTH = 20
+internal const val MAX_REASON_LENGTH = 2000
+internal val TICKET_REF = Regex("^(#[0-9]+|[A-Z][A-Z0-9]+-[0-9]+)$")
+
+/** Identity attribute the augmentor sets; libs-runtime forwards it to OPA as `admin_elevation_*`. */
+internal const val ELEVATION_ATTRIBUTE = com.openbank.libs.authz.ADMIN_ELEVATION_IDENTITY_ATTRIBUTE
+
+internal enum class ElevationAccess { READ, WRITE }
+
+internal enum class ElevationStatus { PENDING_APPROVAL, ACTIVE, ENDED }
+
+internal data class AdminElevation(
+    val id: UUID,
+    val subject: String,
+    val roles: List<String>,
+    val access: ElevationAccess,
+    val reason: String,
+    val ticketRef: String,
+    val status: ElevationStatus,
+    val requestedAt: Instant,
+    val approvedBy: String?,
+    val grantedAt: Instant?,
+    val expiresAt: Instant?,
+) {
+    fun liveAt(now: Instant): Boolean = status == ElevationStatus.ACTIVE && expiresAt != null && now.isBefore(expiresAt)
+}
+
+/** A request validated against ADR-0406 D1/D2; every failure is a 400 with this message. */
+internal data class ElevationRequest(
+    val reason: String,
+    val ticketRef: String,
+    val roles: List<String>,
+    val access: ElevationAccess,
+) {
+    companion object {
+        fun validate(reason: String?, ticketRef: String?, roles: List<String>?, access: String?): ElevationRequest {
+            val r = reason?.trim()
+            require(!r.isNullOrEmpty()) { "reason is required" }
+            require(r.length in MIN_REASON_LENGTH..MAX_REASON_LENGTH) {
+                "reason must be $MIN_REASON_LENGTH..$MAX_REASON_LENGTH characters"
+            }
+            val t = ticketRef?.trim()
+            require(!t.isNullOrEmpty()) { "ticketRef is required" }
+            require(TICKET_REF.matches(t)) { "ticketRef must be an issue (#123) or ticket key (ABC-123)" }
+            val rs = roles.orEmpty().distinct()
+            require(rs.isNotEmpty()) { "roles must name at least one legal role" }
+            require(rs.all { it in ELEVATABLE_ROLES }) { "roles may only name ${ELEVATABLE_ROLES.joinToString()}" }
+            val a = requireNotNull(access?.let { v -> ElevationAccess.entries.firstOrNull { it.name == v } }) {
+                "access must be READ or WRITE"
+            }
+            return ElevationRequest(r, t, rs, a)
+        }
+    }
+}
+
+/**
+ * The stable user id an elevation binds to: the verified token's `sub`, never `preferred_username`.
+ * A username can be renamed or re-issued to another person; `sub` cannot, so an elevation never
+ * follows a name to a different human. Null (no verified JWT, blank sub) means "cannot elevate".
+ */
+internal fun elevationSubject(identity: SecurityIdentity?): String? =
+    runCatching { (identity?.principal as? JsonWebToken)?.subject }.getOrNull()?.takeIf { it.isNotBlank() }
