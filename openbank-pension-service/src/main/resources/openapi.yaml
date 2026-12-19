@@ -2295,6 +2295,8 @@ paths:
       description: |
         `scaChallengeId` must be signed over `cancellationHash`. The premium the partner returns is
         paid to the participant's signed payout account (the contract is already paid out).
+        Once the policy is cancelled, repeating this request returns the purchase and sends no refund.
+        An outstanding refund (`compensation` is `NONE`) is completed by the operator sync.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ExitContractId'
@@ -2316,7 +2318,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '503': { description: The payout account of this deployment is not configured. This request sent nothing; repeat it later. }
+        '503': { description: The policy is cancelled but the refund was not sent because the payout account of this deployment is not configured. Repeating this request does not send it; the operator sync does. }
   /api/v2/pension/operator/annuity-providers:
     get:
       tags: [Pension operations]
@@ -2489,7 +2491,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A refund may have been sent but is not recorded. Repeat the request; it uses the same payment key. }
+        '409': { description: The partner gave no usable answer, or a refund may have been sent but is not recorded. Repeat the request; a refund uses the same payment key. }
         '503': { description: The payout account of this deployment is not configured. This request sent nothing; repeat it later. }
 components:
   securitySchemes:
