@@ -25,7 +25,10 @@ info:
   # Also additive: TransactionPage.pagination now declares the fields the server actually sends
   # (limit, hasNextPage, previousCursor, totalCount - libs `PageInfo`); `hasMore`, which the server
   # never sent, is kept and labelled. No path, parameter or status code changes.
-  version: 1.26.0
+  # 1.26.1 -> 1.27.0: the response field `producer` of the record-only operation and the field `code` of
+  # its error body are deliberately opened: `enum` becomes a plain string with `x-extensible-enum`. No
+  # served value changes, but oasdiff and generated clients do see the change (an enum becomes a string).
+  version: 1.27.0
   description: BIAN-aligned transaction history, search and retrieval.
   license:
     name: Apache-2.0
@@ -103,9 +106,10 @@ paths:
       operationId: initiateSyntheticTransfer
       summary: Initiate the customer-edge synthetic own-account transfer
       description: >-
-        Requires the verified customer-edge workload and a trusted synthetic origin. The service
-        derives the transfer direction and a fixed CZK 0.01 amount. The required Idempotency-Key
-        must match the verified fixture party, bank date and direction.
+        Requires the verified customer-edge workload and a trusted synthetic origin. The
+        method-scoped origin relay is disabled unless openbank.synthetic-transfer.relay-enabled is
+        true. The service derives the transfer direction and a fixed CZK 0.01 amount. The required
+        Idempotency-Key must match the verified fixture party, bank date and direction.
       parameters:
         - name: Idempotency-Key
           in: header
@@ -1147,7 +1151,11 @@ components:
           format: date
         producer:
           type: string
-          enum: [interest, billing]
+          description: >-
+            The producer that recorded the transaction, always the authenticated caller itself. Open
+            vocabulary: new producers may be added without a new API major, so a client must accept a
+            value that is not listed here.
+          x-extensible-enum: [interest, billing]
         journalId:
           type: string
           format: uuid
@@ -1157,7 +1165,10 @@ components:
       properties:
         code:
           type: string
-          enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH, RECORD_ONLY_TYPE_NOT_ALLOWED, RECORD_ONLY_JOURNAL_NOT_OWNED]
+          description: >-
+            Open vocabulary: new codes may be added without a new API major. For a code that is not listed
+            here, a client must decide by the HTTP status and `retryable`.
+          x-extensible-enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH, RECORD_ONLY_TYPE_NOT_ALLOWED, RECORD_ONLY_JOURNAL_NOT_OWNED]
         status:
           type: integer
         retryable:

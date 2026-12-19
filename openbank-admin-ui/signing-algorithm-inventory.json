@@ -328,6 +328,28 @@
       "realm": null,
       "signer": "unknown",
       "exposure": "internal",
+      "file": "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/persistence/entity/ProductShadowEntities.kt",
+      "id": "code-signer:openbank-account-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faccount%2Finfrastructure%2Fpersistence%2Fentity%2FProductShadowEntities.kt",
+      "kind": "code-signer",
+      "subject": "openbank-account-service: ProductShadowEntities.kt",
+      "algorithm": "ML-DSA",
+      "implicit": false,
+      "family": "ML-DSA",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with account's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/shadow/ProductShadowWiring.kt"
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
       "file": "openbank-agent-service/src/main/kotlin/com/openbank/agent/application/AgentSvidVerifier.kt",
       "id": "code-signer:openbank-agent-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fagent%2Fapplication%2FAgentSvidVerifier.kt",
       "kind": "code-signer",
@@ -878,6 +900,28 @@
       "realm": null,
       "signer": "unknown",
       "exposure": "internal",
+      "file": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/ConsumerIrSignatureVerifier.kt",
+      "id": "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FConsumerIrSignatureVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-libs-runtime: ConsumerIrSignatureVerifier.kt",
+      "algorithm": "unresolved",
+      "implicit": false,
+      "family": "other",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "ADR-0403 D5 consumer side: accepts only configured classical key ids and requires a valid ML-DSA-87 half (local verify against configured public keys) for dual-required keys; verifies, never signs.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/ConsumerIrSignatureVerifier.kt"
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
       "file": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/IrSigning.kt",
       "id": "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FIrSigning.kt",
       "kind": "code-signer",
@@ -912,7 +956,7 @@
       "pq": {
         "counterparty": null,
         "reviewDate": "",
-        "reason": "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. DualIrSignatureVerifier (key marker, data-derived cutover) exists in the library, but no consumer calls it yet: billing, interest and simulation still verify the classical half only, so consumer enforcement is pending (#18533).",
+        "reason": "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. Consumers enforce the half through ConsumerIrSignatureVerifier, which wraps DualIrSignatureVerifier (key marker, cutover).",
         "owner": "platform-security",
         "issue": "#18533",
         "evidence": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
