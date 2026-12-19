@@ -54,6 +54,24 @@ Placeholder tajemství jsou jen pro dev; produkce musí injektovat reálné hodn
 
 Všechna odchozí volání mezi službami (ledger, transaction-service, account-service, party-service a od #8481 i čtení produktového katalogu) se autentizují pojmenovaným oidc-clientem `ledger`: Keycloak klient `openbank-interest` s vlastním secretem `OIDC_LEDGER_CLIENT_SECRET`, nikdy sdílený principal `openbank-services`. Čtení produktového katalogu má pro `service-account-openbank-interest` v `account_rest_ext.rego` oprávnění `catalog.read` (pouze publikovaná verze); sdílený klient s `OIDC_CLIENT_SECRET` zůstává nakonfigurovaný jako výchozí, ale žádný rest-client jej nevybírá.
 
+### Odpovědi autentizace při čtení událostí katalogu
+
+Interest vystavuje metriku `openbank_interest_catalog_cursor_auth_responses_total` na
+provozním endpointu `/q/metrics` (port 8085). Čítač zaznamenává přijaté odpovědi HTTP
+`401` a `403` na `GET /api/v2/events` s pevným štítkem `status="401"` nebo `status="403"`.
+Použijte sběr metrik služby Interest a porovnejte přírůstek podle stavu za stejné
+období jako selhání plánovače snímků katalogu. Porovnává se konec cesty požadavku, takže
+se započítá i základní URL s předponou cesty.
+
+Obě řady se registrují při startu a na čerstvém podu mají hodnotu `0`. Alertujte na jejich
+růst, například
+`increase(openbank_interest_catalog_cursor_auth_responses_total{status=~"401|403"}[15m]) > 0`,
+nikdy na chybějící řadu: chybějící řada znamená nedostupný sběr metrik, ne přijatý token.
+
+Chyby před odesláním požadavku, například při získávání tokenu, se nezapočítávají.
+Přijatý stav dokládá odpověď na tento požadavek. Příčinu v IAM ani úspěšnou
+synchronizaci katalogu z něj nelze určit.
+
 ## Health checky
 
 - **Liveness:** `/q/health/live` (port 8085) — JVM + ArC běží.
