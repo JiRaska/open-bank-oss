@@ -146,7 +146,10 @@ class KycOutboxWriteIT {
         // state change landed AND its event landed, in the same commit.
         assertThat(caseStatus(caseId)).describedAs("kyc_cases.status after the approval").isEqualTo("APPROVED")
 
-        val types = outboxRows(caseId).map { it.first }
-        assertThat(types).containsExactly("KYC_CASE_OPENED", "KYC_CASE_STATUS_CHANGED", "KYC_CASE_APPROVED")
+        val rows = outboxRows(caseId)
+        assertThat(rows.map { it.first })
+            .containsExactly("KYC_CASE_OPENED", "KYC_CASE_STATUS_CHANGED", "KYC_CASE_APPROVED")
+        assertThat(rows.last().second).contains("\"decisionOrigin\":\"AUTHENTICATED_REVIEWER\"")
+        assertThat(rows.dropLast(1)).allSatisfy { assertThat(it.second).doesNotContain("\"decisionOrigin\"") }
     }
 }

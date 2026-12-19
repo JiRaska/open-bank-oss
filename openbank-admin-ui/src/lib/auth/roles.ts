@@ -429,6 +429,9 @@ export const PERMISSIONS = {
   // The expert matrix lists every measured certificate by namespace, name and issuer. That
   // is a reconnaissance map of the estate, so it stays with the roles that operate it.
   "keys:expert":              [ROLES.ADMIN, ROLES.OPERATOR],
+  // Which zone holds an open critical, and which CVE in which workload, tells an attacker where
+  // to start: same audience as keys:expert. Everyone else sees only the estate-wide counts.
+  "vulns:detail":             [ROLES.ADMIN, ROLES.OPERATOR],
   // Docs
   "docs:view":                [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER, ROLES.COMPLIANCE, ROLES.PAYMENTS, ROLES.AUDITOR],
   // Settings — demo user is blocked
@@ -539,8 +542,9 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['settlements:view', ['/settlements']],
   // Longest-prefix-wins: beats the bare '/security' system:view entry below.
   ['keys:view', ['/security/keys', '/api/security/keys']],
+  ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings']],
   ['system:view', [
-    '/api/platform-versions', '/api/security/vulns/findings', '/api/finops', '/api/test-intelligence',
+    '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
     '/security', '/system',
   ]],
