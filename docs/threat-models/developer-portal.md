@@ -9,8 +9,9 @@
 - The cluster (the portal must never be a pivot into internal services).
 
 ## Trust boundaries
-- Internet → nginx ingress (TLS terminates here; WAF runs here).
-- Ingress → portal pod (in-cluster, plain HTTP 8080).
+- Internet → nginx ingress today (TLS terminates here; WAF runs here). After the staged
+  Gateway cutover, TLS and the Coraza WAF terminate on the Envoy edge instead.
+- Ingress or Envoy → portal pod (in-cluster, plain HTTP 8080).
 - The portal pod has **no** trust relationship with any banking service.
 
 ## Threats & mitigations (STRIDE-ish)

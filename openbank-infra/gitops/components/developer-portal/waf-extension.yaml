@@ -12,8 +12,9 @@
 # same SQLi/XSS probes nginx blocks today, and 200 for a normal GET.
 #
 # Local proof on the live proxy image (distroless Envoy 1.39.1) with Composer
-# 0.17.0 and GODEBUG=cgocheck=0: normal GET 200, SQLi 403, XSS 403. Without
-# cgocheck=0 the same filter aborted the proxy.
+# 0.17.0, GODEBUG=cgocheck=0 and this directive set: normal GET 200, SQLi 403,
+# XSS 403. Without cgocheck=0 the same filter aborted the proxy. Live Envoy
+# still has no module and no filter: --resolve SQLi/XSS return 200, nginx 403.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyExtensionPolicy
 metadata:
