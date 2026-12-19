@@ -19,7 +19,7 @@
       "unknown-default": 81
     },
     "at-rest": {
-      "compliant": 98,
+      "compliant": 99,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -4193,6 +4193,17 @@
       "acknowledged": null
     },
     {
+      "id": "s3-bucket-sse:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fprowler.tf:prowler_reports",
+      "category": "at-rest",
+      "kind": "s3-bucket-sse",
+      "file": "openbank-infra/aws/envs/sandbox-platform/prowler.tf",
+      "subject": "prowler_reports",
+      "algorithm": "AES256",
+      "cnsaStatus": "compliant",
+      "basis": "explicit SSE configuration",
+      "acknowledged": null
+    },
+    {
       "id": "s3-bucket-sse:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Ftest-evidence-store.tf:test_evidence",
       "category": "at-rest",
       "kind": "s3-bucket-sse",
@@ -4550,7 +4561,7 @@
       "kind": "hash-usage",
       "file": "openbank-legal-process-service",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 8 file(s)",
+      "algorithm": "SHA-256 in 9 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

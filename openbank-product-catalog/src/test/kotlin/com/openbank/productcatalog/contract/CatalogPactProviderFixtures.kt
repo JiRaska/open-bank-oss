@@ -150,6 +150,55 @@ class CatalogPactProviderFixtures(
         }
     }
 
+    /**
+     * ADR-0405 D6: exactly one CZ offering whose PUBLISHED revision declares the protected-account
+     * capability, for account-service's `GET /api/v2/qualifying-offerings`. Inserted as rows, like
+     * every published fixture here: the CZ jurisdiction pack is a `design` pack, which the publish
+     * path refuses, and this state describes the catalog after that refusal is lifted.
+     */
+    fun publishedProtectedAccountOfferingQualifies() = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "INSERT INTO catalog_specifications " +
+                "(id, code, schema_id, schema_version, created_at, lock_version) VALUES (?, ?, ?, 1, ?, 0) " +
+                "ON CONFLICT (id) DO NOTHING",
+        ).use { statement ->
+            statement.setObject(1, PROTECTED_SPECIFICATION_ID)
+            statement.setString(2, "PACT_PROTECTED_ACCOUNT")
+            statement.setString(3, PROTECTED_SCHEMA_ID)
+            statement.setObject(4, LOAN_FIXTURE_TIME)
+            statement.executeUpdate()
+        }
+        connection.prepareStatement(
+            "INSERT INTO catalog_offerings (id, specification_id, code, market, lock_version) " +
+                "VALUES (?, ?, ?, '{\"countries\":[\"CZ\"]}'::jsonb, 0) ON CONFLICT (id) DO NOTHING",
+        ).use { statement ->
+            statement.setObject(1, PROTECTED_OFFERING_ID)
+            statement.setObject(2, PROTECTED_SPECIFICATION_ID)
+            statement.setString(3, "PACT_PROTECTED_ACCOUNT")
+            statement.executeUpdate()
+        }
+        connection.prepareStatement(
+            "INSERT INTO catalog_revisions " +
+                "(id, offering_id, revision_no, schema_id, schema_version, state, content, effective_from, " +
+                "maker_id, checker_id, reason, content_hash, created_at, updated_at, lock_version) " +
+                "VALUES (?, ?, 1, ?, 1, 'PUBLISHED', CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, 0) " +
+                "ON CONFLICT (id) DO NOTHING",
+        ).use { statement ->
+            statement.setObject(1, PROTECTED_REVISION_ID)
+            statement.setObject(2, PROTECTED_OFFERING_ID)
+            statement.setString(3, PROTECTED_SCHEMA_ID)
+            statement.setString(4, PROTECTED_REVISION_CONTENT)
+            statement.setObject(5, LOAN_FIXTURE_TIME)
+            statement.setString(6, "pact-protected-author")
+            statement.setString(7, "pact-protected-checker")
+            statement.setString(8, "published protected-account fixture")
+            statement.setString(9, "e".repeat(64))
+            statement.setObject(10, LOAN_FIXTURE_TIME)
+            statement.setObject(11, LOAN_FIXTURE_TIME)
+            statement.executeUpdate()
+        }
+    }
+
     /** Published loan revision consumed by lending before an application is persisted. */
     fun publishedPricedLoanRevisionExists() = dataSource.connection.use { connection ->
         connection.prepareStatement(
@@ -497,6 +546,12 @@ class CatalogPactProviderFixtures(
         const val INTEREST_REVISION_CONTENT =
             """{"name":{"en":"Interest pact deposit"},"attributes":{"currency":"EUR","productType":"SAVINGS","interest":{"rateType":"FIXED","dayCount":"ACT_365","payoutFrequency":"MONTHLY","annualRate":"0.012345678901234567"}},"prices":[],"eligibility":[],"relationships":[],"documentCodes":[]}"""
         const val LOAN_SCHEMA_ID = "org.openbank.banking.loan"
+        const val PROTECTED_SCHEMA_ID = "org.openbank.banking.statutory-protection"
+        val PROTECTED_SPECIFICATION_ID: UUID = UUID.fromString("10000000-0000-0000-0000-000000000405")
+        val PROTECTED_OFFERING_ID: UUID = UUID.fromString("20000000-0000-0000-0000-000000000405")
+        val PROTECTED_REVISION_ID: UUID = UUID.fromString("30000000-0000-0000-0000-000000000405")
+        const val PROTECTED_REVISION_CONTENT =
+            """{"name":{"en":"Protected account"},"attributes":{"currency":"CZK","capability":"legal.protected-account","features":{"debitCard":true,"overdraft":false,"onlineBanking":true},"accountingClass":"CUSTOMER_DEPOSIT_DEMAND","regulatoryClass":{"finrepInstrument":"DEPOSITS_OVERNIGHT","counterpartySector":"HOUSEHOLDS"}},"prices":[],"eligibility":[],"relationships":[],"documentCodes":[]}"""
         const val LOAN_REVISION_CONTENT =
             """{"name":{"en":"Lending pact loan"},"attributes":{"productType":"INSTALLMENT_LOAN","currency":"EUR","tenorMonths":12,"amortizationMethod":"ANNUITY","nominalAnnualRate":"0.0699","accrualBasis":"ACT_365","allocationOrder":["INTEREST","PRINCIPAL"],"minPrincipalAmount":"1000","maxPrincipalAmount":"50000"},"prices":[],"eligibility":[],"relationships":[],"documentCodes":[]}"""
     }

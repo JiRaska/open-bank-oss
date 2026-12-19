@@ -51,6 +51,13 @@ spec:
           patternType: literal
         operations: [Write, Describe]
         host: "*"
+      # ADR-0406 D4: canonical elevation commitments for audit-service's independent watermark.
+      - resource:
+          type: topic
+          name: openbank.legal.admin-elevation.audit-chain
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
       # ADR-0397 D2 producer: restriction snapshots for account-service.
       - resource:
           type: topic

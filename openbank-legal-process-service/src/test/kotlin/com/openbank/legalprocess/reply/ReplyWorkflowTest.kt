@@ -141,8 +141,12 @@ class ReplyWorkflowTest {
         refused(ReplyRefusal.BASIS_NOT_ALLOWED) {
             store.create(police, cleared, input(LegalBasis.COURT_EXECUTOR), null)
         }
-        refused(ReplyRefusal.RESTRICTED_CLEARANCE) {
+        // Without clearance the restricted receipt does not exist, whatever the draft asks for.
+        assertThrows<ReplyMissing> {
             store.create(police, officer, input(LegalBasis.CRIMINAL_PROCEEDINGS, restricted = true), null)
+        }
+        assertThrows<ReplyMissing> {
+            store.create(police, officer, input(LegalBasis.COURT_EXECUTOR), null)
         }
         // Lowering the triage is refused by the store and by the database.
         refused(ReplyRefusal.CLASSIFICATION_INVALID) {
@@ -267,7 +271,9 @@ class ReplyWorkflowTest {
         refused(ReplyRefusal.RESTRICTED_BASIS_NOT_RESTRICTED) {
             draft(LegalBasis.CRIMINAL_PROCEEDINGS, restricted = false)
         }
-        refused(ReplyRefusal.RESTRICTED_CLEARANCE) { draft(LegalBasis.CRIMINAL_PROCEEDINGS, restricted = true) }
+        assertThrows<ReplyMissing> { draft(LegalBasis.CRIMINAL_PROCEEDINGS, restricted = true) }
+        // Raising an ordinary receipt to restricted reveals nothing, so that refusal names its reason.
+        refused(ReplyRefusal.RESTRICTED_CLEARANCE) { draft(restricted = true) }
 
         // Unverified inbound original: no pinned sender, so only a supervisor override can address it.
         val unverified = receipt(trusted = false)

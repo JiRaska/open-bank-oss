@@ -185,3 +185,55 @@ case file and notify them by hand.
 A `ProtectedAccountEstablished` / `ProtectedAccountDuplicateDetected` record could not be read and
 was dead-lettered to `openbank.dlq.legal-process.court-notification-events-in`; no obligation
 exists at all. Fix the cause and replay the record (the consumer is idempotent on the event id).
+
+## LegalAdminElevationInUse
+
+Legal Process admitted at least one request under an ADR-0406 elevation in the last five
+minutes. A later authorization check can still deny the request. This activity is expected only
+during debugging or repair in the sandbox, where the elevation flag is enabled.
+
+1. Find the recent request in `legal_admin_elevation_log` by time and READ/WRITE access, then
+   follow its elevation ID to `legal_admin_elevation`. The elevation may already have ended.
+2. Confirm the ticket matches the reason and actor. If it does not, escalate as possible misuse.
+   If the elevation is still open, have the elevated administrator end it through
+   `POST /api/v1/admin-elevations/current/end`.
+3. Preserve the append-only, hash-chained audit log.
+
+## LegalAdminElevationAnchorVerificationFailed
+
+The production verifier recomputes the local hash chain and compares its exact head with the
+audit-service watermark. `integrity_failure` means a missing, different or locally broken head;
+`unavailable` means the database or audit-service could not answer and is **not** evidence of
+integrity. Preserve `legal_admin_elevation_log`, its chain head and the outbox. Check audit-service
+health and watermark first; if integrity failed, restrict privileged database access and investigate
+the first broken sequence. Never reset the local head or forge an external watermark to clear it.
+
+## LegalAdminElevationAnchorOutboxStale
+
+An external-anchor commitment has remained undelivered for over 15 minutes. Inspect
+`legal_admin_elevation_anchor_outbox.last_error`, `attempt_count` and relay/broker logs. Restore
+Kafka or audit-consumer availability and let the relay retry. Do not edit or re-enqueue rows: the
+same event id and byte-identical payload are required for replay deduplication.
+
+## LegalAdminElevationAnchorRelayFailing
+
+A publish, acknowledgement or durable delivered-mark attempt failed. A pending row is retried; an
+acknowledged publish whose database update failed can be safely redelivered because audit-service
+deduplicates the exact event id and payload. Check broker connectivity and database health, then
+confirm the outbox drains and the audit watermark advances.
+
+## LegalAdminElevationAnchorWatermarkLag
+
+The local chain is intact but audit-service's durable watermark is behind it. Check the outbox,
+relay failures and the `admin-elevation-audit-in` consumer. A lag is not proof of tampering, but the
+external evidence is incomplete until it reaches the exact local head. Do not advance the watermark
+by hand or bypass the strict consumer.
+
+
+## LegalAdminElevationAnchorMetricsAbsent
+
+A running legal-process pod no longer exposes at least one boot-registered admin elevation evidence
+series. Check `AdminElevationAnchorEvidenceMetrics` registration and the service scrape. Until the
+series return, verification, outbox, relay-failure and watermark-lag alerts may be blind. An
+undeployed service is intentionally not gated by this companion; total scrape loss belongs to the
+fleet target alerts.
