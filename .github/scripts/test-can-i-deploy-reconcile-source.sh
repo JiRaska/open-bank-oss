@@ -17,6 +17,11 @@ export REAL_PYTHON="$real_python"
 cat > "$tmp/bin/python3" <<'STUB'
 #!/usr/bin/env bash
 if [ "${1:-}" = ".github/scripts/verify-successful-service-ci.py" ]; then
+  if [ "${2:-}" = "--names-no-committed-pact" ]; then
+    echo "$*" >> "$SERVICE_CI_LOG"
+    [ "${NAMES_PACT_MODE:-free}" = free ]
+    exit $?
+  fi
   if [ "${2:-}" = "--resolve-reconcile-sources" ]; then
     echo "$*" >> "$SERVICE_CI_LOG"
     if [ "${RESOLVER_MODE:-}" = quota ]; then
@@ -955,3 +960,46 @@ if ! bash "$root/.github/scripts/can-i-deploy-gate.sh" >"$tmp/exact-counterpart-
   exit 1
 fi
 echo "PASS: exact and proven-equivalent sources keep the existing counterpart policy"
+
+# -- Completed-CI handoff (workflow_run, #19387): a contract-free service is deployable ---------
+# Same proof as reconcile (no committed pact at the source commit and the tip, broker integrations
+# `none` right now) plus exact-main Services CI at the source commit (all-green AND the service's
+# build+contract jobs). Every other shape must stay refused as NOT_ASKED, never deployable.
+export EVENT_NAME=workflow_run GITHUB_EVENT_NAME=workflow_run RECONCILE_SOURCE_REQUIRED=false
+export SOURCE_COMMIT="fedcba9876543210fedcba9876543210fedcba98"
+export SERVICES='["openbank-stray-service"]'
+wr_run() { # <broker-mode> <integrations> <names-pact> <ci-mode> -> sets wr_rc
+  : > "$GITHUB_OUTPUT"; : > "$GITHUB_STEP_SUMMARY"; : > "$PACT_CLI_LOG"; : > "$SERVICE_CI_LOG"; : > "$SERVICE_CI_BATCH_LOG"
+  wr_rc=0
+  BROKER_MODE="$1" INTEGRATIONS_MODE="$2" NAMES_PACT_MODE="$3" SERVICE_CI_MODE="$4" PACT_CLI_MODE=failure \
+    bash "$root/.github/scripts/can-i-deploy-gate.sh" >"$tmp/wr-log" 2>&1 || wr_rc=$?
+}
+for broker in absent known; do
+  wr_run "$broker" none free success
+  if [ "$wr_rc" -ne 0 ] || ! grep -q '^deployable=\["openbank-stray-service"\]$' "$GITHUB_OUTPUT" || \
+     ! grep -q -- "--names-no-committed-pact openbank-stray-service $SOURCE_COMMIT $sha" "$SERVICE_CI_LOG" || \
+     [ ! -s "$SERVICE_CI_BATCH_LOG" ] || grep -q "^can-i-deploy" "$PACT_CLI_LOG"; then
+    echo "FAIL: workflow_run did not deploy a proven contract-free service (broker=$broker rc=$wr_rc)" >&2
+    cat "$GITHUB_OUTPUT" "$SERVICE_CI_LOG" "$tmp/wr-log" >&2
+    exit 1
+  fi
+done
+echo "PASS: workflow_run deploys a contract-free service without a Pact question"
+for neg in "absent some free success" "absent fail free success" "absent malformed free success" \
+           "absent none named success" "known none named success" \
+           "absent none free failure" "absent none free unproven"; do
+  set -- $neg
+  if [ "$4" = unproven ]; then
+    export SERVICE_CI_FAIL_SHA="$SOURCE_COMMIT"; wr_run "$1" "$2" "$3" success; unset SERVICE_CI_FAIL_SHA
+  else
+    wr_run "$1" "$2" "$3" "$4"
+  fi
+  if [ "$wr_rc" -eq 0 ] || grep -q '^deployable=\["openbank-stray-service"\]$' "$GITHUB_OUTPUT" || \
+     grep -q "^can-i-deploy" "$PACT_CLI_LOG" || grep -qi 'manual dispatch' "$tmp/wr-log" "$GITHUB_STEP_SUMMARY" || \
+     ! grep -q 'NOT_ASKED' "$GITHUB_STEP_SUMMARY"; then
+    echo "FAIL: workflow_run contract-free refusal not NOT_ASKED / fail-closed ($neg, rc=$wr_rc)" >&2
+    cat "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY" "$tmp/wr-log" >&2
+    exit 1
+  fi
+done
+echo "PASS: workflow_run refuses (NOT_ASKED) on broker some/unknown, a committed pact, or unproven CI"

@@ -156,6 +156,37 @@ broker_integrations_naming() {
   fi
 }
 
+# The contract-free verdict, shared by the reconcile proof and the completed-CI handoff: the
+# broker's integrations are re-read NOW and only `none` deploys (some/unknown refuse).
+contract_free_integrations_verdict() {
+  local svc="$1" integ
+  integ="$(broker_integrations_naming "$svc")"
+  if [ "$integ" = none ]; then
+    echo "  ✓ ${svc} has no integration in the broker and none in any committed pact — no contract to verify (ADR-0092)"
+    deployable_list+=("$svc")
+    return 0
+  fi
+  refuse_reconcile_source "$svc" "contract-free source, but the broker integrations answer is '${integ}'"
+  return 1
+}
+
+# workflow_run only: is this service provably contract-free at the commit that Services CI built?
+# Needs ALL of: the broker probe says no pacticipant / no version for that commit, no committed
+# pact names it at the source commit AND at the current main tip (same predicate as the reconcile
+# resolver), and exact-main Services CI at that commit has all-green plus this service's build and
+# contract jobs green. Any failure returns 1 and the caller falls through to the ordinary
+# selector, which refuses (a 404 is never read as "no contract").
+workflow_run_contract_free() {
+  local svc="$1" present proven
+  present="$(bash .github/scripts/probe-pact-version.sh "$svc" "$SOURCE_COMMIT")"
+  case "$present" in absent|no) ;; *) return 1 ;; esac
+  python3 .github/scripts/verify-successful-service-ci.py --names-no-committed-pact \
+    "$svc" "$SOURCE_COMMIT" "$GITHUB_SHA" || return 1
+  proven="$(python3 .github/scripts/verify-successful-service-ci.py --verify-services \
+    "$(jq -cn --arg svc "$svc" --arg sha "$SOURCE_COMMIT" '{($svc): $sha}')")" || return 1
+  jq -e --arg svc "$svc" 'type == "object" and has($svc)' >/dev/null <<< "$proven"
+}
+
 refuse_reconcile_source() {
   local svc="$1"
   local why="${2:-Broker has no Pacticipant and no verified Pact source}"
@@ -649,20 +680,17 @@ for svc in $(echo "$SERVICES" | jq -r '.[]'); do
     printf '===SERVICE %s\tNOT_ASKED\n' "$svc" >> "$BLOCKS_FILE"
     continue
   fi
-  if [ "${RECONCILE_SOURCE_REQUIRED:-false}" = "true" ] && \
-     [ "$(jq -r --arg svc "$svc" '.[$svc] // empty' <<< "$reconcile_present")" = nocontract ]; then
-    # Contract-free source (no committed pact names it, green build+contract at a
-    # tree-equivalent SHA). There is no Pact version to ask about; what makes it safe is
-    # that the broker holds no integration for it either, re-read NOW.
-    integ="$(broker_integrations_naming "$svc")"
-    if [ "$integ" = none ]; then
-      echo "  ✓ ${svc} has no integration in the broker and none in any committed pact — no contract to verify (ADR-0092)"
-      deployable_list+=("$svc")
-      continue
+  if { [ "${RECONCILE_SOURCE_REQUIRED:-false}" = "true" ] && \
+       [ "$(jq -r --arg svc "$svc" '.[$svc] // empty' <<< "$reconcile_present")" = nocontract ]; } || \
+     { [ "$EVENT_NAME" = workflow_run ] && [ "${RECONCILE_SOURCE_REQUIRED:-false}" != "true" ] && \
+       workflow_run_contract_free "$svc"; }; then
+    # Contract-free source (no committed pact names it, green build+contract). There is no Pact
+    # version to ask about; what makes it safe is that the broker holds no integration for it
+    # either, re-read NOW.
+    if ! contract_free_integrations_verdict "$svc"; then
+      rc=1
+      printf '===SERVICE %s\tNOT_ASKED\n' "$svc" >> "$BLOCKS_FILE"
     fi
-    refuse_reconcile_source "$svc" "contract-free source, but the broker integrations answer is '${integ}'"
-    rc=1
-    printf '===SERVICE %s\tNOT_ASKED\n' "$svc" >> "$BLOCKS_FILE"
     continue
   fi
   # A service that has never published a contract is not a Pacticipant in the
@@ -741,7 +769,8 @@ for svc in $(echo "$SERVICES" | jq -r '.[]'); do
     refuse_why="$(printf '%s' "$sel_line" | cut -f2)"
     # #3454: classify it too, from the SAME inputs the selector refused on — a
     # class-less record reads downstream as [UNKNOWN]. Empty stdin: no verdict exists.
-    r_line="$(PACT_VERSION_PRESENT="$vpresent" EVENT_NAME="$SELECTOR_EVENT" \
+    trigger_event="$EVENT_NAME"
+    r_line="$(HANDOFF_EVENT="$trigger_event" PACT_VERSION_PRESENT="$vpresent" EVENT_NAME="$SELECTOR_EVENT" \
       bash .github/scripts/classify-can-i-deploy-block.sh "$svc" </dev/null)"
     cls="$(cut -f1 <<< "$r_line")"
     block_class="$(jq -cn --argjson old "$block_class" --arg svc "$svc" --arg cls "$cls" \
