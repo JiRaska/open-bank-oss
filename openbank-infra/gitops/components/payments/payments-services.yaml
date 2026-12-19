@@ -585,12 +585,14 @@ spec:
               value: temporal-frontend.temporal.svc.cluster.local:7233
             # ADR-0104 D3: build a real pacs.008 and submit it to the scheme gateway
             # (the in-namespace clearing-simulator). Same-namespace call, OIDC Bearer via
-            # the shared openbank-services client. Flag flipped ON for the sandbox e2e —
-            # money-path, four-eyes; fail-closed (gateway down ⇒ payment holds at VALIDATED).
+            # the shared openbank-services client. Money-path, four-eyes;
+            # fail-closed (gateway down ⇒ payment holds at VALIDATED).
+            # OFF until the release that claims a payment before sending it runs alone (#19423): an older
+            # pod ignores the claim, so a mixed canary or a rollback could send a payment twice.
             - name: CLEARING_SIMULATOR_URL
               value: http://clearing-simulator.payments.svc:8139
             - name: SEPA_SCHEME_SUBMISSION_ENABLED
-              value: "true"
+              value: "false"
             # ADR-0108: after clearing-simulator returns ACSC (PROCESSING), book the outbound
             # debit in transaction-service then advance to COMPLETED. Same namespace.
             - name: TRANSACTION_SERVICE_URL
