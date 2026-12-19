@@ -537,6 +537,10 @@ public final class com/openbank/libs/authz/AuthorizeInterceptor {
 	public final fun setSummaryRenderer (Ljakarta/enterprise/inject/Instance;)V
 }
 
+public final class com/openbank/libs/authz/AuthorizeInterceptorKt {
+	public static final field ADMIN_ELEVATION_IDENTITY_ATTRIBUTE Ljava/lang/String;
+}
+
 public final class com/openbank/libs/authz/CustomerContext {
 	public static final field ABSENT_AZP_CONFIG_KEY Ljava/lang/String;
 	public static final field CLIENTS_CONFIG_KEY Ljava/lang/String;
