@@ -145,8 +145,9 @@ def git(root, *args, text=True):
 
 
 def prefetch(root, head, main_rev):
-    """Fetch every blob the check will read in ONE batch, so a slow connection costs one bounded
-    retry here instead of one hung lazy fetch per `git show` later."""
+    """Fetch the blobs the check will read in one `cat-file --batch` call (git still fetches the
+    missing objects one by one inside it), so a slow connection costs one bounded, retried call
+    here and the later `git show`s read them locally."""
     wanted = []
     for rev, paths in ((head, [PINS_DIR]), (f"{head}^", [PINS_DIR]),
                        (main_rev, [COMPONENTS_DIR, "openbank-libs/governance/rules.yaml"])):
@@ -205,6 +206,8 @@ def directory_manifests(root, rev, path):
     files = {}
     try:
         listing = git(root, "ls-tree", f"{rev}:{path}").splitlines()
+    except FetchError:
+        raise
     except PinError as error:
         raise PinError(f"{path} does not exist at {rev[:12]}") from error
     for line in listing:
@@ -257,6 +260,8 @@ def assert_component_tree(root, rev, component):
             raise PinError(f"{component}: {name} is a symlink at {rev[:12]}; fail closed")
     try:
         listing = git(root, "ls-tree", "-r", "-t", "-z", f"{rev}:{path}").split("\0")
+    except FetchError:
+        raise
     except PinError as error:
         raise PinError(f"{path} does not exist at {rev[:12]}") from error
     for line in listing:
@@ -469,6 +474,8 @@ def render(root, component, manifest_sha, image_source_sha, tag, digest, rollbac
         raise PinError(f"{component!r} is not a valid component name")
     try:
         files = component_files(root, manifest_sha, component)
+    except FetchError:
+        raise
     except PinError as error:
         raise PinError(f"{component} is not a pinnable component: {error}") from error
     image = pinnable_image(component, files)
@@ -508,6 +515,8 @@ def read_pin(root, rev, component):
     """pin.json of `component` at deploy-branch `rev`, or None when the pin does not exist."""
     try:
         raw = git(root, "show", f"{rev}:{PINS_DIR}/{component}/pin.json")
+    except FetchError:
+        raise
     except PinError:
         return None
     try:
@@ -1037,6 +1046,47 @@ def network_cases():
                     ("genuine violation", real_run, ("outside pins/",),
                      ("could not look", "NOT_EVALUATED"))):
                 _run, _failed_fetch_seconds = runner, 0.0
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    rc = main(argv)
+                text = buf.getvalue()
+                if rc != 1 or any(w not in text for w in want_text) or any(b in text for b in banned):
+                    failures.append(f"main() {label}: rc={rc}, output {text!r}")
+        # A fetch failure inside read_pin must PROPAGATE, not read as "pin absent": absent skips
+        # the "moves backwards" checks in check_commit and the commit would pass unexamined.
+        with tempfile.TemporaryDirectory() as tmp:
+            clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+            def g(*a):
+                subprocess.run(["git", "-C", tmp, "-c", "commit.gpgsign=false", *a], check=True,
+                               capture_output=True, env=clean)
+            g("init", "-q", "-b", "main")
+            g("config", "user.email", "t@example.invalid")
+            g("config", "user.name", "t")
+            rules = Path(tmp) / "openbank-libs/governance/rules.yaml"
+            rules.parent.mkdir(parents=True)
+            rules.write_text((Path(__file__).resolve().parents[2] / "openbank-libs/governance/rules.yaml").read_text())
+            g("add", "."); g("commit", "-qm", "main")
+            g("checkout", "-q", "-b", "deploy")
+            pin = Path(tmp) / "pins/admin-ui/pin.json"
+            pin.parent.mkdir(parents=True)
+            pin.write_text("{}\n"); g("add", "."); g("commit", "-qm", "b")
+            base = subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"], capture_output=True,
+                                  text=True, env=clean).stdout.strip()
+            pin.write_text("{ }\n"); g("add", "."); g("commit", "-qm", "c")
+
+            def show_fails(cmd, **kwargs):
+                if "show" in cmd and any(str(a).endswith("pin.json") for a in cmd):
+                    return promisor
+                return real_run(cmd, **kwargs)
+            argv = ["check", "--root", tmp, "--head", "deploy", "--base", base, "--main", "main"]
+            for label, runner, want_text, banned in (
+                    ("read_pin fetch failure", show_fails, ("could not look", "GATE_VERDICT=NOT_EVALUATED"),
+                     ("pin removed",)),
+                    ("read_pin genuine absence", real_run, ("pin.json",), ("could not look", "NOT_EVALUATED"))):
+                _run, _failed_fetch_seconds = runner, 0.0
+                if label.endswith("absence"):
+                    pin.unlink(); g("add", "."); g("commit", "-qm", "d")
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
                     rc = main(argv)

@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -62,8 +63,15 @@ class LiveFetchTest(unittest.TestCase):
             'exec git "$@"\n')
         self.stub.chmod(0o755)
 
-    def run_live(self):
-        env = {**CLEAN, "GATE_FETCH_CMD": str(self.stub), "GATE_FETCH_RETRY_DELAY": "0"}
+    def stub_hang(self) -> Path:
+        """A command that never answers (a blackholed connect): the wall-clock limit must kill it."""
+        hang = self.tmp / "hang-stub.sh"
+        hang.write_text(f"#!/bin/sh\necho x >> '{self.counter}'\nexec sleep 30\n")
+        hang.chmod(0o755)
+        return hang
+
+    def run_live(self, **extra):
+        env = {**CLEAN, "GATE_FETCH_CMD": str(self.stub), "GATE_FETCH_RETRY_DELAY": "0", **extra}
         return subprocess.run(["bash", str(LIVE)], cwd=self.work, env=env, capture_output=True,
                               text=True, timeout=120)
 
@@ -73,7 +81,7 @@ class LiveFetchTest(unittest.TestCase):
         out = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, out)
         self.assertIn("could not look", out)
-        self.assertIn("COULD NOT FETCH", out)
+        self.assertIn("COULD NOT REACH THE REMOTE", out)
         self.assertIn("GATE_VERDICT=NOT_EVALUATED", out)
         self.assertEqual(int(self.counter.read_text()), 2, "exactly two bounded attempts")
 
@@ -86,6 +94,42 @@ class LiveFetchTest(unittest.TestCase):
         # The retry succeeded, so the real contract check ran, and it still flags the bad tip.
         self.assertEqual(result.returncode, 1, out)
         self.assertIn("outside pins/", out)
+
+    def assert_could_not_look(self, result, started):
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertIn("could not look", out)
+        self.assertIn("COULD NOT REACH THE REMOTE", out)
+        self.assertIn("GATE_VERDICT=NOT_EVALUATED", out)
+        self.assertLess(time.monotonic() - started, 25, "the limit did not bound the call")
+
+    def test_ls_remote_failure_is_could_not_look(self) -> None:
+        self.stub_fetch(failures=99)
+        started = time.monotonic()
+        result = self.run_live(GATE_LSREMOTE_CMD=str(self.stub))
+        self.assert_could_not_look(result, started)
+        self.assertEqual(int(self.counter.read_text()), 2, "exactly two ls-remote attempts")
+
+    def test_ls_remote_blackhole_is_bounded(self) -> None:
+        started = time.monotonic()
+        result = self.run_live(GATE_LSREMOTE_CMD=str(self.stub_hang()), GATE_LSREMOTE_LIMIT="1")
+        self.assert_could_not_look(result, started)
+        self.assertEqual(len(self.counter.read_text().split()), 2)
+
+    def test_fetch_blackhole_is_bounded(self) -> None:
+        started = time.monotonic()
+        result = self.run_live(GATE_FETCH_CMD=str(self.stub_hang()), GATE_FETCH_LIMIT="1")
+        self.assert_could_not_look(result, started)
+
+    def test_reachable_remote_with_missing_branch_keeps_its_meaning(self) -> None:
+        git(self.work, "push", "-q", "origin", "--delete", "deploy/sandbox")
+        self.stub_fetch(failures=0)
+        result = self.run_live()
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertIn("not bootstrapped", out)
+        self.assertNotIn("COULD NOT REACH", out)
+        self.assertNotIn("could not look", out)
 
 
 if __name__ == "__main__":
