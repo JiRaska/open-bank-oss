@@ -170,23 +170,6 @@ contract_free_integrations_verdict() {
   return 1
 }
 
-# workflow_run only: is this service provably contract-free at the commit that Services CI built?
-# Needs ALL of: the broker probe says no pacticipant / no version for that commit, no committed
-# pact names it at the source commit AND at the current main tip (same predicate as the reconcile
-# resolver), and exact-main Services CI at that commit has all-green plus this service's build and
-# contract jobs green. Any failure returns 1 and the caller falls through to the ordinary
-# selector, which refuses (a 404 is never read as "no contract").
-workflow_run_contract_free() {
-  local svc="$1" present proven
-  present="$(bash .github/scripts/probe-pact-version.sh "$svc" "$SOURCE_COMMIT")"
-  case "$present" in absent|no) ;; *) return 1 ;; esac
-  python3 .github/scripts/verify-successful-service-ci.py --names-no-committed-pact \
-    "$svc" "$SOURCE_COMMIT" "$GITHUB_SHA" || return 1
-  proven="$(python3 .github/scripts/verify-successful-service-ci.py --verify-services \
-    "$(jq -cn --arg svc "$svc" --arg sha "$SOURCE_COMMIT" '{($svc): $sha}')")" || return 1
-  jq -e --arg svc "$svc" 'type == "object" and has($svc)' >/dev/null <<< "$proven"
-}
-
 refuse_reconcile_source() {
   local svc="$1"
   local why="${2:-Broker has no Pacticipant and no verified Pact source}"
@@ -674,16 +657,64 @@ if [ "${EVENT_NAME}" = "workflow_dispatch" ] \
   exit 1
 fi
 
+# ── Completed-CI handoff: which services are provably contract-free? ─────────────────────
+# workflow_run only. A service qualifies when ALL hold: the broker probe at the source commit
+# says absent/no-version (the answer is kept in wr_probe_map and reused by the selection below,
+# so the broker is asked once per service), no committed pact names it at the source commit AND
+# the main tip (the reconcile resolver's own predicate), and exact-main Services CI at the source
+# commit proves all-green plus its build and contract jobs. That CI proof is ONE batched
+# --verify-services call for every candidate: the per-service form re-lists every job of the run
+# (~45 s each) and once exhausted the 10-minute job limit (see the reconcile path above).
+# A candidate the call does not prove is simply not contract-free and takes the ordinary refusal;
+# exit 4 (API quota) is not evidence either way and is reported as NOT_EVALUATED per service.
+wr_probe_map='{}'
+wr_candidates='{}'
+wr_proven='[]'
+wr_transient='[]'
+if [ "$EVENT_NAME" = workflow_run ] && [ "${RECONCILE_SOURCE_REQUIRED:-false}" != "true" ]; then
+  for svc in $(echo "$SERVICES" | jq -r '.[]'); do
+    present="$(bash .github/scripts/probe-pact-version.sh "$svc" "$SOURCE_COMMIT")"
+    wr_probe_map="$(jq -cn --argjson old "$wr_probe_map" --arg svc "$svc" --arg present "$present" \
+      '$old + {($svc): $present}')"
+    case "$present" in absent|no) ;; *) continue ;; esac
+    python3 .github/scripts/verify-successful-service-ci.py --names-no-committed-pact \
+      "$svc" "$SOURCE_COMMIT" "$GITHUB_SHA" || continue
+    wr_candidates="$(jq -cn --argjson old "$wr_candidates" --arg svc "$svc" --arg sha "$SOURCE_COMMIT" \
+      '$old + {($svc): $sha}')"
+  done
+  if [ "$(jq 'length' <<< "$wr_candidates")" -gt 0 ]; then
+    wr_rc=0
+    wr_out="$(python3 .github/scripts/verify-successful-service-ci.py --verify-services "$wr_candidates")" || wr_rc=$?
+    if [ "$wr_rc" -eq 4 ]; then
+      wr_transient="$(jq -c 'keys' <<< "$wr_candidates")"
+    elif [ "$wr_rc" -eq 0 ] && jq -e 'type == "object"' >/dev/null <<< "$wr_out"; then
+      wr_proven="$(jq -c --argjson cand "$wr_candidates" 'keys | map(select(. as $s | $cand | has($s)))' <<< "$wr_out")"
+    fi
+  fi
+fi
+
 for svc in $(echo "$SERVICES" | jq -r '.[]'); do
   if jq -e --arg svc "$svc" 'index($svc) != null' >/dev/null <<< "$reconcile_blocked"; then
     rc=1
     printf '===SERVICE %s\tNOT_ASKED\n' "$svc" >> "$BLOCKS_FILE"
     continue
   fi
+  if jq -e --arg svc "$svc" 'index($svc) != null' >/dev/null <<< "$wr_transient"; then
+    # Quota, not evidence: neither contract-free nor not. Deploys nothing for this service and
+    # leaves every other service to its own verdict.
+    why="GitHub API quota ran out while reading Services CI evidence; NOT EVALUATED, retry later"
+    echo 'GATE_VERDICT=NOT_EVALUATED'
+    echo "::warning::can-i-deploy: ${svc} not evaluated — ${why}"
+    source_not_evaluated=1
+    block_class="$(jq -cn --argjson old "$block_class" --arg svc "$svc" '$old + {($svc): "NOT_EVALUATED"}')"
+    block_reason="$(jq -cn --argjson old "$block_reason" --arg svc "$svc" --arg why "$why" '$old + {($svc): $why}')"
+    rc=1
+    printf '===SERVICE %s\tNOT_EVALUATED\n' "$svc" >> "$BLOCKS_FILE"
+    continue
+  fi
   if { [ "${RECONCILE_SOURCE_REQUIRED:-false}" = "true" ] && \
        [ "$(jq -r --arg svc "$svc" '.[$svc] // empty' <<< "$reconcile_present")" = nocontract ]; } || \
-     { [ "$EVENT_NAME" = workflow_run ] && [ "${RECONCILE_SOURCE_REQUIRED:-false}" != "true" ] && \
-       workflow_run_contract_free "$svc"; }; then
+     jq -e --arg svc "$svc" 'index($svc) != null' >/dev/null <<< "$wr_proven"; then
     # Contract-free source (no committed pact names it, green build+contract). There is no Pact
     # version to ask about; what makes it safe is that the broker holds no integration for it
     # either, re-read NOW.
@@ -735,7 +766,9 @@ for svc in $(echo "$SERVICES" | jq -r '.[]'); do
   if [ "${RECONCILE_SOURCE_REQUIRED:-false}" = "true" ]; then
     vpresent="$(jq -r --arg svc "$svc" '.[$svc] // empty' <<< "$reconcile_present")"
   else
-    vpresent="$(bash .github/scripts/probe-pact-version.sh "$svc" "$SOURCE_COMMIT")"
+    # workflow_run already asked the broker for this service above; reuse that answer.
+    vpresent="$(jq -r --arg svc "$svc" '.[$svc] // empty' <<< "${wr_probe_map:-null}")"
+    [ -n "$vpresent" ] || vpresent="$(bash .github/scripts/probe-pact-version.sh "$svc" "$SOURCE_COMMIT")"
   fi
   # An inconclusive or malformed probe cannot authorize a different latest/main source.
   # Keep UNKNOWN as the existing block class; NOT_EVALUATED records the missing evidence.

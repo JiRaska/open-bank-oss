@@ -102,12 +102,17 @@ if [ "${1:-}" = ".github/scripts/verify-successful-service-ci.py" ]; then
   if [ "${2:-}" = "--verify-services" ]; then
     # Batch form: same per-service rules as the single form below, one call per gate run.
     echo "--verify-services" >> "$SERVICE_CI_BATCH_LOG"
+    if [ "${SERVICE_CI_MODE:-success}" = quota ]; then
+      echo "::warning::exact Services CI verification not evaluated: API quota exhausted" >&2
+      exit 4
+    fi
     if [ -z "${GH_TOKEN:-}" ] || [ "${SERVICE_CI_MODE:-success}" != "success" ]; then
       echo "::error::exact-main Services CI evidence is unavailable" >&2
       exit 1
     fi
     proven='{}'
     for svc in $(jq -r 'keys[]' <<< "${3:?}"); do
+      if [[ " ${SERVICE_CI_MISSING:-} " == *" $svc "* ]]; then continue; fi
       sha="$(jq -r --arg svc "$svc" '.[$svc]' <<< "$3")"
       echo ".github/scripts/verify-successful-service-ci.py $svc $sha" >> "$SERVICE_CI_LOG"
       if [ -n "${SERVICE_CI_FAIL_SHA:-}" ] && [ "$sha" = "$SERVICE_CI_FAIL_SHA" ]; then continue; fi
@@ -1003,3 +1008,41 @@ for neg in "absent some free success" "absent fail free success" "absent malform
   fi
 done
 echo "PASS: workflow_run refuses (NOT_ASKED) on broker some/unknown, a committed pact, or unproven CI"
+
+# Three services on one workflow_run: one good-service with a Pact verdict, two contract-free.
+# The CI proof is ONE batched call, a service the call does not prove is refused alone, and an
+# API-quota exit (4) is NOT_EVALUATED for the candidates only: the Pact-verdict service still deploys.
+export SERVICES='["openbank-good-service","openbank-free-a-service","openbank-free-b-service"]'
+wr3_run() { # <ci-mode> <missing> -> wr_rc
+  : > "$GITHUB_OUTPUT"; : > "$GITHUB_STEP_SUMMARY"; : > "$PACT_CLI_LOG"; : > "$SERVICE_CI_LOG"; : > "$SERVICE_CI_BATCH_LOG"
+  wr_rc=0
+  BROKER_MODE=mixed INTEGRATIONS_MODE=none NAMES_PACT_MODE=free SERVICE_CI_MODE="$1" SERVICE_CI_MISSING="$2" \
+    PACT_CLI_MODE=success bash "$root/.github/scripts/can-i-deploy-gate.sh" >"$tmp/wr3-log" 2>&1 || wr_rc=$?
+}
+wr3_run success ""
+if [ "$wr_rc" -ne 0 ] || [ "$(wc -l < "$SERVICE_CI_BATCH_LOG" | tr -d ' ')" != 1 ] || \
+   ! grep -q '^deployable=\["openbank-good-service","openbank-free-a-service","openbank-free-b-service"\]$' "$GITHUB_OUTPUT"; then
+  echo "FAIL: three workflow_run services were not proven in one batched CI call (rc=$wr_rc)" >&2
+  cat "$GITHUB_OUTPUT" "$SERVICE_CI_BATCH_LOG" "$tmp/wr3-log" >&2
+  exit 1
+fi
+echo "PASS: workflow_run proves its contract-free candidates in ONE --verify-services call"
+wr3_run success "openbank-free-b-service"
+if [ "$wr_rc" -eq 0 ] || [ "$(wc -l < "$SERVICE_CI_BATCH_LOG" | tr -d ' ')" != 1 ] || \
+   ! grep -q '^deployable=\["openbank-good-service","openbank-free-a-service"\]$' "$GITHUB_OUTPUT" || \
+   ! grep -q 'openbank-free-b-service.*NOT_ASKED' "$GITHUB_STEP_SUMMARY"; then
+  echo "FAIL: a service missing from the batch result was not refused on its own" >&2
+  cat "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY" "$tmp/wr3-log" >&2
+  exit 1
+fi
+echo "PASS: a candidate the batch does not prove is refused alone; the others continue"
+wr3_run quota ""
+if [ "$wr_rc" -eq 0 ] || ! grep -q '^deployable=\["openbank-good-service"\]$' "$GITHUB_OUTPUT" || \
+   ! grep -q 'openbank-free-a-service.*NOT_EVALUATED' "$GITHUB_STEP_SUMMARY" || \
+   ! grep -q 'openbank-free-b-service.*NOT_EVALUATED' "$GITHUB_STEP_SUMMARY" || \
+   grep -q 'blocked — `NOT_ASKED`' "$GITHUB_STEP_SUMMARY" || ! grep -q '^GATE_VERDICT=NOT_EVALUATED$' "$tmp/wr3-log"; then
+  echo "FAIL: API quota on the CI proof was not NOT_EVALUATED per candidate, or blocked a Pact-verdict service" >&2
+  cat "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY" "$tmp/wr3-log" >&2
+  exit 1
+fi
+echo "PASS: API quota is NOT_EVALUATED (retry later) for the candidates only and blocks no other service"
