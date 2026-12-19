@@ -132,6 +132,7 @@ describe('what the viewer sees', () => {
 
   it.each([
     ['the cluster does not answer', () => overview.mockRejectedValue(new Error('k8s api timeout'))],
+    ['the count and the list of active findings disagree', () => overview.mockResolvedValue({ ...snapshot, active: 5, activeFindings: [] })],
     ['the document has an unknown shape', () => overview.mockResolvedValue({ ...snapshot, active: undefined })],
   ])('says it could not load instead of showing zero findings when %s', async (_case, breakIt) => {
     breakIt()
@@ -141,6 +142,31 @@ describe('what the viewer sees', () => {
     const list = html(await PostureFindingsPage())
     expect(list).toContain('nepodařilo načíst')
     expect(list).not.toContain('nejsou žádné aktivní nálezy')
+  })
+
+  it('does not read a report without the list of active findings as an empty list', async () => {
+    overview.mockResolvedValue({ ...snapshot, activeFindings: undefined })
+    expect(html(await PostureFindingsPage())).toContain('nepodařilo načíst')
+    expect(html(await PostureFindingPage({ params: Promise.resolve({ id: 'finding-1' }) }))).toContain('nepodařilo načíst')
+  })
+
+  it('opens a finding whose id needs encoding, as linked from the list', async () => {
+    const item = { ...finding, id: 'check:ns/app name' }
+    overview.mockResolvedValue({ ...snapshot, findings: [item], activeFindings: [item] })
+    const id = encodeURIComponent(item.id)
+    expect(html(await PostureFindingsPage())).toContain(`/findings/${id}"`)
+    expect(html(await PostureFindingPage({ params: Promise.resolve({ id }) }))).toContain('Measured fact')
+    await expect(PostureFindingPage({ params: Promise.resolve({ id: '%E0%A4%A' }) })).rejects.toThrow('NOT_FOUND')
+  })
+
+  it('warns when the report is more than two days old', async () => {
+    const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+    for (const page of [PostureReportsPage, PostureFindingsPage]) {
+      overview.mockResolvedValue({ ...snapshot, finished: at(47) })
+      expect(html(await page())).not.toContain('Zastaralé')
+      overview.mockResolvedValue({ ...snapshot, finished: at(49) })
+      expect(html(await page())).toContain('Zastaralé')
+    }
   })
 
   it('renders the matrix without raw HTML, images or non-https links', async () => {

@@ -29,6 +29,14 @@ function When({ at, language }: { at: string; language: Language }) {
 /** The report grades a fix in Czech; this is its top grade. */
 const HIGH_RISK = bi('Vysoké', 'High')
 
+function StaleNotice({ snapshot }: { snapshot: PostureSnapshot | null }) {
+  const { t, language } = useLanguage()
+  if (!snapshot?.stale) return null
+  return <p role="status" className={`card ${styles.panel}`}>
+    <StatusBadge status="STALE" tone="warning" label={t('Zastaralé', 'Out of date')} /> {t('Report je starší než dva dny, dnešní stav může být jiný. Poslední běh:', 'This report is more than two days old and may not match the current state. Latest run:')} <When at={snapshot.finished} language={language} />
+  </p>
+}
+
 function SeverityBadge({ severity }: { severity: string }) {
   const { t } = useLanguage()
   const label = severity === 'high' ? t('Vysoká', 'High') : severity === 'medium' ? t('Střední', 'Medium') : severity
@@ -46,6 +54,7 @@ export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null
       </nav>} />
     {!snapshot ? <EmptyState title={t('Přehled posledního běhu se nepodařilo načíst.', 'The latest run overview could not be loaded.')}
       description={t('Úplná matice je dostupná samostatně.', 'The full matrix is available separately.')} /> : <>
+      <StaleNotice snapshot={snapshot} />
       <section className={styles.stats} aria-label={t('Poslední běh', 'Latest run')}>
         <StatCard label={t('Poslední běh', 'Latest run')} hint={snapshot.run} className={styles.timestamp} value={<When at={snapshot.finished} language={language} />} />
         <StatCard label={t('Nové a znovu otevřené', 'New and reopened')} value={snapshot.findings.length} />
@@ -104,6 +113,7 @@ export function PostureFindings({ snapshot }: { snapshot: PostureSnapshot | null
   return <div className={styles.page}>
     <PageHeader title={t('Aktivní nálezy', 'Active findings')} className={styles.header}
       breadcrumb={<Link className="breadcrumb" href={BASE}>{t('Zpět na přehled', 'Back to overview')}</Link>} subtitle={snapshot && <code>{snapshot.run}</code>} />
+    <StaleNotice snapshot={snapshot} />
     <section className={`card ${styles.panel}`}>
       {!snapshot?.activeFindings ? <p role="status">{t('Detail aktivních nálezů se nepodařilo načíst.', 'The active findings could not be loaded.')}</p>
         : snapshot.activeFindings.length === 0 ? <p>{t('V aktuálním běhu nejsou žádné aktivní nálezy.', 'The current run has no active findings.')}</p>

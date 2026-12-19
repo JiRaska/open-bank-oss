@@ -10,7 +10,13 @@ export const dynamic = 'force-dynamic'
 
 export default async function PostureFindingPage({ params }: { params: Promise<{ id: string }> }) {
   await requirePostureViewer()
-  const { id } = await params
+  // Next passes the segment still encoded.
+  let id: string
+  try {
+    id = decodeURIComponent((await params).id)
+  } catch {
+    notFound()
+  }
   const snapshot = await loadOverview()
   if (!snapshot?.activeFindings) return <PostureFinding detail={null} />
   const item = snapshot.activeFindings.find(row => row.id === id)
