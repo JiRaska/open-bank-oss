@@ -21,6 +21,7 @@ class ConsumerIrSignatureVerifierTest {
         classicalByKeyId = mapOf(LEGACY to legacy, V2 to v2),
         trustedMlDsaKeys = mapOf(ML_DSA to mlDsa.publicKey),
         dualRequiredKeyIds = setOf(V2),
+        classicalOnlyKeyIds = setOf(LEGACY),
     )
 
     @Test
@@ -70,14 +71,47 @@ class ConsumerIrSignatureVerifierTest {
     }
 
     @Test
-    fun `once a product was seen dual, a later revision stripped of its half is invalid`() {
-        val v = ConsumerIrSignatureVerifier(
-            mapOf(LEGACY to legacy, V2 to v2),
-            mapOf(ML_DSA to mlDsa.publicKey),
-            emptySet(),
-        )
+    fun `once a product was seen dual, a later legacy-key revision without a half is invalid`() {
+        val v = verifier()
+        assertThat(v.verdict(LATER, legacy.sign(LATER), null)).isEqualTo(DualIrVerdict.VALID_CLASSICAL)
         assertThat(v.verdict(ID, v2.sign(ID), mlDsa.signMlDsa(ID))).isEqualTo(DualIrVerdict.VALID_DUAL)
         assertThat(v.verdict(LATER, legacy.sign(LATER), null)).isEqualTo(DualIrVerdict.BROKEN_ML_DSA_MISSING_CUTOVER)
+    }
+
+    @Test
+    fun `a fresh verifier seeded from the store remembers the cutover, and seeding never raises it`() {
+        val v = verifier()
+        v.seedCutover(ID.productCode, 1)
+        v.seedCutover(ID.productCode, 9)
+        assertThat(v.verdict(LATER, legacy.sign(LATER), null)).isEqualTo(DualIrVerdict.BROKEN_ML_DSA_MISSING_CUTOVER)
+        // The first dual revision's own number and other products are unaffected.
+        assertThat(v.verdict(ID, legacy.sign(ID), null)).isEqualTo(DualIrVerdict.VALID_CLASSICAL)
+        val other = LATER.copy(productCode = "SAVINGS")
+        assertThat(v.verdict(other, legacy.sign(other), null)).isEqualTo(DualIrVerdict.VALID_CLASSICAL)
+    }
+
+    @Test
+    fun `an accepted key that is neither dual-required nor the legacy key is refused`() {
+        val accepted = mapOf(LEGACY to legacy, V2 to v2)
+        val trusted = mapOf(ML_DSA to mlDsa.publicKey)
+        assertThatThrownBy { ConsumerIrSignatureVerifier(accepted, trusted, emptySet(), setOf(LEGACY)) }
+            .isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining(V2)
+        assertThatThrownBy { ConsumerIrSignatureVerifier(mapOf(LEGACY to legacy)) }
+            .isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining(LEGACY)
+    }
+
+    @Test
+    fun `trusted ML-DSA keys without a dual-required key are refused, even for a declared classical-only key`() {
+        assertThatThrownBy {
+            ConsumerIrSignatureVerifier(mapOf(V2 to v2), mapOf(ML_DSA to mlDsa.publicKey), emptySet(), setOf(V2))
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("no accepted key id is dual-required")
+    }
+
+    @Test
+    fun `a key that is both dual-required and classical-only is refused`() {
+        assertThatThrownBy {
+            ConsumerIrSignatureVerifier(mapOf(V2 to v2), mapOf(ML_DSA to mlDsa.publicKey), setOf(V2), setOf(V2))
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("both dual-required and")
     }
 
     @Test
@@ -106,11 +140,16 @@ class ConsumerIrSignatureVerifierTest {
     }
 
     @Test
-    fun `copy() drops the ML-DSA half, which can only make verification stricter`() {
+    fun `copy() drops the ML-DSA half, and only a dual-required key then refuses`() {
         val copy = SignedRevisionCopy("{}", ID, v2.sign(ID), mlDsa.signMlDsa(ID))
         assertThat(copy.mlDsa).isNotNull
         assertThat(copy.copy().mlDsa).isNull()
         assertThat(SignedRevisionCopy("{}", ID, v2.sign(ID)).mlDsa).isNull()
+        // Without the half, verify() cannot see a bad one under the classical-only key; verdict() does.
+        val bad = mlDsa.signMlDsa(OTHER)
+        assertThat(verifier().verdict(ID, legacy.sign(ID), bad)).isEqualTo(DualIrVerdict.BROKEN_ML_DSA_INVALID)
+        assertThat(verifier().verify(ID, legacy.sign(ID))).isTrue()
+        assertThat(verifier().verify(ID, v2.sign(ID))).isFalse()
     }
 
     @Test

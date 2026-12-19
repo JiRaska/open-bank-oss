@@ -32,7 +32,13 @@ class IrOpeningWiringAndMappingTest {
 
     private fun shadowWiring(mode: String, caFile: String? = null) = ProductShadowWiring(
         mode,
-        IrVerificationKeys("product-ir-publish", Optional.empty(), Optional.empty(), Optional.empty()),
+        IrVerificationKeys(
+            "product-ir-publish",
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.of("product-ir-publish"),
+        ),
         Optional.empty(),
         "https://openbao.invalid:8203",
         "account-ir-verify",

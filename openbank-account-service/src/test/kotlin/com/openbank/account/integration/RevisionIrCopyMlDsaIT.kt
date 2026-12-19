@@ -42,9 +42,11 @@ class RevisionIrCopyMlDsaIT {
 
     @Test
     fun `a local copy keeps its ML-DSA half, and a classical-only copy keeps none`(): Unit = onVertxContext {
+        // Unique product code: the database is shared with every other IT of this module.
+        val product = "IT-${UUID.randomUUID()}"
         for (half in listOf(MlDsaIrSignature("ml-dsa", "aGFsZg=="), null)) {
             val revisionId = UUID.randomUUID()
-            val identity = ShadowFixtures.identity(revisionId)
+            val identity = ShadowFixtures.identity(revisionId).copy(productCode = product)
             val copy = StoredRevisionIr(
                 revisionId = revisionId.toString(),
                 hasIr = true,
@@ -58,5 +60,32 @@ class RevisionIrCopyMlDsaIT {
             copies.store(copy)
             assertThat(copies.find(revisionId.toString())).isEqualTo(copy)
         }
+    }
+
+    @Test
+    fun `the first dual revision number is the lowest stored one with a half, per product`(): Unit = onVertxContext {
+        val product = "IT-${UUID.randomUUID()}"
+        suspend fun store(number: Long, half: MlDsaIrSignature?) {
+            val revisionId = UUID.randomUUID()
+            val identity = ShadowFixtures.identity(revisionId)
+                .copy(productCode = product, revisionNumber = number)
+            copies.store(
+                StoredRevisionIr(
+                    revisionId = revisionId.toString(),
+                    hasIr = true,
+                    revisionHash = identity.revisionHash,
+                    irJson = ShadowFixtures.CURRENT_ACCOUNT,
+                    signature = ShadowFixtures.signer.sign(identity),
+                    identity = identity,
+                    contentHash = ShadowFixtures.CONTENT_HASH,
+                    mlDsa = half,
+                ),
+            )
+        }
+        store(1, null)
+        assertThat(copies.firstDualRevisionNumber(product)).isNull()
+        store(5, MlDsaIrSignature("ml-dsa", "aGFsZg=="))
+        store(3, MlDsaIrSignature("ml-dsa", "aGFsZg=="))
+        assertThat(copies.firstDualRevisionNumber(product)).isEqualTo(3L)
     }
 }
