@@ -279,6 +279,7 @@ export const platformNav: NavItem[] = [
 // enforces it, this only decides whether the operator sees the link.
 export const toolsNav: NavItem[] = [
   { nameCs: 'Grafana',        nameEn: 'Grafana',        href: '/tools/grafana',      icon: Activity,    permission: 'system:view', external: true },
+  { nameCs: 'Privátní reporty', nameEn: 'Private reports', href: '/tools/posture-reports', icon: ClipboardCheck, permission: 'posture-reports:view', deniedRole: 'ROLE_DEMO' },
   // Denied to the public demo account: Alertmanager has no role model, so anything
   // that can load its UI can silence alerts platform-wide (gate route.ts).
   { nameCs: 'Alerty',         nameEn: 'Alertmanager',   href: '/tools/alertmanager', icon: Bell,        permission: 'system:view', external: true, deniedRole: 'ROLE_DEMO' },

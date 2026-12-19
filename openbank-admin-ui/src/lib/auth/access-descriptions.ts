@@ -43,6 +43,7 @@ export const ROLE_DESCRIPTIONS = {
   "ROLE_LEGAL_COUNSEL": {"name": {"cs": "Právník", "en": "Legal counsel"}, "description": {"cs": "Sporné a vyhrazené právní věci včetně trestních a AML případů.", "en": "Contested and restricted legal matters, including criminal and AML cases."}},
   "ROLE_LEGAL_SUPERVISOR": {"name": {"cs": "Vedoucí právního oddělení", "en": "Legal supervisor"}, "description": {"cs": "Dohled nad frontou právních případů a příjmem.", "en": "Oversight of the legal case queue and intake."}},
   "ROLE_TREASURY_REFERENCE_EDITOR": {"name": {"cs": "Editor číselníků treasury", "en": "Treasury reference-data editor"}, "description": {"cs": "Příprava změn referenčních údajů treasury.", "en": "Prepare treasury reference-data changes."}},
+  "POSTURE_REPORTS_CLIENT_VIEWER": {"name": {"cs": "Čtenář privátních reportů", "en": "Private reports viewer"}, "description": {"cs": "Čtení privátních reportů sandboxu.", "en": "Read private sandbox reports."}},
 } satisfies Record<Role, AccessDescription>
 
 export const PERMISSION_DESCRIPTIONS = {
@@ -187,6 +188,7 @@ export const PERMISSION_DESCRIPTIONS = {
   "vulns:detail": {"name": {"cs": "Zranitelnosti — detail", "en": "Vulnerabilities — detail"}, "description": {"cs": "Nálezy podle zóny, součásti a dopadu.", "en": "Findings by zone, component and impact."}},
   "docs:view": {"name": {"cs": "Prohlížení dokumentace", "en": "View documentation"}, "description": {"cs": "Čtení dokumentace a katalogu služeb.", "en": "Read documentation and the service catalog."}},
   "settings:view": {"name": {"cs": "Prohlížení nastavení", "en": "View settings"}, "description": {"cs": "Přístup k osobnímu nastavení a preview přístupů.", "en": "Access personal settings and the access preview."}},
+  "posture-reports:view": {"name": {"cs": "Privátní reporty", "en": "Private reports"}, "description": {"cs": "Přístup k privátním reportům sandboxu.", "en": "Access private sandbox reports."}},
 } satisfies Record<Permission, AccessDescription>
 
 /** Search both languages and technical IDs, ignoring case and Czech diacritics. */

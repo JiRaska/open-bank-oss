@@ -146,42 +146,85 @@ revocation_rules := object.union(rules_mock, {
 	"four_eyes": {"verbs": ["revoke"], "actions": []},
 })
 
-# Credential revocation grants are owner scoped and retain the money-path obligation.
-test_customer_can_request_own_device_revocation if {
-	decision := rest.allow with input as {
-		"principal": {"service_account": false, "id": "party-owner", "type": "HUMAN", "roles": ["ROLE_CUSTOMER"]},
-		"action": "device.revoke",
-		"resource": {"id": "party-owner"},
-	}
+revocation_by(principal) := {
+	"principal": principal,
+	"action": "device.revoke",
+	"resource": {"id": "party-owner"},
+}
+
+staff_with(roles) := {"service_account": false, "id": "alice", "type": "HUMAN", "roles": roles}
+
+# Every other shape of machine, holding every role a realm gives one: another client, an edge name with
+# no marker, an edge name whose verified client is another one, and a person-named token with no marker.
+refused_machines := array.concat(
+	[principal |
+		some client in ["openbank-services", "openbank-pension", "openbank-customer-edge"]
+		some marker in [{"service_account": true, "client_id": client}, {}]
+		principal := object.union(machine_roles(sprintf("service-account-%s", [client])), marker)
+	],
+	[
+		machine_roles("service-account-openbank-edge"),
+		object.union(machine_roles("service-account-openbank-edge"), {"service_account": true}),
+		object.union(machine_roles("service-account-openbank-edge"), {"service_account": true, "client_id": "openbank-services"}),
+		object.union(machine_roles("renamed"), {"service_account": true, "client_id": "openbank-edge"}),
+		machine_roles("alice"),
+	],
+)
+
+machine_roles(id) := {"id": id, "type": "HUMAN", "roles": ["ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_CUSTOMER"]}
+
+test_verified_edge_revokes_a_device_without_a_checker if {
+	decision := rest.allow with input as revocation_by(edge)
 		with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
 	decision.allow == true
+	not decision.attributes.four_eyes_required
 }
 
-test_customer_cannot_request_foreign_device_revocation if {
-	not rest.allow with input as {
-		"principal": {"service_account": false, "id": "party-owner", "type": "HUMAN", "roles": ["ROLE_CUSTOMER"]},
-		"action": "device.revoke",
-		"resource": {"id": "party-other"},
+test_no_other_machine_revokes_a_device if {
+	count(refused_machines) == 11
+	every principal in refused_machines {
+		not rest.allow.allow with input as revocation_by(principal)
+			with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
+		not rest.four_eyes_exempt with input as revocation_by(principal)
+			with data.rules as revocation_rules
 	}
-		with data.rules as revocation_rules
 }
 
-test_customer_device_revocation_requires_four_eyes if {
-	rest.four_eyes_required with input as {
-		"principal": {"service_account": false, "id": "party-owner", "type": "HUMAN", "roles": ["ROLE_CUSTOMER"]},
-		"action": "device.revoke",
-		"resource": {"id": "party-owner"},
+test_edge_exemption_covers_revocation_only if {
+	every action in {"device.enroll", "device.list", "device.other.revoke", "scaChallenge.revoke"} {
+		not rest.four_eyes_exempt with input as {"principal": edge, "action": action, "resource": {"id": "party-owner"}}
+			with data.rules as revocation_rules
 	}
-		with data.rules as revocation_rules
 }
 
-test_service_principal_cannot_revoke_customer_device_via_self_rule if {
-	not rest.allow with input as {
-		"principal": {"service_account": true, "client_id": "openbank-services", "id": "service-account-openbank-services", "type": "HUMAN", "roles": ["ROLE_API"]},
-		"action": "device.revoke",
-		"resource": {"id": "party-owner"},
+test_edge_still_enrolls_and_lists_devices if {
+	every action in {"device.enroll", "device.list"} {
+		decision := rest.allow with input as {"principal": edge, "action": action, "resource": {"id": "party-owner"}}
+			with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
+		decision.allow == true
 	}
-		with data.rules as revocation_rules
+}
+
+test_staff_revoke_devices_and_still_need_a_checker if {
+	every roles in [["ROLE_OPERATOR"], ["ROLE_ADMIN"], ["ROLE_CUSTOMER", "ROLE_OPERATOR"]] {
+		decision := rest.allow with input as revocation_by(staff_with(roles))
+			with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
+		decision.allow == true
+		decision.attributes.four_eyes_required == true
+	}
+}
+
+# Not even for their own party and from the bank's own app session.
+test_customer_token_cannot_revoke_a_device if {
+	every attributes in [{"token_azp": "openbank-app", "token_act": false}, {}] {
+		request := object.union(
+			revocation_by(object.union(staff_with(["ROLE_CUSTOMER"]), {"id": "party-owner"})),
+			{"attributes": attributes},
+		)
+		not rest.allow.allow with input as request
+			with data.rules as revocation_rules with data.openbank.bundle as {"version": "test"}
+		not rest.four_eyes_exempt with input as request with data.rules as revocation_rules
+	}
 }
 
 # --- operator-approval queue is human-operator only (#10041 slice 10) ---
