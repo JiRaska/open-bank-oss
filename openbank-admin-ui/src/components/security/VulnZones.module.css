@@ -32,8 +32,8 @@ a.seg:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .street { fill: var(--surface-3); stroke: var(--border-strong); }
 .approach { fill: var(--surface-2); stroke: var(--border); stroke-dasharray: 3 3; }
 .reach { stroke: var(--text-primary); stroke-width: 2; stroke-dasharray: 4 3; }
-.approachName { font-size: 9px; font-weight: 700; fill: var(--text-primary); }
-.outside { font-size: 9px; font-weight: 700; fill: var(--text-secondary); }
+.approachName { font-size: 10px; font-weight: 700; fill: var(--text-primary); }
+.outside { font-size: 10px; font-weight: 700; fill: var(--text-secondary); }
 .room, .roomOn { cursor: pointer; }
 .room rect:first-of-type, .roomOn rect:first-of-type { fill: var(--surface-3); stroke: var(--border-strong); }
 .roomOn rect:first-of-type { fill: var(--accent-light); stroke: var(--accent); stroke-width: 2; }
