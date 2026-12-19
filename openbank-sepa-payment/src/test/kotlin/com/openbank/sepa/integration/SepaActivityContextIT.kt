@@ -13,6 +13,7 @@ import com.openbank.sepa.application.port.out.SepaBookingQuery
 import com.openbank.sepa.application.port.out.SepaBookingWrites
 import com.openbank.sepa.application.port.out.SepaPaymentOutboxMessage
 import com.openbank.sepa.application.port.out.SepaPaymentRepository
+import com.openbank.sepa.application.port.out.SepaSchemeDispatchPort
 import com.openbank.sepa.application.port.out.SettlementOutcome
 import com.openbank.sepa.application.port.out.SettlementPort
 import com.openbank.sepa.application.workflow.SepaPaymentActivitiesImpl
@@ -70,6 +71,9 @@ class SepaActivityContextIT {
 
     @Inject
     lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var schemeDispatch: SepaSchemeDispatchPort
 
     private val submissions = AtomicInteger()
     private val bookings = AtomicInteger()
@@ -152,6 +156,7 @@ class SepaActivityContextIT {
                 return if (schemeAnswersInPlace) answer else answeredOnForeignThread(answer)
             }
         },
+        schemeDispatch = schemeDispatch,
         settlementPort = object : SettlementPort {
             override suspend fun settle(payment: SepaPayment, acceptedAt: Instant): SettlementOutcome {
                 bookings.incrementAndGet()

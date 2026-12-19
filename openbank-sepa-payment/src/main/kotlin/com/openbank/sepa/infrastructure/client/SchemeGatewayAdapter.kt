@@ -23,12 +23,15 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.faulttolerance.Retry
 import org.eclipse.microprofile.faulttolerance.Timeout
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import java.net.ConnectException
+import java.net.UnknownHostException
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
@@ -59,49 +62,80 @@ class SchemeGatewayAdapter(
     private val statusReader = Pacs002Reader()
     private val log = Logger.getLogger(SchemeGatewayAdapter::class.java)
 
-    // Fail-closed: any gateway error must be caught and surfaced as "unavailable" so the caller holds
-    // the payment rather than releasing it (ADR-0032 posture; mirrors SanctionsScreeningAdapter).
+    /**
+     * One call is at most one transmission (#19423). Everything that can fail is inside the fail-closed
+     * boundary, and the exception says whether the pacs.008 may have left: see [SchemeTransmission].
+     */
     @Suppress("TooGenericExceptionCaught")
     override suspend fun submit(payment: SepaPayment): SchemeSubmissionOutcome {
         // The creditor agent BIC is required to route the transfer; absent it the scheme would
         // reject (RC01 — bank identifier incorrect), so we surface that without a round-trip.
         val creditorAgentBic = payment.creditorBic
-            ?: return SchemeSubmissionOutcome(accepted = false, reasonCode = "RC01")
+            ?: return SchemeSubmissionOutcome(accepted = false, reasonCode = "RC01", transmitted = false)
 
-        val pacs008 = builder.build(instruction(payment, creditorAgentBic))
-        check(validator.validate(pacs008) is Iso20022ValidationResult.Valid) {
-            "rail built a non-conforming pacs.008 for payment ${payment.id}"
-        }
-
-        // Both the transport AND the response parse are inside the fail-closed boundary: an
-        // unreachable gateway or an unparseable/garbled pacs.002 both surface as "unavailable"
-        // so the caller holds the payment, rather than escaping as an unhandled 500.
+        val transmission = SchemeTransmission()
         return try {
-            val pacs002 = self.submitWithResilience(pacs008)
-            val status = statusReader.read(pacs002)
-            SchemeSubmissionOutcome(
-                accepted = status.status == PaymentStatus.ACSC,
-                reasonCode = status.reasonCode,
-            )
+            val pacs008 = builder.build(instruction(payment, creditorAgentBic))
+            check(validator.validate(pacs008) is Iso20022ValidationResult.Valid) {
+                "rail built a non-conforming pacs.008 for payment ${payment.id}"
+            }
+            val status = statusReader.read(self.submitWithResilience(pacs008, transmission))
+            when (status.status) {
+                PaymentStatus.ACSC -> SchemeSubmissionOutcome(accepted = true, reasonCode = status.reasonCode)
+                PaymentStatus.RJCT -> SchemeSubmissionOutcome(accepted = false, reasonCode = status.reasonCode)
+                // Received or in process: the scheme has the payment and may still settle it.
+                PaymentStatus.RCVD, PaymentStatus.ACSP -> error("scheme answered without a final status")
+            }
+        } catch (ex: CancellationException) {
+            transmission.closeUnsent()
+            throw ex
         } catch (ex: Exception) {
-            log.warnf(ex, "Scheme gateway unavailable for payment %s; holding", payment.id)
-            throw SchemeGatewayUnavailableException(ex)
+            val mayHaveLeft = !transmission.closeUnsent()
+            log.warnf(
+                ex,
+                "Scheme gateway gave no final answer for payment %s; holding (requestLeftThisProcess=%s)",
+                payment.id,
+                mayHaveLeft,
+            )
+            throw SchemeGatewayUnavailableException(ex, requestLeftThisProcess = mayHaveLeft)
         }
     }
 
     // Resilience tuning constants (mirrors the established SanctionsScreeningAdapter values).
-    @Suppress("MagicNumber")
+    // Retries ONLY an attempt that proved nothing was sent. A timeout, reset or HTTP error is not
+    // retried, because the scheme may already hold the first pacs.008 (#19423).
+    @Suppress("MagicNumber", "TooGenericExceptionCaught")
     @CircuitBreaker(requestVolumeThreshold = 4, failureRatio = 0.5, delay = 10_000, successThreshold = 2)
-    @Retry(maxRetries = 2, delay = 300, jitter = 150)
+    @Retry(maxRetries = 2, delay = 300, jitter = 150, retryOn = [SchemeNotReachedException::class])
     @Timeout(5_000)
-    open suspend fun submitWithResilience(pacs008Xml: String): String {
+    open suspend fun submitWithResilience(pacs008Xml: String, transmission: SchemeTransmission): String {
         // Acquire the service token explicitly and pass it as the Authorization header. The
         // OidcClientRequestReactiveFilter does not attach a token when this call runs on a
         // Temporal-activity Vert.x duplicated context (production path) → 401 (ADR-0104 BUG #3).
         // OidcClient caches and refreshes the token, so this stays cheap across retries.
-        val token = oidcClient.get().tokens.awaitSuspending().accessToken
-        return client.submitCreditTransfer("Bearer $token", pacs008Xml).awaitSuspending()
+        val token = try {
+            oidcClient.get().tokens.awaitSuspending().accessToken
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            throw SchemeNotReachedException(ex)
+        }
+        transmission.begin()
+        return try {
+            client.submitCreditTransfer("Bearer $token", pacs008Xml).awaitSuspending()
+        } catch (ex: Exception) {
+            if (!connectionNeverOpened(ex)) throw ex
+            transmission.provenNotSent()
+            throw SchemeNotReachedException(ex)
+        }
     }
+
+    /**
+     * True only for a refused or never completed TCP connection and an unresolved host. Everything else
+     * may have happened after the request was written.
+     */
+    private fun connectionNeverOpened(ex: Throwable): Boolean =
+        generateSequence(ex) { it.cause }.take(MAX_CAUSES).any { it is ConnectException || it is UnknownHostException }
 
     private fun instruction(payment: SepaPayment, creditorAgentBic: String): CreditTransferInstruction {
         // SEPA Credit Transfer settles same-day via the clearing system (SttlmMtd CLRG) — there
@@ -131,6 +165,9 @@ class SchemeGatewayAdapter(
 
     internal companion object {
         const val MAX_35 = 35
+
+        /** Bounds the walk over a cause chain, which can be cyclic. */
+        const val MAX_CAUSES = 20
 
         /**
          * EPC rulebooks (#13663): every SEPA credit transfer carries `PmtTpInf/SvcLvl/Cd=SEPA`, and an
