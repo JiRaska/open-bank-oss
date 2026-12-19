@@ -4,7 +4,8 @@
 
 - **Primární úložiště:** PostgreSQL 16, dedikovaná databáze `openbank_sca` (reactive PG klient; Flyway běží přes JDBC URL).
 - **Generování schématu:** `none` — Flyway je jediným zdrojem pravdy (`migrate-at-start: true`).
-- **Přechodný stav:** Redis (Valkey) drží OTP, idempotenční klíče a decoupled rozhodnutí zařízení — nic z toho není trvalé; je klíčováno id výzvy a omezeno TTL výzvy.
+- **Podepsaná rozhodnutí zařízení:** trvalá, v PostgreSQL tabulce `sca_device_decisions` (V13). Redis jejich kopii nemá.
+- **Přechodný stav:** Redis (Valkey) drží OTP a idempotenční klíče. Ani jedno není trvalé; každý záznam vyprší podle vlastního TTL (OTP: TTL výzvy; idempotenční klíč: `openbank.sca.idempotency-ttl-seconds`, výchozí 300 s a nikdy déle než TTL výzvy).
 
 > Pozn.: `governance.yaml` deklaruje logický název schématu `sca_schema` (kurátorská metadata ADR-0071); živé migrace vytvářejí tabulky ve výchozím schématu `public` databáze `openbank_sca`.
 
@@ -16,6 +17,8 @@
 | V2 | `V2__create_sca_outbox.sql` | tabulka `sca_outbox` + indexy na `(status, created_at)` a `aggregate_id` |
 | V3 | `V3__hibernate_sequences.sql` | sekvence `sca_outbox_seq` (INCREMENT BY 50) — vyžadována alokací id v Panache při `generation:none`. Rollback: `DROP SEQUENCE sca_outbox_seq;` |
 | V4 | `V4__enrolled_devices.sql` | tabulka `sca_enrolled_devices` + index na `party_id` (ADR-0021). Rollback: `DROP TABLE IF EXISTS sca_enrolled_devices;` (credentialy jsou znovu zapsatelné ze zařízení) |
+| V13 | `V13__durable_device_decisions.sql` | tabulka `sca_device_decisions` + index na `decided_at`; `challenge_id` je její primární klíč a cizí klíč do `sca_challenges`. Rollback: tabulku i důkazy ponechat |
+| V18 | `V18__device_revocation_binding.sql` | `sca_challenges.dynamic_device_id`, zařízení, které výzva `DEVICE_REVOCATION` odebírá. Aditivní; binárku vrať dřív, než sloupec odstraníš |
 
 **Nikdy nepřepisuj aplikovanou migraci** (CLAUDE.md / Flyway gotcha) — přidej novou verzovanou migraci.
 
@@ -35,6 +38,7 @@
 | `dynamic_creditor_iban` | VARCHAR(34) | **PII** — IBAN příjemce |
 | `dynamic_creditor_name` | VARCHAR(255) | **PII** — jméno příjemce |
 | `dynamic_reference` | VARCHAR(255) | reference platby |
+| `dynamic_device_id` | UUID | odebírané zařízení (jen `DEVICE_REVOCATION`), V18; PII odkaz (pseudonymní identifikátor) |
 | `redirect_url` | TEXT | |
 | `created_at` | TIMESTAMPTZ | `NOW()` |
 
@@ -49,17 +53,19 @@
 | `created_at` | TIMESTAMPTZ | |
 
 ### `sca_outbox`
-Standardní outbox tabulka: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_id UUID` (= partyId), `event_type` (např. `DEVICE_ENROLLED`), `payload TEXT`, `status`, `attempt_count`, `sent_at`, `last_error`, `created_at`, `updated_at`. Vyprazdňuje `ScaOutboxDispatcher` do Kafka topicu `openbank.sca.challenge.event`.
+Standardní outbox tabulka: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_id UUID` (= partyId), `event_type` (např. `DEVICE_ENROLLED`), `payload TEXT`, `status`, `attempt_count`, `sent_at`, `last_error`, `created_at`, `updated_at`. Vyprazdňuje `ScaOutboxDispatcher` do Kafka topicu `openbank.sca.events`.
 
 ## Inventář PII
 
 | Pole | Umístění | Klasifikace | Zacházení |
 |---|---|---|---|
 | `party_id` | challenges, devices, outbox aggregate | pseudonymní identifikátor | není přímý identifikátor; rozlišuje se přes `party-service` |
+| `dynamic_device_id` | challenges | pseudonymní identifikátor | není přímý identifikátor; id zařízení v `sca_enrolled_devices`, s osobou spojené přes `party_id` |
 | `dynamic_creditor_iban` / `dynamic_creditor_name` | challenges | PII (platební kontext) | uchováno pro důkaz dynamického provázání; nikdy nelogováno v plain textu |
 | `public_key_spki` | devices | netajné (veřejný klíč) | bezpečné persistovat; odpovídající privátní klíč zůstává na zařízení |
 | OTP | pouze Redis | tajné, přechodné | TTL 300 s, invalidováno při úspěchu, nikdy nepersistováno do Postgresu |
-| podpis zařízení | Redis (store rozhodnutí) | uchováno pro audit, přechodné | omezeno TTL výzvy |
+| podepsané rozhodnutí zařízení: `signature_b64`, `signed_payload_b64`, `credential_id`, `deciding_party_id` | `sca_device_decisions` (Postgres); kopíruje se do outbox události `SCA_DEVICE_DECIDED` bez `deciding_party_id`, ale s `partyId` výzvy | PII (autentizační důkaz) | obsahuje podpis a přesné bajty, které zařízení podepsalo (Base64, nešifrováno). U platby je v nich částka a IBAN příjemce, u odebrání zařízení id odebíraného zařízení |
+| událost `SCA_DEVICE_DECIDED`: obě pole výše, `credentialId`, `partyId` | Kafka topic `openbank.sca.events`; kopíruje se do audit-service; analytics-sink ji ukládá bez podpisu a podepsaných bajtů | PII (autentizační důkaz) | u odebrání zařízení událost nese id odebraného zařízení, stejně jako událost `DEVICE_REVOKED` (`aggregateId`). Retence je níže |
 
 Celková klasifikace dat (`governance.yaml`): **restricted**.
 
@@ -67,8 +73,11 @@ Celková klasifikace dat (`governance.yaml`): **restricted**.
 
 | Data | Retence |
 |---|---|
-| `sca_challenges`, `sca_enrolled_devices`, `sca_outbox` | **5 let** (`governance.yaml: retentionPolicy`), v souladu s uchováváním autentizačních důkazů dle PSD2/AMLD |
-| OTP / rozhodnutí (Redis) | sekundy–minuty (TTL výzvy, výchozí 300 s) |
+| `sca_device_decisions` | `openbank.sca.decision-retention-days` od `decided_at` (výchozí **1826** dní, 5 let), pak je denně maže `DecisionEvidencePurgeScheduler` (`openbank.sca.decision-purge.enabled`, výchozí `true`) |
+| `sca_challenges`, `sca_enrolled_devices` | zamýšleno **5 let** (`governance.yaml: retentionPolicy`), v souladu s uchováváním autentizačních důkazů dle PSD2/AMLD. **Zatím se nevynucuje:** tyto řádky žádný job nemaže (#19286) |
+| `sca_outbox` | řádky `SENT` se ve výchozím nastavení mažou po **7 dnech**; ostatní řádky se automaticky nemažou nikdy (viz níže) |
+| Publikované události | Kafka topic `openbank.sca.events`: **7 dní**; uložené v audit-service: **10 let**; uložené v analytics-sink: **10 let** |
+| OTP, idempotenční klíče (Redis) | sekundy–minuty (TTL, výchozí 300 s) |
 
 `evidenceExported: true` — záznamy autentizačních důkazů jsou exportovány do audit/evidence pipeline.
 
