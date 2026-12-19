@@ -412,7 +412,7 @@ is whether the decision stands, **Delivery** is whether it was built.
 | [0405](0405-protected-account-is-a-catalog-product-whose-statutory-terms-stay-in-the-jurisdiction-pack.md) | Protected account is a catalog product whose statutory terms stay in the jurisdiction pack | Proposed | Planned | product-catalog,accounts,compliance | — |
 | [0406](0406-just-in-time-admin-elevation-into-legal-roles.md) | Just-in-time admin elevation into legal roles | Proposed | Partial | authz,security,admin-ui,audit | — |
 | [0407](0407-malware-scanning-for-untrusted-file-uploads.md) | Malware scanning for untrusted file uploads | Accepted | Partial | security,documents,libs,kyc | — |
-| [0408](0408-live-vulnerability-posture.md) | Live vulnerability posture: runtime inventory, hourly exploit signal, one count in the admin top bar, advisory watcher agent | Proposed | Planned | security-ops,supply-chain,admin-ui,ai-agents | — |
+| [0408](0408-live-vulnerability-posture.md) | Live vulnerability posture: runtime inventory, hourly exploit signal, one count in the admin top bar, advisory watcher agent | Proposed | Partial | security-ops,supply-chain,admin-ui,ai-agents | — |
 | [0409](0409-dependency-intake.md) | Dependency intake: known-malicious packages and new-version cooldown | Accepted | Shipped | supply-chain,security,ci | — |
 
 ## By tag
