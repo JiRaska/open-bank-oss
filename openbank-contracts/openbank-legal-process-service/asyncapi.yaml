@@ -3,7 +3,7 @@
 asyncapi: 3.0.0
 info:
   title: OpenBank Legal Process Service events
-  version: 1.0.0
+  version: 1.1.0
   description: >-
     Four-eyes confirmed LEGAL restriction snapshots (ADR-0397 D2), relayed from the transactional
     outbox legal_restriction_outbox. Complete snapshots, not deltas: each record carries the whole
@@ -54,7 +54,43 @@ channels:
             tippingOff: {type: string, enum: [NONE, RESTRICTED]}
             contentSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
             watermark: {type: string, format: date-time, description: Producer instant at confirmation}
+  adminElevationAuditChain:
+    address: openbank.legal.admin-elevation.audit-chain
+    description: >-
+      Byte-identical, hash-linked commitments for every committed legal admin elevation audit row
+      (ADR-0406 D4). The transactional outbox preserves eventId and payload across retries; the
+      audit-service consumer advances its independent watermark only for the next matching link or
+      an exact redelivery. Key = legal-process-service.
+    x-partition-key: producer
+    messages:
+      adminElevationAuditCommitted:
+        name: AdminElevationAuditCommitted
+        x-openbank-hand-built: true
+        contentType: application/json
+        payload:
+          type: object
+          additionalProperties: false
+          required: [eventId, schemaVersion, eventType, aggregateType, aggregateId, actorId, actorType, sourceService, occurredAt, producer, seq, prevHash, hash, operation]
+          properties:
+            eventId: {type: string, format: uuid}
+            schemaVersion: {type: integer, const: 1}
+            eventType: {type: string, const: ADMIN_ELEVATION_AUDIT_COMMITTED}
+            aggregateType: {type: string, const: LEGAL_ADMIN_ELEVATION}
+            aggregateId: {type: string, format: uuid}
+            actorId: {type: string}
+            actorType: {type: string, enum: [HUMAN, SYSTEM]}
+            sourceService: {type: string, const: legal-process-service}
+            occurredAt: {type: string, format: date-time}
+            producer: {type: string, const: legal-process-service}
+            seq: {type: integer, format: int64, minimum: 1}
+            prevHash: {type: string, pattern: '^[0-9a-f]{64}$'}
+            hash: {type: string, pattern: '^[0-9a-f]{64}$'}
+            operation: {type: string}
 operations:
+  publishAdminElevationAuditCommitted:
+    action: send
+    channel: {$ref: '#/channels/adminElevationAuditChain'}
+    description: Consumed by audit-service (admin-elevation-audit-in) into its independent producer watermark.
   publishRestrictionSnapshot:
     action: send
     channel: {$ref: '#/channels/restrictionSnapshots'}

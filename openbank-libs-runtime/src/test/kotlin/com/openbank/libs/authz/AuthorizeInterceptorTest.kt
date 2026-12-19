@@ -57,6 +57,7 @@ class AuthorizeInterceptorTest {
     fun setUp() {
         sc = mockk()
         identity = mockk()
+        every { identity.getAttribute<Any?>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) } returns null
         // A real registry (not a mock) so the tests assert the metric a scrape would actually see,
         // tags included — a mock would only prove the interceptor called a method.
         registry = SimpleMeterRegistry()

@@ -10,6 +10,8 @@ import com.openbank.releasesteward.application.port.out.RepoStateReadPort
 import com.openbank.releasesteward.domain.model.RepoStateSnapshot
 import com.openbank.releasesteward.infrastructure.config.ReleaseStewardConfig
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jboss.logging.Logger
 import java.nio.file.Files
 import java.nio.file.Path
@@ -37,12 +39,13 @@ class RepoStateReadAdapter(private val config: ReleaseStewardConfig, private val
 
     private val log = Logger.getLogger(RepoStateReadAdapter::class.java)
 
-    override suspend fun snapshot(): RepoStateSnapshot {
+    // Activities resume on a Vert.x event loop; reading the checkout blocks.
+    override suspend fun snapshot(): RepoStateSnapshot = withContext(Dispatchers.IO) {
         val root = Path.of(config.repoRoot())
         log.infof("Reading release/version-axis repo state from %s", root.toAbsolutePath())
 
         val modulesWithVersionTxt = scanModulesWithVersionTxt(root)
-        return RepoStateSnapshot(
+        RepoStateSnapshot(
             releasePleaseConfigPackages = readConfigPackages(root),
             releasePleaseManifestKeys = readManifestKeys(root),
             modulesWithVersionTxt = modulesWithVersionTxt,

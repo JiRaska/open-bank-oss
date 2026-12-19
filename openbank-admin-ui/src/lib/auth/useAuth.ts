@@ -4,12 +4,17 @@
 
 "use client"
 import { useSession, signIn, signOut } from "next-auth/react"
+import { useContext } from "react"
 import { hasPermission, hasRole, hasAnyRole, Permission, Role } from "./roles"
+import { ElevationContext } from "@/lib/legal/ElevationContext"
+import { effectiveRoles } from "@/lib/legal/elevation"
 
 export function useAuth() {
   const { data: session, status } = useSession()
 
-  const roles: string[] = session?.user?.roles ?? []
+  const elevation = useContext(ElevationContext)
+  // A live admin legal elevation widens the roles the console gates on; the service still decides.
+  const roles: string[] = effectiveRoles(session?.user?.roles ?? [], elevation?.elevation, elevation?.now)
   const isAuthenticated = status === "authenticated"
   const isLoading = status === "loading"
   const user = session?.user

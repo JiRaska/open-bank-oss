@@ -100,3 +100,19 @@ prohibited if {
 	legal_staff_action_roles[input.action]
 	not legal_staff_role_held
 }
+
+# ADR-0406 JIT admin elevation: only a verified human ADMIN may request, inspect, end or approve an
+# elevation; no machine, whatever roles its client carries. What an elevated admin may then DO is the
+# legal-staff grant above (the augmentor adds the legal roles) minus the shared rest.rego vetoes
+# (expiry, READ scope, excluded tipping-off/AML actions, machine).
+allowed_reasons contains "admin-elevation-self-service" if {
+	input.action in admin_elevation_lifecycle_actions
+	input.principal.type == "HUMAN"
+	not principal_is_machine
+	"ROLE_ADMIN" in input.principal.roles
+}
+
+prohibited if {
+	input.action in admin_elevation_lifecycle_actions
+	principal_is_machine
+}
