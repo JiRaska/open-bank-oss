@@ -60,8 +60,23 @@ def changed_statements(base_text: str | None, head_text: str) -> list[dict]:
     if base_text is None:
         return list(head["statements"])
     base = load_doc(base_text, "base")
-    previous = {statement_key(s) for s in base["statements"] if isinstance(s, dict)}
-    return [s for s in head["statements"] if isinstance(s, dict) and statement_key(s) not in previous]
+    # Count copies. A set would treat a second identical bare statement as already
+    # present, so appending a duplicate would skip the product-id check.
+    previous: dict[str, int] = {}
+    for statement in base["statements"]:
+        if isinstance(statement, dict):
+            key = statement_key(statement)
+            previous[key] = previous.get(key, 0) + 1
+    changed = []
+    for statement in head["statements"]:
+        if not isinstance(statement, dict):
+            continue
+        key = statement_key(statement)
+        if previous.get(key, 0) > 0:
+            previous[key] -= 1
+        else:
+            changed.append(statement)
+    return changed
 
 
 def git_show(ref: str, path: str) -> str | None:
@@ -130,6 +145,16 @@ def self_test() -> int:
     repaired = changed_statements(base, json.dumps({"statements": [edited]}))
     if len(repaired) != 1 or problems(repaired[0]):
         print("self-test FAIL: adding products and timestamp to an existing statement was rejected")
+        return 1
+    products_only = dict(bare)
+    products_only["products"] = [{"@id": "pkg:maven/org.example/lib@1.0.0"}]
+    partial = changed_statements(base, json.dumps({"statements": [products_only]}))
+    if len(partial) != 1 or "missing timestamp" not in " ".join(problems(partial[0])):
+        print("self-test FAIL: a products-only repair without a timestamp was accepted")
+        return 1
+    duplicated = changed_statements(base, json.dumps({"statements": [bare, bare]}))
+    if len(duplicated) != 1 or not problems(duplicated[0]):
+        print("self-test FAIL: a second identical bare statement was treated as unchanged")
         return 1
     print("self-test ok: vex product ids")
     return 0
