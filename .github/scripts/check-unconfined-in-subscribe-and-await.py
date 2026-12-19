@@ -61,8 +61,6 @@ BASELINE: dict[str, int] = {
     "openbank-fx-service/src/main/kotlin/com/openbank/fx/application/workflow/FxActivitiesImpl.kt|vtx": 1,  # #18759 — migration tracked
     "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxDispatchConformanceIT.kt|onEventLoop": 1,  # #18759 — migration tracked
     "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxRepositoryV2ConformanceIT.kt|onEventLoop": 1,  # #18759 — migration tracked
-    "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/exit/temporal/ExitTemporal.kt|vtx": 1,  # #18759 — migration tracked
-    "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/onboarding/temporal/PensionTemporal.kt|onWorker": 1,  # #18759 — migration tracked
     "openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/application/workflow/SepaPaymentActivitiesImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
     "openbank-settlement-service/src/main/kotlin/com/openbank/settlement/application/workflow/LedgerSettlementActivitiesImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
     "openbank-settlement-service/src/main/kotlin/com/openbank/settlement/application/workflow/SettlementActivitiesImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked

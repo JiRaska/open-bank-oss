@@ -158,6 +158,12 @@ pole bez porušení zpracování; desetinné částky a data zachovávají proto
 kontrakt. Kontraktové testy ověřují odchozí požadavky a načítají dokumentované
 příklady nabídek.
 
+## Aktivity workflow a volání jiných služeb
+
+Aktivity výplat a ukončení, onboardingu a převodů běží na vláknech Temporalu a s databází pracují na Vert.x kontextu. Po volání, které skončí na jiném vlákně, například po HTTP odpovědi partnera pro renty, se aktivita před pokračováním vrátí na tento kontext, takže odpověď zapíše tentýž pokus (#18759). Nákup renty, který zůstane ve stavu `SELECTED`, přestože partner žádost přijal, nebo odchozí převod bez reference odkupu, přestože fond pokyn přijal, je proto závada, ne očekávané čekání.
+
+Žádost partnerovi nese klíč `pension-annuity-<payoutId>-apply`, stejný při každém pokusu. Služba spoléhá na to, že partner pro opakovaný klíč vrátí existující žádost, jak vyžaduje referenční protokol. Je-li platba pojistného zrušena dřív, než je znám její výsledek, žádost zůstává platná a další pokus zopakuje platbu s původním klíčem. Žádost u partnera ruší jen zamítnutí platby.
+
 ## Zapojení při buildu
 
 - **Bod rozhodování politik OPA.** `openbank.authz.opa-pdp-producer.enabled: true` zapne v libs-runtime `OpaPolicyDecisionPointProducer`, který dodá klienta OPA sidecaru podle `opa.url`, `opa.path` a `opa.timeout-ms` (výchozí 500 ms). Čte se při buildu.
