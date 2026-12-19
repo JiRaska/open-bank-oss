@@ -20,6 +20,7 @@ import {
   type DeadlineRule, type GeneratedReport,
 } from '@/lib/regulatory/generatedReports'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { OverduePanel } from '@/components/regulatory/OverduePanel'
 
 type Report = Localized<(typeof REPORT_CATALOG)[number]>
 
@@ -642,6 +643,8 @@ export default function RegulatoryPage() {
           {t('Regulatorní povinnosti a jejich zdroje', 'Regulatory obligations and their sources')}
         </Link>
       </p>
+
+      <OverduePanel />
 
       {/* Summary */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '12px', marginBottom: '20px' }}>

@@ -56,9 +56,15 @@ class MoneyWireShapeIT {
     class IntakeEnabledProfile : QuarkusTestProfile {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "lending.intake.enabled" to "true",
-            "lending.intake.caller-principal" to "service-account-openbank-customer-edge",
+            "lending.intake.caller-principal" to EDGE_PRINCIPAL,
             "lending.intake.nominal-annual-rate" to "0.05",
         )
+
+        /** The caller the deployed service admits; `IntakeCallerManifestTest` holds it to the manifest. */
+        companion object {
+            const val EDGE_CLIENT = "openbank-edge"
+            const val EDGE_PRINCIPAL = "service-account-$EDGE_CLIENT"
+        }
     }
 
     class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
@@ -144,12 +150,12 @@ class MoneyWireShapeIT {
     }
 
     @Test
-    @TestSecurity(user = "service-account-openbank-customer-edge", roles = ["ROLE_OPERATOR"])
+    @TestSecurity(user = IntakeEnabledProfile.EDGE_PRINCIPAL, roles = ["ROLE_OPERATOR"])
     @OidcSecurity(
         claims = [
             Claim(key = "sub", value = "wire-it-customer-edge-subject"),
-            Claim(key = "azp", value = "openbank-customer-edge"),
-            Claim(key = "preferred_username", value = "service-account-openbank-customer-edge"),
+            Claim(key = "azp", value = IntakeEnabledProfile.EDGE_CLIENT),
+            Claim(key = "preferred_username", value = IntakeEnabledProfile.EDGE_PRINCIPAL),
         ],
     )
     fun `customer intake returns the same documented application Money response`() {
@@ -220,12 +226,12 @@ class MoneyWireShapeIT {
     }
 
     @Test
-    @TestSecurity(user = "service-account-openbank-customer-edge", roles = ["ROLE_OPERATOR"])
+    @TestSecurity(user = IntakeEnabledProfile.EDGE_PRINCIPAL, roles = ["ROLE_OPERATOR"])
     @OidcSecurity(
         claims = [
             Claim(key = "sub", value = "wire-it-other-client-subject"),
             Claim(key = "azp", value = "wire-it-other-client"),
-            Claim(key = "preferred_username", value = "service-account-openbank-customer-edge"),
+            Claim(key = "preferred_username", value = IntakeEnabledProfile.EDGE_PRINCIPAL),
         ],
     )
     fun `matching account name without the customer edge client cannot submit intake`() {

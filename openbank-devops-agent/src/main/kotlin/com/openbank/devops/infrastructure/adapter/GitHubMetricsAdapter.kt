@@ -16,6 +16,7 @@ import com.openbank.libs.security.EgressResponse
 import com.openbank.libs.security.SafeHttpClient
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.ConfigProvider
@@ -80,6 +81,8 @@ class GitHubMetricsAdapter(
             if (runs.isEmpty()) return null
             val failures = runs.count { it.conclusion == "failure" }
             failures.toDouble() / runs.size
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (ex: Exception) {
             log.warnf("GitHub CI failure-rate query failed: %s", ex.message)
             null
@@ -93,6 +96,8 @@ class GitHubMetricsAdapter(
             val body = get("/issues?labels=fleet-health&state=open&per_page=$ISSUES_PAGE") ?: return null
             objectMapper.readValue(body, Array<IssueItem>::class.java)
                 .count { it.pullRequest == null } // Issues API includes PRs; keep real issues only
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (ex: Exception) {
             log.warnf("GitHub fleet-health issues query failed: %s", ex.message)
             null

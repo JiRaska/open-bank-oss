@@ -10,14 +10,10 @@ import com.openbank.domestic.application.port.out.PaymentAdmissionWrites
 import com.openbank.domestic.application.workflow.DomesticPaymentRuns
 import com.openbank.domestic.application.workflow.PaymentHoldPolicy
 import com.openbank.domestic.domain.model.HoldDecision
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import io.quarkus.runtime.Startup
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import io.temporal.client.WorkflowClient
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -58,17 +54,15 @@ class PaymentHoldResolutionService(
     private val log = Logger.getLogger(PaymentHoldResolutionService::class.java)
 
     private fun record(paymentId: UUID, caseKey: String, decision: HoldDecision): HoldDecisionRecord =
-        VertxContextSupport.subscribeAndAwait {
-            CoroutineScope(Dispatchers.Unconfined).async {
-                writes.recordHoldDecision(
-                    paymentId = paymentId,
-                    caseKey = caseKey,
-                    caseKeyOfReview = { review -> PaymentHoldPolicy.caseKey(paymentId, review) },
-                    decision = decision,
-                    at = Instant.now(clock),
-                    expiresAfter = PaymentHoldPolicy.EXPIRY,
-                )
-            }.asUni()
+        runOnSafeVertxContext {
+            writes.recordHoldDecision(
+                paymentId = paymentId,
+                caseKey = caseKey,
+                caseKeyOfReview = { review -> PaymentHoldPolicy.caseKey(paymentId, review) },
+                decision = decision,
+                at = Instant.now(clock),
+                expiresAfter = PaymentHoldPolicy.EXPIRY,
+            )
         }
 
     /** True when the payment has a hold this decision was, or already had been, offered to. */

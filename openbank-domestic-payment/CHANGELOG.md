@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.9.4...domestic-payment-v1.10.0) (2026-12-19)
+
+
+### Features
+
+* **domestic-payment:** add durable operator approval backend ([#19054](https://github.com/JiRaska/open-bank-oss/issues/19054)) ([c845d98](https://github.com/JiRaska/open-bank-oss/commit/c845d98ce61649b1160d922f50615e480e36aca2))
+
 ## [1.9.4](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.9.3...domestic-payment-v1.9.4) (2026-12-15)
 
 
