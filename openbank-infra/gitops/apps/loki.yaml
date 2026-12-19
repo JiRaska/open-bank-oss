@@ -271,6 +271,8 @@ spec:
         sidecar:
           image:
             repository: kiwigrid/k8s-sidecar
+            tag: 2.14.3
+            digest: sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880
           # Watch for ConfigMaps labelled loki_rule=1 and drop them into the ruler's local
           # directory, so a log-based alert is a reviewed file in git like every PrometheusRule.
           rules:
