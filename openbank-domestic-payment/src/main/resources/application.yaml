@@ -215,9 +215,9 @@ mp:
       worker:
         enabled: false
 openbank:
-  # Four-eyes ApprovalStore (ADR-0155): BUILD-time switch for libs-runtime's
-  # RedisApprovalStoreProducer, which replaced this service's own ApprovalConfig. Removing it
-  # removes the ApprovalStore bean, and with it four-eyes.
+  # Build-time approval backend. Before rebuilding with postgres, quiesce governed requests and
+  # drain Redis approvals to expiry. Never run both backends concurrently or resume traffic with
+  # old Redis records after Postgres accepted claims.
   approval:
     store: redis
   # Opt in to the libs-runtime OPA sidecar PolicyDecisionPoint producer (replaces the

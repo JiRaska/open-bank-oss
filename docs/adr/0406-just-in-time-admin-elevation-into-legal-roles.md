@@ -1,0 +1,216 @@
+---
+date: 2026-12-13
+decision-status: proposed
+delivery-status: partial
+followup: "#18908 — slice 2 — protected accounts and funds release (account/balance services), forwarding the log into the ADR-0133 chain, approver inbox"
+authors: [jiri.raska]
+supersedes: []
+superseded-by: []
+delivery-repos: []
+tags: [authz, security, admin-ui, audit]
+summary: "An ADMIN may take over named ADR-0397 legal roles for a fixed 60-minute TTL with a reason and ticket, from a server-side record OPA vetoes via input; every use is hash-chain audited and alerted. Sandbox on, prod off by gate."
+---
+
+# ADR-0406 — Just-in-time admin elevation into legal roles
+
+## Context
+
+ADR-0397 D5 decided that legal data belongs to five legal roles and that `ADMIN` is deliberately
+absent (`openbank-admin-ui/src/lib/auth/roles.ts`: "ADMIN is deliberately absent (ADR-0397 D5;
+LegalInboxResource denies it)"). That is right for production and wrong for debugging and repair:
+in the sandbox the person fixing a stuck legal case is an administrator who holds no legal role,
+and the only way in today is to hand them a permanent Keycloak legal role, which is exactly the
+standing access D5 exists to prevent. This ADR is needed because no ADR decides a temporary,
+audited take-over of a role.
+
+Adjacent decisions and why they do not cover it (read from `docs/adr/DIGEST.md`):
+
+- **ADR-0047** limits a runtime control plane to break-glass *resilience* switches; it grants no
+  data access to a person.
+- **ADR-0224** bounds a staff MCP token to a *subset* of roles the person already holds; it never
+  adds a role the person lacks.
+- **ADR-0399** asks for a fresh passkey for declared actions; it raises assurance, not privilege.
+- **ADR-0268** is the precedent for a sandbox-only flag (`openbank.aml.auto-clear`) kept off
+  production; this ADR reuses its shape.
+- Searching the tree for an existing elevation / impersonation / JIT mechanism
+  (`git grep -iE "elevat|break.?glass|impersonat"` over `*.kt`, `*.rego`, `*.ts`) finds only the
+  agent kill switch and MCP break-glass *reviews*: nothing that grants a role for a time.
+
+The owner confirmed (2026-12-13) that the scope is ALL legal functions — legal-process, protected
+accounts, mailboxes and funds release — write included.
+
+## Decision
+
+### D1. Request
+
+A human `ROLE_ADMIN` calls `POST /api/v1/admin-elevations` on legal-process-service with a
+mandatory `reason` (20–2000 characters), a mandatory `ticketRef` (an issue `#123` or a ticket key
+`ABC-123`), the legal `roles` wanted and `access` = `READ` or `WRITE`. Anything missing or
+malformed is a 400. One open elevation per admin.
+
+### D2. Fixed TTL and scope
+
+The TTL is fixed by config (`openbank.authz.admin-elevation.ttl`, 60 minutes, capped at 60 — the
+service refuses to start with more). It starts at grant, not at request. Elevatable roles are
+`ROLE_LEGAL_INTAKE`, `_OFFICER`, `_APPROVER`, `_COUNSEL`, `_SUPERVISOR`; `legal:restricted` is
+never elevatable. `READ` reaches only `rules.yaml: admin_elevation.read_actions`; an unlisted
+action counts as a write (fail closed). Second-person approval is a per-environment flag
+(`openbank.authz.admin-elevation.require-approval`, default **true**): the request is then
+`PENDING_APPROVAL` until a *different* ADMIN approves it (maker ≠ checker, also a table CHECK).
+
+### D3. A server-side record, checked by OPA via input — never a Keycloak role
+
+The grant is a row in `legal_admin_elevation`, bound to the verified token's `sub` (the user id),
+never to `preferred_username`: a renamed or re-issued username never inherits an elevation, and
+the requester ≠ approver check compares `sub` too. A Quarkus `SecurityIdentityAugmentor` adds the
+record's roles to the request's identity only for a verified human ADMIN token with a live record.
+libs-runtime forwards the record as `attributes.admin_elevation_{id,expires_at,roles,access}`;
+these are set by in-process code from the service's own database, never from a header or claim.
+`rest.rego` denies elevated application actions when the policy configuration or elevation
+attributes are missing or invalid. It also checks the human admin identity, expiry, role scope,
+excluded actions and read-only access. The elevation lifecycle endpoints retain their ordinary
+authorization, so an administrator can end an elevation even when its policy data is unavailable.
+
+### D4. Audit and alert
+
+Every lifecycle step (`REQUESTED`, `APPROVED`, `GRANTED`, `ENDED`) and every request made under an
+elevation appends a row to `legal_admin_elevation_log` — actor, roles, access, reason, ticket,
+expiry, method, path — before the resource runs. The table is append-only (trigger) and SHA-256
+hash-chained (each row hashes its fields and its predecessor's hash, the ADR-0133 shape), so a
+rewritten row is detectable even by someone who can disable the trigger. Each append also advances
+the local V13 writer head and writes a byte-canonical commitment to `legal_admin_elevation_anchor_outbox`
+in the same transaction. A relay sends that payload to audit-service only after commit, outside any
+JDBC transaction; audit-service appends it to its ADR-0133 chain and advances an independent,
+strictly sequential watermark atomically. Verification recomputes the local chain and requires its
+head to equal that watermark: a missing, stale or different watermark is not intact. Consequently
+rewriting both local tables, or truncating the tail before V13 seeds its head from `max(seq)`, cannot
+legitimize deletion. No network call is made inside the append transaction, and verification retries
+an append/read race after confirming its local snapshot changed. The filter locks the
+grant row, verifies the caller and current grant, then records the audit event in the same
+transaction. It checks expiry again after the audit write, which can wait for the chain lock.
+Admission that follows revocation or expiry is refused (403), and an audit database failure
+returns 503. Requests admitted by this filter increment
+`openbank_legal_admin_elevation_requests_total{access}` before the resource authorization and
+handler run. An increase triggers `LegalAdminElevationInUse` at warning severity.
+
+Quarkus refuses a caller without the method's `@RolesAllowed` role before any request filter runs.
+Those attempts are recorded from the authorization-failure event, after the refusal. Nothing was
+served, so a failed write there is logged and cannot turn into a 503.
+
+A sequence number is the locked head plus one, so an append that rolls back leaves no gap.
+audit-service records every link it accepts: a redelivery of any of them is a no-op, and a
+different link at a used position is refused and goes to the dead-letter topic.
+
+### D5. Sandbox on, production off
+
+`openbank.authz.admin-elevation.enabled` defaults to `false`. The sandbox legal-process manifest
+sets it `true` (and approval `false`: the sandbox has one admin).
+
+The **runtime check is the authoritative control**. With the flag on, a service refuses to start
+unless `openbank.deployment-environment` is exactly the string `sandbox`. A missing or empty label,
+different case, surrounding whitespace or any other value is refused at boot. Elevation against
+production ISDS is refused too.
+
+The enforced gate `admin-elevation-prod-disabled` is **defence in depth**. It checks presence, not
+value: any file in the repository that mentions the flag or the label must be on the gate's
+explicit allowlist, and the configuration files on it are pinned to their exact text. Only
+`rules.yaml: admin_elevation.sandbox_manifests` may enable the flag.
+
+Neither control covers someone deliberately labelling a production deployment `sandbox` and
+enabling the flag there. That is left to review of the manifest and access to the cluster. The gate
+alone also cannot see configuration outside this repository, names assembled at run time, other
+encodings or compressed content; the runtime check still applies to those.
+
+**Reuse of the sandbox path.** The legal-process component is one plain manifest directory without
+a per-environment overlay, so the three settings (flag on, label `sandbox`, approval off) sit in it.
+Pointing another cluster at that path would enable elevation there and also satisfy the runtime
+check. Today one Argo CD application uses it. Before a second environment does, these three entries
+must move to a sandbox-only overlay or be removed; a comment beside them says so.
+
+### D6. Admin-ui
+
+An ADMIN sees a "Legal take-over" form (reason, ticket, roles, READ/WRITE) when the flag is on,
+and, while elevated, a banner on every page with a live countdown to expiry and an "End now"
+button. The console widens the legal pages only while the service reports a live elevation; the
+service remains the control.
+
+### D7. Tipping-off and AML stay excluded
+
+`legal:restricted` (criminal-seizure, FIU and other tipping-off bases) is not elevatable, and
+`rules.yaml: admin_elevation.excluded_actions` (today `legal.court-notification.unmatched.read`)
+is refused even under a WRITE elevation. See Open questions.
+
+**Restricted receipt visibility: a working default, not an owner decision.** This is the one place
+that states the rule; `restrictedAccess` in `LegalInboxResource.kt` implements it, and changing it
+means changing those two. In the legal inbox a receipt triaged as restricted is visible only to:
+
+1. a holder of `legal:restricted`. No realm role carries it yet, so today this admits nobody;
+2. `ROLE_LEGAL_COUNSEL` and `ROLE_LEGAL_SUPERVISOR`, until a realm role carries that permission;
+3. the person who triaged it as restricted: the same token `sub`, while holding
+   `ROLE_LEGAL_INTAKE` directly. Receipts triaged before the `sub` was recorded do not qualify.
+
+Rules 2 and 3 never apply under an admin elevation, nor to a triage made under one. For everyone
+else the receipt does not exist: 404, and absent from the list, its pages and their counts. Cases,
+replies and court notifications still require `legal:restricted` itself.
+
+## Open questions
+
+1. **Tipping-off and AML scopes (owner decision).** Should an elevation ever reach
+   `legal:restricted` or AML-sourced restrictions? Default here: no. Admitting them would need a
+   separate, stricter elevation (mandatory second approver in every environment, shorter TTL).
+   The owner should also confirm or replace the D7 rule for who sees a restricted receipt.
+2. ~~Should the log also be forwarded into audit-service's ADR-0133 chain?~~ Resolved by D4:
+   every post-V14 commitment is chained and watermarked there; legacy chains without an exact
+   independent watermark deliberately fail verification rather than being silently blessed.
+
+## Alternatives considered
+
+- **Temporary Keycloak role grant with a scheduled revoke.** Rejected: the role lives in the IdP,
+  is inherited by every token minted until revoke runs, survives a failed revoke job, and cannot
+  carry the reason or ticket into each OPA decision.
+- **A signed short-lived elevation token sent by the browser.** Rejected for slice 1: it needs a
+  signing key distributed to every verifying service and revocation is only by expiry; a server
+  record is revocable at once ("End now") and lives next to the data it unlocks. Revisit when the
+  elevation must span services (slice 2).
+- **Give ADMIN the legal roles permanently in the sandbox realm only.** Rejected: no reason, no
+  ticket, no expiry, no per-request audit, and the realm template then differs between
+  environments in a way nothing checks.
+
+## Consequences
+
+**Positive**
+- Debugging and repair no longer require standing legal access; every use is explainable from one
+  table.
+- The production posture of ADR-0397 D5 is unchanged and now gate-protected.
+
+**Negative**
+- READ scope is enforced by OPA, so it depends on `AUTHZ_ENFORCE=true` (true in the deployed
+  legal-process manifest); with enforcement advisory a READ elevation can write.
+- One extra indexed query per ADMIN request in legal-process while the flag is on.
+- Slice 1 covers legal-process only; protected accounts (account-service) and funds release need
+  the same augmentor there (slice 2).
+
+**Neutral**
+- Gate `admin-elevation-prod-disabled`, enforced.
+
+## Delivery check
+
+- `python3 .github/scripts/check-admin-elevation-prod-disabled.py` exits 0 on `main`.
+- `opa test openbank-libs/governance/policies openbank-infra/opa/policies openbank-infra/gitops/components/legal-process/legal_process_rest_ext*.rego`
+  passes, including `test_expired_elevation_is_denied` and `test_machine_can_never_request_elevation`.
+- `git grep -l AdminElevationAugmentor -- 'openbank-*/src/main'` lists legal-process today; slice 2
+  adds account-service and balance-service.
+
+## Compliance impact
+
+- PCI DSS: not applicable — no cardholder data is in the legal-process scope this ADR touches.
+- DORA: not applicable — no ICT incident or third-party process changes.
+- GDPR: access to personal data in legal cases becomes time-boxed and logged per request, which
+  supports the bank's accountability for that access.
+- PSD2: not applicable — no payment-service user interface changes.
+- CNB: not applicable — no prudential or reporting obligation changes.
+
+## References
+
+- ADR-0397 D5, ADR-0399, ADR-0224, ADR-0268, ADR-0133
+- `openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/elevation/`

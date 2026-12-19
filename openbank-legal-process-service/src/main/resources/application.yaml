@@ -34,7 +34,18 @@ quarkus:
         secret: ${OIDC_M2M_CLIENT_SECRET:}
       grant:
         type: client
+    audit-anchor:
+      auth-server-url: ${QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+      client-id: openbank-legal-process
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:}
+      grant:
+        type: client
   rest-client:
+    audit-service:
+      url: ${AUDIT_SERVICE_URL:http://localhost:8113}
+      connect-timeout: 3000
+      read-timeout: 10000
     ledger-service:
       url: ${LEDGER_SERVICE_URL:http://localhost:8101}
       connect-timeout: 3000
@@ -97,6 +108,11 @@ legal:
     backend: ${LEGAL_WORM_BACKEND:POSTGRES}
     # legal.worm.s3.bucket / legal.worm.s3.region (optional): required only for S3_OBJECT_LOCK.
 
+  admin-elevation:
+    relay:
+      enabled: ${LEGAL_ADMIN_ELEVATION_RELAY_ENABLED:true}
+      every: ${LEGAL_ADMIN_ELEVATION_RELAY_EVERY:1s}
+
   # ADR-0397 D2: projection of four-eyes confirmed restriction effects (ledger fence + topic).
   # Disabling stops every outbound projection; confirmed revisions stay in the outbox.
   restriction:
@@ -156,6 +172,16 @@ mp:
         key:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
     outgoing:
+      admin-elevation-audit-out:
+        connector: smallrye-kafka
+        topic: openbank.legal.admin-elevation.audit-chain
+        acks: all
+        enable:
+          idempotence: true
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
       # Stripped restriction snapshots (schema v1), keyed by restrictionId; account-service reads.
       restriction-snapshots-out:
         connector: smallrye-kafka
@@ -180,6 +206,15 @@ openbank:
   authz:
     opa-pdp-producer:
       enabled: true
+    # ADR-0406 JIT admin elevation into the legal roles. OFF unless the deployment turns it on,
+    # and the service then refuses to start outside the sandbox (AdminElevationSettings). The
+    # deployment label it checks is deliberately not declared in this file. The block below is
+    # pinned by the admin-elevation-prod-disabled gate. Approval by a second ADMIN is on unless
+    # turned off.
+    admin-elevation:
+      enabled: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED:false}
+      require-approval: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_REQUIRE_APPROVAL:true}
+      ttl: PT60M
 
 "%test":
   mp:
@@ -188,6 +223,8 @@ openbank:
         court-notification-events-in:
           connector: smallrye-in-memory
       outgoing:
+        admin-elevation-audit-out:
+          connector: smallrye-in-memory
         restriction-snapshots-out:
           connector: smallrye-in-memory
   quarkus:
@@ -228,6 +265,8 @@ openbank:
             certs: /mnt/internal-tls/ca.crt
         protocols: TLSv1.3
     rest-client:
+      audit-service:
+        tls-configuration-name: ledger-authority
       ledger-service:
         tls-configuration-name: ledger-authority
     http:

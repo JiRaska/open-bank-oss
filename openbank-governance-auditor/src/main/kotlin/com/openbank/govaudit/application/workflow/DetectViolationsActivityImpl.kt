@@ -13,12 +13,8 @@ import com.openbank.govaudit.domain.model.GovernanceCheckType
 import com.openbank.govaudit.domain.model.GovernanceFinding
 import com.openbank.govaudit.domain.model.MergedPullRequest
 import com.openbank.libs.domain.identifiers.Ids
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import java.math.BigDecimal
 import java.time.Instant
 
@@ -152,10 +148,7 @@ open class DetectViolationsActivityImpl(
         status = FindingStatus.OPEN,
     )
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 
     companion object {
         private const val SHA_PREFIX_LEN = 8

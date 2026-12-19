@@ -92,7 +92,7 @@ spec:
           containers:
             - name: reaper
               # Same image and pin as finops-scaledown: kubectl plus a real shell.
-              image: docker.io/alpine/k8s:1.34.12
+              image: docker.io/alpine/k8s:1.34.13
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
