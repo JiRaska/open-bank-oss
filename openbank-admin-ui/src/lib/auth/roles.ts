@@ -305,6 +305,11 @@ export const PERMISSIONS = {
   // to holders of this permission; everyone else sees the effect alone.
   "legal:restricted":       [ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
   "legal:admin-packs-view": [ROLES.LEGAL_SUPERVISOR, ROLES.LEGAL_COUNSEL],
+  // Admin just-in-time legal elevation (ADR-0397 D5 exception). The ONLY legal-area permission an
+  // ADMIN holds: it lets them REQUEST a time-boxed, audited take-over of named legal roles. It reads
+  // no legal data; while an elevation is live the console widens the admin's roles
+  // (src/lib/legal/elevation.ts) and legal-process-service decides and audits every call.
+  "legal:elevate":          [ROLES.ADMIN],
   "sanctions:view":       [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER],
   "sanctions:screen":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:manage":     [ROLES.ADMIN, ROLES.OPERATOR],
@@ -501,6 +506,8 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['legal:replies', ['/legal-process/replies']],
   ['legal:protected-read', ['/legal-process/protected-accounts']],
   ['legal:funds-view', ['/legal-process/funds-release']],
+  // Admin elevation BFF: request/end/approve an elevation; reads no legal data itself.
+  ['legal:elevate', ['/api/admin-elevation', '/system/legal-elevation']],
   ['sanctions:view', ['/sanctions']],
   ['compliance:view', [
     '/aml', '/fraud', '/disputes', '/consents', '/customer-360',

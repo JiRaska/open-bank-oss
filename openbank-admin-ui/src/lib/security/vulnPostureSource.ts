@@ -12,7 +12,7 @@ import {
   summarisePosture, foldFindings, rateByScore, COVERAGE_GRACE_S,
   type PromSample, type VexIndex, type PostureSummary, type Finding,
 } from './vulnPosture'
-import { parseZoneIndex, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary } from './vulnZones'
+import { parseZoneIndex, publicWorkloads, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary } from './vulnZones'
 import { parseFindingsFile, type FindingsRead } from './vulnFindingsFile'
 import { assessImpact, parseImpactIndex, placementsOf, type Impact, type ImpactIndex } from './vulnImpact'
 
@@ -141,7 +141,9 @@ async function loadPosture(now: number): Promise<PostureRead> {
   const counted = summary.state === 'ok' || summary.state === 'partial'
   const zix = counted ? await zoneIndex() : null
   const findings = counted && vulnerabilityRows ? foldFindings(vulnerabilityRows, vex, kev).findings : []
-  const ix = counted ? await impactIndex() : null
+  const impact = counted ? await impactIndex() : null
+  // The zone map is measured every few hours; the list in the impact index dates from its own run.
+  const ix = impact && zix ? { ...impact, exposed: publicWorkloads(zix) } : impact
   const zones = summariseZones({ vulnerabilityRows, runningContainers, podOwners, reportKeys, cronJobJobs }, vex, kev, zix, ix?.evidence, unratedRows)
   const places = ix && vulnerabilityRows ? placementsOf(vulnerabilityRows) : null
   const assessed = findings.map(f => ({ ...f, title: file?.titles.get(f.vulnId) || f.title, zones: zix ? zonesOfFinding(f, zix) : [], impact: ix && places ? assessImpact(f, places.get(f.vulnId) ?? [], ix) : null }))

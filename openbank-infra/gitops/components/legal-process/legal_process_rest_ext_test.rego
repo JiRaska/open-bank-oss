@@ -734,6 +734,75 @@ test_legal_court_notification_unmatched_read_denies_machine_with_role if {
 	not allow with input as legal_req(legal_machine(["ROLE_LEGAL_SUPERVISOR"]), "legal.court-notification.unmatched.read")
 }
 
+# --- ADR-0406 JIT admin elevation -------------------------------------------------------------
+admin := {"type": "HUMAN", "id": "admin-person", "service_account": false, "roles": ["ROLE_ADMIN"]}
+
+admin_machine := {"type": "HUMAN", "id": "service-account-openbank-services", "service_account": true, "client_id": "openbank-services", "roles": ["ROLE_ADMIN", "ROLE_LEGAL_OFFICER"]}
+
+elev_now := time.now_ns() / 1000000000
+
+elev_rules := {"elevatable_roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"], "read_actions": ["legal.case.inspect"], "excluded_actions": ["legal.court-notification.unmatched.read"]}
+
+elevated(roles, access, expires_at) := {"type": "HUMAN", "id": "admin-person", "service_account": false, "roles": array.concat(["ROLE_ADMIN"], roles)}
+
+elev_attrs(access, expires_at) := {"admin_elevation_id": "e-1", "admin_elevation_expires_at": expires_at, "admin_elevation_access": access, "admin_elevation_roles": ["ROLE_LEGAL_OFFICER"]}
+
+elev_req(p, action, attrs) := {"principal": p, "action": action, "resource": {"type": "legal", "id": "r1"}, "attributes": attrs}
+
+test_plain_admin_is_denied_legal_data if {
+	not allow with input as elev_req(admin, "legal.case.inspect", {}) with data.rules.admin_elevation as elev_rules
+}
+
+test_human_admin_may_request_elevation if {
+	allow with input as elev_req(admin, "legal.admin-elevation.request", {})
+}
+
+test_machine_can_never_request_elevation if {
+	not allow with input as elev_req(admin_machine, "legal.admin-elevation.request", {})
+}
+
+test_non_admin_cannot_request_elevation if {
+	not allow with input as elev_req(staff(["ROLE_LEGAL_OFFICER"]), "legal.admin-elevation.request", {})
+}
+
+test_live_write_elevation_reaches_a_legal_write if {
+	allow with input as elev_req(elevated(["ROLE_LEGAL_OFFICER"], "WRITE", 0), "legal.case.create", elev_attrs("WRITE", elev_now + 600))
+		with data.rules.admin_elevation as elev_rules
+}
+
+test_expired_elevation_is_denied if {
+	not allow with input as elev_req(elevated(["ROLE_LEGAL_OFFICER"], "WRITE", 0), "legal.case.inspect", elev_attrs("WRITE", elev_now - 1))
+		with data.rules.admin_elevation as elev_rules
+}
+
+test_expiry_less_elevation_is_denied if {
+	not allow with input as elev_req(elevated(["ROLE_LEGAL_OFFICER"], "WRITE", 0), "legal.case.inspect", {"admin_elevation_id": "e-1", "admin_elevation_access": "WRITE"})
+		with data.rules.admin_elevation as elev_rules
+}
+
+test_read_elevation_reads_but_cannot_write if {
+	allow with input as elev_req(elevated(["ROLE_LEGAL_OFFICER"], "READ", 0), "legal.case.inspect", elev_attrs("READ", elev_now + 600))
+		with data.rules.admin_elevation as elev_rules
+	not allow with input as elev_req(elevated(["ROLE_LEGAL_OFFICER"], "READ", 0), "legal.case.create", elev_attrs("READ", elev_now + 600))
+		with data.rules.admin_elevation as elev_rules
+}
+
+test_read_elevation_can_still_end_itself if {
+	allow with input as elev_req(elevated(["ROLE_LEGAL_OFFICER"], "READ", 0), "legal.admin-elevation.end", elev_attrs("READ", elev_now - 1))
+		with data.rules.admin_elevation as elev_rules
+}
+
+test_excluded_tipping_off_action_denied_even_when_elevated if {
+	attrs := object.union(elev_attrs("WRITE", elev_now + 600), {"admin_elevation_roles": ["ROLE_LEGAL_SUPERVISOR"]})
+	not allow with input as elev_req(elevated(["ROLE_LEGAL_SUPERVISOR"], "WRITE", 0), "legal.court-notification.unmatched.read", attrs)
+		with data.rules.admin_elevation as elev_rules
+}
+
+test_machine_with_elevation_attributes_is_denied if {
+	not allow with input as elev_req(admin_machine, "legal.case.inspect", elev_attrs("WRITE", elev_now + 600))
+		with data.rules.admin_elevation as elev_rules
+}
+
 # --- Restriction effects (ADR-0397 D2/D5) ---
 
 restriction_actions := {"legal.restriction.inspect", "legal.restriction.propose", "legal.restriction.confirm"}
@@ -772,4 +841,50 @@ test_generic_staff_cannot_touch_restrictions if {
 			not allow with input as legal_req(staff([role]), action)
 		}
 	}
+}
+
+test_elevation_fails_closed_for_invalid_config if {
+	request := elev_req(elevated(["ROLE_LEGAL_OFFICER"], "WRITE", 0), "legal.case.create", elev_attrs("WRITE", elev_now + 600))
+	every config in [
+		null,
+		json.remove(elev_rules, ["/excluded_actions"]),
+		object.union(elev_rules, {"excluded_actions": []}),
+		object.union(elev_rules, {"excluded_actions": ["legal.case.inspect"]}),
+		object.union(elev_rules, {"read_actions": {"legal.case.inspect": true}}),
+		object.union(elev_rules, {"read_actions": ["legal.case.inspect", " "]}),
+		object.union(elev_rules, {"elevatable_roles": ["ROLE_LEGAL_OFFICER", 42]}),
+	] {
+		not allow with input as request with data.rules.admin_elevation as config
+	}
+}
+
+test_elevation_fails_closed_for_malformed_attributes if {
+	p := elevated(["ROLE_LEGAL_OFFICER"], "WRITE", 0)
+	attrs := elev_attrs("WRITE", elev_now + 600)
+	every invalid in [
+		json.remove(attrs, ["/admin_elevation_id"]),
+		object.union(attrs, {"admin_elevation_id": ""}),
+		object.union(attrs, {"admin_elevation_id": false}),
+		object.union(attrs, {"admin_elevation_expires_at": "later"}),
+		object.union(attrs, {"admin_elevation_access": "OTHER"}),
+		json.remove(attrs, ["/admin_elevation_roles"]),
+		object.union(attrs, {"admin_elevation_roles": []}),
+		object.union(attrs, {"admin_elevation_roles": "ROLE_LEGAL_OFFICER"}),
+		object.union(attrs, {"admin_elevation_roles": ["ROLE_LEGAL_SUPERVISOR"]}),
+	] {
+		not allow with input as elev_req(p, "legal.case.inspect", invalid)
+			with data.rules.admin_elevation as elev_rules
+	}
+}
+
+test_invalid_config_preserves_staff_and_admin_end if {
+	allow with input as elev_req(staff(["ROLE_LEGAL_OFFICER"]), "legal.case.inspect", {})
+		with data.rules.admin_elevation as null
+	allow with input as elev_req(admin, "legal.admin-elevation.end", {"admin_elevation_id": false})
+		with data.rules.admin_elevation as null
+}
+
+test_unknown_lifecycle_action_is_not_granted_to_admin if {
+	not allow with input as elev_req(admin, "legal.admin-elevation.unknown", {})
+	not allow with input as elev_req(admin, "legal.admin-elevation.end.unknown", {})
 }
