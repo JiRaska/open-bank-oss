@@ -12,6 +12,9 @@ import java.util.Locale
 
 private const val SCALE = 2
 
+// The database keeps amounts as NUMERIC(19,2).
+private const val INTEGER_DIGITS = 17L
+
 @JvmInline
 value class Money private constructor(val amount: BigDecimal) : Comparable<Money> {
     init {
@@ -33,6 +36,8 @@ value class Money private constructor(val amount: BigDecimal) : Comparable<Money
         operator fun invoke(amount: String, currency: String): Money {
             require(currency == "CZK") { "PoC supports CZK only" }
             val value = BigDecimal(amount)
+            // Checked before any scaling: an exponent such as 1E+30000000 would expand to millions of digits.
+            require(value.precision() - value.scale().toLong() <= INTEGER_DIGITS) { "Money is too large" }
             // Rounding here would silently change what somebody typed; a calculation rounds before it gets here.
             require(value.stripTrailingZeros().scale() <= SCALE) { "Money has at most two decimal places" }
             return Money(value.setScale(SCALE))

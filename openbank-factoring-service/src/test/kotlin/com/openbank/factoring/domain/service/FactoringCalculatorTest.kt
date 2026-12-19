@@ -31,6 +31,13 @@ class FactoringCalculatorTest {
     }
 
     @Test
+    fun `an amount the database cannot hold is refused before it is expanded`() {
+        assertThrows<IllegalArgumentException> { Money.czk("1E+999999999") }
+        assertThrows<IllegalArgumentException> { Money.czk("100000000000000000") }
+        assertEquals("99999999999999999.99 CZK", Money.czk("99999999999999999.99").toString())
+    }
+
+    @Test
     fun `rounds once using currency minor units`() {
         val quote = FactoringCalculator.quote(Money.czk("100.05"), terms)
 

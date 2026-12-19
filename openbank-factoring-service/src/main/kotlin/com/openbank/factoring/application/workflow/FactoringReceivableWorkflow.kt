@@ -65,7 +65,8 @@ class FactoringReceivableWorkflowImpl : FactoringReceivableWorkflow {
             }
             // The server accepts a limited number of signals per run. The inbox is empty and PostgreSQL
             // holds every operation, so this run can end: signal-with-start opens the next one.
-            if (signals >= SIGNALS_PER_RUN && endsLongRuns()) return
+            // The inbox is read last: asking for the version can let a waiting signal in.
+            if (signals >= SIGNALS_PER_RUN && endsLongRuns() && pending.isEmpty()) return
         }
     }
 
