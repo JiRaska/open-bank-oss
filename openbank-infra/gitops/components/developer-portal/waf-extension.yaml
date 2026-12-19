@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Route-scoped Coraza WAF for developer.open-bank.tech (ADR-0324, ADR-0093).
+# The Composer module is loaded on the shared edge proxy first. This policy
+# attaches the blocking filter to THIS HTTPRoute only. Other hosts on the
+# Gateway stay unchanged.
+#
+# DNS STAYS ON NGINX. The HTTPRoute keeps
+# `external-dns.kubernetes.io/controller: gateway-api-cutover-pending`.
+# Move DNS only after --resolve against the Envoy NLB returns 403 for the
+# same SQLi/XSS probes nginx blocks today, and 200 for a normal GET.
+#
+# Local proof on the live proxy image (distroless Envoy 1.39.1) with Composer
+# 0.17.0 and GODEBUG=cgocheck=0: normal GET 200, SQLi 403, XSS 403. Without
+# cgocheck=0 the same filter aborted the proxy.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: developer-portal-waf
+  namespace: developer-portal
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: developer-portal
+  dynamicModule:
+    - name: composer
+      filterName: coraza-waf
+      config:
+        crs_version: lts
+        directives:
+          - Include @coraza.conf
+          - SecRuleEngine On
+          - SecResponseBodyAccess Off
+          - SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.paranoia_level=1"
+          - Include @crs-setup.conf
+          - Include @owasp_crs/*.conf

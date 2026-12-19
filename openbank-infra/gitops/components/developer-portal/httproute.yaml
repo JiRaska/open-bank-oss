@@ -15,10 +15,9 @@
 # keeps publishing the host from the Ingress. The Ingress remains the rollback.
 #
 # WAF. ingress.yaml enables ModSecurity + OWASP CRS in blocking mode. Envoy Gateway has
-# no native equivalent (ADR-0324). The replacement is Coraza via Composer, attached to
-# THIS route only after the module is loaded on the proxy. Until that filter is live
-# and proven, this route does NOT cut DNS. Rate limit, body cap, timeouts and response
-# headers are mapped; the WAF is the residual that blocks DNS.
+# no native equivalent (ADR-0324). waf-extension.yaml attaches blocking Coraza to THIS
+# route. Until --resolve proves the same SQLi/XSS blocks nginx returns, this route does
+# NOT cut DNS. Rate limit, body cap, timeouts and response headers are mapped.
 #
 # WHY ITS OWN CERTIFICATE. cert-manager runs with --enable-certificate-owner-ref, so
 # `developer-portal-tls` is owned by the Ingress. Deleting that Ingress after cutover

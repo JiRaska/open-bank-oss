@@ -32,10 +32,10 @@ Accepted on listener `https-developer-portal` and `--resolve` to the Envoy NLB s
 portal. That is not a cutover: the route stays `gateway-api-cutover-pending`, and DNS stays
 on nginx until a blocking WAF is attached to this route. The staged route maps rate limit,
 body cap, timeout and response headers. Envoy has no native ModSecurity. The replacement is
-Coraza via Composer, loaded on the shared proxy and then attached only to this HTTPRoute.
-Until that filter is live and proven, SQLi/XSS probes against the Envoy path still return
-200 while nginx returns 403. Cutting DNS over in that state would drop the injection
-control in the table above.
+Coraza via Composer, loaded on the shared proxy and attached only to this HTTPRoute
+(`waf-extension.yaml`). Until that filter is live and `--resolve` returns 403, SQLi/XSS
+probes against the Envoy path still return 200 while nginx returns 403. Cutting DNS
+over in that state would drop the injection control in the table above.
 
 ## Residual risk / follow-ups
 - Volumetric DDoS protection is ingress-level only (no managed CDN) — acceptable for sandbox.
