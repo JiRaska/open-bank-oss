@@ -209,7 +209,7 @@ spec:
         # reverse/approve/trigger). Bundle mounted from ledger-pension-co-opa-bundle ConfigMap
         # (gen-ledger-pension-co-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
