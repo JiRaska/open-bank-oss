@@ -1,0 +1,49 @@
+# Signature health and metrics use clamd VERSION, never document contents.
+# VERSION is ClamAV/<engine>/<database-version>/<database-build-time>.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clamav-health
+  namespace: party
+  labels:
+    app.kubernetes.io/name: clamav
+    app.kubernetes.io/part-of: party
+data:
+  signature-health.sh: |
+    #!/bin/sh
+    set -eu
+    version=$(printf 'VERSION\n' | nc -w 3 localhost 3310)
+    case "$version" in
+      ClamAV\ */*/*) ;;
+      *) exit 1 ;;
+    esac
+    database_time=${version#*/*/}
+    database_epoch=$(date -u -d "$database_time" +%s)
+    now=$(date -u +%s)
+    age=$((now - database_epoch))
+    [ "$age" -le 172800 ] && [ "$age" -ge -3600 ]
+  metrics-server.sh: |
+    #!/bin/sh
+    set -eu
+    while true; do
+      {
+        fresh=0
+        age=-1
+        version=$(printf 'VERSION\n' | nc -w 3 localhost 3310 2>/dev/null || true)
+        case "$version" in
+          ClamAV\ */*/*)
+            database_time=${version#*/*/}
+            if database_epoch=$(date -u -d "$database_time" +%s 2>/dev/null); then
+              age=$(($(date -u +%s) - database_epoch))
+              if [ "$age" -le 172800 ] && [ "$age" -ge -3600 ]; then fresh=1; fi
+            fi
+            ;;
+        esac
+        printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\nConnection: close\r\n\r\n'
+        printf '# HELP openbank_clamav_signature_fresh Whether clamd answers and its database is no more than 48 hours old.\n'
+        printf '# TYPE openbank_clamav_signature_fresh gauge\nopenbank_clamav_signature_fresh %s\n' "$fresh"
+        printf '# HELP openbank_clamav_signature_age_seconds Seconds between the clamd database build time and this observation; -1 means unavailable.\n'
+        printf '# TYPE openbank_clamav_signature_age_seconds gauge\nopenbank_clamav_signature_age_seconds %s\n' "$age"
+        # A client disconnect must not kill this long-lived sidecar through set -e.
+      } | nc -N -l -p 9101 || sleep 1
+    done

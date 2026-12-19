@@ -47,6 +47,11 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            # ADR-0407: raw clamd TCP endpoint, not HTTP. Same-namespace policy admits this workload only.
+            - name: OPENBANK_MALWARE_SCANNER_HOST
+              value: clamav.party.svc
+            - name: OPENBANK_MALWARE_SCANNER_PORT
+              value: "3310"
             # Parallel private-CA TLS listener for new east-west clients. HTTP/8111 remains for
             # existing callers until their independently reviewed migrations complete.
             - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES

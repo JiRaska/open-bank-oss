@@ -147,6 +147,9 @@ interface PartyDocumentFileRepository {
     /** Fetch by id, constrained to [partyId] to prevent cross-party reads. */
     suspend fun findByIdAndPartyId(id: UUID, partyId: UUID): PartyDocumentFile?
 
+    /** Targeted update of legacy scan evidence; never reinserts the application-assigned id. */
+    suspend fun updateScanEvidence(file: PartyDocumentFile): PartyDocumentFile
+
     /** GDPR Art. 17 — delete all document files for [partyId] as part of erasure. */
     suspend fun deleteByPartyId(partyId: UUID)
 }
