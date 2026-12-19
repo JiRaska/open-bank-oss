@@ -405,6 +405,28 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: iam
+    # developer.open-bank.tech (ADR-0324). Step 2 of the three-step cutover: the
+    # ReferenceGrant and HTTPRoute landed in #19452 and are live. This listener only
+    # attaches that route. DNS stays on nginx — the route still carries
+    # external-dns.kubernetes.io/controller: gateway-api-cutover-pending — until a
+    # blocking WAF is proven on this Gateway path. The certificate is
+    # developer-portal-edge-tls, admitted by the grant in developer-portal/httproute.yaml.
+    - name: https-developer-portal
+      protocol: HTTPS
+      port: 443
+      hostname: developer.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: developer-portal-edge-tls
+            namespace: developer-portal
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: developer-portal
     # api.open-bank.tech (ADR-0324 Phase 4). ONE host, FOUR namespaces: the accounts, balances,
     # payments and sanctions routes each live beside their Services, as the four nginx Ingresses
     # did. One certificate, `api-edge-tls`, declared in this namespace (api-edge-tls.yaml, landed
