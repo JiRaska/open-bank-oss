@@ -7,12 +7,8 @@ package com.openbank.devops.application.workflow
 
 import com.openbank.devops.application.port.out.GitHubMetricsPort
 import com.openbank.devops.application.port.out.PrometheusQueryPort
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 
 /**
@@ -94,8 +90,5 @@ open class CollectSignalsActivityImpl(
         mapOf("max_critical_alert_recurrence" to maxRecurrence)
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }

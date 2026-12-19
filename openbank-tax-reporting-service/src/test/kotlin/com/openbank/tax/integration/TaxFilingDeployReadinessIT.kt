@@ -16,8 +16,12 @@ import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import jakarta.inject.Inject
+import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import java.time.Clock
+import java.time.Instant
 
 /**
  * The first boot this service has ever had (#5760): it had never run in any environment, and no
@@ -36,7 +40,21 @@ import org.junit.jupiter.api.Test
 class TaxFilingDeployReadinessIT {
     class DeployReadinessProfile : QuarkusTestProfile
 
+    @Inject
+    lateinit var clock: Clock
+
     private val path = "/api/v1/tax/filings"
+
+    /**
+     * Every boot without its own clock must run on wall time. A test alternative that also carries
+     * `@Priority` is enabled for the whole module, not only for the profile that lists it, and then
+     * pins the time of every other test.
+     */
+    @Test
+    fun `the application runs on wall-clock time`() {
+        val before = Instant.now()
+        assertThat(clock.instant()).isBetween(before, Instant.now())
+    }
 
     @Test
     fun `anonymous caller is refused`() {

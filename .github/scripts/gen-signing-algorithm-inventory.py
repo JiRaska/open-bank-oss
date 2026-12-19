@@ -70,7 +70,9 @@ from urllib.parse import quote
 
 import yaml
 
-from gatelib import loads_all
+# The merge train runs the generators with PYTHONSAFEPATH=1, so name this directory explicitly.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from gatelib import loads_all  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT_REL = "openbank-admin-ui/signing-algorithm-inventory.json"

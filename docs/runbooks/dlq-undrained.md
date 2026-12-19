@@ -16,6 +16,12 @@ the records and the events they carried are lost without a trace.
 
 ## Steps
 
+0. **Get a temporary identity.** No standing principal may read a dead-letter topic. Add a
+   `KafkaUser` named `dlq-replay` in `openbank-infra/gitops/components/kafka/`, with Read and
+   Describe on the exact DLQ, Read, Describe and Delete on the `dlq-replay-` group prefix and, only
+   for an approved replay, Write and Describe on the exact original topic. Before adding a Write grant, list every consumer group of that topic.
+   Remove the file when the DLQ is closed. Argo CD does not prune it, so also run
+   `kubectl -n messaging delete kafkauser dlq-replay` and check that its Secret is gone.
 1. **Read the records.** Do not commit offsets while you read: use a throwaway consumer with no
    group, or a group you delete afterwards. Note the
    original topic, key and the failure headers the connector added (`dead-letter-reason`,

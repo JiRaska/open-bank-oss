@@ -11,13 +11,9 @@ import com.openbank.devops.domain.model.DevOpsFinding
 import com.openbank.devops.domain.model.FindingSeverity
 import com.openbank.devops.domain.model.FindingStatus
 import com.openbank.devops.domain.model.RemediationKind
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import io.temporal.activity.ActivityInterface
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
@@ -78,8 +74,5 @@ open class CpuOptimizationAdvisoryActivityImpl(
         repository.saveAdvisoryIfAbsent(finding)
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }

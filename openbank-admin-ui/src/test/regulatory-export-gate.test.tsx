@@ -227,8 +227,8 @@ describe('Regulatory export gate — the surface', () => {
   it('BLOCKS export, with a named reason, when a cell is a flagged data gap', async () => {
     await openPreview(async () => template({ cells: [cell({ isDataGap: true, gapReason: 'no capital GL accounts' })], hasDataGaps: true }))
 
-    const banner = await screen.findByTestId('export-blocked')
-    expect(banner).toHaveAttribute('data-block-reason', 'data_gaps')
+    // The banner also shows while loading (not_loaded), so wait for the final reason, not the banner.
+    await waitFor(() => expect(screen.getByTestId('export-blocked')).toHaveAttribute('data-block-reason', 'data_gaps'))
     expect(screen.getByRole('button', { name: /JSON/i })).toBeDisabled()
     expect(screen.getByRole('button', { name: /CSV/i })).toBeDisabled()
   })
@@ -236,8 +236,8 @@ describe('Regulatory export gate — the surface', () => {
   it('BLOCKS export when the data source is unreachable', async () => {
     await openPreview(async () => new Response(JSON.stringify({ error: 'upstream_unreachable' }), { status: 502, headers: { 'content-type': 'application/json' } }))
 
-    const banner = await screen.findByTestId('export-blocked')
-    expect(banner).toHaveAttribute('data-block-reason', 'source_unavailable')
+    // The banner also shows while loading (not_loaded), so wait for the final reason, not the banner.
+    await waitFor(() => expect(screen.getByTestId('export-blocked')).toHaveAttribute('data-block-reason', 'source_unavailable'))
     expect(screen.getByRole('button', { name: /JSON/i })).toBeDisabled()
   })
 
