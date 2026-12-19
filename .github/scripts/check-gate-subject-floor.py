@@ -113,6 +113,10 @@ NO_CORPUS = {
     # entry here that prints nothing at all about what it looked at.
     "openapi-version-not-taken",
 
+    # DIFF-SCOPED: most pull requests change no OpenVEX overlay, so zero is the
+    # ordinary case. The gate prints SUBJECTS= including zero.
+    "vex-product-ids",
+
     # DYNAMIC HOLD SET: zero held services is the desired steady state. The gate validates
     # the configured holds and the PR diff; a positive floor would prevent releasing the last hold.
     "deploy-hold-image-pins",

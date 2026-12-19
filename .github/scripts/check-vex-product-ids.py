@@ -83,6 +83,9 @@ def check(base: str) -> int:
     findings = []
     files = changed_vex_files(base)
     for path in files:
+        # A deleted overlay adds no statement. Reading it would crash the gate.
+        if not Path(path).is_file():
+            continue
         head = Path(path).read_text()
         for statement in changed_statements(git_show(base, path), head):
             for problem in problems(statement):
@@ -93,6 +96,7 @@ def check(base: str) -> int:
             print(f"  {finding}")
         print("Trivy ignores a verdict that does not name the product (#12175).")
         return 1
+    print(f"SUBJECTS={len(files)}")
     print(f"check-vex-product-ids: {len(files)} changed VEX file(s), new statements name their products")
     return 0
 
