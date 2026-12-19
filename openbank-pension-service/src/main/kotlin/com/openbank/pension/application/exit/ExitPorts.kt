@@ -165,10 +165,15 @@ class AnnuityStepPendingException(message: String, cause: Throwable? = null) : R
  */
 class AnnuityPaymentUnresolvedException(message: String, cause: Throwable? = null) :
     Conflict(
-        clientMessage = "The outcome of the payment is not recorded; repeating the request uses the same payment key",
+        clientMessage = UNRESOLVED_PAYMENT,
         internalDetail = message,
         cause = cause,
+        // The admin console shows `error`, as on the other annuity refusals.
+        legacyError = UNRESOLVED_PAYMENT,
     )
+
+private const val UNRESOLVED_PAYMENT =
+    "The outcome of the payment is not recorded; repeating the request uses the same payment key"
 
 data class ClaimantKyc(
     val name: String,

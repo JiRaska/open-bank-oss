@@ -457,7 +457,9 @@ class PensionActivityContextIT {
 
         given().header("Idempotency-Key", UUID.randomUUID().toString())
             .post("/api/v2/pension/operator/annuity-purchases/$payout/sync")
-            .then().statusCode(409).body("detail", containsString("is not recorded"))
+            .then().statusCode(409)
+            .body("detail", containsString("is not recorded"))
+            .body("error", containsString("is not recorded"))
         assertThat(purchaseRow(payout)).startsWith("CANCELLED|")
     }
 
