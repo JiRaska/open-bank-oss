@@ -6,6 +6,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { HOLE_BUDGET, VulnZoneMap, planHoles } from '@/components/security/VulnZones'
+import { hiddenHoles, holePlan } from '@/lib/security/vulnZoneScene'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 import type { GroupPosture, ZonePosture, ZoneSummary } from '@/lib/security/vulnZones'
 
@@ -43,6 +44,14 @@ it('keeps every present severity on the floor when the room is too full to draw 
   const tight = planHoles(group({ counts: { critical: 2, high: 2, medium: 12 }, unrated: 1 }))
   expect(tight.holes).toHaveLength(HOLE_BUDGET)
   expect(new Set(tight.holes.map(h => h.kind))).toEqual(new Set(['critical', 'high', 'medium', 'unrated']))
+})
+
+it('keeps every present severity when the small unplaced door can draw only six holes', () => {
+  const z = group({ counts: { critical: 2, high: 2, medium: 2 }, unrated: 1 })
+  const holes = holePlan(z, 6)
+  expect(holes).toHaveLength(6)
+  expect(new Set(holes.map(h => h.kind))).toEqual(new Set(['critical', 'high', 'medium', 'unrated']))
+  expect(hiddenHoles(z, 6)).toBe(1)
 })
 
 it('marks an unrated KEV hole and keeps the KEV count on an unrated door', () => {
@@ -91,6 +100,32 @@ it('does not drop an unplaced finding that does not fit on the small door', () =
   const door = screen.getByTestId('vuln-zone-map').querySelector('[data-zone="unplaced"]')!
   expect(door.querySelectorAll('[data-kind]')).toHaveLength(6)
   expect(door.textContent).toMatch(/\+1/)
+})
+
+it('keeps unrated findings visible on the unplaced door', () => {
+  render(<LanguageProvider initialLanguage="en"><VulnZoneMap
+    summary={summary([], zone('unplaced', { counts: { critical: 2, high: 2, medium: 2 }, unrated: 1 }))}
+    act={null} selected={null} onSelect={() => {}} /></LanguageProvider>)
+  const door = screen.getByTestId('vuln-zone-map').querySelector('[data-zone="unplaced"]')!
+  expect(door.textContent).toMatch(/1 unrated/)
+  expect(door.querySelector('[data-kind="unrated"]')).not.toBeNull()
+  expect(door.textContent).toMatch(/\+1/)
+})
+
+it('marks overflow and selected detail as lower bounds after a partial scan', () => {
+  render(<LanguageProvider initialLanguage="en"><VulnZoneMap
+    summary={summary([
+      zone('internet', { counts: { critical: 2, high: 4, medium: 6 }, unrated: 1, running: 4, scanned: 3 }),
+      zone('staff'),
+      zone('inside'),
+      zone('vault'),
+    ])}
+    act={null} selected="internet" onSelect={() => {}} /></LanguageProvider>)
+  const map = screen.getByTestId('vuln-zone-map')
+  expect(map.querySelector('[data-zone="internet"]')?.textContent).toMatch(/\+≥/)
+  expect(map.querySelector('[role="status"]')?.textContent).toMatch(/Unrated: 1/)
+  expect(map.querySelector('[role="status"]')?.textContent).toMatch(/Checked 3 of 4/)
+  expect(map.textContent).toMatch(/partial scan marks them as lower bounds/)
 })
 
 it('keeps unrated findings on a door that already has rated counts', () => {

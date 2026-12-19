@@ -69,11 +69,11 @@ function take(kind: HoleKind, n: number, into: Hole[]) {
  * Holes drawn in a room. Clean and unchecked rooms draw none: an empty floor after a
  * partial scan is not a safe floor, and a clean floor is not decorated with fake wells.
  */
-export function holePlan(z: GroupPosture): Hole[] {
+export function holePlan(z: GroupPosture, cap = HOLE_CAP): Hole[] {
   const state = sceneState(z)
   if (state === 'clean' || state === 'unchecked') return []
   const counts = { ...z.counts, unrated: z.unrated }
-  const holes = sampleKinds(counts, HOLE_CAP)
+  const holes = sampleKinds(counts, cap)
   const kev = z.kev && z.kev > 0 ? z.kev : 0
   let marked = 0
   for (const hole of holes) {
@@ -109,8 +109,8 @@ function sampleKinds(counts: Record<HoleKind, number>, cap: number): Hole[] {
   return holes
 }
 
-export function hiddenHoles(z: GroupPosture): number {
-  const drawn = holePlan(z).length
+export function hiddenHoles(z: GroupPosture, cap = HOLE_CAP): number {
+  const drawn = holePlan(z, cap).length
   const real = sceneState(z) === 'unrated' ? z.unrated : total(z) + z.unrated
   return Math.max(0, real - drawn)
 }

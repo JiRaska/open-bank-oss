@@ -201,20 +201,20 @@ function RoomCounts({ z, x, y, language, compact }: { z: GroupPosture; x: number
       <tspan dx="6" className={styles.countH}>H {ge}{z.counts.high}</tspan>
       <tspan dx="6" className={styles.countM}>M {ge}{z.counts.medium}</tspan>
       {!compact && kev && <tspan dx="6" className={styles.countK}>KEV {ge}{z.kev}</tspan>}
+      {!compact && z.unrated > 0 && <tspan dx="6" className={styles.countMuted}>{ge}{z.unrated} {language === 'cs' ? 'bez záv.' : 'unrated'}</tspan>}
     </text>
     {compact && kev && <text x={x} y={y + 14} textAnchor="middle" className={styles.countK}>KEV {ge}{z.kev}</text>}
   </>
 }
 
 function UnplacedRoom({ z, selected, language, onSelect }: { z: ZonePosture; selected: boolean; language: Language; onSelect: () => void }) {
-  const holes = holePlan(z)
-  const drawn = holes.slice(0, 6)
+  const drawn = holePlan(z, 6)
   const state = sceneState(z)
-  const real = state === 'unrated' ? z.unrated : z.counts.critical + z.counts.high + z.counts.medium + z.unrated
-  const hidden = Math.max(0, real - drawn.length)
+  const hidden = hiddenHoles(z, 6)
+  const ge = bound(z)
   const figure = ZONE_ATTACKER.unplaced
   const pressing = state === 'findings' || state === 'unrated'
-  return <g role="button" tabIndex={0} aria-pressed={selected} data-zone="unplaced" data-state={state} data-holes={holes.length} data-attacker="unplaced"
+  return <g role="button" tabIndex={0} aria-pressed={selected} data-zone="unplaced" data-state={state} data-holes={drawn.length} data-attacker="unplaced"
     aria-label={`${ZONE_TEXT.unplaced.name[language]}: ${describe(z, language).replaceAll('\n', '. ')}. ${figure.name[language]}`}
     className={selected ? styles.roomOn : styles.room} onClick={onSelect} onKeyDown={e => activate(e, onSelect)}>
     <rect x={doorX(0)} y={UNPLACED_Y} width="72" height="78" rx="7" />
@@ -232,7 +232,7 @@ function UnplacedRoom({ z, selected, language, onSelect }: { z: ZonePosture; sel
       const [hx, hy] = holeAt('unplaced', i, doorX(0), UNPLACED_Y, 72, 78)
       return <HoleMark key={i} hole={hole} x={hx} y={hy} />
     })}
-    {hidden > 0 && <text x={BOARD_W - 24} y={UNPLACED_Y + 40} textAnchor="end" className={styles.more}>+{hidden}</text>}
+    {hidden > 0 && <text x={BOARD_W - 24} y={UNPLACED_Y + 40} textAnchor="end" className={styles.more}>+{ge}{hidden}</text>}
   </g>
 }
 
@@ -291,7 +291,7 @@ export function VulnZoneMap({ summary, act, selected, onSelect }: {
             <text x={approachX(n) + (APPROACH - 6) / 2} y={220} textAnchor="middle" className={styles.outside}>{pressing
               ? t('zneužitelné', 'exploitable')
               : state === 'unchecked' ? t('neověřeno', 'unverified') : t('bez nálezu', 'no finding')}</text>
-            {hiddenHoles(z) > 0 && <text x={x + DOOR.w / 2} y={268} textAnchor="middle" className={styles.more}>+{hiddenHoles(z)}</text>}
+            {hiddenHoles(z) > 0 && <text x={x + DOOR.w / 2} y={268} textAnchor="middle" className={styles.more}>+{bound(z)}{hiddenHoles(z)}</text>}
             {state === 'clean' && <text x={x + DOOR.w / 2} y={268} textAnchor="middle" className={styles.intact}>{t('úplný sken', 'full scan')}</text>}
             {state === 'unchecked' && <text x={x + DOOR.w / 2} y={268} textAnchor="middle" className={styles.unknown}>{t('sken neúplný', 'scan incomplete')}</text>}
           </g>
@@ -313,8 +313,8 @@ export function VulnZoneMap({ summary, act, selected, onSelect }: {
       </ul>
     </div>
     <p className={styles.who}>{t(
-      'Dokud se otvory vejdou na dveře, každý je jeden nález. Při vyšším počtu ukazují poměr závažností a přesný počet zůstává v číslech. Dveře bez otvoru jsou bez nálezu jen po úplném skenu.',
-      'While the holes fit on the door, each one is a finding. Past that, the holes show the severity mix and the numbers stay exact. A door with no hole is free of findings only after a complete scan.')}</p>
+      'Dokud se otvory vejdou na dveře, každý je jeden nález. Při vyšším počtu ukazují poměr závažností a počet zůstává v číslech; při neúplném skenu je označený jako ≥. Dveře bez otvoru jsou bez nálezu jen po úplném skenu.',
+      'While the holes fit on the door, each one is a finding. Past that, the holes show the severity mix and the counts stay beside the door; a partial scan marks them as lower bounds. A door with no hole is free of findings only after a complete scan.')}</p>
     <div className={styles.cards}>{shownZones(summary).map(z => {
       const { icon: Icon, name, who } = ZONE_TEXT[z.id]
       return <button type="button" key={z.id} data-zone={z.id} aria-pressed={selected === z.id} className={styles.card} onClick={() => onSelect(selected === z.id ? null : z.id)}>
@@ -333,7 +333,7 @@ export function VulnZoneMap({ summary, act, selected, onSelect }: {
     })}</div>
     {zone && <div className={styles.detail} role="status">
       <strong>{ZONE_TEXT[zone.id].name[language]}</strong>: {ZONE_TEXT[zone.id].what[language]}{' '}
-      {describe(zone, language).split('\n')[1]}.
+      {describe(zone, language).split('\n').slice(1).join(' · ')}.
       {' '}{attackerLine(zone, language)}
       {act && <> {language === 'cs' ? 'Z toho řešit hned' : 'Of these, act now'}: <strong>{bound(zone)}{act[zone.id]}</strong>.</>}
       {zone.id === 'internet' && summary.audiences.length > 0 && <ul className={styles.split}>{summary.audiences.map(a => <li key={a.id}>
