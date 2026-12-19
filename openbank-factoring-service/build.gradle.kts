@@ -43,6 +43,12 @@ dependencies {
     testImplementation(libs.testcontainers.postgresql)
 }
 
+// Two test profiles start the application three times in one JVM; Gradle's default 512 MB runs out
+// and the next test hangs instead of failing.
+tasks.named<Test>("test") {
+    maxHeapSize = "2g"
+}
+
 kover {
     reports {
         verify {

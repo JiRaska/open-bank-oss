@@ -45,6 +45,7 @@ private const val AGING_LONG_MAX_DAYS = 90L
 private const val DILUTION_SCALE = 6
 private const val WORKER = "accounting-worker"
 private const val MAX_FAILURE_LENGTH = 500
+
 /** A recourse has none only when the reserve covers it exactly. */
 private val MAY_HAVE_NO_CUSTOMER_SIDE = setOf(AccountingKind.CREDIT_NOTE, AccountingKind.RECOURSE)
 private val COMPLETED_FUNDING = setOf(
