@@ -83,29 +83,25 @@ class KycServiceTest {
     }
 
     @Test
-    fun `approve counts an approved verdict`(): Unit = runBlocking {
+    fun `approveCase counts an approved verdict`(): Unit = runBlocking {
         val caseId = UUID.randomUUID()
         val existing = kycCase(id = caseId, checks = emptyList()).copy(status = KycCaseStatus.UNDER_REVIEW)
         coEvery { repo.findById(caseId) } returns existing
         coEvery { repo.update(any<KycCase>(), any()) } answers { firstArg<KycCase>() }
-        // No status/risk change ⇒ the service must take the event-FREE overload (no event is due).
-        coEvery { repo.update(any<KycCase>()) } answers { firstArg<KycCase>() }
 
-        service.approve(caseId, "operator-1")
+        service.approveCase(caseId, "operator-1", "all documents verified")
 
         verify(exactly = 1) { metrics.kycVerdict("individual", "approved") }
     }
 
     @Test
-    fun `reject counts a rejected verdict`(): Unit = runBlocking {
+    fun `rejectCase counts a rejected verdict`(): Unit = runBlocking {
         val caseId = UUID.randomUUID()
         val existing = kycCase(id = caseId, checks = emptyList()).copy(status = KycCaseStatus.UNDER_REVIEW)
         coEvery { repo.findById(caseId) } returns existing
         coEvery { repo.update(any<KycCase>(), any()) } answers { firstArg<KycCase>() }
-        // No status/risk change ⇒ the service must take the event-FREE overload (no event is due).
-        coEvery { repo.update(any<KycCase>()) } answers { firstArg<KycCase>() }
 
-        service.reject(caseId, "operator-1", "documents invalid")
+        service.rejectCase(caseId, "operator-1", "documents invalid")
 
         verify(exactly = 1) { metrics.kycVerdict("individual", "rejected") }
     }
@@ -306,7 +302,14 @@ class KycServiceTest {
                 any(),
             )
         }
-        coVerify(exactly = 1) { repo.update(any<KycCase>(), match<KycEvent> { it.eventType == "KYC_CASE_APPROVED" }) }
+        coVerify(exactly = 1) {
+            repo.update(
+                any<KycCase>(),
+                match<KycEvent> {
+                    it.eventType == "KYC_CASE_APPROVED" && it.envelope["decisionOrigin"] == "AUTHENTICATED_REVIEWER"
+                },
+            )
+        }
         verify(exactly = 1) { metrics.kycVerdict("individual", "approved") }
     }
 
@@ -356,7 +359,14 @@ class KycServiceTest {
                 any(),
             )
         }
-        coVerify(exactly = 1) { repo.update(any<KycCase>(), match<KycEvent> { it.eventType == "KYC_CASE_REJECTED" }) }
+        coVerify(exactly = 1) {
+            repo.update(
+                any<KycCase>(),
+                match<KycEvent> {
+                    it.eventType == "KYC_CASE_REJECTED" && it.envelope["decisionOrigin"] == "AUTHENTICATED_REVIEWER"
+                },
+            )
+        }
         verify(exactly = 1) { metrics.kycVerdict("individual", "rejected") }
     }
 

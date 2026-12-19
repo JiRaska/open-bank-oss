@@ -33,7 +33,8 @@ info:
   # 1.57.0 -> 1.58.0: independent read/proposal consent, explicit refresh inactivity policy and
   # additive optional JKT on proposal status. The grant lifetime keeps its lifecycle enum; the
   # approved profile is the additive consentProfile. New hosted activation requires 30 idle days.
-  version: 1.58.0
+  # 1.58.0 -> 1.59.0: PUT and DELETE approval-groups/{id} document the 403 they answer (#19315).
+  version: 1.59.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -508,6 +509,7 @@ paths:
       responses:
         '200': { description: Approval group revised }
         '400': { description: Invalid roster or SCA }
+        '403': { description: No verified authority to act for the group owner }
         '409': { description: expectedRevision is stale }
     delete:
       tags: [Approval groups]
@@ -515,6 +517,7 @@ paths:
       parameters: [{ $ref: '#/components/parameters/CustomerActorPartyId' }]
       responses:
         '200': { description: Approval group deactivated }
+        '403': { description: No verified authority to act for the group owner }
   /api/v1/delegation-role-presets:
     get:
       tags: [Delegation role presets]

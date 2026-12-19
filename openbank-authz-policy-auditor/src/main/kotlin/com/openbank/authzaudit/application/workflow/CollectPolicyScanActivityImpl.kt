@@ -7,12 +7,8 @@ package com.openbank.authzaudit.application.workflow
 
 import com.openbank.authzaudit.application.port.out.PolicyScanPort
 import com.openbank.authzaudit.domain.model.AuthzPolicySnapshot
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 
 @ApplicationScoped
@@ -25,8 +21,5 @@ open class CollectPolicyScanActivityImpl(private val policyScan: PolicyScanPort)
         policyScan.scan()
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }

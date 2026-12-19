@@ -1,5 +1,37 @@
 # Changelog
 
+## [6.1.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.0.0...admin-ui-v6.1.0) (2026-12-19)
+
+
+### Features
+
+* **admin-ui:** add the declined credit review queue ([#19338](https://github.com/JiRaska/open-bank-oss/issues/19338)) ([732ead5](https://github.com/JiRaska/open-bank-oss/commit/732ead5215069488a0e674f9a710bd50fe05baed)), closes [#15751](https://github.com/JiRaska/open-bank-oss/issues/15751)
+* **admin-ui:** refresh the vulnerability zone map on a schedule ([#19348](https://github.com/JiRaska/open-bank-oss/issues/19348)) ([4c8ce09](https://github.com/JiRaska/open-bank-oss/commit/4c8ce09b9bc412fbb54346b1b4344f63c937a1ae))
+* **admin-ui:** show vulnerabilities by zone and impact, and limit the detail ([#19335](https://github.com/JiRaska/open-bank-oss/issues/19335)) ([f3ebf8c](https://github.com/JiRaska/open-bank-oss/commit/f3ebf8cc0cff93a979f038cb49659d08ec278498))
+
+
+### Security
+
+* **legal-process:** just-in-time admin elevation into legal roles (ADR-0406) ([#18805](https://github.com/JiRaska/open-bank-oss/issues/18805)) ([49e3185](https://github.com/JiRaska/open-bank-oss/commit/49e31850d195b704b76f5f9b9e1cca19d25238a3))
+
+## [6.0.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v5.0.1...admin-ui-v6.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **regulatory:** POST /api/v1/finrep/submissions/{id}/submit on a PACKAGED return now answers 409 NOT_APPROVED; it must be approved by a different person first. A return packaged before V2 has no frozen content and must be packaged again.
+
+### Features
+
+* **libs,account:** accept the v2 product IR key and enforce its ML-DSA-87 half (ADR-0403 D5) ([#19237](https://github.com/JiRaska/open-bank-oss/issues/19237)) ([161dc9d](https://github.com/JiRaska/open-bank-oss/commit/161dc9df6b3ad1f3d7764350fc5f6c4f115c6b4c))
+* **regulatory:** [#19214](https://github.com/JiRaska/open-bank-oss/issues/19214) follow-ups: §38d four-eyes, FINREP VALIDATION_FAILED, report forms ([#19231](https://github.com/JiRaska/open-bank-oss/issues/19231)) ([c28c627](https://github.com/JiRaska/open-bank-oss/commit/c28c627bb0131a96997122df38e54b241b9e5ec1))
+* **vuln-intel-watcher:** add the vuln-intel-watcher agent (ADR-0408 S4) ([#19216](https://github.com/JiRaska/open-bank-oss/issues/19216)) ([f664b39](https://github.com/JiRaska/open-bank-oss/commit/f664b399db24605696368386580ffecaf61cc4ea))
+
+
+### Bug Fixes
+
+* **admin-ui:** show overdue filings and readable values in the submission register ([#19310](https://github.com/JiRaska/open-bank-oss/issues/19310)) ([cd103b5](https://github.com/JiRaska/open-bank-oss/commit/cd103b55187656086ddbfdd64eebd93c5b9f7715))
+
 ## [5.0.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v5.0.0...admin-ui-v5.0.1) (2026-12-18)
 
 

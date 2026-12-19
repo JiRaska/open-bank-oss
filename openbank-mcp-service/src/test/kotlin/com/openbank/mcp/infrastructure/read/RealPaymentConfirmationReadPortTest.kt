@@ -6,9 +6,9 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.mcp.application.port.out.ConsentContext
 import jakarta.enterprise.inject.Vetoed
-import jakarta.ws.rs.NotFoundException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.jboss.resteasy.reactive.ClientWebApplicationException
 import org.junit.jupiter.api.Test
 import java.util.UUID
 
@@ -127,11 +127,11 @@ private class FakeSepaPaymentServiceClient(private val byId: Map<UUID, JsonNode>
 
     override fun getPayment(paymentId: UUID): JsonNode {
         called = true
-        return byId[paymentId] ?: throw NotFoundException()
+        return byId[paymentId] ?: throw ClientWebApplicationException(404)
     }
 }
 
 @Vetoed
 private class FakeDomesticPaymentServiceClient(private val byId: Map<UUID, JsonNode>) : DomesticPaymentServiceClient {
-    override fun getPayment(paymentId: UUID): JsonNode = byId[paymentId] ?: throw NotFoundException()
+    override fun getPayment(paymentId: UUID): JsonNode = byId[paymentId] ?: throw ClientWebApplicationException(404)
 }

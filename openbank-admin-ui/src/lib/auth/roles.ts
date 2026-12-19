@@ -106,6 +106,7 @@ export const PERMISSIONS = {
   // Credit-risk console (ADR-0230 D1): the same set CreditRiskResource admits — the desk that may
   // read the ADR-0214 evidence bundle, and nobody wider (it exposes every applicant's income).
   "lending:risk:view":          [ROLES.ADMIN, ROLES.COMPLIANCE, ROLES.CREDIT_RISK, ROLES.LENDING_OFFICER],
+  "lending:decline-review:manage": [ROLES.ADMIN, ROLES.CREDIT_RISK],
   // Balance sheet & risk (#10618). Reads mirror RiskResource/CurveSetResource's class-level
   // @RolesAllowed minus OPERATOR/API — the section belongs to the two departments and ADMIN. The
   // writes mirror the method-level @RolesAllowed on POST /snapshots and POST /curve-sets: FINANCE
@@ -304,6 +305,11 @@ export const PERMISSIONS = {
   // to holders of this permission; everyone else sees the effect alone.
   "legal:restricted":       [ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
   "legal:admin-packs-view": [ROLES.LEGAL_SUPERVISOR, ROLES.LEGAL_COUNSEL],
+  // Admin just-in-time legal elevation (ADR-0397 D5 exception). The ONLY legal-area permission an
+  // ADMIN holds: it lets them REQUEST a time-boxed, audited take-over of named legal roles. It reads
+  // no legal data; while an elevation is live the console widens the admin's roles
+  // (src/lib/legal/elevation.ts) and legal-process-service decides and audits every call.
+  "legal:elevate":          [ROLES.ADMIN],
   "sanctions:view":       [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER],
   "sanctions:screen":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:manage":     [ROLES.ADMIN, ROLES.OPERATOR],
@@ -424,6 +430,9 @@ export const PERMISSIONS = {
   // The expert matrix lists every measured certificate by namespace, name and issuer. That
   // is a reconnaissance map of the estate, so it stays with the roles that operate it.
   "keys:expert":              [ROLES.ADMIN, ROLES.OPERATOR],
+  // Which zone holds an open critical, and which CVE in which workload, tells an attacker where
+  // to start: same audience as keys:expert. Everyone else sees only the estate-wide counts.
+  "vulns:detail":             [ROLES.ADMIN, ROLES.OPERATOR],
   // Docs
   "docs:view":                [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER, ROLES.COMPLIANCE, ROLES.PAYMENTS, ROLES.AUDITOR],
   // Settings — demo user is blocked
@@ -446,10 +455,11 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
  * be stricter than `/system` without an exception in a page component.
  *
  * A prefix maps to one permission, or to an OR-set admitting the route with ANY member.
- * Two OR-sets exist today, both ADR-0285 D6: /communication/edit hosts the maker AND
+ * ADR-0285 D6 uses OR-sets for /communication/edit, which hosts the maker AND
  * checker sections of the style editor, and /approvals/communication is the checker's
  * four-eyes workbench — in both, requiring the queue/view permission alone would wall
- * ROLE_COMMS_APPROVER out of the only pages their publish decision lives on.
+ * ROLE_COMMS_APPROVER out of the only pages their publish decision lives on. Credit Risk
+ * also needs to follow the decline review queue's link to application evidence.
  */
 const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[], readonly string[]]> = [
   ['dashboard:view', ['/dashboard']],
@@ -496,6 +506,8 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['legal:replies', ['/legal-process/replies']],
   ['legal:protected-read', ['/legal-process/protected-accounts']],
   ['legal:funds-view', ['/legal-process/funds-release']],
+  // Admin elevation BFF: request/end/approve an elevation; reads no legal data itself.
+  ['legal:elevate', ['/api/admin-elevation', '/system/legal-elevation']],
   ['sanctions:view', ['/sanctions']],
   ['compliance:view', [
     '/aml', '/fraud', '/disputes', '/consents', '/customer-360',
@@ -515,6 +527,8 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['referral:program:create', ['/campaigns/referrals/new']],
   ['lending:compliance:view', ['/lending/compliance-packs']],
   ['lending:risk:view', ['/lending/risk']],
+  ['lending:decline-review:manage', ['/lending/decline-reviews']],
+  [['payments:view', 'lending:decline-review:manage'], ['/lending/applications']],
   ['balance-sheet:view', ['/balance-sheet']],
   ['ledger-backfill:view', ['/balance-sheet/ledger-backfill']],
   ['treasury:view', ['/treasury']],
@@ -532,8 +546,9 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['settlements:view', ['/settlements']],
   // Longest-prefix-wins: beats the bare '/security' system:view entry below.
   ['keys:view', ['/security/keys', '/api/security/keys']],
+  ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings']],
   ['system:view', [
-    '/api/platform-versions', '/api/security/vulns/findings', '/api/finops', '/api/test-intelligence',
+    '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
     '/security', '/system',
   ]],

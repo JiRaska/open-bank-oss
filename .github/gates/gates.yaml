@@ -4734,6 +4734,34 @@ gates:
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-step-up-actions.py"]
 
+  # JIT admin elevation into the legal roles (ADR-0406 D5). Defence in depth: any file mentioning
+  # the flag or the sandbox label must be on the gate's allowlist, and configuration files are
+  # pinned to exact text. The authoritative control is the service's refusal to boot outside the
+  # sandbox.
+  - id: admin-elevation-prod-disabled
+    name: "admin legal elevation is off outside the declared sandbox manifests (ADR-0406, enforced)"
+    group: registry
+    mode: enforced
+    rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the runtime refusal to boot is the control, and this gate makes any change to the flag or label visible in review."
+    review_after: "2027-06-30"
+    verified: >-
+      The repository and 59 self-test cases passed on 2026-12-18. Every bypass found in review is a
+      must-flag case. Removing the allowlist check, the pins, the outside-the-pin check, the
+      symlink check, the env patch check, the escape and NUL handling, the stale-entry check, the
+      infra pin requirement, the runtime control check or the sandbox manifest cross-check turns the
+      matching cases red.
+    budget_seconds: 20
+    min_subjects: 11                     # allowlisted files mentioning the flag or the label
+    run: |
+      python3 .github/scripts/check-admin-elevation-prod-disabled.py
+    selftest: python3 .github/scripts/check-admin-elevation-prod-disabled.py --self-test
+    selftest_expect: pass
+    selftest_inputs:
+      - ".github/scripts/check-admin-elevation-prod-disabled.py"
+      - "openbank-infra/gitops/components/legal-process/legal-process-service.yaml"
+      - "openbank-legal-process-service/src/main/resources/application.yaml"
+      - "openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/elevation/AdminElevationSettings.kt"
+
   # Admin-ui IAOps governance snapshot drift (ADR-0029 D3 / ADR-0031).
   # openbank-admin-ui/ai-governance-snapshot.json is DERIVED from curated rollout prose
   # plus machine-checkable repo facts (agents.yaml, prompt-registry coverage, evals

@@ -59,6 +59,17 @@ interface DomesticPaymentRepository {
     suspend fun update(payment: DomesticPayment, outboxMessage: OutboxMessage): DomesticPayment
 
     /**
+     * [update] for a change that spent a four-eyes approval: [consumedApprovalId] is recorded in the
+     * same transaction, next to the event and not in its payload. An approval that was spent without
+     * such a record changed nothing.
+     */
+    suspend fun updateUnderApproval(
+        payment: DomesticPayment,
+        outboxMessage: OutboxMessage,
+        consumedApprovalId: UUID,
+    ): DomesticPayment = throw UnsupportedOperationException("This repository does not record consumed approvals")
+
+    /**
      * Set or clear the scheme-dispatch marker on [paymentId] (#4218).
      *
      * A non-null [dispatchedAt] records that a `pacs.008` is about to be handed to the scheme. It
