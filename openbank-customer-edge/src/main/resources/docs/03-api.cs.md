@@ -170,6 +170,8 @@ Edge vrací malé JSON chybové obálky tvaru `{"error":"…"}`, které sám gen
 
 **Žádné.** Edge je bezstavová proxy — nevlastní outbox a nepublikuje doménové události. Audit-relevantní události vydávají upstream služby, které volá (account, payment, sca, party).
 
+Publikuje však zákaznické auditní a telemetrické záznamy popsané v `openbank-contracts/openbank-customer-edge/asyncapi.yaml`. Zákaznické auditní události (`openbank.customer.audit`) mají PLOCHÉ tělo popsané schématem `AuditEvent` s `eventId` vytvářeným producentem. Streamy credit-funnel, onboarding-funnel a feedback používají vlastní obálky (`CreditFunnelEnvelope`, `OnboardingFunnelEnvelope`, `FeedbackEnvelope`, postavené na `AnalyticsEnvelope`). `EdgeAsyncApiPublisherSchemaTest` hlídá, že každá zpráva AsyncAPI projde validací proti schématu, na které odkazuje, když ji vydá skutečný publisher.
+
 ## Verzování
 
 - **Zákaznická verze API v URL** (`/customer/v1`). OpenAPI `info.version` (`1.88.0`) je osa API kontraktu (ADR-0048), nezávislá na release verzi `version.txt` (`0.9.0`).
