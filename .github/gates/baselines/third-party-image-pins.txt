@@ -154,6 +154,7 @@
 1 openbank-infra/gitops/components/sdd/sdd-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/statements/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/statements/statement-service.yaml|openpolicyagent/opa
+1 openbank-infra/gitops/components/tax-reporting/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/tax-reporting/tax-reporting-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/temporal/temporal-helmrelease.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/temporal/temporal-helmrelease.yaml|helm:spec.source.helm.server.image
