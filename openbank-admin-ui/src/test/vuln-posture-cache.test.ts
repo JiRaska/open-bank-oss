@@ -41,7 +41,7 @@ it('shares one read for five minutes and carries the title', async () => {
   const calls = promQuery.mock.calls.length
   expect(a).toBe(b)
   expect(a.summary).toMatchObject({ state: 'ok', counts: { critical: 1, high: 1 }, unrated: 1 })
-  expect(a.findings.map(f => [f.vulnId, f.title])).toEqual([['CVE-2', null], ['CVE-1', 'A title']])
+  expect(a.findings.map(f => [f.vulnId, f.title, f.unrated ?? false, f.kev])).toEqual([['CVE-2', null, false, false], ['CVE-1', 'A title', false, false], ['CVE-3', null, true, false]])
   expect(await readPosture(NOW + 299_000)).toBe(a)
   expect(promQuery.mock.calls.length).toBe(calls)
 })
@@ -117,7 +117,7 @@ it('takes what is public from the zone map, not from the older impact index', as
     const { readPosture } = await import('@/lib/security/vulnPostureSource')
     return (await readPosture(NOW)).findings.map(f => f.impact?.exposed)
   }
-  expect(await readWith('internet')).toEqual([true, true])
-  expect(await readWith('vault')).toEqual([false, false])
-  expect(await readWith(null)).toEqual([true, true])
+  expect(await readWith('internet')).toEqual([true, true, true])
+  expect(await readWith('vault')).toEqual([false, false, false])
+  expect(await readWith(null)).toEqual([true, true, true])
 })

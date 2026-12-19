@@ -33,7 +33,10 @@ MATERIALIZED_VIEW = re.compile(
 )
 TABLE = re.compile(rf"^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+({OBJECT})\b", re.I)
 DATABASE = re.compile(r"^CREATE\s+DATABASE\s+IF\s+NOT\s+EXISTS\s+openbank_analytics$", re.I)
-ALTER = re.compile(rf"^ALTER\s+TABLE\s+({OBJECT})\s+ADD\s+(?:COLUMN|INDEX)\s+IF\s+NOT\s+EXISTS\s+", re.I)
+ALTER_ADD = re.compile(rf"^ALTER\s+TABLE\s+({OBJECT})\s+ADD\s+(?:COLUMN|INDEX)\s+IF\s+NOT\s+EXISTS\s+", re.I)
+ALTER_TTL = re.compile(rf"^ALTER\s+TABLE\s+({OBJECT})\s+MODIFY\s+TTL\s+(.+)$", re.I)
+PRODUCTION_EVIDENCE = "openbank_analytics.production_delivery_evidence"
+PRODUCTION_EVIDENCE_TTL = "todatetime(exposed_at) + interval 13 month"
 REFERENCE = re.compile(rf"\b({OBJECT})\b", re.I)
 
 
@@ -176,6 +179,7 @@ def compile_plan(root: Path) -> list[tuple[str, str]]:
     if len(set(versions)) != len(versions):
         raise PlanError("duplicate migration versions")
     prerequisites, tables, views, historical_views = [], {}, {}, set()
+    reconciliations = []
     campaign_history = set()
     database = None
 
@@ -229,7 +233,16 @@ def compile_plan(root: Path) -> list[tuple[str, str]]:
             tables[name] = origin
             prerequisites.append((origin, sql))
             return
-        match = ALTER.match(body)
+        match = ALTER_TTL.fullmatch(body)
+        if match:
+            name = match[1].lower()
+            ttl = re.sub(r"\s+", " ", match[2].strip()).lower()
+            if (not supplemental or origin != SUPPLEMENTS[0] or name != PRODUCTION_EVIDENCE
+                    or tables.get(name) != origin or ttl != PRODUCTION_EVIDENCE_TTL):
+                raise PlanError("unsupported supplemental TTL alteration")
+            reconciliations.append((origin, sql))
+            return
+        match = ALTER_ADD.match(body)
         if match and match[1].lower() in tables:
             if top_level_commas(body[match.end():]) or re.search(r"\b(?:DROP|DELETE|UPDATE|MODIFY|CLEAR|RENAME|MATERIALIZE)\b", unquoted(body[match.end():]), re.I):
                 raise PlanError("unsupported trailing ALTER action")
@@ -269,7 +282,7 @@ def compile_plan(root: Path) -> list[tuple[str, str]]:
                 progressed = True
         if not progressed:
             raise PlanError(f"cyclic view dependencies: {sorted(pending)}")
-    return prerequisites + ordered
+    return prerequisites + ordered + reconciliations
 
 
 def plan_files(root: Path) -> dict[str, str]:

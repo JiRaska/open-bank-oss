@@ -31,8 +31,9 @@ needs the debtor's signed document and is confirmed by a second identity.
 the debtor's withdrawal. These are explicit `account.protected.read`, `.request`, and `.withdraw`
 grants; the protected read remains excluded from the generic operator/admin read rule. Front-line
 staff cannot record the court notice, propose or decide an opening, or decide a withdrawal.
-Those evidence and decision duties remain with the legal roles, and every protected-account
-action remains denied to machine principals. A filing from front-line staff must not embed a
+Those evidence and decision duties remain with the legal roles. Machine principals are denied every
+protected-account action, with one exception: customer-edge's own client may read a party's status
+(see [API](03-api.en.md#protected-account-status-api-1390)). A filing from front-line staff must not embed a
 court notice; submit the notice separately through legal intake or counsel.
 
 ## Deadlines
