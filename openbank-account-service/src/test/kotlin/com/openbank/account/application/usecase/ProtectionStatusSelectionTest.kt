@@ -52,6 +52,15 @@ class ProtectionStatusSelectionTest {
     }
 
     @Test
+    fun `a pending withdrawal is reported for the request shown, not for another one`() {
+        val shown = c(READY, 1).copy(withdrawalPending = true)
+        assertThat(ProtectedAccountStatusService.selectForParty(listOf(shown, c(READY, 2))).withdrawalPending).isTrue()
+
+        val established = c(ESTABLISHED, 3, UUID.randomUUID())
+        assertThat(ProtectedAccountStatusService.selectForParty(listOf(shown, established)).withdrawalPending).isFalse()
+    }
+
+    @Test
     fun `account read reports only the request designating that account`() {
         val acc = UUID.randomUUID()
         val list = listOf(c(ESTABLISHED, 3, acc))
