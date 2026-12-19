@@ -126,8 +126,9 @@ data:
             name = labels.get("trivy-operator.resource.name") or (meta.get("annotations") or {}).get("trivy-operator.resource.name")
             kind = labels.get("trivy-operator.resource.kind")
             container = labels.get("trivy-operator.container.name")
-            if not name or not kind or not container:
-                raise SystemExit(f"report {meta['namespace']}/{meta['name']} names no workload")
+            for field, value in (("kind", kind), ("name", name), ("container", container)):
+                if not value:
+                    raise SystemExit(f"report {meta['namespace']}/{meta['name']} does not say which workload it is for: no {field}")
             workloads.append([meta["namespace"], kind, name, index, container])
         if not workloads:
             raise SystemExit("no vulnerability reports: refusing to publish an empty posture")

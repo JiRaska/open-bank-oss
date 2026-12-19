@@ -78,7 +78,7 @@ export function assessImpact(f: Pick<Finding, 'vulnId' | 'severity' | 'kev'>, pl
   for (const u of perImage.values()) usage[u] += 1
   // Exposure counts only where the code is (or may be) in use, not for a dormant copy.
   const exposed = places.some(p => perImage.get(p.image) !== 'not-loaded'
-    && (ix.exposed.includes(p.workload) || ix.exposed.includes(p.workload.replace(/-[a-z0-9]{6,10}$/, ''))))
+    && [p.workload, p.workload.replace(/-[a-z0-9]{6,10}$/, ''), p.workload.replace(/-\d+$/, '')].some(w => ix.exposed.includes(w)))
   const epss = ix.epss[f.vulnId] ?? null
   let verdict: Verdict
   if (platformExcludes(facts, ix.architectures)) verdict = 'not_applicable'
