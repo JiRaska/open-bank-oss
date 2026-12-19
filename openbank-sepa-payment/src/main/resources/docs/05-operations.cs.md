@@ -174,3 +174,9 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Aktivity workflow a volání jiných služeb
+
+Aktivity platby běží na vláknech Temporalu a s databází pracují na Vert.x kontextu. Po volání brány platebního schématu nebo transaction-service se aktivita před pokračováním vrátí na tento kontext, takže odpověď zapíše tentýž pokus bez ohledu na to, na kterém vlákně odpověď dorazí (#18759).
+
+Služba před voláním nezaznamenává, že platbu odesílá do schématu. Pokud zápis po přijetí platby selže nebo se worker zastaví dřív, než ho provede, platba zůstane ve stavu `VALIDATED` a další pokus aktivity odešle pacs.008 znovu se stejnou identifikací zprávy i end-to-end identifikací. Než znovu spustíte platbu, která zůstává ve stavu `VALIDATED`, ověřte záznam na straně schématu.

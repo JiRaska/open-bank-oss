@@ -684,3 +684,16 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `sepa-payment`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
+
+- **Denial of service / tampering:** after a scheme or transaction-service answer that completed on
+  another thread, the scheme-submission activity could resume off its Vert.x context, and the write that
+  followed was refused. The payment then stayed `VALIDATED` although the scheme had accepted it, or
+  `PROCESSING` although the booking was complete. Continuations now return to the context, so the same
+  attempt records the answer. The current REST clients did not trigger this in tests, because their own
+  context accepts the write; the change removes the dependence on that.
+- **Residual risk, not changed here:** nothing marks a payment as dispatched before the scheme is called. If
+  the write after an acceptance fails for another reason, or the worker stops before it, the row stays
+  `VALIDATED` and the next attempt of the activity submits the pacs.008 again.
+- No new caller, endpoint, credential or privilege.

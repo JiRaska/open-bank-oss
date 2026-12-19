@@ -13,6 +13,7 @@ import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningPolicy
 import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.sepa.application.port.out.AmlCasePort
 import com.openbank.sepa.application.port.out.FraudScoreCommand
 import com.openbank.sepa.application.port.out.FraudScoringPort
@@ -30,12 +31,7 @@ import com.openbank.sepa.application.port.out.SettlementUnavailableException
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaRejectReason
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -359,15 +355,11 @@ open class SepaPaymentActivitiesImpl(
      * opened. (Surfaced by the ADR-0104 D3 sandbox e2e: every SEPA payment stuck at RECEIVED because
      * the `ScreenPayment` activity could not query the DB.)
      *
-     * [VertxContextSupport.subscribeAndAwait] establishes a fresh duplicated context, runs the supplier
-     * and subscribes the resulting [io.smallrye.mutiny.Uni] on it, then blocks the worker thread until it
-     * completes — the Temporal-activity equivalent of the request thread's ambient context. The suspend
-     * [block] is bridged to a `Uni` via mutiny-kotlin's [asUni]; `Dispatchers.Unconfined` keeps it on the
-     * duplicated-context thread until the first real suspension, so the reactive session binds correctly.
+     * [runOnSafeVertxContext] runs [block] on a fresh duplicated context and blocks the worker thread until
+     * it completes. It also brings the block back to that context after a call that completes on another
+     * thread (a retried scheme or settlement call), so the write that follows is accepted (#18759).
      */
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }
 
 /**

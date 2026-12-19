@@ -207,6 +207,12 @@ the peer rejects it, while every expiry signal measured the renewed Secret and r
 After a renewal the new certificate is in use within an hour, with no restart. The
 `tls-certificate-reload` gate keeps every such configuration covered.
 
+## Workflow activities and calls to other services
+
+Payment activities run on Temporal threads and read and write the database on a Vert.x context. After a call to the scheme gateway or transaction-service, the activity returns to that context before it continues, so the write that records the answer is made in the same attempt, whichever thread the answer arrives on (#18759).
+
+The service does not record that a payment was sent to the scheme before the call is made. If the write after an acceptance fails, or the worker stops before it, the payment stays `VALIDATED` and the next attempt of the activity sends the pacs.008 again with the same message and end-to-end identification. Check the scheme's own record before you re-drive a payment that stays `VALIDATED`.
+
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
