@@ -9,6 +9,7 @@ export const ROLES = {
   ADMIN:      "ROLE_ADMIN",
   OPERATOR:   "ROLE_OPERATOR",
   VIEWER:     "ROLE_VIEWER",
+  POSTURE_REPORTS_VIEWER: "POSTURE_REPORTS_CLIENT_VIEWER",
   COMPLIANCE: "ROLE_COMPLIANCE",
   PAYMENTS:   "ROLE_PAYMENTS",
   AUDITOR:    "ROLE_AUDITOR",
@@ -428,6 +429,9 @@ export const PERMISSIONS = {
   // Which zone holds an open critical, and which CVE in which workload, tells an attacker where
   // to start: same audience as keys:expert. Everyone else sees only the estate-wide counts.
   "vulns:detail":             [ROLES.ADMIN, ROLES.OPERATOR],
+  // Private sandbox scan reports. Deliberately not granted to ADMIN: access comes only from the
+  // `viewer` role of the sandbox-posture-reports Keycloak client (mapped in authOptions.ts).
+  "posture-reports:view":     [ROLES.POSTURE_REPORTS_VIEWER],
   // Docs
   "docs:view":                [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER, ROLES.COMPLIANCE, ROLES.PAYMENTS, ROLES.AUDITOR],
   // Settings — demo user is blocked
@@ -458,6 +462,7 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
  */
 const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[], readonly string[]]> = [
   ['dashboard:view', ['/dashboard']],
+  ['posture-reports:view', ['/tools/posture-reports']],
   ['system:config', ['/system/config']],
   ['catalog:read', ['/product-studio']],
   // Longest prefix wins: /markets/grants/new is the author's form; the rest (lookup, revoke) the publisher's.
