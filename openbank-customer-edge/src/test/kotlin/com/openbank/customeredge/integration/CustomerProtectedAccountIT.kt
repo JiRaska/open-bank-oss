@@ -170,6 +170,16 @@ class CustomerProtectedAccountIT {
     }
 
     @Test
+    @TestSecurity(user = "operator-1", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
+    fun `staff are refused on both routes and nothing is looked up`() {
+        // The class-level claims stay, so only the missing customer role can refuse this.
+        listOf("", "/accounts/$PA_OWN_ACCOUNT").forEach { path ->
+            When { get("/customer/v1/me/protected-account$path") } Then { statusCode(403) }
+        }
+        assertThat(StubUpstreamResource.requests(PA_PATH)).isEmpty()
+    }
+
+    @Test
     fun `only account-service's own unknown-party answer reads as NONE`() {
         StubUpstreamResource.stub(PA_PATH, status = 404, body = """{"code":"PROTECTION_PARTY_NOT_FOUND"}""")
         When { get("/customer/v1/me/protected-account") } Then {
