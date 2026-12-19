@@ -32,12 +32,9 @@ import com.openbank.libs.contact.ContactGateDecision
 import com.openbank.libs.contact.ContactPolicyGate
 import com.openbank.libs.contact.MarketingCallSite
 import com.openbank.libs.domain.identifiers.Ids
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -261,6 +258,8 @@ open class CampaignJourneyActivitiesImpl(
             } else {
                 notificationSend.requestDelivery(context.partyId, delivery, sendId)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             sendLog.record(
                 sendId,
@@ -392,12 +391,12 @@ open class CampaignJourneyActivitiesImpl(
      * thread that carries NO Vert.x context — a bare `runBlocking` around a reactive Panache call
      * throws `HR000068 No current Vertx context found`, which would fail every activity in this
      * class and deliver nothing (same shape as the @Scheduled sweep in #2148/#2187). Bridge
-     * through [VertxContextSupport] instead, exactly as `DomesticPaymentActivitiesImpl.vtx` does
-     * — safe here precisely because an activity thread is never an event loop. `internal open` so
-     * tests can substitute a plain `runBlocking` (the FxActivitiesImplTest seam).
+     * through [runOnSafeVertxContext] instead — safe here precisely because an activity thread is
+     * never an event loop — which also keeps every continuation on the safe context after an
+     * awaited REST or Kafka call that another thread completed (#18759). `internal open` so tests
+     * can substitute a plain `runBlocking` (the FxActivitiesImplTest seam).
      */
-    internal open fun <T> runBlockingOnWorker(block: suspend () -> T): T =
-        VertxContextSupport.subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni() }
+    internal open fun <T> runBlockingOnWorker(block: suspend () -> T): T = runOnSafeVertxContext(block)
 
     companion object {
         /** ADR-0198 D4: marketing consent is channel-specific, never one service-wide setting. */

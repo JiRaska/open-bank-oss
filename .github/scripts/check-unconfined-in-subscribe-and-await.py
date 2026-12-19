@@ -53,8 +53,6 @@ import gatelib
 
 BASELINE: dict[str, int] = {
     # BASELINE-START (generated 2026-12-13; shrink-only; migration tracked in #18759)
-    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignEnrolmentSweepActivitiesImpl.kt|runBlockingOnWorker": 1,  # #18759 — migration tracked
-    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignJourneyActivitiesImpl.kt|runBlockingOnWorker": 1,  # #18759 — migration tracked
     "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/startup/CardPanKeyReencryptStarter.kt|onStartup": 1,  # #18759 — found by scope widening to VertxContextSupport.subscribe
     "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/startup/CardPanVaultBackfillStarter.kt|onStartup": 1,  # #18759 — found by scope widening to VertxContextSupport.subscribe
     "openbank-copilot-service/src/main/kotlin/com/openbank/copilot/infrastructure/persistence/PostgresConversationStore.kt|vtx": 1,  # #18759 — migration tracked
