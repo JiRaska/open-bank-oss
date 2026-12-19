@@ -95,6 +95,7 @@ class BillingOutboxRepositoryImpl(private val assessments: BillingAssessmentRepo
                 session.createNativeQuery(CLAIM_SQL, BillingOutboxEntity::class.java)
                     .setParameter("pending", OutboxStatus.PENDING.name)
                     .setParameter("failed", OutboxStatus.FAILED.name)
+                    .setParameter("recordOnlyType", BillingRecordOnlyOutbox.EVENT_TYPE)
                     .setParameter("dispatching", OutboxStatus.DISPATCHING.name)
                     .setParameter("staleThreshold", staleThreshold)
                     .setParameter("claimLimit", limit.coerceAtLeast(1))
@@ -143,10 +144,9 @@ class BillingOutboxRepositoryImpl(private val assessments: BillingAssessmentRepo
         // or is visible as "PENDING forever" — never silently POSTED).
         val result = outcome.awaitSuspending()
         val dead = result.dead ?: return result.status
-        if (dead.eventType == ANNUAL_FEE_SUMMARY_EVENT_TYPE) {
-            // ADR-0248: not a fee-posting event — there is no AssessedFee row to flip. A DEAD
-            // annual-summary row is operator-visible via the `billing.outbox.dead` log line above
-            // and the outbox backlog gauge; nothing on the fee side needs (or can) be updated.
+        if (dead.eventType == ANNUAL_FEE_SUMMARY_EVENT_TYPE || dead.eventType == BillingRecordOnlyOutbox.EVENT_TYPE) {
+            // The annual summary is unrelated to ledger posting. A record-only failure leaves
+            // the ledger receipt intact and is handled through the outbox and reconciliation.
             return result.status
         }
         val idempotencyKey = dead.idempotencyKey ?: return result.status
@@ -172,7 +172,7 @@ class BillingOutboxRepositoryImpl(private val assessments: BillingAssessmentRepo
     private fun extractIdempotencyKey(eventType: String, payload: String): String? = when (eventType) {
         // ADR-0248: no idempotencyKey field on this payload at all (it is not a fee) — skip the
         // parse attempt rather than let it fail-and-be-caught below.
-        ANNUAL_FEE_SUMMARY_EVENT_TYPE -> null
+        ANNUAL_FEE_SUMMARY_EVENT_TYPE, BillingRecordOnlyOutbox.EVENT_TYPE -> null
         REVERSAL_INTENT_EVENT_TYPE ->
             runCatching {
                 mapper.readValue(payload, OriginalIdempotencyKeyOnly::class.java).originalIdempotencyKey
@@ -191,7 +191,9 @@ class BillingOutboxRepositoryImpl(private val assessments: BillingAssessmentRepo
         e.attemptCount += 1
         e.lastError = error.take(OutboxFailurePolicy.MAX_ERROR_LEN)
         e.updatedAt = at
-        val next = OutboxFailurePolicy.statusAfterFailure(e.attemptCount)
+        val terminalRecordOnly = e.eventType == BillingRecordOnlyOutbox.EVENT_TYPE &&
+            error.startsWith(BillingRecordOnlyRefused.PREFIX)
+        val next = if (terminalRecordOnly) OutboxStatus.DEAD else OutboxFailurePolicy.statusAfterFailure(e.attemptCount)
         e.status = next.name
         if (next == OutboxStatus.DEAD) {
             log.warnf(
@@ -221,7 +223,11 @@ class BillingOutboxRepositoryImpl(private val assessments: BillingAssessmentRepo
             SET status = :dispatching, claimed_at = :now, updated_at = :now
             WHERE id IN (
                 SELECT id FROM billing_outbox
-                WHERE (status IN (:pending, :failed))
+                WHERE status = :pending
+                   OR (status = :failed AND (
+                       event_type <> :recordOnlyType OR
+                       updated_at + (interval '5 seconds' * power(2, least(attempt_count - 1, 6))) <= :now
+                   ))
                    OR (status = :dispatching AND claimed_at < :staleThreshold)
                 ORDER BY created_at ASC
                 LIMIT :claimLimit

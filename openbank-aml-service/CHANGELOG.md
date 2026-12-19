@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.0](https://github.com/JiRaska/open-bank-oss/compare/aml-service-v0.22.0...aml-service-v0.23.0) (2026-12-18)
+
+
+### Features
+
+* **aml:** record the FAU receipt hash on a filed STR ([#19278](https://github.com/JiRaska/open-bank-oss/issues/19278)) ([d582784](https://github.com/JiRaska/open-bank-oss/commit/d582784ca62f2d12764efc43f73d2d1d1944b5c6))
+
 ## [0.22.0](https://github.com/JiRaska/open-bank-oss/compare/aml-service-v0.21.4...aml-service-v0.22.0) (2026-12-11)
 
 

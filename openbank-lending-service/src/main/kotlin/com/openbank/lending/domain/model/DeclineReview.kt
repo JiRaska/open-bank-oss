@@ -23,11 +23,11 @@ enum class DeclineReviewDecision {
 }
 
 /**
- * A customer's request for human review of a decision-engine decline (GDPR Art. 22(3), EU AI Act
- * Art. 86, EBA/GL/2020/06 par. 54). One per application. The engine's outcome, reason codes and policy
- * versions are snapshotted at request time so the reviewer sees what the customer was told, and is not
- * bound by it. [successorApplicationId] is set only when the review was OVERTURNED: the declined
- * application itself never leaves its terminal state.
+ * A customer's request for human review of a decision-engine decline. One per application; it carries
+ * no statement from the customer. The engine's outcome, reason codes and policy versions are
+ * snapshotted at request time so the reviewer sees what the customer was told, and is not bound by
+ * it. [successorApplicationId] is set only when the review was OVERTURNED: the declined application
+ * itself never leaves its terminal state.
  */
 data class DeclineReview(
     val id: UUID,

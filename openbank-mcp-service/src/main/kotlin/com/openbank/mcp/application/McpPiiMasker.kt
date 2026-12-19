@@ -362,6 +362,8 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
                 // AccountStanding.restrictionReason (#18548): closed enum ACCOUNT_RESTRICTED |
                 // ACCOUNT_RESTRICTION_UNKNOWN; never carries the restriction's free-text cause.
                 "restrictionreason",
+                // ExchangeLegResponse.direction (#19052): closed code DBIT | CRDT.
+                "direction",
             ).forEach { put(it, CODE) }
             listOf("productid", "phase", "termsversion").forEach { put(it, SLUG) }
             put("tools", TOOL_NAME)
@@ -436,6 +438,8 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             "accounts", "balances", "data", "entries", "pagination", "merchant", "geo", "bookingContext",
             "sourceBookingContext", "targetBookingContext",
             "productRevision", "standing", "grantedAccounts",
+            // TransactionResponse.exchangeLegs: amount, currencyCode and direction of a pocket FX exchange.
+            "exchangeLegs",
             // markets.* passes through the Catalog passport grant page and simulation DTOs.
             // Decision evidence (the actor IDs, reference and reasons) stays outside the allow-list.
             "items", "grantId", "state", "stateEvaluatedAt", "channel", "customerSegment", "packSetDigest",
@@ -461,7 +465,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             "transferScope", "technicalAccountCode", "code", "scopes", "country", "hostCountry", "productCode",
             "termsVersion", "phase", "grantee", "tools",
             // closed enum code only (CODE shape); the restriction's cause/legal text is not exposed here.
-            "restrictionReason",
+            "restrictionReason", "direction",
             // money, counts, flags
             "amount", "currency", "currencyCode", "pocketCurrency", "bookedAmount", "availableAmount",
             "reservedAmount", "pendingAmount", "effectiveAvailableAmount",

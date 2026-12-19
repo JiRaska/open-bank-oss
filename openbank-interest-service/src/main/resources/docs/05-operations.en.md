@@ -54,6 +54,24 @@ The placeholder secrets are dev-only; production must inject real values via Vau
 
 Outbound service-to-service calls (ledger, transaction-service, account-service, party-service and, since #8481, the product-catalog read) authenticate through the named `ledger` oidc-client: Keycloak client `openbank-interest` with its own secret `OIDC_LEDGER_CLIENT_SECRET`, never the shared `openbank-services` principal. The product-catalog read is granted `catalog.read` (published read only) for `service-account-openbank-interest` by `account_rest_ext.rego`; the shared `OIDC_CLIENT_SECRET` client stays configured as the default but no rest-client selects it.
 
+### Catalog cursor authentication responses
+
+Interest exposes `openbank_interest_catalog_cursor_auth_responses_total` on its management
+`/q/metrics` endpoint (port 8085). The counter records received HTTP `401` and `403` responses
+to `GET /api/v2/events` with the fixed label `status="401"` or `status="403"`.
+Use the Interest scrape target and compare the increase by status over the same interval as
+the catalog snapshot scheduler's failures. The suffix of the request path is matched, so a
+base URL with a path prefix is counted too.
+
+Both series are registered at startup and read `0` on a cold pod. Alert on growth, for example
+`increase(openbank_interest_catalog_cursor_auth_responses_total{status=~"401|403"}[15m]) > 0`,
+never on the series being absent: absence means the scrape target is missing, not that the
+Catalog accepted the token.
+
+Failures before dispatch, such as token acquisition errors, do not increment the counter.
+A received status identifies the response to that request. It does not identify the IAM cause
+or establish that catalog synchronization succeeded.
+
 ## Health checks
 
 - **Liveness:** `/q/health/live` (port 8085) — JVM + ArC running.
@@ -204,7 +222,7 @@ Auto-surfaced in `/api/v1/info` (from `libs.versions.toml`):
 
 ## Day-close participation (ADR-0342)
 
-Interest reports to the ledger as participant `interest`. The business date of every accrual and capitalization run is the ledger's accounting day (`Europe/Prague`, via `AccountingClock`), not the UTC calendar date, so a run between 00:00 and 02:00 Prague time is recorded under the day the ledger is actually closing. A capitalization run in which any pair was refused (closed-day 409) or failed for another reason is recorded as not complete and reported `REFUSED` with the counts and fixed failure categories; only a fully capitalized run is reported `RAN`. The same holds for accrual: an account whose accrual threw, or whose balance account-service could not supply, makes the run `REFUSED`, and so does a stranded capitalization claim that recovery could not complete. A `REFUSED` or failed day is not retried by itself; the only ways out are re-running the job for the SAME Prague business date (manual `POST /accrue/all` and `/capitalize` default to that date and are idempotent per account and date) or an operator waiver on the ledger's day-end page. `openbank_workflow_last_success_age_seconds{workflow="interest-close-participation"}` is refreshed only when the ledger accepted the tick's reports, so an unreachable ledger or a persistent 403/404 lets the staleness alert fire.
+Interest reports to the ledger as participant `interest`. The business date of every accrual and capitalization run is the ledger's accounting day (`Europe/Prague`, via `AccountingClock`), not the UTC calendar date, so a run between 00:00 and 02:00 Prague time is recorded under the day the ledger is actually closing. A capitalization run in which any pair was refused (closed-day 409) or failed for another reason is recorded as not complete and reported `REFUSED` with the counts and fixed failure categories; only a fully capitalized run is reported `RAN`. The same holds for accrual: an account whose accrual threw, or whose balance account-service could not supply, makes the run `REFUSED`, and so does a stranded capitalization claim that recovery could not complete. A `REFUSED` or failed day is not retried by itself; the only ways out are re-running the job for the SAME Prague business date (manual `POST /accrue/all` and `/capitalize` default to that date and are idempotent per account and date) or an operator waiver on the ledger's day-end page. `openbank_workflow_last_success_age_seconds{workflow="interest-close-participation"}` is refreshed only when the ledger accepted the tick's reports, so an unreachable ledger or a persistent 403/404 lets the staleness alert fire. Ordinary reporting failures are recovered without refreshing liveness; coroutine cancellation and fatal `Error` propagate from `reportRecentDays()` instead and likewise record no success.
 
 Automatic day-close evidence and its new aggregate warnings contain only business dates, counts and fixed failure categories (including the account-listing flag). Customer/account/product identifiers and raw upstream exception or refusal text are not copied into this new report flow. This is not a claim that all older interest-service logs are anonymized. Ledger waiver reasons and the operator identity remain intentional audit personal data; do not put customer details in a waiver reason. Shadow remains the default and this does not authorize activation.
 

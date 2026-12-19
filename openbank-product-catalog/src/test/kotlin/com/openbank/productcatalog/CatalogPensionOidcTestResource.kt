@@ -85,6 +85,7 @@ class CatalogPensionOidcTestResource : QuarkusTestResourceLifecycleManager {
             humanUser("legal-reviewer", secret, "ROLE_PENSION_LEGAL_COUNSEL"),
             humanUser("product-reviewer", secret, "ROLE_PENSION_PRODUCT_OWNER"),
             humanUser("catalog-checker", secret, "ROLE_OPERATOR"),
+            humanUser("catalog-ir-maker", secret, "ROLE_OPERATOR"),
             humanUser("aml-maker", secret, "ROLE_COMPLIANCE"),
             humanUser("aml-reviewer", secret, "ROLE_COMPLIANCE"),
             humanUser("fraud-reviewer", secret, "ROLE_RISK"),
