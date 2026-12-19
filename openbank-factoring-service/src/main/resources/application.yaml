@@ -1,0 +1,131 @@
+quarkus:
+  application:
+    name: openbank-factoring-service
+  http:
+    port: 8160
+    limits:
+      max-body-size: 1M
+  management:
+    port: 8085
+  micrometer:
+    export:
+      prometheus:
+        enabled: true
+  datasource:
+    reactive: false
+    db-kind: postgresql
+    username: openbank
+    password: ${POSTGRES_PASSWORD:CHANGE_ME_LOCAL_DEV_ONLY}
+    jdbc:
+      url: jdbc:postgresql://localhost:5432/openbank_factoring
+  flyway:
+    migrate-at-start: true
+    locations: db/migration
+  hibernate-orm:
+    schema-management:
+      strategy: none
+  oidc:
+    enabled: false
+    token:
+      signature-algorithm: ES256
+  oidc-client:
+    m2m:
+      auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+      client-id: openbank-factoring
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+      grant:
+        type: client
+  rest-client:
+    ledger-service:
+      url: ${LEDGER_SERVICE_URL:http://localhost:8101}
+      connect-timeout: 2000
+      read-timeout: 5000
+    transaction-service:
+      url: ${TRANSACTION_SERVICE_URL:http://localhost:8102}
+      connect-timeout: 2000
+      read-timeout: 5000
+  log:
+    level: INFO
+
+"%test":
+  quarkus:
+    otel:
+      sdk:
+        disabled: true
+    datasource:
+      jdbc:
+        url: jdbc:postgresql://localhost:5433/openbank_factoring_test
+    scheduler:
+      enabled: false
+    oidc-client:
+      enabled: false
+    rest-client:
+      ledger-service:
+        url: http://localhost:8101
+        connect-timeout: 2000
+        read-timeout: 5000
+      transaction-service:
+        url: http://localhost:8102
+        connect-timeout: 2000
+        read-timeout: 5000
+  authz:
+    enforce: false
+  openbank:
+    temporal:
+      enabled: false
+    factoring:
+      worker:
+        enabled: false
+      recourse:
+        enabled: true
+
+"%prod":
+  quarkus:
+    oidc:
+      enabled: true
+      auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL}
+      client-id: openbank-factoring
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+    # Ledger and transaction-service accept posting calls on private-CA mTLS listeners.
+    tls:
+      accounting-authority:
+        # Re-read the client pair cert-manager rewrites before expiry.
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/accounting-tls/tls.crt
+              key: /mnt/accounting-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/accounting-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      ledger-service:
+        tls-configuration-name: accounting-authority
+      transaction-service:
+        tls-configuration-name: accounting-authority
+  authz:
+    enforce: true
+    opa-url: ${OPA_URL:http://127.0.0.1:8181}
+
+openbank:
+  temporal:
+    enabled: ${OPENBANK_TEMPORAL_ENABLED:true}
+    server-url: ${OPENBANK_TEMPORAL_SERVER_URL:localhost:7233}
+    namespace: ${OPENBANK_TEMPORAL_NAMESPACE:openbank-factoring}
+    task-queue: ${OPENBANK_TEMPORAL_TASK_QUEUE:openbank-factoring-receivable}
+  api:
+    version: "1"
+  factoring:
+    accounting:
+      enabled: ${FACTORING_ACCOUNTING_ENABLED:false}
+    # Enable only once transaction-service and ledger-service both allow factoring a DEBIT on the
+    # seller account.
+    recourse:
+      enabled: ${FACTORING_RECOURSE_ENABLED:false}
+    ai:
+      mode: SUGGEST
+      enabled: false

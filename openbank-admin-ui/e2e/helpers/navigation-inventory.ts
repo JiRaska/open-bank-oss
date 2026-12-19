@@ -198,5 +198,6 @@ export const DYNAMIC_ROUTE_CLASSIFICATIONS: Record<string, string> = {
   '/settlements/[id]': 'settlement id; requires a settlement fixture',
   '/swift/[id]': 'message id; requires a SWIFT message fixture',
   '/markets/grants/[grantId]': 'grant id; the page renders only the id and a revoke form, no record fetch (no GET endpoint yet)',
+  '/factoring/invoices/[id]': 'receivable id; populated in factoring.spec.ts',
   '/treasury/deals/[id]': 'deal id; requires a treasury deal fixture',
 }

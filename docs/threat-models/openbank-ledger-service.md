@@ -1223,3 +1223,15 @@ added: the four eyes happen in legal-process before the call.
 **Effect today.** `openbank.ledger.restriction.legal-enforcement-enabled` stays `false`, so an
 enrolled LEGAL restriction blocks nothing at the ledger until S2b; the projection exercises the
 path and the revision fence only.
+
+## 2026-12-18 — Admit the factoring namespace on the network path
+
+The `ledger-service` ingress policy admits the `factoring` namespace on both application ports: the
+private-CA mTLS listener (8443) and plain HTTP (8101). The manifest in Git uses 8443; the running sandbox
+pods still use 8101. The caller is the sandbox factoring proof of concept, which needs it for creating journals.
+
+Network access grants no action. The caller must present its own Keycloak identity (`openbank-factoring`), and OPA
+decides. This change adds no policy grant, so until a separate change adds one, its calls are refused.
+
+Residual risk: the policy admits every pod in that namespace, not only `factoring-service`, and 8101 stays open to it, as
+for the other callers. Rollback is a revert.

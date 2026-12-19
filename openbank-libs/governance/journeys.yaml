@@ -676,6 +676,10 @@ money_path_accountability:
         The reported outage. A failed payment between two customers went unnoticed until they
         said so; `domestic-payment` above is the journey that covers it once phase 1 lands.
     - service: openbank-clearing-service
+    - service: openbank-factoring-service
+      note: >-
+        Sandbox proof of concept on synthetic data with a staff API only, and Argo CD
+        does not deploy it yet (#19283). FactoringFullE2eTest covers the flow until then.
     - service: openbank-swift-service
     - service: openbank-fx-service
       note: >-

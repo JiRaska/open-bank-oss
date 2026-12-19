@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sandbox database. This file is the target state: the running cluster is still a single instance.
+# No backup is configured yet, because the IAM role and the stored objects are not verified (#19283).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: factoring-db
+  namespace: factoring
+  annotations:
+    open-bank.tech/backup-exempt-reason: "Synthetic proof-of-concept data only. Backup is deferred until its IAM role is applied and stored objects are verified (#19283), not waived."
+spec:
+  instances: 2
+  primaryUpdateMethod: switchover
+  primaryUpdateStrategy: unsupervised
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          cnpg.io/cluster: factoring-db
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6@sha256:899d3ed526b659d77935dde0e6bf2d69dbbf17d3d8c6486ca8cfd04bd3c18533
+  storage:
+    storageClass: gp3
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  bootstrap:
+    initdb:
+      database: openbank_factoring
+      owner: openbank
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: factoring-db-metrics
+  namespace: factoring
+  labels:
+    cnpg.io/cluster: factoring-db
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: factoring-db
+      cnpg.io/podRole: instance
+  podMetricsEndpoints:
+    - port: metrics
+      relabelings:
+        - targetLabel: job
+          replacement: factoring/factoring-db

@@ -921,6 +921,54 @@ spec:
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
 metadata:
+  name: openbank-factoring-availability
+  namespace: observability
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/part-of: observability
+    pyrra.dev/team: platform
+    open-bank.tech/money-path-service: openbank-factoring-service
+spec:
+  target: "99.9"
+  window: 30d
+  alerting:
+    absent: false
+  description: "openbank-factoring-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
+  indicator:
+    ratio:
+      errors:
+        metric: openbank:http_server_requests_total{service="openbank-factoring-service",status=~"5.."}
+      total:
+        metric: openbank:http_server_requests_total{service="openbank-factoring-service"}
+---
+apiVersion: pyrra.dev/v1alpha1
+kind: ServiceLevelObjective
+metadata:
+  name: openbank-factoring-latency
+  namespace: observability
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/part-of: observability
+    pyrra.dev/team: platform
+    open-bank.tech/money-path-service: openbank-factoring-service
+spec:
+  target: "99"
+  window: 30d
+  alerting:
+    absent: false
+  description: "openbank-factoring-service latency — share of requests faster than 1s (issue #669, rules.yaml: slo.latency_threshold_seconds)."
+  indicator:
+    latency:
+      success:
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-factoring-service",le="1"}
+      total:
+        metric: openbank:http_server_requests_seconds_count{service="openbank-factoring-service"}
+---
+apiVersion: pyrra.dev/v1alpha1
+kind: ServiceLevelObjective
+metadata:
   name: openbank-sdd-availability
   namespace: observability
   annotations:

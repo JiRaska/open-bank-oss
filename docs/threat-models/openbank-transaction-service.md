@@ -881,3 +881,15 @@ A confirmed `422 INSUFFICIENT_FUNDS` from Balance terminates branch payment cove
 The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `transaction-service`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-18 — Admit the factoring namespace on the network path
+
+The `transaction-service` ingress policy admits the `factoring` namespace on both application ports: the
+private-CA mTLS listener (8443) and plain HTTP (8102). The manifest in Git uses 8443; the running sandbox
+pods still use 8102. The caller is the sandbox factoring proof of concept, which needs it for recording transactions without moving balances.
+
+Network access grants no action. The caller must present its own Keycloak identity (`openbank-factoring`), and OPA
+decides. This change adds no policy grant, so until a separate change adds one, its calls are refused.
+
+Residual risk: the policy admits every pod in that namespace, not only `factoring-service`, and 8102 stays open to it, as
+for the other callers. Rollback is a revert.
