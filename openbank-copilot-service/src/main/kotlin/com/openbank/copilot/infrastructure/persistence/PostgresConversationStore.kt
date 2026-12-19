@@ -10,21 +10,17 @@ import com.openbank.copilot.application.port.out.ConversationStore
 import com.openbank.copilot.domain.model.ChatMessage
 import com.openbank.copilot.domain.model.ChatRole
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import io.quarkus.arc.properties.IfBuildProperty
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.PanacheEntityBase
 import io.quarkus.hibernate.reactive.panache.PanacheRepository
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Table
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 import java.time.Instant
 import java.util.UUID
@@ -152,7 +148,7 @@ class PostgresConversationStore(private val mapper: ObjectMapper) :
     // ---- Erasure (GDPR Art. 17 / ADR-0117, #3870) --------------------------------------------
     // These are `suspend` and deliberately do NOT go through the `vtx` bridge below: their callers
     // (PartyErasureConsumer, ConversationRetentionScheduler) are suspend functions already dispatched
-    // on a Vert.x context, and `VertxContextSupport.subscribeAndAwait` throws when invoked from an
+    // on a Vert.x context, and `runOnSafeVertxContext` (which wraps `VertxContextSupport.subscribeAndAwait`) throws when invoked from an
     // event loop. A DELETE also removes the row outright — unlike `load`, which merely stops serving
     // it once `expires_at` passes.
 
@@ -172,6 +168,5 @@ class PostgresConversationStore(private val mapper: ObjectMapper) :
 
     data class StoredMessage(val role: ChatRole = ChatRole.USER, val content: String = "")
 
-    private fun <T> vtx(block: suspend () -> T): T =
-        VertxContextSupport.subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni() }
+    private fun <T> vtx(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }
