@@ -436,6 +436,9 @@ open class SepaPaymentActivitiesImpl(
                     matchedEntity = matchedEntity,
                 ),
             )
+        } catch (ex: CancellationException) {
+            // Cancelled, not failed: the next attempt opens the case under the same idempotency key.
+            throw ex
         } catch (ex: Exception) {
             log.errorf(ex, "Failed to open AML case (%s) for payment %s", alertCode, payment.id)
         }

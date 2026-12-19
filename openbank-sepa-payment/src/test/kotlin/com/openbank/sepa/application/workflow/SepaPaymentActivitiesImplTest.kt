@@ -37,8 +37,10 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -245,6 +247,16 @@ class SepaPaymentActivitiesImplTest {
 
         assertThat(result).isEqualTo(ScreeningDecision.REVIEW)
         coVerify { amlCasePort.openCase(any()) }
+    }
+
+    @Test
+    fun `a cancelled AML case fails the screening attempt so that Temporal repeats it`() {
+        coEvery { paymentRepository.findById(paymentId) } returns payment
+        coEvery { screeningPort.screen(any(), any(), any()) } throws
+            ScreeningUnavailableException(RuntimeException("timeout"))
+        coEvery { amlCasePort.openCase(any()) } throws CancellationException("stopping")
+
+        assertThatThrownBy { activities.screenPayment(paymentId) }.isInstanceOf(CancellationException::class.java)
     }
 
     @Test
