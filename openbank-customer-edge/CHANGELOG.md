@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.21.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.20.4...customer-edge-v1.21.0) (2026-12-19)
+
+
+### Features
+
+* **customer-edge:** let a customer request human review of an engine decline ([#19060](https://github.com/JiRaska/open-bank-oss/issues/19060)) ([22bf24f](https://github.com/JiRaska/open-bank-oss/commit/22bf24f7d846954799d72710e8a67199c5d6f39f))
+
+
+### Bug Fixes
+
+* **customer-edge:** describe the flat audit body in the AsyncAPI contract ([#19252](https://github.com/JiRaska/open-bank-oss/issues/19252)) ([08d1d16](https://github.com/JiRaska/open-bank-oss/commit/08d1d16700ae09b6d5c4f28c10e4c3d1de37e1a4))
+
 ## [1.20.4](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.20.3...customer-edge-v1.20.4) (2026-12-16)
 
 

@@ -41,7 +41,6 @@ class ProtectedAccountRedesignationIT {
         override fun disableGlobalTestResources() = true
 
         override fun getConfigOverrides() = mapOf(
-            "openbank.protected-account.product-id" to "00000000-2222-0000-0000-0000000000a1",
             "openbank.protected-account.require-verified-notice" to "true",
             "quarkus.scheduler.enabled" to "true",
             "openbank.protected-account.deadline-sweep-cron" to "*/2 * * * * ?",
