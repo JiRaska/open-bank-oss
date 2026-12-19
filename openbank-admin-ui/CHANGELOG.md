@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.2.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.1.0...admin-ui-v6.2.0) (2026-12-19)
+
+
+### Features
+
+* **account:** protected-account status read and front-line client-document hand-over ([#18800](https://github.com/JiRaska/open-bank-oss/issues/18800)) ([2fa8b37](https://github.com/JiRaska/open-bank-oss/commit/2fa8b373b739421edc09d38178ba647f361e7dcf))
+
+
+### Security
+
+* **infra:** serve OpenBao 8200 over TLS and reload the listener cert ([#19226](https://github.com/JiRaska/open-bank-oss/issues/19226)) ([ace6646](https://github.com/JiRaska/open-bank-oss/commit/ace6646ff6d46de32cf4695a9186edaf7825d3ee))
+
 ## [6.1.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.0.0...admin-ui-v6.1.0) (2026-12-19)
 
 

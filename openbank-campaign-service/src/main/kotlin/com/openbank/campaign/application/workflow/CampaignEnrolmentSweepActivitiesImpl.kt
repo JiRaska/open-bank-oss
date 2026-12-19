@@ -7,12 +7,8 @@ package com.openbank.campaign.application.workflow
 import com.openbank.campaign.application.port.out.CampaignRepository
 import com.openbank.campaign.application.usecase.BulkAdmissionService
 import com.openbank.campaign.domain.model.CampaignState
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.util.UUID
@@ -66,9 +62,10 @@ open class CampaignEnrolmentSweepActivitiesImpl(
     /**
      * Same Vert.x bridge, and for the same reason, as `CampaignJourneyActivitiesImpl` — a Temporal
      * activity thread carries no Vert.x context, so a bare `runBlocking` around reactive Panache
-     * throws `HR000068` and the sweep silently enrols nobody. `internal open` so a test can
-     * substitute a plain `runBlocking`.
+     * throws `HR000068` and the sweep silently enrols nobody. [runOnSafeVertxContext] also keeps
+     * every continuation on the safe context after an await another thread completed (the
+     * segment page runs on `Dispatchers.IO`, and the next repository call must not follow it
+     * there). `internal open` so a test can substitute a plain `runBlocking`.
      */
-    internal open fun <T> runBlockingOnWorker(block: suspend () -> T): T =
-        VertxContextSupport.subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni() }
+    internal open fun <T> runBlockingOnWorker(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }

@@ -219,9 +219,20 @@ def _openbao_rows(rel: str, text: str) -> list[dict]:
                              "tls_disable — no key exchange on this listener"))
         else:
             mv = re.search(r'tls_min_version\s*=\s*"([^"]+)"', body)
-            rows.append(_row("key-exchange", "openbao-listener", rel, subj,
-                             f"TLS (min {mv.group(1) if mv else 'default'})", "unknown-default",
-                             "groups come from the OpenBao binary's Go crypto/tls defaults; version not pinned here"))
+            ver = f"TLS (min {mv.group(1) if mv else 'default'})"
+            pref = re.search(r'tls_key_exchange_preferences\s*=\s*\[([^\]]*)\]', body)
+            groups = re.findall(r'"([^"]+)"', pref.group(1)) if pref else []
+            if groups and MLKEM_RE.search(groups[0]):
+                rows.append(_row("key-exchange", "openbao-listener", rel, subj,
+                                 f"{ver}, {', '.join(groups)}", "interim-ok",
+                                 "tls_key_exchange_preferences: hybrid ML-KEM group first; classical fallbacks"))
+            elif groups:
+                rows.append(_row("key-exchange", "openbao-listener", rel, subj,
+                                 f"{ver}, {', '.join(groups)}", "gap",
+                                 "tls_key_exchange_preferences pins no ML-KEM group first"))
+            else:
+                rows.append(_row("key-exchange", "openbao-listener", rel, subj, ver, "unknown-default",
+                                 "groups come from the OpenBao binary's Go crypto/tls defaults; version not pinned here"))
     return rows
 
 
@@ -536,6 +547,10 @@ metadata: {{name: svc-tls, namespace: svc}}
 spec:
   privateKey: {pk}
 """)
+    if compliant:
+        _w(g / "openbao/openbao.yaml", 'config: |\n  listener "tcp" {\n    address = "[::]:8200"\n'
+                                       '    tls_min_version = "tls13"\n'
+                                       '    tls_key_exchange_preferences = ["X25519MLKEM768", "X25519"]\n  }\n')
     if not compliant:
         _w(g / "svc/cert-default.yaml", "apiVersion: cert-manager.io/v1\nkind: Certificate\n"
                                         "metadata: {name: legacy}\nspec: {}\n")
@@ -624,6 +639,8 @@ def self_test() -> int:
                 expect(by[("app-cipher", "line 4")]["cnsaStatus"] == "compliant", "AES-256 cipher must be compliant")
                 expect(by[("hash-usage", "SHA-384")]["cnsaStatus"] == "compliant", "SHA-384 must be compliant")
                 expect(by[("aws-kms-key", "data")]["cnsaStatus"] == "compliant", "symmetric KMS key must be compliant")
+                expect(by[("openbao-listener", "[::]:8200")]["cnsaStatus"] == "interim-ok",
+                       "OpenBao listener preferring X25519MLKEM768 must be interim-ok")
             else:
                 # known-POSITIVE: every planted gap must be flagged
                 want = {("envoy-client-traffic-policy", "gw/edge"), ("cert-manager-certificate", "svc/svc-tls"),

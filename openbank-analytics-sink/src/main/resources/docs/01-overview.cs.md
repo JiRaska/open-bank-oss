@@ -5,7 +5,7 @@
 `openbank-analytics-sink` je **jediná cesta příjmu dat do analytického/reportingového skladu** (ADR-0022). Služba:
 
 - **Konzumuje proud doménových událostí platformy** — tytéž outboxem publikované Kafka topiky, které přijímá i audit služba (`account`, `transaction`, `balance`, `party`, `kyc`, `consent`). Je plněna z existujícího proudu událostí (ADR-0003), takže reporting přidává **nulovou čtecí zátěž** na provozní databáze.
-- **Normalizuje** každou surovou událost do kanonického `AnalyticsEnvelope` a **maskuje PII na hranici** (`PayloadMasker`) předtím, než se cokoliv trvale zapíše — bronze vrstva se drží ≥10 let a nikdy nesmí obsahovat surové identifikátory.
+- **Normalizuje** každou surovou událost do kanonického `AnalyticsEnvelope` a použije **maskovací pravidla** (`PayloadMasker`) před zápisem události do bronze, které se drží ≥10 let.
 - **Zapisuje medailonový sklad** v ClickHouse: **bronze** (append-only log of record), **silver** (pohledy current-state-per-aggregate, last-writer-wins), **gold** (BI rollupy).
 - **Zpevňuje sklad pro regulátory** (ADR-0023): tamper-evidence kotvy, dead-letter karanténa, recovery loady na čtyři oči, rekonciliace proti zdroji pravdy, GDPR Art. 17 výmaz, kontrola datové rezidence.
 

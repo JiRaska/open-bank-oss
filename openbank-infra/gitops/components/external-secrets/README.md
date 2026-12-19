@@ -29,7 +29,7 @@ break-glass), not unseal keys; KMS handles routine unseal.
 
 ```sh
 kubectl -n vault exec -it vault-0 -- sh
-export VAULT_ADDR=http://127.0.0.1:8200
+export VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/openbao/tls/ca.crt   # TLS-only since #18710 (OpenBao pod path)
 
 # 1 recovery share is fine for sandbox; raise shares/threshold for prod.
 vault operator init -recovery-shares=1 -recovery-threshold=1

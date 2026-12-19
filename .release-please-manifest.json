@@ -1,6 +1,6 @@
 {
-  "openbank-account-service": "0.47.0",
-  "openbank-admin-ui": "6.1.0",
+  "openbank-account-service": "0.48.0",
+  "openbank-admin-ui": "6.2.0",
   "openbank-agent-service": "1.37.0",
   "openbank-aml-service": "0.23.0",
   "openbank-anacredit-service": "0.11.3",
@@ -21,7 +21,7 @@
   "openbank-dispute-service": "0.11.5",
   "openbank-docs-truth-agent": "0.6.5",
   "openbank-document-service": "1.3.2",
-  "openbank-domestic-payment": "1.10.0",
+  "openbank-domestic-payment": "1.10.1",
   "openbank-engagement-service": "0.16.3",
   "openbank-finops-agent": "0.6.7",
   "openbank-finrep-service": "2.0.0",
@@ -39,7 +39,7 @@
   "openbank-notification-service": "0.42.0",
   "openbank-onboarding-service": "0.11.1",
   "openbank-party-service": "0.34.1",
-  "openbank-pension-service": "3.1.5",
+  "openbank-pension-service": "3.1.6",
   "openbank-pension-fund-service": "2.1.1",
   "openbank-pid-service": "0.11.2",
   "openbank-product-catalog": "1.23.0",
@@ -76,5 +76,5 @@
   "openbank-regulatory-obligations-watcher": "0.2.0",
   "openbank-vuln-intel-watcher": "0.2.0",
   "openbank-document-renderer": "0.1.1",
-  "openbank-analytics-sink": "0.2.0"
+  "openbank-analytics-sink": "0.2.2"
 }

@@ -22,6 +22,8 @@ IDEMPOTENCY_REQUEST_IN_PROGRESS	CONFLICT	true	A request with this idempotency ke
 INCENTIVE_CONFLICT	CONFLICT	false	The incentive request conflicts with the current state
 INCENTIVE_NOT_FOUND	NOT_FOUND	false	The incentive resource does not exist
 INTERNAL_ERROR	INTERNAL	false	An unexpected error occurred
+MALWARE_DETECTED	RULE_VIOLATION	false	Document rejected by malware scanning
+MALWARE_SCAN_UNAVAILABLE	UNAVAILABLE	true	Document malware scanning is temporarily unavailable
 MANDATE_CHANGED	CONFLICT	false	The spending mandate changed concurrently
 MANDATE_CHECK_UNAVAILABLE	UNAVAILABLE	true	Spending mandate check unavailable
 MANDATE_WIDENING_REQUIRES_SCA	FORBIDDEN	false	This mandate change requires strong customer authentication
