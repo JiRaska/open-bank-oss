@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: account-service
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "aa450de3a095a583"
+    openbank.tech/policy-checksum: "40de9642be204cc9"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1100,8 +1100,8 @@ data:
     		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
     		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
     	},
-    	# The same status by party (Customer 360). A separate action so the one machine grant below
-    	# (customer-edge) reaches this read and nothing else.
+    	# The same status by party (Customer 360). A separate action so the two machine grants below
+    	# (customer-edge, party-service) reach this read and nothing else.
     	"account.protected.partyStatus": {
     		"ROLE_OPERATOR", "ROLE_SUPERVISOR",
     		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
@@ -1146,9 +1146,10 @@ data:
     	principal_is_machine
     	startswith(input.action, "account.protected.")
     	not edge_party_protection_status
+    	not party_merge_protection_status
     }
 
-    # The ONE machine exception: customer-edge's own client reads a party's protection status to show
+    # Machine exception 1 of 2: customer-edge's own client reads a party's protection status to show
     # a customer their own protected account. Caller: CustomerProtectedAccountResource, which takes the
     # party only from the customer's token; contract: pacts/openbank-customer-edge-openbank-account-service.json.
     # Identity-pinned via machine_named; the per-account read, the request surface and every other
@@ -1161,6 +1162,19 @@ data:
     allowed_reasons contains "service-edge-protected-party-status" if {
     	input.principal.type == "HUMAN"
     	edge_party_protection_status
+    }
+
+    # Machine exception 2 of 2: party-service's own client reads the same status before it retires a
+    # party, and refuses the merge while a request is in progress (#19284). Caller: PartyProtectionClient;
+    # contract: pacts/openbank-party-service-openbank-account-service.json. Same narrow reach as above.
+    party_merge_protection_status if {
+    	machine_named("service-account-openbank-party")
+    	input.action == "account.protected.partyStatus"
+    }
+
+    allowed_reasons contains "service-party-protected-party-status" if {
+    	input.principal.type == "HUMAN"
+    	party_merge_protection_status
     }
 
     # Erasure is not part of an elevation (ADR-0406): it belongs to compliance and counsel in their own
@@ -1250,6 +1264,7 @@ data:
     #   document-service AccountClient            GET /accounts?partyId=             account.list
     #   lending-service  AccountServiceRestClient GET /accounts?partyId=             account.list
     #   party-service    AccountServiceRestClient GET /accounts?partyId= (GDPR Art. 15) account.list
+    #                    (its protected-account status read has its own grant above)
     # account.list is not narrowable by query parameter at this layer (`/accounts/active` is the whole
     # active book), so each grant is a real PII read and each identity is named individually.
     allowed_reasons contains "service-analytics-sink-account-read" if {
