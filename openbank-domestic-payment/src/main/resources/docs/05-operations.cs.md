@@ -83,11 +83,34 @@ Tyto hodiny se liší od vytvoření platby, clearingu, refundů i původního g
 
 ### Nevyřešené výsledky interního zaúčtování
 
-`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` počítá neúspěšné pokusy vůči transaction-service. Název v Micrometeru je `openbank.payment.unsettled`. Povolené výsledky jsou `mismatch`, `failed-replay`, `conflict`, `unexpected-status` a `transport-error`; všech pět řad se registruje s nulou před prvním pokusem. Opakované pokusy se počítají samostatně, nejde o počet unikátních plateb. Zrušení coroutine ani úspěšná odpovídající reakce čítač nezvyšují. `failed-replay` označuje dekódovanou odpověď FAILED, nikoli důkaz, že tento požadavek byl replay. Metrika používá label `DOMESTIC_CZK`; požadavek na transakci nadále obsahuje `rail=DOMESTIC` a `instructionType=ONE_OFF`.
+`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` počítá neúspěšné pokusy o zaúčtování. Název v Micrometeru je `openbank.payment.unsettled`. Povolené výsledky jsou `mismatch`, `failed-replay`, `conflict`, `unexpected-status` a `transport-error` pro volání transaction-service a `payee-lookup-unavailable` a `payee-unresolved` pro nedohledaného příjemce interního převodu; všech sedm řad se registruje s nulou před prvním pokusem. Opakované pokusy se počítají samostatně, nejde o počet unikátních plateb. Zrušení coroutine ani úspěšná odpovídající reakce čítač nezvyšují. `failed-replay` označuje dekódovanou odpověď FAILED, nikoli důkaz, že tento požadavek byl replay. Metrika používá label `DOMESTIC_CZK`; požadavek na transakci nadále obsahuje `rail=DOMESTIC` a `instructionType=ONE_OFF`.
 
 Zaúčtování vyžaduje HTTP 201, transakci COMPLETED s identifikátorem a shodu typu, identit účtů, částky, měny, railu a typu instrukce s odeslanými údaji. Neúspěšný či nejistý pokus neposune platbu ze SENT_TO_CLEARING do SETTLED. Existující resilience vůči provideru a politika Temporal activity mohou pokus opakovat; čítač tyto politiky nemění ani znovu nezapočítává vnější obalení výjimky. Při šetření zachovejte `domestic-settlement-<paymentId>`: 409 ani nejistá odpověď nedokazují, že zaúčtování neproběhlo. Před nápravnou akcí ověřte výsledek schváleným reconciliation nástrojem; neměňte klíč ani nepoužívejte nový booking POST jako vyhledávání.
 
 Samotný čítač pokusů nedokládá trvalé stáří ani reconciliation. Samostatné hodiny výše přidávají částečné trvalé pokrytí, nikoli veřejné vyhledání transakce podle idempotentního klíče nebo recovery endpoint; alarm stáří je níže. Existující gauge uvízlých plateb zůstává beze změny a tyto chybějící záruky nedokládá. Nulový čítač ani úspěšný lokální build nedokazují dokončenou reconciliation nebo připravenost nasazení.
+
+### Interní převod s nedohledaným příjemcem
+
+Interní převod (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) se zaúčtuje s účtem příjemce, nebo vůbec. Na tento účet se služba ptá account-service dvakrát.
+
+**Před odesláním do schématu.** Pokud account-service odpoví, že účet nevede (404 s kódem `ACCOUNT_NOT_FOUND`), nebo údaje neoznačují platné české číslo účtu, platba skončí v `REJECTED` s důvodem `INVALID_ACCOUNT_NUMBER`. Nic se neodešle ani nezaúčtuje, hodiny bookingu se neotevřou a zákazník dostane oznámení. Pokud account-service neodpoví, platba se nezamítne; pokračuje dál a settlement se zeptá znovu.
+
+**Při settlementu**, dřív než se o zaúčtování požádá:
+
+| Odpověď | Započtený výsledek | Co se stane |
+|---|---|---|
+| Účet nalezen | žádný | Jedno zaúčtování: plátci se částka odepíše, příjemci připíše. |
+| Jakákoli jiná chyba včetně 404 bez tohoto kódu, odmítnuté nebo přerušené spojení, nečitelná odpověď | `payee-lookup-unavailable` | Tento pokus o zaúčtování nežádá. Temporal se ptá znovu s rostoucími pauzami, nejvýše 5 minut, až 7 dní. Jakmile account-service odpoví, platba se dokončí sama. |
+| Žádná odpověď v 8sekundovém limitu jednoho pokusu | žádný (pokus se zruší) | Tento pokus o zaúčtování nežádá. Hned následují dva další pokusy, potom opakuje Temporal jako výše. |
+| 404 `ACCOUNT_NOT_FOUND` nebo údaje, které neoznačují platné české číslo účtu | `payee-unresolved` | Tento pokus o zaúčtování nežádá. Běží stejná opakování, uspějí ale jen tehdy, když účet vznikne. |
+
+Výsledek popisuje jeden pokus. Dřívější pokus nebo pod starší verze mohl zaúčtovat pod stejným klíčem, takže pohyb peněz ukáže jen dohledání `domestic-settlement-<paymentId>` v transaction-service. Dokud není nic zaúčtováno, plátci se nic neodepsalo a transaction-service nedrží žádnou blokaci: platba zůstává `SENT_TO_CLEARING` a plátce může peníze dál utratit. `DomesticPaymentBookingUnsettled` se spustí po 1 h v obou případech bez ohledu na label výsledku.
+
+U `payee-unresolved` postupujte podle části „In-house payment whose payee is not resolved“ v runbooku 0032. Popisuje, jak platbu najít, ověřit zaúčtování, potvrdit, že účet neexistuje, a po souhlasu financí platbu zamítnout: `PATCH /{id}/status` s tělem `{"targetStatus":"REJECTED","rejectReason":"INVALID_ACCOUNT_NUMBER"}` (`rejectReason` je povinný; role `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_PAYMENTS`). Rozběhnutý pokus může zaúčtovat i po změně stavu, proto po skončení workflow ověřte zaúčtování znovu. Hodiny bookingu zůstanou po zamítnutí otevřené. Odepsání neúčtujte ručně.
+
+Pokud dohledání ukáže zaúčtování bez příjemce, platbu nezamítejte. Runbook ho stornuje a platbu ukončí jako `RETURNED`; příjemci zaplatí jen nová platba. Platba, která už je `SETTLED`, nemá žádný další přechod a eskaluje se.
+
+Externí převod se na příjemce nikdy neptá. Jeho odepsání nemá interního příjemce.
 
 ### Platby uvíznuté v RECEIVED
 
@@ -191,6 +214,8 @@ Po zapnutí novou platbu jako první posoudí jedna aktivita. Kontroly běží v
 Oprávnění, limity, AML riziko destinace a ověření příjemce na této platební cestě zatím neběží a každé posouzení to zaznamená i s důvodem.
 
 Kontrola, která **nemůže odpovědět** (timeout, nedostupná závislost, dotaz na účet bez `standing`), platbu nikdy nepustí. Platba je ihned `HELD` a posuzuje se znovu každých 15 minut, nejvýše pětkrát. Pokud kontrola odpoví a platbu pustí, platba pokračuje bez zásahu člověka. Pokud neodpoví ani po pátém pokusu, stane se z pozdržení případ.
+
+Jedno posouzení má celkový časový rozpočet 30 sekund (`openbank.domestic.admission.budget`). Když vyprší během dotazu na některou kontrolu, pozdržení zapíše tentýž pokus aktivity: aktivity této služby se po každém volání jiné služby vracejí na svůj Vert.x kontext, takže pozdní odpověď ani timeout nezabrání zápisu, který po nich následuje. Platba, která po timeoutu kontroly zůstane ve stavu `RECEIVED`, je proto závada, ne očekávané čekání.
 
 **Pozdržení, které potřebuje člověka**, zapíše událost `PAYMENT_HELD` ve stejné transakci jako přechod do `HELD`. aml-service z ní otevře právě jeden případ (kód `PAYMENT_HELD`, idempotency klíč `payment-hold:domestic:<paymentId>`). Platební cesta pro pozdržení nevolá žádný endpoint případů. Rozhodnutí o tomto případu pozdržení ukončí: `CLEARED` platbu uvolní, `BLOCKED` ji zamítne jako `AML_HOLD`, jiný stav nechává platbu čekat. Uvolnění nejprve znovu vyhodnotí celý řetězec. Platba se odešle jen tehdy, když každá kontrola odpoví a žádná ji neodmítne: platba, jejíž účet byl během pozdržení zmrazen nebo u které screening nově najde shodu, se zamítne místo odeslání, a dokud některá kontrola stále nemůže odpovědět, platba zůstává `HELD`. Rozhodnutí o případu se vztahuje přesně na důkazy, které případ viděl (`hold_case_reasons` na řádku platby: krok, důvod a otisk důkazů dané kontroly). Stejný důvod s jinými důkazy, například shoda s jinou položkou seznamu, pokryt není, a shoda, která svou položku seznamu neuvádí, není pokryta nikdy. Nenahrazuje kontrolu, která nikdy neodpověděla, takže výpadek, který z plateb udělal případy, je nemůže odeslat bez screeningu; a pokud kontrola při uvolnění ohlásí něco, na co se případ neptal, platba zůstává `HELD` a vyžádá se další posouzení jako samostatný případ (`hold_review`, klíč případu `payment-hold:domestic:<paymentId>:<n>`), ve stejných 48 hodinách. Pozdržení se zamítne 48 hodin od prvního pozdržení platby, pokud nebylo do té doby uvolněno; rozhodnutí, které přijde později, se odmítne, a rozhodnutí přijaté, ale do té doby neprovedené, se neprovede. Běh si toho všimne do 15 minut. Rozhodnutí přichází kanálem `fraud-hold-resolution-in` (env `DOMESTIC_FRAUD_HOLD_RESOLUTION_CONSUMER_ENABLED`), který musí být zapnutý vždy, když je zapnutý řetězec, jinak každé pozdržení skončí vypršením. Zapnutý musí být i kanál `payment-held-in` v aml-service (env `AML_PAYMENT_HELD_CONSUMER_ENABLED`), jinak se neotevře žádný případ.
 

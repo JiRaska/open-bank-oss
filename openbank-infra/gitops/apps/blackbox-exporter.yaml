@@ -126,6 +126,25 @@ spec:
                 valid_status_codes: [200, 301, 302, 401, 403, 404]
                 follow_redirects: true
                 preferred_ip_protocol: ip4
+            # #18710: the OpenBao listener cert as SERVED (8200 + 8203). OpenBao reads it only at
+            # start/SIGHUP, so the cert-manager Secret's expiry says nothing about what clients
+            # are handed. The probe exists to read probe_ssl_earliest_cert_expiry off the live
+            # handshake, not to judge trust: the observability namespace holds no openbank-ca
+            # bundle (no trust-manager), so verification is skipped and the expiry is read from
+            # the peer certificate. /v1/sys/health answers 429/472/473/501/503 for standby, DR,
+            # perf-standby, uninitialised and sealed: all still prove the TLS leg is up.
+            https_openbao_cert:
+              prober: http
+              timeout: 10s
+              http:
+                method: GET
+                valid_status_codes: [200, 429, 472, 473, 501, 503]
+                follow_redirects: false
+                fail_if_not_ssl: true
+                preferred_ip_protocol: ip4
+                tls_config:
+                  insecure_skip_verify: true
+                  min_version: TLS13
             # STRICT OIDC-discovery module. `http_app` above accepts 404, so probing
             # Keycloak's apex with it proves only "nginx answered" — it stayed GREEN
             # through a total Keycloak outage that broke all admin-ui login, because a

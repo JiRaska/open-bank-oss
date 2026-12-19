@@ -221,7 +221,7 @@ class McpClientConnectScaTest {
         assertThat(challenges.getValue(a.id).consumedAt).isNull()
     }
 
-    // Rule: MCP_CONNECT_MIN_DEVICE_AGE check in recordDecision.
+    // Rule: MIN_APPROVING_DEVICE_AGE check in recordDecision.
     @Test
     fun `a device enrolled less than 72 h ago cannot approve a connect, an older one can`(): Unit = runBlocking {
         val ch = service.initiate(command(linking()))

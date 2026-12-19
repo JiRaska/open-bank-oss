@@ -96,7 +96,17 @@ enum class CustomerFacingRejectReason {
 
 enum class DomesticPaymentPriority { STANDARD, URGENT, INSTANT }
 
-enum class DomesticTransferScope { OWN_ACCOUNTS, INTERNAL_CLIENT, TECHNICAL_ACCOUNT, EXTERNAL }
+enum class DomesticTransferScope {
+    OWN_ACCOUNTS,
+    INTERNAL_CLIENT,
+    TECHNICAL_ACCOUNT,
+    EXTERNAL,
+    ;
+
+    /** Payer and payee both bank here, so the transfer settles on the bank's own ledger. */
+    val isInHouse: Boolean
+        get() = this == OWN_ACCOUNTS || this == INTERNAL_CLIENT
+}
 
 enum class DomesticRejectReason {
     INVALID_ACCOUNT_NUMBER,

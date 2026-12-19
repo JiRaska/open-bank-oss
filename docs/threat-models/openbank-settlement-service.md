@@ -578,3 +578,14 @@ A Ready candidate pod with no server-side workflow or activity poller is unavail
 Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For settlement-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied settlement references.
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
+
+## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
+
+- **Denial of service / tampering:** after a balance or ledger answer that completed on another thread, a
+  settlement activity could resume off its Vert.x context, and the status write that followed was refused.
+  The money had then moved, or a reversal had been refused, and the row did not say so. Continuations now
+  return to the context, so the same attempt records the outcome. The current REST clients did not trigger
+  this in tests, because their own context accepts the write; the change removes the dependence on that.
+- Unchanged: every movement keeps its reference id, so a retried activity is deduplicated by that
+  reference and moves the money once. A cancelled reversal is retried and is no longer recorded as failed.
+  No new caller, endpoint, credential or privilege.

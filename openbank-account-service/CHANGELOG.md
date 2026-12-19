@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.48.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.47.0...account-service-v0.48.0) (2026-12-19)
+
+
+### Features
+
+* **account:** protected-account status read and front-line client-document hand-over ([#18800](https://github.com/JiRaska/open-bank-oss/issues/18800)) ([2fa8b37](https://github.com/JiRaska/open-bank-oss/commit/2fa8b373b739421edc09d38178ba647f361e7dcf))
+
+## [0.47.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.46.0...account-service-v0.47.0) (2026-12-19)
+
+
+### Features
+
+* **account:** pin the protected-account offering through the v2 catalog ([#19276](https://github.com/JiRaska/open-bank-oss/issues/19276)) ([d27bab9](https://github.com/JiRaska/open-bank-oss/commit/d27bab90c79bd26bdccc16cd7b458374afc08d14))
+
 ## [0.46.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.45.1...account-service-v0.46.0) (2026-12-18)
 
 

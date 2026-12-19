@@ -26,12 +26,8 @@ import com.openbank.libs.fincrime.admission.AdmissionStep
 import com.openbank.libs.fincrime.admission.StepOutcome
 import com.openbank.libs.fincrime.admission.StepRecord
 import com.openbank.libs.persistence.outbox.OutboxMessage
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 import java.security.MessageDigest
 import java.time.Clock
@@ -65,8 +61,7 @@ open class PaymentAdmissionActivitiesImpl(
 
     private val log = Logger.getLogger(PaymentAdmissionActivitiesImpl::class.java)
 
-    protected open fun <T> vtx(block: suspend () -> T): T =
-        VertxContextSupport.subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni() }
+    protected open fun <T> vtx(block: suspend () -> T): T = runOnSafeVertxContext(block)
 
     override fun admit(paymentId: UUID, lastAttempt: Boolean): AdmissionAction = vtx {
         val payment = paymentRepository.findById(paymentId)

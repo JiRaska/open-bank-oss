@@ -80,9 +80,37 @@ interface EnrolledDeviceRepository {
     /** Revoke, cancel unconsumed approvals and append audit atomically; false means no owned device exists. */
     suspend fun revokeWithAudit(partyId: UUID, deviceId: UUID, actorId: String): Boolean
 
+    /**
+     * Revoke like [revokeWithAudit] and spend [challengeId] in the SAME transaction. The challenge is
+     * re-checked on its locked row ([ScaChallenge.deviceRevocationRefusal]) and consumed before the
+     * revocation cancels the device's other approvals, so the device being revoked may be the one that
+     * signed. Any outcome but [StepUpRevocationOutcome.REVOKED] leaves both the device and the challenge
+     * as they were.
+     */
+    suspend fun revokeWithStepUp(
+        partyId: UUID,
+        deviceId: UUID,
+        actorId: String,
+        challengeId: UUID,
+    ): StepUpRevocationOutcome
+
     suspend fun findByCredentialId(credentialId: String): EnrolledDevice?
 
     suspend fun findByPartyId(partyId: UUID): List<EnrolledDevice>
+}
+
+/** How a step-up-gated revocation ended. */
+enum class StepUpRevocationOutcome {
+    REVOKED,
+
+    /** The device was revoked before; the challenge is valid and stays unspent. */
+    ALREADY_REVOKED,
+
+    /** No such device belongs to the party (unknown and foreign are the same answer). */
+    NOT_FOUND,
+
+    /** The locked challenge no longer authorises this revocation. */
+    CHALLENGE_REFUSED,
 }
 
 /**

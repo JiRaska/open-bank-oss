@@ -1321,6 +1321,7 @@ public final class com/openbank/libs/observability/DomainMetrics {
 	public final fun kycVerdict (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun ledgerPosting (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun ledgerPostingAmount (Ljava/lang/String;Ljava/lang/String;Ljava/math/BigDecimal;)V
+	public final fun malwareScan (Ljava/lang/String;Ljava/lang/String;Ljava/time/Duration;)V
 	public final fun outboxClaimLatency (Ljava/lang/String;)Lio/micrometer/core/instrument/Timer;
 	public final fun outboxDead (Ljava/lang/String;)V
 	public final fun outboxDispatched (Ljava/lang/String;Ljava/lang/String;)V
@@ -2063,6 +2064,11 @@ public final class com/openbank/libs/security/CachingOpenBaoTokenSource : com/op
 }
 
 public final class com/openbank/libs/security/CachingOpenBaoTokenSource$Companion {
+}
+
+public final class com/openbank/libs/security/ClamAvMalwareScanner : com/openbank/libs/security/MalwareScanner {
+	public fun <init> (Ljava/lang/String;ILjava/time/Duration;Ljava/time/Duration;Ljava/time/Duration;IILjava/time/Duration;)V
+	public fun scan ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface class com/openbank/libs/security/EgressConnector {

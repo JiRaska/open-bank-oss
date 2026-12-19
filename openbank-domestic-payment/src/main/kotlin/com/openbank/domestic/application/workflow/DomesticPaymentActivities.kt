@@ -26,7 +26,10 @@ interface DomesticPaymentActivities {
     /** #4403: REJECTED with FRAUD_SUSPECTED. Notifies nobody: telling the customer is tipping-off. */
     fun rejectForFraud(paymentId: UUID, cause: FraudRejectCause)
 
-    /** ADR-0104 D4: submit the validated payment to the scheme and advance to SENT_TO_CLEARING or REJECTED. */
+    /**
+     * ADR-0104 D4: submit the validated payment to the scheme and advance to SENT_TO_CLEARING or REJECTED.
+     * An in-house payment whose payee does not exist is REJECTED here and never submitted (#19345).
+     */
     fun submitScheme(paymentId: UUID): DomesticPaymentStatus
 
     /**

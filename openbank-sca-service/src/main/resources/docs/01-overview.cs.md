@@ -6,7 +6,7 @@
 
 - **Agregát ScaChallenge** — jedna autentizační výzva: party, účel (PAYMENT_INITIATION / CONSENT_GRANT / LOGIN / AGENT_ACTION / SENSITIVE_DATA_ACCESS), metoda (TOTP / PUSH_NOTIFICATION / BIOMETRIC), stav (PENDING / COMPLETED / FAILED / EXPIRED / CANCELLED), čítač pokusů, expirace a volitelná **data dynamického provázání** (částka, měna, IBAN/jméno příjemce, reference) dle PSD2 RTS čl. 5.
 - **EnrolledDevice** — credential zařízení (veřejný klíč + algoritmus ES256/ED25519) zapsaný k party, slouží k ověření pozdějších podpisů schválení (ADR-0021). Privátní klíč nikdy neopustí hardwarové úložiště zařízení (Secure Enclave / Android Keystore).
-- **DeviceApprovalDecision** — podpisem ověřené, dynamicky provázané rozhodnutí APPROVED/DENIED zaznamenané out-of-band zapsaným zařízením; uloženo přechodně (musí jen přežít svou výzvu).
+- **DeviceApprovalDecision** — podpisem ověřené, dynamicky provázané rozhodnutí APPROVED/DENIED zaznamenané out-of-band zapsaným zařízením; uloženo trvale v PostgreSQL jako důkaz (`sca_device_decisions`).
 
 ## Co služba **NEDĚLÁ**
 
@@ -33,7 +33,7 @@
    │ zapsané zařízení │ ───────────────►  └───────────────────┘
    │ (zákaznická app) │  POST /decision
    └──────────────────┘
-                          PostgreSQL (openbank_sca) + Redis (OTP / idempotence / rozhodnutí)
+                          PostgreSQL (openbank_sca) + Redis (OTP / idempotence)
 ```
 
 ## Klíčové use case
@@ -58,8 +58,8 @@
 ## Závislosti
 
 - **PostgreSQL** (`openbank-postgres`, databáze `openbank_sca`)
-- **Kafka** (`openbank-kafka`, topic `openbank.sca.challenge.event`)
-- **Redis (Valkey)** — přechodné úložiště OTP, idempotenční klíče, decoupled rozhodnutí
+- **Kafka** (`openbank-kafka`, topic `openbank.sca.events`)
+- **Redis (Valkey)** — přechodné úložiště OTP a idempotenční klíče; podepsaná rozhodnutí jsou v PostgreSQL
 - **Keycloak** — OIDC auth
 - **OPA sidecar** — vyhodnocení politik `@Authorize` (ADR-0034, ve výchozím stavu advisory)
 - **openbank-libs** — `IdempotencyStore`, `@Authorize`/authz, `ApiError`/`ErrorCode`, outbox plumbing, BuildInfo, DocsResource
