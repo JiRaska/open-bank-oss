@@ -690,10 +690,11 @@ class RecomputedMergeTests(unittest.TestCase):
     def test_recomputed_merge_matches_only_the_clean_tree(self):
         with tempfile.TemporaryDirectory() as root:
             def git(*args):
-                return subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=root,
-                                      check=True, capture_output=True, text=True,
-                                      env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
-                                           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"})
+                return subprocess.run(
+                    ["git", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
+                    cwd=root, check=True, capture_output=True, text=True,
+                    env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                         "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"})
             git("init", "-q", "-b", "main")
             Path(root, "base.md").write_text("base\n")
             git("add", "base.md")

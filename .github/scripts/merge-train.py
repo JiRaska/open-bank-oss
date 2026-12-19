@@ -1009,7 +1009,7 @@ def train_carried_chain(gh, chain: list[str]) -> bool:
     """
     if not isinstance(chain, list) or len(chain) < 2:
         return False
-    for newer, older in zip(chain, chain[1:]):
+    for newer, older in zip(chain, chain[1:], strict=False):
         try:
             meta = gh.commit_meta(newer)
         except Exception:
