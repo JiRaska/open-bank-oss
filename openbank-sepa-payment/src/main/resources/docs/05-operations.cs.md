@@ -174,3 +174,32 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Aktivity workflow a volání jiných služeb
+
+Aktivity platby běží na vláknech Temporalu a s databází pracují na Vert.x kontextu. Po volání brány platebního schématu nebo transaction-service se aktivita před pokračováním vrátí na tento kontext, takže odpověď zapíše tentýž pokus bez ohledu na to, na kterém vlákně odpověď dorazí (#18759).
+
+### Každá platba se odešle nejvýš jednou (#19423)
+
+Aktivita před voláním schématu uloží `scheme_dispatched_at`. Pokus, který tuto značku najde, platbu znovu neodešle.
+
+| Co se stalo | Výsledek |
+|---|---|
+| Spojení se nenavázalo, chybí token služby nebo je otevřený circuit breaker | Nic neodešlo. Značka se smaže, platba zůstane ve stavu `VALIDATED` a lze ji odeslat později. |
+| Timeout, přerušené spojení, chyba HTTP, nečitelná odpověď nebo odpověď bez konečného stavu (`RCVD`, `ACSP`) | Schéma platbu možná má. Platba čeká ve stavu `VALIDATED`. |
+| Schéma odpovědělo a zápis stavu selhal | Odpověď je uložená v `scheme_verdict`. Další pokus platbu dokončí bez volání schématu. |
+| Schéma odpovědělo a neprošel žádný zápis, nebo se zastavil worker | Platba čeká ve stavu `VALIDATED`. |
+| Současně běží druhý pokus | Značku nezíská a platbu neodešle. |
+| Zrušení nebo zamítnutí platby, která už mohla odejít | 409. Platba může selhat jen tehdy, když ji zamítne schéma. |
+
+V rámci jednoho volání klient brány (`@Retry`, nejvýš 3 pokusy) opakuje jen pokus, při kterém nic neodešlo. Po vypršení `@Timeout` (5 sekund), přerušení spojení nebo chybě HTTP už platbu znovu neodešle. Platba, kterou ověřila verze bez této značky (`scheme_dispatch_tracked` je null), se bere jako možná odeslaná.
+
+| Metrika (`rail="SEPA"`) | Význam |
+|---|---|
+| `openbank_payment_scheme_dispatch_oldest_age_seconds{state}` | Stáří nejstarší platby ve stavu `VALIDATED` pro danou možnost. |
+| `openbank_payment_scheme_dispatch_payments{state}` | Počet takových plateb. `held` počítá jen značky starší než 15 minut. |
+| `openbank_payment_scheme_submission_enabled` | 1, když služba odesílá platby do schématu, 0, když je odesílání vypnuté. |
+
+Možnosti jsou `held` (možná odeslaná, bez dokončené odpovědi), `unknown` (ověřila ji verze bez značky) a `unsent` (nikdy neodešla). Obnovují se každých 30 sekund. `unsent` služba vystavuje jen při zapnutém odesílání, takže záměrné vypnutí alarm nevyvolá.
+
+Alarmy: `SepaPaymentDispatchHeld` (held déle než 15 minut, kritický), `SepaPaymentDispatchHeldMore` (další čekající platba, kritický), `SepaPaymentDispatchUnknown` (varování) a `SepaPaymentNotSubmitted` (unsent déle než 1 hodinu, varování). Postup operátora i třífázové nasazení a rollback s vypnutým odesíláním jsou v `docs/runbooks/0032-payment-rail-unsettled-booking.md`.

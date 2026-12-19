@@ -684,3 +684,48 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `sepa-payment`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
+
+- **Denial of service / tampering:** after a scheme or transaction-service answer that completed on
+  another thread, the scheme-submission activity could resume off its Vert.x context, and the write that
+  followed was refused. The payment then stayed `VALIDATED` although the scheme had accepted it, or
+  `PROCESSING` although the booking was complete. Continuations now return to the context, so the same
+  attempt records the answer. The current REST clients did not trigger this in tests, because their own
+  context accepts the write; the change removes the dependence on that.
+- **A second submission is prevented separately:** a failed write or a stopped worker after an acceptance no
+  longer leads to another pacs.008. See "One submission per payment" below.
+- No new caller, endpoint, credential or privilege.
+
+## 2026-12-19 — One submission per payment (#19423)
+
+- **Tampering / repudiation:** a payment could reach the scheme twice. A failed write after an acceptance, a
+  stopped worker or an overlapping attempt left the row `VALIDATED`, and the next attempt submitted again.
+  Within one attempt, the gateway client's own `@Retry` sent the request again after its 5 second `@Timeout`,
+  a reset or an HTTP error. The activity now commits a claim
+  (`scheme_dispatched_at`) by one conditional UPDATE before the call. Only its winner submits, and only proof
+  that nothing left (no connection, no service token, open circuit breaker) clears it. A timeout, a reset, an
+  HTTP error, an answer without a final status and a cancelled attempt keep it.
+- **The gateway client's retry:** `@Retry` now repeats only an attempt that sent nothing. A call that timed out
+  while it still waited for a service token is closed, so it cannot send later, after the claim is cleared.
+- **AML evidence:** a cancelled party lookup is passed on and no longer read as an unresolved party, which
+  could open a case with the account id in place of the party id.
+- **Recovery without a second submission:** the scheme's answer is stored on its own before the lifecycle
+  write. If that write fails, the next attempt finishes the payment from the stored answer, value-dated from
+  the submission.
+- **Repudiation towards the customer:** under the aggregate's row lock, a payment that may have been sent can
+  be rejected only on the scheme's rejection and cannot be cancelled. A database CHECK holds the same rule
+  against a pod of an earlier release. A `PROCESSING` payment can no longer be rejected either, because the
+  scheme accepted it.
+- **Elevation of privilege:** no new caller, endpoint, credential or role. Clearing a claim or recording an
+  answer by hand is a four-eyes database change in runbook 0032, with no API.
+- **Residual risks:**
+  - If the process stops between the scheme's answer and the first write, or both writes fail, the answer is
+    lost. The payment is then held for an operator, because the scheme offers no query for a credit transfer.
+  - A release without the marker does not honour it. Runbook 0032 therefore switches submission off before the
+    first deployment and before a rollback, and waits until no pod can submit. If that step is skipped, a
+    second submission is possible while both releases run.
+  - A payment validated before this release has no proof either way. It is never submitted automatically.
+    Only a payment validated while submission was provably off may be released without the scheme's evidence.
+  - An operator with database write access who records a wrong answer can cause a second submission or a
+    missing debit. The control is the second person and the scheme's evidence on the ticket.

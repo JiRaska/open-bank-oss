@@ -207,6 +207,35 @@ the peer rejects it, while every expiry signal measured the renewed Secret and r
 After a renewal the new certificate is in use within an hour, with no restart. The
 `tls-certificate-reload` gate keeps every such configuration covered.
 
+## Workflow activities and calls to other services
+
+Payment activities run on Temporal threads and read and write the database on a Vert.x context. After a call to the scheme gateway or transaction-service, the activity returns to that context before it continues, so the write that records the answer is made in the same attempt, whichever thread the answer arrives on (#18759).
+
+### One submission per payment (#19423)
+
+The activity commits `scheme_dispatched_at` before it calls the scheme. An attempt that finds it does not submit again.
+
+| What happened | Result |
+|---|---|
+| No connection, no service token, or an open circuit breaker | Nothing left. The marker is cleared, the payment stays `VALIDATED` and can be sent later. |
+| Timeout, reset, HTTP error, unreadable answer, or an answer without a final status (`RCVD`, `ACSP`) | The scheme may have it. The payment is held in `VALIDATED`. |
+| The scheme answered and the status write failed | The answer is stored in `scheme_verdict`. The next attempt finishes the payment without calling the scheme. |
+| The scheme answered and no write succeeded, or the worker stopped | The payment is held in `VALIDATED`. |
+| A second attempt runs at the same time | It loses the claim and does not submit. |
+| Cancel or reject while the payment may have been sent | 409. It fails only on the scheme's rejection. |
+
+Within one call, the gateway client (`@Retry`, up to 3 attempts) repeats only an attempt that sent nothing. After its 5 second `@Timeout`, a reset or an HTTP error it does not send again. A payment validated by a release without the marker (`scheme_dispatch_tracked` is null) is treated as possibly sent.
+
+| Metric (`rail="SEPA"`) | Meaning |
+|---|---|
+| `openbank_payment_scheme_dispatch_oldest_age_seconds{state}` | Age of the oldest `VALIDATED` payment in the state. |
+| `openbank_payment_scheme_dispatch_payments{state}` | Number of such payments. `held` counts only claims older than 15 minutes. |
+| `openbank_payment_scheme_submission_enabled` | 1 when the service submits to the scheme, 0 when it is switched off. |
+
+The states are `held` (possibly sent, no finished answer), `unknown` (validated by a release without the marker) and `unsent` (never left). They are refreshed every 30 seconds. `unsent` is exported only while submission is switched on, so a deliberate stop raises no alert.
+
+Alerts: `SepaPaymentDispatchHeld` (held over 15 minutes, critical), `SepaPaymentDispatchHeldMore` (another held payment, critical), `SepaPaymentDispatchUnknown` (warning) and `SepaPaymentNotSubmitted` (unsent over 1 hour, warning). Operator steps, and the three-step rollout and rollback with submission switched off, are in `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
+
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

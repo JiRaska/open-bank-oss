@@ -14,19 +14,27 @@ import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import io.quarkus.oidc.client.OidcClient
 import io.quarkus.oidc.client.Tokens
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.inject.Instance
+import jakarta.ws.rs.ProcessingException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.Assertions.catchThrowableOfType
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.net.ConnectException
+import java.net.SocketException
+import java.net.UnknownHostException
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.TimeoutException
 
 class SchemeGatewayAdapterTest {
     private val client = mockk<ClearingSimulatorClient>()
@@ -115,4 +123,63 @@ class SchemeGatewayAdapterTest {
         assertThatThrownBy { runBlocking { adapter.submit(payment()) } }
             .isInstanceOf(SchemeGatewayUnavailableException::class.java)
     }
+
+    @Test
+    fun `an answer that is not final is held as possibly sent and is not a rejection`() {
+        for (status in listOf(PaymentStatus.RCVD, PaymentStatus.ACSP)) {
+            every { client.submitCreditTransfer(any(), any()) } returns Uni.createFrom().item(pacs002(status))
+            assertThat(failure().requestLeftThisProcess).describedAs("$status").isTrue()
+        }
+    }
+
+    @Test
+    fun `only a failure to connect proves that nothing was sent`() {
+        val cases = mapOf(
+            ProcessingException(ConnectException("refused")) to false,
+            ProcessingException(UnknownHostException("scheme")) to false,
+            ProcessingException(SocketException("reset")) to true,
+            TimeoutException("no answer") to true,
+            RuntimeException("connection refused") to true,
+        )
+        for ((cause, mayHaveLeft) in cases) {
+            every { client.submitCreditTransfer(any(), any()) } returns Uni.createFrom().failure(cause)
+            assertThat(failure().requestLeftThisProcess).describedAs("$cause").isEqualTo(mayHaveLeft)
+        }
+    }
+
+    @Test
+    fun `a missing creditor BIC is marked as not transmitted`() {
+        assertThat(runBlocking { adapter.submit(payment(creditorBic = null)) }.transmitted).isFalse()
+    }
+
+    @Test
+    fun `an attempt abandoned before it sent cannot send later`() {
+        val transmission = SchemeTransmission()
+        assertThat(transmission.closeUnsent()).isTrue()
+
+        assertThatThrownBy { runBlocking { adapter.submitWithResilience("<xml/>", transmission) } }
+            .isInstanceOf(IllegalStateException::class.java)
+
+        verify(exactly = 0) { client.submitCreditTransfer(any(), any()) }
+    }
+
+    @Test
+    fun `an attempt that began sending cannot be closed as unsent`() {
+        val transmission = SchemeTransmission()
+        transmission.begin()
+        assertThat(transmission.closeUnsent()).isFalse()
+    }
+
+    @Test
+    fun `cancellation is passed on and not turned into a gateway failure`() {
+        every { client.submitCreditTransfer(any(), any()) } returns
+            Uni.createFrom().failure(CancellationException("stopping"))
+        assertThatThrownBy { runBlocking { adapter.submit(payment()) } }
+            .isInstanceOf(CancellationException::class.java)
+    }
+
+    private fun failure(): SchemeGatewayUnavailableException =
+        catchThrowableOfType(SchemeGatewayUnavailableException::class.java) {
+            runBlocking { adapter.submit(payment()) }
+        }
 }
