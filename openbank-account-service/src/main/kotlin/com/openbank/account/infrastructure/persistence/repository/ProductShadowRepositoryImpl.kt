@@ -221,6 +221,14 @@ class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, privat
         return copy
     }
 
+    override suspend fun firstDualRevisionNumber(productCode: String): Long? = sf.withSession { s ->
+        s.createQuery(
+            "SELECT e.revisionNumber FROM ProductRevisionIrEntity e " +
+                "WHERE e.productCode = :p AND e.mlDsaSignature IS NOT NULL ORDER BY e.revisionNumber",
+            Long::class.javaObjectType,
+        ).setParameter("p", productCode).setMaxResults(1).singleResultOrNull
+    }.awaitSuspending()
+
     private fun ProductRevisionIrEntity.toDomain() = StoredRevisionIr(
         revisionId = revisionId.toString(),
         hasIr = hasIr,

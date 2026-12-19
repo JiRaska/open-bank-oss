@@ -78,7 +78,9 @@ describe('vulnerability zones', () => {
     const rated = [at('openbank-x-service', 'High')], unrated = [at('openbank-y-service', 'Unknown')]
     const zone = summariseZones({ ...inputs, vulnerabilityRows: rated }, vex, new Set(['CVE-5']), ix, {}, unrated)!.zones[0]
     expect(zone).toMatchObject({ counts: { high: 0 }, unrated: 1, kev: 1 })
-    expect(openUnrated(unrated, foldFindings(rated, vex, null).findings, vex, null)).toHaveLength(1)
+    expect(openUnrated(unrated, foldFindings(rated, vex, null).findings, vex, null)).toEqual([
+      expect.objectContaining({ vulnId: 'CVE-5', unrated: true }),
+    ])
   })
   it('splits the public zone by whom it serves', () => {
     const s = summariseZones(inputs, VEX, new Set(), { ...ix, audience: { 'a/ReplicaSet/web': 'customer' } })!

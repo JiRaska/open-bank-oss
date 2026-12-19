@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.49.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.48.0...account-service-v0.49.0) (2026-12-19)
+
+
+### Features
+
+* **customer-edge:** show the debtor their own protected-account status ([#18797](https://github.com/JiRaska/open-bank-oss/issues/18797)) ([deb6cde](https://github.com/JiRaska/open-bank-oss/commit/deb6cde2adfa5694ee8b16f72d7fb335c242454d))
+* **interest:** accept the v2 product IR key and refuse unclassified IR keys at boot ([#19441](https://github.com/JiRaska/open-bank-oss/issues/19441)) ([51ceec0](https://github.com/JiRaska/open-bank-oss/commit/51ceec00fd2eb97c268bc2c418c5a986095a9bab))
+
 ## [0.48.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.47.0...account-service-v0.48.0) (2026-12-19)
 
 
