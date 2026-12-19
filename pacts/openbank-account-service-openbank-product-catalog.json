@@ -120,6 +120,118 @@
       }
     },
     {
+      "description": "GET the published offerings that qualify as the CZ protected account",
+      "providerStates": [
+        {
+          "name": "a published protected-account offering qualifies in CZ"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": "application/json"
+        },
+        "method": "GET",
+        "path": "/api/v2/qualifying-offerings",
+        "query": {
+          "capability": [
+            "legal.protected-account"
+          ],
+          "country": [
+            "CZ"
+          ],
+          "effectiveAt": [
+            "2099-01-01T00:00:00Z"
+          ]
+        }
+      },
+      "response": {
+        "body": [
+          {
+            "offeringCode": "PACT_PROTECTED_ACCOUNT",
+            "offeringId": "20000000-0000-0000-0000-000000000405",
+            "revision": {
+              "content": {
+                "attributes": {
+                  "capability": "legal.protected-account",
+                  "currency": "CZK",
+                  "features": {
+                    "overdraft": false
+                  }
+                }
+              },
+              "id": "30000000-0000-0000-0000-000000000405",
+              "marketCountries": [
+                "CZ"
+              ],
+              "number": 1,
+              "offeringId": "20000000-0000-0000-0000-000000000405",
+              "state": "PUBLISHED"
+            }
+          }
+        ],
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$[*].offeringCode": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$[*].offeringId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$[*].revision.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$[*].revision.number": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$[*].revision.offeringId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET the published revision of a v1 product to pin at account opening",
       "providerStates": [
         {
