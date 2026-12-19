@@ -69,7 +69,7 @@ Maskování je **konzervativní allow-by-default**: rozpoznaný klíč je nevrat
 
 | Topic | Obsah | Retence |
 |---|---|---|
-| `openbank.dlq.analytics-sink.analytics-events-in` | původní záznam při trvalém selhání zápisu sinku, zaparkovaný jako bajty producenta | 30 dní |
+| `openbank.dlq.analytics-sink.analytics-events-in` | původní záznam při trvalém selhání zápisu sinku, zaparkovaný jako bajty producenta; může obsahovat identifikátory stran | 30 dní |
 
 Přehrání viz Provoz. MCP kanál má vlastní dead-letter topic, popsaný níže.
 

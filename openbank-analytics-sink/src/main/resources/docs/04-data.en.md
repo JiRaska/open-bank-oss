@@ -69,7 +69,7 @@ Masking is **conservative allow-by-default**: a recognised key is masked irrever
 
 | Topic | Content | Retention |
 |---|---|---|
-| `openbank.dlq.analytics-sink.analytics-events-in` | the original record of a persistent sink write failure, parked as the producer's bytes | 30 days |
+| `openbank.dlq.analytics-sink.analytics-events-in` | the original record of a persistent sink write failure, parked as the producer's bytes; may contain party identifiers | 30 days |
 
 See Operations for replay. The MCP channel has its own dead-letter topic, described below.
 
