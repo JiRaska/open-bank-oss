@@ -444,8 +444,9 @@ resource "aws_config_configuration_recorder_status" "audit" {
 # anomalous API callers, known-bad IPs). Enabled features:
 #   - EKS audit-log monitoring: reads the cluster audit feed (independent of the
 #     CloudWatch export above), switchable (var.eks_audit_logs_monitoring_enabled,
-#     default ON): billed per audit event, ~$18/day on the sandbox fleet once the
-#     free trial ended,
+#     default ON): billed per audit event in monthly volume tiers that fall from
+#     $1.62 to $0.20 per million, so the first days of a month cost the most
+#     (~$18/day on the sandbox fleet) and the month averages ~$9/day,
 #   - runtime monitoring for EKS with the managed agent, OFF by default
 #     (var.runtime_monitoring_enabled): it is billed per monitored vCPU (~$7/day on
 #     the sandbox fleet) and overlaps Falco's runtime rules. One flag switches both

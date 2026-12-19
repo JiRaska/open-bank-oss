@@ -60,6 +60,8 @@ prověřit, i výpadek prověřování ponechají případ otevřený.
 
 Schválení a zamítnutí jsou akce **dvojí kontroly**: `POST /cases/{id}/approve` a `/reject` vyžadují `ROLE_ADMIN`/`ROLE_KYC` **a** procházejí přes `@Authorize` (OPA, ADR-0034). Operátor, který případ otevřel/zpracoval, jej nesmí schvalovat — vynuceno politikou čtyř očí onboarding cockpitu. Sandboxová straight-through cesta (`openbank.kyc.auto-approve`) toto obchází a **v produkci musí být false**; schválení připsané `sandbox-auto-approval` mimo sandbox je compliance incident.
 
+Nové události o schválení nebo zamítnutí mohou obsahovat původ rozhodnutí v poli `decisionOrigin`. Hodnoty `AUTHENTICATED_REVIEWER` a `SANDBOX_AUTOMATION` popisují cestu, která událost vytvořila. Pokud pole chybí, je původ neznámý. Pole nedokládá schválení konkrétní žádosti o úvěr.
+
 ## Mapování GDPR
 
 ### Právní základ (čl. 6)

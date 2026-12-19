@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.31.3...interest-service-v0.32.0) (2026-12-19)
+
+
+### Features
+
+* **interest:** count Catalog cursor authentication responses ([#19181](https://github.com/JiRaska/open-bank-oss/issues/19181)) ([979409d](https://github.com/JiRaska/open-bank-oss/commit/979409d50cb766525263b783d947d749e252a69d))
+
 ## [0.31.3](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.31.2...interest-service-v0.31.3) (2026-12-18)
 
 

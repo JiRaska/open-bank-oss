@@ -19,8 +19,8 @@
 // in the policy bundle, so this screen states that honestly instead of offering a button that the
 // backend will deny.
 //
-// A 403 on the evidence read is ORDINARY (it is ROLE_COMPLIANCE / ROLE_CREDIT_RISK / ROLE_ADMIN,
-// while the queue is also open to ROLE_OPERATOR). It must never render as "this application has no
+// A 403 on the evidence read is ORDINARY: only Compliance and Admin pass both the role check and the
+// policy, while Credit Risk and Operator can open this page too. It must never render as "this application has no
 // history" — an empty trail on an audit screen is the most dangerous thing it can show.
 
 'use client'
@@ -29,6 +29,7 @@ import { use, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, GitBranch, RefreshCw, ShieldAlert, Users } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { pathAllowedByRoles } from '@/lib/auth/roles'
 import { useAuth } from '@/lib/auth/useAuth'
 import { FOUR_EYES_STATE, isProposer } from '@/lib/lending/fourEyes'
 import { svcUrl } from '@/lib/services/bff'
@@ -76,7 +77,11 @@ function readStateFor(status: number): ReadState {
 export default function ApplicationFlowPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const { t, language } = useLanguage()
-  const { user } = useAuth()
+  const { user, roles } = useAuth()
+  // Credit Risk reaches this page from the decline-review queue and may open neither the console nor the inbox.
+  const back = pathAllowedByRoles('/lending', roles)
+    ? { href: '/lending', label: t('Zpět na konzoli', 'Back to console') }
+    : { href: '/lending/decline-reviews', label: t('Zpět na přezkumy', 'Back to decline reviews') }
   const numberLocale = language === 'cs' ? 'cs-CZ' : 'en-GB'
   const dateLocale = numberLocale
 
@@ -169,8 +174,8 @@ export default function ApplicationFlowPage({ params }: { params: Promise<{ id: 
         icon={<GitBranch size={18} style={{ color: 'var(--accent)' }} />}
         actions={
           <div style={{ display: 'flex', gap: 8 }}>
-            <Link href="/lending" className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-              <ArrowLeft size={14} /> {t('Zpět na konzoli', 'Back to console')}
+            <Link href={back.href} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              <ArrowLeft size={14} /> {back.label}
             </Link>
             <button type="button" onClick={() => void load()} disabled={loading} aria-busy={loading} aria-label={t('Obnovit žádost o úvěr', 'Refresh lending application')} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
               <RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin' : ''} /> {t('Obnovit', 'Refresh')}
@@ -220,6 +225,14 @@ export default function ApplicationFlowPage({ params }: { params: Promise<{ id: 
 
           <div className="section-title">{t('Stavový průběh', 'Lifecycle')}</div>
           <div className="card" style={{ padding: 14, marginBottom: 16, overflowX: 'auto' }}>
+            {evidenceState !== 'ok' && (
+              <p data-testid="path-unknown" style={{ margin: '0 0 12px', fontSize: 13 }}>
+                {t(
+                  'Bez auditní stopy je jistý jen aktuální stav. Neoznačený krok mohl proběhnout.',
+                  'Without the evidence trail, only the current state is certain. An unmarked step may have happened.',
+                )}
+              </p>
+            )}
             <OriginationFlow current={app.status} history={history} lang={language} />
           </div>
 
@@ -273,7 +286,9 @@ export default function ApplicationFlowPage({ params }: { params: Promise<{ id: 
                 'Rozhodnutí a čerpání se schvalují ve frontě schvalování se silným ověřením (ADR-0227 D4) — ne jedním kliknutím zde.',
                 'Decisions and disbursement are approved in the approval inbox under strong authentication (ADR-0227 D4) — not by one click here.',
               )}
-              <Link href="/approvals" style={{ color: 'var(--accent)' }}>{t('Otevřít frontu', 'Open the inbox')}</Link>
+              {pathAllowedByRoles('/approvals', roles) && (
+                <Link href="/approvals" style={{ color: 'var(--accent)' }}>{t('Otevřít frontu', 'Open the inbox')}</Link>
+              )}
             </span>
           </div>
 
@@ -287,8 +302,8 @@ export default function ApplicationFlowPage({ params }: { params: Promise<{ id: 
               <div data-testid="evidence-restricted" style={{ padding: 16, fontSize: 13 }}>
                 {evidenceState === 'forbidden'
                   ? t(
-                      'Auditní stopu vidí jen compliance a credit-risk. Prázdno zde NEZNAMENÁ, že žádost nemá historii.',
-                      'The evidence trail is restricted to compliance and credit-risk. Empty here does NOT mean this application has no history.',
+                      'Auditní stopu vidí jen compliance a administrátor. Prázdno zde NEZNAMENÁ, že žádost nemá historii.',
+                      'The evidence trail is restricted to compliance and administrators. Empty here does NOT mean this application has no history.',
                     )
                   : t('Auditní stopu se nepodařilo načíst.', 'The evidence trail could not be loaded.')}
               </div>

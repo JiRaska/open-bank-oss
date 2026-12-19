@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.21.2...product-catalog-v1.22.0) (2026-12-18)
+
+
+### Features
+
+* **product-catalog:** carry product IR in file-defined deposits ([#19282](https://github.com/JiRaska/open-bank-oss/issues/19282)) ([f44e87c](https://github.com/JiRaska/open-bank-oss/commit/f44e87c47887869e9284628864144bb3d45587ba))
+
 ## [1.21.2](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.21.1...product-catalog-v1.21.2) (2026-12-18)
 
 

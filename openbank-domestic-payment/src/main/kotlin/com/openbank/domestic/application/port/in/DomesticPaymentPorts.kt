@@ -77,6 +77,8 @@ data class TransitionDomesticPaymentStatusCommand(
     val targetStatus: DomesticPaymentStatus,
     val rejectReason: DomesticRejectReason? = null,
     val rejectDetail: String? = null,
+    /** The four-eyes approval spent on this request; null when none was. */
+    val consumedApprovalId: UUID? = null,
 )
 
 interface DomesticPaymentUseCase {

@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Per-service governance manifest (ADR-0071). Declarative, curatorial facts only —
+# derived fields (Flyway/apiVersion) and runtime drift live elsewhere. Schema:
+# openbank-libs/governance/governance.schema.json
+dataDomain: platform
+primaryDatastore: PostgreSQL
+databaseName: openbank_vulnintel
+dataLineageRole: internal
+dataClassification: public
+retentionPolicy: "7 years"
+evidenceExported: false
+lineage:
+  upstream:
+    - serviceName: prometheus
+      relationType: api
+      description: reads the trivy-operator metric trivy_vulnerability_id (ADR-0408 D1) — the
+        running-image vulnerability inventory the advisories are matched against
+    - serviceName: openbank-fetch-broker
+      relationType: api
+      description: web.fetch (MCP, ADR-0387) of one OSV advisory record per candidate CVE; the
+        only way this agent reads the public web
+    - serviceName: litellm
+      relationType: api
+      description: drafts the triage note (charter model, registered prompt); it cannot suppress a filing
+  downstream:
+    - serviceName: github
+      relationType: api
+      description: files one issue per relevant advisory, or comments on the open `VEX triage` issue
+        for that CVE (draft.ticket); never a PR, never a VEX file
+databaseLineage:
+  ownedDatabases: [openbank_vulnintel]
+  dependentDatabases: []

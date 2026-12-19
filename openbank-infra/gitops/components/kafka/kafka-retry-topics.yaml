@@ -156,3 +156,40 @@ spec:
   config:
     retention.ms: 604800000
     cleanup.policy: delete
+---
+# ADR-0406 D4: admin-elevation-audit-in retry topics.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.retry.audit.admin-elevation-audit-in-retry-10000
+  namespace: messaging
+  labels: {strimzi.io/cluster: openbank-cluster}
+spec:
+  topicName: openbank.retry.audit.admin-elevation-audit-in_retry_10000
+  partitions: 1
+  replicas: 1
+  config: {retention.ms: 604800000, cleanup.policy: delete}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.retry.audit.admin-elevation-audit-in-retry-60000
+  namespace: messaging
+  labels: {strimzi.io/cluster: openbank-cluster}
+spec:
+  topicName: openbank.retry.audit.admin-elevation-audit-in_retry_60000
+  partitions: 1
+  replicas: 1
+  config: {retention.ms: 604800000, cleanup.policy: delete}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.retry.audit.admin-elevation-audit-in-retry-600000
+  namespace: messaging
+  labels: {strimzi.io/cluster: openbank-cluster}
+spec:
+  topicName: openbank.retry.audit.admin-elevation-audit-in_retry_600000
+  partitions: 1
+  replicas: 1
+  config: {retention.ms: 604800000, cleanup.policy: delete}
