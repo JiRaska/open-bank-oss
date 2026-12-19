@@ -358,7 +358,8 @@ class AnnuityMarketplaceService(
 
     /**
      * Last gate before money moves: still the same approved, live version (a disable or an approved
-     * edit since the application cancels it), and an order the rail can take.
+     * edit since the application cancels it), and an order the rail can take. A payout account that is not
+     * configured throws here, so nothing is claimed and the next attempt decides afresh.
      */
     private suspend fun premiumRefusal(purchase: AnnuityPurchase, order: PaymentOrder): String? =
         if (livePinned(requireNotNull(purchase.selectedOffer)) == null) {

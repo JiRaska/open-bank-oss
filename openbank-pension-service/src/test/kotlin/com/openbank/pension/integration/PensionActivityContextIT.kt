@@ -319,6 +319,8 @@ class PensionActivityContextIT {
 
         assertThatThrownBy { resultOf(paying) }
             .isNotInstanceOfAny(IllegalStateException::class.java, IllegalArgumentException::class.java)
+            .describedAs("lost on the instruction key, not on another constraint")
+            .hasStackTraceContaining("pension_payment_instructions_idempotency_key_key")
         onWorkerThread { activities.payoutSingle(payout.toString()) }
         assertCompensatedAndNeverPaid(payout, rail)
     }
@@ -385,11 +387,13 @@ class PensionActivityContextIT {
         ) = signals.computeIfAbsent(status) { CompletableFuture() }
     }
 
+    /** An id far above those Hibernate allocates, so that only the instruction key can collide. */
     private fun Connection.insertRefusal(payout: UUID) = prepareStatement(
-        "INSERT INTO pension_payment_instructions (idempotency_key, contract_id, purpose, amount, currency, " +
-            "creditor_iban, status, refusal_reason, created_at, updated_at) " +
-            "SELECT ?, contract_id, 'ANNUITY_PREMIUM', 1000000, 'CZK', '$IBAN', 'REFUSED', 'another attempt', " +
-            "now(), now() FROM pension_payout_requests WHERE aggregate_id = ?",
+        "INSERT INTO pension_payment_instructions (id, idempotency_key, contract_id, purpose, amount, " +
+            "currency, creditor_iban, status, refusal_reason, created_at, updated_at) " +
+            "SELECT 1000000000000 + (random() * 1000000000)::bigint, ?, contract_id, 'ANNUITY_PREMIUM', " +
+            "1000000, 'CZK', '$IBAN', 'REFUSED', 'another attempt', now(), now() " +
+            "FROM pension_payout_requests WHERE aggregate_id = ?",
     ).use { statement ->
         statement.setString(1, premiumKey(payout))
         statement.setObject(2, payout)
@@ -736,13 +740,12 @@ class PensionActivityContextIT {
 
     private fun connect(): Connection = DriverManager.getConnection(jdbcUrl, dbUser, dbPassword)
 
-    private fun query(sql: String, key: Any): String? =
-        connect().use { connection ->
-            connection.prepareStatement(sql).use { statement ->
-                statement.setObject(1, key)
-                statement.executeQuery().use(::firstValue)
-            }
+    private fun query(sql: String, key: Any): String? = connect().use { connection ->
+        connection.prepareStatement(sql).use { statement ->
+            statement.setObject(1, key)
+            statement.executeQuery().use(::firstValue)
         }
+    }
 
     private fun firstValue(rows: ResultSet): String? = if (rows.next()) rows.getString(1) else null
 

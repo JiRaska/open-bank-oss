@@ -438,8 +438,10 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
   instruction row is the only arbiter: "pay" (`PENDING`) and "refuse" (`REFUSED`, V18) claim the same unique
   key, the database lets one in, and every attempt follows the stored row. The payment service is never
   called for a `REFUSED` key, and nothing is cancelled or compensated for any other status. No code changes
-  `PENDING` to `REFUSED`, because another attempt may be paying. What the payment service can never take is
-  refused before the claim, so it does not leave an undecided payment.
+  `PENDING` to `REFUSED`, because another attempt may be paying. What the payment service can never take
+  (the currency or account of the order) is refused before the claim, so it does not leave an undecided
+  payment. A missing or malformed payout account is a deployment mistake, not a refusal: the attempt fails
+  before the claim and is retried, and the log names the settings without their values.
 - **Denial of service:** the exit workflow does not retry an `IllegalStateException`, so a failed write after
   an annuity payment, or a partner error while cancelling a refused application, ended it. Both now have a
   type that is retried within the existing limit of 10 attempts. Workflow code and retry options are
@@ -452,7 +454,9 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
   the confirmation with its original key. A changed payout account makes domestic-payment refuse the repeated
   premium key as a conflict, and the purchase stays `APPLIED` until the configuration is restored.
 - **Residual:** an earlier version running during the rollout or after a rollback still compensates after a
-  failed write. It does not pay a `REFUSED` key. The service docs hold a read-only query for purchases it
-  already cancelled.
+  failed write. It also checks the partner before it reads any instruction, so a partner disabled after a new
+  pod has paid can make an old pod cancel and compensate: disable no partner during the rollout, or stop the
+  old pods completely first. It does not pay a `REFUSED` key. The service docs hold a read-only query, to be
+  run before and after the rollout, for purchases it cancelled or may have cancelled.
 - New stored data: the instruction status `REFUSED` and `refusal_reason` (no personal data). No new caller,
   endpoint, credential or privilege.

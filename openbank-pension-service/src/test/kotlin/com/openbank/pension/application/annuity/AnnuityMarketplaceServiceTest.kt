@@ -12,6 +12,7 @@ import com.openbank.pension.application.exit.InstructionStatus
 import com.openbank.pension.application.exit.PaymentInstruction
 import com.openbank.pension.application.exit.PaymentInstructionRepository
 import com.openbank.pension.application.exit.PaymentOrder
+import com.openbank.pension.application.exit.PaymentRailNotConfiguredException
 import com.openbank.pension.application.exit.PayoutPaymentPort
 import com.openbank.pension.application.exit.PayoutRequestRepository
 import com.openbank.pension.application.exit.ScaOperation
@@ -284,6 +285,42 @@ class AnnuityMarketplaceServiceTest {
             assertThat(w.payments.orders).isEmpty()
             assertThat(w.fund.subscribed).containsExactly(premium)
         }
+
+    @Test
+    fun `a missing payout setting decides nothing - once it is set the premium is paid once`(): Unit = runBlocking {
+        val w = world()
+        w.select("alpha")
+        w.payments.unconfigured = true
+        assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+            .isExactlyInstanceOf(PaymentRailNotConfiguredException::class.java)
+        assertThat(w.instructions.rows).isEmpty()
+        assertThat(w.purchases.rows.getValue(w.payout.id).status).isEqualTo(AnnuityPurchaseStatus.APPLIED)
+
+        w.payments.unconfigured = false
+        assertThat(w.service.place(w.inPayment(), w.contract)).isInstanceOf(AnnuityPlacement.Issued::class.java)
+        assertThat(w.payments.orders).hasSize(1)
+        assertThat(w.adapter.cancelled).isEmpty()
+        assertThat(w.fund.subscribed).isEmpty()
+    }
+
+    @Test
+    fun `a payout setting lost after the claim leaves the payment undecided until it is back`(): Unit = runBlocking {
+        val w = world()
+        w.select("alpha")
+        w.instructions.failingWrites = 1
+        assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+            .isExactlyInstanceOf(AnnuityPaymentUnresolvedException::class.java)
+        w.payments.unconfigured = true
+        assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+            .isExactlyInstanceOf(PaymentRailNotConfiguredException::class.java)
+        assertThat(w.instructions.rows.values.single().status).isEqualTo(InstructionStatus.PENDING)
+        assertThat(w.adapter.cancelled).isEmpty()
+
+        w.payments.unconfigured = false
+        assertThat(w.service.place(w.inPayment(), w.contract)).isInstanceOf(AnnuityPlacement.Issued::class.java)
+        assertThat(w.payments.orders.distinct()).hasSize(1)
+        assertThat(w.fund.subscribed).isEmpty()
+    }
 
     @Test
     fun `a refused premium stays refused - a retry goes on cancelling and never pays it`(): Unit = runBlocking {
@@ -692,14 +729,25 @@ class AnnuityMarketplaceServiceTest {
 
         /** The order reaches the rail and the call is then cancelled, so its outcome is unknown. */
         var cancel = false
+
+        /** The deployment has no payout account. */
+        var unconfigured = false
         override suspend fun pay(order: PaymentOrder): String {
+            requireConfigured()
             check(!reject) { REJECTION }
             orders += order
             if (cancel) throw CancellationException("cancelled")
             return "PAY-${orders.size}"
         }
 
-        override fun refusal(order: PaymentOrder): String? = REJECTION.takeIf { reject }
+        override fun refusal(order: PaymentOrder): String? {
+            requireConfigured()
+            return REJECTION.takeIf { reject }
+        }
+
+        private fun requireConfigured() {
+            if (unconfigured) throw PaymentRailNotConfiguredException("account-id is missing")
+        }
 
         private companion object {
             const val REJECTION = "creditor account closed"

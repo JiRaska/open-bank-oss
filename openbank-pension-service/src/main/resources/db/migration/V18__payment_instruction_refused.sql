@@ -4,7 +4,10 @@
 -- Additive: no existing row changes, and every status written before stays valid.
 --
 -- Rolling deployment: a pod without this change does not know REFUSED. It fails to read the row, treats
--- that as a refusal by the rail, and never sends the payment.
+-- that as a refusal by the rail, and never sends the payment. But it checks the partner before it reads
+-- any row: if a partner is disabled after a new pod has paid, an old pod can cancel and compensate. Disable
+-- no partner during the rollout, or stop the old pods completely first. Run the query in the service docs
+-- before AND after the rollout. The same holds while an old version runs after a rollback.
 --
 -- Rollback: roll back the application only and keep this schema; the old application works with it.
 -- Never turn a REFUSED row into PENDING: the premium would be paid after it was compensated.

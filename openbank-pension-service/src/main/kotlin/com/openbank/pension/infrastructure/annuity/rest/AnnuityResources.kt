@@ -9,6 +9,7 @@ import com.openbank.libs.security.Roles
 import com.openbank.pension.application.annuity.AnnuityMarketplaceService
 import com.openbank.pension.application.annuity.AnnuityNotFoundException
 import com.openbank.pension.application.exit.AnnuityPaymentUnresolvedException
+import com.openbank.pension.application.exit.PaymentRailNotConfiguredException
 import com.openbank.pension.domain.annuity.FourEyesViolationException
 import com.openbank.pension.infrastructure.authz.ContractAccessGuard
 import com.openbank.pension.infrastructure.rest.requireIdempotencyKey
@@ -140,4 +141,10 @@ class AnnuityExceptionMappers {
     @ServerExceptionMapper
     fun unresolved(e: AnnuityPaymentUnresolvedException): Response =
         Response.status(Response.Status.CONFLICT).entity(mapOf("error" to e.message)).build()
+
+    @Suppress("UnusedParameter") // the exception TYPE selects the mapper; a setting's name is not echoed
+    @ServerExceptionMapper
+    fun notConfigured(e: PaymentRailNotConfiguredException): Response =
+        Response.status(Response.Status.SERVICE_UNAVAILABLE)
+            .entity(mapOf("error" to "payments are not available in this deployment")).build()
 }

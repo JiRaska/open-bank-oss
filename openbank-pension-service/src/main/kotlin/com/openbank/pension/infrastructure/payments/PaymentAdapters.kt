@@ -6,6 +6,7 @@ package com.openbank.pension.infrastructure.payments
 
 import com.openbank.libs.domain.account.CzechAccountNumber
 import com.openbank.pension.application.exit.PaymentOrder
+import com.openbank.pension.application.exit.PaymentRailNotConfiguredException
 import com.openbank.pension.application.exit.PayoutPaymentPort
 import com.openbank.pension.application.port.out.MandateRequest
 import com.openbank.pension.application.port.out.PaymentMandatePort
@@ -16,6 +17,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import org.jboss.logging.Logger
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Clock
@@ -23,7 +25,7 @@ import java.time.LocalDate
 import java.util.Optional
 import java.util.UUID
 
-/** A payment rail refused, or this deployment lacks the configuration to address it. Never papered over. */
+/** A payment rail refused, or a mandate lacks the configuration to address it. Never papered over. */
 class PaymentRailRefusedException(message: String) : IllegalStateException(message)
 
 private fun refuse(message: String): Nothing = throw PaymentRailRefusedException(message)
@@ -36,7 +38,24 @@ private fun sha256(text: String): String = MessageDigest.getInstance("SHA-256")
 data class CollectionAccount(val iban: String, val name: String, val creditorIdentifier: String?)
 
 /** The provider's own payout account at this bank (config, never caller input). */
-data class PayoutAccount(val accountId: UUID, val accountNumber: String, val bankCode: String, val name: String)
+data class PayoutAccount(val accountId: UUID, val accountNumber: String, val bankCode: String, val name: String) {
+    companion object {
+        /** The account from its four settings, or [PaymentRailNotConfiguredException] naming the faulty ones. */
+        fun from(accountId: String?, accountNumber: String?, bankCode: String?, name: String?): PayoutAccount {
+            val id = accountId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+            if (id != null && accountNumber != null && bankCode != null && name != null) {
+                return PayoutAccount(id, accountNumber, bankCode, name)
+            }
+            val faults = listOfNotNull(
+                "account-id is ${if (accountId == null) "missing" else "not a UUID"}".takeIf { id == null },
+                "account-number is missing".takeIf { accountNumber == null },
+                "bank-code is missing".takeIf { bankCode == null },
+                "name is missing".takeIf { name == null },
+            )
+            throw PaymentRailNotConfiguredException("openbank.pension.payments.payout: ${faults.joinToString()}")
+        }
+    }
+}
 
 /** The routes [MandateOrders] calls, without JAX-RS annotations, so a unit test can fake them. */
 interface MandateRails {
@@ -179,8 +198,11 @@ fun interface PayoutRail {
  * The domestic rail is CZK-only and addresses a Czech account; the creditor IBAN must therefore
  * be a CZ IBAN whose prefix and base pass the national mod-11 check. Anything else is refused
  * before a call — a payout is never sent to an account the rail would reject after accepting.
+ *
+ * [payoutAccount] throws [PaymentRailNotConfiguredException] while the settings are incomplete. The order is
+ * judged first, so what can never be paid is refused even then.
  */
-class PayoutOrders(private val rail: PayoutRail, private val payoutAccount: () -> PayoutAccount?) : PayoutPaymentPort {
+class PayoutOrders(private val rail: PayoutRail, private val payoutAccount: () -> PayoutAccount) : PayoutPaymentPort {
 
     override fun refusal(order: PaymentOrder): String? = try {
         route(order)
@@ -189,14 +211,13 @@ class PayoutOrders(private val rail: PayoutRail, private val payoutAccount: () -
         e.message
     }
 
-    /** The payout account and the creditor's account number and bank code, or a refusal before any call. */
+    /** The payout account and the creditor's account number and bank code; throws before any call. */
     private fun route(order: PaymentOrder): Triple<PayoutAccount, String, String> {
-        val from = payoutAccount() ?: refuse("no payout account is configured (openbank.pension.payments.payout.*)")
         if (!order.currency.equals(CZK, ignoreCase = true)) {
             refuse("domestic-payment pays CZK only; payout ${order.idempotencyKey} is in ${order.currency}")
         }
         val (accountNumber, bankCode) = czechAccount(order.creditorIban)
-        return Triple(from, accountNumber, bankCode)
+        return Triple(payoutAccount(), accountNumber, bankCode)
     }
 
     override suspend fun pay(order: PaymentOrder): String {
@@ -324,21 +345,15 @@ class DomesticPayoutPaymentAdapter : PayoutPaymentPort {
     @ConfigProperty(name = "openbank.pension.payments.payout.name")
     lateinit var name: Optional<String>
 
-    private val logic by lazy {
-        PayoutOrders(
-            { key, request -> client.create(key, request) },
-            {
-                val id = accountId.value()?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-                val number = accountNumber.value()
-                val code = bankCode.value()
-                val holder = name.value()
-                if (listOf(id, number, code, holder).any { it == null }) {
-                    null
-                } else {
-                    PayoutAccount(id!!, number!!, code!!, holder!!)
-                }
-            },
-        )
+    private val log = Logger.getLogger(DomesticPayoutPaymentAdapter::class.java)
+
+    private val logic by lazy { PayoutOrders({ key, request -> client.create(key, request) }, ::payoutAccount) }
+
+    private fun payoutAccount(): PayoutAccount = try {
+        PayoutAccount.from(accountId.value(), accountNumber.value(), bankCode.value(), name.value())
+    } catch (e: PaymentRailNotConfiguredException) {
+        log.errorf("payouts wait for configuration: %s", e.message)
+        throw e
     }
 
     override suspend fun pay(order: PaymentOrder): String = logic.pay(order)

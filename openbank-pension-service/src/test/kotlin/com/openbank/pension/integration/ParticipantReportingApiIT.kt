@@ -131,10 +131,10 @@ class ParticipantReportingApiIT {
         settledAt: String? = if (status == "SETTLED") at else null,
         currency: String = "CZK",
     ) = exec(
-        "INSERT INTO pension_payment_instructions (idempotency_key, contract_id, purpose, amount, currency, " +
+        "INSERT INTO pension_payment_instructions (id, idempotency_key, contract_id, purpose, amount, currency, " +
             "creditor_iban, " +
             "status, payment_ref, refusal_reason, created_at, updated_at, settled_at) " +
-            "VALUES (?, ?, ?, ?::numeric, ?, " +
+            "VALUES (1000000000000 + (random() * 1000000000)::bigint, ?, ?, ?, ?::numeric, ?, " +
             "'CZ6508000000192000145399', " +
             "?, ?, ?, ?::timestamptz, ?::timestamptz, ?::timestamptz)",
         "rep-${UUID.randomUUID()}", ids.getValue(key), purpose, amount, currency, status,

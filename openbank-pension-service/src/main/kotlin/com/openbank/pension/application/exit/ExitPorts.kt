@@ -79,11 +79,18 @@ interface PayoutPaymentPort {
     suspend fun pay(order: PaymentOrder): String
 
     /**
-     * Why [order] cannot be sent, judged from the order and the configuration alone; null when it can.
-     * Calls nothing, so it can be asked before an instruction exists (#19354).
+     * Why the rail can never take [order] (its currency or account), or null. The answer is final, so a
+     * setting this deployment lacks is not one: that throws [PaymentRailNotConfiguredException]. Calls
+     * nothing, so it can be asked before an instruction exists (#19354).
      */
     fun refusal(order: PaymentOrder): String?
 }
+
+/**
+ * This deployment cannot pay yet: a setting is missing or malformed. Says which, never its value. NOT an
+ * IllegalStateException: the workflow retries it, and it completes once the setting is corrected.
+ */
+class PaymentRailNotConfiguredException(message: String) : RuntimeException(message)
 
 /** sca-service: consumes a challenge bound to [documentSha256] for [partyId] (RTS Art. 5). */
 /**
