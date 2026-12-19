@@ -62,9 +62,13 @@ enum class ReservedNamespace(
 sealed interface ConsumerScope {
     fun permits(challenge: ScaChallenge): Boolean
 
-    /** Every consumer without a reservation: anything EXCEPT a reserved-namespace challenge. */
+    /**
+     * Every consumer without a reservation: anything EXCEPT a reserved-namespace challenge and a
+     * [ScaPurpose.DEVICE_REVOCATION] one, which this service spends itself when it revokes the device.
+     */
     data object General : ConsumerScope {
-        override fun permits(challenge: ScaChallenge): Boolean = ReservedNamespace.of(challenge) == null
+        override fun permits(challenge: ScaChallenge): Boolean =
+            challenge.purpose != ScaPurpose.DEVICE_REVOCATION && ReservedNamespace.of(challenge) == null
     }
 
     /** A scoped consumer: only challenges of its namespace's purposes, signed into its own namespace, well formed. */

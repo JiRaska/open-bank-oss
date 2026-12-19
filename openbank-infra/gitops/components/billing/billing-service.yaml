@@ -36,7 +36,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-billing-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "eba23b2f14aca6b4"
+        openbank.tech/policy-checksum: "1f04e8a2488d3e40"
     spec:
       # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
       # workload, not to every pod running as `default` in the namespace.
@@ -68,8 +68,8 @@ spec:
             # `verify`. Declared here so gen-network-policies.py derives the billing -> vault:8203 edge.
             # MODE=openbao verifies through billing's verify-only role (runbook 0027); the application
             # default `disabled` compares nothing and counts verification_disabled.
-            # OpenBao's TLS listener (8203, private CA openbank-ca); 8200 stays plaintext for
-            # ESO and the in-namespace jobs. The CA comes from billing-openbao-client-tls.
+            # OpenBao's TLS listener (8203, private CA openbank-ca); since #18710 phase 2 8200 is TLS
+            # too. The CA comes from billing-openbao-client-tls.
             - name: BILLING_PRODUCT_SHADOW_VERIFICATION_MODE
               value: openbao
             - name: BILLING_PRODUCT_SHADOW_VERIFICATION_OPENBAO_ADDRESS

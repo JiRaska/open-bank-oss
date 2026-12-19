@@ -66,6 +66,12 @@ Authenticated as the enrolled device/party (a *different* principal from the ver
 ```
 The service verifies the signature against the device public key over `id | decision | amount | currency | creditorIban | reference` (RTS Art. 5 dynamic linking) before recording it. A decision is **write-once** (a second call is rejected so a DENIED cannot be overwritten with APPROVED).
 
+A `DEVICE_REVOCATION` challenge is signed as `id | decision | DEVICE_REVOCATION | deviceId`.
+
+## Revoke device — `DELETE /api/v1/sca/parties/{partyId}/devices/{deviceId}`
+
+customer-edge, relaying a customer's request, sends `X-SCA-Challenge-Id` with the `DEVICE_REVOCATION` challenge that customer approved for this device. For staff the header is ignored. Customer tokens and all other machine identities are refused (`403`). `204` on success and for an already revoked device (the challenge then stays unspent). Refusals: `400` header missing or malformed, or challenge not approved (`SCA_CHALLENGE_PENDING` while undecided); `404` unknown or foreign device or challenge; `409` challenge already used or approved for something else; `422` expired.
+
 ## Response bodies
 
 **ScaChallengeResponse**: `id`, `partyId`, `purpose`, `method`, `status` (PENDING/COMPLETED/FAILED/EXPIRED/CANCELLED), `expiresAt`, `completedAt`, `attemptCount`, `maxAttempts`.

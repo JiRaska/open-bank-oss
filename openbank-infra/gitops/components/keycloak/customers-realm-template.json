@@ -176,7 +176,7 @@
     {
       "clientId": "realm-management",
       "name": "${client_realm-management}",
-      "description": "Keycloak's built-in admin client, declared only to carry the passkey token-exchange permissions. Keycloak adds its roles on import.",
+      "description": "Keycloak's built-in admin client, declared only to carry the passkey token-exchange permissions. Its roles are listed under roles.client; see README.md.",
       "enabled": true,
       "bearerOnly": true,
       "publicClient": false,
@@ -386,7 +386,7 @@
           "protocolMapper": "oidc-audience-mapper",
           "consentRequired": false,
           "config": {
-            "included.client.audience": "openbank-edge",
+            "included.custom.audience": "openbank-edge",
             "id.token.claim": "false",
             "access.token.claim": "true"
           }
@@ -1196,7 +1196,7 @@
           "protocolMapper": "oidc-audience-mapper",
           "consentRequired": false,
           "config": {
-            "included.client.audience": "openbank-rum",
+            "included.custom.audience": "openbank-rum",
             "id.token.claim": "false",
             "access.token.claim": "true"
           }

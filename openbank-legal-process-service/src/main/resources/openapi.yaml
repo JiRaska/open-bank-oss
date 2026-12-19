@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.10.0
+  version: 1.11.0
 security:
   - operatorToken: []
 paths:
@@ -722,6 +722,83 @@ paths:
         "403": {description: Approver or supervisor required, or the confirmer proposed this revision}
         "404": {description: Case or restriction absent or unavailable without restricted clearance}
         "409": {description: Digest differs, nothing to confirm, instrument revised since the proposal, or revision guard refused}
+  /api/v1/admin-elevations:
+    post:
+      operationId: requestAdminElevation
+      summary: ADR-0406 - a human ADMIN takes over named legal roles for a fixed TTL
+      description: Off unless openbank.authz.admin-elevation.enabled. Reason and ticket are mandatory; every request made under the elevation is audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminElevationRequest'}
+      responses:
+        "201":
+          description: Elevation granted (ACTIVE) or awaiting a second admin (PENDING_APPROVAL)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminElevation'}
+        "400": {description: Missing or malformed reason, ticket, roles or access}
+        "401": {description: Authentication required}
+        "403": {description: Flag off, not a human ADMIN, or a machine principal}
+        "409": {description: An elevation is already open}
+  /api/v1/admin-elevations/config:
+    get:
+      operationId: readAdminElevationConfig
+      summary: Whether elevation is enabled here, its TTL and the elevatable roles
+      responses:
+        "200":
+          description: Elevation configuration
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminElevationConfig'}
+        "401": {description: Authentication required}
+        "403": {description: Not a human ADMIN}
+  /api/v1/admin-elevations/current:
+    get:
+      operationId: readCurrentAdminElevation
+      summary: The caller's open elevation, if any
+      responses:
+        "200":
+          description: Open elevation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminElevation'}
+        "204": {description: No open elevation}
+        "401": {description: Authentication required}
+        "403": {description: Flag off or not a human ADMIN}
+  /api/v1/admin-elevations/current/end:
+    post:
+      operationId: endAdminElevation
+      summary: End the caller's open elevation now
+      responses:
+        "200":
+          description: Ended elevation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminElevation'}
+        "401": {description: Authentication required}
+        "403": {description: Flag off or not a human ADMIN}
+        "404": {description: No open elevation}
+  /api/v1/admin-elevations/{elevationId}/approve:
+    parameters:
+      - name: elevationId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: approveAdminElevation
+      summary: A second, different ADMIN approves a pending elevation
+      responses:
+        "200":
+          description: Elevation now ACTIVE
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminElevation'}
+        "401": {description: Authentication required}
+        "403": {description: Flag off or not a human ADMIN}
+        "404": {description: Approval not required here, or no such elevation}
+        "409": {description: Not pending, or the requester tried to approve their own}
 components:
   securitySchemes:
     operatorToken:
@@ -765,6 +842,41 @@ components:
             properties:
               status: {const: ok}
   schemas:
+    AdminElevationRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, ticketRef, roles, access]
+      properties:
+        reason: {type: string, minLength: 20, maxLength: 2000}
+        ticketRef: {type: string, pattern: '^(#[0-9]+|[A-Z][A-Z0-9]+-[0-9]+)$'}
+        roles:
+          type: array
+          minItems: 1
+          items: {type: string, enum: [ROLE_LEGAL_INTAKE, ROLE_LEGAL_OFFICER, ROLE_LEGAL_APPROVER, ROLE_LEGAL_COUNSEL, ROLE_LEGAL_SUPERVISOR]}
+        access: {type: string, enum: [READ, WRITE]}
+    AdminElevation:
+      type: object
+      required: [id, subject, roles, access, reason, ticketRef, status, requestedAt]
+      properties:
+        id: {type: string, format: uuid}
+        subject: {type: string}
+        roles: {type: array, items: {type: string}}
+        access: {type: string, enum: [READ, WRITE]}
+        reason: {type: string}
+        ticketRef: {type: string}
+        status: {type: string, enum: [PENDING_APPROVAL, ACTIVE, ENDED]}
+        requestedAt: {type: string, format: date-time}
+        approvedBy: {type: [string, "null"]}
+        grantedAt: {type: [string, "null"], format: date-time}
+        expiresAt: {type: [string, "null"], format: date-time}
+    AdminElevationConfig:
+      type: object
+      required: [enabled, requireApproval, ttlMinutes, elevatableRoles]
+      properties:
+        enabled: {type: boolean}
+        requireApproval: {type: boolean}
+        ttlMinutes: {type: integer}
+        elevatableRoles: {type: array, items: {type: string}}
     LegalRestrictionScope:
       type: object
       additionalProperties: false

@@ -16,6 +16,7 @@ import com.openbank.account.application.port.out.ShadowLegacySourcePort
 import com.openbank.account.application.port.out.StoredRevisionIr
 import com.openbank.account.domain.model.ProductRevisionPin
 import com.openbank.libs.product.ir.ProductEvaluationException
+import com.openbank.libs.productrevision.ConsumerIrSignatureVerifier
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.PinnedRevisionLoader
 import com.openbank.libs.productrevision.PinnedRevisionUnavailableException
@@ -30,7 +31,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jboss.logging.Logger
-import java.util.concurrent.ConcurrentHashMap
 
 /** The collaborators [ProductShadowService] reads from; grouped so the constructor stays under detekt's limit. */
 data class ProductShadowSources(
@@ -59,14 +59,13 @@ data class ProductShadowSources(
  */
 class ProductShadowService(
     private val sources: ProductShadowSources,
-    verifier: IrSignatureVerifierPort?,
+    private val verifier: IrSignatureVerifierPort?,
     private val comparator: OpeningShadowComparator,
     private val recorder: ProductShadowRecorder,
     private val meters: MeterRegistry? = null,
 ) {
-    /** Only the copy being verified right now, for the loader's source; removed again after every load. */
-    private val inFlight = ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>()
-    private val loader = verifier?.let { PinnedRevisionLoader({ pin -> inFlight[pin] }, it, meters) }
+    /** No source: every load names the exact copy it verifies ([loadVerified]). */
+    private val loader = verifier?.let { PinnedRevisionLoader({ null }, it, meters) }
     private val log = Logger.getLogger(ProductShadowService::class.java)
 
     /** Enqueues newly committed openings; each is counted as a queued input. */
@@ -196,8 +195,9 @@ class ProductShadowService(
         // The copy must be the revision the ACCOUNT is pinned to, never only what the copy claims.
         val (pin, copy) = pinFor(stored, legacy.pin)
             ?: return notComparable(ShadowNotComparable.VERIFICATION_FAILED, label = PIN_MISMATCH)
+        seedStoredCutover(verifier, sources.copies, pin, stored)
         val revision = try {
-            loadVerified(loader, inFlight, pin, copy)
+            loadVerified(loader, pin, copy)
         } catch (e: PinnedRevisionUnavailableException) {
             return if (e.outcome == RevisionLoadOutcome.VERIFIER_UNAVAILABLE) {
                 notComparable(ShadowNotComparable.VERIFIER_UNAVAILABLE, retry = true)
@@ -275,26 +275,29 @@ internal fun pinFor(
     if (!matches) return null
     val json = stored.irJson ?: return null
     val signature = stored.signature ?: return null
-    return identity to SignedRevisionCopy(json, identity, signature)
+    return identity to SignedRevisionCopy(json, identity, signature, stored.mlDsa)
 }
 
 /**
- * The pure, blocking loader call, off the event loop. The unverified copy is visible to the loader only for
- * this call ([inFlight] is the loader's source): a body that fails verification is never left behind.
+ * ADR-0403 D5: restores the dual cutover from account's own store before a revision WITHOUT an ML-DSA half is
+ * verified, so neither a restart nor another pod's first dual revision is forgotten.
  */
-internal suspend fun loadVerified(
-    loader: PinnedRevisionLoader,
-    inFlight: ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>,
+internal suspend fun seedStoredCutover(
+    verifier: IrSignatureVerifierPort?,
+    copies: RevisionIrCopyPort,
     pin: RevisionIdentity,
-    copy: SignedRevisionCopy,
-) = withContext(Dispatchers.IO) {
-    inFlight[pin] = copy
-    try {
-        loader.load(pin)
-    } finally {
-        inFlight.remove(pin, copy)
-    }
+    stored: StoredRevisionIr,
+) {
+    if (verifier !is ConsumerIrSignatureVerifier || stored.mlDsa != null) return
+    copies.firstDualRevisionNumber(pin.productCode)?.let { verifier.seedCutover(pin.productCode, it) }
 }
+
+/**
+ * The pure, blocking loader call, off the event loop. It verifies THIS [copy], also when the revision is already
+ * cached from a different one, so what is stored afterwards is always what was verified.
+ */
+internal suspend fun loadVerified(loader: PinnedRevisionLoader, pin: RevisionIdentity, copy: SignedRevisionCopy) =
+    withContext(Dispatchers.IO) { loader.load(pin, copy) }
 
 /** The item's terminal completion and the per-rule metrics to emit once it is written. */
 private fun ProductShadowService.Companion.record(

@@ -107,6 +107,7 @@ export const coreNav: NavItem[] = [
 const revenueNav: NavItem[] = [
   { nameCs: 'Úvěry',        nameEn: 'Lending',      href: '/lending',      icon: TrendingUp,    permission: 'payments:view', owner: 'lending' },
   { nameCs: 'Kreditní riziko', nameEn: 'Credit risk', href: '/lending/risk', icon: ShieldAlert, permission: 'lending:risk:view', owner: 'lending' },
+  { nameCs: 'Přezkumy zamítnutí úvěrů', nameEn: 'Declined credit reviews', href: '/lending/decline-reviews', icon: ShieldAlert, permission: 'lending:decline-review:manage', owner: 'lending' },
   { nameCs: 'Poplatky',     nameEn: 'Fees',         href: '/fees',         icon: Receipt,         permission: 'payments:view', owner: 'product-catalog' },
 ]
 
@@ -278,6 +279,7 @@ export const platformNav: NavItem[] = [
 // enforces it, this only decides whether the operator sees the link.
 export const toolsNav: NavItem[] = [
   { nameCs: 'Grafana',        nameEn: 'Grafana',        href: '/tools/grafana',      icon: Activity,    permission: 'system:view', external: true },
+  { nameCs: 'Privátní reporty', nameEn: 'Private reports', href: '/tools/posture-reports', icon: ClipboardCheck, permission: 'posture-reports:view', deniedRole: 'ROLE_DEMO' },
   // Denied to the public demo account: Alertmanager has no role model, so anything
   // that can load its UI can silence alerts platform-wide (gate route.ts).
   { nameCs: 'Alerty',         nameEn: 'Alertmanager',   href: '/tools/alertmanager', icon: Bell,        permission: 'system:view', external: true, deniedRole: 'ROLE_DEMO' },
@@ -292,6 +294,7 @@ export const sysNav: NavItem[] = [
   { nameCs: 'Připravenost prod',nameEn: 'Prod Readiness',  href: '/system/readiness', icon: ClipboardCheck,    permission: 'system:view' },
   { nameCs: 'Konfigurace',      nameEn: 'Configuration',   href: '/system/config',    icon: SlidersHorizontal, permission: 'system:config' },
   { nameCs: 'Agent (MCP)',      nameEn: 'Agent (MCP)',     href: '/system/agent',     icon: Bot,               permission: 'agent:view' },
+  { nameCs: 'Převzetí práv. oprávnění', nameEn: 'Legal take-over', href: '/system/legal-elevation', icon: ShieldAlert, permission: 'legal:elevate' },
   { nameCs: 'Nastavení',        nameEn: 'Settings',        href: '/settings',         icon: Settings, lockedPermission: 'settings:view' },
 ]
 

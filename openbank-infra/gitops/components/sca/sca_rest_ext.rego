@@ -11,7 +11,8 @@
 #   scaChallenge.consume  — spend an approved challenge (ADR-0021 settlement gate)
 #   device.enroll         — enrol a device credential (#partyId)
 #   device.list           — list a party's device credentials (#partyId)
-#   device.revoke         — revoke a credential and cancel its unconsumed approvals (#partyId)
+#   device.revoke         — revoke a credential and cancel its unconsumed approvals (#partyId);
+#                           staff and the verified customer edge only
 #
 # Base rest.rego already grants: operator-read-any / compliance-read-any for
 # *.read + *.list, party-self-service for device.list when the JWT sub equals
@@ -22,13 +23,28 @@ package openbank.rest
 
 import rego.v1
 
-# An owner can request revocation of their own credential. The ordinary money-path
-# four-eyes obligation still applies; this grant is not an exemption from approval.
-allowed_reasons contains "device-self-revocation" if {
-	input.principal.type == "HUMAN"
-	"ROLE_CUSTOMER" in input.principal.roles
-	input.action == "device.revoke"
-	input.principal.id == input.resource.id
+# Who may revoke a device (#19204): staff, and the customer edge relaying a customer's own request.
+# Base edge-service-notification grants the edge; this veto keeps every other machine out, and an edge
+# name without the PEP's verified marker with it (machine_named alone still accepts an unmarked name).
+# An input without the service_account marker counts as a machine, so a missing marker refuses.
+# Customer tokens get no reason at all: they are issued by a realm sca-service does not trust.
+prohibited if {
+    input.action == "device.revoke"
+    principal_is_machine
+    not verified_customer_edge
+}
+
+# The edge call waits for no staff checker, for this action only: sca-service takes nothing from the
+# edge but the customer's device-signed DEVICE_REVOCATION challenge and spends it in the revocation's
+# transaction. Kept here rather than in rules.yaml four_eyes.exemptions, which matches the bare id.
+four_eyes_exempt if {
+    input.action == "device.revoke"
+    verified_customer_edge
+}
+
+verified_customer_edge if {
+    input.principal.service_account == true
+    machine_named("service-account-openbank-edge")
 }
 
 # Operators and admins may perform ANY SCA challenge lifecycle operation — the ops

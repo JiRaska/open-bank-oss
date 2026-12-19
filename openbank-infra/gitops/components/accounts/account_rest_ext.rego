@@ -75,6 +75,33 @@ protected_account_grants := {
 	# declined by an approver — a second identity (the service refuses the same person).
 	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
 	"account.protected.withdrawDecide": {"ROLE_LEGAL_APPROVER"},
+	# Protection status of an account / party (the "Chráněný účet" badge): front-line operators
+	# and supervisors, the four legal roles, compliance and audit. Deliberately NOT `*.read` —
+	# base rest.rego's operator-read-any grants every `*.read` to ROLE_ADMIN as well, and
+	# ADR-0397 D5 keeps admin and viewer out. Status only: no debtor name, no court notice.
+	"account.protected.status": {
+		"ROLE_OPERATOR", "ROLE_SUPERVISOR",
+		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+	},
+	# The same status by party (Customer 360). A separate action so the one machine grant below
+	# (customer-edge) reaches this read and nothing else.
+	"account.protected.partyStatus": {
+		"ROLE_OPERATOR", "ROLE_SUPERVISOR",
+		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+	},
+	# Front-line hand-over of a client-supplied document: stored UNVERIFIED, changes nothing on
+	# the request. Recording the court's notice itself stays account.protected.notice above.
+	"account.protected.client-document": {
+		"ROLE_OPERATOR", "ROLE_SUPERVISOR", "ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER",
+	},
+	# GDPR erasure of a client document's content; the row stays as a tombstone. Compliance or
+	# counsel only — never the front-line that supplied it, and machines are vetoed below.
+	"account.protected.client-document-erase": {"ROLE_COMPLIANCE", "ROLE_LEGAL_COUNSEL"},
+	# The list those two pick from: ids, kinds and times only. Deliberately NOT `*.list`/`*.read`,
+	# which operator-read-any would widen to ROLE_OPERATOR and ROLE_ADMIN.
+	"account.protected.client-document-inventory": {"ROLE_COMPLIANCE", "ROLE_LEGAL_COUNSEL"},
 	# The paged work list is for legal, compliance and audit staff. Front-line detail access
 	# stays request-ID based and does not disclose which debtors are in enforcement.
 	# Deliberately NOT named `*.list`/`*.read`: rest.rego's operator-read-any grants every such
@@ -102,6 +129,29 @@ allowed_reasons contains "legal-protected-account" if {
 prohibited if {
 	principal_is_machine
 	startswith(input.action, "account.protected.")
+	not edge_party_protection_status
+}
+
+# The ONE machine exception: customer-edge's own client reads a party's protection status to show
+# a customer their own protected account. Caller: CustomerProtectedAccountResource, which takes the
+# party only from the customer's token; contract: pacts/openbank-customer-edge-openbank-account-service.json.
+# Identity-pinned via machine_named; the per-account read, the request surface and every other
+# machine stay vetoed.
+edge_party_protection_status if {
+	machine_named("service-account-openbank-edge")
+	input.action == "account.protected.partyStatus"
+}
+
+allowed_reasons contains "service-edge-protected-party-status" if {
+	input.principal.type == "HUMAN"
+	edge_party_protection_status
+}
+
+# Erasure is not part of an elevation (ADR-0406): it belongs to compliance and counsel in their own
+# role. Any elevation attribute on the request, whatever its access or state, ends in a deny.
+prohibited if {
+	admin_elevated
+	input.action == "account.protected.client-document-erase"
 }
 
 # M2M callers (verified in-repo, ADR-0034 Phase 5 caller audit).

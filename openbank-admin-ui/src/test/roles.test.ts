@@ -12,7 +12,11 @@ describe('hasPermission', () => {
     // #16324 / ADR-0397 D5: ADMIN holds nothing in the legal area; the service denies it too.
     'legal:view', 'legal:intake', 'legal:evidence', 'legal:act', 'legal:approve', 'legal:restricted', 'legal:admin-packs-view',
     'legal:cases', 'legal:case-write', 'legal:replies', 'legal:reply-draft', 'legal:reply-requeue', 'legal:classify', 'legal:protected-read',
-    'legal:protected-record', 'legal:court-notice', 'legal:propose', 'legal:funds-request', 'legal:funds-view'])
+    'legal:protected-record', 'legal:court-notice', 'legal:propose', 'legal:funds-request', 'legal:funds-view',
+    // ADR-0408: private sandbox scan reports come only from the viewer role of their own Keycloak client.
+    'posture-reports:view',
+    // account-service account.protected.status / client-document: ADMIN denied (ADR-0397 D5).
+    'account:protected-status', 'account:protected-client-document', 'account:protected-client-document-erase'])
 
   it('returns true for admin except specialist-only treasury and pension approvals', () => {
     const admin = [ROLES.ADMIN]

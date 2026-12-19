@@ -84,9 +84,6 @@
         <error line="75" column="30" source="standard:argument-list-wrapping" />
         <error line="75" column="53" source="standard:trailing-comma-on-call-site" />
     </file>
-    <file name="src/main/kotlin/com/openbank/analytics/application/IngestFreshness.kt">
-        <error line="32" column="5" source="standard:spacing-between-declarations-with-comments" />
-    </file>
     <file name="src/main/kotlin/com/openbank/analytics/application/PayloadMasker.kt">
         <error line="47" column="42" source="standard:trailing-comma-on-call-site" />
     </file>

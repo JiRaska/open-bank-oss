@@ -20,7 +20,7 @@ This documentation is published directly by the service at the management endpoi
 - **Tech stack:** Kotlin / Quarkus (LTS) / JDK 25 / PostgreSQL 16 / Hibernate Reactive (Panache) / Redis (Valkey) / Kafka
 - **Port:** 8110 (app), 8085 (management — health, metrics, docs)
 - **Persistence:** dedicated PostgreSQL database `openbank_sca`, Flyway migrations V1..V4
-- **Outbox:** `sca_outbox` → Kafka topic `openbank.sca.challenge.event`
+- **Outbox:** `sca_outbox` → Kafka topic `openbank.sca.events`
 - **Idempotency:** `Idempotency-Key` (or `X-Request-ID`) header → Redis (300 s TTL), plus a command-derived idempotency key in the use case
 - **Auth:** Keycloak OIDC; mutations gated by `@Authorize` (OPA sidecar, ADR-0034) + per-party ownership enforcement
 - **Money-path service:** yes (`rules.yaml: money_path_services`) — 2 approvals + threat model required (ADR-0030)

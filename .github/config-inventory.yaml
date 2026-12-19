@@ -81,6 +81,11 @@ github:
       issue: 19160
       review_by: 2027-01-15
     - kind: variable
+      names: [SANDBOX_EKS_PRIVATE_ENDPOINT_ONLY]
+      reason: "staged EKS endpoint hardening switch; the workflow defaults it to false, so it stays unset until the owner approves the private-endpoint cutover"
+      issue: 19145
+      review_by: 2027-01-15
+    - kind: variable
       names: [ADR0356_OWNED_TXN_READ_ENABLED]
       reason: "repository-level pilot switch stays unset until an independently approved sandbox fixture is available"
       issue: 7284
@@ -235,7 +240,7 @@ github:
       issue: 1916
       review_by: 2027-01-31
     - kind: variable
-      names: [AUDIT_SERVICE_BASE_URL, AUDIT_ANCHOR_ATTESTATION_ISSUER, AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN, AUDIT_ANCHOR_ATTESTATION_AWS_REGION, AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS]
+      names: [AUDIT_SERVICE_BASE_URL, AUDIT_ANCHOR_ATTESTATION_ISSUER, AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN, AUDIT_ANCHOR_ATTESTATION_AWS_REGION, AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS, AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS, AUDIT_ANCHOR_ATTESTATION_CLASSICAL_KEY_IDS]
       reason: "sandbox audit-service mTLS URL, HTTPS Keycloak issuer and dedicated read-only KMS GetPublicKey OIDC role for the weekly live attestation (PR #18968); the workflow fails closed red until the owner provisions them, never green"
       issue: 12923
       review_by: 2027-03-15
