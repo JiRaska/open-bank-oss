@@ -221,6 +221,8 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'cfa15880093112835ff0c80f8e60f109230f83cf',
     # #19212: smaller Actions job pages; exact source for review with that PR.
     '12e1e496f2a17b9f695447dc70537eb7d85d86b5',
+    # #19393: a verified train App update may carry the owner approval of its first parent.
+    '2cb3901b90bcd16cd05760ed2a193ce9bfb86cda',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}

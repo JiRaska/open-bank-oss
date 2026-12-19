@@ -5666,6 +5666,10 @@ merge_train:
     actor: user_repository_owner
     bind: [repository, pull_request, head_sha]
     stale_on_push: true
+    # A verified train App update carries the approval: two parents, first parent the
+    # approved head, second parent on main, recomputed merge tree. Any other head still
+    # needs a fresh decision. See ADR-0343 amendment 2026-12-19.
+    carry_verified_update: true
     revocable: true
   extra_gates:
     - {workflow: .github/workflows/security.yml, check: Trivy}

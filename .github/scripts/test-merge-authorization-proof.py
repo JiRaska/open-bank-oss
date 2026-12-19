@@ -8,7 +8,9 @@ import importlib.util
 import io
 import http.server
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -64,12 +66,28 @@ class FakeGitHub:
             return copy.deepcopy(self.metadata)
         if path == f"/repos/{REPO}/actions/runs/42/attempts/1":
             return copy.deepcopy(self.run)
+        if path == f"/repos/{REPO}/commits/main":
+            return {"sha": "d" * 40}
+        commits = getattr(self, "commits", {})
+        if path.startswith(f"/repos/{REPO}/commits/") and path.rsplit("/", 1)[-1] in commits:
+            return copy.deepcopy(commits[path.rsplit("/", 1)[-1]])
+        if path == f"/repos/{REPO}/commits/{HEAD}":
+            # Default head is an ordinary commit, so a missing exact-head status cannot carry.
+            return {"sha": HEAD, "author": {"login": "someone"}, "committer": {"login": "someone"},
+                    "parents": [{"sha": "c" * 40}],
+                    "commit": {"tree": {"sha": "e" * 40}, "verification": {"verified": False}}}
+        if path.startswith(f"/repos/{REPO}/compare/"):
+            return copy.deepcopy(getattr(self, "compare", {"status": "diverged", "merge_base_commit": {"sha": "0" * 40}}))
         raise AssertionError("unexpected GitHub read: " + path)
 
     def pages(self, path, key=None):
         self.calls.append(path)
         if path == f"/repos/{REPO}/commits/{HEAD}/statuses":
             return copy.deepcopy(self.statuses)
+        parent_statuses = getattr(self, "parent_statuses", {})
+        for sha, rows in parent_statuses.items():
+            if path == f"/repos/{REPO}/commits/{sha}/statuses":
+                return copy.deepcopy(rows)
         if path == f"/repos/{REPO}/actions/runs/42/attempts/1/jobs" and key == "jobs":
             return copy.deepcopy(self.jobs)
         raise AssertionError("unexpected GitHub page: " + path)
@@ -594,6 +612,112 @@ class CommittedEvidenceTests(unittest.TestCase):
         self.assertEqual(submitted["mergedByType"], "GITHUB_APP")
         self.assertEqual(submitted["authorization"]["approvedBy"], "example")
         self.assertEqual(submitted["headSha"], HEAD)
+
+
+class CarriedApprovalTests(unittest.TestCase):
+    approved = "c" * 40
+    main = "d" * 40
+    tree = "e" * 40
+
+    def setUp(self):
+        self.github = FakeGitHub()
+        self.github.statuses = []
+        self.pull = copy.deepcopy(self.github.pull)
+        self.github.commits = {
+            HEAD: {"sha": HEAD, "author": {"login": "openbank-branch-updater[bot]"},
+                   "committer": {"login": "web-flow"},
+                   "parents": [{"sha": self.approved}, {"sha": self.main}],
+                   "commit": {"tree": {"sha": self.tree}, "verification": {"verified": True}}},
+            self.approved: {"sha": self.approved, "author": {"login": "someone"},
+                            "committer": {"login": "someone"},
+                            "parents": [{"sha": "b" * 40}],
+                            "commit": {"tree": {"sha": "a" * 40}, "verification": {"verified": False}}},
+            "f" * 40: {"sha": "f" * 40, "author": {"login": "someone"},
+                       "committer": {"login": "someone"},
+                       "parents": [{"sha": "b" * 40}],
+                       "commit": {"tree": {"sha": "a" * 40}, "verification": {"verified": False}}},
+        }
+        self.github.compare = {"status": "ahead", "merge_base_commit": {"sha": self.main}}
+        status = fixtures()[1]
+        self.github.parent_statuses = {HEAD: [], self.approved: [status]}
+        self.tree = patch.object(proof, "recomputed_merge_matches", return_value=True)
+        self.tree.start()
+        self.addCleanup(self.tree.stop)
+
+    def authorize(self):
+        return proof.app_authorization(self.pull, REPO, self.github)
+
+    def test_verified_train_update_records_the_first_parent_approval(self):
+        result = self.authorize()
+        self.assertEqual(result["authorization"]["kind"], "OWNER_WORKFLOW_EXACT_HEAD")
+        self.assertEqual(result["headSha"], HEAD)
+        self.assertEqual(result["authorization"]["statusId"], 10)
+
+    def test_foreign_commit_wrong_parent_off_main_tree_or_hand_merge_does_not_record(self):
+        def refuse(mutate):
+            self.setUp()
+            mutate()
+            with self.assertRaises(ValueError):
+                self.authorize()
+
+        refuse(lambda: self.github.commits[HEAD].__setitem__("author", {"login": "someone"}))
+        refuse(lambda: self.github.commits[HEAD].__setitem__(
+            "parents", [{"sha": "f" * 40}, {"sha": self.main}]))
+        refuse(lambda: setattr(self.github, "compare",
+                               {"status": "diverged", "merge_base_commit": {"sha": "0" * 40}}))
+        refuse(lambda: self.github.commits[HEAD].__setitem__("parents", [{"sha": self.approved}]))
+
+        self.setUp()
+        self.tree.stop()
+        with patch.object(proof, "recomputed_merge_matches", return_value=False):
+            with self.assertRaises(ValueError):
+                self.authorize()
+
+    def test_revoked_approval_does_not_record(self):
+        revoked = dict(fixtures()[1], id=11, state="failure", description="owner-revoked PR #7",
+                       created_at="2026-10-24T11:59:50Z")
+        self.github.parent_statuses[self.approved] = [fixtures()[1], revoked]
+        with self.assertRaises(ValueError):
+            self.authorize()
+        self.github.parent_statuses[self.approved] = [fixtures()[1]]
+        self.github.parent_statuses[HEAD] = [revoked]
+        self.github.statuses = [revoked]
+        with self.assertRaises(ValueError):
+            self.authorize()
+
+
+class RecomputedMergeTests(unittest.TestCase):
+    def test_recomputed_merge_matches_only_the_clean_tree(self):
+        with tempfile.TemporaryDirectory() as root:
+            def git(*args):
+                return subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=root,
+                                      check=True, capture_output=True, text=True,
+                                      env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                                           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"})
+            git("init", "-q", "-b", "main")
+            Path(root, "base.md").write_text("base\n")
+            git("add", "base.md")
+            git("commit", "-q", "-m", "base")
+            git("checkout", "-q", "-b", "pr")
+            Path(root, "pr.md").write_text("pr\n")
+            git("add", "pr.md")
+            git("commit", "-q", "-m", "pr")
+            first = git("rev-parse", "HEAD").stdout.strip()
+            git("checkout", "-q", "main")
+            Path(root, "main.md").write_text("main\n")
+            git("add", "main.md")
+            git("commit", "-q", "-m", "main")
+            second = git("rev-parse", "HEAD").stdout.strip()
+            git("checkout", "-q", "--detach", first)
+            git("merge", "-q", "--no-edit", second)
+            tree = git("rev-parse", "HEAD^{tree}").stdout.strip()
+            previous = os.getcwd()
+            os.chdir(root)
+            try:
+                self.assertTrue(proof.recomputed_merge_matches(first, second, tree))
+                self.assertFalse(proof.recomputed_merge_matches(first, second, "0" * 40))
+            finally:
+                os.chdir(previous)
 
 
 if __name__ == "__main__":
