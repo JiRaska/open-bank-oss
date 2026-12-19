@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Step 1 of the Gateway cutover for the two developer-memory hosts (ADR-0324).
+# DNS stays on nginx: each HTTPRoute carries
+# external-dns.kubernetes.io/controller: gateway-api-cutover-pending.
+# The Gateway listeners https-memory and https-registry are a later change,
+# after these ReferenceGrants are live. Do not add those listeners here.
+#
+# The Ingress TLS Secrets are owned by the Ingress. Each host gets its own
+# edge Certificate so deleting the Ingress later cannot garbage-collect the
+# Secret the Gateway listener will terminate.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: developer-memory-edge-tls
+  namespace: developer-memory
+spec:
+  secretName: developer-memory-edge-tls
+  dnsNames:
+    - memory.open-bank.tech
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: developer-memory-registry-edge-tls
+  namespace: developer-memory
+spec:
+  secretName: developer-memory-registry-edge-tls
+  dnsNames:
+    - registry.open-bank.tech
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: edge-gateway-tls
+  namespace: developer-memory
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      namespace: envoy-gateway-system
+  to:
+    - group: ""
+      kind: Secret
+      name: developer-memory-tls
+    - group: ""
+      kind: Secret
+      name: developer-memory-edge-tls
+    - group: ""
+      kind: Secret
+      name: developer-memory-registry-tls
+    - group: ""
+      kind: Secret
+      name: developer-memory-registry-edge-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: developer-memory
+  namespace: developer-memory
+  annotations:
+    external-dns.kubernetes.io/controller: gateway-api-cutover-pending
+spec:
+  parentRefs:
+    - name: edge
+      namespace: envoy-gateway-system
+      sectionName: https-memory
+  hostnames:
+    - memory.open-bank.tech
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: developer-memory
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: zot
+  namespace: developer-memory
+  annotations:
+    external-dns.kubernetes.io/controller: gateway-api-cutover-pending
+spec:
+  parentRefs:
+    - name: edge
+      namespace: envoy-gateway-system
+      sectionName: https-registry
+  hostnames:
+    - registry.open-bank.tech
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: zot
+          port: 5000
