@@ -32,13 +32,13 @@
 - **Legitimate interest / legal obligation** — internal analytics, regulatory reporting and risk-data aggregation derived from events the bank already lawfully processes. No new collection occurs here.
 
 ### Data minimisation & by-design (Art. 5, Art. 25)
-Directly-identifying PII is masked at the general ingestion boundary (`PayloadMasker`) before any durable write; only a **pseudonymous `aggregateId`** is retained. The warehouse is primarily a derived, masked store — not a second copy of raw customer data. Customer MCP records have a narrower boundary: their raw party UUID is present on the authenticated internal Kafka hop and is sent to Vault Transit for keyed HMAC derivation, but `McpChannelConsumer` refuses a projected warehouse row that still contains it. Two deliberate raw-UUID exceptions remain: the sink-internal no-TTL `erased_subjects` compliance tombstone and the original record in the persistent-dependency-failure DLQ (30 days). Neither is a public report. Pseudonymous `party_ref` values remain personal data and are not described as anonymous.
+The masking rules (`PayloadMasker`, see Data) are applied to events stored in bronze, before the row is written; their `aggregateId` is a **pseudonym**. The warehouse is primarily a derived, masked store — not a second copy of raw customer data. Customer MCP records have a narrower boundary: their raw party UUID is present on the authenticated internal Kafka hop and is sent to Vault Transit for keyed HMAC derivation, but `McpChannelConsumer` refuses a projected warehouse row that still contains it. Two deliberate raw-UUID exceptions remain: the sink-internal no-TTL `erased_subjects` compliance tombstone and the original record in the persistent-dependency-failure DLQ (30 days). Neither is a public report. Pseudonymous `party_ref` values remain personal data and are not described as anonymous.
 
 ### Data subject rights
 
 | Right | Application |
 |---|---|
-| Access (Art. 15) | Served from the operational source services, not from analytics (analytics holds only masked pseudonyms). |
+| Access (Art. 15) | Served from the operational source services, not from analytics, which is a derived store. |
 | Erasure (Art. 17) | `POST /api/v1/analytics/erasure` → crypto-shred if erasable; **refused** with documented legal basis under AML/accounting statutory hold (Art. 17(3)(b)). For MCP, a verified-source `PARTY_ERASED` on `openbank.party.events` shreds the behavioural `MCP_PARTY` Transit key after writing its tombstone; the `PARTY` KYC hold is unchanged. |
 | Restriction (Art. 18) | Achieved upstream; analytics is read-derived. |
 | Portability (Art. 20) | N/A — analytics is not the system of record for personal data. |
@@ -85,7 +85,7 @@ and operator access still require environment-specific verification.
 
 - ✅ AuthN: Keycloak OIDC (RS256 bearer).
 - ✅ AuthZ: `@RolesAllowed` on every verb (`ROLE_ADMIN`/`ROLE_AUDITOR`/`ROLE_COMPLIANCE`); no `@PermitAll` mutations.
-- ✅ PII masking at the ingestion boundary (irreversible).
+- ✅ Masking rules applied to events stored in bronze (irreversible).
 - ✅ Separation of duties: four-eyes maker-checker on recovery loads.
 - ✅ Tamper-evidence: per-row hash + Merkle anchors in WORM.
 - ✅ Data residency: startup guard.

@@ -37,17 +37,17 @@ Výchozí `LoggingAnalyticsSink` nepotřebuje žádný externí systém, takže 
 | `actor_id`, `actor_type`, `trace_id` | `Nullable` | Původ / tracing. |
 | `ingest_source`, `batch_id`, `ingested_at` | — | Lineage: `STREAM` / `INITIAL_LOAD` / `BACKFILL` / `CORRECTION` + reload dávka. |
 | `record_hash` | `String` | Deterministický SHA-256 nad identitou + obsahem řádku (tamper-evidence). |
-| `payload` | `String` (JSON) | **PII-maskované** tělo události — nikdy surové PII. |
+| `payload` | `String` (JSON) | Tělo události po použití maskovacích pravidel níže. |
 
 ## Zacházení s PII
 
-PII je **maskováno na hranici příjmu** komponentou `PayloadMasker`, ještě před jakýmkoliv trvalým zápisem — bronze vrstva se drží ≥10 let, takže nikdy nesmí obsahovat surové identifikátory (GDPR Art. 25 data-protection-by-design).
+Maskovací pravidla níže používá `PayloadMasker` na události ukládané do **bronze**, ještě před zápisem řádku: tato vrstva se drží ≥10 let (GDPR Art. 25 data-protection-by-design). `dead_letter_events` obsahuje tělo události v karanténě bez podepsaných důkazů.
 
 Podepsané důkazy (`signatureB64`, `signedPayloadB64`) se nemaskují, ale **vynechávají**, z bronze i z `dead_letter_events`; jejich systémem záznamu je audit-service. Platí pro události přijaté od této verze.
 
 JSON uvnitř textové hodnoty se řídí stejnými pravidly, do 4 úrovní; nad tento limit, nebo když takovou hodnotu nelze zparsovat a jmenuje některé z těchto polí, je hodnota nahrazena značkou. Stejně tak každá textová hodnota delší než 262 144 znaků, ať už přijatá, nebo v podobě k uložení.
 
-Zpráva, kterou nelze zpracovat, jde do karantény bez těla: řádek nese topic, partition, offset, velikost a třídu chyby s pozicí. Ostatní události v karanténě si tělo ponechávají, bez podepsaných důkazů. `content_hash` se počítá z uložené hodnoty.
+U zprávy, kterou nelze zpracovat, obsahuje `dead_letter_events` místo těla topic, partition, offset, velikost a třídu chyby s pozicí. `content_hash` se počítá z uložené hodnoty.
 
 | Název pole (case-insensitive) | Strategie maskování |
 |---|---|
@@ -63,7 +63,15 @@ Maskování je **konzervativní allow-by-default**: rozpoznaný klíč je nevrat
 ## Retence & výmaz
 
 - **Bronze podlaha: 10 let** (`AnalyticsRetention.BRONZE_MINIMUM`; ClickHouse TTL nastaveno shodně). Je to podlaha (zvyšovat, nikdy nesnižovat) — smazání bronze je nevratné a vzdává se možnosti recompute/reconcile.
-- **Výmaz** (GDPR Art. 17) řeší `ErasureService` aplikací per-kategorie `RetentionPolicies`: mazatelné kategorie jsou **crypto-shrednuté** (`VaultCryptoErasure` při `erasure.backend=vault`); kategorie pod AML/účetním zákonným hold jsou **odmítnuty** s doloženým právním základem (Art. 17(3)(b)). Protože po maskování v sinku zbývá jen pseudonymní id, je reziduální datum už minimalizováno.
+- **Výmaz** (GDPR Art. 17) řeší `ErasureService` aplikací per-kategorie `RetentionPolicies`: mazatelné kategorie jsou **crypto-shrednuté** (`VaultCryptoErasure` při `erasure.backend=vault`); kategorie pod AML/účetním zákonným hold jsou **odmítnuty** s doloženým právním základem (Art. 17(3)(b)). Maskování v sinku už data držená v bronze minimalizuje.
+
+## Dead-letter topic kanálu `analytics-events-in`
+
+| Topic | Obsah | Retence |
+|---|---|---|
+| `openbank.dlq.analytics-sink.analytics-events-in` | původní záznam při trvalém selhání zápisu sinku, zaparkovaný jako bajty producenta | 30 dní |
+
+Přehrání viz Provoz. MCP kanál má vlastní dead-letter topic, popsaný níže.
 
 ## Zákaznický MCP kanál (ADR-0384)
 

@@ -32,9 +32,9 @@ import java.util.UUID
  * normalises each event into an [AnalyticsEnvelope] for the bronze layer (ADR-0022).
  *
  * This is the *only* extraction path into analytics: there is no Debezium/WAL CDC reading the
- * operational databases, so reporting adds zero load on the OLTP side. PII is masked at this
- * boundary via [PayloadMasker] before anything is handed to the [AnalyticsSink], because the
- * bronze layer is retained ≥10 years and must never hold raw identifiers.
+ * operational databases, so reporting adds zero load on the OLTP side. The rules of
+ * [PayloadMasker] are applied before an event is handed to the [AnalyticsSink], because the
+ * bronze layer is retained ≥10 years.
  *
  * Delivery is at-least-once; the envelope's [AnalyticsEnvelope.eventId] is the dedupe key and the
  * sink (and ClickHouse `ReplacingMergeTree`) collapse duplicates.

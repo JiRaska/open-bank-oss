@@ -37,17 +37,17 @@ The default `LoggingAnalyticsSink` needs no external system, so the service boot
 | `actor_id`, `actor_type`, `trace_id` | `Nullable` | Provenance / tracing. |
 | `ingest_source`, `batch_id`, `ingested_at` | — | Lineage: `STREAM` / `INITIAL_LOAD` / `BACKFILL` / `CORRECTION` + reload batch. |
 | `record_hash` | `String` | Deterministic SHA-256 over row identity + content (tamper-evidence). |
-| `payload` | `String` (JSON) | **PII-masked** event body — never raw PII. |
+| `payload` | `String` (JSON) | Event body, with the masking rules below applied. |
 
 ## PII handling
 
-PII is **masked at the ingestion boundary** by `PayloadMasker`, before anything durable is written — the bronze layer is retained ≥10 years, so it must never hold raw identifiers (GDPR Art. 25 data-protection-by-design).
+The masking rules below are applied by `PayloadMasker` to events stored in **bronze**, before the row is written: that layer is retained ≥10 years (GDPR Art. 25 data-protection-by-design). `dead_letter_events` holds the quarantined body without signed evidence.
 
 Signed evidence (`signatureB64`, `signedPayloadB64`) is not masked but **left out**, from bronze as well as from `dead_letter_events`; its system of record is audit-service. This applies to events ingested from this version on.
 
 JSON inside a string value follows the same rules, up to 4 levels; beyond that, or when such a value cannot be parsed and names one of these fields, the value is replaced by a marker. So is any string value over 262,144 characters, as received or as it would be stored.
 
-A message that cannot be projected is quarantined without its body: the row holds the topic, partition, offset, size and the error class with its position. Other quarantined events keep their body, without signed evidence. `content_hash` is computed over the stored value.
+For a message that cannot be projected, `dead_letter_events` holds the topic, partition, offset, size and the error class with its position instead of the body. `content_hash` is computed over the stored value.
 
 | Field name (case-insensitive) | Masking strategy |
 |---|---|
@@ -63,7 +63,15 @@ Masking is **conservative allow-by-default**: a recognised key is masked irrever
 ## Retention & erasure
 
 - **Bronze floor: 10 years** (`AnalyticsRetention.BRONZE_MINIMUM`; ClickHouse TTL set to match). This is a floor (raise, never lower) — deleting bronze is irreversible and forfeits recompute/reconcile.
-- **Erasure** (GDPR Art. 17) is handled by `ErasureService` applying per-category `RetentionPolicies`: erasable categories are **crypto-shredded** (`VaultCryptoErasure` when `erasure.backend=vault`); categories under an AML/accounting statutory hold are **refused** with a documented legal basis (Art. 17(3)(b)). Because only the pseudonymous id remains after sink-time masking, the residual data is already minimised.
+- **Erasure** (GDPR Art. 17) is handled by `ErasureService` applying per-category `RetentionPolicies`: erasable categories are **crypto-shredded** (`VaultCryptoErasure` when `erasure.backend=vault`); categories under an AML/accounting statutory hold are **refused** with a documented legal basis (Art. 17(3)(b)). Sink-time masking already minimises the data held in bronze.
+
+## Dead-letter topic of `analytics-events-in`
+
+| Topic | Content | Retention |
+|---|---|---|
+| `openbank.dlq.analytics-sink.analytics-events-in` | the original record of a persistent sink write failure, parked as the producer's bytes | 30 days |
+
+See Operations for replay. The MCP channel has its own dead-letter topic, described below.
 
 ## Customer MCP channel (ADR-0384)
 

@@ -196,12 +196,14 @@ class AnalyticsConsumerFailureTest {
     fun `a party-bearing event without a party is quarantined and counted`(): Unit = runBlocking {
         val f = freshnessGauge()
         val dlq = CapturingDlq()
-        val c = consumerWith(FailingSink(0), dlq).also { it.freshness = f }
+        val sink = FailingSink(0)
+        val c = consumerWith(sink, dlq).also { it.freshness = f }
 
         c.consume(Outcome("""{"eventType":"AccountCreated","aggregateId":"a-1","payload":{"status":"OPEN"}}""").message)
 
         assertThat(dlq.records).hasSize(1)
         assertThat(f.deadLetters()).isEqualTo(1)
+        assertThat(sink.attempts).isZero()
     }
 
     @Test

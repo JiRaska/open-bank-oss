@@ -32,13 +32,13 @@
 - **Oprávněný zájem / právní povinnost** — interní analytika, regulatorní reporting a agregace rizikových dat odvozené z událostí, které banka už zákonně zpracovává. Žádný nový sběr zde neprobíhá.
 
 ### Minimalizace dat & by-design (Art. 5, Art. 25)
-Přímo identifikující PII se na obecné hranici příjmu maskují (`PayloadMasker`) ještě před trvalým zápisem; uchovává se jen **pseudonymní `aggregateId`**. Sklad je primárně odvozený a maskovaný — ne druhá kopie surových zákaznických dat. Zákaznické MCP záznamy mají užší hranici: surové party UUID je na autentizovaném interním Kafka hopu a jde do Vault Transit pro keyed HMAC derivaci, ale `McpChannelConsumer` odmítne warehouse řádek, který jej po projekci stále obsahuje. Zůstávají dvě záměrné výjimky se surovým UUID: interní `erased_subjects` compliance tombstone bez TTL a původní záznam v DLQ trvalého výpadku závislosti (30 dní). Ani jeden není veřejný report. Pseudonymní `party_ref` zůstává osobním údajem a není označován jako anonymní.
+Maskovací pravidla (`PayloadMasker`, viz Data) se používají na události ukládané do bronze, ještě před zápisem řádku; jejich `aggregateId` je **pseudonym**. Sklad je primárně odvozený a maskovaný — ne druhá kopie surových zákaznických dat. Zákaznické MCP záznamy mají užší hranici: surové party UUID je na autentizovaném interním Kafka hopu a jde do Vault Transit pro keyed HMAC derivaci, ale `McpChannelConsumer` odmítne warehouse řádek, který jej po projekci stále obsahuje. Zůstávají dvě záměrné výjimky se surovým UUID: interní `erased_subjects` compliance tombstone bez TTL a původní záznam v DLQ trvalého výpadku závislosti (30 dní). Ani jeden není veřejný report. Pseudonymní `party_ref` zůstává osobním údajem a není označován jako anonymní.
 
 ### Práva subjektu údajů
 
 | Právo | Aplikace |
 |---|---|
-| Přístup (Art. 15) | Servíruje se z provozních zdrojových služeb, ne z analytiky (analytika drží jen maskované pseudonymy). |
+| Přístup (Art. 15) | Servíruje se z provozních zdrojových služeb, ne z analytiky, která je odvozeným úložištěm. |
 | Výmaz (Art. 17) | `POST /api/v1/analytics/erasure` → crypto-shred, pokud mazatelné; **odmítnuto** s doloženým právním základem pod AML/účetním zákonným hold (Art. 17(3)(b)). U MCP shredne ověřený zdrojový `PARTY_ERASED` na `openbank.party.events` po zápisu tombstone Transit klíč behaviorálního `MCP_PARTY`; KYC hold subjektu `PARTY` zůstává beze změny. |
 | Omezení (Art. 18) | Dosaženo upstream; analytika je read-derived. |
 | Přenositelnost (Art. 20) | N/A — analytika není systémem záznamu osobních údajů. |
@@ -85,7 +85,7 @@ operátorů stále vyžadují ověření v konkrétním prostředí.
 
 - ✅ AuthN: Keycloak OIDC (RS256 bearer).
 - ✅ AuthZ: `@RolesAllowed` na každém slovesu (`ROLE_ADMIN`/`ROLE_AUDITOR`/`ROLE_COMPLIANCE`); žádné `@PermitAll` mutace.
-- ✅ Maskování PII na hranici příjmu (nevratné).
+- ✅ Maskovací pravidla na události ukládané do bronze (nevratné).
 - ✅ Oddělení povinností: maker-checker na čtyři oči u recovery loadů.
 - ✅ Tamper-evidence: per-řádek hash + Merkle kotvy ve WORM.
 - ✅ Datová rezidence: startup guard.

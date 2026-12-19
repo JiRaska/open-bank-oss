@@ -15,17 +15,17 @@ import com.openbank.libs.security.MaskStrategy
 import com.openbank.libs.security.PiiMask
 
 /**
- * Masks PII in an inbound event body *before* it is written to the analytics bronze layer.
+ * Applies the masking rules to an event body *before* it is written to the analytics bronze layer.
  *
  * The bronze layer is retained for ≥10 years (ADR-0022 / [com.openbank.libs.analytics.AnalyticsRetention]),
- * so it must NEVER hold raw PII — a long-lived analytics store is the worst place for an
- * un-erasable identifier (GDPR Art. 25 data-protection-by-design, Art. 17 erasability). We mask
- * at the sink boundary, by field name, using the same [PiiMask] strategies the rest of the platform
- * uses, so the masking is consistent and irreversible.
+ * and a long-lived analytics store is the worst place for an un-erasable identifier (GDPR Art. 25
+ * data-protection-by-design, Art. 17 erasability). We mask at the sink boundary, by field name,
+ * using the same [PiiMask] strategies the rest of the platform uses, so the masking is consistent
+ * and irreversible.
  *
  * This is intentionally a *conservative allow-by-default-mask* of known PII key names: an
- * unrecognised field passes through structurally (it still carries analytic value), while anything
- * that looks like a direct identifier is masked. Producing services that emit additional PII should
+ * unrecognised field passes through structurally (it still carries analytic value), while a
+ * field named in [PII_KEYS] is masked. Producing services that emit additional PII should
  * either pre-mask or have their key added here (see [PII_KEYS]).
  *
  * Signed evidence ([EVIDENCE_KEYS]) is not masked but left out altogether: it has no analytic use, and
@@ -91,8 +91,8 @@ object PayloadMasker {
     }
 
     /**
-     * The form of a raw body that may be quarantined: the same JSON without its [EVIDENCE_KEYS] fields,
-     * otherwise unmasked. It is written from the parsed tree, so whitespace is not kept, and neither is
+     * The form of a raw body that may be quarantined: the same JSON without its [EVIDENCE_KEYS] fields.
+     * It is written from the parsed tree, so whitespace is not kept, and neither is
      * anything the projection did not read. `null` when it cannot be established.
      */
     fun withoutEvidence(raw: String): String? {

@@ -340,7 +340,7 @@ class SignedEvidenceFieldsTest {
     }
 
     @Test
-    fun `JSON inside a string value is cleaned in a quarantined body, otherwise unmasked`(): Unit = runBlocking {
+    fun `JSON inside a string value is cleaned in a quarantined body`(): Unit = runBlocking {
         consumer.schemaGovernance = strictGovernance()
 
         consumer.consume(delivered(json(decided().apply { put("evidence", json(decided())) })))
