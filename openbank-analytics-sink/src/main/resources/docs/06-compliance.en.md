@@ -7,7 +7,7 @@
 | Regulation | Relation to this service | Implementation |
 |---|---|---|
 | **GDPR** | 10-year PII-masked pseudonymous warehouse plus 90-day MCP access facts; right to erasure | `PayloadMasker` (mask at sink, Art. 25); strict MCP projection + per-party Vault HMAC; `ErasureService` + crypto-shred (Art. 17); residency guard (Art. 44) |
-| **DORA** (Reg. (EU) 2022/2554) | ICT resilience, monitoring, RPO | readiness probe on ingest freshness/DLQ, metrics/alerting, reconciliation evidence, runbooks |
+| **DORA** (Reg. (EU) 2022/2554) | ICT resilience, monitoring, RPO | freshness telemetry, consumer-group-lag alert (`AnalyticsSinkConsumerBacklog`), metrics/alerting, reconciliation evidence, runbooks |
 | **AMLD** | Analytics retains AML-relevant records under statutory hold | `RetentionPolicies` refuse erasure for AML-held categories (Art. 17(3)(b)); 10-year bronze floor |
 | **PSD2** | No direct PSD2/Open-Banking surface | analytics is internal-only; no TPP access |
 | **NIS2** | Network & info security | mTLS in-cluster, security headers (CSP/HSTS/X-Frame-Options), role-gated REST, JSON audit logs |
@@ -22,7 +22,7 @@
 | F3 | Four-eyes recovery loads | `SensitiveReloadService` + `Proposal` state machine; self-approval ⇒ 409; `reload_proposals` trail |
 | F6 | GDPR erasure | `ErasureService` + `VaultCryptoErasure` (crypto-shred) / refuse under hold |
 | F7 | Schema governance | `SchemaGovernance` quarantines unknown/newer schema to DLQ when `strict` |
-| F8 | Ingest freshness / RPO | `IngestFreshness` + `IngestHealthCheck` readiness on lag & DLQ |
+| F8 | Ingest freshness / RPO | `IngestFreshness` telemetry + `AnalyticsSinkConsumerBacklog` alert on consumer-group lag (readiness does not gate on event age) |
 | F9 | Data residency | `DataResidencyValidator` startup guard (GDPR Art. 44) |
 | — | Completeness | dead-letter quarantine + reconciliation against source of record |
 
@@ -63,8 +63,8 @@ Directly-identifying PII is masked at the general ingestion boundary (`PayloadMa
 | Article | Topic | Implementation |
 |---|---|---|
 | Art. 9 | Identification | `BuildInfo` (gitCommit/buildTime/version) via `/api/v1/info` (openbank-libs). |
-| Art. 10 | Detection | readiness probe on ingest lag/DLQ; Prometheus metrics + alerting. |
-| Art. 11 | Response & recovery | four-eyes backfill runbook; reconciliation evidence; RPO tied to `max-lag-seconds`. |
+| Art. 10 | Detection | consumer-group-lag alert for a stalled sink; ingest freshness and dead-letter gauges; Prometheus metrics + alerting. |
+| Art. 11 | Response & recovery | four-eyes backfill runbook; reconciliation evidence; RPO tied to the consumer-group-lag alert. |
 | Art. 16/17 | Incident management & reporting | dead-letter visibility + audit/evidence tables. |
 | Art. 28 | Third-party risk | all dependencies self-hosted (ClickHouse, Kafka, Vault, Apicurio); S3 Object Lock is the only managed primitive, S3-standard (cloud-agnostic, ADR-0027). |
 

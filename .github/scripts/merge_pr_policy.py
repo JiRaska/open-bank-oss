@@ -219,6 +219,8 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'be4cda2ca559c40791558e0ce452169ddef29087',
     # #19063: scan each pinned source tree in the trusted merge-admission path.
     'cfa15880093112835ff0c80f8e60f109230f83cf',
+    # #19212: smaller Actions job pages; exact source for review with that PR.
+    '12e1e496f2a17b9f695447dc70537eb7d85d86b5',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}

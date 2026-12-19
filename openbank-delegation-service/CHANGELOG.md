@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.44.0...delegation-service-v0.44.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **delegation:** refuse on a downstream 404 instead of reporting an outage ([#19336](https://github.com/JiRaska/open-bank-oss/issues/19336)) ([5880dc7](https://github.com/JiRaska/open-bank-oss/commit/5880dc7b81fea10e7540280ecb3615adc07e439e))
+
 ## [0.44.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.43.0...delegation-service-v0.44.0) (2026-12-13)
 
 

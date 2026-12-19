@@ -126,6 +126,7 @@ class AnalyticsConsumer {
                     failedAt = Instant.now(clock),
                 ),
             )
+            if (::freshness.isInitialized) freshness.recordDeadLetter()
             settle(message)
             return
         }
