@@ -1689,7 +1689,9 @@ public final class com/openbank/libs/productrevision/ConsumerIrSignatureVerifier
 	public static final field Companion Lcom/openbank/libs/productrevision/ConsumerIrSignatureVerifier$Companion;
 	public fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Set;)V
 	public synthetic fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Set;Ljava/util/Set;)V
 	public final fun getAcceptedKeyIds ()Ljava/util/Set;
+	public final fun seedCutover (Ljava/lang/String;J)V
 	public final fun verdict (Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/IrSignature;Lcom/openbank/libs/productrevision/MlDsaIrSignature;)Lcom/openbank/libs/productrevision/DualIrVerdict;
 	public fun verify (Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/IrSignature;)Z
 }
@@ -1809,6 +1811,7 @@ public final class com/openbank/libs/productrevision/ObservedIrMlDsaCutover : co
 	public fun <init> ()V
 	public fun firstDualRevisionNumber (Ljava/lang/String;)Ljava/lang/Long;
 	public final fun observeDual (Lcom/openbank/libs/productrevision/RevisionIdentity;)V
+	public final fun observeDual (Ljava/lang/String;J)V
 }
 
 public final class com/openbank/libs/productrevision/OpenBaoTransitIrSigner : com/openbank/libs/productrevision/IrSignatureVerifierPort, com/openbank/libs/productrevision/IrSignerPort {
@@ -1837,6 +1840,7 @@ public final class com/openbank/libs/productrevision/PinnedRevisionLoader {
 	public synthetic fun <init> (Lcom/openbank/libs/productrevision/SignedRevisionSource;Lcom/openbank/libs/productrevision/IrSignatureVerifierPort;Lio/micrometer/core/instrument/MeterRegistry;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun cachedPins ()Ljava/util/Set;
 	public final fun load (Lcom/openbank/libs/productrevision/RevisionIdentity;)Lcom/openbank/libs/product/ir/ProductRevisionIr;
+	public final fun load (Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/SignedRevisionCopy;)Lcom/openbank/libs/product/ir/ProductRevisionIr;
 }
 
 public final class com/openbank/libs/productrevision/PinnedRevisionLoader$Companion {
