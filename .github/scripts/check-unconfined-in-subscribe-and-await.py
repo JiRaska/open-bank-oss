@@ -65,9 +65,6 @@ BASELINE: dict[str, int] = {
     "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CpuOptimizationAdvisoryActivity.kt|runOnVertxContext": 1,  # #18759 — migration tracked
     "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
     "openbank-docs-truth-agent/src/main/kotlin/com/openbank/docstruth/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
-    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/usecase/PaymentHoldResolutionService.kt|record": 1,  # #18759 — migration tracked
-    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/DomesticPaymentActivitiesImpl.kt|vtx": 1,  # #18759 — migration tracked
-    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/PaymentAdmissionActivitiesImpl.kt|vtx": 1,  # #18759 — migration tracked
     "openbank-finops-agent/src/main/kotlin/com/openbank/finops/application/workflow/CollectMetricsActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
     "openbank-finops-agent/src/main/kotlin/com/openbank/finops/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
     "openbank-flaky-test-hunter/src/main/kotlin/com/openbank/flakytest/application/workflow/CollectTestScanActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked

@@ -1262,3 +1262,14 @@ step in ADR-0374.
 The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `domestic-payment`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
+
+- **Denial of service / tampering:** after a timeout or a late answer from another service, an
+  admission or payment activity could resume off its Vert.x context, and the write that followed was
+  refused. A control that outlived the admission budget then left the payment `RECEIVED` instead of
+  `HELD`. Continuations now return to the context, so the fail-closed hold is written by that attempt.
+- **Tampering:** a cancelled creditor-account lookup during settlement is rethrown. It was read as an
+  unresolved account, which books the debit without crediting an in-house payee.
+- Unchanged: a cancellation after the scheme call was made is still an ambiguous dispatch. The
+  dispatch marker stays and the payment is not submitted again. No new caller, endpoint or privilege.
