@@ -211,7 +211,22 @@ After a renewal the new certificate is in use within an hour, with no restart. T
 
 Payment activities run on Temporal threads and read and write the database on a Vert.x context. After a call to the scheme gateway or transaction-service, the activity returns to that context before it continues, so the write that records the answer is made in the same attempt, whichever thread the answer arrives on (#18759).
 
-The service does not record that a payment was sent to the scheme before the call is made. If the write after an acceptance fails, or the worker stops before it, the payment stays `VALIDATED` and the next attempt of the activity sends the pacs.008 again with the same message and end-to-end identification. Check the scheme's own record before you re-drive a payment that stays `VALIDATED`.
+### One submission per payment (#19423)
+
+The activity commits `scheme_dispatched_at` before it calls the scheme. An attempt that finds it does not submit again.
+
+| What happened | Result |
+|---|---|
+| No connection, no service token, or an open circuit breaker | Nothing left. The marker is cleared, the payment stays `VALIDATED` and can be sent later. |
+| Timeout, reset, HTTP error, unreadable answer, or an answer without a final status (`RCVD`, `ACSP`) | The scheme may have it. The payment is held in `VALIDATED`. |
+| The scheme answered and the status write failed | The answer is stored in `scheme_verdict`. The next attempt finishes the payment without calling the scheme. |
+| The scheme answered and no write succeeded, or the worker stopped | The payment is held in `VALIDATED`. |
+| A second attempt runs at the same time | It loses the claim and does not submit. |
+| Cancel or reject while the payment may have been sent | 409. It fails only on the scheme's rejection. |
+
+The gateway client repeats only an attempt that did not reach the scheme. A payment validated by a release without the marker (`scheme_dispatch_tracked` is null) is treated as possibly sent.
+
+`openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA",state="held|unknown|unsent"}` is the age of the oldest `VALIDATED` payment in each state, refreshed every 30 seconds. `SepaPaymentDispatchHeld` (held or unknown over 15 minutes) and `SepaPaymentNotSubmitted` (unsent over 1 hour) read it. Operator steps, and the steps for the first deployment and a rollback, are in `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
 
 ## Schema management
 

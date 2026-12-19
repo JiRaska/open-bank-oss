@@ -693,7 +693,32 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
   `PROCESSING` although the booking was complete. Continuations now return to the context, so the same
   attempt records the answer. The current REST clients did not trigger this in tests, because their own
   context accepts the write; the change removes the dependence on that.
-- **Residual risk, not changed here:** nothing marks a payment as dispatched before the scheme is called. If
+- **Residual risk, not changed here (closed by the next section):** nothing marks a payment as dispatched before the scheme is called. If
   the write after an acceptance fails for another reason, or the worker stops before it, the row stays
   `VALIDATED` and the next attempt of the activity submits the pacs.008 again.
 - No new caller, endpoint, credential or privilege.
+
+## 2026-12-19 — One submission per payment (#19423)
+
+- **Tampering / repudiation:** a payment could reach the scheme twice. A failed write after an acceptance, a
+  stopped worker or an overlapping attempt left the row `VALIDATED`, and the next attempt submitted again.
+  The gateway client also repeated the request after a timeout. The activity now commits a claim
+  (`scheme_dispatched_at`) by one conditional UPDATE before the call. Only its winner submits, and only proof
+  that nothing left (no connection, no service token, open circuit breaker) clears it. A timeout, a reset, an
+  HTTP error, an answer without a final status and a cancelled attempt keep it.
+- **Recovery without a second submission:** the scheme's answer is stored on its own before the lifecycle
+  write. If that write fails, the next attempt finishes the payment from the stored answer, value-dated from
+  the submission.
+- **Repudiation towards the customer:** under the aggregate's row lock, a payment that may have been sent can
+  be rejected only on the scheme's rejection and cannot be cancelled. A database CHECK holds the same rule
+  against a pod of an earlier release.
+- **Elevation of privilege:** no new caller, endpoint, credential or role. Clearing a claim or recording an
+  answer by hand is a four-eyes database change in runbook 0032, with no API.
+- **Residual risks:**
+  - If the process stops between the scheme's answer and the first write, or both writes fail, the answer is
+    lost. The payment is then held for an operator, because the scheme offers no query for a credit transfer.
+  - A release without the marker does not honour it. While such pods run beside new ones, or after a
+    rollback, a second submission is possible. Runbook 0032 switches submission off for that time.
+  - A payment validated before this release has no proof either way. It is never submitted automatically.
+  - An operator with database write access who records a wrong answer can cause a second submission or a
+    missing debit. The control is the second person and the scheme's evidence on the ticket.

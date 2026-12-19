@@ -9,6 +9,8 @@ deterministic answer comes back the same on every retry. These alerts name that 
 |---|---|---|---|---|
 | `SepaPaymentBookingUnsettled` | `SEPA` | `PROCESSING` | `sepa-settlement-<paymentId>` | 30m |
 | `SepaPaymentRefundUnsettled` | `SEPA` (`operation="refund"`) | `PROCESSING`/`COMPLETED` + open return intent | `sepa-reversal-<paymentId>` | 1h |
+| `SepaPaymentDispatchHeld` | `SEPA` (`state="held"` or `"unknown"`) | `VALIDATED` | none, see "SEPA payments before the scheme's answer" | 15m |
+| `SepaPaymentNotSubmitted` | `SEPA` (`state="unsent"`) | `VALIDATED` | none, same section | 1h |
 | `DomesticPaymentBookingUnsettled` | `DOMESTIC_CZK` | `SENT_TO_CLEARING` | `domestic-settlement-<paymentId>` | 1h |
 | `SwiftBookingUnsettled` | `SWIFT` | `SENT` | `swift-settlement-<messageId>` | 30m |
 
@@ -38,6 +40,107 @@ payments, including payments that never opened a booking clock.
 4. Confirm each affected payment has an expected terminal outcome and that the
    corresponding clearing and ledger evidence agree. Open a follow-up for the
    failure mode if a hand-off can stall without an explicit retry or escalation.
+
+## SEPA payments before the scheme's answer
+
+sepa-payment commits a marker (`scheme_dispatched_at`) before it calls the scheme, and never submits a
+payment that carries one (#19423). These alerts name a payment that stays `VALIDATED`:
+
+| State | What is known | Alert |
+|---|---|---|
+| `held` | The marker is set and no answer was finished. The scheme may have the payment. | `SepaPaymentDispatchHeld` |
+| `unknown` | An earlier release validated it and kept no marker. **It may have been sent.** | `SepaPaymentDispatchHeld` |
+| `unsent` | The marker is empty and this release validated it. It never left. | `SepaPaymentNotSubmitted` |
+
+```sql
+-- sepa-payment-db, read-only.
+SELECT payment_id, end_to_end_id, amount, currency, scheme_dispatched_at, scheme_verdict,
+       scheme_reason_code, scheme_dispatch_tracked, updated_at,
+       CASE WHEN scheme_dispatched_at IS NOT NULL THEN 'held'
+            WHEN scheme_dispatch_tracked IS NOT TRUE THEN 'unknown'
+            ELSE 'unsent' END AS dispatch_state
+FROM sepa_payments
+WHERE status = 'VALIDATED'
+ORDER BY coalesce(scheme_dispatched_at, updated_at)
+LIMIT 50;
+```
+
+### SEPA payment held before the scheme's answer
+
+While a payment is `held` or `unknown`, the API answers 409 to a cancel or a reject, because either would
+tell the customer that a payment failed which may have been paid. Do not work around it.
+
+**Step H1: ask the scheme.** The credit-transfer interface has no status query and does not recognise a
+repeated message, so sending again is never a way to find out. Use the scheme's settlement report or its
+operator, and search by `end_to_end_id`, amount and date. If `scheme_verdict` is already set, the answer is
+known: skip to H3.
+
+- "Not in the report yet" is not evidence. Only a report that covers the whole period after
+  `scheme_dispatched_at` (for `unknown`, after the payment was created), or the operator's written answer,
+  proves that the scheme has no such payment.
+- A pacs.004 return for the payment proves that it was accepted. Record the acceptance first, finish the
+  payment, then submit the return again.
+
+**Step H2: record the answer (four-eyes).** Open a ticket with the payment id, the scheme's evidence, the
+approver and the executor (two different people). Run exactly one of these statements as the application
+owner and expect `UPDATE 1`. On `UPDATE 0` stop and read the row again.
+
+```sql
+-- (a) The scheme ACCEPTED it. Use the scheme's acceptance time: the debit is value-dated from it.
+UPDATE sepa_payments
+SET scheme_dispatched_at = '<acceptance time, with zone>', scheme_verdict = 'ACCEPTED'
+WHERE payment_id = '<paymentId>' AND status = 'VALIDATED' AND scheme_verdict IS NULL
+  AND (scheme_dispatched_at < now() - interval '15 minutes'
+       OR (scheme_dispatched_at IS NULL AND scheme_dispatch_tracked IS NOT TRUE));
+
+-- (b) The scheme REJECTED it. The code is the reason in its answer, for example AC04.
+UPDATE sepa_payments
+SET scheme_dispatched_at = coalesce(scheme_dispatched_at, '<rejection time, with zone>'),
+    scheme_verdict = 'REJECTED', scheme_reason_code = '<code>'
+WHERE payment_id = '<paymentId>' AND status = 'VALIDATED' AND scheme_verdict IS NULL
+  AND (scheme_dispatched_at < now() - interval '15 minutes'
+       OR (scheme_dispatched_at IS NULL AND scheme_dispatch_tracked IS NOT TRUE));
+
+-- (c) The scheme PROVABLY has no such payment. This allows it to be sent.
+UPDATE sepa_payments
+SET scheme_dispatched_at = NULL, scheme_dispatch_tracked = TRUE
+WHERE payment_id = '<paymentId>' AND status = 'VALIDATED' AND scheme_verdict IS NULL
+  AND (scheme_dispatched_at < now() - interval '15 minutes'
+       OR (scheme_dispatched_at IS NULL AND scheme_dispatch_tracked IS NOT TRUE));
+```
+
+The 15 minutes keep the statement away from an attempt that is still running. Never use (c) because a
+payment is old, because the customer asks, or in bulk for `unknown` rows: each one needs its own evidence.
+After (c) the payment can also be cancelled instead of sent.
+
+**Step H3: finish the payment.** Re-drive it as in "SEPA payment outbound booking" below (the reset to just
+before `SubmitToScheme`). With a recorded answer the activity books or rejects without calling the scheme,
+even when submission is switched off. After (c) it submits once. Temporal keeps a finished workflow for 7
+days; for an older payment start a new run, which screens the payment again first:
+
+```bash
+$T workflow start --workflow-id "sepa-payment-$ID" --task-queue openbank-sepa-payment \
+  --type SepaPaymentWorkflow --input "\"$ID\""
+```
+
+Then confirm the status, and for an accepted payment that `booking_proven_at` is set. If the new screening
+does not clear the payment, it stays held: an accepted payment then needs finance and compliance, not a
+third run.
+
+### SEPA payment not sent to the scheme
+
+The gateway was unreachable, its circuit breaker was open, or `SEPA_SCHEME_SUBMISSION_ENABLED` is off.
+Nothing left, so the payment can be sent or cancelled. Fix the cause, then re-drive as in step H3.
+
+### Releasing or rolling back the marker
+
+- A release that does not know the marker neither sets nor reads it. While its pods still run next to new
+  ones, such a pod can submit a payment that a new pod has already claimed. Set
+  `SEPA_SCHEME_SUBMISSION_ENABLED=false` on the running release and let it finish its activities before you
+  deploy the first release with the marker, and enable it again once no old pod is left. Do the same before
+  a rollback to a release without it.
+- Payments that were `VALIDATED` before that deployment become `unknown` and raise
+  `SepaPaymentDispatchHeld` within minutes. That is expected. Resolve each of them by steps H1 to H3.
 
 ## 0. Which payment, and which answer did it get
 

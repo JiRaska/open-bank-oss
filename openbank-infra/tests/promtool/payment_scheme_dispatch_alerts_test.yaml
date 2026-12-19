@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: Apache-2.0
+# Behavioural tests for the SEPA scheme-dispatch alerts (#19423): each alert fires for its own state,
+# stays silent under its limit, at 0 and on a cold pod (NaN), and the absence companion covers every state.
+rule_files:
+  - payments-openbank-sepa-payment-unsettled-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "SepaPaymentDispatchHeld fires for held"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="held", pod="sepa-a"}'
+        values: "0+60x40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SepaPaymentDispatchHeld
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: sepa-payment
+              rail: SEPA
+              state: held
+            exp_annotations:
+              absence: "covered-by:SepaPaymentDispatchMetricsAbsent"
+              subject_period: 30s
+              summary: "SEPA payment may have been sent to the scheme without a recorded answer"
+              description: "The oldest SEPA payment in state held has waited 20m 0s. It stays VALIDATED and is never submitted again automatically. Ask the scheme what it recorded before any other action, then resolve it by the runbook."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-held-before-the-schemes-answer"
+  - interval: 1m
+    name: "SepaPaymentDispatchHeld fires for unknown"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unknown", pod="sepa-a"}'
+        values: "7200x40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SepaPaymentDispatchHeld
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: sepa-payment
+              rail: SEPA
+              state: unknown
+            exp_annotations:
+              absence: "covered-by:SepaPaymentDispatchMetricsAbsent"
+              subject_period: 30s
+              summary: "SEPA payment may have been sent to the scheme without a recorded answer"
+              description: "The oldest SEPA payment in state unknown has waited 2h 0m 0s. It stays VALIDATED and is never submitted again automatically. Ask the scheme what it recorded before any other action, then resolve it by the runbook."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-held-before-the-schemes-answer"
+  - interval: 1m
+    name: "SepaPaymentDispatchHeld is silent: just under the limit"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="held", pod="sepa-a"}'
+        values: "890x40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SepaPaymentDispatchHeld
+        exp_alerts: []
+  - interval: 1m
+    name: "SepaPaymentDispatchHeld is silent: no held payment"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="held", pod="sepa-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SepaPaymentDispatchHeld
+        exp_alerts: []
+  - interval: 1m
+    name: "SepaPaymentDispatchHeld is silent: cold pod"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="held", pod="sepa-a"}'
+        values: "NaNx40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SepaPaymentDispatchHeld
+        exp_alerts: []
+  - interval: 1m
+    name: "SepaPaymentDispatchHeld is silent: an unsent payment is not held"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unsent", pod="sepa-a"}'
+        values: "7200x40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SepaPaymentDispatchHeld
+        exp_alerts: []
+  - interval: 1m
+    name: "SepaPaymentNotSubmitted fires for unsent"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unsent", pod="sepa-a"}'
+        values: "7200x40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SepaPaymentNotSubmitted
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: sepa-payment
+              rail: SEPA
+            exp_annotations:
+              absence: "covered-by:SepaPaymentDispatchMetricsAbsent"
+              subject_period: 30s
+              summary: "SEPA payment validated over an hour ago but never sent to the scheme"
+              description: "The oldest SEPA payment that provably never left has waited 2h 0m 0s. Nothing retries it on its own. Restore the scheme gateway or the submission switch, then re-drive the payment."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-not-sent-to-the-scheme"
+  - interval: 1m
+    name: "SepaPaymentNotSubmitted is silent: just under the limit"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unsent", pod="sepa-a"}'
+        values: "3590x40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SepaPaymentNotSubmitted
+        exp_alerts: []
+  - interval: 1m
+    name: "SepaPaymentNotSubmitted is silent: a held payment is not unsent"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="held", pod="sepa-a"}'
+        values: "7200x40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SepaPaymentNotSubmitted
+        exp_alerts: []
+  - interval: 1m
+    name: "dispatch ages: none missing is silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-scheme-dispatch-age"}'
+        values: "0x40"
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="held"}'
+        values: "0x40"
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unknown"}'
+        values: "0x40"
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unsent"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SepaPaymentDispatchMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "dispatch ages: held missing fires"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-scheme-dispatch-age"}'
+        values: "0x40"
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unknown"}'
+        values: "0x40"
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unsent"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SepaPaymentDispatchMetricsAbsent
+        exp_alerts: 
+          - exp_labels: {rail: SEPA, state: held, severity: warning, service: sepa-payment}
+            exp_annotations:
+              summary: "sepa-payment reports dispatch-age liveness but not every dispatch age: held-payment alerts are blind"
+              description: "The sweep is registered (workflow liveness exists) but a state of the gauge read by SepaPaymentDispatchHeld or SepaPaymentNotSubmitted is missing (renamed, retagged or no longer registered), so a payment with an unknown outcome cannot page. Compare the gauge bean's metric name and labels with the alert expressions."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md"
+  - interval: 1m
+    name: "dispatch ages: unknown missing fires"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-scheme-dispatch-age"}'
+        values: "0x40"
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="held"}'
+        values: "0x40"
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unsent"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SepaPaymentDispatchMetricsAbsent
+        exp_alerts: 
+          - exp_labels: {rail: SEPA, state: unknown, severity: warning, service: sepa-payment}
+            exp_annotations:
+              summary: "sepa-payment reports dispatch-age liveness but not every dispatch age: held-payment alerts are blind"
+              description: "The sweep is registered (workflow liveness exists) but a state of the gauge read by SepaPaymentDispatchHeld or SepaPaymentNotSubmitted is missing (renamed, retagged or no longer registered), so a payment with an unknown outcome cannot page. Compare the gauge bean's metric name and labels with the alert expressions."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md"
+  - interval: 1m
+    name: "dispatch ages: unsent missing fires"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-scheme-dispatch-age"}'
+        values: "0x40"
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="held"}'
+        values: "0x40"
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="unknown"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SepaPaymentDispatchMetricsAbsent
+        exp_alerts: 
+          - exp_labels: {rail: SEPA, state: unsent, severity: warning, service: sepa-payment}
+            exp_annotations:
+              summary: "sepa-payment reports dispatch-age liveness but not every dispatch age: held-payment alerts are blind"
+              description: "The sweep is registered (workflow liveness exists) but a state of the gauge read by SepaPaymentDispatchHeld or SepaPaymentNotSubmitted is missing (renamed, retagged or no longer registered), so a payment with an unknown outcome cannot page. Compare the gauge bean's metric name and labels with the alert expressions."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md"
+  - interval: 1m
+    name: "dispatch ages: not deployed is silent"
+    input_series:
+      - series: 'up{job="unrelated"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SepaPaymentDispatchMetricsAbsent
+        exp_alerts: []

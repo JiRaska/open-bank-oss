@@ -179,4 +179,19 @@ se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-rel
 
 Aktivity platby běží na vláknech Temporalu a s databází pracují na Vert.x kontextu. Po volání brány platebního schématu nebo transaction-service se aktivita před pokračováním vrátí na tento kontext, takže odpověď zapíše tentýž pokus bez ohledu na to, na kterém vlákně odpověď dorazí (#18759).
 
-Služba před voláním nezaznamenává, že platbu odesílá do schématu. Pokud zápis po přijetí platby selže nebo se worker zastaví dřív, než ho provede, platba zůstane ve stavu `VALIDATED` a další pokus aktivity odešle pacs.008 znovu se stejnou identifikací zprávy i end-to-end identifikací. Než znovu spustíte platbu, která zůstává ve stavu `VALIDATED`, ověřte záznam na straně schématu.
+### Každá platba se odešle nejvýš jednou (#19423)
+
+Aktivita před voláním schématu uloží `scheme_dispatched_at`. Pokus, který tuto značku najde, platbu znovu neodešle.
+
+| Co se stalo | Výsledek |
+|---|---|
+| Spojení se nenavázalo, chybí token služby nebo je otevřený circuit breaker | Nic neodešlo. Značka se smaže, platba zůstane ve stavu `VALIDATED` a lze ji odeslat později. |
+| Timeout, přerušené spojení, chyba HTTP, nečitelná odpověď nebo odpověď bez konečného stavu (`RCVD`, `ACSP`) | Schéma platbu možná má. Platba čeká ve stavu `VALIDATED`. |
+| Schéma odpovědělo a zápis stavu selhal | Odpověď je uložená v `scheme_verdict`. Další pokus platbu dokončí bez volání schématu. |
+| Schéma odpovědělo a neprošel žádný zápis, nebo se zastavil worker | Platba čeká ve stavu `VALIDATED`. |
+| Současně běží druhý pokus | Značku nezíská a platbu neodešle. |
+| Zrušení nebo zamítnutí platby, která už mohla odejít | 409. Platba může selhat jen tehdy, když ji zamítne schéma. |
+
+Klient brány opakuje jen pokus, který se ke schématu nedostal. Platba, kterou ověřila verze bez této značky (`scheme_dispatch_tracked` je null), se bere jako možná odeslaná.
+
+`openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA",state="held|unknown|unsent"}` udává stáří nejstarší platby ve stavu `VALIDATED` pro každou z těchto možností a obnovuje se každých 30 sekund. Čtou ho alarmy `SepaPaymentDispatchHeld` (held nebo unknown déle než 15 minut) a `SepaPaymentNotSubmitted` (unsent déle než 1 hodinu). Postup operátora i kroky pro první nasazení a rollback jsou v `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
