@@ -26,8 +26,19 @@
 | **DoS** | Per-client **rate limiting** + connection caps at the ingress; 2 replicas; tiny resource footprint. Volumetric DDoS beyond the ingress is a known gap (no CDN/edge-DDoS in the cloud-agnostic posture — accepted for sandbox; revisit for production per ADR-0027). |
 | **Elevation / cluster pivot** | Restricted PSS, non-root (uid 101), `allowPrivilegeEscalation: false`, all caps dropped, seccomp RuntimeDefault; **egress NetworkPolicy = DNS only** (no path to internal services); dedicated namespace. |
 
+## Gateway API staging (ADR-0324, 2026-12-19)
+DNS for `developer.open-bank.tech` still terminates on ingress-nginx. The GitOps component now
+also declares a Certificate, a ReferenceGrant and an HTTPRoute held out of DNS
+(`gateway-api-cutover-pending`). That route is not a cutover: the Gateway listener is a later
+change, and DNS stays on nginx until the WAF decision below. The staged route maps rate
+limit, body cap, timeout and response headers. It does not map ModSecurity or OWASP CRS.
+Cutting DNS over before a WAF replacement is decided would drop the injection control in the
+table above.
+
 ## Residual risk / follow-ups
 - Volumetric DDoS protection is ingress-level only (no managed CDN) — acceptable for sandbox.
 - WAF tuning: CRS paranoia level 1 to start; monitor audit logs for false positives/bypass and raise.
+- Developer-portal DNS must not move to Envoy Gateway until the missing ModSecurity/OWASP CRS
+  equivalent is decided (ADR-0324).
 - Phase 2 (TPP self-service, Keycloak realm) introduces an auth + state surface — **separate threat
   model** before it ships.
