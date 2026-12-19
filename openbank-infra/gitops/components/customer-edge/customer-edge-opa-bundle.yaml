@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: customer-edge
     app.kubernetes.io/part-of: customer-edge
   annotations:
-    openbank.tech/policy-checksum: "179a42a017daf369"
+    openbank.tech/policy-checksum: "9c77b77b5dd98b9d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2576,6 +2576,30 @@ data:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
+        - tier: write_proposal
+          resources:
+          - draft.ticket
+        deny:
+        - tier: write
+          resources:
+          - '*'
+        - tier: execute
+          resources:
+          - '*'
+    - id: vuln-intel-watcher
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - api.osv.dev
+      tools:
+        allow:
+        - tier: read
+          resources:
+          - prometheus
         - tier: read
           resources:
           - read.public_web

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: billing-service
     app.kubernetes.io/part-of: billing
   annotations:
-    openbank.tech/policy-checksum: "476ef7c0150c14b3"
+    openbank.tech/policy-checksum: "a3e9cb01d2f9fae1"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1708,6 +1708,30 @@ data:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
+        - tier: write_proposal
+          resources:
+          - draft.ticket
+        deny:
+        - tier: write
+          resources:
+          - '*'
+        - tier: execute
+          resources:
+          - '*'
+    - id: vuln-intel-watcher
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - api.osv.dev
+      tools:
+        allow:
+        - tier: read
+          resources:
+          - prometheus
         - tier: read
           resources:
           - read.public_web

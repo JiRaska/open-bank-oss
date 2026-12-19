@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: lending-service
     app.kubernetes.io/part-of: lending
   annotations:
-    openbank.tech/policy-checksum: "2ff4df7b609aa988"
+    openbank.tech/policy-checksum: "03e2e45ecc235ff5"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1928,6 +1928,30 @@ data:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
+        - tier: write_proposal
+          resources:
+          - draft.ticket
+        deny:
+        - tier: write
+          resources:
+          - '*'
+        - tier: execute
+          resources:
+          - '*'
+    - id: vuln-intel-watcher
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - api.osv.dev
+      tools:
+        allow:
+        - tier: read
+          resources:
+          - prometheus
         - tier: read
           resources:
           - read.public_web

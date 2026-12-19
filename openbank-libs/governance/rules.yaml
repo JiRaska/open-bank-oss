@@ -844,6 +844,10 @@ change_requirements:
         reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0387 S4)."
       - edge: "openbank-regulatory-obligations-watcher->github:api"
         reason: "Issue creation through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0387 S4)."
+      - edge: "openbank-fetch-broker->openbank-vuln-intel-watcher:api"
+        reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0408 D4)."
+      - edge: "openbank-vuln-intel-watcher->github:api"
+        reason: "Issue create/comment through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0408 D4)."
       - edge: "openbank-document-service->openbank-document-renderer:api"
         reason: "HttpPdfRenderAdapter POSTs HTML to /render through plain java.net.http.HttpClient, not a per-target @RegisterRestClient; the document-service Deployment env WEASYPRINT_URL=http://document-renderer.documents.svc:8200 is the independent witness (ADR-0162 D3)."
       - edge: "openbank-copilot-service->openbank-balance-service:api"
@@ -2299,6 +2303,7 @@ dependencies:
         - openbank-communication-service/
         - openbank-fetch-broker/
         - openbank-regulatory-obligations-watcher/
+        - openbank-vuln-intel-watcher/
       reason: "open-core: AGPL-3.0-only + commercial dual-licensing of the AI agent services"
       adr: ADR-0136
   license_boundary_exceptions:
@@ -2329,7 +2334,8 @@ dependencies:
                                              # "under ADR-0197 like the rest of that plane"
         - openbank-fetch-broker             # ADR-0387 D9 -- agent-plane public-web fetch broker
         - openbank-regulatory-obligations-watcher  # ADR-0367 D6 / ADR-0387 S4 -- register-source watcher agent
-      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker'|':openbank-regulatory-obligations-watcher') as a dependency"
+        - openbank-vuln-intel-watcher  # ADR-0408 D4 -- advisory-to-inventory triage agent
+      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker'|':openbank-regulatory-obligations-watcher'|':openbank-vuln-intel-watcher') as a dependency"
       license: "AGPL-3.0-only"
       adr: ADR-0136
   block_on_cve_severity: [CRITICAL, HIGH]
@@ -6056,6 +6062,12 @@ signing_algorithm_exceptions:
       reason: "Verifies CMS signatures made by the state data-box system; the algorithm is fixed by that issuer, the bank only verifies."
       owner: platform-security
       issue: "#18533"
+    - id: "code-signer:openbank-account-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faccount%2Finfrastructure%2Fpersistence%2Fentity%2FProductShadowEntities.kt"
+      pq_status: dual
+      evidence: "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/shadow/ProductShadowWiring.kt"
+      reason: "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with account's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing."
+      owner: platform-security
+      issue: "#18533"
     - id: "code-signer:openbank-libs-domain%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FDpopProofVerifier.kt"
       pq_status: classical-exception
       counterparty: "DPoP clients, RFC 9449"
@@ -6077,10 +6089,16 @@ signing_algorithm_exceptions:
       reason: "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature, V25) of a dual-signed IR revision; signs nothing itself."
       owner: platform-security
       issue: "#18533"
+    - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FConsumerIrSignatureVerifier.kt"
+      pq_status: dual
+      evidence: "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/ConsumerIrSignatureVerifier.kt"
+      reason: "ADR-0403 D5 consumer side: accepts only configured classical key ids and requires a valid ML-DSA-87 half (local verify against configured public keys) for dual-required keys; verifies, never signs."
+      owner: platform-security
+      issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt"
       pq_status: dual
       evidence: "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
-      reason: "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. DualIrSignatureVerifier (key marker, data-derived cutover) exists in the library, but no consumer calls it yet: billing, interest and simulation still verify the classical half only, so consumer enforcement is pending (#18533)."
+      reason: "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. Consumers enforce the half through ConsumerIrSignatureVerifier, which wraps DualIrSignatureVerifier (key marker, cutover)."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FJose4jDpopProofParser.kt"

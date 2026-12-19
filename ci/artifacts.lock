@@ -153,12 +153,12 @@
     {
       "name": "helm-chart/holmes",
       "kind": "helm-chart",
-      "version": "0.42.0",
+      "version": "0.48.0",
       "repo": "https://robusta-charts.storage.googleapis.com",
       "platforms": {
         "any": {
-          "url": "https://robusta-charts.storage.googleapis.com/holmes-0.42.0.tgz",
-          "sha256": "c631e5a308d04de8fda1e144a85ef0e6ca8cd5fbd0d20d68facf6497d017f2b0"
+          "url": "https://robusta-charts.storage.googleapis.com/holmes-0.48.0.tgz",
+          "sha256": "7dddcbc82882b11790fb0a5091fae089e2c99203d5b4a477b4f3fbbfeb3c522e"
         }
       }
     },

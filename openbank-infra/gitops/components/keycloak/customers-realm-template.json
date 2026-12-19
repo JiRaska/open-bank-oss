@@ -176,7 +176,7 @@
     {
       "clientId": "realm-management",
       "name": "${client_realm-management}",
-      "description": "Keycloak's built-in admin client, declared only to carry the passkey token-exchange permissions. Keycloak adds its roles on import.",
+      "description": "Keycloak's built-in admin client, declared only to carry the passkey token-exchange permissions. Its roles are listed under roles.client; see README.md.",
       "enabled": true,
       "bearerOnly": true,
       "publicClient": false,

@@ -50,6 +50,8 @@ export type RegisterEntry = {
   id: string
   /** Return code / template id / report kind. */
   code: string
+  /** Statutory returns only: the two halves of `code`, for display. */
+  catalogue?: { id: string; returnCode: string }
   subject: string
   period: string
   revision: number | null
@@ -129,7 +131,8 @@ const withholdingSchema = z.object({
   period: z.string(),
   status: z.string(),
   dueDate: z.string(),
-  totalTaxAmount: z.string(),
+  // The service writes a BigDecimal as a JSON number; its openapi.yaml says string. Accept both.
+  totalTaxAmount: z.union([z.number(), z.string()]).transform(String),
   currency: z.string(),
   assembledAt: z.string().nullable().optional(),
   assembledBy: z.string().nullable().optional(),
@@ -159,7 +162,7 @@ async function failure(res: Response): Promise<Failure> {
   return { ok: false, status: res.status, message }
 }
 
-async function getParsed<T>(href: string, schema: z.ZodType<T>): Promise<{ ok: true; data: T } | Failure> {
+async function getParsed<T>(href: string, schema: z.ZodType<T, unknown>): Promise<{ ok: true; data: T } | Failure> {
   try {
     const res = await fetch(href, { cache: 'no-store' })
     if (!res.ok) return failure(res)
@@ -188,14 +191,14 @@ function impossible(source: RegisterSource, filter: RegisterFilter): boolean {
 const inPeriod = (period: string, filter: RegisterFilter) =>
   (!filter.periodFrom || period >= filter.periodFrom) && (!filter.periodTo || period <= filter.periodTo)
 
-export async function loadRegisterPage(source: RegisterSource, filter: RegisterFilter, cursor: string | null): Promise<RegisterPage> {
+export async function loadRegisterPage(source: RegisterSource, filter: RegisterFilter, cursor: string | null, pageSize = PAGE): Promise<RegisterPage> {
   if (impossible(source, filter)) return { ok: true, entries: [], nextCursor: null, complete: true }
   const statuses = statusesFor(source, filter.stages)
   switch (source) {
     case 'statutory': {
       const res = await getParsed(url(source, '/api/v1/statutory-returns/history', query({
         returnCode: filter.code, status: statuses, periodFrom: filter.periodFrom, periodTo: filter.periodTo,
-        limit: String(PAGE), cursor,
+        limit: String(pageSize), cursor,
       })), pageOf(statutorySchema))
       if (!res.ok) return res
       return { ok: true, entries: res.data.data.map(fromStatutory), nextCursor: res.data.pagination.nextCursor ?? null, complete: true }
@@ -203,7 +206,7 @@ export async function loadRegisterPage(source: RegisterSource, filter: RegisterF
     case 'finrep': {
       const res = await getParsed(url(source, '/api/v1/finrep/submissions/history', query({
         templateId: filter.code, state: statuses, periodFrom: filter.periodFrom, periodTo: filter.periodTo,
-        limit: String(PAGE), cursor,
+        limit: String(pageSize), cursor,
       })), pageOf(finrepSchema))
       if (!res.ok) return res
       return { ok: true, entries: res.data.data.map(fromFinrep), nextCursor: res.data.pagination.nextCursor ?? null, complete: true }
@@ -233,7 +236,8 @@ export async function loadRegisterPage(source: RegisterSource, filter: RegisterF
 
 function fromStatutory(r: z.infer<typeof statutorySchema>): RegisterEntry {
   return {
-    source: 'statutory', id: r.id, code: `${r.catalogueId} · ${r.returnCode}`, subject: r.entityId, period: r.period,
+    source: 'statutory', id: r.id, code: `${r.catalogueId} · ${r.returnCode}`,
+    catalogue: { id: r.catalogueId, returnCode: r.returnCode }, subject: r.entityId, period: r.period,
     revision: r.revision, status: r.status, stage: stageOf('statutory', r.status), dueDate: r.dueDate,
     preparedBy: r.assembledBy ?? null, preparedAt: r.assembledAt ?? null, approvedBy: r.approvedBy ?? null,
     reference: r.submissionReference ?? null, answer: r.acknowledgement ?? null, hash: r.contentHash ?? null,
@@ -309,6 +313,10 @@ export async function loadRevisions(entry: RegisterEntry): Promise<{ ok: true; r
   return res.ok ? { ok: true, revisions: res.data.map(fromStatutory) } : res
 }
 
+/** Approved content, as opposed to content still waiting for the second person. */
+export const isApproved = (entry: RegisterEntry) =>
+  entry.approvedBy !== null || ['APPROVED', 'FILED', 'ACCEPTED'].includes(entry.stage ?? '')
+
 export const hasArtefact = (entry: RegisterEntry) =>
   entry.source === 'statutory' || (entry.source === 'finrep' && entry.hash !== null)
 
@@ -322,7 +330,7 @@ export async function sha256Hex(text: string): Promise<string> {
 
 /**
  * Downloads the exact attested content and re-hashes it in the browser: `verified` is true only
- * when the bytes received hash to the hash the approver attested, so the officer is never handed
+ * when the bytes received hash to the hash the service recorded (the one an approver attests), so the officer is never handed
  * a file that merely claims to be the filed one.
  */
 export async function downloadArtefact(entry: RegisterEntry): Promise<{ ok: true; artefact: Artefact } | Failure> {

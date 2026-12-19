@@ -1,0 +1,216 @@
+# Vulnerability findings for the admin UI (ADR-0408 D3).
+#
+# Every hour this job folds the Trivy Operator's VulnerabilityReports into one small file,
+# key `vuln-findings.json.gz` of ConfigMap `infra-vulns`, which admin-ui already mounts.
+# The findings do not go through Prometheus: one series per CVE and workload is ~140k series,
+# which doubles what one scrape may hold, while most workloads share an image.
+#
+# RBAC: read VulnerabilityReports in every namespace (a new namespace must not be missing from
+# the count) and patch that one ConfigMap. Nothing else.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vuln-findings
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-findings
+    app.kubernetes.io/part-of: admin-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vuln-findings-report-reader
+  labels:
+    app.kubernetes.io/name: vuln-findings
+rules:
+  - apiGroups: ["aquasecurity.github.io"]
+    resources: ["vulnerabilityreports"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vuln-findings-report-reader
+  labels:
+    app.kubernetes.io/name: vuln-findings
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: vuln-findings-report-reader
+subjects:
+  - kind: ServiceAccount
+    name: vuln-findings
+    namespace: admin-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vuln-findings-configmap
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-findings
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["infra-vulns"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vuln-findings-configmap
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-findings
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vuln-findings-configmap
+subjects:
+  - kind: ServiceAccount
+    name: vuln-findings
+    namespace: admin-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vuln-findings-script
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-findings
+data:
+  # Read by openbank-admin-ui/src/lib/security/vulnFindingsFile.ts; its tests run this script.
+  build.py: |
+    import base64, gzip, json, subprocess, sys
+    from datetime import datetime, timezone
+    from urllib.parse import quote
+
+    API = "/apis/aquasecurity.github.io/v1alpha1/vulnerabilityreports?limit=25"
+    SEVERITY = {"CRITICAL": "Critical", "HIGH": "High", "MEDIUM": "Medium", "UNKNOWN": "Unknown"}
+    MAX_BYTES = 600_000  # a ConfigMap holds 1 MiB and this one has other keys
+
+
+    def reports():
+        """Page by page: the whole list is over 100 MB. A failed page fails the run."""
+        token = ""
+        while True:
+            url = API + (f"&continue={quote(token)}" if token else "")
+            page = json.loads(subprocess.run(["kubectl", "get", "--raw", url], check=True, capture_output=True).stdout)
+            yield from page["items"]
+            token = page["metadata"].get("continue")
+            if not token:
+                return
+
+
+    def build(items, now):
+        rows, images, titles, workloads = {}, {}, {}, []
+        for item in items:
+            meta, report = item["metadata"], item["report"]
+            labels, artifact = meta.get("labels") or {}, report.get("artifact") or {}
+            ids = set()
+            for v in report.get("vulnerabilities") or []:
+                severity = SEVERITY.get(v["severity"])
+                if not severity:
+                    continue
+                row = (v["vulnerabilityID"], v.get("resource") or "", severity, v.get("score"), v.get("fixedVersion") or "")
+                ids.add(rows.setdefault(row, len(rows)))
+                if v.get("title"):
+                    titles.setdefault(row[0], v["title"])
+            ordered = sorted(ids)
+            # Differences between neighbours compress far better than the indexes themselves.
+            steps = tuple(n - p for p, n in zip([0] + ordered, ordered))
+            image = ((report.get("registry") or {}).get("server") or "", artifact.get("repository") or "",
+                     artifact.get("tag") or "", artifact.get("digest") or "")
+            # Findings are part of the key: two reports on one image may come from different databases.
+            index = images.setdefault((image, steps), len(images))
+            name = labels.get("trivy-operator.resource.name") or (meta.get("annotations") or {}).get("trivy-operator.resource.name")
+            kind = labels.get("trivy-operator.resource.kind")
+            container = labels.get("trivy-operator.container.name")
+            for field, value in (("kind", kind), ("name", name), ("container", container)):
+                if not value:
+                    raise SystemExit(f"report {meta['namespace']}/{meta['name']} does not say which workload it is for: no {field}")
+            workloads.append([meta["namespace"], kind, name, index, container])
+        if not workloads:
+            raise SystemExit("no vulnerability reports: refusing to publish an empty posture")
+        return {"version": 1, "generatedAt": now, "workloads": workloads, "rows": list(rows),
+                "images": [{"image": i, "findings": s} for i, s in images], "titles": titles}
+
+
+    if __name__ == "__main__":
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        data = build(reports(), now)
+        blob = gzip.compress(json.dumps(data, separators=(",", ":")).encode(), 9)
+        if len(blob) > MAX_BYTES:
+            raise SystemExit(f"{len(blob)} bytes do not fit the ConfigMap")
+        with open(sys.argv[1], "w") as out:
+            json.dump({"binaryData": {"vuln-findings.json.gz": base64.b64encode(blob).decode()}}, out)
+        print(f"{len(data['workloads'])} reports, {len(data['rows'])} distinct findings, {len(blob)} bytes")
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vuln-findings
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-findings
+    app.kubernetes.io/part-of: admin-ui
+  annotations:
+    # Budget for CronJobSuccessStale (prometheus-rules-jobs.yaml): two hourly runs.
+    openbank.tech/max-success-age-seconds: "7200"
+spec:
+  schedule: "25 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 172800
+      activeDeadlineSeconds: 600
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: vuln-findings
+        spec:
+          serviceAccountName: vuln-findings
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: publish
+              image: docker.io/alpine/k8s:1.34.12@sha256:d50424976a0a888d2531f13035dce45c004ec2b6f877f233005ba35c0d61be5d
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  python3 /script/build.py /tmp/patch.json
+                  kubectl -n admin-ui patch configmap infra-vulns --type merge --patch-file /tmp/patch.json
+              env:
+                - name: HOME
+                  value: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { cpu: 500m, memory: 512Mi }
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: script
+              configMap:
+                name: vuln-findings-script
+            - name: tmp
+              emptyDir: {}

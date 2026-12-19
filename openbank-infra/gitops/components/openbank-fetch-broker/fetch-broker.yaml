@@ -53,7 +53,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-fetch-broker-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "c15a76fa00da7dec"
+        openbank.tech/policy-checksum: "a35f8aa4c2b50177"
     spec:
       serviceAccountName: openbank-fetch-broker
       automountServiceAccountToken: false
