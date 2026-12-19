@@ -148,7 +148,8 @@ class PostgresConversationStore(private val mapper: ObjectMapper) :
     // ---- Erasure (GDPR Art. 17 / ADR-0117, #3870) --------------------------------------------
     // These are `suspend` and deliberately do NOT go through the `vtx` bridge below: their callers
     // (PartyErasureConsumer, ConversationRetentionScheduler) are suspend functions already dispatched
-    // on a Vert.x context, and `runOnSafeVertxContext` (which wraps `VertxContextSupport.subscribeAndAwait`) throws when invoked from an
+    // on a Vert.x context, and `runOnSafeVertxContext` (a wrapper around
+    // `VertxContextSupport.subscribeAndAwait`) throws when invoked from an
     // event loop. A DELETE also removes the row outright — unlike `load`, which merely stops serving
     // it once `expires_at` passes.
 

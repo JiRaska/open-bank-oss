@@ -13,8 +13,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.reactive.messaging.MutinyEmitter
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Emitter
 import org.eclipse.microprofile.reactive.messaging.Message
@@ -62,8 +61,8 @@ class KafkaNotificationSendAdapter(
         // beside the deep link rather than inside the template variables or customer content.
         request.interactionRef?.let { fields["interactionRef"] = it.toString() }
         val payload = mapper.writeValueAsString(fields)
-        // join() blocks; the activity bridge runs continuations on the event loop, so do it on IO.
-        withContext(Dispatchers.IO) { emitter.send(payload).toCompletableFuture().join() }
+        // Suspend until the broker acknowledges; blocking here would block the caller's event loop.
+        emitter.send(payload).await()
     }
 }
 

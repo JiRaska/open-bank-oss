@@ -481,6 +481,8 @@ class CampaignService @Inject constructor(
                 record(partyId, if (enrolled) RecipientAdmissionState.ADMITTED else RecipientAdmissionState.SKIPPED)
                 if (enrolled) started++
                 cursor = partyId
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 record(partyId, RecipientAdmissionState.FAILED)
                 metrics.enrolmentRecorded(EnrolmentAttempt.FAILED)
