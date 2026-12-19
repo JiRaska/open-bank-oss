@@ -1,0 +1,26 @@
+# Edge objects for posture-sandbox.open-bank.tech (ADR-0324).
+# prune is false: the Deployment, Service and NetworkPolicy in
+# sandbox-posture-poc are not in this path.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sandbox-posture-edge
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:JiRaska/open-bank-oss.git
+    targetRevision: main
+    path: openbank-infra/gitops/components/sandbox-posture-edge
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sandbox-posture-poc
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true

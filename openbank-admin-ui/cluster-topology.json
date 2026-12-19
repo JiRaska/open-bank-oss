@@ -1,10 +1,10 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-18T16:52:06.000Z",
-  "inputFingerprint": "sha256:daa4cf623f126503fec856627103208d3978393dd23ba916aadb872accf3e10f",
+  "generatedAt": "2026-12-19T16:21:03.000Z",
+  "inputFingerprint": "sha256:3e8155673deca2f3ae2d58bb6f1442355d43e01528748de2697db7110ad67c2c",
   "counts": {
-    "namespaces": 91,
+    "namespaces": 93,
     "networkPolicies": 184,
     "externalSecrets": 294,
     "clusterPolicies": 0
@@ -260,6 +260,15 @@
       "role": {
         "cs": "delegation",
         "en": "delegation"
+      },
+      "declared": true
+    },
+    {
+      "name": "developer-memory",
+      "group": "domain",
+      "role": {
+        "cs": "developer-memory",
+        "en": "developer-memory"
       },
       "declared": true
     },
@@ -759,6 +768,15 @@
       "declared": true
     },
     {
+      "name": "sandbox-posture-poc",
+      "group": "domain",
+      "role": {
+        "cs": "sandbox-posture-poc",
+        "en": "sandbox-posture-poc"
+      },
+      "declared": true
+    },
+    {
       "name": "sca",
       "group": "domain",
       "role": {
@@ -1169,8 +1187,8 @@
         "en": "Technical separation of workloads and legal entities"
       },
       "reality": {
-        "cs": "91 namespaců",
-        "en": "91 namespaces"
+        "cs": "93 namespaců",
+        "en": "93 namespaces"
       },
       "status": "live"
     },
