@@ -80,7 +80,7 @@ spec:
               # every semver tag from the free tier — only `latest` (mutable) and
               # content-addressed sha256 tags remain, which fights this repo's
               # pin-everything discipline (ADR-0121 / Scorecard Pinned-Dependencies).
-              image: docker.io/alpine/k8s:1.34.12
+              image: docker.io/alpine/k8s:1.34.13
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

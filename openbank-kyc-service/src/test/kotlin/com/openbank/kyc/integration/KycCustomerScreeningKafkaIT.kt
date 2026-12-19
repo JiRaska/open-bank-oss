@@ -156,6 +156,21 @@ class KycCustomerScreeningKafkaIT {
     }
 
     @Test
+    fun `sandbox auto-approve persists KYC_CASE_APPROVED with decisionOrigin SANDBOX_AUTOMATION`() {
+        kycService.autoApprove = true
+        val case = onboard(CLEAR)
+        assertThat(case.getString("status")).isEqualTo("APPROVED")
+
+        // Read the row the outbox actually stored, not the in-memory event: this is the payload a
+        // downstream consumer receives, so a path that forgot to classify itself shows up here.
+        val payloads = approvedOutboxPayloads(UUID.fromString(case.getString("id")))
+        assertThat(payloads).describedAs("KYC_CASE_APPROVED outbox rows").hasSize(1)
+        val payload = objectMapper.readTree(payloads.single())
+        assertThat(payload.path("decisionOrigin").asText()).isEqualTo("SANDBOX_AUTOMATION")
+        assertThat(payload.path("actorId").asText()).isEqualTo("sandbox-auto-approval")
+    }
+
+    @Test
     fun `sandbox auto-approve never approves a sanctions hit`() {
         kycService.autoApprove = true
         val case = onboard(SANCTIONED)
@@ -217,6 +232,17 @@ class KycCustomerScreeningKafkaIT {
             }
         }
         return given().get("/api/v1/kyc/cases/$caseId").then().statusCode(200).extract().jsonPath()
+    }
+
+    private fun approvedOutboxPayloads(caseId: UUID): List<String> = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT payload FROM kyc_outbox WHERE aggregate_id = ? AND event_type = 'KYC_CASE_APPROVED'",
+        ).use { query ->
+            query.setObject(1, caseId)
+            query.executeQuery().use { rows ->
+                generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
+            }
+        }
     }
 
     private fun check(case: JsonPath, type: String): Map<String, Any?> =
