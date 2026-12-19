@@ -14,6 +14,8 @@ import com.openbank.devops.domain.model.DeliveryEvidenceState
 import com.openbank.devops.infrastructure.config.DevOpsConfig
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -81,7 +83,8 @@ class CiGateProfileAdapter(
         val archive = download(provenance.artifactId)
         ensure(archive.size.toLong() == positive(artifact, "size_in_bytes"), "ARTIFACT_SIZE_MISMATCH")
         ensure("sha256:${sha256(archive)}" == provenance.artifactDigest, "ARTIFACT_DIGEST_MISMATCH")
-        val gates = gates(archive, provenance.artifactName)
+        // Continuations run on a Vert.x event loop; the archive goes through a temporary file, which blocks.
+        val gates = withContext(Dispatchers.IO) { gates(archive, provenance.artifactName) }
         ensure(head(branch) == source, "SOURCE_CHANGED_DURING_COLLECTION")
         return CiGateProfileEvidence(
             repository,

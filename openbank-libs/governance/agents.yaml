@@ -644,6 +644,102 @@ agents:
         Art. 13 — transparency: every issue cites the obligation id, the source URL and the quoted
         passage, so a reader checks the finding against the law instead of trusting it.
       dora: not applicable — no ICT system or third-party arrangement is changed
+  # Vulnerability intelligence watcher (ADR-0408 D4, slice S4).
+  #
+  # WHY IT EXISTS: a critical advisory published today reaches the triage queue only when the next
+  # CI scan of the affected component runs, and third-party images are not scanned by CI at all.
+  # trivy-operator (ADR-0408 D1) says what the running pods actually contain; this agent joins that
+  # inventory with newly published advisories and drafts one triage entry per relevant CVE.
+  #
+  # WHY IT IS PROPOSAL-ONLY: whether a CVE affects the platform is a VEX verdict (ADR-0030), and a
+  # VEX verdict is a human's. The agent's only output is draft.ticket — ONE comment on the open
+  # `VEX triage: <CVE>` issue vex-triage.py owns, or (once creation is switched on, after 30 days of
+  # measured precision per the ADR's phasing) one new issue. It opens no PR, writes no VEX file and
+  # never bumps a dependency: vex-hotfix.py stays the only automated bump path.
+  #
+  # RELEVANCE IS NOT THE MODEL'S: a deterministic rule in the runtime (RelevanceRule) decides —
+  # CRITICAL in a running image, OSV record names the CVE, published within 30 days, package name
+  # matches. The model only drafts the note, so advisory text (untrusted, ADR-0387) can neither
+  # suppress nor trigger a filing.
+  #
+  # BLIND IS NOT CLEAN: an unreachable or empty inventory makes the run blind — no findings and no
+  # liveness (ADR-0237) — so a watcher that cannot see is never mistaken for a quiet one.
+  #
+  # PUBLIC WEB HOSTS, ONE, JUSTIFIED: api.osv.dev — `GET /v1/vulns/<id>` returns one OSV record as
+  # JSON with no query string, which is the only request shape the broker allows (GET, no query,
+  # per-charter host). Not granted, with the reason: www.cisa.gov (the KEV feed is ~1.5 MB of JSON,
+  # over the broker's per-call content cap, and KEV escalation already runs hourly in vex-triage.py);
+  # api.github.com advisories (the useful endpoints need query strings, which the broker refuses).
+  #
+  # ENFORCEMENT, STATED HONESTLY: as for regulatory-obligations-watcher, agents.rego evaluates the
+  # tier/resource deny only when the caller sends input.tier; what protects the MCP and REST paths is
+  # deny-by-default. The enabling PR carries an `opa eval` against the served bundle with a must-DENY
+  # (write/execute) and must-ALLOW (read.public_web, draft.ticket) control.
+  - id: vuln-intel-watcher
+    plane: control
+    model: deepseek-ai/DeepSeek-V3.2
+    charter: ADR-0408
+    description: >
+      Matches newly published public vulnerability advisories (OSV, read through the fetch broker)
+      against the vulnerabilities trivy-operator reports in running images, and for each relevant
+      critical CVE comments on its VEX triage issue or files one issue with a triage note. It may
+      only create or comment issues (draft.ticket); it opens no PR, writes no VEX statement and
+      changes nothing else.
+    enabled: true
+    enforcement: block
+    schedule:
+      daily: "06:00 UTC"
+    data_scope:
+      read:
+        - prometheus-query-readonly   # trivy_vulnerability_id (trivy-operator, ADR-0408 D1) only
+        - read.public_web
+      pii: none
+      public_web:
+        hosts:
+          - api.osv.dev
+    tools:
+      allow:
+        - tier: read
+          resources:
+            - prometheus
+        - tier: read
+          resources:
+            - read.public_web
+        - tier: write_proposal
+          resources:
+            - draft.ticket
+      deny:
+        - tier: write
+          resources:
+            - '*'
+        - tier: execute
+          resources:
+            - '*'
+    requires_human:
+      - every: proposal
+      - any_vex_verdict
+      - any_dependency_bump
+    limits:
+      tokens_per_run: 40000
+      runs_per_day: 2
+      kill_switch: true
+    audit:
+      capture:
+        - model_id
+        - prompt_hash
+        - tool_calls
+        - policy_decision
+        - vuln_id
+        - advisory_url
+        - affected_images
+    compliance:
+      eu_ai_act: >
+        Art. 13 — transparency: every entry cites the CVE, the advisory URL with its content hash,
+        the deterministic match basis and the running images, and marks the model-written note as
+        such, so a reviewer checks the finding instead of trusting it.
+      dora: >
+        Art. 9 — ICT risk management: faster awareness of vulnerabilities in running ICT assets,
+        including third-party images; no ICT system is changed by the agent
   # Card dispute evidence drafter (ADR-0283 phase 4, issue #8869).
   #
   # WHY IT EXISTS: a chargeback is won or lost on what was filed before the network's respond-by

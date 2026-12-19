@@ -7,9 +7,7 @@ package com.openbank.account.infrastructure.elevation
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
-import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -38,16 +36,23 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 @QuarkusTest
 @TestProfile(AdminElevationHttpIT.ElevationOn::class)
-@QuarkusTestResource(
-    value = PostgresRedpandaRedisTestResource::class,
-    initArgs = [ResourceArg(name = "db", value = "openbank_accounts_it")],
-)
-@QuarkusTestResource(AdminElevationHttpIT.LegalProcessStub::class, restrictToAnnotatedClass = true)
 class AdminElevationHttpIT {
     class ElevationOn : QuarkusTestProfile {
         override fun getConfigOverrides() = mapOf(
             "openbank.authz.admin-elevation.enabled" to "true",
             "openbank.deployment-environment" to "sandbox",
+        )
+
+        // Another class registers a global token stub for the same `m2m` client. Which one wins is
+        // not defined, so this class starts its own resources only.
+        override fun disableGlobalTestResources() = true
+
+        override fun testResources() = listOf(
+            QuarkusTestProfile.TestResourceEntry(
+                PostgresRedpandaRedisTestResource::class.java,
+                mapOf("db" to "openbank_accounts_it"),
+            ),
+            QuarkusTestProfile.TestResourceEntry(LegalProcessStub::class.java),
         )
     }
 

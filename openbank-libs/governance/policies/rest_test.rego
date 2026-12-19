@@ -2668,7 +2668,7 @@ test_restricted_missing_config_is_denied if {
 # naming it there voids the list, so even the legitimate read closes.
 test_restricted_never_reopens_an_excluded_erasure if {
 	read_action := "legal.court-notification.unmatched.read"
-	every erasure in ["legal.made-up.erase", "account.made-up.shred", "account.protected.madeUpErase"] {
+	every erasure in ["account.protected.client-document-erase", "legal.made-up.erase", "account.made-up.shred", "account.protected.madeUpErase"] {
 		excluded := array.concat(elev_rules.excluded_actions, [erasure])
 		listed := object.union(elev_rules, {
 			"excluded_actions": excluded,

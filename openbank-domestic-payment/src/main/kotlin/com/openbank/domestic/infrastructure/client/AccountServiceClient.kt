@@ -169,6 +169,9 @@ class AccountServiceClient(
         val token = oidcClient.get().tokens.awaitSuspending().accessToken
         val dto = httpClient.getByIban("Bearer $token", iban).awaitSuspending()
         UUID.fromString(dto.id)
+    } catch (ex: CancellationException) {
+        // Not "unresolved": settlement reads null as a debit-only booking, which would not credit the payee.
+        throw ex
     } catch (ex: jakarta.ws.rs.WebApplicationException) {
         if (ex.response.status != HTTP_NOT_FOUND) {
             log.warnf("Account id lookup failed with HTTP %d", ex.response.status)

@@ -352,6 +352,9 @@ class AnnuityMarketplaceService(
                 purchase.currency,
                 premiumReference(purchase),
             )
+        } catch (e: CancellationException) {
+            // An IllegalStateException on the JVM, but not a rejection: the premium may have left.
+            throw e
         } catch (e: IllegalStateException) {
             return premiumNotSent(purchase, provider, e)
         } catch (e: IllegalArgumentException) {

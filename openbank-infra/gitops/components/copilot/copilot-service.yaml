@@ -39,7 +39,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-copilot-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "2a28f1032d662040"
+        openbank.tech/policy-checksum: "811b56dfbe0e9f5e"
     spec:
       securityContext:
         runAsNonRoot: true

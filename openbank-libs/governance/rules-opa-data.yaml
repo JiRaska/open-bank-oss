@@ -441,6 +441,9 @@ admin_elevation:
     - legal.restriction.inspect
     - account.protected.read
     - account.protected.queue
+    - account.protected.status
+    - account.protected.partyStatus
+    - account.protected.client-document-inventory   # ids, kinds and times; no content
   # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
   # one of the three lists: the policy refuses an unlisted one, and check-admin-elevation-actions.py
   # (gate admin-elevation-actions) fails the build. Two-person rules in the services still apply.
@@ -460,6 +463,7 @@ admin_elevation:
     - legal.restriction.propose
     - legal.restriction.confirm
     - account.protected.request
+    - account.protected.client-document
     - account.protected.notice
     - account.protected.propose
     - account.protected.establish
@@ -475,6 +479,8 @@ admin_elevation:
   # owner decision 2026-12-18).
   excluded_actions:
     - legal.court-notification.unmatched.read
+    # Irreversible, and one person is enough: compliance or counsel acts under their own role.
+    - account.protected.client-document-erase
   # The restricted (tipping-off) scope: an explicit `restricted: true` on the request, never implied
   # by WRITE or by a legal role; always second-person approved, sandbox included; at most 30 minutes
   # (rest.rego also hard-caps 30).

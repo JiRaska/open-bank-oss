@@ -66,3 +66,23 @@ A daily recon job (02:00 UTC) verifies `sum(balances.booked) per account == sum(
 - ⬜ Secrets: **`BootstrapVerifier` does not exist** — nothing checks for a dev placeholder at startup. Credentials arrive through `secretKeyRef` from ESO/OpenBao (ADR-0007). Configuration, not a control (#8426)
 - ✅ Audit: every state change → audit-service
 - ⚠️ Encryption-at-rest for balance amounts: not implemented (low risk — amounts are themselves non-PII)
+
+## Time-limited administrator elevation (ADR-0406)
+
+An administrator can hold a legal role for a limited time and use it for the release of legally held funds. This works only where the deployment turns it on
+(`OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED`, default `false`), and the service then refuses to start
+unless `OPENBANK_DEPLOYMENT_ENVIRONMENT` is exactly `sandbox`.
+
+- **Source of truth.** legal-process holds the elevation. For each request by a human administrator
+  this service asks it for a live record for the token's `sub`, as `service-account-openbank-balance`.
+  Nothing is taken from a request header or a token claim.
+- **Audit first.** legal-process records each elevated request in the elevation's hash chain before
+  the request is handled. A refused record returns 403.
+- **Fail closed.** If legal-process is unavailable at verification, no legal role is added. If it is
+  unavailable when the use is recorded, the request returns 503 and is not handled.
+- **Refused by role.** A request refused by `@RolesAllowed` is recorded after the refusal. If that
+  write fails it is logged, because nothing was served.
+- **Scope.** Requesting and approving a release both need a WRITE elevation. READ opens neither.
+- **Restricted scope.** It opens nothing more here. legal-process does not tell this service that an
+  elevation is restricted, and a use here still raises the critical alert.
+- **Four eyes.** Unchanged. The person who made a request cannot approve it, elevated or not.

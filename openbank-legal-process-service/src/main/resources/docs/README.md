@@ -230,6 +230,12 @@ A request that nobody decides within 60 minutes expires: it leaves the list, and
 rejecting it returns 409. The sandbox grants ordinary requests without approval, so they
 never appear in its list. Restricted requests always wait there for a second administrator.
 
+The restricted scope (ADR-0406 D7) opens cases, replies, inbox receipts and unmatched court
+notifications that an ordinary elevation never shows. The request must carry `restricted: true`, and
+the second administrator must repeat it when approving; a missing or different value returns 409.
+The approval is needed in every environment and lasts at most 30 minutes. It covers every restricted
+matter in this service, not one case. Each use is logged without content and raises a critical alert.
+
 account-service and balance-service verify and record elevations here through
 `GET /api/v1/internal/admin-elevations/live` and `POST /api/v1/internal/admin-elevations/{elevationId}/uses`,
 which accept only those two service accounts. While this service is unavailable, no elevation works there.

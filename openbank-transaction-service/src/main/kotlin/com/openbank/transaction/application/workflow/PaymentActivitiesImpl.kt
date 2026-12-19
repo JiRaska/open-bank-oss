@@ -84,6 +84,7 @@ open class PaymentActivitiesImpl(
                 reason = "payment ${transaction.id}",
                 referenceId = transaction.id.toString(),
                 ttlSeconds = if (branch) null else HOLD_TTL_SECONDS,
+                synthetic = transaction.synthetic,
             )
         } catch (ex: InsufficientPaymentCover) {
             if (!branch) throw ex

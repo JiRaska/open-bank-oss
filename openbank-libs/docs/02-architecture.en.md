@@ -58,6 +58,14 @@ The Legal Process identity augmentor attaches the database-backed elevation to t
 
 The Legal Process admission filter independently revalidates the database record and records the request before dispatch. It orders admission and revocation under the same row lock. See [ADR-0406](../../docs/adr/0406-just-in-time-admin-elevation-into-legal-roles.md) for the service boundary and audit behavior.
 
+For the restricted scope (ADR-0406 D7) `AuthorizeInterceptor` also forwards whether the elevation is restricted, whether a second person approved it, and when it was granted. All three come from the stored record. The shared policy refuses every elevated application action when the restricted flag, or `legal:restricted` on the principal, lacks that approval, or when the elevation lasts longer than 30 minutes from the grant. It re-opens only the excluded reads named in `rules.yaml: admin_elevation.restricted.read_actions`. Account and Balance never receive the restricted flag.
+
+## Optional object-store backend
+
+`PostgresBlobStore` and `ObjectStoreBlobRepository` use Hibernate Reactive Panache. `openbank-libs-runtime` declares the Panache Kotlin extension as `compileOnly`, so a service using another object-store backend does not inherit Panache on its runtime classpath. The adapter and its CDI repository are both enabled only when the build-time property `openbank.objectstore.backend=postgres` is explicitly set (`@IfBuildProperty`, `enableIfMissing=false`). A service selecting S3 keeps the Postgres repository bean out of its CDI container; it can run without Panache classes. The shared entity may still be indexed by ORM-enabled consumers, and the startup warm-up skips it when the Postgres adapter is absent.
+
+A service selecting Postgres must add the Panache runtime dependency and its own migration for `object_store_blobs`. Document-service selects Postgres and owns that table in `V4__add_object_store_blobs.sql`; customer-edge selects S3 and supplies the AWS SDK dependency itself.
+
 ## Outbox trace context
 
 `PanacheOutboxEntityTraced` (libs-runtime) extends the v2 outbox entity with a nullable `trace_context` column holding the W3C `traceparent` captured by `TraceparentCapture` when the row is written. `OutboxEntry.traceparent` carries it to the dispatcher and `OutboxKafkaHeaders` emits it as the `traceparent` Kafka header. It is opt-in per service together with an `ALTER TABLE ... ADD COLUMN trace_context TEXT` migration; the v1 and v2 bases are unchanged because a mapped column a table lacks fails every SELECT.

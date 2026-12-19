@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: card-processing-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "bd5716851f547c5b"
+    openbank.tech/policy-checksum: "3e8dacdfa8f4090d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1807,6 +1807,30 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: vuln-intel-watcher
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - api.osv.dev
+      tools:
+        allow:
+        - tier: read
+          resources:
+          - prometheus
+        - tier: read
+          resources:
+          - read.public_web
+        - tier: write_proposal
+          resources:
+          - draft.ticket
+        deny:
+        - tier: write
+          resources:
+          - '*'
+        - tier: execute
+          resources:
+          - '*'
     - id: card-dispute-evidence-agent
       enabled: false
       data_scope: {}
@@ -2526,6 +2550,9 @@ data:
         - legal.restriction.inspect
         - account.protected.read
         - account.protected.queue
+        - account.protected.status
+        - account.protected.partyStatus
+        - account.protected.client-document-inventory   # ids, kinds and times; no content
       # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
       # one of the three lists: the policy refuses an unlisted one, and check-admin-elevation-actions.py
       # (gate admin-elevation-actions) fails the build. Two-person rules in the services still apply.
@@ -2545,6 +2572,7 @@ data:
         - legal.restriction.propose
         - legal.restriction.confirm
         - account.protected.request
+        - account.protected.client-document
         - account.protected.notice
         - account.protected.propose
         - account.protected.establish
@@ -2560,6 +2588,8 @@ data:
       # owner decision 2026-12-18).
       excluded_actions:
         - legal.court-notification.unmatched.read
+        # Irreversible, and one person is enough: compliance or counsel acts under their own role.
+        - account.protected.client-document-erase
       # The restricted (tipping-off) scope: an explicit `restricted: true` on the request, never implied
       # by WRITE or by a legal role; always second-person approved, sandbox included; at most 30 minutes
       # (rest.rego also hard-caps 30).

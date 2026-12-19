@@ -120,6 +120,8 @@ publikačního podpisu (`openbank.account.product-shadow.verification.mode`: vý
 shodit. Odmítnuté otevření nezapíše řádek, porovnávají se tedy jen povolená otevření.
 `openbank.account.product-ir.decision-mode` je výchozí `shadow`; neznámá hodnota zastaví start.
 
+ADR-0403 D5 (#18533): `openbank.account.product-shadow.verification.accepted-key-ids` vyjmenuje všechny klasické klíče, kterými smí být revize podepsána (bez nastavení jen `key-id`); podpis jiným klíčem ověřením neprojde. `dual-required-key-ids` určuje značkový klíč (nový `product-ir-publish-v2` duálního formátu): revize podepsaná tímto klíčem musí nést ML-DSA-87 polovinu, která se lokálně ověří klíčem z `ml-dsa-trusted-keys` (`keyId:base64`, veřejný klíč Transit klíče OpenBao `product-ir-publish-ml-dsa`), jinak je výsledkem `verification_failed`. Značkový klíč bez důvěryhodného klíče je chyba konfigurace. Polovina se ukládá s lokální kopií (sloupce `ml_dsa_key_id`, `ml_dsa_signature`). Všechny tři hodnoty nastavte u každého konzumenta dřív, než product-catalog přepne na formát `dual`.
+
 `decision-mode: ir` (hotové, nikde zapnuté): ověřený hook `onOpen` rozhodne otevření dříve, než se cokoli
 zapíše (i před passport intentem), k okamžiku pinu, a odmítne, kde rozhodnout nedokáže; původní cesta nikdy
 nerozhoduje místo něj. Start selže pro `ir` s `verification.mode=disabled` nebo s ověřovatelem, který nejde

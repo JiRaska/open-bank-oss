@@ -71,7 +71,7 @@ spec:
         instrumentation.opentelemetry.io/inject-java: "openbank"
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-product-catalog-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "04babd343e9d737d"
+        openbank.tech/policy-checksum: "51e7e9dc43e97ca9"
     spec:
       # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
       # workload, not to every pod running as `default` in the namespace.
@@ -85,7 +85,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: product-catalog
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-product-catalog:sandbox-22a6c95f@sha256:0b5424e4d9cb30526fdd5b849f1b3ae76d84fa349178e0b1c463cf8dbb0adedd
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-product-catalog:sandbox-4797b748@sha256:ac754f97fb78f221abaa3058285ec280a641b2f175755974574f7c62ac9db53e
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

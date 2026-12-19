@@ -26,9 +26,11 @@ FINDINGS: an unclassified action; an action in two lists; a listed action no end
 invalid name (it would void the whole block at run time); a READ action served by anything but GET;
 a WRITE action served only by GET; a lifecycle action in a list; a restricted entry that is not
 excluded, is not named `.read` or is served by anything but GET or HEAD (the scope could then change
-or erase data); any other list under `restricted`; and any endpoint without @Authorize, whatever its roles: OPA never sees such a request, so no list applies to it. NO_POLICY holds the few
-exceptions, each with a reason, for reads no elevatable role is named on. Endpoints inherited from an
-interface in the shared libraries count as the service's own.
+or erase data); any other list under `restricted`; and any endpoint without @Authorize, whatever its
+roles: OPA never sees such a request, so no list applies to it. NO_POLICY holds the few exceptions:
+each covers exactly one read, names no elevatable role, and fails once the endpoint's access is no
+longer the one written down. Endpoints inherited from an interface in the shared libraries count as
+the service's own.
 
 Anything the reader cannot parse is a finding too: an action that is not a string literal, a role
 that does not resolve to one constant, an annotation bound to no function, an annotation list
@@ -65,18 +67,33 @@ LISTS = ("read_actions", "write_actions", "excluded_actions")
 NAME = r"^[a-z][a-zA-Z0-9-]*(\.[a-z][a-zA-Z0-9-]*)+$"
 # Open at the JAX-RS layer, closed to every person by policy. Proven with --require-opa.
 MACHINE_ONLY = {"legal.admin-elevation.live.verify", "legal.admin-elevation.use.record"}
-# Endpoints that do not ask the policy: (file, function) -> why an elevation gains nothing there.
+OPEN = None  # roles of an endpoint without a role restriction
+
+
+@dataclass(frozen=True)
+class Exempt:
+    """Why an endpoint need not ask the policy, and the access that makes this true."""
+    why: str
+    roles: frozenset[str] | None = OPEN  # exactly these; OPEN needs @Authenticated and `check`
+    check: tuple[str, ...] = ()  # the call in the function's own body, then what its file must call
+
+
+# (file, function) -> the only endpoints that do not ask the policy.
 NO_POLICY = {
     ("openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/rest/McpBalanceReadResource.kt",
-     "read"): "needs a customer's own live MCP grant, bound to the token; no staff role is consulted",
+     "read"): Exempt("needs a customer's own live MCP grant, bound to the token; no staff role is consulted",
+                     check=("requireBinding(account)", "McpBalanceReadIdentity.resolve(jwt,")),
     ("openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/rest/AccountReconciliationResource.kt",
-     "reconciliationSummary"): "versions and counts only, for roles no elevation carries",
+     "reconciliationSummary"): Exempt("ids, versions and counts, for roles no elevation carries",
+                                      roles=frozenset({"ROLE_API", "ROLE_AUDITOR", "ROLE_ADMIN", "ROLE_COMPLIANCE"})),
 }
-LIBS = ("openbank-libs-domain/src/main", "openbank-libs-runtime/src/main")
+LIBS = "openbank-libs*/src/main"
 VERBS = {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
 SAFE = {"GET", "HEAD", "OPTIONS"}
+# What may serve an action the restricted scope re-opens.
 RESTRICTED_VERBS = {"GET", "HEAD"}
-OPEN = None  # roles of an endpoint without a role restriction
+# The only annotations a resource function without a HTTP method may carry; another may be a method.
+INERT = {"Suppress", "Inject", "PostConstruct", "PreDestroy"}
 
 
 class Unreadable(Exception):
@@ -90,6 +107,22 @@ class Endpoint:
     verb: str
     action: str | None
     roles: frozenset[str] | None
+    auth: frozenset[str] = frozenset()  # access annotations that apply
+    own: str = ""  # the function's body, without comments
+    code: str = ""  # its file, without comments
+
+    def misses(self, expected: Exempt) -> str | None:
+        """What differs from the access an exception was given for."""
+        if self.verb not in SAFE:
+            return f"it is a {self.verb}"
+        if self.roles != expected.roles:
+            return "its roles are gone" if self.roles is OPEN else f"its roles are {', '.join(sorted(self.roles)) or 'none'}"
+        if expected.roles is OPEN:
+            if self.auth != {"Authenticated"}:
+                return "it is not @Authenticated"
+            if not expected.check or expected.check[0] not in self.own or any(c not in self.code for c in expected.check):
+                return "its token check is gone"
+        return None
 
 
 @functools.lru_cache(maxsize=None)  # the self-test reads the same files once per case
@@ -177,18 +210,25 @@ DECLARATION = re.compile(
     r"(fun|class|interface|object|val|var|typealias|constructor)\b")
 AUTH = {"Authorize", "RolesAllowed", "PermitAll", "DenyAll", "Authenticated"}
 KNOWN = "|".join(sorted(AUTH | VERBS | {"Path", "HttpMethod", "RegisterRestClient"}))
+def patterns(*pairs):
+    return [(re.compile(p, re.M), why) for p, why in pairs]
+
+
 # Shapes this reader does not follow. Each is a finding, so none can hide an endpoint.
-UNREAD = [(re.compile(p, re.M), why) for p, why in (
+NOTATION = patterns(
     (r"@(?:\w+:)?\[", "an annotation list `@[...]`: write the annotations one by one"),
     (r"@(?:\w+:)?[\w.]*`", "an annotation in backticks"),
     (rf"^\s*import\s[^\n]*\b(?:{KNOWN})`?\s+as\b|\btypealias\s+\w+\s*=\s*[\w.]*\b(?:{KNOWN})\b",
      "an alias of an annotation this gate reads: use its own name"),
     (r"@(?:[\w.]+\.)?HttpMethod\b", "a custom HTTP method annotation"),
+)
+BYPASS = patterns(
     (r"\w*PolicyDecisionPoint|\bAuthzQuery\b",
      "PolicyDecisionPoint used directly: its actions cannot be read from annotations"),
-    (r"^\s*import\s+(?:io\.quarkus\.(?:vertx\.web|websockets|grpc)|io\.vertx\.(?:mutiny\.)?ext\.web\.Router?"
-     r"|jakarta\.(?:servlet|websocket)|org\.eclipse\.microprofile\.graphql)\b", "a route outside JAX-RS"),
-)]
+    (r"\bio\.vertx\.(?:\w+\.)?ext\.web\.(?:Router?\b|\*)|\bio\.quarkus\.(?:vertx\.web|websockets|grpc)\b"
+     r"|\bManagementInterface\b|\bvertx\.http\.runtime\.filters\b|\bcreateHttpServer\b"
+     r"|\bjakarta\.(?:servlet|websocket)\b|\borg\.eclipse\.microprofile\.graphql\b", "a route outside JAX-RS"),
+)
 
 
 def blocks(code: str, mask: str):
@@ -222,12 +262,17 @@ def body(mask: str, at: int) -> tuple[int, int] | None:
     return None
 
 
+@functools.lru_cache(maxsize=None)
+def constants_in(text: str) -> list[tuple[str, str]]:
+    return re.findall(r'\bconst val (\w+)(?:\s*:\s*String)?\s*=\s*"((?:ROLE_|legal:)[^"$]*)"', text)
+
+
 def constants(texts: dict[str, str]) -> dict[str, set[str]]:
     """Role constants by plain name; qualified uses resolve by their last part."""
     out: dict[str, set[str]] = {}
     for text in texts.values():
-        for m in re.finditer(r'\bconst val (\w+)(?:\s*:\s*String)?\s*=\s*"((?:ROLE_|legal:)[^"$]*)"', text):
-            out.setdefault(m.group(1), set()).add(m.group(2))
+        for name, value in constants_in(text):
+            out.setdefault(name, set()).add(value)
     return out
 
 
@@ -279,6 +324,13 @@ def structure(code: str, mask: str, known: dict[str, set[str]]):
     return found, classes
 
 
+def function(code: str, mask: str, at: int) -> str:
+    """The block body of the function declared at `at`; empty for any other form."""
+    end = close(mask, mask.index("(", DECLARATION.match(mask, at).end()))
+    m = re.compile(r"[^{}=@]*(?=\{)").match(mask, end)
+    return code[m.end():close(mask, m.end())] if m else ""
+
+
 def enclosing(classes, at: int):
     return max((c for c in classes if c[0] < at < c[1]), key=lambda c: c[0], default=None)
 
@@ -286,8 +338,12 @@ def enclosing(classes, at: int):
 def contracts(root: Path, known: dict[str, set[str]]) -> dict[str, list[tuple[str, str, frozenset[str] | None]]]:
     """Shared-library interfaces that declare endpoints: name -> (function, verb, roles)."""
     out: dict[str, list] = {}
-    for path in sorted(p for lib in LIBS for p in (root / lib).rglob("*.kt")):
+    for path in sorted(p for lib in root.glob(LIBS) for p in lib.rglob("*.kt")):
         text = path.read_text()
+        if re.search(rf"\b(?:{KNOWN})\b", text):
+            for pattern, why in NOTATION:
+                if pattern.search(blank(text)[1]):
+                    raise Unreadable(f"{path.relative_to(root)}: {why}")
         if not re.search(rf"@(?:[\w.]+\.)?(?:{'|'.join(sorted(VERBS))})\b", text):
             continue
         code, mask = blank(text)
@@ -303,22 +359,36 @@ def contracts(root: Path, known: dict[str, set[str]]) -> dict[str, list[tuple[st
 
 
 def endpoints(path: str, text: str, known: dict[str, set[str]], shared=None) -> list[Endpoint]:
+    return read_file(path, text, *(tuple(sorted((k, tuple(sorted(v) if isinstance(v, set) else v))
+                                                for k, v in (d or {}).items())) for d in (known, shared)))
+
+
+@functools.lru_cache(maxsize=None)  # see blank()
+def read_file(path: str, text: str, constant_items, shared_items) -> list[Endpoint]:
+    known, shared = {k: set(v) for k, v in constant_items}, dict(shared_items)
     words = "|".join([KNOWN, *(shared or {})])
-    if not re.search(rf"\b(?:{words})\b|PolicyDecisionPoint|AuthzQuery|\bimport (?:io|jakarta|org)\.", text):
+    if not re.search(rf"\b(?:{words})\b|PolicyDecisionPoint|AuthzQuery|createHttpServer|ManagementInterface"
+                     r"|\b(?:io|jakarta|org)\.", text):
         return []
     code, mask = blank(text)
-    for pattern, why in UNREAD:
+    for pattern, why in NOTATION + BYPASS:
         if pattern.search(mask):
             raise Unreadable(why)
     out, seen = [], 0
     found, classes = structure(code, mask, known)
     for name, declared in (shared or {}).items():
+        if re.search(rf"^\s*import\s[^\n]*\b{name}`?\s+as\b|\btypealias\s+\w+\s*=\s*[\w.]*\b{name}\b", mask, re.M):
+            raise Unreadable(f"an alias of the shared endpoint interface {name}: use its own name")
         m = re.search(rf"^(?!\s*import\b).*\b{name}\b", mask, re.M)
         if m:
             line = text.count(chr(10), 0, m.end()) + 1
-            out += [Endpoint(f"{path}:{line} {fun}", (path, fun), verb, None, roles) for fun, verb, roles in declared]
+            out += [Endpoint(f"{path}:{line} {fun}", (path, fun), verb, None, roles, code=code) for fun, verb, roles in declared]
     for marks, kind, at in found:
         names = dict(marks)
+        if kind == "fun" and not set(names) & VERBS and (other := set(names) - AUTH - INERT - {"Path"}):
+            owner = enclosing(classes, at)
+            if owner and "Path" in owner[4]:
+                raise Unreadable(f"@{sorted(other)[0]} on a resource function without a known HTTP method")
         if not (set(names) & (AUTH | VERBS | {"Path"})):
             continue
         if kind in ("class", "interface", "object"):
@@ -351,7 +421,8 @@ def endpoints(path: str, text: str, known: dict[str, set[str]], shared=None) -> 
         own, roles = access(marks, known)
         if not own and owner:
             roles = owner[2][1]
-        out.append(Endpoint(where, (path, name), verbs[0], action, roles))
+        auth = set(names) & AUTH or (set(owner[4]) & AUTH if owner else set())
+        out.append(Endpoint(where, (path, name), verbs[0], action, roles, frozenset(auth), function(code, mask, at), code))
     if seen != len(re.findall(r"@(?:[\w.]+\.)?Authorize\b", mask)):
         raise Unreadable("an @Authorize was not attached to a function")
     return out
@@ -478,7 +549,7 @@ def check(root: Path, use_opa: bool = False, notices: list[str] | None = None) -
     except Unreadable as e:
         findings.append(f"shared libraries: cannot be read: {e}")
         shared = {}
-    excused: set[tuple[str, str]] = set()
+    excused: list[tuple[str, str]] = []
     served: dict[str, list[Endpoint]] = {}
     count = 0
     for module in modules:
@@ -495,11 +566,13 @@ def check(root: Path, use_opa: bool = False, notices: list[str] | None = None) -
         for e in mine:
             named = sorted((e.roles or frozenset()) & set(elevatable))
             if e.action is None:
-                if e.key in NO_POLICY and not named and e.verb in SAFE:
-                    excused.add(e.key)
-                else:
+                expected = NO_POLICY.get(e.key)
+                excused += [e.key] if expected else []
+                wrong = e.misses(expected) if expected else None
+                if wrong or named or not expected:
                     who = f"served to {', '.join(named)}" if named else "served"
-                    findings.append(f"{e.where}: {who} without @Authorize, so the policy is never asked ({e.verb})")
+                    findings.append(f"{e.where}: {who} without @Authorize, so the policy is never asked ({e.verb})"
+                                    + (f"; its NO_POLICY entry no longer holds: {wrong}" if wrong else ""))
                 continue
             served.setdefault(e.action, []).append(e)
             if named:
@@ -526,8 +599,9 @@ def check(root: Path, use_opa: bool = False, notices: list[str] | None = None) -
         # The policies of one service also carry grants for another's actions, so only now is it clear.
         notices += [f"{a}: the policy grants it to a legal role, but no endpoint here serves it"
                     for a in sorted(unserved - set(served))]
-    for path, name in sorted(set(NO_POLICY) - excused):
-        findings.append(f"{path} {name}: in NO_POLICY, but no such read without @Authorize exists")
+    for path, name in sorted(NO_POLICY):
+        if (n := excused.count((path, name))) != 1:
+            findings.append(f"{path} {name}: in NO_POLICY for one endpoint without @Authorize, but {n} exist")
     for action in restricted:
         verbs = {e.verb for e in served.get(action, [])}
         if not verbs:
@@ -559,7 +633,7 @@ def self_test(root: Path) -> int:
         for module in ("openbank-" + Path(m).name.removesuffix(".yaml") for m in manifests):
             keep += [str(p.relative_to(root)) for p in (root / module / "src/main").rglob("*")
                      if p.suffix == ".kt" or p.name == "application.yaml"]
-        keep += [str(p.relative_to(root)) for lib in LIBS for p in (root / lib).rglob("*.kt")]
+        keep += [str(p.relative_to(root)) for lib in root.glob(LIBS) for p in lib.rglob("*.kt")]
         for rel in keep:
             if (root / rel).is_file():
                 (base / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -567,6 +641,7 @@ def self_test(root: Path) -> int:
         case = "openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/case/LegalCaseResource.kt"
         ext = "openbank-infra/gitops/components/legal-process/legal_process_rest_ext.rego"
         mcp, reconciliation = (p for p, _ in NO_POLICY)
+        contract = "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/analytics/ReconciliationSummaryContract.kt"
         one = '    @GET\n    @Path("/new")\n    {0}\n    fun added(): String = ""\n'
 
         def resource(annotations: str, head: str = "@RolesAllowed(LEGAL_OFFICER)\n") -> dict:
@@ -613,7 +688,29 @@ def self_test(root: Path) -> int:
             ("allowed exception turned into a write", {mcp: ("    @GET\n", "    @POST\n")}, "without @Authorize"),
             ("allowed exception opened to a legal role", {mcp: ("    @GET\n", "    @GET\n    @RolesAllowed(\"ROLE_LEGAL_OFFICER\")\n")},
              "served to ROLE_LEGAL_OFFICER without @Authorize"),
-            ("allowed exception gone", {reconciliation: ("    ReconciliationSummaryContract {", "    Any() {")}, "in NO_POLICY, but"),
+            ("allowed exception gone", {reconciliation: ("    ReconciliationSummaryContract {", "    Any() {")}, "but 0 exist"),
+            ("allowed exception, class annotation removed", {mcp: ("@Authenticated\n", "")}, "it is not @Authenticated"),
+            ("allowed exception, open to all", {mcp: ("@Authenticated\n", "@PermitAll\n")}, "it is not @Authenticated"),
+            ("allowed exception, token check removed", {mcp: ("val binding = requireBinding(account)", "// requireBinding(account)")},
+             "its token check is gone"),
+            ("allowed exception, token check only in another function", {mcp: (
+                "        val account = requireEnabledAccount(accountId)\n        val binding = requireBinding(account)\n",
+                "        val account = requireEnabledAccount(accountId)\n        val binding = anyone(account)\n    }\n\n"
+                "    private fun other(account: UUID) {\n        val binding = requireBinding(account)\n")}, "its token check is gone"),
+            ("allowed exception written for a legal role", {"exempt": Exempt("x", roles=frozenset({"ROLE_LEGAL_OFFICER"})),
+                mcp: ("    @GET\n", '    @GET\n    @RolesAllowed("ROLE_LEGAL_OFFICER")\n')}, "served to ROLE_LEGAL_OFFICER without @Authorize"),
+            ("allowed exception, token check hollowed out", {mcp: ("McpBalanceReadIdentity.resolve(", "anyone(")},
+             "its token check is gone"),
+            ("allowed exception, another role", {mcp: ("    @GET\n", '    @GET\n    @RolesAllowed("ROLE_API")\n')}, "its roles are ROLE_API"),
+            ("allowed exception, shared roles removed", {contract: ("    @RolesAllowed(Roles.API, Roles.AUDITOR, Roles.ADMIN, Roles.COMPLIANCE)\n", "")},
+             "its roles are gone"),
+            ("allowed exception, shared role added", {contract: ("@RolesAllowed(Roles.API,", "@RolesAllowed(Roles.OPERATOR, Roles.API,")},
+             "its NO_POLICY entry no longer holds"),
+            ("allowed exception, second function of that name", {mcp: ("    @GET\n", '    @GET\n    @Path("/all")\n    suspend fun read(): Response '
+                '{\n        requireBinding(account)\n    }\n\n    @GET\n')}, "but 2 exist"),
+            ("allowed exception, second function in the shared interface", {contract: ("interface ReconciliationSummaryContract {\n",
+                'interface ReconciliationSummaryContract {\n    @GET\n    @Path("/all")\n    @RolesAllowed(Roles.API, Roles.AUDITOR, Roles.ADMIN, '
+                'Roles.COMPLIANCE)\n    fun reconciliationSummary(): String\n')}, "but 2 exist"),
             # Shapes the reader refuses.
             ("aliased @Authorize", {"new": 'import com.openbank.libs.authz.Authorize as Guard\n' + resource(
                 '@Guard(action = "legal.case.added")')["new"]}, "an alias of an annotation"),
@@ -627,6 +724,23 @@ def self_test(root: Path) -> int:
              "0 HTTP methods"),
             ("sidecar client used directly", {"new": "class X(private val pdp: OpaSidecarPolicyDecisionPoint)\n"}, "PolicyDecisionPoint"),
             ("policy query built in code", {"new": 'fun ask() = AuthzQuery(action = "legal.case.added")\n'}, "PolicyDecisionPoint"),
+            ("alias of a shared endpoint interface", {"new": 'import com.openbank.libs.analytics.ReconciliationSummaryContract as Summary\n'
+                'class AddedResource : Summary {\n}\n'}, "an alias of the shared endpoint interface"),
+            ("type alias of a shared endpoint interface", {"new": 'typealias Summary = com.openbank.libs.analytics.ReconciliationSummaryContract\n'},
+             "an alias of the shared endpoint interface"),
+            ("custom verb from elsewhere, no path", {"new": '@Path("/x")\nclass AddedResource {\n    @Purge\n    fun added() = ""\n}\n'},
+             "@Purge on a resource function"),
+            ("custom verb in a shared library", {"lib": '@HttpMethod("PURGE")\nannotation class Purge\n'}, "custom HTTP method"),
+            ("aliased verb in a shared library", {"lib": 'import jakarta.ws.rs.GET as Fetch\n'}, "an alias of an annotation"),
+            ("Router by full name", {"new": "fun f(@Observes r: io.vertx.ext.web.Router) = r.get()\n"}, "a route outside JAX-RS"),
+            ("Router by wildcard import", {"new": "import io.vertx.ext.web.*\nfun f(@Observes r: Router) = r.get()\n"}, "a route outside JAX-RS"),
+            ("Mutiny Route by full name", {"new": "fun f(r: io.vertx.mutiny.ext.web.Route) = r\n"}, "a route outside JAX-RS"),
+            ("Quarkus @Route by full name", {"new": 'class X {\n    @io.quarkus.vertx.web.Route(path = "/x")\n    fun f() = ""\n}\n'},
+             "a route outside JAX-RS"),
+            ("management route", {"new": "import io.quarkus.vertx.http.*\nfun f(@Observes m: ManagementInterface) = m.router().get()\n"},
+             "a route outside JAX-RS"),
+            ("HTTP server of its own", {"new": "fun f(v: Vertx) = v.createHttpServer()\n"}, "a route outside JAX-RS"),
+            ("request context only", {"new": "import io.vertx.ext.web.RoutingContext\nfun f(c: RoutingContext) = c.request()\n"}, None),
             ("route outside JAX-RS", {"new": "import io.quarkus.vertx.web.Route\n"}, "a route outside JAX-RS"),
             ("no @Authorize, legal role", resource('@Produces("text/plain")'), "without @Authorize"),
             ("no @Authorize, role on the method", resource("@RolesAllowed(LEGAL_OFFICER)", ""), "without @Authorize"),
@@ -648,6 +762,9 @@ def self_test(root: Path) -> int:
             ("restricted re-opens an erasure", {RULES: [
                 ("  excluded_actions:\n", "  excluded_actions:\n    - legal.reply.withdraw\n"), ("    - legal.reply.withdraw\n    - legal.reply.requeue", "    - legal.reply.requeue"),
                 ("    read_actions:\n", "    read_actions:\n      - legal.reply.withdraw\n")]}, "only an action named `.read`"),
+            ("restricted re-opens the real erasure", {
+                RULES: [("    read_actions:\n", "    read_actions:\n      - account.protected.client-document-erase\n")],
+            }, "account.protected.client-document-erase: the restricted scope may re-open only an action named `.read`"),
             ("restricted erasure named as a read", {
                 "new": resource('@Authorize(action = "legal.made-up.read")')["new"].replace("@GET", "@DELETE"), RULES: [
                 ("  excluded_actions:\n", "  excluded_actions:\n    - legal.made-up.read\n"),
@@ -680,12 +797,15 @@ def self_test(root: Path) -> int:
                     "append": (ext, '\nallowed_reasons contains "opened" if input.action == "legal.admin-elevation.use.record"\n')},
                  "MACHINE_ONLY, but the policy allows"),
             ]
-        bad = 0
+        bad, entries = 0, dict(NO_POLICY)
         for name, edits, expected in cases:
             undo = {}
             for rel, change in edits.items():
-                if rel == "new":
-                    rel, text = str(Path(case).with_name("AddedResource.kt")), change
+                if rel == "exempt":
+                    NO_POLICY[(mcp, "read")] = change
+                    continue
+                if rel in ("new", "lib"):
+                    rel, text = str(Path(case if rel == "new" else contract).with_name("AddedResource.kt")), change
                 elif rel == "append":
                     rel, text = change[0], (base / change[0]).read_text() + change[1]
                 else:
@@ -707,6 +827,7 @@ def self_test(root: Path) -> int:
             ok = not findings if expected is None else any(expected in f for f in findings)
             bad += not ok
             print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": expected {expected!r}, got {findings[:3]}"))
+            NO_POLICY.update(entries)
             for rel, text in undo.items():
                 (base / rel).unlink() if text is None else (base / rel).write_text(text)
     print(f"{len(cases)} cases, {bad} failed" + ("" if use_opa else "; opa is not installed, the policy cases did not run"))

@@ -187,9 +187,20 @@ The caller's own requests show no buttons, and the service refuses a self-decisi
 ### D7. Tipping-off and AML: a separate restricted scope
 
 `legal:restricted` (criminal seizures, AML-restricted cases, FIU and other tipping-off bases) and
-`rules.yaml: admin_elevation.excluded_actions` (today `legal.court-notification.unmatched.read`)
-stay closed to an ordinary elevation, READ or WRITE. They open only under a separate, stricter
-**restricted scope** (owner decision 2026-12-18, Open question 1):
+`rules.yaml: admin_elevation.excluded_actions` stay closed to an ordinary elevation, READ or WRITE.
+The list holds two actions today:
+
+- `legal.court-notification.unmatched.read`, a tipping-off surface.
+- `account.protected.client-document-erase`. Erasure cannot be undone and one person is enough for
+  it, so it stays with compliance and counsel in their own role. The account-service policy refuses
+  it under an elevation as well, so either guard alone is sufficient. The restricted scope never
+  re-opens it.
+
+The other client-document actions are ordinary elevated work: protection status and the list of
+client documents (ids, kinds and times, no content) are READ, handing a document over is WRITE.
+
+The tipping-off surfaces open only under a separate, stricter **restricted scope** (owner decision
+2026-12-18, Open question 1):
 
 - **Explicit.** `restricted: true` on the request. It is never implied by `WRITE` or by any legal
   role, and an elevation that names `legal:restricted` as a role is still a 400.
@@ -232,8 +243,8 @@ stay closed to an ordinary elevation, READ or WRITE. They open only under a sepa
 `admin_elevation.restricted.read_actions` lists the excluded actions the scope re-opens. It re-opens
 **reads only**, under READ and WRITE alike, so it can never reach an excluded action that erases or
 changes something. `rest.rego` ignores the whole list if an entry is not named `.read`, and the gate
-`admin-elevation-actions` fails if an entry is not excluded, or if anything but GET or
-HEAD serves it.
+`admin-elevation-actions` fails if an entry is not excluded, or if
+anything but GET or HEAD serves it.
 
 **Restricted receipt visibility: a working default, not an owner decision.** This is the one place
 that states the rule; `restrictedAccess` in `LegalInboxResource.kt` implements it, and changing it

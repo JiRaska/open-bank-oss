@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.5.5](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.4...transaction-service-v2.5.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* **transaction:** publish the record-only producer as an open vocabulary ([#19339](https://github.com/JiRaska/open-bank-oss/issues/19339)) ([18b8a44](https://github.com/JiRaska/open-bank-oss/commit/18b8a44da7713f33f47595746c6727833e91f3af))
+
+## [2.5.4](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.3...transaction-service-v2.5.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **transaction:** gate synthetic relay on explicit opt-in ([#19120](https://github.com/JiRaska/open-bank-oss/issues/19120)) ([5ca8dd5](https://github.com/JiRaska/open-bank-oss/commit/5ca8dd55a86e8ead44347098ff405d25c313b283))
+
 ## [2.5.3](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.2...transaction-service-v2.5.3) (2026-12-18)
 
 

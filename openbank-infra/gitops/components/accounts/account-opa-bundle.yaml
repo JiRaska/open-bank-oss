@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: account-service
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "70a11c1f1b8a8180"
+    openbank.tech/policy-checksum: "ea24627249154030"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1195,6 +1195,33 @@ data:
     	# declined by an approver — a second identity (the service refuses the same person).
     	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
     	"account.protected.withdrawDecide": {"ROLE_LEGAL_APPROVER"},
+    	# Protection status of an account / party (the "Chráněný účet" badge): front-line operators
+    	# and supervisors, the four legal roles, compliance and audit. Deliberately NOT `*.read` —
+    	# base rest.rego's operator-read-any grants every `*.read` to ROLE_ADMIN as well, and
+    	# ADR-0397 D5 keeps admin and viewer out. Status only: no debtor name, no court notice.
+    	"account.protected.status": {
+    		"ROLE_OPERATOR", "ROLE_SUPERVISOR",
+    		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+    		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+    	},
+    	# The same status by party (Customer 360): the same staff, under its own action so the two
+    	# reads can be granted and audited separately. No machine has it.
+    	"account.protected.partyStatus": {
+    		"ROLE_OPERATOR", "ROLE_SUPERVISOR",
+    		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+    		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+    	},
+    	# Front-line hand-over of a client-supplied document: stored UNVERIFIED, changes nothing on
+    	# the request. Recording the court's notice itself stays account.protected.notice above.
+    	"account.protected.client-document": {
+    		"ROLE_OPERATOR", "ROLE_SUPERVISOR", "ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER",
+    	},
+    	# GDPR erasure of a client document's content; the row stays as a tombstone. Compliance or
+    	# counsel only — never the front-line that supplied it, and machines are vetoed below.
+    	"account.protected.client-document-erase": {"ROLE_COMPLIANCE", "ROLE_LEGAL_COUNSEL"},
+    	# The list those two pick from: ids, kinds and times only. Deliberately NOT `*.list`/`*.read`,
+    	# which operator-read-any would widen to ROLE_OPERATOR and ROLE_ADMIN.
+    	"account.protected.client-document-inventory": {"ROLE_COMPLIANCE", "ROLE_LEGAL_COUNSEL"},
     	# The paged work list is for legal, compliance and audit staff. Front-line detail access
     	# stays request-ID based and does not disclose which debtors are in enforcement.
     	# Deliberately NOT named `*.list`/`*.read`: rest.rego's operator-read-any grants every such
@@ -1222,6 +1249,13 @@ data:
     prohibited if {
     	principal_is_machine
     	startswith(input.action, "account.protected.")
+    }
+
+    # Erasure is not part of an elevation (ADR-0406): it belongs to compliance and counsel in their own
+    # role. Any elevation attribute on the request, whatever its access or state, ends in a deny.
+    prohibited if {
+    	admin_elevated
+    	input.action == "account.protected.client-document-erase"
     }
 
     # M2M callers (verified in-repo, ADR-0034 Phase 5 caller audit).
@@ -1994,6 +2028,30 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: vuln-intel-watcher
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - api.osv.dev
+      tools:
+        allow:
+        - tier: read
+          resources:
+          - prometheus
+        - tier: read
+          resources:
+          - read.public_web
+        - tier: write_proposal
+          resources:
+          - draft.ticket
+        deny:
+        - tier: write
+          resources:
+          - '*'
+        - tier: execute
+          resources:
+          - '*'
     - id: card-dispute-evidence-agent
       enabled: false
       data_scope: {}
@@ -2713,6 +2771,9 @@ data:
         - legal.restriction.inspect
         - account.protected.read
         - account.protected.queue
+        - account.protected.status
+        - account.protected.partyStatus
+        - account.protected.client-document-inventory   # ids, kinds and times; no content
       # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
       # one of the three lists: the policy refuses an unlisted one, and check-admin-elevation-actions.py
       # (gate admin-elevation-actions) fails the build. Two-person rules in the services still apply.
@@ -2732,6 +2793,7 @@ data:
         - legal.restriction.propose
         - legal.restriction.confirm
         - account.protected.request
+        - account.protected.client-document
         - account.protected.notice
         - account.protected.propose
         - account.protected.establish
@@ -2747,6 +2809,8 @@ data:
       # owner decision 2026-12-18).
       excluded_actions:
         - legal.court-notification.unmatched.read
+        # Irreversible, and one person is enough: compliance or counsel acts under their own role.
+        - account.protected.client-document-erase
       # The restricted (tipping-off) scope: an explicit `restricted: true` on the request, never implied
       # by WRITE or by a legal role; always second-person approved, sandbox included; at most 30 minutes
       # (rest.rego also hard-caps 30).
