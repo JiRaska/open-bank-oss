@@ -735,3 +735,71 @@ test_client_document_erase_without_elevation_unchanged if {
 test_elevation_write_counsel_keeps_client_document_inventory if {
 	rest.allow.reason == "legal-protected-account" with input as elevated_input("account.protected.client-document-inventory", ["ROLE_LEGAL_COUNSEL"], elevation_attrs("WRITE", ["ROLE_LEGAL_COUNSEL"], 600))
 }
+
+# --- ADR-0406: the decision for every action of the protection status and client documents -------
+# Uses the real lists, so an entry moved or removed in rules.yaml turns this red.
+client_document_decisions := {
+	"account.protected.status": {"role": "ROLE_LEGAL_OFFICER", "READ": true, "WRITE": true},
+	"account.protected.partyStatus": {"role": "ROLE_LEGAL_OFFICER", "READ": true, "WRITE": true},
+	"account.protected.client-document-inventory": {"role": "ROLE_LEGAL_COUNSEL", "READ": true, "WRITE": true},
+	"account.protected.client-document": {"role": "ROLE_LEGAL_OFFICER", "READ": false, "WRITE": true},
+	"account.protected.client-document-erase": {"role": "ROLE_LEGAL_COUNSEL", "READ": false, "WRITE": false},
+}
+
+client_document_allowed(principal, action, attrs) if {
+	decision := rest.allow with input as elev_input(principal, action, attrs)
+	decision.allow == true
+}
+
+test_client_document_elevation_decisions if {
+	every action, want in client_document_decisions {
+		every access in ["READ", "WRITE"] {
+			got := {true | client_document_allowed(elevated_admin(want.role), action, elev_attrs(want.role, access, elev_now + 600))}
+			got == {true | want[access]}
+		}
+	}
+}
+
+# The role holds each action and a plain admin holds none, so the table above is about elevation.
+test_client_document_actions_without_elevation if {
+	every action, want in client_document_decisions {
+		client_document_allowed({"service_account": false, "type": "HUMAN", "id": "u-legal", "roles": [want.role]}, action, {})
+		not client_document_allowed(admin, action, {})
+	}
+}
+
+# Two independent guards keep erasure out of an elevation. With both in place a plain denial does not
+# show that either works, so each has a test that only it can satisfy.
+erase_control := "account.protected.client-document"
+
+# Guard 1, the exclusion list in rules.yaml. An unlisted action would be refused as well, so this
+# asserts the decision itself, and that the shared veto refuses it without the account rule: the
+# probe is the control action, which the account rule does not name.
+test_client_document_erase_is_on_the_exclusion_list if {
+	config := data.rules.admin_elevation
+	erase in config.excluded_actions
+	not erase in config.read_actions
+	not erase in config.write_actions
+	attempt := elev_input(elevated_admin("ROLE_LEGAL_OFFICER"), erase_control, elev_attrs("ROLE_LEGAL_OFFICER", "WRITE", elev_now + 600))
+	rest.allow.allow with input as attempt
+	not rest.allow.allow with input as attempt
+		with data.rules.admin_elevation.excluded_actions as array.concat(config.excluded_actions, [erase_control])
+}
+
+# Guard 2, the account rule. The action is taken off the exclusion list and listed as READ and as
+# WRITE, so nothing but that rule can refuse it.
+test_client_document_erase_denied_by_the_account_rule_alone if {
+	config := data.rules.admin_elevation
+	others := [action | some action in config.excluded_actions; action != erase]
+	every list in ["read_actions", "write_actions"] {
+		opened := object.union(config, {"excluded_actions": others, list: array.concat(config[list], [erase])})
+		rest.admin_elevation_config_valid with data.rules.admin_elevation as opened
+		attrs := elev_attrs("ROLE_LEGAL_COUNSEL", "WRITE", elev_now + 600)
+		not rest.allow.allow with input as elev_input(elevated_admin("ROLE_LEGAL_COUNSEL"), erase, attrs)
+			with data.rules.admin_elevation as opened
+
+		# control: the same lists let the same person through to the neighbouring action
+		rest.allow.allow with input as elev_input(elevated_admin("ROLE_LEGAL_COUNSEL"), "account.protected.client-document-inventory", attrs)
+			with data.rules.admin_elevation as opened
+	}
+}

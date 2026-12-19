@@ -184,8 +184,16 @@ The caller's own requests show no buttons, and the service refuses a self-decisi
 ### D7. Tipping-off and AML stay excluded
 
 `legal:restricted` (criminal-seizure, FIU and other tipping-off bases) is not elevatable, and
-`rules.yaml: admin_elevation.excluded_actions` (today `legal.court-notification.unmatched.read`)
-is refused even under a WRITE elevation. See Open questions.
+`rules.yaml: admin_elevation.excluded_actions` is refused even under a WRITE elevation. It holds two
+actions today:
+
+- `legal.court-notification.unmatched.read`, a tipping-off surface. See Open questions.
+- `account.protected.client-document-erase`. Erasure cannot be undone and one person is enough for
+  it, so it stays with compliance and counsel in their own role. The account-service policy refuses
+  it under an elevation as well, so either guard alone is sufficient.
+
+The other client-document actions are ordinary elevated work: protection status and the list of
+client documents (ids, kinds and times, no content) are READ, handing a document over is WRITE.
 
 **Restricted receipt visibility: a working default, not an owner decision.** This is the one place
 that states the rule; `restrictedAccess` in `LegalInboxResource.kt` implements it, and changing it

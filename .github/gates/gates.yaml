@@ -4779,9 +4779,9 @@ gates:
     mode: enforced
     rationale: "A new action granted to a legal role would otherwise be within reach of every WRITE elevation without anyone having decided that it should be."
     review_after: "2027-06-30"
-    verified: "2026-12-18: 111 endpoints in three services read and classified. The self-test changes a copy of the real sources: an unclassified action is red in five shapes, an endpoint without @Authorize in eleven, an exception whose access changed in fourteen, and so are an unreadable action or role, a removed, double, stale or invalid entry, and a list that contradicts the HTTP method."
+    verified: "2026-12-18: 116 endpoints in three services read and classified. The self-test changes a copy of the real sources: an unclassified action is red in five shapes, an endpoint without @Authorize in eleven, an exception whose access changed in fourteen, and so are an unreadable action or role, a removed, double, stale or invalid entry, and a list that contradicts the HTTP method."
     budget_seconds: 90                   # the self-test re-reads three services per case
-    min_subjects: 100                    # endpoints read, 111 at introduction
+    min_subjects: 100                    # endpoints read, 116 at introduction
     run: |
       python3 .github/scripts/check-admin-elevation-actions.py
     selftest: python3 .github/scripts/check-admin-elevation-actions.py --self-test
