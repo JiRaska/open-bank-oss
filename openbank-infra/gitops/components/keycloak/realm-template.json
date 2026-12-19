@@ -2428,8 +2428,8 @@
       "directAccessGrantsEnabled": false,
       "protocol": "openid-connect",
       "secret": "__OPENBAO_CLIENT_SECRET__",
-      "redirectUris": ["http://localhost:8200/ui/vault/auth/oidc/oidc/callback", "http://localhost:8250/oidc/callback"],
-      "webOrigins": ["http://localhost:8200"],
+      "redirectUris": ["https://localhost:8200/ui/vault/auth/oidc/oidc/callback", "http://localhost:8250/oidc/callback"],
+      "webOrigins": ["https://localhost:8200"],
       "defaultClientScopes": ["profile", "email", "roles", "acr"],
       "attributes": { "minimum.acr.value": "mfa", "id.token.signed.response.alg": "RS256" },
       "authenticationFlowBindingOverrides": { "browser": "d735dbf2-1d7b-4ee2-8374-d682069e994a" }

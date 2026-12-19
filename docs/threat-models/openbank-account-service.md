@@ -1634,3 +1634,16 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
 ## 2026-12-18 — Product-IR signatures: accept the dual-format key and enforce the ML-DSA-87 half (ADR-0403 D5, #18533)
 
 The product-IR verifier now accepts a configured LIST of classical key ids (`openbank.account.product-shadow.verification.accepted-key-ids`, default: the single `key-id` as before) and enforces the ML-DSA-87 half of a dual-signed revision through the shared `ConsumerIrSignatureVerifier` (openbank-libs-runtime, reusing product-catalog's `DualIrSignatureVerifier`). The half is stored with the immutable local copy (V46, two nullable columns covered by the existing immutability trigger, pair-or-neither CHECK). No new endpoint, caller, credential or event; the OpenBao role keeps `verify` only (`product-ir-verify` already grants `transit/verify/product-ir-publish-v2`), and the ML-DSA half is verified locally against public keys from configuration (`ml-dsa-trusted-keys`), never fetched from OpenBao or taken from the signature. **Spoofing/Tampering:** a signature under any key id outside the accepted list is invalid; a present ML-DSA half that does not verify under a trusted key is invalid even when the classical half verifies; a half-present pair from the catalog is refused before it is stored. **Downgrade:** a revision signed under a key listed in `dual-required-key-ids` (the fresh v2 key) and missing its ML-DSA half is invalid; a configuration that lists a dual-required key but no trusted ML-DSA key fails verifier construction rather than silently dropping the requirement. Legacy-key revisions stay valid classical-only. Evidence: `IrDualSignatureConsumerTest` (legacy-only, dual valid, tampered half, missing half, unknown key, half-present pair, misconfiguration) and `ConsumerIrSignatureVerifierTest`. **Residual:** until gitops sets the three keys (owner step: it needs the ML-DSA public key read from OpenBao), the service accepts only the legacy key, so product-catalog must not flip to `dual` before every consumer is configured. Rollback: revert the application first; the V46 columns are additive and ignored by earlier binaries.
+
+## 2026-12-18 — OpenBao listener certificate reload and TLS on 8200 (#18710 phase 2)
+
+Closes the residual recorded for this service's OpenBao leg: OpenBao re-read its listener certificate only on
+restart or SIGHUP, and nothing sent one, so a renewed Secret never reached the running listener. A `tls-reloader`
+sidecar in the OpenBao pod now sends SIGHUP when the mounted certificate changes, and a blackbox probe measures
+the certificate the listener actually serves on 8200 and 8203, with alerts before expiry, when it falls behind the
+Secret, and when the measurement is missing (**D/S**: an expired listener certificate is a total outage of the leg
+and would tempt an operator to skip verification). Both listeners now require TLS 1.3 and prefer the hybrid
+X25519MLKEM768 group; the former plaintext 8200 listener is TLS as well (**I/T**). No new caller, route, role or
+authority; this service's client, CA and port are unchanged. **Residual:** a reloader that stops working is caught
+by the served-certificate alerts, not prevented; the operator reload is in runbook 0027. Rollback: revert and
+restart the OpenBao pod.
