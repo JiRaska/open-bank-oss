@@ -117,9 +117,11 @@ the reason the controller was run at `Critical` risk.
   `gen-network-policies.py` the Gateway namespace, and add an Envoy ServiceMonitor that
   keeps the edge-5xx signal from #2677.
 - **Phase 1 — low-risk hosts.** Migrate pact-broker, langfuse, rum-gateway and
-  developer-portal (once its WAF placement is decided). These carry no money path and no
-  auth gate. Cut over through external-dns and keep the old Ingress until DNS is observed
-  on the new NLB.
+  developer-portal. These carry no money path and no auth gate. Developer-portal WAF is
+  Coraza via the Composer dynamic module, attached only to that HTTPRoute after the
+  module is loaded on the shared proxy. Cut over through external-dns only after that
+  filter is live and proven, and keep the old Ingress until DNS is observed on the new
+  NLB.
 - **Phase 2 — gated tools.** Migrate `admin-ui/tools-gate.yaml` and the
   kube-prometheus-stack Grafana route to `SecurityPolicy.extAuth`. Rewrite the Kyverno
   policy to require a SecurityPolicy targeting every HTTPRoute in `observability`, and
@@ -210,7 +212,8 @@ mapped them loosely; this records what each actually becomes and the residual ri
   substrate (ADR-0062), or about +6% while both run. Envoy (control plane plus proxy) uses
   about the same requests as the current single controller.
 - Every Ingress, the Kyverno policy, the NetworkPolicy generator and the edge-5xx alert
-  change. Developer-portal WAF needs its own decision.
+  change. Developer-portal WAF is Coraza via Composer on that HTTPRoute only; DNS stays
+  on nginx until `--resolve` returns the same SQLi/XSS blocks nginx returns today.
 - **Gate.** No new gate is needed while both controllers run. In Phase 5 a checker is
   added under `.github/scripts/` that fails on any `kind: Ingress` with
   `ingressClassName: nginx` or any `nginx.ingress.kubernetes.io/` annotation. It runs in
