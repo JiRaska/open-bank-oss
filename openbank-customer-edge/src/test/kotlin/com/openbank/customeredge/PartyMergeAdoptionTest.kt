@@ -173,4 +173,89 @@ class PartyMergeAdoptionTest {
 
         verify(exactly = 1) { upstream.get("$partyBase/api/v1/parties/$loser", any()) }
     }
+
+    // ── resolveVerified: the same walk, but a failure is reported ────────────
+
+    private val unavailable: Response
+        get() = Response.status(502).entity("""{"error":"upstream unavailable"}""").build()
+
+    @Test
+    fun `verified resolution answers a merged and an unmerged party`() {
+        val loser = UUID.randomUUID()
+        val survivor = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
+        every { upstream.get("$partyBase/api/v1/parties/$survivor", any()) } returns ok(livingParty(survivor))
+
+        assertThat(resolverOver(upstream).resolveVerified(loser)).isEqualTo(survivor)
+        assertThat(resolverOver(upstream).resolveVerified(survivor)).isEqualTo(survivor)
+    }
+
+    @Test
+    fun `verified resolution reports every unreadable or contradictory answer`() {
+        val party = UUID.randomUUID()
+        listOf(
+            unavailable,
+            Response.status(404).entity("{}").build(),
+            ok("{}"),
+            ok("not json"),
+            ok("""{"id":"$party","status":"MERGED"}"""),
+            ok("""{"id":"$party","status":"MERGED","mergedIntoPartyId":"nope"}"""),
+            ok(mergedParty(party, party)),
+        ).forEach { answer ->
+            val upstream = mockk<UpstreamClient>()
+            every { upstream.get(any(), any()) } returns answer
+            assertThat(resolverOver(upstream).resolveVerified(party)).describedAs("${answer.entity}").isNull()
+        }
+        val throwing = mockk<UpstreamClient>()
+        every { throwing.get(any(), any()) } throws IllegalStateException("down")
+        assertThat(resolverOver(throwing).resolveVerified(party)).isNull()
+    }
+
+    @Test
+    fun `a failure on the second hop is reported, not answered with the first`() {
+        val loser = UUID.randomUUID()
+        val survivor = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
+        every { upstream.get("$partyBase/api/v1/parties/$survivor", any()) } returns unavailable
+
+        assertThat(resolverOver(upstream).resolveVerified(loser)).isNull()
+        assertThat(resolverOver(upstream).resolve(loser)).isEqualTo(survivor) // other callers: unchanged
+    }
+
+    @Test
+    fun `a cache entry written by a failed read never serves the verified answer`() {
+        val loser = UUID.randomUUID()
+        val survivor = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        val resolver = resolverOver(upstream)
+        every { upstream.get(any(), any()) } returns unavailable
+
+        // the fail-open caller caches "not merged" from the failure; the verified one must not see it
+        assertThat(resolver.resolve(loser)).isEqualTo(loser)
+        assertThat(resolver.resolveVerified(loser)).isNull()
+
+        // and its own failure is not cached: it recovers as soon as party-service does
+        every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
+        every { upstream.get("$partyBase/api/v1/parties/$survivor", any()) } returns ok(livingParty(survivor))
+        assertThat(resolver.resolveVerified(loser)).isEqualTo(survivor)
+
+        // a verified answer is cached
+        every { upstream.get(any(), any()) } returns unavailable
+        assertThat(resolver.resolveVerified(loser)).isEqualTo(survivor)
+    }
+
+    @Test
+    fun `with the kill switch off a merged party is unknown and an unmerged one is answered`() {
+        val loser = UUID.randomUUID()
+        val survivor = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
+        every { upstream.get("$partyBase/api/v1/parties/$survivor", any()) } returns ok(livingParty(survivor))
+        val resolver = resolverOver(upstream, enabled = false)
+
+        assertThat(resolver.resolveVerified(loser)).isNull()
+        assertThat(resolver.resolveVerified(survivor)).isEqualTo(survivor)
+    }
 }

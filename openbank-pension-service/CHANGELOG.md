@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.7](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.6...pension-service-v3.1.7) (2026-12-19)
+
+
+### Bug Fixes
+
+* **pension:** never compensate an annuity premium that was already paid ([#19422](https://github.com/JiRaska/open-bank-oss/issues/19422)) ([da29382](https://github.com/JiRaska/open-bank-oss/commit/da29382468f422f6d41eeda5dd3cd6cc36d04fa5))
+
 ## [3.1.6](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.5...pension-service-v3.1.6) (2026-12-19)
 
 
