@@ -20,7 +20,13 @@ Add fixed-rate savings definitions to `catalog-seeds/banking/deposits.json` in
 Product Catalog. The definition includes the code, display name, effective date
 at midnight UTC, deposit v3 attributes and explicit price components. The banking
 pack creates a draft only. A checker publishes it through the usual catalog
-workflow. Removing a seed entry does not retire an existing revision.
+workflow. Removing or editing a seed entry does not change an existing revision.
+
+An entry may carry `behaviour`, a product IR document (ADR-0352). Its product code,
+currency, interest rate and day count must match the entry, or the service refuses to start. The
+draft is then publishable only through `publish-ir`, with its simulation and signature.
+`openbank.catalog.deposit-definitions` selects the file. `deposits-sandbox.json` holds
+a synthetic product for a sandbox and is not loaded by default.
 
 Use the specification UUID as the account product ID. The v1 get-by-ID endpoint
 exposes a read-only view only when a revision is effective. The v2 published
@@ -341,3 +347,11 @@ market country's pack is still in state `design`. The jurisdiction packs are bun
 studio: `bound`, the binding, and per market country the pack revision, state, manifest SHA-256,
 the selected requirements and the pack parameters. An unbound offering answers `bound: false`.
 The reference seeder creates `CZ_PROTECTED_ACCOUNT` (CZK, no fees) as a draft only.
+
+`GET /api/v2/qualifying-offerings?capability=&country=[&effectiveAt=]` (`catalog.read`) returns every
+offering in the market whose revision published and effective at that instant (default now) declares
+the capability, each with the revision itself. `capability` and `country` are required; a missing or
+malformed value answers `400`. No match answers an empty list. The endpoint never picks one: the
+caller decides what zero or several mean, and account-service refuses to open in both cases. An
+offering that does not declare the capability cannot affect the answer. A stored offering that does
+declare it but cannot be read fails the whole request, so the list is never silently shorter.

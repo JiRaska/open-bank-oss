@@ -4,16 +4,19 @@
 # ADR-0006: every Kafka topic is documented in AsyncAPI 3.0 under openbank-contracts/<service>/.
 #
 # WHAT IS AND IS NOT ENFORCED HERE. `check-event-contract-coverage.py` asserts this FILE EXISTS and
-# declares the channel; nothing validates its content against what the code actually sends, and no
-# schema is registered in Apicurio yet (#1916 sequences that, money-path topics first). Everything
-# below is DERIVED from `CreditFunnelPublisher.emit`, and each claim names its source — the same
-# convention the engagement-service and delegation-service contracts use.
+# declares the channel; `check-event-contract-code-agreement.py` checks channel and message names;
+# and `EdgeAsyncApiPublisherSchemaTest` (customer-edge's own tests) serialises each publisher and
+# validates the body against the schema its message references. No schema is registered in Apicurio
+# yet (#1916 sequences that, money-path topics first). Each schema below is DERIVED from its
+# publisher (`EdgeAuditPublisher`, `CreditFunnelPublisher`, `OnboardingFunnelPublisher`,
+# `FeedbackPublisher`), and each claim names its source — the same convention the
+# engagement-service and delegation-service contracts use.
 
 asyncapi: 3.0.0
 
 info:
   title: OpenBank Customer Edge — events
-  version: 1.1.0
+  version: 1.3.0
   description: |
     Customer-edge is a BFF, not an aggregate owner, so it publishes no domain events. What it does
     publish is TELEMETRY about journeys that happen in the app, and this contract covers the
@@ -129,6 +132,8 @@ channels:
         $ref: '#/components/messages/auditEvent_CUSTOMER_MCP_PROPOSAL_REJECTED'
       loanapplicationsubmitted:
         $ref: '#/components/messages/auditEvent_LOAN_APPLICATION_SUBMITTED'
+      loandeclinereviewrequested:
+        $ref: '#/components/messages/auditEvent_LOAN_DECLINE_REVIEW_REQUESTED'
       scadecisionrecorded:
         $ref: '#/components/messages/auditEvent_SCA_DECISION_RECORDED'
       scadeviceenrolled:
@@ -183,7 +188,7 @@ components:
       title: One step of a customer's credit journey
       contentType: application/json
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/CreditFunnelEnvelope'
 
     auditEvent_CUSTOMER_ACCOUNT_OPENED:
       name: CUSTOMER_ACCOUNT_OPENED
@@ -191,171 +196,171 @@ components:
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_ACCOUNT_OPENED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_ACCOUNT_OPENED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_CARD_ACTION_REFUSED:
       name: CUSTOMER_CARD_ACTION_REFUSED
       title: Customer audit event CUSTOMER_CARD_ACTION_REFUSED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_CARD_ACTION_REFUSED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_CARD_ACTION_REFUSED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_IDENTITY_MATCHED:
       name: CUSTOMER_IDENTITY_MATCHED
       title: Customer audit event CUSTOMER_IDENTITY_MATCHED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_IDENTITY_MATCHED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_IDENTITY_MATCHED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_IDENTITY_PENDING:
       name: CUSTOMER_IDENTITY_PENDING
       title: Customer audit event CUSTOMER_IDENTITY_PENDING
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_IDENTITY_PENDING`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_IDENTITY_PENDING`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_ONBOARDING_REJECTED:
       name: CUSTOMER_ONBOARDING_REJECTED
       title: Customer audit event CUSTOMER_ONBOARDING_REJECTED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_ONBOARDING_REJECTED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_ONBOARDING_REJECTED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_ONBOARDING_RESUMED_CREATED:
       name: CUSTOMER_ONBOARDING_RESUMED_CREATED
       title: Customer audit event CUSTOMER_ONBOARDING_RESUMED_CREATED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_ONBOARDING_RESUMED_CREATED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_ONBOARDING_RESUMED_CREATED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_ONBOARDING_RESUMED_LINKED:
       name: CUSTOMER_ONBOARDING_RESUMED_LINKED
       title: Customer audit event CUSTOMER_ONBOARDING_RESUMED_LINKED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_ONBOARDING_RESUMED_LINKED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_ONBOARDING_RESUMED_LINKED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_PAYMENT_INITIATED:
       name: CUSTOMER_PAYMENT_INITIATED
       title: Customer audit event CUSTOMER_PAYMENT_INITIATED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_PAYMENT_INITIATED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_PAYMENT_INITIATED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_PAYMENT_REFUSED:
       name: CUSTOMER_PAYMENT_REFUSED
       title: Customer audit event CUSTOMER_PAYMENT_REFUSED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_PAYMENT_REFUSED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_PAYMENT_REFUSED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_BUSINESS_APPROVAL_REJECTED:
       name: BUSINESS_APPROVAL_REJECTED
       title: Customer audit event BUSINESS_APPROVAL_REJECTED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `BusinessSigningHandlers`, on the hand-built outbox path (#10281 business
-        multi-signature payments). Carries the envelope below with `eventType: BUSINESS_APPROVAL_REJECTED`.
+        multi-signature payments). Carries the flat `AuditEvent` body below with `eventType: BUSINESS_APPROVAL_REJECTED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_BUSINESS_APPROVAL_SIGNED:
       name: BUSINESS_APPROVAL_SIGNED
       title: Customer audit event BUSINESS_APPROVAL_SIGNED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `BusinessSigningHandlers`, on the hand-built outbox path (#10281 business
-        multi-signature payments). Carries the envelope below with `eventType: BUSINESS_APPROVAL_SIGNED`.
+        multi-signature payments). Carries the flat `AuditEvent` body below with `eventType: BUSINESS_APPROVAL_SIGNED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_PAYMENT_HELD:
       name: CUSTOMER_PAYMENT_HELD
       title: Customer audit event CUSTOMER_PAYMENT_HELD
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `BusinessPaymentApprovals`, on the hand-built outbox path (#10281 business
-        multi-signature payments). Carries the envelope below with `eventType: CUSTOMER_PAYMENT_HELD`.
+        multi-signature payments). Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_PAYMENT_HELD`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_PAYMENT_RELEASED:
       name: CUSTOMER_PAYMENT_RELEASED
       title: Customer audit event CUSTOMER_PAYMENT_RELEASED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `BusinessPaymentApprovals`, on the hand-built outbox path (#10281 business
-        multi-signature payments). Carries the envelope below with `eventType: CUSTOMER_PAYMENT_RELEASED`.
+        multi-signature payments). Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_PAYMENT_RELEASED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_PAYMENT_RELEASE_FAILED:
       name: CUSTOMER_PAYMENT_RELEASE_FAILED
       title: Customer audit event CUSTOMER_PAYMENT_RELEASE_FAILED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `BusinessPaymentApprovals`, on the hand-built outbox path (#10281 business
-        multi-signature payments). Carries the envelope below with `eventType: CUSTOMER_PAYMENT_RELEASE_FAILED`.
+        multi-signature payments). Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_PAYMENT_RELEASE_FAILED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_POCKET_CONVERTED:
       name: CUSTOMER_POCKET_CONVERTED
       title: Customer audit event CUSTOMER_POCKET_CONVERTED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_POCKET_CONVERTED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_POCKET_CONVERTED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_POCKET_EXCHANGED:
       name: CUSTOMER_POCKET_EXCHANGED
       title: Customer audit event CUSTOMER_POCKET_EXCHANGED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_POCKET_EXCHANGED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_POCKET_EXCHANGED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_REGISTERED:
       name: CUSTOMER_REGISTERED
       title: Customer audit event CUSTOMER_REGISTERED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_REGISTERED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_REGISTERED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_TERM_DEPOSIT_OPENED:
       name: CUSTOMER_TERM_DEPOSIT_OPENED
       title: Customer audit event CUSTOMER_TERM_DEPOSIT_OPENED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_TERM_DEPOSIT_OPENED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_TERM_DEPOSIT_OPENED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_TRANSFER_INITIATED:
       name: CUSTOMER_TRANSFER_INITIATED
       title: Customer audit event CUSTOMER_TRANSFER_INITIATED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: CUSTOMER_TRANSFER_INITIATED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_TRANSFER_INITIATED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_MCP_PROPOSAL_APPROVED:
       name: CUSTOMER_MCP_PROPOSAL_APPROVED
       title: Customer audit event CUSTOMER_MCP_PROPOSAL_APPROVED
@@ -363,9 +368,9 @@ components:
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path
         (ADR-0383 D6 MCP payment-proposal approval surface).
-        Carries the envelope below with `eventType: CUSTOMER_MCP_PROPOSAL_APPROVED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_MCP_PROPOSAL_APPROVED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_MCP_PROPOSAL_EXECUTION_UNRECORDED:
       name: CUSTOMER_MCP_PROPOSAL_EXECUTION_UNRECORDED
       title: Customer audit event CUSTOMER_MCP_PROPOSAL_EXECUTION_UNRECORDED
@@ -374,9 +379,9 @@ components:
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path
         (ADR-0383 D6): a payment was created for an approved proposal but the store did not record
         its execution — money moved while the proposal still reads APPROVED until reconciled.
-        Carries the envelope below with `eventType: CUSTOMER_MCP_PROPOSAL_EXECUTION_UNRECORDED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_MCP_PROPOSAL_EXECUTION_UNRECORDED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_MCP_PROPOSAL_REFUSED:
       name: CUSTOMER_MCP_PROPOSAL_REFUSED
       title: Customer audit event CUSTOMER_MCP_PROPOSAL_REFUSED
@@ -384,9 +389,9 @@ components:
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path
         (ADR-0383 D6 MCP payment-proposal approval surface).
-        Carries the envelope below with `eventType: CUSTOMER_MCP_PROPOSAL_REFUSED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_MCP_PROPOSAL_REFUSED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_MCP_PROPOSAL_REJECTED:
       name: CUSTOMER_MCP_PROPOSAL_REJECTED
       title: Customer audit event CUSTOMER_MCP_PROPOSAL_REJECTED
@@ -394,45 +399,52 @@ components:
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path
         (ADR-0383 D6 MCP payment-proposal approval surface).
-        Carries the envelope below with `eventType: CUSTOMER_MCP_PROPOSAL_REJECTED`.
+        Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_MCP_PROPOSAL_REJECTED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_LOAN_APPLICATION_SUBMITTED:
       name: LOAN_APPLICATION_SUBMITTED
       title: Customer audit event LOAN_APPLICATION_SUBMITTED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: LOAN_APPLICATION_SUBMITTED`.
+        Carries the flat `AuditEvent` body below with `eventType: LOAN_APPLICATION_SUBMITTED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
+    auditEvent_LOAN_DECLINE_REVIEW_REQUESTED:
+      name: LOAN_DECLINE_REVIEW_REQUESTED
+      title: Customer request for human review of an automated decline
+      contentType: application/json
+      description: Emitted by the Customer Edge audit publisher after attempting to request review from Lending.
+      payload:
+        $ref: '#/components/schemas/LoanDeclineReviewRequestedAudit'
     auditEvent_SCA_DECISION_RECORDED:
       name: SCA_DECISION_RECORDED
       title: Customer audit event SCA_DECISION_RECORDED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: SCA_DECISION_RECORDED`.
+        Carries the flat `AuditEvent` body below with `eventType: SCA_DECISION_RECORDED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_SCA_DEVICE_ENROLLED:
       name: SCA_DEVICE_ENROLLED
       title: Customer audit event SCA_DEVICE_ENROLLED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: SCA_DEVICE_ENROLLED`.
+        Carries the flat `AuditEvent` body below with `eventType: SCA_DEVICE_ENROLLED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
     auditEvent_STANDING_ORDER_CREATED:
       name: STANDING_ORDER_CREATED
       title: Customer audit event STANDING_ORDER_CREATED
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `CustomerEdgeResource`, on the hand-built outbox path.
-        Carries the envelope below with `eventType: STANDING_ORDER_CREATED`.
+        Carries the flat `AuditEvent` body below with `eventType: STANDING_ORDER_CREATED`.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/AuditEvent'
 
     onboardingFunnelStep:
       name: onboarding.funnel.step
@@ -442,7 +454,7 @@ components:
         Emitted by `OnboardingFunnelPublisher.emit`. Keyed by a client-generated onboarding session
         id, never by identity.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/OnboardingFunnelEnvelope'
 
     feedbackSubmitted:
       name: feedback.submitted
@@ -452,15 +464,89 @@ components:
         Emitted by `FeedbackPublisher`. Metadata and the screenshot's object-store key only — the
         PNG never enters Kafka.
       payload:
-        $ref: '#/components/schemas/AnalyticsEnvelope'
+        $ref: '#/components/schemas/FeedbackEnvelope'
 
   schemas:
+    AuditEvent:
+      type: object
+      description: |
+        The FLAT body `EdgeAuditPublisher.emit` serialises for `openbank.customer.audit`. It is not
+        the nested `AnalyticsEnvelope` the telemetry streams use: there is no `aggregateId`,
+        `schemaVersion` or `payload` — the party is the aggregate and audit-service's extractor
+        reads `partyId`. Derived from `EdgeAuditPublisher.emit`; the agreement is enforced by
+        `EdgeAsyncApiPublisherSchemaTest`, which serialises each publisher and validates the body
+        against the schema its message references.
+      required: [eventId, eventType, aggregateType, partyId, actorId, actorType, operation, result, sourceService, occurredAt]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: |
+            Minted once per event by the producer (UUIDv7). audit-service takes it as the immutable
+            entry id, so a redelivery or a body-only DLQ replay lands on the same row. A caller's
+            detail key named `eventId` is dropped and can never shadow it.
+        eventType:
+          type: string
+          description: The message name, e.g. `CUSTOMER_PAYMENT_INITIATED`.
+        aggregateType:
+          type: string
+          const: CUSTOMER_ACTION
+        partyId:
+          type: string
+          description: The customer, from the JWT. Doubles as the aggregate id and the record key.
+        actorId:
+          type: string
+          description: Always equal to `partyId`.
+        actorType:
+          type: string
+          const: CUSTOMER
+        operation:
+          type: string
+          description: The route-level operation, e.g. `payment.sepa.created`.
+        result:
+          type: string
+          description: Outcome of the operation, e.g. `SUCCESS` or a refusal reason.
+        resourceId:
+          type: string
+          description: Omitted, never null, when the action has no resource.
+        sourceService:
+          type: string
+          const: customer-edge
+        occurredAt:
+          type: string
+          format: date-time
+      additionalProperties:
+        type: string
+        description: |
+          Per-action details (for example `resourceType`, `traceId`, amounts) are merged FLAT into
+          the body as string values; null details are omitted. The set differs per message.
+    LoanDeclineReviewRequestedAudit:
+      type: object
+      description: |
+        The flat record `EdgeAuditPublisher.emit` writes, not the analytics envelope below. Details are
+        top-level strings. `result` says whether Lending accepted the request, not what the review decided.
+      required: [eventId, eventType, aggregateType, partyId, actorId, actorType, operation, result, resourceId, sourceService, occurredAt, upstreamStatus]
+      properties:
+        eventId: {type: string, format: uuid}
+        eventType: {type: string, enum: [LOAN_DECLINE_REVIEW_REQUESTED]}
+        aggregateType: {type: string, enum: [CUSTOMER_ACTION]}
+        partyId: {type: string, format: uuid, description: 'The authenticated human, also when acting for a company'}
+        actorId: {type: string, format: uuid, description: Same value as partyId}
+        actorType: {type: string, enum: [CUSTOMER]}
+        operation: {type: string, enum: [creditApplications.declineReview]}
+        result: {type: string, enum: [SUCCESS, FAILURE]}
+        resourceId: {type: string, format: uuid}
+        sourceService: {type: string, enum: [customer-edge]}
+        occurredAt: {type: string, format: date-time}
+        upstreamStatus: {type: string, pattern: '^[1-5][0-9]{2}$', description: 'Status Lending answered to the edge'}
+        actingForPartyId: {type: string, format: uuid, description: 'The represented company; absent on the personal profile'}
     AnalyticsEnvelope:
       type: object
       description: |
         The envelope analytics-sink already ingests generically (eventType / aggregateType /
-        aggregateId / occurredAt / sourceService / schemaVersion / payload), so this stream needs no
-        bespoke consumer — the same shape the onboarding funnel and screen feedback use.
+        aggregateId / occurredAt / sourceService / schemaVersion / payload). Used by the credit
+        funnel, onboarding funnel and screen feedback streams, each of which narrows `payload`
+        in its own schema below. The customer AUDIT stream does not use it — see `AuditEvent`.
       required: [eventType, aggregateType, aggregateId, occurredAt, sourceService, schemaVersion, payload]
       properties:
         eventId:
@@ -472,14 +558,10 @@ components:
             field ignore it; it is not in `required`, so older producers stay valid.
         eventType:
           type: string
-          description: "`credit.funnel.step` for the credit funnel; each other channel has its own."
         aggregateType:
           type: string
-          description: "`CREDIT_FUNNEL` for the credit funnel; each other channel has its own." 
         aggregateId:
           type: string
-          format: uuid
-          description: The party id — see the channel's partitioning note.
         occurredAt:
           type: string
           format: date-time
@@ -491,31 +573,139 @@ components:
           const: 1
         payload:
           type: object
-          description: |
-            Shape below is the CREDIT FUNNEL's payload. The audit, onboarding-funnel and feedback
-            channels carry their own payloads on the same envelope.
-          required: [partyId, step, action]
+
+    CreditFunnelEnvelope:
+      description: The credit-journey funnel body (`CreditFunnelPublisher.emit`).
+      allOf:
+        - $ref: '#/components/schemas/AnalyticsEnvelope'
+        - type: object
           properties:
-            partyId:
+            eventType:
+              const: credit.funnel.step
+            aggregateType:
+              const: CREDIT_FUNNEL
+            aggregateId:
               type: string
               format: uuid
-              description: |
-                Taken from the JWT, never from the request body. A partyId supplied by a client is
-                ignored, so a caller can only ever describe their own journey.
-            step:
+              description: The party id — see the channel's partitioning note.
+            payload:
+              type: object
+              required: [partyId, step, action]
+              properties:
+                partyId:
+                  type: string
+                  format: uuid
+                  description: |
+                    Taken from the JWT, never from the request body. A partyId supplied by a client is
+                    ignored, so a caller can only ever describe their own journey.
+                step:
+                  type: string
+                  enum: [CONSENT, HEALTH, FINANCING, QUOTE, APPLICATION]
+                action:
+                  type: string
+                  description: |
+                    Closed list, and closed for two reasons: these values are Prometheus labels, so an
+                    open vocabulary is a cardinality bomb reachable by any authenticated customer — and
+                    the list deliberately contains no word for conversion.
+                  enum:
+                    - VIEWED
+                    - CONSENT_GRANTED
+                    - CONSENT_WITHDRAWN
+                    - QUOTE_REQUESTED
+                    - QUOTE_SUPPRESSED
+                    - APPLICATION_STARTED
+                    - APPLICATION_ABANDONED
+
+    OnboardingFunnelEnvelope:
+      description: The onboarding funnel body (`OnboardingFunnelPublisher.emit`).
+      allOf:
+        - $ref: '#/components/schemas/AnalyticsEnvelope'
+        - type: object
+          properties:
+            eventType:
+              const: onboarding.funnel.step
+            aggregateType:
+              const: ONBOARDING_FUNNEL
+            aggregateId:
               type: string
-              enum: [CONSENT, HEALTH, FINANCING, QUOTE, APPLICATION]
-            action:
+              format: uuid
+              description: The client-generated onboarding session id, never an identity.
+            payload:
+              type: object
+              required: [sessionId, step, action]
+              properties:
+                sessionId:
+                  type: string
+                  format: uuid
+                step:
+                  type: string
+                  enum: [WELCOME, IDENTITY, EMAIL, AGREEMENT, PASSKEY, SIGN]
+                action:
+                  type: string
+                  enum:
+                    - STEP_VIEWED
+                    - STEP_COMPLETED
+                    - HOLD_STARTED
+                    - HOLD_ABANDONED
+                    - KYC_METHOD_CHOSEN
+                    - SIGN_ATTEMPT
+                    - SIGN_SUCCESS
+                    - SIGN_FAIL
+                kycMethod:
+                  type: string
+                reason:
+                  type: string
+                platform:
+                  type: string
+                appVersion:
+                  type: string
+              additionalProperties:
+                type: string
+
+    FeedbackEnvelope:
+      description: The screen-feedback body (`FeedbackPublisher.emit`).
+      allOf:
+        - $ref: '#/components/schemas/AnalyticsEnvelope'
+        - type: object
+          properties:
+            eventType:
+              const: feedback.submitted
+            aggregateType:
+              const: SCREEN_FEEDBACK
+            aggregateId:
               type: string
-              description: |
-                Closed list, and closed for two reasons: these values are Prometheus labels, so an
-                open vocabulary is a cardinality bomb reachable by any authenticated customer — and
-                the list deliberately contains no word for conversion.
-              enum:
-                - VIEWED
-                - CONSENT_GRANTED
-                - CONSENT_WITHDRAWN
-                - QUOTE_REQUESTED
-                - QUOTE_SUPPRESSED
-                - APPLICATION_STARTED
-                - APPLICATION_ABANDONED
+              description: The feedback reference.
+            payload:
+              type: object
+              required: [reference, partyId, screenId, category, comment, screenshotBytes, screenshotStatus]
+              properties:
+                reference:
+                  type: string
+                partyId:
+                  type: string
+                screenId:
+                  type: string
+                category:
+                  type: string
+                  enum: [BUG, IDEA, CONFUSING]
+                comment:
+                  type: string
+                platform:
+                  type: string
+                appVersion:
+                  type: string
+                osVersion:
+                  type: string
+                locale:
+                  type: string
+                theme:
+                  type: string
+                sessionId:
+                  type: string
+                screenshotKey:
+                  type: string
+                screenshotBytes:
+                  type: integer
+                screenshotStatus:
+                  type: string
+              additionalProperties: false

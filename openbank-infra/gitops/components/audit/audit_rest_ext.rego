@@ -58,6 +58,13 @@ package openbank.rest
 
 import rego.v1
 
+allowed_reasons contains "legal-process-admin-elevation-watermark" if {
+  input.principal.id == "service-account-openbank-legal-process"
+  input.principal.service_account
+  input.action == "audit.producer.watermark.inspect"
+  input.resource == "legal-process-service"
+}
+
 allowed_reasons contains "auditor-audit-oversight-read" if {
 	input.principal.type == "HUMAN"
 	not principal_is_machine

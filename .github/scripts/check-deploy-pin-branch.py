@@ -54,6 +54,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import yaml
@@ -82,11 +83,90 @@ class PinError(Exception):
     pass
 
 
+class FetchError(PinError):
+    """git could not FETCH an object (partial clone, promisor remote). Not a contract finding: it
+    says nothing about the pins, so it is reported as "could not look" and stays red."""
+
+
+# Bounded network behaviour. The checkout is a partial clone, so a `git show` of an old blob is a
+# lazy fetch from GitHub. One attempt with no timeout hung the whole 420 s gate budget (#19350).
+# Each attempt is cut by a low-speed abort (a stalled transfer) and a hard per-attempt timeout (a
+# connect that never completes, which the low-speed settings do not cover); one retry follows.
+# FETCH_BUDGET caps the seconds spent on FAILED attempts across the run, so the worst case is
+# ~FETCH_BUDGET + FETCH_TIMEOUT, far below the gate's hard timeout.
+FETCH_ATTEMPTS = 2
+FETCH_TIMEOUT = 40
+FETCH_BUDGET = 100
+FETCH_RETRY_DELAY = 3
+LOW_SPEED = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=15")
+TRANSIENT = re.compile(
+    r"could not fetch|promisor|unable to access|timed out|timeout|RPC failed|early EOF|"
+    r"Could not resolve|Connection (?:reset|refused|closed)|unexpected disconnect|"
+    r"TLS|SSL|returned error: (?:429|5\d\d)|fetch-pack|remote end hung up|"
+    r"transfer closed|Operation too slow|Failed to connect", re.I)
+_failed_fetch_seconds = 0.0
+_run = subprocess.run  # replaced by the self-test to simulate network failures
+_sleep = time.sleep
+
+
+def _git_run(root, args, input=None):
+    """Run git with bounded, retried network behaviour. Returns the CompletedProcess of the first
+    attempt that is not a transient fetch failure. Raises FetchError when every attempt was one."""
+    global _failed_fetch_seconds
+    last = ""
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        if _failed_fetch_seconds >= FETCH_BUDGET:
+            break
+        started = time.monotonic()
+        try:
+            result = _run(["git", *LOW_SPEED, "-C", str(root), *args], capture_output=True,
+                          check=False, input=input, timeout=FETCH_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            last = f"no answer within {FETCH_TIMEOUT}s"
+        else:
+            err = result.stderr.decode(errors="replace").strip()
+            if not result.returncode or not TRANSIENT.search(err):
+                return result
+            last = err
+        _failed_fetch_seconds += time.monotonic() - started
+        print(f"::warning::git {' '.join(args[:3])} could not fetch (attempt {attempt}/"
+              f"{FETCH_ATTEMPTS}): {last[:200]}", file=sys.stderr)
+        if attempt < FETCH_ATTEMPTS:
+            _sleep(FETCH_RETRY_DELAY)
+    raise FetchError(f"COULD NOT FETCH, so the pins were NOT checked (this is a network failure, "
+                     f"not a contract finding): git {' '.join(args[:4])}: {last[:300]}")
+
+
 def git(root, *args, text=True):
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
+    result = _git_run(root, args)
     if result.returncode:
         raise PinError(f"git {' '.join(args)} failed: {result.stderr.decode(errors='replace').strip()}")
     return result.stdout.decode() if text else result.stdout
+
+
+def prefetch(root, head, main_rev):
+    """Fetch the blobs the check will read in one `cat-file --batch` call (git still fetches the
+    missing objects one by one inside it), so a slow connection costs one bounded, retried call
+    here and the later `git show`s read them locally."""
+    wanted = []
+    for rev, paths in ((head, [PINS_DIR]), (f"{head}^", [PINS_DIR]),
+                       (main_rev, [COMPONENTS_DIR, "openbank-libs/governance/rules.yaml"])):
+        # A root commit has no parent: that listing fails and is skipped.
+        result = _git_run(root, ("ls-tree", "-r", rev, "--", *paths))
+        if result.returncode:
+            continue
+        for line in result.stdout.decode().splitlines():
+            meta, _, name = line.partition("\t")
+            parts = meta.split()
+            if len(parts) == 3 and parts[1] == "blob" and (
+                    rev != main_rev or name.endswith((".yaml", ".yml", ".json"))):
+                wanted.append(parts[2])
+    if wanted:
+        result = _git_run(root, ("cat-file", "--batch"),
+                          input="".join(f"{oid}\n" for oid in sorted(set(wanted))).encode())
+        if result.returncode:
+            raise PinError(f"git cat-file --batch (prefetch) failed: "
+                           f"{result.stderr.decode(errors='replace').strip()}")
 
 
 def tree_files(root, rev, path):
@@ -126,6 +206,8 @@ def directory_manifests(root, rev, path):
     files = {}
     try:
         listing = git(root, "ls-tree", f"{rev}:{path}").splitlines()
+    except FetchError:
+        raise
     except PinError as error:
         raise PinError(f"{path} does not exist at {rev[:12]}") from error
     for line in listing:
@@ -178,6 +260,8 @@ def assert_component_tree(root, rev, component):
             raise PinError(f"{component}: {name} is a symlink at {rev[:12]}; fail closed")
     try:
         listing = git(root, "ls-tree", "-r", "-t", "-z", f"{rev}:{path}").split("\0")
+    except FetchError:
+        raise
     except PinError as error:
         raise PinError(f"{path} does not exist at {rev[:12]}") from error
     for line in listing:
@@ -390,6 +474,8 @@ def render(root, component, manifest_sha, image_source_sha, tag, digest, rollbac
         raise PinError(f"{component!r} is not a valid component name")
     try:
         files = component_files(root, manifest_sha, component)
+    except FetchError:
+        raise
     except PinError as error:
         raise PinError(f"{component} is not a pinnable component: {error}") from error
     image = pinnable_image(component, files)
@@ -429,6 +515,8 @@ def read_pin(root, rev, component):
     """pin.json of `component` at deploy-branch `rev`, or None when the pin does not exist."""
     try:
         raw = git(root, "show", f"{rev}:{PINS_DIR}/{component}/pin.json")
+    except FetchError:
+        raise
     except PinError:
         return None
     try:
@@ -544,9 +632,10 @@ def application_docs(root, rev):
             blobs.append((name, parts[2]))
     if not blobs:
         return out
-    batch = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], check=True,
-                           input="".join(f"{sha}\n" for _, sha in blobs).encode(),
-                           capture_output=True).stdout
+    done = _git_run(root, ("cat-file", "--batch"), input="".join(f"{sha}\n" for _, sha in blobs).encode())
+    if done.returncode:
+        raise PinError(f"git cat-file --batch failed: {done.stderr.decode(errors='replace').strip()}")
+    batch = done.stdout
     offset = 0
     for name, _sha in blobs:
         header_end = batch.index(b"\n", offset)
@@ -872,6 +961,142 @@ def check_range(root, base, head, main_rev):
 
 
 # ---------------------------------------------------------------- self-test
+
+def network_cases():
+    """#19350: a fetch that cannot complete is "could not look" (red, FetchError, its own message),
+    one failure followed by success passes, and nothing else is reclassified as a fetch failure."""
+    global _run, _sleep, _failed_fetch_seconds
+    import contextlib
+    import io
+    failures = []
+    real_run, real_sleep = _run, _sleep
+    calls = []
+
+    def done(rc, err=b"", out=b""):
+        return subprocess.CompletedProcess([], rc, out, err)
+
+    def scripted(outcomes):
+        queue = list(outcomes)
+
+        def fake(cmd, **kwargs):
+            calls.append((cmd, kwargs.get("timeout")))
+            outcome = queue.pop(0) if len(queue) > 1 else queue[0]
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        return fake
+
+    promisor = done(128, b"fatal: could not fetch ee616f67 from promisor remote\n")
+    try:
+        _sleep = lambda _s: None
+        for label, outcomes, want in (
+                ("persistent promisor failure", [promisor], FetchError),
+                ("persistent hang", [subprocess.TimeoutExpired("git", FETCH_TIMEOUT)], FetchError),
+                ("failure then success", [promisor, done(0, out=b"abc\n")], "ok"),
+                ("hang then success", [subprocess.TimeoutExpired("git", FETCH_TIMEOUT),
+                                       done(0, out=b"abc\n")], "ok"),
+                ("non-network git error", [done(128, b"fatal: bad revision 'x'\n")], PinError)):
+            calls.clear()
+            _failed_fetch_seconds = 0.0
+            _run = scripted(outcomes)
+            try:
+                got = git(".", "rev-parse", "HEAD").strip()
+                outcome = "ok" if got == "abc" else f"wrong output {got!r}"
+            except FetchError:
+                outcome = FetchError
+            except PinError:
+                outcome = PinError
+            if outcome != want:
+                failures.append(f"network case {label!r}: got {outcome!r}, want {want!r}")
+            max_calls = 1 if want is PinError else FETCH_ATTEMPTS
+            if len(calls) > max_calls or any(t != FETCH_TIMEOUT for _c, t in calls) or \
+                    any("http.lowSpeedLimit=1000" not in c for c, _t in calls):
+                failures.append(f"network case {label!r}: unbounded call(s) {calls!r}")
+        # Once the failed-fetch budget is spent no further attempt is started at all.
+        calls.clear()
+        _failed_fetch_seconds = FETCH_BUDGET
+        _run = scripted([promisor])
+        try:
+            git(".", "rev-parse", "HEAD")
+            failures.append("network case 'budget spent': PASSED")
+        except FetchError:
+            if calls:
+                failures.append("network case 'budget spent': still ran git")
+        # End to end through main(): a fetch failure is red + "could not look" + NOT_EVALUATED, and
+        # a genuine violation on the same repo is still an ordinary finding (and still red).
+        with tempfile.TemporaryDirectory() as tmp:
+            # run-gates.py points GIT_INDEX_FILE at a scratch index; a throwaway repo must not see it.
+            clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            for cmd in (["init", "-q", "-b", "main"], ["config", "user.email", "t@example.invalid"],
+                        ["config", "user.name", "t"], ["config", "commit.gpgsign", "false"],
+                        ["config", "core.hooksPath", os.devnull]):
+                subprocess.run(["git", "-C", tmp, *cmd], check=True, env=clean)
+            (Path(tmp) / "evil.yaml").write_text("x: 1\n")
+            subprocess.run(["git", "-C", tmp, "add", "evil.yaml"], check=True, env=clean)
+            subprocess.run(["git", "-C", tmp, "commit", "-qm", "outside pins"], check=True, env=clean)
+            argv = ["check", "--root", tmp, "--head", "main", "--main", "main"]
+
+            def flaky(cmd, **kwargs):
+                if "cat-file" in cmd or "ls-tree" in cmd:
+                    return promisor
+                return real_run(cmd, **kwargs)
+            for label, runner, want_text, banned in (
+                    ("fetch failure", flaky, ("could not look", "COULD NOT FETCH",
+                                              "GATE_VERDICT=NOT_EVALUATED"), ()),
+                    ("genuine violation", real_run, ("outside pins/",),
+                     ("could not look", "NOT_EVALUATED"))):
+                _run, _failed_fetch_seconds = runner, 0.0
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    rc = main(argv)
+                text = buf.getvalue()
+                if rc != 1 or any(w not in text for w in want_text) or any(b in text for b in banned):
+                    failures.append(f"main() {label}: rc={rc}, output {text!r}")
+        # A fetch failure inside read_pin must PROPAGATE, not read as "pin absent": absent skips
+        # the "moves backwards" checks in check_commit and the commit would pass unexamined.
+        with tempfile.TemporaryDirectory() as tmp:
+            clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+            def g(*a):
+                subprocess.run(["git", "-C", tmp, "-c", "commit.gpgsign=false", *a], check=True,
+                               capture_output=True, env=clean)
+            g("init", "-q", "-b", "main")
+            g("config", "user.email", "t@example.invalid")
+            g("config", "user.name", "t")
+            rules = Path(tmp) / "openbank-libs/governance/rules.yaml"
+            rules.parent.mkdir(parents=True)
+            rules.write_text((Path(__file__).resolve().parents[2] / "openbank-libs/governance/rules.yaml").read_text())
+            g("add", "."); g("commit", "-qm", "main")
+            g("checkout", "-q", "-b", "deploy")
+            pin = Path(tmp) / "pins/admin-ui/pin.json"
+            pin.parent.mkdir(parents=True)
+            pin.write_text("{}\n"); g("add", "."); g("commit", "-qm", "b")
+            base = subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"], capture_output=True,
+                                  text=True, env=clean).stdout.strip()
+            pin.write_text("{ }\n"); g("add", "."); g("commit", "-qm", "c")
+
+            def show_fails(cmd, **kwargs):
+                if "show" in cmd and any(str(a).endswith("pin.json") for a in cmd):
+                    return promisor
+                return real_run(cmd, **kwargs)
+            argv = ["check", "--root", tmp, "--head", "deploy", "--base", base, "--main", "main"]
+            for label, runner, want_text, banned in (
+                    ("read_pin fetch failure", show_fails, ("could not look", "GATE_VERDICT=NOT_EVALUATED"),
+                     ("pin removed",)),
+                    ("read_pin genuine absence", real_run, ("pin.json",), ("could not look", "NOT_EVALUATED"))):
+                _run, _failed_fetch_seconds = runner, 0.0
+                if label.endswith("absence"):
+                    pin.unlink(); g("add", "."); g("commit", "-qm", "d")
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    rc = main(argv)
+                text = buf.getvalue()
+                if rc != 1 or any(w not in text for w in want_text) or any(b in text for b in banned):
+                    failures.append(f"main() {label}: rc={rc}, output {text!r}")
+    finally:
+        _run, _sleep, _failed_fetch_seconds = real_run, real_sleep, 0.0
+    return failures
+
 
 def self_test():
     failures = []
@@ -1353,6 +1578,7 @@ def self_test():
             failures.append(f"absent branch: rc={rc}, output {buf.getvalue().strip()!r} must end "
                             f"GATE_VERDICT=NOT_EVALUATED with a non-zero exit")
 
+    failures.extend(network_cases())
     failures.extend(render_real_component())
     for failure in failures:
         print(f"SELF-TEST FAIL: {failure}")
@@ -1476,6 +1702,7 @@ def main(argv=None):
                     print("GATE_VERDICT=NOT_EVALUATED")
                     return 1
                 raise PinError(f"{args.head} does not resolve")
+            prefetch(args.root, args.head, args.main)
             base = args.base
             if args.tip_only:
                 parents = git(args.root, "rev-list", "--parents", "-n", "1", args.head).split()[1:]
@@ -1485,6 +1712,10 @@ def main(argv=None):
                 check_state(args.root, args.head, args.main)
             print(f"SUBJECTS={n}  # deploy-branch commits verified")
             return 0
+    except FetchError as error:
+        print(f"::error::deploy-pin-branch-contract: could not look: {error}")
+        print("GATE_VERDICT=NOT_EVALUATED")
+        return 1
     except PinError as error:
         print(f"::error::deploy-pin-branch-contract: {error}")
         return 1

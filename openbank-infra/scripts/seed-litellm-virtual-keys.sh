@@ -36,6 +36,7 @@ AGENT_BUDGETS=(
   "devops-agent:3"
   "control-liveness-sentinel:3"
   "regulatory-obligations-watcher:3"
+  "vuln-intel-watcher:3"
   "copilot-service:8"          # customer-facing, interactive, highest legitimate volume
   "agent-service:5"            # admin-UI assistant; matches the llama route's own ceiling
 )

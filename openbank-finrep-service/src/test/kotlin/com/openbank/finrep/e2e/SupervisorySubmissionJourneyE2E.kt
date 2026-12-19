@@ -29,8 +29,8 @@ import java.util.UUID
  * The supervisory submission journey over the real HTTP surface: an operator opens a FINREP
  * return idempotently, packages it, dry-run submits it with the attempt recorded, and is refused
  * an acknowledgement a dry run cannot produce — while the endpoints prove the boundaries the
- * service enforces: a blocked preflight refuses packaging, missing fields are a 400, an unknown
- * id is a 404, and a viewer cannot open a submission at all.
+ * service enforces: a blocked preflight refuses packaging (recorded as VALIDATION_FAILED),
+ * missing fields are a 400, an unknown id is a 404, and a viewer cannot open a submission at all.
  *
  * The module's tests prove one property each; this proves the route sequence serves the whole
  * "return is opened, rendered, submitted, and evidenced" story, so a wiring regression that
@@ -138,7 +138,7 @@ class SupervisorySubmissionJourneyE2E {
 
     @Test
     @Order(4)
-    fun `4 - a blocked preflight refuses packaging and the return stays a draft`() {
+    fun `4 - a blocked preflight refuses packaging and records the return as VALIDATION_FAILED`() {
         val blockedId = Given {
             contentType("application/json")
             body("""{"templateId":"F01.02","referencePeriod":"2027-06-30","revision":1}""")
@@ -152,7 +152,7 @@ class SupervisorySubmissionJourneyE2E {
 
         Given { contentType("application/json") }
             .When { get("$path/$blockedId") }
-            .Then { body("state", equalTo("DRAFT")) }
+            .Then { body("state", equalTo("VALIDATION_FAILED")) }
     }
 
     @Test

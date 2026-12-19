@@ -192,6 +192,7 @@ class AuthorizeInterceptorReactiveDispatchTest {
         val caller = mockk<SecurityIdentity> {
             every { roles } returns emptySet()
             every { this@mockk.principal } returns principal
+            every { getAttribute<Any?>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) } returns null
         }
         return AuthorizeInterceptor().apply {
             this.pdp = mockk {

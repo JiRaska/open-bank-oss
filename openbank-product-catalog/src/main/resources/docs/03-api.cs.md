@@ -19,7 +19,13 @@ Definici spořicího produktu s pevnou sazbou přidejte do
 `catalog-seeds/banking/deposits.json`. Soubor určuje kód, název, datum účinnosti
 od půlnoci UTC, atributy schématu depozit v3 a cenové položky. Bankovní balíček
 vytváří pouze koncept. Revizi publikuje schvalovatel běžným postupem katalogu.
-Odstranění položky ze souboru existující revizi nevyřadí.
+Odstranění ani úprava položky v souboru existující revizi nezmění.
+
+Položka může nést `behaviour`, dokument produktového IR (ADR-0352). Kód produktu, měna,
+úroková sazba a počítání dnů se musí shodovat s položkou, jinak služba nenastartuje. Koncept pak lze
+publikovat jen přes `publish-ir` se simulací a podpisem. Soubor vybírá
+`openbank.catalog.deposit-definitions`. `deposits-sandbox.json` obsahuje syntetický
+produkt pro sandbox a ve výchozím nastavení se nenačítá.
 
 Jako ID produktu účtu použijte UUID specifikace. Čtení produktu podle ID ve v1
 zpřístupní pouze účinnou revizi a neumožňuje zápis. Billing načte publikovanou
@@ -268,3 +274,11 @@ balíčky se při sestavení přibalí z `openbank-libs/governance/legal-process
 produktové studio: `bound`, vazbu a pro každou zemi trhu revizi, stav a SHA-256 balíčku, vybrané
 požadavky a parametry balíčku. Nevázaná nabídka vrací `bound: false`. Referenční seeder zakládá
 `CZ_PROTECTED_ACCOUNT` (CZK, bez poplatků) pouze jako návrh.
+
+`GET /api/v2/qualifying-offerings?capability=&country=[&effectiveAt=]` (`catalog.read`) vrací každou
+nabídku na daném trhu, jejíž revize publikovaná a účinná v daném okamžiku (výchozí je teď) deklaruje
+požadovanou schopnost, vždy i s touto revizí. `capability` a `country` jsou povinné; chybějící nebo
+chybná hodnota vrací `400`. Když nic nevyhovuje, vrací se prázdný seznam. Endpoint nikdy nevybírá:
+co znamená nula nebo více nabídek, rozhoduje volající, a account-service v obou případech účet
+neotevře. Nabídka, která schopnost nedeklaruje, odpověď neovlivní. Uložená nabídka, která ji
+deklaruje, ale nejde načíst, shodí celý požadavek, takže seznam nikdy není potichu kratší.

@@ -107,11 +107,11 @@ class LegalReplyHttpTest {
             body(basis = "CRIMINAL_PROCEEDINGS", restricted = true),
             "draftLegalReply",
         )
-        assertEquals(403, restricted.status)
-        assertEquals("RESTRICTED_CLEARANCE", restricted.body["refusal"].asText())
-        // The maker cannot downgrade the police request to an unrestricted executor answer.
+        // Any refusal other than 404 would tell the officer that a restricted receipt exists.
+        assertEquals(404, restricted.status)
+        // The maker cannot downgrade the police request to an unrestricted executor answer either.
         val downgrade = send("POST", "/legal-inbox/$police/replies", body(), "draftLegalReply")
-        assertEquals("BASIS_NOT_ALLOWED", downgrade.body["refusal"].asText())
+        assertEquals(404, downgrade.status)
         // additionalProperties: false: an unknown field is refused, not ignored.
         val unknown = body(extra = ""","restrictedOverride":false""")
         assertEquals(400, send("POST", "/legal-inbox/$receipt/replies", unknown, "draftLegalReply").status)

@@ -27,8 +27,9 @@ describe('legal cases access (#16324)', () => {
     // The retired single role from the first draft must not open anything.
     expect(pathAllowedByRoles('/legal-process/inbox', ['ROLE_LEGAL_INBOX_VIEW'])).toBe(false)
   })
-  it('gives ADMIN nothing in the legal area (ADR-0397 D5)', () => {
-    const legal = Object.keys(PERMISSIONS).filter(p => p.startsWith('legal:')) as (keyof typeof PERMISSIONS)[]
+  it('gives ADMIN nothing in the legal area (ADR-0397 D5) except the right to request an elevation', () => {
+    expect(hasPermission([ROLES.ADMIN], 'legal:elevate')).toBe(true)
+    const legal = Object.keys(PERMISSIONS).filter(p => p.startsWith('legal:') && p !== 'legal:elevate') as (keyof typeof PERMISSIONS)[]
     for (const p of legal) expect(hasPermission([ROLES.ADMIN], p), p).toBe(false)
   })
   it('mirrors the service: evidence for intake/officer/counsel/supervisor, assignment for intake/supervisor', () => {
@@ -38,6 +39,7 @@ describe('legal cases access (#16324)', () => {
   // Declared for the ADR-0397 operating model, gating no screen yet. A permission leaves this set
   // in the PR that first uses it; one that is neither used nor listed fails below.
   const PENDING_LEGAL_PERMISSIONS = new Set(['legal:act', 'legal:admin-packs-view'])
+  // legal:elevate gates the admin elevation BFF and page, not a legal screen; checked in admin-legal-elevation.test.tsx.
   it('uses every declared legal permission in a gate, or lists it as pending', () => {
     const sources = ['src/lib/auth/roles.ts', 'src/app/api/legal-inbox/[[...segments]]/route.ts', 'src/app/legal-process/inbox/page.tsx',
       'src/app/api/legal-process/[[...segments]]/route.ts', 'src/app/api/legal-protected-accounts/[[...segments]]/route.ts',
@@ -45,7 +47,7 @@ describe('legal cases access (#16324)', () => {
       'src/app/legal-process/cases/page.tsx', 'src/app/legal-process/replies/page.tsx',
       'src/app/legal-process/protected-accounts/page.tsx', 'src/app/legal-process/funds-release/page.tsx']
       .map(f => readFileSync(resolve(process.cwd(), f), 'utf8').replace(/^\s*"legal:[^"]+":.*$/gm, '')).join('\n')
-    for (const p of Object.keys(PERMISSIONS).filter(k => k.startsWith('legal:'))) {
+    for (const p of Object.keys(PERMISSIONS).filter(k => k.startsWith('legal:') && k !== 'legal:elevate')) {
       const used = sources.includes(`'${p}'`)
       expect(used !== PENDING_LEGAL_PERMISSIONS.has(p), `${p} used=${used}`).toBe(true)
     }
