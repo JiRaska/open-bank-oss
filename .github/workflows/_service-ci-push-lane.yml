@@ -40,6 +40,10 @@ jobs:
 
         echo "SERVICE_CI_HELPERS=$helper_dir" >> "$GITHUB_ENV"
 
+        # Start of this job''s time budget; retry-testcontainers-ebusy.sh reads it.
+
+        echo "SERVICE_CI_JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
         '
     - name: Stage trusted build retry helpers
       if: inputs.ref != ''
@@ -103,6 +107,7 @@ jobs:
     - name: Build + test (:${{ inputs.service }})
       env:
         SERVICE: ${{ inputs.service }}
+        SERVICE_CI_JOB_TIMEOUT_MINUTES: '45'
         DEPLOY_ARTIFACT_PILOT: ${{ inputs.service == 'openbank-context-service' && github.event_name == 'push' && github.ref
           == 'refs/heads/main' && inputs.ref == '' }}
       run: bash -e "$SERVICE_CI_HELPERS/build-test.sh"
