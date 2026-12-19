@@ -30,13 +30,13 @@ Grafana itself is served under admin `/tools/grafana`.
 repository, so Phase 5 also needs those hosts brought under GitOps or retired.
 `developer.open-bank.tech` is the remaining GitOps host. The HTTPRoute and Gateway
 listener `https-developer-portal` are live and `--resolve` against every Envoy NLB
-address returns the portal, but DNS still points at ingress-nginx. The same
-`--resolve` SQLi and XSS probes still return 200 on Envoy and 403 on nginx. The nginx
+address returns the portal, but DNS still points at ingress-nginx. The nginx
 ModSecurity/OWASP CRS WAF has no native Envoy Gateway equivalent (see the annotation
 table). The replacement is Coraza via the Composer dynamic module, mounted and
-allow-listed on the shared proxy first and attached only to the developer-portal HTTPRoute
-after that proxy roll is healthy. DNS must not move until that live filter
-returns 403 for those probes.
+allow-listed on the shared proxy first and attached only to the developer-portal
+HTTPRoute (`developer-portal/waf-extension.yaml`) after that proxy roll is healthy.
+DNS must not move until that live filter returns 403 for the same SQLi/XSS probes
+nginx blocks today.
 
 ## Context
 

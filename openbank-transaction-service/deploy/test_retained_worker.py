@@ -115,7 +115,7 @@ class RetainedWorkerTest(unittest.TestCase):
 
     def test_worker_opa_sidecar_uses_the_reviewed_digest_pin(self):
         self.source["spec"]["template"]["spec"]["containers"].append({
-            "name": "opa", "image": "docker.io/openpolicyagent/opa:1.21.1", "args": ["run"],
+            "name": "opa", "image": "docker.io/openpolicyagent/opa:1.23.3", "args": ["run"],
         })
         deployment, _ = renderer.render(self.source, self.image)
         opa = next(c for c in deployment["spec"]["template"]["spec"]["containers"]
@@ -124,8 +124,8 @@ class RetainedWorkerTest(unittest.TestCase):
             opa,
             {
                 "name": "opa",
-                "image": "docker.io/openpolicyagent/opa:1.21.1@sha256:"
-                         "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053",
+                "image": "docker.io/openpolicyagent/opa:1.23.3@sha256:"
+                         "012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74",
                 "args": ["run"],
             },
         )
@@ -219,8 +219,8 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                 worker_opa = next(c for c in pod["containers"] if c["name"] == "opa")
                 api_opa = copy.deepcopy(next(c for c in api_pod["containers"] if c["name"] == "opa"))
                 api_opa["image"] = (
-                    "docker.io/openpolicyagent/opa:1.21.1@sha256:"
-                    "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053"
+                    "docker.io/openpolicyagent/opa:1.23.3@sha256:"
+                    "012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74"
                 )
                 self.assertEqual(worker_opa, api_opa)
                 self.assertIn({"name": "management", "containerPort": 8085},
