@@ -22,6 +22,7 @@ import com.openbank.settlement.domain.model.Settlement
 import com.openbank.settlement.domain.model.SettlementStatus
 import io.temporal.failure.ApplicationFailure
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 import java.util.UUID
@@ -155,6 +156,8 @@ open class SettlementActivitiesImpl(
     override fun reverseBookToLedger(settlementId: UUID): Unit = step(SettlementStep.REVERSE_LEDGER_BOOK) {
         val posted = try {
             ledgerJournalLookupPort.countJournalsForSettlement(settlementId) > 0
+        } catch (ex: CancellationException) {
+            throw ex
         } catch (ex: Exception) {
             log.errorf(
                 ex,
@@ -219,6 +222,9 @@ open class SettlementActivitiesImpl(
     ) {
         try {
             movement()
+        } catch (ex: CancellationException) {
+            // The movement may have happened. Temporal retries it under the same reference id.
+            throw ex
         } catch (ex: Throwable) {
             log.errorf(
                 ex,

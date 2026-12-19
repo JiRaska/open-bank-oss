@@ -586,5 +586,6 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
   The money had then moved, or a reversal had been refused, and the row did not say so. Continuations now
   return to the context, so the same attempt records the outcome. The current REST clients did not trigger
   this in tests, because their own context accepts the write; the change removes the dependence on that.
-- Unchanged: every movement keeps its reference id, so a retried activity repeats the same movement. No new
-  caller, endpoint, credential or privilege.
+- Unchanged: every movement keeps its reference id, so a retried activity is deduplicated by that
+  reference and moves the money once. A cancelled reversal is retried and is no longer recorded as failed.
+  No new caller, endpoint, credential or privilege.
