@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/JiRaska/open-bank-oss/compare/kyc-service-v0.19.2...kyc-service-v0.20.0) (2026-12-19)
+
+
+### Features
+
+* **kyc:** record terminal decision path in lifecycle events ([#19169](https://github.com/JiRaska/open-bank-oss/issues/19169)) ([122c776](https://github.com/JiRaska/open-bank-oss/commit/122c7763959698b1a9610ccbd48707b04c3df9e9))
+
 ## [0.19.2](https://github.com/JiRaska/open-bank-oss/compare/kyc-service-v0.19.1...kyc-service-v0.19.2) (2026-12-09)
 
 
