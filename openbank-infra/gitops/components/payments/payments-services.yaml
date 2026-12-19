@@ -42,7 +42,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-transaction-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "f6d82ea8fd9372c5" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "d3e42ac696545c74" # transaction-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -187,6 +187,11 @@ spec:
             # The Temporal client stays enabled; outbox dispatch stays paused until the separate re-enable.
             - name: OPENBANK_TRANSACTION_WORKER_ENABLED
               value: "false"
+            # ADR-0392: the exact pairs the sandbox factoring proof of concept may record: CREDIT on the
+            # synthetic seller account, DEBIT on the synthetic debtor account. While none is set,
+            # factoring gets a retryable 503. Change a pair only while no factoring accounting work is pending.
+            - name: OPENBANK_TRANSACTION_RECORD_ONLY_FACTORING_BINDINGS
+              value: "CREDIT:b0000000-0000-0000-0000-000000000001,DEBIT:b0000000-0000-0000-0000-000000000002"
             # OPA sidecar is deployed (ADR-0034 Phase 5, issue #266). AUTHZ_ENFORCE=true
             # enables the @Authorize HTTP interceptor to enforce decisions from
             # data.openbank.rest.allow. RBAC via OIDC remains the outer gate; OPA is the
