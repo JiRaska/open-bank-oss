@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.1.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.0.0...admin-ui-v6.1.0) (2026-12-19)
+
+
+### Features
+
+* **admin-ui:** add the declined credit review queue ([#19338](https://github.com/JiRaska/open-bank-oss/issues/19338)) ([732ead5](https://github.com/JiRaska/open-bank-oss/commit/732ead5215069488a0e674f9a710bd50fe05baed)), closes [#15751](https://github.com/JiRaska/open-bank-oss/issues/15751)
+* **admin-ui:** refresh the vulnerability zone map on a schedule ([#19348](https://github.com/JiRaska/open-bank-oss/issues/19348)) ([4c8ce09](https://github.com/JiRaska/open-bank-oss/commit/4c8ce09b9bc412fbb54346b1b4344f63c937a1ae))
+* **admin-ui:** show vulnerabilities by zone and impact, and limit the detail ([#19335](https://github.com/JiRaska/open-bank-oss/issues/19335)) ([f3ebf8c](https://github.com/JiRaska/open-bank-oss/commit/f3ebf8cc0cff93a979f038cb49659d08ec278498))
+
+
+### Security
+
+* **legal-process:** just-in-time admin elevation into legal roles (ADR-0406) ([#18805](https://github.com/JiRaska/open-bank-oss/issues/18805)) ([49e3185](https://github.com/JiRaska/open-bank-oss/commit/49e31850d195b704b76f5f9b9e1cca19d25238a3))
+
 ## [6.0.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v5.0.1...admin-ui-v6.0.0) (2026-12-18)
 
 

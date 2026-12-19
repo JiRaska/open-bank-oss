@@ -110,4 +110,6 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 
 Temporal invokes activities on plain worker threads, so the test-scan, diagnose and propose activities bridge onto Vert.x through `runOnSafeVertxContext` (`openbank-libs-runtime`), which keeps every continuation on the safe duplicated context Hibernate Reactive requires. Diagnose and propose already resumed on that context through a private dispatcher; they now use the shared helper instead, with no change in behaviour. The test-scan activity was moved from the earlier `Dispatchers.Unconfined` bridge and does no persistence. If the bridge is broken, a save after an awaited call fails with the message `The current operation requires a safe (isolated) Vert.x sub-context`.
 
+The test scan reads the source checkout on `Dispatchers.IO`, because walking every test file would block the event loop that the activity runs on.
+
 Cancellation: the GitHub proposal adapter degrades to the ticket path on failure. It now rethrows `CancellationException` first, for both the pull-request and the ticket calls.

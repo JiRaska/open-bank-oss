@@ -14,7 +14,6 @@ import io.quarkus.test.security.TestSecurity
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
-import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
@@ -27,7 +26,6 @@ import java.security.MessageDigest
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
-import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -50,10 +48,6 @@ class TaxFilingApprovalApiIT {
     // Force a separate Quarkus boot for this class-scoped database resource.
     class ApprovalProfile : QuarkusTestProfile
 
-    /** The application's own clock: this module's tests may run with a pinned one. */
-    @Inject
-    lateinit var clock: Clock
-
     private val path = "/api/v1/tax/filings/2025-08"
 
     /** Written out, not taken from the domain: period, currency, amount without trailing zeros, counts. */
@@ -75,7 +69,7 @@ class TaxFilingApprovalApiIT {
         }
         assertThat(row()["status"]).isEqualTo("ASSEMBLED")
 
-        val before = Instant.now(clock)
+        val before = Instant.now()
         approve() Then {
             statusCode(200)
             body("status", equalTo("APPROVED"))
@@ -92,7 +86,7 @@ class TaxFilingApprovalApiIT {
         assertThat(approved["approved_hash"]).isEqualTo(attestedHash)
         assertThat(approved["total_tax_amount"]).isEqualTo("1234.500000")
         assertThat(approved["version"]).isEqualTo("2")
-        assertThat(approvedAt()).isBetween(before.minus(1, ChronoUnit.SECONDS), Instant.now(clock))
+        assertThat(approvedAt()).isBetween(before.minus(1, ChronoUnit.SECONDS), Instant.now())
 
         file() Then {
             statusCode(200)
@@ -187,10 +181,11 @@ class TaxFilingApprovalApiIT {
         body("""{"reference":"EPO-1"}""")
     } When { post("$path/filed") }
 
+    /** Assembled a day ago, so a copy of `assembled_at` cannot pass as the approval time. */
     private fun assembledBy(actor: String) = execute(
         "insert into tax_filing (id, period_year, period_month, status, currency, total_tax_amount, " +
             "remittance_count, item_count, assembled_at, assembled_by, version) values " +
-            "(gen_random_uuid(), 2025, 8, 'ASSEMBLED', 'CZK', 1234.5, 2, 5, now(), '$actor', 1)",
+            "(gen_random_uuid(), 2025, 8, 'ASSEMBLED', 'CZK', 1234.5, 2, 5, now() - interval '1 day', '$actor', 1)",
     )
 
     private fun assertNotApproved() {

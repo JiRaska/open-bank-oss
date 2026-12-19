@@ -91,7 +91,6 @@ class ProtectedAccountApiIT {
         override fun disableGlobalTestResources() = true
 
         override fun getConfigOverrides() = mapOf(
-            "openbank.protected-account.product-id" to PRODUCT,
             "openbank.protected-account.require-verified-notice" to "true",
         )
 
@@ -681,9 +680,7 @@ class ProtectedAccountVerifiedNoticeIT {
     class Profile : QuarkusTestProfile {
         override fun disableGlobalTestResources() = true
 
-        override fun getConfigOverrides() = mapOf(
-            "openbank.protected-account.product-id" to ProtectedAccountApiIT.PRODUCT,
-        )
+        override fun getConfigOverrides() = emptyMap<String, String>()
 
         override fun getEnabledAlternatives(): MutableSet<Class<*>> =
             mutableSetOf(StubPartyDirectory::class.java, VerifiedCourtNotice::class.java)
