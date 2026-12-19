@@ -4,6 +4,8 @@
 
 package com.openbank.pension.infrastructure.payments
 
+import com.openbank.libs.domain.error.ErrorCategory
+import com.openbank.pension.application.exit.AnnuityPaymentUnresolvedException
 import com.openbank.pension.application.exit.PaymentOrder
 import com.openbank.pension.application.exit.PaymentRailNotConfiguredException
 import com.openbank.pension.application.port.out.MandateRequest
@@ -241,5 +243,18 @@ class PaymentAdapterLogicTest {
         assertThat(AccountOwnership.ownAccountId(OwnershipVerificationDto(owned = true, active = false, id))).isNull()
         assertThat(AccountOwnership.ownAccountId(OwnershipVerificationDto(owned = false, active = true, id))).isNull()
         assertThat(AccountOwnership.ownAccountId(null)).isNull()
+    }
+
+    @Test
+    fun `payment faults map to their HTTP category and keep the internal detail off the wire`() {
+        val unconfigured = PaymentRailNotConfiguredException("openbank.pension.payments.payout: account-id is missing")
+        val unresolved = AnnuityPaymentUnresolvedException("the outcome of payment key-1 is not recorded")
+
+        assertThat(unconfigured.category).isEqualTo(ErrorCategory.UNAVAILABLE)
+        assertThat(unconfigured.clientMessage).doesNotContain("account-id")
+        assertThat(unconfigured).hasMessageContaining("account-id")
+        assertThat(unresolved.category).isEqualTo(ErrorCategory.CONFLICT)
+        assertThat(unresolved.clientMessage).doesNotContain("key-1")
+        assertThat(listOf(unconfigured, unresolved)).allMatch { it.isConsistent }
     }
 }

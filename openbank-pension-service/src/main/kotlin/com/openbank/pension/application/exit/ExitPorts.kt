@@ -4,6 +4,8 @@
 
 package com.openbank.pension.application.exit
 
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.pension.domain.exit.AnnuityPolicy
 import com.openbank.pension.domain.exit.DeathClaim
 import com.openbank.pension.domain.exit.DeathClaimStatus
@@ -89,8 +91,10 @@ interface PayoutPaymentPort {
 /**
  * This deployment cannot pay yet: a setting is missing or malformed. Says which, never its value. NOT an
  * IllegalStateException: the workflow retries it, and it completes once the setting is corrected.
+ * A REST caller gets 503 without the name of the setting.
  */
-class PaymentRailNotConfiguredException(message: String) : RuntimeException(message)
+class PaymentRailNotConfiguredException(message: String) :
+    Unavailable(clientMessage = "Payments are not available in this deployment", internalDetail = message)
 
 /** sca-service: consumes a challenge bound to [documentSha256] for [partyId] (RTS Art. 5). */
 /**
@@ -157,9 +161,14 @@ class AnnuityStepPendingException(message: String, cause: Throwable? = null) : R
 /**
  * An annuity payment that may have left, but whose outcome is not recorded (#19354). Repeating the step
  * repeats the payment with its original key. NOT an IllegalStateException, which the exit workflows mark
- * as do-not-retry: one failed write after the payment would end the workflow.
+ * as do-not-retry: one failed write after the payment would end the workflow. A REST caller gets 409.
  */
-class AnnuityPaymentUnresolvedException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+class AnnuityPaymentUnresolvedException(message: String, cause: Throwable? = null) :
+    Conflict(
+        clientMessage = "The outcome of the payment is not recorded; repeating the request uses the same payment key",
+        internalDetail = message,
+        cause = cause,
+    )
 
 data class ClaimantKyc(
     val name: String,
