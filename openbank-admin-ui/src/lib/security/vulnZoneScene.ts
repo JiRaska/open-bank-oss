@@ -77,7 +77,7 @@ export function holePlan(z: GroupPosture): Hole[] {
   const kev = z.kev && z.kev > 0 ? z.kev : 0
   let marked = 0
   for (const hole of holes) {
-    if (marked >= kev || hole.kind === 'unrated') continue
+    if (marked >= kev) break
     hole.kev = true
     marked++
   }
@@ -98,7 +98,7 @@ function sampleKinds(counts: Record<HoleKind, number>, cap: number): Hole[] {
   const weight = kinds.reduce((n, k) => n + counts[k], 0)
   for (const k of kinds) {
     if (left <= 0) break
-    const extra = Math.min(counts[k] - 1, Math.round((counts[k] / weight) * (cap - kinds.length)))
+    const extra = Math.min(counts[k] - 1, left, Math.round((counts[k] / weight) * (cap - kinds.length)))
     alloc[k] += extra
     left -= extra
   }

@@ -190,7 +190,10 @@ function RoomCounts({ z, x, y, language, compact }: { z: GroupPosture; x: number
   const ge = bound(z)
   if (state === 'clean') return <text x={x} y={y} textAnchor="middle" className={styles.countClean}>{language === 'cs' ? 'bez nálezu' : 'no findings'}</text>
   if (state === 'unchecked') return <text x={x} y={y} textAnchor="middle" className={styles.countMuted}>{language === 'cs' ? `? ${z.scanned} z ${z.running}` : `? ${z.scanned} of ${z.running}`}</text>
-  if (state === 'unrated') return <text x={x} y={y} textAnchor="middle" className={styles.countMuted}>{language === 'cs' ? `${ge}${z.unrated} bez závažnosti` : `${ge}${z.unrated} unrated`}</text>
+  if (state === 'unrated') return <>
+    <text x={x} y={y} textAnchor="middle" className={styles.countMuted}>{language === 'cs' ? `${ge}${z.unrated} bez závažnosti` : `${ge}${z.unrated} unrated`}</text>
+    {z.kev !== null && z.kev > 0 && <text x={x} y={y + 14} textAnchor="middle" className={styles.countK}>KEV {ge}{z.kev}</text>}
+  </>
   const kev = z.kev !== null && z.kev > 0
   return <>
     <text x={x} y={y} textAnchor="middle" className={styles.counts}>
@@ -205,7 +208,10 @@ function RoomCounts({ z, x, y, language, compact }: { z: GroupPosture; x: number
 
 function UnplacedRoom({ z, selected, language, onSelect }: { z: ZonePosture; selected: boolean; language: Language; onSelect: () => void }) {
   const holes = holePlan(z)
+  const drawn = holes.slice(0, 6)
   const state = sceneState(z)
+  const real = state === 'unrated' ? z.unrated : z.counts.critical + z.counts.high + z.counts.medium + z.unrated
+  const hidden = Math.max(0, real - drawn.length)
   const figure = ZONE_ATTACKER.unplaced
   const pressing = state === 'findings' || state === 'unrated'
   return <g role="button" tabIndex={0} aria-pressed={selected} data-zone="unplaced" data-state={state} data-holes={holes.length} data-attacker="unplaced"
@@ -222,11 +228,11 @@ function UnplacedRoom({ z, selected, language, onSelect }: { z: ZonePosture; sel
     <text x={doorX(0) + 88} y={UNPLACED_Y + 42} className={styles.caption}>{ZONE_TEXT.unplaced.place[language]}</text>
     <text x={doorX(0) + 88} y={UNPLACED_Y + 60} className={styles.caption}>{language === 'cs' ? 'Dosažitelnost nezměřena' : 'Reachability not measured'}</text>
     <RoomCounts z={z} x={doorX(0) + 280} y={UNPLACED_Y + 40} language={language} />
-    {holes.slice(0, 6).map((hole, i) => {
+    {drawn.map((hole, i) => {
       const [hx, hy] = holeAt('unplaced', i, doorX(0), UNPLACED_Y, 72, 78)
       return <HoleMark key={i} hole={hole} x={hx} y={hy} />
     })}
-    {hiddenHoles(z) > 0 && <text x={BOARD_W - 24} y={UNPLACED_Y + 40} textAnchor="end" className={styles.more}>+{hiddenHoles(z)}</text>}
+    {hidden > 0 && <text x={BOARD_W - 24} y={UNPLACED_Y + 40} textAnchor="end" className={styles.more}>+{hidden}</text>}
   </g>
 }
 
@@ -270,7 +276,9 @@ export function VulnZoneMap({ summary, act, selected, onSelect }: {
             <text x={x + DOOR.w / 2} y={28} textAnchor="middle" className={styles.place}>{DOOR_NAME[id][language]}</text>
             <text x={x + DOOR.w / 2} y={44} textAnchor="middle" className={styles.caption}>{ZONE_TEXT[id].place[language]}</text>
             <RoomCounts z={z} x={x + DOOR.w / 2} y={60} language={language} compact />
-            <text x={x + DOOR.w / 2} y={z.kev ? 88 : 76} textAnchor="middle" className={styles.caption}>{language === 'cs' ? `pokrytí ${z.scanned}/${z.running}` : `coverage ${z.scanned}/${z.running}`}</text>
+            <text x={x + DOOR.w / 2} y={(z.kev || (state === 'findings' && z.unrated > 0) || (state === 'unrated' && z.kev)) ? 88 : 76} textAnchor="middle" className={styles.caption}>{language === 'cs'
+              ? `pokrytí ${z.scanned}/${z.running}${state === 'findings' && z.unrated > 0 ? ` · ${bound(z)}${z.unrated} bez záv.` : ''}`
+              : `coverage ${z.scanned}/${z.running}${state === 'findings' && z.unrated > 0 ? ` · ${bound(z)}${z.unrated} unrated` : ''}`}</text>
             {holes.map((hole, i) => {
               const [hx, hy] = holeAt(id, i, x, DOOR.y, DOOR.w, DOOR.h)
               return <HoleMark key={`${id}-${i}`} hole={hole} x={hx} y={hy} />

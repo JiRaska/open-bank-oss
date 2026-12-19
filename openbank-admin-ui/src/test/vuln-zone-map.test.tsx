@@ -40,6 +40,27 @@ it('keeps every present severity on the floor when the room is too full to draw 
   expect(plan.holes.filter(h => h.kev)).toHaveLength(1)
   expect(plan.holes[0]).toMatchObject({ kind: 'critical', kev: true })
   expect(plan.holes.filter(h => h.kind === 'unrated').every(h => !h.kev)).toBe(true)
+  const tight = planHoles(group({ counts: { critical: 2, high: 2, medium: 12 }, unrated: 1 }))
+  expect(tight.holes).toHaveLength(HOLE_BUDGET)
+  expect(new Set(tight.holes.map(h => h.kind))).toEqual(new Set(['critical', 'high', 'medium', 'unrated']))
+})
+
+it('marks an unrated KEV hole and keeps the KEV count on an unrated door', () => {
+  const plan = planHoles(group({ unrated: 2, kev: 1 }))
+  expect(plan.holes).toHaveLength(2)
+  expect(plan.holes.filter(h => h.kev)).toHaveLength(1)
+  render(<LanguageProvider initialLanguage="en"><VulnZoneMap
+    summary={summary([
+      zone('internet', { unrated: 2, kev: 1 }),
+      zone('staff'),
+      zone('inside'),
+      zone('vault'),
+    ])}
+    act={null} selected={null} onSelect={() => {}} /></LanguageProvider>)
+  const door = screen.getByTestId('vuln-zone-map').querySelector('[data-zone="internet"]')!
+  expect(door.textContent).toMatch(/2 unrated/)
+  expect(door.textContent).toMatch(/KEV\s*1/)
+  expect(door.querySelector('[data-kev="true"]')).not.toBeNull()
 })
 
 it('prints the live counts in each room and does not call an unscanned vault clean', () => {
@@ -61,6 +82,27 @@ it('keeps unplaced findings on the map instead of dropping them from the floor p
     summary={summary([], zone('unplaced', { counts: { critical: 1, high: 0, medium: 0 } }))}
     act={null} selected={null} onSelect={() => {}} /></LanguageProvider>)
   expect(screen.getByTestId('vuln-zone-map').querySelector('[data-zone="unplaced"]')?.textContent).toMatch(/C\s*1/)
+})
+
+it('does not drop an unplaced finding that does not fit on the small door', () => {
+  render(<LanguageProvider initialLanguage="en"><VulnZoneMap
+    summary={summary([], zone('unplaced', { counts: { critical: 1, high: 2, medium: 4 } }))}
+    act={null} selected={null} onSelect={() => {}} /></LanguageProvider>)
+  const door = screen.getByTestId('vuln-zone-map').querySelector('[data-zone="unplaced"]')!
+  expect(door.querySelectorAll('[data-kind]')).toHaveLength(6)
+  expect(door.textContent).toMatch(/\+1/)
+})
+
+it('keeps unrated findings on a door that already has rated counts', () => {
+  render(<LanguageProvider initialLanguage="en"><VulnZoneMap
+    summary={summary([
+      zone('internet', { counts: { critical: 1, high: 0, medium: 0 }, unrated: 2 }),
+      zone('staff'),
+      zone('inside'),
+      zone('vault'),
+    ])}
+    act={null} selected={null} onSelect={() => {}} /></LanguageProvider>)
+  expect(screen.getByTestId('vuln-zone-map').querySelector('[data-zone="internet"]')?.textContent).toMatch(/2 unrated/)
 })
 
 it('names the attacker class that could exploit each boundary, without calling the map an incident', () => {
