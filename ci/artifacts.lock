@@ -81,12 +81,12 @@
     {
       "name": "helm-chart/prometheus-blackbox-exporter",
       "kind": "helm-chart",
-      "version": "11.19.1",
+      "version": "12.1.1",
       "repo": "https://prometheus-community.github.io/helm-charts",
       "platforms": {
         "any": {
-          "url": "https://github.com/prometheus-community/helm-charts/releases/download/prometheus-blackbox-exporter-11.19.1/prometheus-blackbox-exporter-11.19.1.tgz",
-          "sha256": "3c1ef041d3ef27e4929dab50b9c9ca0cd68b47acaf5fd15b4abf70f96fdca0a9"
+          "url": "https://github.com/prometheus-community/helm-charts/releases/download/prometheus-blackbox-exporter-12.1.1/prometheus-blackbox-exporter-12.1.1.tgz",
+          "sha256": "b742aa53a2b458e67103f25284b7f1ce5ea2e33ca663e146a132a09e78711e3d"
         }
       }
     },
