@@ -543,14 +543,14 @@ class DomesticPaymentService(
             )
         }
 
-        return paymentRepository.update(
-            payment = updated,
-            outboxMessage = OutboxMessage(
-                aggregateId = updated.id,
-                eventType = PAYMENT_STATUS_CHANGED_EVENT,
-                payload = eventPublisher.statusChangedPayload(payment, updated),
-            ),
+        val statusChanged = OutboxMessage(
+            aggregateId = updated.id,
+            eventType = PAYMENT_STATUS_CHANGED_EVENT,
+            payload = eventPublisher.statusChangedPayload(payment, updated),
         )
+        return command.consumedApprovalId
+            ?.let { paymentRepository.updateUnderApproval(updated, statusChanged, it) }
+            ?: paymentRepository.update(updated, statusChanged)
     }
 
     /**

@@ -42,7 +42,11 @@ class KycEventActorTest {
 
     @Test
     fun `an approved case names the reviewer who approved it`() {
-        val envelope = KycEvents.caseApproved(case("analyst.novak@openbank.cz"), at).envelope
+        val envelope = KycEvents.caseApproved(
+            case("analyst.novak@openbank.cz"),
+            at,
+            KycDecisionOrigin.AUTHENTICATED_REVIEWER,
+        ).envelope
 
         assertThat(envelope["actorId"]).isEqualTo("analyst.novak@openbank.cz")
         assertThat(envelope["actorType"]).isEqualTo("REVIEWER")
@@ -60,7 +64,11 @@ class KycEventActorTest {
 
     @Test
     fun `a blank reviewer is treated as no reviewer, not as an actor named empty string`() {
-        val envelope = KycEvents.caseApproved(case(reviewedBy = "  "), at).envelope
+        val envelope = KycEvents.caseApproved(
+            case(reviewedBy = "  "),
+            at,
+            KycDecisionOrigin.AUTHENTICATED_REVIEWER,
+        ).envelope
 
         assertThat(envelope["actorId"]).isEqualTo("system:kyc-service:case-lifecycle")
         assertThat(envelope["actorType"]).isEqualTo("SYSTEM")
@@ -68,8 +76,12 @@ class KycEventActorTest {
 
     @Test
     fun `the two states stay distinguishable - a reviewer is never a system id`() {
-        val reviewed = KycEvents.caseRejected(case("analyst.novak@openbank.cz"), at).envelope
-        val unreviewed = KycEvents.caseRejected(case(null), at).envelope
+        val reviewed = KycEvents.caseRejected(
+            case("analyst.novak@openbank.cz"),
+            at,
+            KycDecisionOrigin.AUTHENTICATED_REVIEWER,
+        ).envelope
+        val unreviewed = KycEvents.caseRejected(case(null), at, KycDecisionOrigin.AUTHENTICATED_REVIEWER).envelope
 
         assertThat(reviewed["actorId"] as String).doesNotStartWith("system:")
         assertThat(unreviewed["actorId"] as String).startsWith("system:")

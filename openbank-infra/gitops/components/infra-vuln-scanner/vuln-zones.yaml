@@ -1,0 +1,422 @@
+# Zone map for the admin UI (ADR-0408): how far each workload sits from the internet.
+#
+# Every six hours this job reads routes, Services and NetworkPolicies and writes key
+# `vuln-zones.json` of ConfigMap `infra-vulns`. admin-ui stops using a map older than 7 days.
+#
+#   internet  a public route or load balancer leads to it
+#   staff     the same, but every such route asks for a sign-in first
+#   inside    no public address, and a public workload can connect to it
+#   vault     NetworkPolicy lets no public workload connect to it
+#
+# When in doubt a workload lands nearer to the internet. A public Service whose workload cannot be
+# found fails the run, so the older map stays and CronJobSuccessStale reports it. Not read, because
+# the cluster has none: UDPRoute and the AWS network policy kinds.
+#
+# RBAC: list the objects the map is made of, in every namespace, and patch that one ConfigMap.
+# No Secrets and no exec.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vuln-zones
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-zones
+    app.kubernetes.io/part-of: admin-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vuln-zones-reader
+  labels:
+    app.kubernetes.io/name: vuln-zones
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "namespaces"]
+    verbs: ["list"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets", "statefulsets", "daemonsets"]
+    verbs: ["list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies", "ingresses"]
+    verbs: ["list"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes", "grpcroutes", "tcproutes", "tlsroutes"]
+    verbs: ["list"]
+  - apiGroups: ["gateway.envoyproxy.io"]
+    resources: ["securitypolicies"]
+    verbs: ["list"]
+  - apiGroups: ["http.keda.sh"]
+    resources: ["httpscaledobjects"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vuln-zones-reader
+  labels:
+    app.kubernetes.io/name: vuln-zones
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: vuln-zones-reader
+subjects:
+  - kind: ServiceAccount
+    name: vuln-zones
+    namespace: admin-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vuln-zones-configmap
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-zones
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["infra-vulns"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vuln-zones-configmap
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-zones
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vuln-zones-configmap
+subjects:
+  - kind: ServiceAccount
+    name: vuln-zones
+    namespace: admin-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vuln-zones-script
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-zones
+data:
+  # Who a public workload serves, as namespace/workload. A new one shows as unassigned until listed.
+  audience.json: |
+    {
+      "customer": [
+        "accounts/account-service",
+        "balances/balance-service",
+        "customer-edge/customer-edge",
+        "developer-portal/developer-portal",
+        "payments/domestic-payment",
+        "payments/sepa-instant",
+        "payments/sepa-payment",
+        "payments/transaction-service",
+        "platform/copilot-service",
+        "platform/mcp-service",
+        "sanctions/sanctions-service"
+      ],
+      "edge": [
+        "keda/keda-add-ons-http-interceptor",
+        "envoy-gateway-system/envoy-envoy-gateway-system-edge-06431a46",
+        "iam/keycloak",
+        "ingress-nginx/ingress-nginx-controller",
+        "observability/rum-gateway"
+      ],
+      "tool": [
+        "admin-ui/admin-ui",
+        "ai-platform/langfuse-web",
+        "developer-memory/developer-memory",
+        "developer-memory/zot",
+        "observability/ci-metrics-gateway",
+        "observability/glitchtip-web",
+        "pact-broker/pact-broker",
+        "pricing/pricing-console",
+        "sandbox-posture-poc/posture-sso"
+      ]
+    }
+  # Read by openbank-admin-ui/src/lib/security/vulnZones.ts; its tests run this script.
+  build.py: |
+    import json, re, subprocess, sys
+    from collections import defaultdict
+    from datetime import datetime, timezone
+    from urllib.parse import quote
+
+    GATEWAY = "/apis/gateway.networking.k8s.io/v1/"
+    PATHS = {
+        "pods": "/api/v1/pods", "services": "/api/v1/services", "namespaces": "/api/v1/namespaces",
+        "replicasets": "/apis/apps/v1/replicasets", "statefulsets": "/apis/apps/v1/statefulsets",
+        "daemonsets": "/apis/apps/v1/daemonsets", "jobs": "/apis/batch/v1/jobs",
+        "netpols": "/apis/networking.k8s.io/v1/networkpolicies", "ingresses": "/apis/networking.k8s.io/v1/ingresses",
+        "httproutes": GATEWAY + "httproutes", "grpcroutes": GATEWAY + "grpcroutes",
+        "tcproutes": GATEWAY + "tcproutes", "tlsroutes": GATEWAY + "tlsroutes",
+        "policies": "/apis/gateway.envoyproxy.io/v1alpha1/securitypolicies",
+        "scaled": "/apis/http.keda.sh/v1alpha1/httpscaledobjects",
+    }
+    RANK = ["internet", "staff", "inside", "vault"]
+
+
+    def listed(path):
+        """Page by page. A failed page fails the run: a missing policy or route would move a workload."""
+        out, token = [], ""
+        while True:
+            url = f"{path}?limit=200" + (f"&continue={quote(token)}" if token else "")
+            page = json.loads(subprocess.run(["kubectl", "get", "--raw", url], check=True, capture_output=True).stdout)
+            out += page["items"]
+            token = (page.get("metadata") or {}).get("continue")
+            if not token:
+                return out
+
+
+    def stem(kind, name):
+        """Same identity as workloadKey() in vulnZones.ts."""
+        if kind == "ReplicaSet":
+            return re.sub(r"-[a-z0-9]{6,10}$", "", name)
+        return re.sub(r"-\d+$", "", name) if kind == "Pod" else name
+
+
+    def matches(selector, labels):
+        if any(labels.get(k) != v for k, v in (selector.get("matchLabels") or {}).items()):
+            return False
+        for e in selector.get("matchExpressions") or []:
+            value, op, values = labels.get(e["key"]), e["operator"], e.get("values") or []
+            if not {"In": value in values, "NotIn": value not in values,
+                    "Exists": value is not None, "DoesNotExist": value is None}[op]:
+                return False
+        return True
+
+
+    def owned_by(meta, kinds):
+        return any(o.get("controller") and o["kind"] in kinds for o in meta.get("ownerReferences") or [])
+
+
+    def inventory(c):
+        """(namespace, kind, stem) -> the label sets and host-network flags it runs with.
+
+        Read from the controllers, so a service scaled to zero is on the map too.
+        """
+        found, newest = defaultdict(list), {}
+        for rs in c["replicasets"]:
+            meta = rs["metadata"]
+            key = (meta["namespace"], "ReplicaSet", stem("ReplicaSet", meta["name"]))
+            notes = meta.get("annotations") or {}
+            revision = int(notes.get("deployment.kubernetes.io/revision") or notes.get("rollout.argoproj.io/revision") or 0)
+            if key not in newest or revision > newest[key][0]:
+                newest[key] = (revision, rs)
+        for key, (_, rs) in newest.items():
+            found[key].append(rs["spec"]["template"])
+        for kind, items in (("StatefulSet", c["statefulsets"]), ("DaemonSet", c["daemonsets"]), ("Job", c["jobs"])):
+            for item in items:
+                # A CronJob's runs come and go between two maps; the operator reports none of them.
+                if not owned_by(item["metadata"], {"CronJob"}):
+                    found[(item["metadata"]["namespace"], kind, item["metadata"]["name"])].append(item["spec"]["template"])
+        for pod in c["pods"]:
+            if not owned_by(pod["metadata"], {"ReplicaSet", "StatefulSet", "DaemonSet", "Job"}):
+                found[(pod["metadata"]["namespace"], "Pod", stem("Pod", pod["metadata"]["name"]))].append(pod)
+        # What runs may still be an older revision, and some labels exist only on the pod.
+        for pod in c["pods"]:
+            for o in pod["metadata"].get("ownerReferences") or []:
+                key = (pod["metadata"]["namespace"], o["kind"], stem(o["kind"], o["name"]))
+                if o.get("controller") and key in found:
+                    found[key].append(pod)
+        return {k: [((t.get("metadata") or {}).get("labels") or {}, bool(t["spec"].get("hostNetwork"))) for t in ts]
+                for k, ts in found.items()}
+
+
+    def place(c):
+        """Zone of every workload. A public Service whose workload is unknown stops the run."""
+        loads, zones, lost = inventory(c), {}, []
+        services = {(s["metadata"]["namespace"], s["metadata"]["name"]): s["spec"] for s in c["services"]}
+        spaces = {n["metadata"]["name"]: n["metadata"].get("labels") or {} for n in c["namespaces"]}
+
+        def behind(ns, name):
+            spec = services.get((ns, name))
+            if spec and spec["type"] == "ExternalName":
+                target = spec["externalName"].rstrip(".").split(".")
+                if target[2:3] != ["svc"]:
+                    return None  # leads out of the cluster
+                if target[1:2] == ["keda"]:
+                    # On-demand apps: the interceptor takes the request and forwards it to these.
+                    own = [h for h in c["scaled"] if h["metadata"]["namespace"] == ns]
+                    hits = [h for h in own if any(host.split(".")[0] == name for host in h["spec"].get("hosts") or [])]
+                    apps = [behind(ns, h["spec"]["scaleTargetRef"]["service"]) or [] for h in hits or own]
+                    return sum(apps, behind("keda", target[0]) or []) if all(apps) else []
+                ns, spec = (target[1:2] or [""])[0], services.get(tuple(target[1::-1]))
+            if not spec:
+                return None  # no such Service: the route answers with an error
+            # Argo Rollouts pins a Service to one revision; the workload is the same one at any revision.
+            selector = {k: v for k, v in (spec.get("selector") or {}).items() if not k.endswith("pod-template-hash")}
+            if not selector:
+                return []
+            return [w for w, forms in loads.items() if w[0] == ns
+                    and any(all(labels.get(k) == v for k, v in selector.items()) for labels, _ in forms)]
+
+        def open_to(ns, name, zone):
+            hits = behind(ns, name)
+            if hits == []:
+                lost.append(f"{ns}/{name}")
+            for w in hits or []:
+                # One public door is enough, however many others ask for a sign-in.
+                if zones.get(w) != "internet":
+                    zones[w] = zone
+
+        gated, ungated = set(), set()
+        for p in c["policies"]:
+            spec, ns = p["spec"], p["metadata"]["namespace"]
+            auth = spec.get("extAuth")
+            # With failOpen the door stands open whenever the sign-in service is down.
+            closed = auth is not None and not auth.get("failOpen")
+            for t in (spec.get("targetRefs") or []) + [spec.get("targetRef") or {}]:
+                # A policy on one section of a route replaces the route's own policy there.
+                if t.get("kind") == "HTTPRoute" and not (closed and t.get("sectionName")):
+                    (gated if closed else ungated).add((ns, t["name"]))
+            # The sign-in service itself receives every request before anyone has signed in.
+            for server in [(auth or {}).get("http") or {}, (auth or {}).get("grpc") or {}]:
+                for ref in (server.get("backendRefs") or []) + [server.get("backendRef") or {}]:
+                    if ref:
+                        open_to(ref.get("namespace", ns), ref["name"], "internet")
+        gated -= ungated
+        for kind in ("httproutes", "grpcroutes", "tcproutes", "tlsroutes"):
+            for route in c[kind]:
+                ns = route["metadata"]["namespace"]
+                zone = "staff" if kind == "httproutes" and (ns, route["metadata"]["name"]) in gated else "internet"
+                for rule in route["spec"].get("rules") or []:
+                    mirrors = [f["requestMirror"]["backendRef"] for f in rule.get("filters") or [] if f.get("requestMirror")]
+                    for ref in (rule.get("backendRefs") or []) + mirrors:
+                        if ref.get("kind", "Service") == "Service":
+                            open_to(ref.get("namespace", ns), ref["name"], zone)
+                        else:
+                            lost.append(f"{ns}/{ref['kind']}/{ref['name']}")
+        for ingress in c["ingresses"]:
+            ns, spec = ingress["metadata"]["namespace"], ingress["spec"]
+            sign_in = any(a.endswith("/auth-url") for a in ingress["metadata"].get("annotations") or {})
+            backends = [p["backend"] for r in spec.get("rules") or [] for p in (r.get("http") or {}).get("paths") or []]
+            for backend in backends + [spec.get("defaultBackend") or {}]:
+                if backend.get("service"):
+                    open_to(ns, backend["service"]["name"], "staff" if sign_in else "internet")
+        for (ns, name), spec in services.items():
+            if spec["type"] in ("LoadBalancer", "NodePort") or spec.get("externalIPs"):
+                open_to(ns, name, "internet")
+
+        public = [(w[0], labels) for w, z in zones.items() if z == "internet" for labels, _ in loads[w]]
+
+        def reachable(w, labels, host):
+            """Can a public workload, or anyone by address, connect to it directly?"""
+            policies = [p["spec"] for p in c["netpols"] if p["metadata"]["namespace"] == w[0]
+                        and "Ingress" in (p["spec"].get("policyTypes") or ["Ingress"])
+                        and matches(p["spec"].get("podSelector") or {}, labels)]
+            if host or not policies:
+                return True  # host-network pods are not covered by NetworkPolicy
+            for rule in (r for p in policies for r in p.get("ingress") or []):
+                if not rule.get("from"):
+                    return True
+                for peer in rule["from"]:
+                    if "ipBlock" in peer:
+                        return True
+                    for ns, source in public:
+                        same = matches(peer["namespaceSelector"], spaces.get(ns, {})) if "namespaceSelector" in peer else ns == w[0]
+                        if same and matches(peer.get("podSelector") or {}, source):
+                            return True
+            return False
+
+        for w, forms in loads.items():
+            if w not in zones:
+                zones[w] = "inside" if any(reachable(w, labels, host) for labels, host in forms) else "vault"
+        if lost:
+            raise SystemExit(f"public Services whose workload is unknown, so the map would be wrong: {sorted(set(lost))}")
+        return zones
+
+
+    def build(c, audience, now):
+        zones = place(c)
+        if "internet" not in zones.values():
+            raise SystemExit("no public workload found: refusing to publish a map that says nothing is public")
+        named = {f"{ns}/{kind}/{name}": z for (ns, kind, name), z in sorted(zones.items())}
+        # A public workload nobody has assigned stays out, and the page shows it as unassigned.
+        who = {k: audience[w] for k, z in named.items() if z == "internet"
+               and (w := "/".join(k.split("/")[::2])) in audience}
+        return {"generatedAt": now, "audience": who, "zones": named}
+
+
+    if __name__ == "__main__":
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with open(sys.argv[1]) as f:
+            audience = {w: group for group, names in json.load(f).items() for w in names}
+        data = build({k: listed(p) for k, p in PATHS.items()}, audience, now)
+        with open(sys.argv[2], "w") as out:
+            json.dump({"data": {"vuln-zones.json": json.dumps(data, separators=(",", ":"))}}, out)
+        print({z: sum(v == z for v in data["zones"].values()) for z in RANK})
+        print("public without an audience:", [k for k, z in data["zones"].items() if z == "internet" and k not in data["audience"]])
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vuln-zones
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-zones
+    app.kubernetes.io/part-of: admin-ui
+  annotations:
+    # Budget for CronJobSuccessStale (prometheus-rules-jobs.yaml).
+    openbank.tech/max-success-age-seconds: "32400"
+spec:
+  schedule: "40 */6 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 172800
+      activeDeadlineSeconds: 600
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: vuln-zones
+        spec:
+          serviceAccountName: vuln-zones
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: publish
+              image: docker.io/alpine/k8s:1.34.12@sha256:d50424976a0a888d2531f13035dce45c004ec2b6f877f233005ba35c0d61be5d
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  python3 /script/build.py /script/audience.json /tmp/patch.json
+                  kubectl -n admin-ui patch configmap infra-vulns --type merge --patch-file /tmp/patch.json
+              env:
+                - name: HOME
+                  value: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { cpu: 500m, memory: 512Mi }
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: script
+              configMap:
+                name: vuln-zones-script
+            - name: tmp
+              emptyDir: {}

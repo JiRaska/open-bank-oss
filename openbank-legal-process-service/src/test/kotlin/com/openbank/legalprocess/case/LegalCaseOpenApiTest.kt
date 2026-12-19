@@ -29,7 +29,7 @@ class LegalCaseOpenApiTest {
             assertTrue(contract.contains(route), route)
             operations.forEach { operation -> assertTrue(contract.contains("operationId: $operation"), operation) }
         }
-        assertTrue(contract.contains("version: 1.10.0"))
+        assertTrue(contract.contains("version: 1.11.0"))
         listOf("\"200\"", "\"201\"", "\"400\"", "\"401\"", "\"403\"", "\"404\"", "\"409\"").forEach {
             assertTrue(contract.contains(it), it)
         }

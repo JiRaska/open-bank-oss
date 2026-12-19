@@ -2351,3 +2351,71 @@ test_step_up_absent_rules_key_changes_nothing if {
 	decision.allow == true
 	not decision.attributes.step_up_shadow_violation
 }
+
+# ---------------------------------------------------------------------------------------
+# JIT admin elevation vetoes (ADR-0406, rules.yaml: admin_elevation). The legal-staff grant lives in
+# the legal-process ext policy, so these exercise the shared vetoes against an allow reason that
+# exists in base rest.rego: the elevation endpoints' own action is not in this package, so a
+# synthetic reason is supplied with `with`. Each veto must turn an otherwise-allowed call into a deny.
+# ---------------------------------------------------------------------------------------
+elev_rules := {
+	"elevatable_roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"],
+	"read_actions": ["legal.case.inspect"],
+	"excluded_actions": ["legal.court-notification.unmatched.read"],
+}
+
+elev_now := time.now_ns() / 1000000000
+
+elev_human := {"service_account": false, "id": "admin-person", "type": "HUMAN", "roles": ["ROLE_ADMIN", "ROLE_LEGAL_OFFICER"]}
+
+elev_machine := {"service_account": true, "id": "service-account-openbank-services", "type": "HUMAN", "roles": ["ROLE_ADMIN", "ROLE_LEGAL_OFFICER"]}
+
+elev_input(p, action, access, expires_at, roles) := {
+	"principal": p,
+	"action": action,
+	"resource": {"type": "legal", "id": "r1"},
+	"attributes": {
+		"admin_elevation_id": "e-1",
+		"admin_elevation_access": access,
+		"admin_elevation_expires_at": expires_at,
+		"admin_elevation_roles": roles,
+	},
+}
+
+elev_allowed(inp) if {
+	decision := rest.allow with input as inp
+		with data.rules as rules_real
+		with data.rules.admin_elevation as elev_rules
+		with rest.allowed_reasons as {"synthetic-legal-grant"}
+	decision.allow == true
+}
+
+test_elevation_control_live_write_is_allowed if {
+	elev_allowed(elev_input(elev_human, "legal.case.create", "WRITE", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+}
+
+test_elevation_read_blocks_writes if {
+	elev_allowed(elev_input(elev_human, "legal.case.inspect", "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+	not elev_allowed(elev_input(elev_human, "legal.case.create", "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+}
+
+test_elevation_expired_is_denied if {
+	not elev_allowed(elev_input(elev_human, "legal.case.inspect", "WRITE", elev_now - 1, ["ROLE_LEGAL_OFFICER"]))
+}
+
+test_elevation_without_expiry_is_denied if {
+	inp := json.remove(elev_input(elev_human, "legal.case.inspect", "WRITE", 0, ["ROLE_LEGAL_OFFICER"]), ["attributes/admin_elevation_expires_at"])
+	not elev_allowed(inp)
+}
+
+test_elevation_carrying_restricted_is_denied if {
+	not elev_allowed(elev_input(elev_human, "legal.case.inspect", "WRITE", elev_now + 600, ["ROLE_LEGAL_OFFICER", "legal:restricted"]))
+}
+
+test_elevation_excluded_tipping_off_action_is_denied if {
+	not elev_allowed(elev_input(elev_human, "legal.court-notification.unmatched.read", "WRITE", elev_now + 600, ["ROLE_LEGAL_SUPERVISOR"]))
+}
+
+test_elevation_machine_is_denied if {
+	not elev_allowed(elev_input(elev_machine, "legal.case.inspect", "WRITE", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
+}

@@ -65,6 +65,11 @@ dependencies {
     // only that the edge agrees with itself (#2269). Replayed by
     // account-service's AccountPactFolderProviderVerificationTest on every PR.
     testImplementation(libs.pact.consumer)
+    // ADR-0006: the AsyncAPI message schemas are validated against what each publisher really
+    // serialises (EdgeAsyncApiPublisherSchemaTest). Same validator/version the fleet already pins.
+    testImplementation("com.networknt:json-schema-validator:1.5.9") {
+        exclude(group = "com.fasterxml.jackson.dataformat", module = "jackson-dataformat-yaml")
+    }
     // Synthesizes the customer JWT (party_id claim) @TestSecurity alone cannot set for a
     // quarkus-oidc-backed resource server — same mechanism openbank-mcp-service already uses.
     testImplementation(libs.quarkus.test.security.oidc)
@@ -82,6 +87,11 @@ tasks.named<Test>("test") {
     // The suite boots many distinct @QuarkusTest applications in one JVM; at the default heap the
     // executor died with OutOfMemoryError once DelegatedAccountsListIT added one more boot.
     maxHeapSize = "2g"
+    // EdgeAsyncApiPublisherSchemaTest reads this contract by relative path. Without declaring it, a PR that
+    // edits only the YAML could get :test FROM-CACHE and pass without validating the new schema.
+    inputs.file(rootProject.file("openbank-contracts/openbank-customer-edge/asyncapi.yaml"))
+        .withPropertyName("customerEdgeAsyncApi")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 val paymentSessionStoreCrossReplicaTest = tasks.register<Test>("paymentSessionStoreCrossReplicaTest") {

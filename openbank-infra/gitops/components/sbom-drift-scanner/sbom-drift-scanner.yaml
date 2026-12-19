@@ -423,7 +423,7 @@ spec:
           # whole compare and the main container just publishes it.
           initContainers:
             - name: discover-and-compare
-              image: docker.io/alpine/k8s:1.34.12
+              image: docker.io/alpine/k8s:1.34.13
               command: ["/bin/sh", "-ec"]
               securityContext:
                 allowPrivilegeEscalation: false
@@ -611,7 +611,7 @@ spec:
 
           containers:
             - name: publish
-              image: docker.io/alpine/k8s:1.34.12
+              image: docker.io/alpine/k8s:1.34.13
               command: ["/bin/sh", "-ec"]
               securityContext:
                 allowPrivilegeEscalation: false

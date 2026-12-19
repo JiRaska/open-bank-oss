@@ -25,6 +25,9 @@ import {
 } from '@/components/lending/OriginationFlow'
 import ApplicationFlowPage from '@/app/lending/applications/[id]/page'
 
+// The inbox link is shown to roles that can open it; an operator can.
+vi.mock('@/lib/auth/useAuth', () => ({ useAuth: () => ({ user: undefined, roles: ['ROLE_OPERATOR'] }) }))
+
 const APP_ID = '019fb939-3e0a-7716-a1ed-7854754c8786'
 
 const APPLICATION = {

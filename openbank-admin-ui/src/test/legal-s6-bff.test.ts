@@ -36,7 +36,21 @@ describe('legal-process BFF', () => {
       as([role])
       expect((await GET(new NextRequest('http://localhost/api/legal-process/cases'), ctx(['cases']))).status, role).toBe(403)
     }
-    expect(fetchMock).not.toHaveBeenCalled()
+    // ADMIN alone costs one elevation lookup (no live elevation here) and never reaches a legal API.
+    expect(fetchMock.mock.calls.map(c => String(c[0]))).toEqual(['http://legal.test/api/v1/admin-elevations/current'])
+  })
+  it('admits ADMIN only while legal-process-service reports a live elevation', async () => {
+    const live = { id: ID, subject: 'admin', roles: ['ROLE_LEGAL_OFFICER'], access: 'READ', reason: 'r'.repeat(20), ticketRef: '#1',
+      status: 'ACTIVE', grantedAt: null, expiresAt: new Date(Date.now() + 60_000).toISOString() }
+    const fetchMock = vi.fn(async (url: string) => url.endsWith('/admin-elevations/current')
+      ? new Response(JSON.stringify(live), { status: 200 })
+      : new Response('{"items":[],"hasMore":false}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { GET } = await import('@/app/api/legal-process/[[...segments]]/route')
+    as(['ROLE_ADMIN'])
+    expect((await GET(new NextRequest('http://localhost/api/legal-process/cases'), ctx(['cases']))).status).toBe(200)
+    live.expiresAt = new Date(Date.now() - 1_000).toISOString()
+    expect((await GET(new NextRequest('http://localhost/api/legal-process/cases'), ctx(['cases']))).status).toBe(403)
   })
   it('lets intake and approver no further than their API admits', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
@@ -165,6 +179,22 @@ describe('legal-process BFF', () => {
 })
 
 describe('protected-account BFF', () => {
+  it('uses the route-specific area permission for a live legal elevation', async () => {
+    const live = { id: ID, subject: 'admin', roles: ['ROLE_LEGAL_INTAKE'], access: 'READ', reason: 'r'.repeat(20), ticketRef: '#1',
+      status: 'ACTIVE', grantedAt: null, expiresAt: new Date(Date.now() + 60_000).toISOString() }
+    const fetchMock = vi.fn(async (url: string) => url.endsWith('/admin-elevations/current')
+      ? new Response(JSON.stringify(live), { status: 200 })
+      : new Response('{"id":"' + ID + '"}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_ADMIN'])
+    const { GET } = await import('@/app/api/legal-protected-accounts/[[...segments]]/route')
+
+    expect((await GET(new NextRequest(`http://localhost/api/legal-protected-accounts/${ID}`), ctx([ID]))).status).toBe(200)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'http://legal.test/api/v1/admin-elevations/current',
+      `http://account.test/api/v1/protected-account-requests/${ID}`,
+    ])
+  })
   it('lets a front-line operator read through legalForward without legal:view', async () => {
     const fetchMock = ok('{"id":"' + ID + '"}'); vi.stubGlobal('fetch', fetchMock)
     as(['ROLE_OPERATOR'])
