@@ -183,6 +183,12 @@ github:
       review_by: 2027-01-15
     - kind: variable
       names:
+        - VULN_FINDINGS_READER_ROLE_ARN
+      reason: "ADR-0408 S3b reader role; vex-triage stays on release VEX until the owner applies sandbox-platform and sets the role ARN"
+      issue: 19456
+      review_by: 2027-01-19
+    - kind: variable
+      names:
         - DEPLOY_DROPPED_PIN_HOURS
       reason: "tuning knob for the dropped-pin watch; the workflow falls back to 6 hours, so unset is the intended default"
       issue: 16701
