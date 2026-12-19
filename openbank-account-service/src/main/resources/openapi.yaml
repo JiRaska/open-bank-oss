@@ -2587,16 +2587,37 @@ components:
         remaining:
           type: [number, 'null']
           description: Remaining protected amount this month. Not modelled yet; always null.
+    # ProtectionStatus plus withdrawalPending, written out so that diff tools see one plain object.
     PartyProtectionStatus:
-      allOf:
-        - $ref: '#/components/schemas/ProtectionStatus'
-        - type: object
-          properties:
-            withdrawalPending:
-              type: boolean
-              description: >-
-                A withdrawal of the reported request was recorded and awaits its second identity.
-                Who recorded it, why and on which document stays in the request itself.
+      type: object
+      required: [protected]
+      properties:
+        protected:
+          type: boolean
+        requestId:
+          type: [string, 'null']
+          format: uuid
+        status:
+          type: [string, 'null']
+          enum: [AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, OPENING, ESTABLISHED, WITHDRAWN, null]
+        designatedAccountId:
+          type: [string, 'null']
+          format: uuid
+        designatedAt:
+          type: [string, 'null']
+          format: date
+          description: Date the protected account was established.
+        protectedAmount:
+          type: [number, 'null']
+          description: Monthly protected amount. Not modelled in account-service yet; always null.
+        remaining:
+          type: [number, 'null']
+          description: Remaining protected amount this month. Not modelled yet; always null.
+        withdrawalPending:
+          type: boolean
+          description: >-
+            A withdrawal of the reported request was recorded and awaits its second identity.
+            Who recorded it, why and on which document stays in the request itself.
     ClientDocumentHandOver:
       type: object
       required: [kind, reference]
