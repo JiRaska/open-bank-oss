@@ -266,6 +266,7 @@ export function refusalText(result: Extract<CommandResult<unknown>, { ok: false 
     ['Approver must differ', t('Fakturu nemůže schválit ten, kdo ji ověřil.', 'The person who verified the invoice cannot approve it.')],
     ['exceeds its limit', t('Limit dodavatele nebo odběratele je nižší než už vyplacené zálohy.', 'The limit of the supplier or the buyer is lower than the advances already paid.')],
     ['two decimal places', t('Částka může mít nejvýš dvě desetinná místa.', 'An amount has at most two decimal places.')],
+    ['too large', t('Částka je příliš vysoká.', 'The amount is too large.')],
     ['headroom', t('Volný limit dodavatele nebo odběratele na zálohu nestačí.', 'The free limit of the supplier or the buyer does not cover the advance.')],
     ['Only a ', t('Faktura je už v jiném stavu. Někdo krok mezitím udělal.', 'The invoice is already in another state. Somebody did the step in the meantime.')],
     ['Only an ', t('Faktura je už v jiném stavu. Někdo krok mezitím udělal.', 'The invoice is already in another state. Somebody did the step in the meantime.')],

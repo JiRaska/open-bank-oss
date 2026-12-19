@@ -65,9 +65,14 @@ function Invoice({ id }: { id: string }) {
     // One failed refresh must not wipe what the person is reading, nor stop the refreshing.
     if (!invoice.ok) { if (shown.current) setStale(true); else setUnavailable(invoice.kind); return }
     shown.current = true
-    setStale(false)
+    // Without the bookings nobody can tell whether one is running: keep the last known ones, say so, read again.
+    setStale(!operations.ok)
     setUnavailable(null)
-    setData({ invoice: invoice.data, operations: operations.ok ? operations.data : null, events: events.ok ? events.data : null })
+    setData(previous => ({
+      invoice: invoice.data,
+      operations: operations.ok ? operations.data : previous?.operations ?? null,
+      events: events.ok ? events.data : previous?.events ?? null,
+    }))
     const beforeAdvance = ['SUBMITTED', 'VERIFIED', 'APPROVED'].includes(invoice.data.status)
     if (!beforeAdvance) { setLimits(null); return }
     setLimits(previous => previous ?? 'loading')
@@ -81,10 +86,10 @@ function Invoice({ id }: { id: string }) {
   const blocking = blockingAccounting(data?.operations ?? [])
   const running = Boolean(blocking && blocking.status !== 'FAILED')
   useEffect(() => {
-    if (!running || refreshes >= MAX_REFRESHES) return
+    if (!(running || stale) || refreshes >= MAX_REFRESHES) return
     const timer = setTimeout(() => { setRefreshes(previous => previous + 1); void load() }, REFRESH_MS)
     return () => clearTimeout(timer)
-  }, [running, refreshes, load])
+  }, [running, stale, refreshes, load])
   // "Sent for booking" is out of date the moment the booking ends.
   useEffect(() => (running ? () => setNotice(null) : undefined), [running])
   const refreshNow = () => { setRefreshes(0); void load() }
@@ -124,7 +129,7 @@ function Invoice({ id }: { id: string }) {
     setNotice(null)
     if (action === 'retry') {
       if (!blocking) { setBusy(false); return }
-      finish(await send(`/accounting-operations/${encodeURIComponent(blocking.id)}/retry`, {}, accountingSchema), t('Účtování běží znovu.', 'The booking is running again.'))
+      finish(await send(`/accounting-operations/${encodeURIComponent(blocking.id)}/retry`, {}, accountingSchema, events?.length), t('Účtování běží znovu.', 'The booking is running again.'))
       return
     }
     const target = { verify: 'verification', approve: 'approval', fund: 'funding' }[action]
@@ -170,7 +175,7 @@ function Invoice({ id }: { id: string }) {
         <h2 id="factoring-next" className={css.nextTitle}>{next.title}</h2>
         <p className={css.help}>{next.text}</p>
         {blocking?.status === 'FAILED' && <FailureCause failure={blocking.failure ?? ''} />}
-        {stale && <p role="status" className={css.late}>{t('Poslední obnovení se nepovedlo, údaje nemusí být aktuální.', 'The last refresh failed, so the data may be out of date.')}</p>}
+        {stale && operations && <p role="status" className={css.late}>{t('Poslední obnovení se nepovedlo, údaje nemusí být aktuální.', 'The last refresh failed, so the data may be out of date.')}</p>}
         {running && refreshes >= MAX_REFRESHES && <p role="status" className={css.late}>{t('Účtování trvá déle než pět minut. Obrazovka se už sama neobnovuje, zkuste to později nebo to předejte podpoře.', 'The booking has taken more than five minutes. This screen no longer refreshes by itself, try later or pass it on to support.')}</p>}
         {operations === null && <p className={css.help}>{t('Stav účtování se teď nepodařilo načíst, nemusí tu být celý obraz.', 'The booking state could not be loaded, so this may not be the whole picture.')}</p>}
         {next.blocked ? <p role="note" className={css.late}>{next.blocked}</p> : confirming && confirming !== 'allocate' && confirming === next.action ? (
@@ -214,7 +219,7 @@ function Invoice({ id }: { id: string }) {
         </section>
       </div>
 
-      {invoice.status === 'FUNDED' && operations && !blocking && auth.hasPermission('factoring:operate') && (
+      {invoice.status === 'FUNDED' && operations && !stale && !blocking && auth.hasPermission('factoring:operate') && (
         <CreditNote outstanding={invoice.outstandingValue} onSend={amount => send(`${path}/credit-notes`, { amount }, receivableSchema, operations.length)} onDone={result => finish(result, t('Dobropis je předaný k zaúčtování.', 'The credit note was sent for booking.'))} />
       )}
 

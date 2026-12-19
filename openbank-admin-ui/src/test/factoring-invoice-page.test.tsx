@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+import { Suspense } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import FactoringInvoicePage from '@/app/factoring/invoices/[id]/page'
+import { LanguageProvider } from '@/lib/i18n/LanguageContext'
+
+vi.mock('@/components/auth/AuthGuard', () => ({ AuthGuard: ({ children }: { children: React.ReactNode }) => children }))
+vi.mock('@/lib/auth/useAuth', () => ({
+  useAuth: () => ({ accessToken: null, roles: ['ROLE_OPERATOR'], hasPermission: () => true }),
+}))
+
+const invoice = {
+  id: 'i', facilityId: 'f', sellerId: 'S', debtorIco: '12345678', invoiceNumber: 'A', originalValue: '100.00', outstandingValue: '100.00', fundedAmount: '80.00',
+  collectedAmount: '0.00', creditedAmount: '0.00', recourseAmount: '0.00', dueDate: '2026-12-31', status: 'FUNDED',
+}
+const booking = (id: string, kind: string, status: string) => ({
+  id, receivableId: 'i', sourceId: 'i', kind, status, amount: '80.00', entryDate: '2026-12-18', transactionId: 't', journalId: null, recordOnlyId: null, failure: null,
+})
+const event = (type: string, n: number) => ({ id: String(n), type, actor: 'alice', occurredAt: '2026-12-18T10:00:00Z', details: '' })
+
+let operations: unknown[] | null
+let events: unknown[]
+let posts: { path: string; key: string }[]
+
+async function show() {
+  const params = Promise.resolve({ id: 'i' })
+  await act(async () => {
+    render(<LanguageProvider><Suspense fallback={null}><FactoringInvoicePage params={params} /></Suspense></LanguageProvider>)
+  })
+  await settle()
+}
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
+const click = async (name: RegExp) => { fireEvent.click(screen.getByRole('button', { name })); await settle() }
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  posts = []
+  events = [event('FUNDED', 1)]
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const url = String(input)
+    if (init?.method === 'POST') {
+      posts.push({ path: url, key: (init.headers as Record<string, string>)['idempotency-key'] })
+      return new Response('', { status: 503 })
+    }
+    if (url.includes('/accounting-operations')) return operations ? Response.json(operations) : new Response('', { status: 500 })
+    return Response.json(url.includes('/events') ? events : invoice)
+  }))
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+describe('the invoice page', () => {
+  it('keeps refreshing after the bookings could not be read, and tells when one stops', async () => {
+    operations = [booking('a', 'FUNDING', 'PENDING')]
+    await show()
+    operations = null
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(screen.getByText(/last refresh failed|Poslední obnovení se nepovedlo/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Load again|Načíst znovu/ })).toBeInTheDocument()
+
+    operations = [{ ...booking('a', 'FUNDING', 'FAILED'), failure: 'LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED' }]
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(screen.queryByText(/last refresh failed|Poslední obnovení se nepovedlo/)).toBeNull()
+    expect(screen.getByRole('button', { name: /Retry the booking|Zopakovat účtování/ })).toBeInTheDocument()
+  })
+
+  it('reads again by itself when the first read of the bookings failed', async () => {
+    operations = null
+    await show()
+    operations = [{ ...booking('a', 'FUNDING', 'FAILED'), failure: 'LEDGER_REFUSED:409' }]
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(screen.getByRole('button', { name: /Retry the booking|Zopakovat účtování/ })).toBeInTheDocument()
+  })
+
+  it('retries with a new key once the history shows the lost retry ran', async () => {
+    operations = [{ ...booking('a', 'FUNDING', 'FAILED'), failure: 'LEDGER_REFUSED:409' }]
+    await show()
+    const retry = async () => { await click(/Retry the booking|Zopakovat účtování/); await click(/Yes, confirm|Ano, potvrdit/) }
+    await retry()
+    await retry()
+    expect(posts[1].key).toBe(posts[0].key)
+    events = [...events, event('ACCOUNTING_RETRY_REQUESTED', 2)]
+    await retry()
+    await retry()
+    expect(posts.at(-1)!.key).not.toBe(posts[0].key)
+  })
+
+  it('sends a second credit note with a new key once the first is booked', async () => {
+    operations = [booking('a', 'FUNDING', 'RECORDED')]
+    await show()
+    const credit = async () => {
+      const summary = screen.getByText(/issued a credit note|Dodavatel vystavil dobropis/)
+      if (!screen.queryByRole('textbox')) { fireEvent.click(summary); await settle() }
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '10' } })
+      fireEvent.submit(screen.getByRole('textbox').closest('form')!)
+      await settle()
+      await click(/^(Yes|Ano)/)
+    }
+    await credit()
+    operations = [...operations, booking('b', 'CREDIT_NOTE', 'RECORDED')]
+    await credit()
+    await credit()
+    expect(posts).toHaveLength(3)
+    expect(posts[1].key).toBe(posts[0].key)
+    expect(posts[2].key).not.toBe(posts[0].key)
+  })
+})
