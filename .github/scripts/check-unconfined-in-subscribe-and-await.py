@@ -62,9 +62,6 @@ BASELINE: dict[str, int] = {
     "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/DomesticPaymentActivitiesImpl.kt|vtx": 1,  # #18759 — migration tracked
     "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/PaymentAdmissionActivitiesImpl.kt|vtx": 1,  # #18759 — migration tracked
     "openbank-fx-service/src/main/kotlin/com/openbank/fx/application/workflow/FxActivitiesImpl.kt|vtx": 1,  # #18759 — migration tracked
-    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/CollectMergedPrsActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
-    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/DetectViolationsActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
-    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
     "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxDispatchConformanceIT.kt|onEventLoop": 1,  # #18759 — migration tracked
     "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxRepositoryV2ConformanceIT.kt|onEventLoop": 1,  # #18759 — migration tracked
     "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/exit/temporal/ExitTemporal.kt|vtx": 1,  # #18759 — migration tracked
