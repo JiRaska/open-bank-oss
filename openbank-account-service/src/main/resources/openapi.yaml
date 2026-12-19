@@ -36,7 +36,9 @@ info:
   # read protected-account requests, file one for the client and record the client's withdrawal;
   # the court notice and every decision stay with the legal roles.
   # 1.35 -> 1.36 (#18989): document the pagination fields already returned on the wire.
-  version: 1.36.0
+  # 1.36 -> 1.37 (ADR-0405 D6): additive — protected-account approve documents 409 for a
+  # non-unique catalog offering and 503 for an unreachable catalog.
+  version: 1.37.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -413,8 +415,11 @@ paths:
         ROLE_LEGAL_APPROVER, interactive staff only, never the proposer or the notice recorder.
         Re-validates under the row lock; when require-verified-notice is on (production) an
         UNVERIFIED notice is refused; the debtor must match the party directory, whose legal name is
-        used for screening. Opens a NEW fee-free CZK account; the returned account must belong to
-        the debtor and carry the protected-account product, and is stored before completion
+        used for screening. Opens a NEW account under the single published catalog offering whose
+        revision declares capability legal.protected-account in the CZ market, pinned to that
+        revision and in the revision's currency (ADR-0405 D6); zero or several such offerings refuse
+        with 409, an unreachable catalog with 503. The returned account must belong to
+        the debtor and carry that offering, and is stored before completion
         (repeating the call on OPENING resumes from the stored account only). Another
         protected account held by the same debtor never blocks this (§304c(1), §304e(1)): the
         response carries duplicateOfAccountId, duplicateDiscoveredAt and courtsNotifyBy.
@@ -438,9 +443,13 @@ paths:
         '404':
           description: Unknown request
         '409':
-          description: The court notice is unverified, or the idempotency key is in use or was used for another request.
+          description: >-
+            The court notice is unverified, the idempotency key is in use or was used for another
+            request, or not exactly one published protected-account offering qualifies.
         '422':
           description: No pending proposal, or the account could not be opened (screening, product)
+        '503':
+          description: product-catalog could not resolve the protected-account offering; retry later (Retry-After).
   /api/v1/protected-account-requests/{id}/proposal/reject:
     post:
       tags: [ProtectedAccounts]

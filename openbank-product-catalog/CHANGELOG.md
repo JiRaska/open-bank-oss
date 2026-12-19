@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.22.0...product-catalog-v1.23.0) (2026-12-19)
+
+
+### Features
+
+* **account:** pin the protected-account offering through the v2 catalog ([#19276](https://github.com/JiRaska/open-bank-oss/issues/19276)) ([d27bab9](https://github.com/JiRaska/open-bank-oss/commit/d27bab90c79bd26bdccc16cd7b458374afc08d14))
+
 ## [1.22.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.21.2...product-catalog-v1.22.0) (2026-12-18)
 
 

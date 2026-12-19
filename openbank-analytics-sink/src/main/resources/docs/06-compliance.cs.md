@@ -7,7 +7,7 @@
 | Regulace | Vztah k této službě | Implementace |
 |---|---|---|
 | **GDPR** | 10letý PII-maskovaný pseudonymní sklad plus 90denní MCP access fakta; právo na výmaz | `PayloadMasker` (maskování v sinku, Art. 25); striktní MCP projekce + per-party Vault HMAC; `ErasureService` + crypto-shred (Art. 17); residency guard (Art. 44) |
-| **DORA** (Reg. (EU) 2022/2554) | ICT odolnost, monitoring, RPO | readiness probe na ingest freshness/DLQ, metriky/alerting, rekonciliační evidence, runbooky |
+| **DORA** (Reg. (EU) 2022/2554) | ICT odolnost, monitoring, RPO | freshness telemetrie, alert na consumer-group lag (`AnalyticsSinkConsumerBacklog`), metriky/alerting, rekonciliační evidence, runbooky |
 | **AMLD** | Analytika uchovává AML-relevantní záznamy pod zákonným hold | `RetentionPolicies` odmítnou výmaz pro AML-held kategorie (Art. 17(3)(b)); 10letá bronze podlaha |
 | **PSD2** | Žádný přímý PSD2/Open-Banking povrch | analytika je interní; žádný TPP přístup |
 | **NIS2** | Síťová & informační bezpečnost | mTLS v clusteru, bezpečnostní hlavičky (CSP/HSTS/X-Frame-Options), role-gated REST, JSON audit logy |
@@ -22,7 +22,7 @@
 | F3 | Recovery loady na čtyři oči | `SensitiveReloadService` + stavový automat `Proposal`; samoschválení ⇒ 409; stopa `reload_proposals` |
 | F6 | GDPR výmaz | `ErasureService` + `VaultCryptoErasure` (crypto-shred) / odmítnutí pod hold |
 | F7 | Schema governance | `SchemaGovernance` karantenuje neznámé/novější schéma do DLQ při `strict` |
-| F8 | Ingest freshness / RPO | `IngestFreshness` + `IngestHealthCheck` readiness na lag & DLQ |
+| F8 | Ingest freshness / RPO | telemetrie `IngestFreshness` + alert `AnalyticsSinkConsumerBacklog` na consumer-group lag (readiness nezávisí na stáří události) |
 | F9 | Datová rezidence | `DataResidencyValidator` startup guard (GDPR Art. 44) |
 | — | Úplnost | dead-letter karanténa + rekonciliace proti zdroji pravdy |
 
@@ -63,8 +63,8 @@ Přímo identifikující PII se na obecné hranici příjmu maskují (`PayloadMa
 | Článek | Téma | Implementace |
 |---|---|---|
 | Art. 9 | Identifikace | `BuildInfo` (gitCommit/buildTime/version) přes `/api/v1/info` (openbank-libs). |
-| Art. 10 | Detekce | readiness probe na ingest lag/DLQ; Prometheus metriky + alerting. |
-| Art. 11 | Reakce & obnova | runbook backfill na čtyři oči; rekonciliační evidence; RPO vázané na `max-lag-seconds`. |
+| Art. 10 | Detekce | alert na consumer-group lag pro zastavený sink; gauge ingest freshness a dead-letterů; Prometheus metriky + alerting. |
+| Art. 11 | Reakce & obnova | runbook backfill na čtyři oči; rekonciliační evidence; RPO vázané na alert na consumer-group lag. |
 | Art. 16/17 | Řízení & reporting incidentů | viditelnost dead-letterů + audit/evidenční tabulky. |
 | Art. 28 | Riziko třetích stran | všechny závislosti self-hosted (ClickHouse, Kafka, Vault, Apicurio); S3 Object Lock je jediná managed primitiva, S3-standard (cloud-agnostic, ADR-0027). |
 
