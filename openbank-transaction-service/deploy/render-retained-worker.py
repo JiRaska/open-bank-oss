@@ -21,6 +21,9 @@ OPA_IMAGE = (
     "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053"
 )
 
+# Request validation of the record-only API. Retained workers serve no API.
+API_ONLY_PREFIX = "OPENBANK_TRANSACTION_RECORD_ONLY_"
+
 
 class NoAliasSafeDumper(yaml.SafeDumper):
     def ignore_aliases(self, data):
@@ -80,7 +83,7 @@ def render(source, image, legacy=False, recovery_token=None):
     values["QUARKUS_FLYWAY_MIGRATE_AT_START"] = "false"
     env = container.setdefault("env", [])
     prefix = "OPENBANK_TRANSACTION_WORKER_VERSIONING_"
-    env[:] = [e for e in env if e["name"] not in values and not e["name"].startswith(prefix)]
+    env[:] = [e for e in env if e["name"] not in values and not e["name"].startswith((prefix, API_ONLY_PREFIX))]
     env.extend({"name": key, "value": value} for key, value in values.items())
     template["spec"]["terminationGracePeriodSeconds"] = max(
         60, template["spec"].get("terminationGracePeriodSeconds", 0),

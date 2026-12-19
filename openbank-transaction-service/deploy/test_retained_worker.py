@@ -116,6 +116,16 @@ class RetainedWorkerTest(unittest.TestCase):
                 flyway = [e for e in pod["containers"][0]["env"] if e["name"].startswith("QUARKUS_FLYWAY_")]
                 self.assertEqual(flyway, [{"name": "QUARKUS_FLYWAY_MIGRATE_AT_START", "value": "false"}])
 
+    def test_no_retained_worker_receives_api_only_record_bindings(self):
+        self.source["spec"]["template"]["spec"]["containers"][0]["env"].append(
+            {"name": "OPENBANK_TRANSACTION_RECORD_ONLY_FACTORING_BINDINGS", "value": "CREDIT:synthetic"})
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy):
+                pod = renderer.render(self.source, self.image, legacy=legacy)[0]["spec"]["template"]["spec"]
+                names = [e["name"] for e in pod["containers"][0]["env"]]
+                self.assertIn("POSTGRES_PASSWORD", names)
+                self.assertFalse([n for n in names if n.startswith("OPENBANK_TRANSACTION_RECORD_ONLY_")])
+
     def test_different_images_have_separate_retained_deployments(self):
         a = renderer.render(self.source, self.image)[0]
         b = renderer.render(self.source, "example.invalid/service@sha256:" + "b" * 64)[0]
