@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.5](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.4...transaction-service-v2.5.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* **transaction:** publish the record-only producer as an open vocabulary ([#19339](https://github.com/JiRaska/open-bank-oss/issues/19339)) ([18b8a44](https://github.com/JiRaska/open-bank-oss/commit/18b8a44da7713f33f47595746c6727833e91f3af))
+
 ## [2.5.4](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.3...transaction-service-v2.5.4) (2026-12-18)
 
 
