@@ -67,7 +67,13 @@ object IrVerificationMode {
 /**
  * Which keys a product-IR revision signature may be verified under (ADR-0403 D5, #18533). Grouped so the
  * wiring stays one verifier; nothing here is a secret (key ids and PUBLIC keys).
+ *
+ * `@Startup`, so the key set is validated at BOOT in every verification and decision mode, `disabled`
+ * included: an accepted key that is neither dual-required (missing, blank or misspelled
+ * `dual-required-key-ids`) nor DECLARED legacy (`legacy-key-ids`) would let a revision stripped of its ML-DSA
+ * half verify, and nothing later would report it. `key-id` alone never makes a key classical-only.
  */
+@Startup
 @Singleton
 class IrVerificationKeys(
     @ConfigProperty(name = "openbank.account.product-shadow.verification.key-id", defaultValue = "product-ir-publish")
@@ -84,7 +90,17 @@ class IrVerificationKeys(
     /** ADR-0403 D5: trusted ML-DSA-87 public keys, `keyId:base64,...` (raw FIPS 204 or SPKI). */
     @ConfigProperty(name = "openbank.account.product-shadow.verification.ml-dsa-trusted-keys")
     private val mlDsaTrustedKeys: Optional<String>,
+    /** ADR-0403 D5: the classical-only keys, named like product-catalog's. Never list the dual format's key. */
+    @ConfigProperty(
+        name = "openbank.account.product-shadow.verification.legacy-key-ids",
+        defaultValue = "product-ir-publish",
+    )
+    private val legacyKeyIds: Optional<String>,
 ) {
+    init {
+        consumerVerifier { IrSignatureVerifierPort { _, _ -> false } }
+    }
+
     /** Absent list = the single [keyId], i.e. exactly the pre-D5 behaviour. */
     fun accepted(): Set<String> = ConsumerIrSignatureVerifier.parseKeyIds(acceptedKeyIds.orElse(keyId))
 
@@ -93,6 +109,7 @@ class IrVerificationKeys(
         classicalByKeyId = accepted().associateWith(perKey),
         trustedMlDsaKeys = ConsumerIrSignatureVerifier.parseTrustedMlDsaKeys(mlDsaTrustedKeys.orElse(null)),
         dualRequiredKeyIds = ConsumerIrSignatureVerifier.parseKeyIds(dualRequiredKeyIds.orElse(null)),
+        classicalOnlyKeyIds = ConsumerIrSignatureVerifier.parseKeyIds(legacyKeyIds.orElse(null)),
     )
 }
 
@@ -125,9 +142,10 @@ class ProductShadowWiring(
 ) {
     /**
      * Null when verification is disabled, and also when it is MISCONFIGURED (an unknown mode, HMAC in a
-     * production launch, a missing secret, an unreadable CA file): a shadow misconfiguration must never take
+     * production launch, a missing secret, an unreadable CA file): such a shadow misconfiguration must not take
      * down account openings, so it degrades to "compare nothing" (counted `verification_disabled`), logs, and
-     * raises [VERIFIER_CONFIG_FAILED].
+     * raises [VERIFIER_CONFIG_FAILED]. The exception is a bad KEY LIST: [IrVerificationKeys] refuses the boot for
+     * it in every mode, because it would weaken verification instead of switching it off.
      */
     fun verifier(
         meters: MeterRegistry? = null,
@@ -241,7 +259,8 @@ class ProductIrDecisionWiring(
  * use): an unknown decision mode fails the boot, and so does `ir` with verification disabled, HMAC in a
  * production launch, an unknown verification mode, or a verifier that cannot be built (missing secret,
  * unreadable CA file), mirroring billing. In `shadow` a verification
- * misconfiguration does not fail the boot; it degrades the shadow ([ProductShadowWiring.verifier]).
+ * misconfiguration does not fail the boot; it degrades the shadow ([ProductShadowWiring.verifier]), except
+ * a bad key list, which [IrVerificationKeys] refuses at boot in every mode.
  */
 @Startup
 @ApplicationScoped
