@@ -12,9 +12,10 @@
 # same SQLi/XSS probes nginx blocks today, and 200 for a normal GET.
 #
 # Local proof on the live proxy image (distroless Envoy 1.39.1) with Composer
-# 0.17.0, GODEBUG=cgocheck=0 and this directive set: normal GET 200, SQLi 403,
-# XSS 403. Without cgocheck=0 the same filter aborted the proxy. Live Envoy
-# still has no module and no filter: --resolve SQLi/XSS return 200, nginx 403.
+# 0.17.0, GODEBUG=cgocheck=0 and this CRS 4.25 directive set
+# (`tx.blocking_paranoia_level=1`): normal GET 200, SQLi 403, XSS 403.
+# Without cgocheck=0 the same filter aborted the proxy. Live Envoy still has
+# no module and no filter: --resolve SQLi/XSS return 200, nginx 403.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyExtensionPolicy
 metadata:
@@ -34,6 +35,6 @@ spec:
           - Include @coraza.conf
           - SecRuleEngine On
           - SecResponseBodyAccess Off
-          - SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.paranoia_level=1"
+          - SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.blocking_paranoia_level=1"
           - Include @crs-setup.conf
           - Include @owasp_crs/*.conf

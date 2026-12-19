@@ -32,9 +32,10 @@ repository, so Phase 5 also needs those hosts brought under GitOps or retired.
 listener `https-developer-portal` are live and `--resolve` against every Envoy NLB
 address returns the portal, but DNS still points at ingress-nginx. The same
 `--resolve` SQLi and XSS probes still return 200 on Envoy and 403 on nginx. The
-replacement is Coraza via the Composer dynamic module, loaded on the shared proxy
-and attached only to the developer-portal HTTPRoute. DNS must not move until that
-live filter returns 403 for those probes.
+replacement is Coraza via the Composer dynamic module, mounted and allow-listed
+on the shared proxy first and attached only to the developer-portal HTTPRoute
+after that proxy roll is healthy. DNS must not move until that live filter
+returns 403 for those probes.
 
 ## Context
 
@@ -118,7 +119,7 @@ the reason the controller was run at `Critical` risk.
 - **Phase 1 — low-risk hosts.** Migrate pact-broker, langfuse, rum-gateway and
   developer-portal. These carry no money path and no auth gate. Developer-portal WAF is
   Coraza via the Composer dynamic module, attached only to that HTTPRoute after the
-  module is loaded on the shared proxy. Cut over through external-dns only after that
+  module is mounted and allow-listed on the shared proxy. Cut over through external-dns only after that
   filter is live and proven, and keep the old Ingress until DNS is observed on the new
   NLB.
 - **Phase 2 — gated tools.** Migrate `admin-ui/tools-gate.yaml` and the
