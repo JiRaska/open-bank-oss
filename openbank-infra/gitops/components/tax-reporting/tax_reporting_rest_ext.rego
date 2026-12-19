@@ -7,7 +7,8 @@
 #   tax.filing.inspect   — GET /api/v1/tax/filings, /overdue, /{period}, /{period}/remittances,
 #                          /export-capability
 #   tax.filing.assemble  — POST /api/v1/tax/filings/{period}/assemble   (OPEN -> ASSEMBLED)
-#   tax.filing.file      — POST /api/v1/tax/filings/{period}/filed      (ASSEMBLED -> FILED)
+#   tax.filing.approve   — POST /api/v1/tax/filings/{period}/approve    (ASSEMBLED -> APPROVED; checker)
+#   tax.filing.file      — POST /api/v1/tax/filings/{period}/filed      (APPROVED -> FILED)
 #
 # Narrow rules here, NOT `rules.yaml: authz.role_action_matrix`: a matrix line is a grant to a
 # MACHINE no policy can veto, because Keycloak service-accounts are classified HUMAN and hold
@@ -42,7 +43,7 @@ allowed_reasons contains "operator-tax-filing-lifecycle" if {
 	input.principal.type == "HUMAN"
 	not principal_is_machine
 	"ROLE_OPERATOR" in input.principal.roles
-	input.action in {"tax.filing.assemble", "tax.filing.file"}
+	input.action in {"tax.filing.assemble", "tax.filing.approve", "tax.filing.file"}
 }
 
 # ---------------------------------------------------------------------------------------

@@ -109,7 +109,7 @@ Every custom Micrometer counter is registered with the `openbank.` prefix (the `
 
 ## Analytics event ids
 
-The onboarding funnel, feedback and credit funnel events now carry a producer-minted UUIDv7 `eventId`. It is minted once per event and serialised into the single body that is sent, so a broker-level resend carries the same id. It is the analytics-sink dedup key: bronze deduplicates on `(aggregate_type, aggregate_id, event_id)`, so a redelivery no longer writes a second row. The field is optional and additive in the events AsyncAPI contract (version 1.1.0). A client-side HTTP retry is a new event and gets a new id. The audit event does not carry one yet.
+The onboarding funnel, feedback and credit funnel events now carry a producer-minted UUIDv7 `eventId`. It is minted once per event and serialised into the single body that is sent, so a broker-level resend carries the same id. It is the analytics-sink dedup key: bronze deduplicates on `(aggregate_type, aggregate_id, event_id)`, so a redelivery no longer writes a second row. The field is optional and additive in the events AsyncAPI contract (version 1.1.0). A client-side HTTP retry is a new event and gets a new id. The customer audit event carries a producer-minted `eventId` as well (audit-service uses it as the entry id); it is a flat body described by the `AuditEvent` schema (contract version 1.3.0).
 
 ## Deploy / release
 

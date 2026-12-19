@@ -19,9 +19,11 @@ import com.openbank.account.application.usecase.ProductShadowSources
 import com.openbank.account.domain.model.ShadowLegacyOpening
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
+import com.openbank.libs.productrevision.ConsumerIrSignatureVerifier
 import com.openbank.libs.productrevision.HmacIrSigner
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.IrSigningException
+import com.openbank.libs.productrevision.LocalMlDsaIrSigner
 import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
@@ -392,5 +394,28 @@ class ProductShadowServiceTest {
             ).isEqualTo(1.0)
         }
         assertThat(registry.find(ProductShadowRecorder.DIVERGED).counter()).isNull()
+    }
+
+    /** ADR-0403 D5 (#18533): the service itself must hand the stored ML-DSA half to the verifier. */
+    @Test
+    fun `a dual-required revision is compared with its ML-DSA half and refused without it`() {
+        val v2 = HmacIrSigner(ShadowFixtures.SECRET.toByteArray(), "v2")
+        val mlDsa = LocalMlDsaIrSigner("ml-dsa")
+        val verifier = ConsumerIrSignatureVerifier(mapOf("v2" to v2), mapOf("ml-dsa" to mlDsa.publicKey), setOf("v2"))
+        fun dual(id: String, withHalf: Boolean): StoredRevisionIr {
+            val stored = ShadowFixtures.signed(id)
+            val identity = stored.identity!!
+            return stored.copy(
+                signature = v2.sign(identity),
+                mlDsa = if (withHalf) mlDsa.signMlDsa(identity) else null,
+            )
+        }
+        fun outcome(withHalf: Boolean): String {
+            val world = World(ShadowFixtures.opening())
+            drain(service(world, { id -> dual(id, withHalf) }, verifier))
+            return world.completed.values.single().outcome
+        }
+        assertThat(outcome(withHalf = true)).isEqualTo("AGREED")
+        assertThat(outcome(withHalf = false)).isEqualTo("VERIFICATION_FAILED")
     }
 }

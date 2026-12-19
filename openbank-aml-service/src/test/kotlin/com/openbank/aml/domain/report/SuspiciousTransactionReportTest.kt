@@ -69,6 +69,30 @@ class SuspiciousTransactionReportTest {
     }
 
     @Test
+    fun `a FAU receipt hash is stored lower-case and a malformed one is refused`() {
+        val approved = draft().approve("bob", t0.plusSeconds(60))
+        val hash = "AB".repeat(32)
+        val filed = approved.recordFiling(
+            "FAU-2026-1",
+            t0.plusSeconds(600),
+            "carol",
+            t0.plusSeconds(900),
+            outcome,
+            hash,
+        )
+        assertThat(filed.filingReceiptSha256).isEqualTo("ab".repeat(32))
+        assertThat(
+            approved.recordFiling("FAU-2026-1", t0.plusSeconds(600), "carol", t0.plusSeconds(900), outcome)
+                .filingReceiptSha256,
+        ).isNull()
+        listOf("", "abc", "g".repeat(64), "a".repeat(63), "a".repeat(65)).forEach { bad ->
+            assertThatThrownBy {
+                approved.recordFiling("FAU-2026-1", t0.plusSeconds(600), "carol", t0.plusSeconds(900), outcome, bad)
+            }.describedAs(bad).isInstanceOf(IllegalArgumentException::class.java)
+        }
+    }
+
+    @Test
     fun `a draft or an approved report can be withdrawn with an outcome, a closed one cannot`() {
         val withdrawn = draft().withdraw("alice", t0.plusSeconds(60), outcome)
         assertThat(withdrawn.state).isEqualTo(ReportState.WITHDRAWN)

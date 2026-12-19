@@ -344,6 +344,10 @@ class PanacheStatutoryReturnHistoryRepository(private val objectMapper: ObjectMa
         return entities.map { it.toHeader() }
     }
 
+    override suspend fun allHeaders(): List<StatutoryReturn> = Panache.withSession {
+        find("order by periodEnd desc, returnCode asc, entityId asc, revision desc").list()
+    }.awaitSuspending().map { it.toHeader() }
+
     override suspend fun revisions(
         catalogueId: String,
         returnCode: String,
