@@ -6,7 +6,6 @@ package com.openbank.sepa.integration
 
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
-import com.github.tomakehurst.wiremock.client.WireMock.okJson
 import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
@@ -19,11 +18,16 @@ import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
 import com.openbank.sepa.infrastructure.client.ClearingSimulatorClient
 import com.openbank.sepa.infrastructure.client.SchemeGatewayAdapter
+import io.mockk.every
+import io.mockk.mockk
 import io.quarkus.oidc.client.OidcClient
+import io.quarkus.oidc.client.Tokens
 import io.quarkus.rest.client.reactive.QuarkusRestClientBuilder
 import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
 import io.smallrye.faulttolerance.api.CircuitBreakerMaintenance
+import io.smallrye.mutiny.Uni
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
 import kotlinx.coroutines.runBlocking
@@ -34,8 +38,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.net.ServerSocket
 import java.net.URI
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * #19423: what the scheme receives when the call fails, counted at the server behind the real REST client
@@ -67,11 +73,6 @@ class SchemeGatewaySingleTransmissionIT {
     @AfterEach
     fun restore() {
         breakers.resetAll()
-        server.stubFor(
-            post(urlEqualTo(TOKEN_PATH)).willReturn(
-                okJson("""{"access_token":"test-token","token_type":"Bearer","expires_in":300}"""),
-            ),
-        )
         ClearingSimulatorWireMockResource.stubSettle()
     }
 
@@ -98,24 +99,22 @@ class SchemeGatewaySingleTransmissionIT {
 
     @Test
     fun `a missing service token is retried and reported as not sent`() {
-        server.stubFor(post(urlEqualTo(TOKEN_PATH)).willReturn(aResponse().withStatus(500)))
+        val requested = tokens(Uni.createFrom().failure(IllegalStateException("no token")))
         assertThat(failure().requestLeftThisProcess).isFalse()
         assertThat(received(TRANSFER_PATH)).isZero()
-        assertThat(received(TOKEN_PATH)).isGreaterThanOrEqualTo(ATTEMPTS)
+        assertThat(requested.get()).isEqualTo(ATTEMPTS)
     }
 
     /** The token arrives after the call timed out. The abandoned attempt must not send with it. */
     @Test
     fun `a token slower than the timeout sends nothing, not even when it arrives`() {
-        server.stubFor(
-            post(urlEqualTo(TOKEN_PATH)).willReturn(
-                okJson("""{"access_token":"late-token","token_type":"Bearer","expires_in":300}""")
-                    .withFixedDelay(SLOWER_THAN_TIMEOUT_MS),
-            ),
+        val lateToken = mockk<Tokens> { every { accessToken } returns "late-token" }
+        val requested = tokens(
+            Uni.createFrom().item(lateToken).onItem().delayIt().by(Duration.ofMillis(SLOWER_THAN_TIMEOUT_MS.toLong())),
         )
         assertThat(failure().requestLeftThisProcess).isFalse()
         Thread.sleep(LATE_TOKEN_WAIT_MS)
-        assertThat(received(TOKEN_PATH)).isEqualTo(1)
+        assertThat(requested.get()).isEqualTo(1)
         assertThat(received(TRANSFER_PATH)).isZero()
     }
 
@@ -136,6 +135,19 @@ class SchemeGatewaySingleTransmissionIT {
         val unreachable = SchemeGatewayAdapter(client, ownBankBic = "OPBKCZ22", oidcClient = oidcClients)
             .also { it.self = it }
         assertThat(failure(unreachable).requestLeftThisProcess).isFalse()
+    }
+
+    /** Replaces the token source for one test and counts how often the gateway asked it. */
+    private fun tokens(answer: Uni<Tokens>): AtomicInteger {
+        val requested = AtomicInteger()
+        val client = mockk<OidcClient> {
+            every { getTokens() } answers {
+                requested.incrementAndGet()
+                answer
+            }
+        }
+        QuarkusMock.installMockForType(client, OidcClient::class.java)
+        return requested
     }
 
     private fun scheme(response: ResponseDefinitionBuilder) {
@@ -165,7 +177,6 @@ class SchemeGatewaySingleTransmissionIT {
 
     private companion object {
         const val TRANSFER_PATH = ClearingSimulatorWireMockResource.CREDIT_TRANSFERS_PATH
-        const val TOKEN_PATH = "/token"
         const val SLOWER_THAN_TIMEOUT_MS = 6_500
         const val LATE_TOKEN_WAIT_MS = 3_000L
         const val ATTEMPTS = 3
