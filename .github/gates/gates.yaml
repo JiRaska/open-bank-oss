@@ -2910,13 +2910,24 @@ gates:
     name: "offline audit-anchor verifier self-test (ADR-0031 D5)"
     group: security
     mode: enforced
-    min_subjects: 31   # 13 verifier cases + 18 live-wrapper/deployment regression tests
+    min_subjects: 62   # 23 verifier cases + 39 live-path tests (14 drive the workflow's own steps with curl/aws mocked)
+    budget_seconds: 120   # includes the hash-pinned venv install of the ML-DSA backend
     rationale: "The offline anchor verifier is the only D5 control an auditor can run without trusting the bank, and nothing in CI can exercise it against production data; its rejection paths would otherwise be code that has never run, so a tool whose only observed behaviour is VERIFIED would read as tamper-evidence while being decoration — and the party it misleads is a regulator rather than a developer."
     review_after: "2027-02-21"
+    # ADR-0403 D5: the dual-anchor cases FAIL without an ML-DSA backend, so the gate provisions
+    # the same hash-pinned requirements the live workflow uses (system site-packages kept for
+    # PyYAML; the venv's pinned cryptography shadows the system copy).
     run: |
-      offline="$(python3 .github/scripts/verify-audit-anchors.py --self-test)"
+      venv="${RUNNER_TEMP:-/tmp}/anchor-verifier-venv"
+      log="${RUNNER_TEMP:-/tmp}/anchor-verifier-install.log"
+      rm -rf "$venv"
+      python3 -m venv --system-site-packages "$venv" >"$log" 2>&1 \
+        && "$venv/bin/python" -m pip install --quiet --require-hashes --only-binary=:all: \
+          -r .github/workflows/requirements/audit-anchor-verifier.txt >>"$log" 2>&1 \
+        || { echo "::error::ML-DSA backend install failed — pip said:"; cat "$log"; exit 1; }
+      offline="$("$venv/bin/python" .github/scripts/verify-audit-anchors.py --self-test)"
       printf '%s\n' "$offline"
-      live="$(python3 .github/scripts/test-audit-anchor-attestation.py)"
+      live="$("$venv/bin/python" .github/scripts/test-audit-anchor-attestation.py)"
       printf '%s\n' "$live"
       offline_n="$(printf '%s\n' "$offline" | sed -n 's/^SUBJECTS=\([0-9][0-9]*\).*/\1/p' | tail -1)"
       live_n="$(printf '%s\n' "$live" | sed -n 's/^SUBJECTS=\([0-9][0-9]*\).*/\1/p' | tail -1)"
@@ -6675,7 +6686,7 @@ gates:
     min_subjects: 150   # 235 panel queries across 27 dashboards today (2026-08-19)
     rationale: "A panel over a metric nothing emits renders 'No data', which is indistinguishable from a metric that is merely quiet — so nobody opening the dashboard can tell it is broken."
     review_after: "2027-02-19"
-    selftest_inputs: [".github/scripts/check-dashboard-metric-emitted.py"]
+    selftest_inputs: [".github/scripts/check-dashboard-metric-emitted.py", ".github/scripts/metricsrc.py", "openbank-infra/gitops/components/party/clamav-health.yaml"]
     selftest: |
       python3 .github/scripts/check-dashboard-metric-emitted.py --selftest
     selftest_expect: pass
@@ -6736,7 +6747,7 @@ gates:
     min_subjects: 80   # 115 alert rules in gitops PrometheusRule CRs today (2026-08-19)
     rationale: "A critical money-path alert that cannot fire reads exactly like a healthy one; nothing in Prometheus, promtool or Alertmanager distinguishes them."
     review_after: "2027-02-19"
-    selftest_inputs: [".github/scripts/check-alert-metric-emitted.py"]
+    selftest_inputs: [".github/scripts/check-alert-metric-emitted.py", ".github/scripts/metricsrc.py", "openbank-infra/gitops/components/party/clamav-health.yaml"]
     selftest: |
       python3 .github/scripts/check-alert-metric-emitted.py --selftest
     selftest_expect: pass

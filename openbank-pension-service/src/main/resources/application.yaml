@@ -186,8 +186,9 @@ openbank:
         checks-accept: false
         default-value: "0"
     # #12378: the provider's own accounts. Deliberately NO defaults: an unconfigured deployment
-    # refuses every mandate / payout (PaymentRailRefusedException) instead of paying from, or
-    # collecting into, an account nobody designated.
+    # refuses every mandate (PaymentRailRefusedException) and holds every payout
+    # (PaymentRailNotConfiguredException, retried) instead of paying from, or collecting into, an
+    # account nobody designated.
     payments:
       collection:
         iban: ${OPENBANK_PENSION_COLLECTION_IBAN:}

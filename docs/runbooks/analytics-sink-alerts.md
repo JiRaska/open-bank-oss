@@ -39,6 +39,8 @@ party-bearing event with no party. These never reach a Kafka DLQ and consumer la
 1. Read `dead_letter_events.error` for the new rows.
 2. Fix the producer (usually an unknown or newer schema, or a missing party id).
 3. Replay `raw_payload` through the normal mapping path.
+   For a message that could not be parsed it holds only the topic, partition, offset and size (`bytes=`): read
+   the message from the source topic while that is retained.
 
 The gauge is per process and resets on restart; the alert stays up about 30 minutes after a new
 record on a running pod, and about 10 minutes when the record was already there at the pod's first

@@ -7,7 +7,7 @@
     "observed_gate_ids": 204
   },
   "allowed": {
-    "missing_budget_seconds": 157,
+    "missing_budget_seconds": 156,
     "missing_min_subjects": 2
   },
   "known": {

@@ -4,13 +4,16 @@
 
 package com.openbank.pension.application.exit.workflow
 
+import com.openbank.pension.application.exit.AnnuityPaymentUnresolvedException
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
 import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowOptions
 import io.temporal.testing.TestWorkflowEnvironment
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -80,6 +83,22 @@ class ExitWorkflowsTest {
             activities.payoutSingle("p1")
             activities.payoutComplete("p1")
         }
+    }
+
+    /** #19354: the type decides. A payment that left but is not recorded must reach its next attempt. */
+    @Test
+    fun `an unresolved annuity payment is retried, a plain IllegalStateException is not`() {
+        every { activities.payoutPlan(any()) } returns emptyList()
+        every { activities.payoutSingle("p4") } throws
+            AnnuityPaymentUnresolvedException("not recorded", IllegalStateException("no context")) andThen Unit
+        stub(RegularPayoutWorkflow::class.java, "p-p4").run("p4")
+        verify(exactly = 2) { activities.payoutSingle("p4") }
+        verify(exactly = 1) { activities.payoutComplete("p4") }
+
+        every { activities.payoutSingle("p5") } throws IllegalStateException("refused")
+        assertThatThrownBy { stub(RegularPayoutWorkflow::class.java, "p-p5").run("p5") }
+            .isInstanceOf(WorkflowFailedException::class.java)
+        verify(exactly = 1) { activities.payoutSingle("p5") }
     }
 
     @Test

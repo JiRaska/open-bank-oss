@@ -159,14 +159,19 @@ spec:
               value: http://localhost:8181
             - name: AUTHZ_ENFORCE
               value: "false"
+            # Synthetic product IR savings deposit for the ADR-0352 shadow evidence (#19025). The seeder
+            # creates a draft only; a human checker publishes it. The file ships in the image, so an
+            # image without it does not start.
+            - name: OPENBANK_CATALOG_DEPOSIT_DEFINITIONS
+              value: /catalog-seeds/banking/deposits-sandbox.json
             # ADR-0352 §4: the publish-path signature over an IR-bearing revision's canonical hash.
             # The OpenBao address is declared here so gen-network-policies.py derives the
             # accounts -> vault:8203 egress. MODE=openbao signs with Transit key `product-ir-publish`
             # through this service's kubernetes-auth role (runbook 0027); the application default
             # `disabled` makes publish-ir answer 409. `hmac` refuses to boot in this launch mode.
             # Consumers (phase 3) get verify-only roles.
-            # OpenBao's TLS listener (8203, private CA openbank-ca); 8200 stays plaintext for
-            # ESO and the in-namespace jobs. The CA is the one in this pod's own internal-tls
+            # OpenBao's TLS listener (8203, private CA openbank-ca); since #18710 phase 2 8200 is TLS
+            # too. The CA is the one in this pod's own internal-tls
             # Secret — same ClusterIssuer — and the client trusts ONLY it for this leg.
             - name: CATALOG_IR_SIGNING_MODE
               value: openbao

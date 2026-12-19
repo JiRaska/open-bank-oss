@@ -6,6 +6,7 @@ package com.openbank.domestic.application.usecase
 
 import com.openbank.domestic.application.port.`in`.CreateDomesticPaymentCommand
 import com.openbank.domestic.application.port.`in`.TransitionDomesticPaymentStatusCommand
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.DelegatedSpendBindingRepository
 import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
@@ -139,7 +140,11 @@ class DomesticPaymentServiceTest {
         val command = base.copy(
             initiatorScope = InitiatorScope.Scoped("service-account-openbank-pension", base.debtorAccountId),
         )
-        listOf(UUID.randomUUID(), null).forEach { resolved ->
+        listOf(
+            AccountIdLookup.Found(UUID.randomUUID()),
+            AccountIdLookup.NotFound,
+            AccountIdLookup.Unavailable,
+        ).forEach { resolved ->
             coEvery { accountLookupPort.findAccountIdByIban(any()) } returns resolved
             assertThatThrownBy { runBlocking { service.createPayment(command) } }
                 .isInstanceOf(InitiatorScopeViolationException::class.java)
@@ -160,7 +165,8 @@ class DomesticPaymentServiceTest {
         coEvery { paymentRepository.findByIdempotencyKey("dom-idem-scoped") } returns
             existing.copy(idempotencyKey = "dom-idem-scoped")
 
-        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns command.debtorAccountId
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns
+            AccountIdLookup.Found(command.debtorAccountId)
 
         val result = service.createPayment(command)
 

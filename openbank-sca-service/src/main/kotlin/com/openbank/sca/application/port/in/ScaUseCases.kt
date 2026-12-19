@@ -100,7 +100,28 @@ interface ConsumeScaUseCase {
     suspend fun consume(command: ConsumeScaCommand): ScaChallenge
 }
 
-data class RevokeDeviceCommand(val partyId: UUID, val deviceId: UUID, val actorId: String)
+data class RevokeDeviceCommand(
+    val partyId: UUID,
+    val deviceId: UUID,
+    val actorId: String,
+    /** No default on purpose: every caller of this use case has to say on whose authority it acts. */
+    val mode: RevocationMode,
+    /** The customer's approved step-up challenge. Never read in [RevocationMode.STAFF]. */
+    val challengeId: UUID?,
+)
+
+/** On whose authority a device is revoked. */
+enum class RevocationMode {
+    /** A verified member of staff; staff authorization and four-eyes rules apply, no step-up. */
+    STAFF,
+
+    /**
+     * A customer's own request, relayed by the customer edge. The relaying identity proves nothing
+     * about the customer, so an approved DEVICE_REVOCATION challenge raised for the party, signed by
+     * the party's own credential and bound to the device is mandatory.
+     */
+    CUSTOMER_PROOF,
+}
 
 interface RevokeDeviceUseCase {
     suspend fun revoke(command: RevokeDeviceCommand)
