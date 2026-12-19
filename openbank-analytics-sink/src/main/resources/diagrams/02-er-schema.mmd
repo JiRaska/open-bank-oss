@@ -21,7 +21,7 @@ erDiagram
 
     DEAD_LETTER_EVENTS {
         String content_hash PK "idempotent on content; ReplacingMergeTree key"
-        String raw_payload "original unmasked message"
+        String raw_payload "event body without signed evidence, or the record address"
         String error "mapping / schema failure reason"
         DateTime64_UTC failed_at "TTL 1 year; partition key"
     }
