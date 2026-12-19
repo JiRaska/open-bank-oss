@@ -332,6 +332,30 @@ class BusinessSigningApiIT {
         assertThat(policy().getList<Any>("rules")).hasSize(1)
     }
 
+    @Test
+    fun `a null entry in a proposed policy or signer group is a 400`() {
+        register.joint(entity, 2, alice, bob)
+        val rules = RestAssured.given().contentType(ContentType.JSON)
+            .body("""{"initiatorPartyId":"$alice","rules":[null]}""")
+            .put("/api/v1/entities/$entity/signing-policy")
+        assertThat(rules.statusCode).isEqualTo(HTTP_BAD_REQUEST)
+
+        val members = RestAssured.given().contentType(ContentType.JSON)
+            .body("""{"initiatorPartyId":"$alice","id":"g1","name":"Group","memberPartyIds":["$alice",null]}""")
+            .post("/api/v1/entities/$entity/signer-groups")
+        assertThat(members.statusCode).isEqualTo(HTTP_BAD_REQUEST)
+    }
+
+    @Test
+    fun `a null account in a new portfolio is a 400`() {
+        val response = RestAssured.given().contentType(ContentType.JSON)
+            .header("X-Customer-Party-Id", alice.toString())
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .body("""{"ownerPartyId":"$alice","name":"Portfolio","accountIds":[null]}""")
+            .post("/api/v1/delegation-portfolios")
+        assertThat(response.statusCode).describedAs(response.body.asString()).isEqualTo(HTTP_BAD_REQUEST)
+    }
+
     // ------------------------------------------------------------------ guard: no notification before the initiator signs
 
     @Test

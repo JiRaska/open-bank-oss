@@ -109,6 +109,7 @@ const revenueNav: NavItem[] = [
   { nameCs: 'Úvěry',        nameEn: 'Lending',      href: '/lending',      icon: TrendingUp,    permission: 'payments:view', owner: 'lending' },
   { nameCs: 'Kreditní riziko', nameEn: 'Credit risk', href: '/lending/risk', icon: ShieldAlert, permission: 'lending:risk:view', owner: 'lending' },
   { nameCs: 'Faktoring',    nameEn: 'Factoring',    href: '/factoring',    icon: HandCoins,     permission: 'factoring:view', owner: 'factoring' },
+  { nameCs: 'Přezkumy zamítnutí úvěrů', nameEn: 'Declined credit reviews', href: '/lending/decline-reviews', icon: ShieldAlert, permission: 'lending:decline-review:manage', owner: 'lending' },
   { nameCs: 'Poplatky',     nameEn: 'Fees',         href: '/fees',         icon: Receipt,         permission: 'payments:view', owner: 'product-catalog' },
 ]
 

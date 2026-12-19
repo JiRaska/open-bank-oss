@@ -61,6 +61,7 @@ env:
   AWS_REGION: eu-north-1
   TOFU_VERSION: "1.12.1"
   ENV_DIR: openbank-infra/aws/envs/sandbox-substrate
+  TF_VAR_eks_private_endpoint_only: ${{ vars.SANDBOX_EKS_PRIVATE_ENDPOINT_ONLY || 'false' }}
   PLAN_ROLE: arn:aws:iam::265175468565:role/openbank-ci-tofu-plan-substrate
   APPLY_ROLE: arn:aws:iam::265175468565:role/openbank-ci-tofu-apply-substrate
 

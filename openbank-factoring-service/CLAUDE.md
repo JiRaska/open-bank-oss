@@ -15,8 +15,8 @@ keep an older image. #19283 tracks the adoption. Before it:
 - Scale the database to two instances before the manifests merge. Merging makes the alert rules expect two, and
   the critical alert for a degraded database cluster fires while the sandbox runs one.
 - Configure and prove a database backup.
-- Delete the hand-made PodMonitor `factoring-service`. The fleet monitor covers the namespace, so both together
-  count every request twice.
+- Delete the hand-made PodMonitor `factoring-service` when the manifests merge. From then on the fleet monitor
+  covers the namespace, and both together count every request twice.
 - Scale the old deployment to zero before the first rollout. V3 makes `invoice_key` mandatory and adds operation
   kinds, and the old version can neither write the first nor read the second.
 - On a new cluster create the namespace first. The admin-ui manifests bind a role in it.

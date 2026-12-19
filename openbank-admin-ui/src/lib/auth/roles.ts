@@ -111,6 +111,7 @@ export const PERMISSIONS = {
   "factoring:view":             [ROLES.ADMIN, ROLES.OPERATOR, ROLES.CREDIT_RISK, ROLES.VIEWER],
   "factoring:operate":          [ROLES.ADMIN, ROLES.OPERATOR],
   "factoring:approve":          [ROLES.ADMIN, ROLES.CREDIT_RISK],
+  "lending:decline-review:manage": [ROLES.ADMIN, ROLES.CREDIT_RISK],
   // Balance sheet & risk (#10618). Reads mirror RiskResource/CurveSetResource's class-level
   // @RolesAllowed minus OPERATOR/API — the section belongs to the two departments and ADMIN. The
   // writes mirror the method-level @RolesAllowed on POST /snapshots and POST /curve-sets: FINANCE
@@ -429,6 +430,9 @@ export const PERMISSIONS = {
   // The expert matrix lists every measured certificate by namespace, name and issuer. That
   // is a reconnaissance map of the estate, so it stays with the roles that operate it.
   "keys:expert":              [ROLES.ADMIN, ROLES.OPERATOR],
+  // Which zone holds an open critical, and which CVE in which workload, tells an attacker where
+  // to start: same audience as keys:expert. Everyone else sees only the estate-wide counts.
+  "vulns:detail":             [ROLES.ADMIN, ROLES.OPERATOR],
   // Docs
   "docs:view":                [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER, ROLES.COMPLIANCE, ROLES.PAYMENTS, ROLES.AUDITOR],
   // Settings — demo user is blocked
@@ -451,10 +455,11 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
  * be stricter than `/system` without an exception in a page component.
  *
  * A prefix maps to one permission, or to an OR-set admitting the route with ANY member.
- * Two OR-sets exist today, both ADR-0285 D6: /communication/edit hosts the maker AND
+ * ADR-0285 D6 uses OR-sets for /communication/edit, which hosts the maker AND
  * checker sections of the style editor, and /approvals/communication is the checker's
  * four-eyes workbench — in both, requiring the queue/view permission alone would wall
- * ROLE_COMMS_APPROVER out of the only pages their publish decision lives on.
+ * ROLE_COMMS_APPROVER out of the only pages their publish decision lives on. Credit Risk
+ * also needs to follow the decline review queue's link to application evidence.
  */
 const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[], readonly string[]]> = [
   ['dashboard:view', ['/dashboard']],
@@ -521,6 +526,8 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['lending:compliance:view', ['/lending/compliance-packs']],
   ['lending:risk:view', ['/lending/risk']],
   ['factoring:view', ['/factoring']],
+  ['lending:decline-review:manage', ['/lending/decline-reviews']],
+  [['payments:view', 'lending:decline-review:manage'], ['/lending/applications']],
   ['balance-sheet:view', ['/balance-sheet']],
   ['ledger-backfill:view', ['/balance-sheet/ledger-backfill']],
   ['treasury:view', ['/treasury']],
@@ -538,8 +545,9 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['settlements:view', ['/settlements']],
   // Longest-prefix-wins: beats the bare '/security' system:view entry below.
   ['keys:view', ['/security/keys', '/api/security/keys']],
+  ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings']],
   ['system:view', [
-    '/api/platform-versions', '/api/security/vulns/findings', '/api/finops', '/api/test-intelligence',
+    '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
     '/security', '/system',
   ]],
