@@ -21,7 +21,6 @@
 1 openbank-infra/gitops/components/admin-ui/cost-collector.yaml|alpine/k8s
 2 openbank-infra/gitops/components/admin-ui/tier-classifier.yaml|alpine/k8s
 1 openbank-infra/gitops/components/agent/agent-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/agent/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/agent/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/ai-platform/langfuse-exporter.yaml|library/python
 1 openbank-infra/gitops/components/aml/aml-service.yaml|openpolicyagent/opa
@@ -37,7 +36,6 @@
 1 openbank-infra/gitops/components/apicurio/registry.yaml|apicurio/apicurio-registry-sql
 2 openbank-infra/gitops/components/argocd-sync-verifier/argocd-sync-verifier.yaml|alpine/k8s
 1 openbank-infra/gitops/components/audit/audit-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/audit/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/balances/balance-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/balances/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/balances/redis.yaml|valkey/valkey
@@ -47,7 +45,6 @@
 1 openbank-infra/gitops/components/campaign/campaign-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/campaign/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/case-coordinator/case-coordinator-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/case-coordinator/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/communication/communication-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/communication/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/consent/consent-service.yaml|openpolicyagent/opa
@@ -55,7 +52,6 @@
 1 openbank-infra/gitops/components/consent/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/context/context-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/copilot/copilot-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/copilot/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/customer-edge/customer-edge.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/customer-edge/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/delegation/delegation-service.yaml|openpolicyagent/opa
@@ -79,7 +75,6 @@
 1 openbank-infra/gitops/components/fx-service/fx-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/fx-service/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/fx-service/redis.yaml|valkey/valkey
-2 openbank-infra/gitops/components/gradle-build-cache/gradle-build-cache.yaml|library/nginx
 2 openbank-infra/gitops/components/infra-vuln-scanner/infra-vuln-scanner.yaml|alpine/k8s
 1 openbank-infra/gitops/components/infra-vuln-scanner/infra-vuln-scanner.yaml|anchore/grype
 1 openbank-infra/gitops/components/infra-vuln-scanner/infra-vuln-scanner.yaml|cloudnative-pg/postgresql
@@ -103,17 +98,13 @@
 1 openbank-infra/gitops/components/lending/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/mcp-synthetic-sandbox/workloads/keycloak-db/resources.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/mcp/mcp-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/mcp/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/notifications/notification-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/notifications/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/notifications/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/observability/cronjob-rum-attribute-audit.yaml|curlimages/curl
-1 openbank-infra/gitops/components/observability/goalert.yaml|goalert/goalert
 1 openbank-infra/gitops/components/observability/holmes-rca.yaml|library/python
 1 openbank-infra/gitops/components/observability/ntfy.yaml|binwiederhier/ntfy
 2 openbank-infra/gitops/components/observability/pyrra.yaml|pyrra-dev/pyrra
 1 openbank-infra/gitops/components/onboarding/onboarding-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/onboarding/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/openbank-fetch-broker/fetch-broker.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/party/namespace.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/party/party-service.yaml|openpolicyagent/opa
@@ -144,7 +135,6 @@
 1 openbank-infra/gitops/components/sca/sca-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/sdd/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/sdd/sdd-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/statements/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/statements/statement-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/tax-reporting/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/tax-reporting/tax-reporting-service.yaml|openpolicyagent/opa

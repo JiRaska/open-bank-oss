@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import os
 import re
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +21,9 @@ SHA = re.compile(r"[0-9a-f]{40}")
 # This bounds reconstruction, not a retrospective compliance exemption. Older PR-scoped
 # auto-merge requests must never be presented as approval of their final head SHA.
 LEGACY_CUTOFF = "2026-10-23T19:42:17Z"
+# Same identities the train accepts for its own update-branch merge.
+UPDATER_AUTHORS = ("openbank-branch-updater[bot]", BOT)
+CARRY_CHAIN_MAX = 16
 
 
 def instant(value):
@@ -173,18 +177,25 @@ def app_authorization(pull, repo, github):
                 "headSha": head["sha"], "mergeCommitSha": canonical["merge_commit_sha"],
                 "authorization": authorization,
             }
+        # A verified train update may carry the approval that was recorded on its first
+        # parent. The carried status is then checked with the same workflow proof as an
+        # exact-head decision. Any other missing head status still fails closed.
+        carried = carried_owner_status(canonical, repo, github, merged_at, merger["id"])
+        if carried is not None:
+            relevant = [carried]
         # codex remains SHA-scoped. Other branches need independently observed owner
         # intent AND an immutable supported pre-merge prefix rule, never current-main policy.
-        if not isinstance(head.get("ref"), str) or head["ref"].startswith("codex/"):
+        elif not isinstance(head.get("ref"), str) or head["ref"].startswith("codex/"):
             raise ValueError("no exact-head human authorization before merge")
-        policy = premerge_policy_context(canonical, repo, github, CONTEXT)
-        authorization = pr_request_observation(canonical, repo, owner, github)
-        authorization.update(kind="POLICY_PR_AUTO_MERGE", **policy)
-        return {
-            "mergedByType": "GITHUB_APP", "mergedById": merger["id"],
-            "headSha": head["sha"], "mergeCommitSha": canonical["merge_commit_sha"],
-            "policyAuthorization": authorization,
-        }
+        else:
+            policy = premerge_policy_context(canonical, repo, github, CONTEXT)
+            authorization = pr_request_observation(canonical, repo, owner, github)
+            authorization.update(kind="POLICY_PR_AUTO_MERGE", **policy)
+            return {
+                "mergedByType": "GITHUB_APP", "mergedById": merger["id"],
+                "headSha": head["sha"], "mergeCommitSha": canonical["merge_commit_sha"],
+                "policyAuthorization": authorization,
+            }
     decision = max(relevant, key=lambda item: (instant(item["created_at"]), item.get("id", 0)))
     if (not positive(decision.get("id")) or decision.get("state") != "success"
             or decision.get("description") != f"owner-approved PR #{number}"):
@@ -247,6 +258,151 @@ query($owner:String!,$name:String!,$number:Int!,$cursor:String) {
   }
 }
 """
+
+
+def commit_record(github, repo, sha):
+    """GitHub-resolved commit identity, parents and tree. Unreadable evidence fails closed."""
+    if not SHA.fullmatch(sha or ""):
+        raise ValueError("commit evidence sha is invalid")
+    data = github.get(f"/repos/{repo}/commits/{sha}")
+    if not isinstance(data, dict) or data.get("sha") != sha:
+        raise ValueError("commit evidence is missing")
+    commit = data.get("commit") or {}
+    parents = []
+    for parent in data.get("parents") or []:
+        parent_sha = parent.get("sha") if isinstance(parent, dict) else None
+        if not SHA.fullmatch(parent_sha or ""):
+            raise ValueError("commit parent evidence is invalid")
+        parents.append(parent_sha)
+    tree = ((commit.get("tree") or {}).get("sha"))
+    if not SHA.fullmatch(tree or ""):
+        raise ValueError("commit tree evidence is missing")
+    return {
+        "parents": parents,
+        "author_login": (data.get("author") or {}).get("login"),
+        "committer_login": (data.get("committer") or {}).get("login"),
+        "verified": ((commit.get("verification") or {}).get("verified")),
+        "tree": tree,
+    }
+
+
+def updater_commit(meta):
+    return (isinstance(meta, dict) and len(meta.get("parents") or []) == 2
+            and meta.get("author_login") in UPDATER_AUTHORS
+            and meta.get("committer_login") == "web-flow"
+            and meta.get("verified") is True)
+
+
+def second_parent_on_main(github, repo, second, main_sha):
+    if not SHA.fullmatch(second or "") or not SHA.fullmatch(main_sha or ""):
+        return False
+    comparison = github.get(f"/repos/{repo}/compare/{second}...{main_sha}")
+    return (isinstance(comparison, dict)
+            and (comparison.get("merge_base_commit") or {}).get("sha") == second
+            and comparison.get("status") in ("ahead", "identical"))
+
+
+def recomputed_merge_matches(first, second, tree):
+    """True only when git recomputes the same tree from the two parents.
+
+    Missing objects are fetched once. Any fetch, conflict or mismatch fails closed.
+    """
+    if not all(SHA.fullmatch(value or "") for value in (first, second, tree)):
+        return False
+    cwd = os.getcwd()
+    for sha in (first, second):
+        probe = subprocess.run(["git", "-C", cwd, "cat-file", "-e", sha],
+                               capture_output=True, timeout=30)
+        if probe.returncode == 0:
+            continue
+        token, repo = os.environ.get("GH_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", "")
+        if not token or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo or ""):
+            return False
+        fetched = subprocess.run(
+            ["git", "-C", cwd, "-c", f"http.extraHeader=AUTHORIZATION: bearer {token}",
+             "fetch", "--no-tags", "--depth=1", f"https://github.com/{repo}.git", sha],
+            capture_output=True, timeout=60)
+        if fetched.returncode != 0:
+            return False
+    merged = subprocess.run(["git", "-C", cwd, "merge-tree", "--write-tree", first, second],
+                            capture_output=True, text=True, timeout=30)
+    if merged.returncode != 0:
+        return False
+    computed = (merged.stdout or "").split("\n", 1)[0].strip()
+    return computed == tree
+
+
+def trusted_decision(statuses, merger_id, merged_at):
+    relevant = []
+    for status in statuses or []:
+        if not isinstance(status, dict):
+            raise ValueError("malformed status evidence")
+        if (status.get("context") != CONTEXT
+                or not identity(status.get("creator"), BOT, "Bot", merger_id)):
+            continue
+        if instant(status.get("created_at")) <= merged_at:
+            relevant.append(status)
+    if not relevant:
+        return None
+    return max(relevant, key=lambda item: (instant(item["created_at"]), item.get("id", 0)))
+
+
+def carried_owner_status(pull, repo, github, merged_at, merger_id):
+    """Return the ancestor approval a verified train update may carry, or None.
+
+    The walk uses the same conditions as the train: App authorship, first parent,
+    second parent on main, and a recomputed merge tree. A revoke anywhere on that
+    walk that is newer than the approval refuses the carry.
+    """
+    head = (pull.get("head") or {}).get("sha")
+    ref = (pull.get("head") or {}).get("ref")
+    if not isinstance(ref, str) or not ref.startswith("codex/") or not SHA.fullmatch(head or ""):
+        return None
+    try:
+        main = github.get(f"/repos/{repo}/commits/main")
+        main_sha = main.get("sha") if isinstance(main, dict) else None
+        if not SHA.fullmatch(main_sha or ""):
+            return None
+        chain = [head]
+        current = head
+        while len(chain) < CARRY_CHAIN_MAX:
+            meta = commit_record(github, repo, current)
+            if not updater_commit(meta):
+                break
+            first, second = meta["parents"]
+            if not second_parent_on_main(github, repo, second, main_sha):
+                break
+            if not recomputed_merge_matches(first, second, meta["tree"]):
+                break
+            chain.append(first)
+            current = first
+        if len(chain) < 2:
+            return None
+        approval, revoke = None, None
+        for sha in chain:
+            statuses = github.pages(f"/repos/{repo}/commits/{sha}/statuses")
+            if not isinstance(statuses, list):
+                return None
+            decision = trusted_decision(statuses, merger_id, merged_at)
+            if decision is None:
+                continue
+            if decision.get("state") == "failure" and (revoke is None or (
+                    instant(decision["created_at"]), decision.get("id", 0))
+                    > (instant(revoke["created_at"]), revoke.get("id", 0))):
+                revoke = decision
+            if (sha != chain[0] and decision.get("state") == "success"
+                    and decision.get("description") == f"owner-approved PR #{pull.get('number')}"
+                    and (approval is None or (instant(decision["created_at"]), decision.get("id", 0))
+                         > (instant(approval["created_at"]), approval.get("id", 0)))):
+                approval = decision
+        if approval is None:
+            return None
+        if revoke is not None and (instant(revoke["created_at"]), revoke.get("id", 0)) > (
+                instant(approval["created_at"]), approval.get("id", 0)):
+            return None
+        return approval
+    except (ValueError, KeyError, TypeError, OSError):
+        return None
 
 
 def legacy_authorization(pull, repo, owner, github):
