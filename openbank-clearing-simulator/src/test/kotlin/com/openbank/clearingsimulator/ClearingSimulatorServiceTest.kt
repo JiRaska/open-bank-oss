@@ -8,6 +8,8 @@ import com.openbank.clearingsimulator.application.ClearingSimulatorService
 import com.openbank.clearingsimulator.application.dto.ReturnRequest
 import com.openbank.libs.iso20022.ChargeBearer
 import com.openbank.libs.iso20022.CreditTransferInstruction
+import com.openbank.libs.iso20022.Iso20022ValidationResult
+import com.openbank.libs.iso20022.Iso20022Validator
 import com.openbank.libs.iso20022.Pacs002Reader
 import com.openbank.libs.iso20022.Pacs008Builder
 import com.openbank.libs.iso20022.Pacs008Reader
@@ -120,6 +122,20 @@ class ClearingSimulatorServiceTest {
         assertThat(result.statusReportXml).contains("<TxSts>RJCT</TxSts>")
         assertThat(result.statusReportXml).contains("<Cd>FF01</Cd>")
         assertThat(result.creditNotificationXml).isNull()
+    }
+
+    @Test
+    fun `an XSD valid blank message id is rejected without original references`() {
+        val xml = pacs008Xml("12.34").replace("OB-MSG-0001", " \t ")
+        assertThat(Iso20022Validator.forSchema(Pacs008Builder.SCHEMA_RESOURCE).validate(xml))
+            .isEqualTo(Iso20022ValidationResult.Valid)
+
+        val result = service.clear(xml, now)
+
+        assertThat(result.settled).isFalse()
+        assertThat(result.creditNotificationXml).isNull()
+        assertThat(result.statusReportXml).contains("<TxSts>RJCT</TxSts>", "<Cd>FF01</Cd>")
+            .doesNotContain("<OrgnlGrpInf>", "<OrgnlEndToEndId>", "<OrgnlTxId>")
     }
 
     @Test

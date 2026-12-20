@@ -106,7 +106,10 @@ class ClearingSimulatorService {
      */
     fun clear(pacs008Xml: String, now: Instant = Instant.now(clock)): ClearingResult {
         val received = parseWith(pacs008Xml, pacs008Validator) { reader.read(it) }
-            ?: return ClearingResult(rejectInvalid(now), settled = false, creditNotificationXml = null)
+        // Max35Text admits whitespace, but the parsed message identity is trimmed before it is echoed.
+        if (received == null || received.messageId.isBlank()) {
+            return ClearingResult(rejectInvalid(now), settled = false, creditNotificationXml = null)
+        }
 
         val decision = engine.decide(received)
         val statusReport = buildStatusReport(received, decision, now)
