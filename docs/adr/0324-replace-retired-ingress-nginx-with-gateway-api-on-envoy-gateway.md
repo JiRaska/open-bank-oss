@@ -2,7 +2,7 @@
 date: 2026-09-28
 decision-status: proposed
 delivery-status: partial
-followup: "#11258 — memory, registry and posture-sandbox still resolve to the ingress-nginx NLB, grafana.open-bank.tech is a leftover upsert-only record, cut-over hosts still keep nginx Ingress rollback objects, and Phase 5 cannot delete the controller"
+followup: "#11258 — grafana.open-bank.tech is a leftover upsert-only record, cut-over hosts still keep nginx Ingress rollback objects, and Phase 5 cannot delete the controller"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -47,6 +47,18 @@ and `posture-sandbox.open-bank.tech` still resolve to the ingress-nginx NLB: the
 live Ingresses with no manifest on this branch. `grafana.open-bank.tech` remains a
 leftover upsert-only record with no Ingress. ingress-nginx stays until those hosts
 move or are retired and the rollback Ingresses are removed.
+
+**Delivery audit (2026-12-20, remaining nginx hosts).** `#19461` and `#19566` put
+the Ingresses, HTTPRoutes and listeners `https-memory`, `https-registry` and
+`https-posture-sandbox` under GitOps. Live `--resolve` against every Envoy NLB
+address matched nginx: memory `/` 302, registry `/` 404, registry `/v2/` 200,
+posture `/` 302 to Keycloak, and each certificate fingerprint matched the
+listener Secret. None of those Ingresses enables ModSecurity. This change moves
+`gateway-api-cutover-pending` from the three HTTPRoutes to the three nginx
+Ingresses, so external-dns publishes the hosts from the Gateway. The Ingresses
+stay as the rollback. `grafana.open-bank.tech` remains a leftover upsert-only
+record with no Ingress. ingress-nginx stays until that record is retired and the
+rollback Ingresses are removed.
 
 ## Context
 

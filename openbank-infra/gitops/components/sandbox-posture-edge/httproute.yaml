@@ -2,10 +2,14 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
 # Gateway cutover for posture-sandbox.open-bank.tech (ADR-0324).
-# DNS stays on nginx. The listener https-posture-sandbox attaches only after
-# this ReferenceGrant and the edge Certificate are Ready. The live Ingress
-# sets only ssl-redirect, so the route uses the nginx default 1Mi body cap
-# and 60s timeout.
+# IN DNS since the cutover (2026-12-20): external-dns publishes the host from
+# this route. The nginx Ingress carries
+# external-dns.kubernetes.io/controller: gateway-api-cutover-pending and stays
+# as the rollback. Listener https-posture-sandbox is live. Live --resolve
+# against every Envoy NLB address returned 302 to Keycloak, matching nginx,
+# and the certificate fingerprint matched posture-sso-edge-tls. The Ingress
+# sets only ssl-redirect and does not enable ModSecurity. The route keeps the
+# nginx default 1Mi body cap and 60s timeout.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -47,8 +51,6 @@ kind: HTTPRoute
 metadata:
   name: posture-sso
   namespace: sandbox-posture-poc
-  annotations:
-    external-dns.kubernetes.io/controller: gateway-api-cutover-pending
 spec:
   parentRefs:
     - name: edge

@@ -3,7 +3,7 @@
 #
 # Adopt the live posture-sso-ingress policy and admit the Envoy proxy.
 # The pod port is 4180: Service posture-sso port 80 targets that port.
-# DNS stays on nginx, so the ingress-nginx controller peer stays.
+# The nginx Ingress stays as the rollback, so the ingress-nginx controller peer stays.
 # The file is not named network-policies.yaml: that name is the
 # generator-owned coverage marker, and this policy is hand-adopted.
 apiVersion: networking.k8s.io/v1
