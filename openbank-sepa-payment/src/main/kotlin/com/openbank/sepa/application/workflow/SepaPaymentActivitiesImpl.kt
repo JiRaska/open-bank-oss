@@ -281,7 +281,7 @@ open class SepaPaymentActivitiesImpl(
         }
         val answer = if (outcome.accepted) SchemeVerdict.ACCEPTED else SchemeVerdict.REJECTED
         recordAnswer(payment.id, claimedAt, answer, outcome.reasonCode)
-        return applyAnswer(payment, answer, outcome.reasonCode, dueAt = null)
+        return applyAnswer(payment, answer, outcome.reasonCode, dueAt = claimedAt)
     }
 
     private suspend fun notClaimed(paymentId: UUID): SepaPaymentStatus {
@@ -350,8 +350,8 @@ open class SepaPaymentActivitiesImpl(
      * ADR-0108: persist PROCESSING, call transaction-service to book funds, then advance to COMPLETED.
      * Fail-open: if settlement is unavailable the payment stays in PROCESSING for retry.
      *
-     * [recordedDueAt] is set when an acceptance recorded earlier is finished now: the debit has been due
-     * since the submission, so the booking clock and the value date start there and not at the recovery.
+     * [recordedDueAt] pins the booking clock and value date to the durable submission time. Finishing
+     * immediately or after recovery must use the same date, even if acceptance crosses midnight.
      */
     private suspend fun settleAfterAcceptance(
         payment: SepaPayment,

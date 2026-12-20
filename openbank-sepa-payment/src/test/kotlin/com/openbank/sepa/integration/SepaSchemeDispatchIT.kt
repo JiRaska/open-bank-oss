@@ -6,6 +6,9 @@ package com.openbank.sepa.integration
 
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.iso20022.Pacs002Builder
+import com.openbank.libs.iso20022.PaymentStatus
+import com.openbank.libs.iso20022.PaymentStatusReport
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
@@ -24,10 +27,18 @@ import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
 import com.openbank.sepa.domain.model.SepaRejectReason
+import com.openbank.sepa.infrastructure.client.ClearingSimulatorClient
+import com.openbank.sepa.infrastructure.client.SchemeGatewayAdapter
 import com.openbank.sepa.it.PostgresRedisTestResource
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import io.quarkus.oidc.client.OidcClient
+import io.quarkus.oidc.client.Tokens
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
+import io.smallrye.mutiny.Uni
+import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
@@ -39,6 +50,7 @@ import java.sql.SQLException
 import java.time.Clock
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
@@ -82,6 +94,60 @@ class SepaSchemeDispatchIT {
     private val bookings = AtomicInteger()
 
     // ---- a write that fails after the scheme answered ----
+
+    @Test
+    fun `a normal acceptance pins the booking date to the claim even across midnight`() {
+        val id = validatedPayment()
+        val claim = NOW.minusSeconds(1)
+        val clock = mockk<Clock> {
+            every { instant() } returnsMany listOf(claim, NOW)
+        }
+
+        assertThat(attempt(id, clock) { ACCEPTED }).isEqualTo(SepaPaymentStatus.COMPLETED)
+        assertThat(column(id, "booking_first_due_at")).isEqualTo(column(id, "scheme_dispatched_at"))
+        assertThat(bookings).hasValue(1)
+    }
+
+    @Test
+    fun `a final scheme answer with no original end to end id leaves the claim held`() {
+        assertUncorrelatedAnswerHeld(null)
+    }
+
+    @Test
+    fun `a final scheme answer for another transfer leaves the claim held`() {
+        assertUncorrelatedAnswerHeld("another-transfer")
+    }
+
+    private fun assertUncorrelatedAnswerHeld(originalEndToEndId: String?) {
+        val id = validatedPayment()
+        val xml = Pacs002Builder().build(
+            PaymentStatusReport(
+                messageId = "uncorrelated-status",
+                creationDateTime = OffsetDateTime.now(ZoneOffset.UTC),
+                originalEndToEndId = originalEndToEndId,
+                originalTransactionId = null,
+                status = PaymentStatus.ACSC,
+            ),
+        )
+        val client = mockk<ClearingSimulatorClient> {
+            every { submitCreditTransfer(any(), any()) } returns Uni.createFrom().item(xml)
+        }
+        val oidcClient = mockk<OidcClient> {
+            every { tokens } returns Uni.createFrom().item(mockk<Tokens> { every { accessToken } returns "test-token" })
+        }
+        val clients = mockk<Instance<OidcClient>> { every { get() } returns oidcClient }
+        val adapter = SchemeGatewayAdapter(client, ownBankBic = "OPBKCZ22", oidcClient = clients).also { it.self = it }
+
+        val first = attempt(id) { payment -> adapter.submit(payment) }
+        val retry = attempt(id) { ACCEPTED }
+
+        assertThat(listOf(first, retry)).containsOnly(SepaPaymentStatus.VALIDATED)
+        assertHeld(id)
+        assertThat(submissions).hasValue(1)
+        assertThat(bookings).hasValue(0)
+        assertThat(announced(id)).isEmpty()
+        verify(exactly = 1) { client.submitCreditTransfer(any(), any()) }
+    }
 
     @Test
     fun `a failed write after acceptance is finished by the next attempt without a second submission`() {
@@ -364,10 +430,13 @@ class SepaSchemeDispatchIT {
         assertThat(column(id, "scheme_verdict")).isNull()
     }
 
-    private fun attempt(id: UUID, scheme: suspend () -> SchemeSubmissionOutcome): SepaPaymentStatus =
-        onWorkerThread { activities(scheme).submitToScheme(id) }
+    private fun attempt(
+        id: UUID,
+        clock: Clock = Clock.systemUTC(),
+        scheme: suspend (SepaPayment) -> SchemeSubmissionOutcome,
+    ): SepaPaymentStatus = onWorkerThread { activities(scheme, clock).submitToScheme(id) }
 
-    private fun activities(scheme: suspend () -> SchemeSubmissionOutcome) = SepaPaymentActivitiesImpl(
+    private fun activities(scheme: suspend (SepaPayment) -> SchemeSubmissionOutcome, clock: Clock) = SepaPaymentActivitiesImpl(
         paymentRepository = payments,
         bookingWrites = bookingWrites,
         bookingQuery = bookingQuery,
@@ -377,7 +446,7 @@ class SepaSchemeDispatchIT {
         schemeGatewayPort = object : SchemeGatewayPort {
             override suspend fun submit(payment: SepaPayment): SchemeSubmissionOutcome {
                 submissions.incrementAndGet()
-                return scheme()
+                return scheme(payment)
             }
         },
         schemeDispatch = schemeDispatch,
@@ -387,7 +456,7 @@ class SepaSchemeDispatchIT {
                 return SettlementOutcome(settled = true, transactionId = UUID.randomUUID())
             }
         },
-        clock = Clock.systemUTC(),
+        clock = clock,
         metrics = metrics,
         schemeSubmissionEnabled = true,
     )
@@ -422,7 +491,7 @@ class SepaSchemeDispatchIT {
                 debtorIban = "DE89370400440532013000", debtorName = "Synthetic payer",
                 creditorIban = "FR1420041010050500013M02606", creditorName = "Synthetic payee",
                 creditorBic = "BNPAFRPPXXX", amount = Money.of("42.50", "EUR"),
-                remittanceInfo = null, endToEndId = "dispatch-$id", rejectReason = null, rejectDetail = null,
+                remittanceInfo = null, endToEndId = id.toString().replace("-", ""), rejectReason = null, rejectDetail = null,
                 submittedAt = now, completedAt = null, createdAt = now, updatedAt = now,
             ),
             message(id, "test.seeded", "{}"),

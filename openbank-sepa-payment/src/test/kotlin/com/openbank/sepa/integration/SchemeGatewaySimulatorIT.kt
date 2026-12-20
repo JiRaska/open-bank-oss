@@ -99,7 +99,7 @@ class SchemeGatewaySimulatorIT {
 
     @Test
     fun `an SCT goes on the wire with service level SEPA and no local instrument`() {
-        ClearingSimulatorWireMockResource.stubSettle()
+        ClearingSimulatorWireMockResource.stubSettle("E2E-IT-SCT-PTI")
 
         runBlocking { schemeGateway.submit(payment(SepaPaymentType.SCT, "E2E-IT-SCT-PTI")) }
 
@@ -109,7 +109,7 @@ class SchemeGatewaySimulatorIT {
 
     @Test
     fun `an SCT_INST goes on the wire with service level SEPA and local instrument INST`() {
-        ClearingSimulatorWireMockResource.stubSettle()
+        ClearingSimulatorWireMockResource.stubSettle("E2E-IT-INST-PTI")
 
         runBlocking { schemeGateway.submit(payment(SepaPaymentType.SCT_INST, "E2E-IT-INST-PTI")) }
 

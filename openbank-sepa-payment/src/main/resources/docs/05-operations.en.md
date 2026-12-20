@@ -182,7 +182,7 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 
 ### Outbound booking clock (#13623)
 
-`openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="SEPA"}` measures the oldest tracked outbound booking obligation, starting with the committed accepted VALIDATED → PROCESSING transition. This is separate from the refund clock. A matched, strictly validated settlement response resolves the marker together with original transaction identity, COMPLETED and its outbox event; pending refund metadata remains intact. Generic status writes cannot clear the obligation or certify settlement.
+`openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="SEPA"}` measures the oldest tracked outbound booking obligation, recorded by the committed accepted VALIDATED → PROCESSING transition. For submissions covered by the dispatch marker, the clock starts at `scheme_dispatched_at`. This is separate from the refund clock. A matched, strictly validated settlement response resolves the marker together with original transaction identity, COMPLETED and its outbox event; pending refund metadata remains intact. Generic status writes cannot clear the obligation or certify settlement.
 
 `openbank_payment_booking_unknown_coverage{rail="SEPA"}` separately counts rows with neither tracked start nor proof whose provenance is unknown, across all business statuses. Historical columns remain NULL without backfill; creation/submission time is not substituted. The tracked age is a lower bound when coverage is incomplete: unknown rows never suppress a known overdue age. Startup is NaN, successfully queried empty tracked set is zero, and query failure keeps the last timestamp aging. Zero age alone is not all-clear when unknown coverage is nonzero.
 
@@ -196,7 +196,7 @@ Re-drive: `submitToScheme` re-enters for a `PROCESSING` payment whose booking cl
 
 SCT vs SCT_INST: the settlement request carries the distinction in `rail` (`SEPA_CT` / `SEPA_INST`), not only in `description`. No fee rule or scheme report reads it from the booking: billing has no rail-keyed fee, transaction-service decides same-day booking by the payee leg and not by the rail (`SettlementScope`), and clearing-service keeps its own rail enum. On the wire the pacs.008 that `SchemeGatewayAdapter` builds carries `PmtTpInf` as the EPC rulebooks require: `SvcLvl/Cd=SEPA` for both types, plus `LclInstrm/Cd=INST` for `SCT_INST`. The mapping is an exhaustive `when` over `SepaPaymentType`, so a new type must choose its own. The clearing simulator validates the block against the shared XSD and reads it (`ReceivedCreditTransfer.isInstant`), but does not decide on it. Instant payments run on `openbank-sepa-instant`, which sends the same `SEPA` + `INST` block.
 
-Automatic re-settlement: because `submitToScheme` re-enters for a held payment, any Temporal retry of that activity (the workflow allows 3 attempts within 10 minutes, e.g. after a worker restart or a timeout following the PROCESSING write) now calls settlement again on its own. The key stays the same and the value date is pinned to the acceptance date (`booking_first_due_at`), so the request is identical to the first attempt. Each such attempt is counted in `openbank_payment_unsettled_total` if it does not settle.
+Automatic re-settlement: because `submitToScheme` re-enters for a held payment, any Temporal retry of that activity (the workflow allows 3 attempts within 10 minutes, e.g. after a worker restart or a timeout following the PROCESSING write) now calls settlement again on its own. The key stays the same and the value date is pinned to the recorded booking due date (`booking_first_due_at`), so the request is identical to the first attempt. Each such attempt is counted in `openbank_payment_unsettled_total` if it does not settle.
 
 ## Client certificate reload (outbound mTLS)
 
@@ -213,12 +213,12 @@ Payment activities run on Temporal threads and read and write the database on a 
 
 ### One submission per payment (#19423)
 
-The activity commits `scheme_dispatched_at` before it calls the scheme. An attempt that finds it does not submit again.
+The activity commits `scheme_dispatched_at` before it calls the scheme. An attempt that finds it does not submit again. A final answer must identify the submitted payment by its original end-to-end ID. On acceptance, the same recorded dispatch time pins the booking clock and value date for the first write and any recovery.
 
 | What happened | Result |
 |---|---|
 | No connection, no service token, or an open circuit breaker | Nothing left. The marker is cleared, the payment stays `VALIDATED` and can be sent later. |
-| Timeout, reset, HTTP error, unreadable answer, or an answer without a final status (`RCVD`, `ACSP`) | The scheme may have it. The payment is held in `VALIDATED`. |
+| Timeout, reset, HTTP error, unreadable or uncorrelated answer, or an answer without a final status (`RCVD`, `ACSP`) | The scheme may have it. The payment is held in `VALIDATED`. |
 | The scheme answered and the status write failed | The answer is stored in `scheme_verdict`. The next attempt finishes the payment without calling the scheme. |
 | The scheme answered and no write succeeded, or the worker stopped | The payment is held in `VALIDATED`. |
 | A second attempt runs at the same time | It loses the claim and does not submit. |

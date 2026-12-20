@@ -150,7 +150,7 @@ Soubor `build.gradle.kts` této služby neuvádí závislosti, které sdílí ka
 
 ### Hodiny nevyřízeného interního bookingu (#13623)
 
-`openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="SEPA"}` měří stáří nejstarší sledované povinnosti zaúčtovat odchozí platbu. Čas vzniká ve stejném commitu jako přijatý přechod VALIDATED → PROCESSING před voláním poskytovatele. Refund má samostatné hodiny. Pouze validovaná odpovídající settlement odpověď uloží důkaz spolu s původním transaction ID, stavem COMPLETED a outbox událostí. Pending refund metadata zůstávají zachována; obecný zápis stavu povinnost nesmaže ani nepotvrdí booking.
+`openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="SEPA"}` měří stáří nejstarší sledované povinnosti zaúčtovat odchozí platbu. Čas se zaznamená ve stejném commitu jako přijatý přechod VALIDATED → PROCESSING před voláním poskytovatele. U platby se značkou odeslání začínají hodiny okamžikem `scheme_dispatched_at`. Refund má samostatné hodiny. Pouze validovaná odpovídající settlement odpověď uloží důkaz spolu s původním transaction ID, stavem COMPLETED a outbox událostí. Pending refund metadata zůstávají zachována; obecný zápis stavu povinnost nesmaže ani nepotvrdí booking.
 
 `openbank_payment_booking_unknown_coverage{rail="SEPA"}` samostatně počítá řádky bez počátku/důkazu s neznámým pokrytím ve všech stavech. Historické hodnoty zůstávají NULL bez backfillu a bez odvozování z createdAt/submittedAt. Sledované stáří je při neúplném pokrytí dolní mez; neznámé řádky nesmějí potlačit známou nevyřízenou platbu. Před prvním úspěšným dotazem je hodnota NaN, úspěšně zjištěná prázdná množina má nulu. Po chybě dotazu stáří posledního časového údaje dále roste. Samotná nula při neznámém pokrytí není potvrzení bezchybného stavu.
 
@@ -164,7 +164,7 @@ Re-drive: `submitToScheme` znovu vstoupí pro platbu v `PROCESSING` s otevřený
 
 SCT vs SCT_INST: požadavek na settlement nese rozlišení v `rail` (`SEPA_CT` / `SEPA_INST`), nejen v `description`. Žádné poplatkové pravidlo ani reporting schématu ho z bookingu nečte: billing nemá poplatek podle railu, transaction-service rozhoduje o zaúčtování týž den podle strany příjemce, ne podle railu (`SettlementScope`), a clearing-service má vlastní enum railů. Na drátě nese pacs.008 z `SchemeGatewayAdapter` blok `PmtTpInf`, jak vyžadují pravidla EPC: `SvcLvl/Cd=SEPA` pro oba typy a navíc `LclInstrm/Cd=INST` pro `SCT_INST`. Mapování je úplný `when` přes `SepaPaymentType`, takže nový typ si musí zvolit vlastní hodnotu. Simulátor clearingu blok validuje proti sdílenému XSD a čte ho (`ReceivedCreditTransfer.isInstant`), ale nerozhoduje podle něj. Okamžité platby běží v `openbank-sepa-instant`, který posílá stejný blok `SEPA` + `INST`.
 
-Automatické opětovné zaúčtování: protože `submitToScheme` znovu vstupuje pro zadrženou platbu, jakýkoli Temporal retry této aktivity (workflow povoluje 3 pokusy během 10 minut, např. po restartu workeru nebo timeoutu po zápisu PROCESSING) teď zavolá settlement sám. Klíč zůstává stejný a datum valuty je pevně dané datem přijetí (`booking_first_due_at`), takže požadavek je stejný jako při prvním pokusu. Každý takový neúspěšný pokus započítá `openbank_payment_unsettled_total`.
+Automatické opětovné zaúčtování: protože `submitToScheme` znovu vstupuje pro zadrženou platbu, jakýkoli Temporal retry této aktivity (workflow povoluje 3 pokusy během 10 minut, např. po restartu workeru nebo timeoutu po zápisu PROCESSING) teď zavolá settlement sám. Klíč zůstává stejný a datum valuty je pevně dané uloženým datem splatného zaúčtování (`booking_first_due_at`), takže požadavek je stejný jako při prvním pokusu. Každý takový neúspěšný pokus započítá `openbank_payment_unsettled_total`.
 
 ## Obnova klientského certifikátu (odchozí mTLS)
 
@@ -181,12 +181,12 @@ Aktivity platby běží na vláknech Temporalu a s databází pracují na Vert.x
 
 ### Každá platba se odešle nejvýš jednou (#19423)
 
-Aktivita před voláním schématu uloží `scheme_dispatched_at`. Pokus, který tuto značku najde, platbu znovu neodešle.
+Aktivita před voláním schématu uloží `scheme_dispatched_at`. Pokus, který tuto značku najde, platbu znovu neodešle. Konečná odpověď musí obsahovat původní end-to-end ID odeslané platby. Po přijetí platby schématem se hodiny bookingu a datum valuty řídí stejným uloženým okamžikem odeslání při prvním zápisu i při obnově.
 
 | Co se stalo | Výsledek |
 |---|---|
 | Spojení se nenavázalo, chybí token služby nebo je otevřený circuit breaker | Nic neodešlo. Značka se smaže, platba zůstane ve stavu `VALIDATED` a lze ji odeslat později. |
-| Timeout, přerušené spojení, chyba HTTP, nečitelná odpověď nebo odpověď bez konečného stavu (`RCVD`, `ACSP`) | Schéma platbu možná má. Platba čeká ve stavu `VALIDATED`. |
+| Timeout, přerušené spojení, chyba HTTP, nečitelná odpověď, odpověď bez odpovídajícího ID platby nebo odpověď bez konečného stavu (`RCVD`, `ACSP`) | Schéma platbu možná má. Platba čeká ve stavu `VALIDATED`. |
 | Schéma odpovědělo a zápis stavu selhal | Odpověď je uložená v `scheme_verdict`. Další pokus platbu dokončí bez volání schématu. |
 | Schéma odpovědělo a neprošel žádný zápis, nebo se zastavil worker | Platba čeká ve stavu `VALIDATED`. |
 | Současně běží druhý pokus | Značku nezíská a platbu neodešle. |

@@ -80,6 +80,9 @@ class SchemeGatewayAdapter(
                 "rail built a non-conforming pacs.008 for payment ${payment.id}"
             }
             val status = statusReader.read(self.submitWithResilience(pacs008, transmission))
+            check(status.originalEndToEndId == payment.endToEndId) {
+                "scheme response does not identify payment ${payment.id}"
+            }
             when (status.status) {
                 PaymentStatus.ACSC -> SchemeSubmissionOutcome(accepted = true, reasonCode = status.reasonCode)
 

@@ -67,11 +67,15 @@ class SchemeGatewayAdapterTest {
         updatedAt = Instant.now(),
     )
 
-    private fun pacs002(status: PaymentStatus, reason: String? = null): String = Pacs002Builder().build(
+    private fun pacs002(
+        status: PaymentStatus,
+        reason: String? = null,
+        originalEndToEndId: String? = "E2E-0001",
+    ): String = Pacs002Builder().build(
         PaymentStatusReport(
             messageId = "SIM-STS-1",
             creationDateTime = OffsetDateTime.now(ZoneOffset.UTC),
-            originalEndToEndId = "E2E-0001",
+            originalEndToEndId = originalEndToEndId,
             originalTransactionId = null,
             status = status,
             reasonCode = reason,
@@ -130,6 +134,24 @@ class SchemeGatewayAdapterTest {
             every { client.submitCreditTransfer(any(), any()) } returns Uni.createFrom().item(pacs002(status))
             assertThat(failure().requestLeftThisProcess).describedAs("$status").isTrue()
         }
+    }
+
+    @Test
+    fun `an answer without the submitted end to end id is held as possibly sent`() {
+        every { client.submitCreditTransfer(any(), any()) } returns
+            Uni.createFrom().item(pacs002(PaymentStatus.ACSC, originalEndToEndId = null))
+
+        assertThat(failure().requestLeftThisProcess).isTrue()
+        verify(exactly = 1) { client.submitCreditTransfer(any(), any()) }
+    }
+
+    @Test
+    fun `an answer for another transfer is held as possibly sent`() {
+        every { client.submitCreditTransfer(any(), any()) } returns
+            Uni.createFrom().item(pacs002(PaymentStatus.RJCT, reason = "AC04", originalEndToEndId = "OTHER-PAYMENT"))
+
+        assertThat(failure().requestLeftThisProcess).isTrue()
+        verify(exactly = 1) { client.submitCreditTransfer(any(), any()) }
     }
 
     @Test

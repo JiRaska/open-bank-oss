@@ -68,17 +68,17 @@ class ClearingSimulatorWireMockResource : QuarkusTestResourceLifecycleManager {
         const val CREDIT_TRANSFERS_PATH = "/api/v1/clearing/credit-transfers"
 
         /** Default: the scheme settles the transfer (`ACSC`). */
-        fun stubSettle() = stubPacs002(PaymentStatus.ACSC, reasonCode = null)
+        fun stubSettle(endToEndId: String = "E2E-IT-0001") = stubPacs002(PaymentStatus.ACSC, reasonCode = null, endToEndId = endToEndId)
 
         /** Re-stub so the scheme rejects with the given ISO 20022 reason code (e.g. `AC04`). */
-        fun stubReject(reasonCode: String) = stubPacs002(PaymentStatus.RJCT, reasonCode)
+        fun stubReject(reasonCode: String) = stubPacs002(PaymentStatus.RJCT, reasonCode, "E2E-IT-0001")
 
-        private fun stubPacs002(status: PaymentStatus, reasonCode: String?) {
+        private fun stubPacs002(status: PaymentStatus, reasonCode: String?, endToEndId: String) {
             val xml = Pacs002Builder().build(
                 PaymentStatusReport(
                     messageId = "SIM-STS-IT",
                     creationDateTime = OffsetDateTime.of(2026, 6, 22, 10, 0, 0, 0, ZoneOffset.UTC),
-                    originalEndToEndId = "E2E-IT-0001",
+                    originalEndToEndId = endToEndId,
                     originalTransactionId = null,
                     status = status,
                     reasonCode = reasonCode,
