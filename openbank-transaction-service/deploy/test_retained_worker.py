@@ -44,7 +44,8 @@ class RetainedWorkerTest(unittest.TestCase):
         self.assertEqual(env["POSTGRES_PASSWORD"], original["spec"]["template"]["spec"]["containers"][0]["env"][0])
         self.assertEqual(container["image"], self.image)
         self.assertEqual(env["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"]["value"], "a" * 64)
-        for key in ["QUARKUS_SCHEDULER_ENABLED", "OPENBANK_OUTBOX_DISPATCH_ENABLED", "OPENBANK_OUTBOX_RETENTION_ENABLED"]:
+        for key in ["QUARKUS_SCHEDULER_ENABLED", "OPENBANK_OUTBOX_DISPATCH_ENABLED",
+                    "OPENBANK_OUTBOX_RETENTION_ENABLED", "QUARKUS_FLYWAY_MIGRATE_AT_START"]:
             self.assertEqual(env[key]["value"], "false")
         self.assertGreaterEqual(pod["terminationGracePeriodSeconds"], 60)
         self.assertEqual(deployment["spec"]["strategy"], {
@@ -103,9 +104,27 @@ class RetainedWorkerTest(unittest.TestCase):
         env = {e["name"]: e for e in pod["containers"][0]["env"]}
         self.assertNotIn("MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED", env)
         self.assertNotIn("QUARKUS_CONFIG_LOCATIONS", env)
-        self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", env)
         self.assertEqual(pod["volumes"], self.source["spec"]["template"]["spec"]["volumes"])
         self.assertEqual([r["kind"] for r in resources], ["Deployment", "NetworkPolicy"])
+
+    def test_no_retained_worker_inherits_startup_migration(self):
+        self.source["spec"]["template"]["spec"]["containers"][0]["env"].append(
+            {"name": "QUARKUS_FLYWAY_MIGRATE_AT_START", "value": "true"})
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy):
+                pod = renderer.render(self.source, self.image, legacy=legacy)[0]["spec"]["template"]["spec"]
+                flyway = [e for e in pod["containers"][0]["env"] if e["name"].startswith("QUARKUS_FLYWAY_")]
+                self.assertEqual(flyway, [{"name": "QUARKUS_FLYWAY_MIGRATE_AT_START", "value": "false"}])
+
+    def test_no_retained_worker_receives_api_only_record_bindings(self):
+        self.source["spec"]["template"]["spec"]["containers"][0]["env"].append(
+            {"name": "OPENBANK_TRANSACTION_RECORD_ONLY_FACTORING_BINDINGS", "value": "CREDIT:synthetic"})
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy):
+                pod = renderer.render(self.source, self.image, legacy=legacy)[0]["spec"]["template"]["spec"]
+                names = [e["name"] for e in pod["containers"][0]["env"]]
+                self.assertIn("POSTGRES_PASSWORD", names)
+                self.assertFalse([n for n in names if n.startswith("OPENBANK_TRANSACTION_RECORD_ONLY_")])
 
     def test_different_images_have_separate_retained_deployments(self):
         a = renderer.render(self.source, self.image)[0]
@@ -229,7 +248,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                 self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_ENABLED"], "true")
                 self.assertEqual(values["OPENBANK_TEMPORAL_TASK_QUEUE"], "openbank-payment-execution")
                 for key in ("QUARKUS_SCHEDULER_ENABLED", "OPENBANK_OUTBOX_DISPATCH_ENABLED",
-                            "OPENBANK_OUTBOX_RETENTION_ENABLED"):
+                            "OPENBANK_OUTBOX_RETENTION_ENABLED", "QUARKUS_FLYWAY_MIGRATE_AT_START"):
                     self.assertEqual(values[key], "false")
                 self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED"],
                                  "false" if legacy else "true")
@@ -238,10 +257,8 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                     self.assertNotIn("MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED", values)
                     self.assertEqual(values["QUARKUS_CONFIG_LOCATIONS"],
                                      "/mnt/legacy-msg-config/override.properties")
-                    self.assertEqual(values["QUARKUS_FLYWAY_MIGRATE_AT_START"], "false")
                 else:
                     self.assertNotIn("QUARKUS_CONFIG_LOCATIONS", values)
-                    self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", values)
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME"],
                                      "payment-execution")
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"], digest)
@@ -260,6 +277,23 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                              for e in self.container(self.rollout).get("env", [])), 1)
         self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", api_env)
 
+    def rerender_message(self):
+        payments = "openbank-infra/gitops/components/payments"
+        render = ("python3 openbank-transaction-service/deploy/render-retained-worker.py "
+                  f"--source {payments}/payments-services.yaml")
+        # The dump drops the comment by which gen-transaction-opa-bundle.sh finds the annotation.
+        marker = "s/(policy-checksum: )[^0-9a-f]?([0-9a-f]+)[^0-9a-f]?$/\\1\"\\2\" # transaction-opa-bundle/"
+        return (
+            "\nThe committed worker manifest differs from the renderer output for the API template. "
+            "For a policy change run .github/scripts/regen-derived.sh, which stamps both files. "
+            "For any other API template change, run from the repository root and review:\n"
+            f"{{ {render} --legacy --image {self.registry}@sha256:{self.legacy_digest}; echo ---; "
+            f"{render} --image {self.registry}@sha256:{self.candidate_digest} "
+            f"--recovery-token {self.candidate_recovery_token}; }} "
+            f"| sed -E '{marker}' "
+            f"> {payments}/transaction-temporal-workers.yaml\n"
+        )
+
     def test_committed_workers_match_renderer_for_current_api_template(self):
         expected = []
         for digest, legacy in ((self.legacy_digest, True), (self.candidate_digest, False)):
@@ -269,7 +303,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                 legacy=legacy,
                 recovery_token=None if legacy else self.candidate_recovery_token,
             ))
-        self.assertEqual(self.worker_documents, expected)
+        self.assertEqual(self.worker_documents, expected, self.rerender_message())
 
     def test_worker_yaml_has_no_aliases_for_security_inventory(self):
         text = (self.repo / "openbank-infra/gitops/components/payments" /
