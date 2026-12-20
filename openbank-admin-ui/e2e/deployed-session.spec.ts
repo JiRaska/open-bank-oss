@@ -70,3 +70,58 @@ for (const screen of MONEY_PATH_SCREENS) {
     })
   }
 }
+
+test.describe('deployed security posture', () => {
+  test.use({ storageState: OPERATOR_STATE })
+  test('public header preserves search and detail renders measured remediation evidence @sandbox-session', async ({ page }) => {
+    const { writes, serverErrors } = watchTraffic(page)
+    await page.setViewportSize({ width: 1280, height: 900 })
+    const response = await page.goto('/security/vulnerabilities')
+    expect(response?.status() ?? 0).toBeLessThan(500)
+    await expect(page.getByRole('heading', { name: /Security posture|Bezpečnostní stav/i })).toBeVisible()
+
+    const badge = page.getByTestId('vuln-posture-badge')
+    const search = page.getByRole('button', { name: /Quick search|Rychlé hledání/i })
+    await expect(badge).toBeVisible()
+    await expect(badge).toContainText(/Public|Veřejné/i)
+    await expect(badge).toHaveAttribute('href', '/security/vulnerabilities?zone=internet')
+    await expect(page.getByTestId('vuln-zone-bar')).toHaveCount(0)
+
+    for (const width of [1280, 1024]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(search).toBeVisible()
+      const a = await search.boundingBox()
+      const b = await badge.boundingBox()
+      expect(a).not.toBeNull()
+      expect(b).not.toBeNull()
+      expect(a!.width).toBeGreaterThanOrEqual(34)
+      expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x)
+    }
+
+    const detailResponse = await page.request.get('/api/security/vulns/findings')
+    expect(detailResponse.ok()).toBeTruthy()
+    const detail = await detailResponse.json()
+    if (detail.summary?.state !== 'ok' && detail.summary?.state !== 'partial') {
+      await expect(page.getByTestId('posture-not-ok')).toBeVisible()
+    } else {
+      const metrics = page.getByRole('region', { name: /Remediation times|Časy nápravy/i })
+      await expect(metrics).toBeVisible()
+      if (detail.remediation) {
+        const row = metrics.getByRole('row').filter({ has: page.getByRole('cell', { name: /^(Verification|Ověření)$/i }) })
+        const cells = row.getByRole('cell')
+        const verify = detail.remediation['30d'].verify
+        await expect(cells.nth(4)).toHaveText(String(verify.sampleCount))
+        await expect(cells.nth(5)).toHaveText(String(verify.missingCount))
+        await metrics.getByRole('combobox').selectOption('90d')
+        await expect(cells.nth(4)).toHaveText(String(detail.remediation['90d'].verify.sampleCount))
+        await expect(cells.nth(5)).toHaveText(String(detail.remediation['90d'].verify.missingCount))
+      } else {
+        await expect(metrics).toContainText(/Fresh aggregate evidence is not yet available|Čerstvá agregovaná evidence zatím není k dispozici/i)
+      }
+
+    }
+
+    expect(serverErrors, 'the screen depends on a failing API').toEqual([])
+    expect(writes, 'the read-only smoke attempted a write').toEqual([])
+  })
+})
