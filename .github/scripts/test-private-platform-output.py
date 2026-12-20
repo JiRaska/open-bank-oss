@@ -64,7 +64,7 @@ class WorkflowOutputTest(unittest.TestCase):
                        GITHUB_WORKSPACE=str(ROOT), GITHUB_STEP_SUMMARY=str(summary),
                        GITHUB_OUTPUT=str(base / "github-output"),
                        ENV_DIR="synthetic", PLAN_SCOPE=scope, EVENT_NAME=event_name)
-            if scope == "admin-ui-evidence" and step_name == "tofu apply (saved plan)":
+            if scope in {"admin-ui-evidence", "runtime-findings"} and step_name == "tofu apply (saved plan)":
                 (base / "tfplan").write_text("synthetic")
                 import hashlib
                 digest = hashlib.sha256(b"synthetic").hexdigest()
@@ -140,6 +140,11 @@ class WorkflowOutputTest(unittest.TestCase):
     def test_targeted_apply_keeps_digest_check(self):
         self.assertEqual(self.invoke("apply", "tofu apply (saved plan)", 0,
                                      "admin-ui-evidence"), 0)
+
+    def test_runtime_findings_targeted_plan_and_apply_are_guarded_and_private(self):
+        self.assertEqual(self.invoke("apply", "tofu plan -out", 0, "runtime-findings"), 0)
+        self.assertNotEqual(self.invoke("apply", "tofu plan -out", 0, "runtime-findings", invalid_plan=True), 0)
+        self.assertEqual(self.invoke("apply", "tofu apply (saved plan)", 0, "runtime-findings"), 0)
 
     def test_missing_masked_configuration_fails_closed(self):
         for job in ("plan", "apply"):
