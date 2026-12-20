@@ -173,6 +173,19 @@ stays, but factoring records the operation as refused and it needs to be resumed
 **Before you remove or change a pair, make sure no factoring accounting work is pending.** Set the value in
 the same rollout as the image that reads it.
 
+## Factoring posting intent rollout
+
+The dedicated `/api/v1/journals/factoring` route records an intent in the ledger before posting and
+checks it in the journal's database transaction. An exact historic replay can reserve the same
+facts; a mismatch must remain refused. The existing generic Factoring writer is still compatible
+and does not use this fence, so this release provides no global date-movement guarantee.
+
+Deploy the ledger route to every pod and verify readiness before migrating the Factoring client to
+it. Do not configure fallback to the generic route. A future date-movement feature additionally
+requires a separately reviewed cutover that retires all unfenced writers and drains old in-flight
+requests. Until then, an operation refused with `ACCOUNTING_DAY_CLOSED` stays refused under its
+original accounting identity and date; do not generate a replacement key to get around the lock.
+
 ## Shared configuration defaults
 
 This service's `application.yaml` does not declare the HTTP security response headers (`quarkus.http.header.*`) or the management interface (`quarkus.management.*`: enabled, port 8085, host 0.0.0.0, root path `/q`). These values come from the fleet defaults in `openbank-libs-runtime/src/main/resources/application.yaml`, which is on every service classpath at a lower precedence than the service's own file. The values are identical to what this service used to declare itself. To change one for this service only, set it in this service's `application.yaml`; the service file takes precedence.

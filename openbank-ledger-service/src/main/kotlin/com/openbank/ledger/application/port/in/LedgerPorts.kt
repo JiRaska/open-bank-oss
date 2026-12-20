@@ -45,6 +45,8 @@ data class PostJournalCommand(
     val origin: com.openbank.ledger.domain.model.JournalOrigin? = null,
     val bookingAttribution: com.openbank.ledger.domain.model.JournalBookingAttribution? = null,
     val branchBookId: UUID? = null,
+    /** Set only by the REST boundary after verifying the dedicated factoring client. */
+    val factoringPosting: Boolean = false,
 )
 
 data class JournalLineRequest(

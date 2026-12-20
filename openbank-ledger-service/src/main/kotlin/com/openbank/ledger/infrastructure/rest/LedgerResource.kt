@@ -18,6 +18,7 @@ import com.openbank.ledger.application.port.`in`.ReplayBookedChangesCommand
 import com.openbank.ledger.application.port.`in`.ReplayBookedChangesResult
 import com.openbank.ledger.application.port.`in`.ReplayBookedChangesUseCase
 import com.openbank.ledger.application.port.`in`.ReverseJournalCommand
+import com.openbank.ledger.application.port.out.FactoringPostingIntent
 import com.openbank.ledger.application.usecase.AccountingClassService
 import com.openbank.ledger.domain.model.AccountCurrencyBalance
 import com.openbank.ledger.domain.model.JournalBookingAttribution
@@ -234,6 +235,27 @@ class LedgerResource(
     }
 
     @POST
+    @Path("/factoring")
+    @RolesAllowed(Roles.API)
+    @Authorize(action = "ledger.create", resource = "")
+    @Operation(summary = "Post a journal through the dedicated Factoring intent")
+    suspend fun postFactoringJournal(
+        request: PostJournalRequest?,
+        @Context requestContext: ContainerRequestContext,
+    ): Response {
+        if (!ServiceAccountIdentity.isPrincipal(callerIdentity, FactoringPostingIntent.PRINCIPAL)) {
+            throw ForbiddenException("Factoring journal intent requires the verified Factoring client")
+        }
+        if (!isSynthetic(
+                requestContext,
+            )
+        ) {
+            throw ForbiddenException("Factoring journal requires a trusted synthetic origin")
+        }
+        return bookJournal(request, synthetic = true, factoringPosting = true)
+    }
+
+    @POST
     @Path("/booked")
     @RolesAllowed(Roles.API)
     @Authorize(action = "ledger.create", resource = "")
@@ -272,6 +294,7 @@ class LedgerResource(
         request: PostJournalRequest?,
         synthetic: Boolean,
         bookingAttribution: JournalBookingAttribution? = null,
+        factoringPosting: Boolean = false,
     ): Response {
         if (ServiceAccountIdentity.verifiedPrincipalName(callerIdentity) ==
             com.openbank.ledger.application.usecase.BillingFeePostingService.BILLING_PRINCIPAL
@@ -284,6 +307,19 @@ class LedgerResource(
         // unattributed closing journal that blocks the year's attestation.
         require(!request.idempotencyKey.startsWith(YearEndResultAllocationPlan.KEY_PREFIX)) {
             "idempotency keys starting with '${YearEndResultAllocationPlan.KEY_PREFIX}' are reserved"
+        }
+        val expectedFactoringOrigin = FactoringPostingIntent.origin(request.transactionId)
+        if (factoringPosting) {
+            if (!FactoringPostingIntent.isReserved(request.idempotencyKey)) {
+                throw ForbiddenException("Factoring journal intent requires a factoring key")
+            }
+            require(FactoringPostingIntent.validKeyLength(request.idempotencyKey)) {
+                "Factoring journal key exceeds its reserved length or has no operation identifier"
+            }
+            val suppliedOrigin = request.origin?.toDomain(FactoringPostingIntent.PRINCIPAL)
+            if (suppliedOrigin != null && suppliedOrigin != expectedFactoringOrigin) {
+                throw ForbiddenException("Factoring journal origin does not match its transaction identity")
+            }
         }
         factoringBindings.requireAllowed(callerIdentity, synthetic) {
             request.requireLines().map { it.side to it.subAccountId }
@@ -300,10 +336,15 @@ class LedgerResource(
             synthetic = synthetic,
             bookingAttribution = bookingAttribution,
             branchBookId = request.branchBookId,
-            origin = request.origin?.let { origin ->
-                check(!callerIdentity.isAnonymous) { "authenticated journal submitter is required" }
-                origin.toDomain(callerIdentity.principal.name)
+            origin = if (factoringPosting) {
+                expectedFactoringOrigin
+            } else {
+                request.origin?.let { origin ->
+                    check(!callerIdentity.isAnonymous) { "authenticated journal submitter is required" }
+                    origin.toDomain(callerIdentity.principal.name)
+                }
             },
+            factoringPosting = factoringPosting,
         )
         val outcome = ledgerUseCase.postJournalWithOutcome(command)
         val entry = outcome.entry

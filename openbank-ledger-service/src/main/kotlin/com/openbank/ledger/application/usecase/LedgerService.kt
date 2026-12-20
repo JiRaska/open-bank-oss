@@ -17,6 +17,8 @@ import com.openbank.ledger.application.port.`in`.ListJournalsQuery
 import com.openbank.ledger.application.port.`in`.PostJournalCommand
 import com.openbank.ledger.application.port.`in`.PostJournalOutcome
 import com.openbank.ledger.application.port.`in`.ReverseJournalCommand
+import com.openbank.ledger.application.port.out.FactoringPostingIntent
+import com.openbank.ledger.application.port.out.FactoringPostingIntentPort
 import com.openbank.ledger.application.port.out.GlAccountRepository
 import com.openbank.ledger.application.port.out.JournalRepository
 import com.openbank.ledger.application.port.out.YearCloseRepository
@@ -64,6 +66,9 @@ class LedgerService(
     /** Field injection keeps the established money-path constructor shape stable for direct tests. */
     @Inject
     lateinit var tracer: Tracer
+
+    @Inject
+    lateinit var factoringIntents: FactoringPostingIntentPort
     // The single constructor is the CDI entry point; tests pass a fixed Clock for deterministic
     // timestamps (ADR-0100 Layer 1).
     //
@@ -107,9 +112,21 @@ class LedgerService(
         // Idempotent replay: a repeated key returns the original entry, never double-posts.
         // Checked BEFORE the period lock so replaying an entry that was legitimately booked while
         // the year was still open stays idempotent even after the year is later attested.
+        val factoring = if (command.factoringPosting) {
+            FactoringPostingIntent.from(command)
+        } else {
+            null
+        }
         journalRepository.findByIdempotencyKey(command.idempotencyKey)?.let {
+            if (factoring != null) {
+                checkConflict(FactoringPostingIntent.from(command.idempotencyKey, it) == factoring) {
+                    "Existing factoring journal differs from the reserved request"
+                }
+                factoringIntents.reserve(factoring)
+            }
             return PostJournalOutcome(it.verifyReplay(command), replayed = true)
         }
+        if (factoring != null) factoringIntents.reserve(factoring)
 
         // Day lock (ADR-0207 D3) runs BEFORE the year check because the day is the tighter
         // constraint: a day already CUTOFF/TIED_OUT/LOCKED refuses a posting even inside an open
@@ -167,6 +184,7 @@ class LedgerService(
             origin = command.origin,
             bookingAttribution = command.bookingAttribution,
             branchBookId = command.branchBookId,
+            factoringPosting = command.factoringPosting,
         ).post()
 
         // Cross-check that we actually validated every account that the entry references.
@@ -206,6 +224,12 @@ class LedgerService(
     }
 
     private fun JournalEntry.verifyReplay(command: PostJournalCommand): JournalEntry {
+        if (command.factoringPosting) {
+            val stored = FactoringPostingIntent.from(command.idempotencyKey, this)
+            checkConflict(stored == FactoringPostingIntent.from(command)) {
+                "Existing factoring journal differs from the reserved request"
+            }
+        }
         checkConflict(synthetic == command.synthetic) { "Idempotency key is bound to a different journal origin" }
         checkConflict(bookingAttribution == command.bookingAttribution) {
             "Idempotency key is bound to a different booking attribution"

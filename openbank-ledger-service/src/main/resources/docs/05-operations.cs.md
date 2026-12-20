@@ -162,6 +162,19 @@ identit. Uložený zápis zůstává, ale factoring operaci eviduje jako odmítn
 **Než dvojici odeberete nebo změníte, ověřte, že ve factoringu nečeká žádná účetní operace.** Hodnotu
 nastavte ve stejném nasazení jako image, který ji čte.
 
+## Nasazení rezervací factoringových zápisů
+
+Vyhrazená cesta `/api/v1/journals/factoring` vytvoří před zápisem rezervaci v ledgeru a zkontroluje ji
+v databázové transakci zápisu. Přesné opakování historického zápisu může rezervovat shodné údaje,
+neshoda zůstává odmítnutá. Stávající obecná factoringová cesta je stále kompatibilní a tuto kontrolu
+nepoužívá, takže tato verze nezaručuje možnost bezpečného globálního posunu účetního data.
+
+Cestu nejprve nasaďte na všechny ledger pody a ověřte jejich připravenost, až pak převeďte klienta
+factoringu. Nenastavujte záložní volání obecné cesty. Budoucí posun data vyžaduje samostatně posouzený
+přechod, který ukončí všechny zapisující procesy bez této kontroly a nechá doběhnout staré požadavky.
+Do té doby zůstává operace s `ACCOUNTING_DAY_CLOSED` odmítnutá pod původní účetní identitou
+a datem; kvůli obcházení uzávěrky nevytvářejte náhradní klíč.
+
 ## Sdílené výchozí konfigurace
 
 Soubor `application.yaml` této služby nedeklaruje bezpečnostní hlavičky HTTP odpovědí (`quarkus.http.header.*`) ani management rozhraní (`quarkus.management.*`: zapnuto, port 8085, host 0.0.0.0, kořenová cesta `/q`). Hodnoty pocházejí z výchozí konfigurace flotily v `openbank-libs-runtime/src/main/resources/application.yaml`, která je na classpath každé služby s nižší prioritou než vlastní soubor služby. Hodnoty jsou shodné s tím, co služba dříve deklarovala sama. Pro změnu jen v této službě nastavte hodnotu v jejím `application.yaml`; soubor služby má přednost.
