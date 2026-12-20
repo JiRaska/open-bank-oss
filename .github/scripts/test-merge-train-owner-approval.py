@@ -540,8 +540,13 @@ class SyntheticClockTest(unittest.TestCase):
 
 
 
+def train_meta(parents, author=None, committer="web-flow", verified=True):
+    return {"parents": list(parents), "author_login": author or train.BRANCH_UPDATER_LOGIN,
+            "committer_login": committer, "verified": verified}
+
+
 class ApprovalChainTest(unittest.TestCase):
-    """Main-update topology preserves revocation bounds, never an ancestor approval."""
+    """A proven train update may carry approval; every other head still needs its own."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -615,17 +620,114 @@ class ApprovalChainTest(unittest.TestCase):
         rows.clear()
         self.assertIsNone(train.owner_decision(gh, ["h1", "h0"]))
 
-    def test_clean_main_update_cannot_inherit_ancestor_approval(self):
+    def carried(self, head, author=None, parents=None):
+        chain = self.chain(head)
+        gh = Mock()
+        gh.app_status_latest.side_effect = lambda sha, _ctx: (1, "success", "owner-approved PR #7") if sha == self.h0 else None
+        gh.commit_meta.side_effect = lambda sha: train_meta(parents or [self.h0, self.main], author)
+        return chain, gh, train.with_owner_decision(gh, {}, chain)
+
+    def test_clean_train_update_carries_the_first_parent_approval(self):
+        self.assertEqual(self.update().returncode, 0)
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        chain, _gh, app = self.carried(head)
+        self.assertEqual(chain, [head, self.h0])
+        self.assertTrue(train.owner_approval_valid(7, "codex/x", app))
+
+    def test_clean_update_without_train_metadata_does_not_carry(self):
+        self.assertEqual(self.update().returncode, 0)
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        gh = Mock(spec=["app_status_latest"])
+        gh.app_status_latest.side_effect = lambda sha, _ctx: (1, "success", "owner-approved PR #7") if sha == self.h0 else None
+        self.assertFalse(train.owner_approval_valid(7, "codex/x", train.with_owner_decision(gh, {}, self.chain(head))))
+
+    def test_foreign_commit_on_top_does_not_carry(self):
+        self.assertEqual(self.update().returncode, 0)
+        head = self.put("extra.md", "x\n", "extra")
+        chain, _gh, app = self.carried(head)
+        self.assertEqual(chain, [head])
+        self.assertFalse(train.owner_approval_valid(7, "codex/x", app))
+
+    def test_wrong_first_parent_does_not_carry(self):
+        self.assertEqual(self.update().returncode, 0)
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        _chain, _gh, app = self.carried(head, parents=["0" * 40, self.main])
+        self.assertFalse(train.owner_approval_valid(7, "codex/x", app))
+
+    def test_one_parent_commit_does_not_carry(self):
+        self.assertEqual(self.update().returncode, 0)
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        _chain, _gh, app = self.carried(head, parents=[self.h0])
+        self.assertFalse(train.owner_approval_valid(7, "codex/x", app))
+
+    def test_second_parent_off_main_does_not_carry(self):
+        self.git("checkout", "-q", "-b", "side", self.main)
+        side = self.put("side.md", "s\n", "not on main")
+        self.git("checkout", "-q", "--detach", self.h0)
+        self.git("merge", "-q", "--no-edit", side)
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        chain, _gh, app = self.carried(head, parents=[self.h0, side])
+        self.assertEqual(chain, [head])
+        self.assertFalse(train.owner_approval_valid(7, "codex/x", app))
+
+    def test_tree_different_from_recomputed_merge_does_not_carry(self):
+        self.assertEqual(self.update().returncode, 0)
+        self.put("smuggled.md", "x\n")
+        self.git("commit", "-q", "--amend", "--no-edit")
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        chain, _gh, app = self.carried(head)
+        self.assertEqual(chain, [head])
+        self.assertFalse(train.owner_approval_valid(7, "codex/x", app))
+
+    def test_hand_resolved_conflict_does_not_carry(self):
+        self.git("checkout", "-q", "main")
+        self.main = self.put("pr.md", "main\n", "main edits the same file")
+        self.assertNotEqual(self.update().returncode, 0)
+        self.put("pr.md", "pr\nmain\n")
+        self.git("commit", "-q", "--no-edit")
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        chain, _gh, app = self.carried(head)
+        self.assertEqual(chain, [head])
+        self.assertFalse(train.owner_approval_valid(7, "codex/x", app))
+
+    def test_merge_not_made_by_the_train_app_does_not_carry(self):
+        self.assertEqual(self.update().returncode, 0)
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        _chain, _gh, app = self.carried(head, author="someone")
+        self.assertFalse(train.owner_approval_valid(7, "codex/x", app))
+
+    def test_gitops_bot_update_carries_the_first_parent_approval(self):
+        self.assertEqual(self.update().returncode, 0)
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        _chain, _gh, app = self.carried(head, author=train.BOT_LOGIN)
+        self.assertTrue(train.owner_approval_valid(7, "codex/x", app))
+
+    def test_unverified_or_foreign_committer_does_not_carry(self):
         self.assertEqual(self.update().returncode, 0)
         head = self.git("rev-parse", "HEAD").stdout.strip()
         chain = self.chain(head)
-        self.assertEqual(chain, [head, self.h0])
-        gh = Mock()
-        gh.app_status_latest.side_effect = lambda sha, _ctx: (1, "success", "owner-approved PR #7") if sha == self.h0 else None
-        app = train.with_owner_decision(gh, {}, chain)
-        self.assertFalse(train.owner_approval_valid(7, "codex/x", app))
+        for meta in (train_meta([self.h0, self.main], verified=False),
+                     train_meta([self.h0, self.main], committer="someone"),
+                     None):
+            gh = Mock()
+            gh.app_status_latest.side_effect = lambda sha, _ctx: (1, "success", "owner-approved PR #7") if sha == self.h0 else None
+            gh.commit_meta.return_value = meta
+            with self.subTest(meta=meta):
+                self.assertFalse(train.owner_approval_valid(7, "codex/x", train.with_owner_decision(gh, {}, chain)))
 
-    def test_final_intent_refuses_ancestor_approval_even_with_derived_chain(self):
+    def test_revoked_approval_does_not_carry(self):
+        self.assertEqual(self.update().returncode, 0)
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        chain = self.chain(head)
+        gh = Mock()
+        rows = {self.h0: (9, "failure", "owner-revoked PR #7")}
+        gh.app_status_latest.side_effect = lambda sha, _ctx: rows.get(sha)
+        gh.commit_meta.side_effect = lambda sha: train_meta([self.h0, self.main])
+        self.assertFalse(train.owner_approval_valid(7, "codex/x", train.with_owner_decision(gh, {}, chain)))
+        rows = {self.h0: (1, "success", "owner-approved PR #7"), head: (2, "failure", "owner-revoked PR #7")}
+        self.assertFalse(train.owner_approval_valid(7, "codex/x", train.with_owner_decision(gh, {}, chain)))
+
+    def test_final_intent_accepts_a_proven_train_update_and_refuses_without_metadata(self):
         self.assertEqual(self.update().returncode, 0)
         head = self.git("rev-parse", "HEAD").stdout.strip()
         gh = Mock(branch="main", repo="owner/repo")
@@ -634,7 +736,14 @@ class ApprovalChainTest(unittest.TestCase):
                               "head": {"sha": head, "ref": "codex/x", "repo": {"full_name": "owner/repo"}},
                               "base": {"ref": "main", "repo": {"full_name": "owner/repo"}}}
         gh.app_status_latest.side_effect = lambda sha, _ctx: (1, "success", "owner-approved PR #7") if sha == self.h0 else None
-        self.assertFalse(train.live_source_intent(gh, 7, head))
+        gh.commit_meta.side_effect = lambda sha: train_meta([self.h0, self.main])
+        self.assertTrue(train.live_source_intent(gh, 7, head))
+        bare = Mock(spec=["pr", "branch", "repo", "app_status_latest", "app_statuses"])
+        bare.branch, bare.repo = "main", "owner/repo"
+        bare.approval_chains = {head: self.chain(head)}
+        bare.pr.return_value = gh.pr.return_value
+        bare.app_status_latest.side_effect = gh.app_status_latest.side_effect
+        self.assertFalse(train.live_source_intent(bare, 7, head))
 
     def test_current_approval_and_current_revoke_apply_after_main_update(self):
         self.assertEqual(self.update().returncode, 0)
