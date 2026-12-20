@@ -56,7 +56,6 @@
 1 openbank-infra/gitops/components/delegation/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/delegation/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/dispute-service/dispute-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/dispute-service/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/dispute-service/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/document-service/document-service-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/document-service/redis.yaml|valkey/valkey
