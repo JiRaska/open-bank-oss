@@ -15,7 +15,6 @@
 1 openbank-infra/gitops/apps/rum-gateway.yaml|otel/opentelemetry-collector-contrib
 1 openbank-infra/gitops/components/accounts/account-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/accounts/postgres.yaml|cloudnative-pg/postgresql
-1 openbank-infra/gitops/components/accounts/product-catalog-db.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/accounts/product-catalog.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/accounts/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/admin-ui/cost-collector.yaml|alpine/k8s
