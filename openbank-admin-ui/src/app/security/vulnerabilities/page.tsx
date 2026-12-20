@@ -105,10 +105,10 @@ function Vulnerabilities() {
   return <AuthGuard permission="vulns:detail"><div style={{ padding: '28px 32px', maxWidth: 1400 }}>
     <PageHeader
       icon={<ShieldAlert size={20} />}
-      title={t('Zranitelnosti v běžícím clusteru', 'Vulnerabilities in the running cluster')}
+      title={t('Bezpečnostní stav', 'Security posture')}
       subtitle={t(
-        'Trivy Operator skenuje každý běžící image. Počítá se každé CVE jednou, bez verdiktů VEX not_affected. Triage a SLA běží ve vex-triage (ADR-0030).',
-        'Trivy Operator scans every running image. Each CVE counts once, minus VEX not_affected verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
+        'Trivy Operator sbírá nálezy z běžících image. Počítá se každé CVE jednou, bez verdiktů VEX not_affected. Triage a SLA běží ve vex-triage (ADR-0030).',
+        'Trivy Operator collects findings from running images. Each CVE counts once, minus VEX not_affected verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
     />
     {failure && <DataUnavailable kind={failure} feature={t('Zranitelnosti v clusteru', 'Cluster vulnerabilities')} lang={language} />}
     {s?.state === 'partial' && s.coverage && <p role="status" data-testid="posture-partial">
@@ -119,7 +119,26 @@ function Vulnerabilities() {
       {s.state === 'stale' ? t('Inventář není čerstvý', 'Inventory is not fresh') : t('Stav není znám', 'Posture unknown')}
       {' '}({s.reason}){s.observedAt ? ` — ${s.observedAt}` : ''}
     </p>}
-    {counted && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0,1fr))', gap: 12, margin: '16px 0' }}>
+    {counted && <section aria-label={t('Veřejná expozice', 'Internet exposure')} style={{ margin: '16px 0' }}>
+      <h2>{t('Veřejná expozice', 'Internet exposure')}</h2>
+      <p>{t('Nálezy v image veřejně dostupných workloadů. Zneužitelnost konkrétní zranitelné funkce vyžaduje samostatné důkazy.',
+        'Findings in images of internet-facing workloads. Exploitability of a vulnerable function requires separate evidence.')}</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+        <StatCard label={t('Veřejné kritické', 'Public Critical')} tone="danger" value={zones && zones.zones[0].scanned > 0 ? `${zones.unplaced || zones.zones[0].scanned < zones.zones[0].running || s.state === 'partial' ? '≥' : ''}${zones.zones[0].counts.critical}` : t('Neznámé', 'Unknown')} />
+        <StatCard label={t('Veřejné vysoké', 'Public High')} tone="warning" value={zones && zones.zones[0].scanned > 0 ? `${zones.unplaced || zones.zones[0].scanned < zones.zones[0].running || s.state === 'partial' ? '≥' : ''}${zones.zones[0].counts.high}` : t('Neznámé', 'Unknown')} />
+        <StatCard label={t('Pokrytí skenu', 'Scan coverage')} value={s.coverage ? `${s.coverage.scanned}/${s.coverage.running}` : t('Neznámé', 'Unknown')} />
+        <StatCard label={t('Rychlost mitigace', 'Time to mitigate')} value={t('Neměřeno', 'Not measured')} />
+      </div>
+      <details style={{ marginTop: 16 }}>
+        <summary>{t('Ochranné vrstvy a jejich ověření', 'Protection layers and evidence')}</summary>
+        <p>{t('Veřejné požadavky mohou procházet vstupní proxy a WAF. Chráněná API vyžadují autentizaci a autorizaci podle daného endpointu. Interní služby podléhají síťové segmentaci.',
+          'Public requests can traverse the edge proxy and WAF. Protected APIs require endpoint-specific authentication and authorization. Internal services are subject to network segmentation.')}</p>
+        <p>{t('Úplné blokující pokrytí všech veřejných tras, účinnost WAF proti konkrétním CVE a čas ověřené opravy zde zatím nejsou měřeny.',
+          'Complete blocking coverage across public routes, WAF effectiveness against individual CVEs, and time to verified remediation are not yet measured here.')}</p>
+      </details>
+      <h2>{t('Celá infrastruktura', 'Entire infrastructure')}</h2>
+    </section>}
+    {counted && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px,1fr))', gap: 12, margin: '16px 0' }}>
       <StatCard label={t('Kritické', 'Critical')} value={`${ge}${s.counts!.critical}`} tone="danger" />
       <StatCard label={t('Vysoké', 'High')} value={`${ge}${s.counts!.high}`} tone="warning" />
       <StatCard label={t('Střední', 'Medium')} value={`${ge}${s.counts!.medium}`} tone="info" />
