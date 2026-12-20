@@ -13,8 +13,9 @@
 #   rescan — separate GitHub OIDC workflow, read primary export, read/write exact
 #            scan cache only, pull immutable bank ECR images read-only.
 #
-# The object is the same gzip the admin UI reads. It is not public: findings
-# describe the running estate. Versioned, so an overwrite stays recoverable.
+# The private object and bounded admin UI projection share one collector observation.
+# The private rescan inventory and all-severity index stay in the restricted object.
+# Versioned so an overwrite stays recoverable.
 # ---------------------------------------------------------------------------
 
 resource "aws_s3_bucket" "vuln_findings" {

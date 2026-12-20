@@ -3,8 +3,9 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 """Read the ADR-0408 runtime findings export that the vuln-findings CronJob writes.
 
-The file is the same gzip JSON admin-ui mounts from ConfigMap infra-vulns:
-version 1, generatedAt, workloads, delta-coded image findings, rows of
+The private export and bounded admin-UI ConfigMap projection come from the same collector.
+The full version-1 export also carries all-severity IDs and exact scan coverage:
+ generatedAt, workloads, delta-coded image findings, rows of
 (CVE, resource, severity, score, fixedVersion).
 
 A missing, unreadable, empty, future-dated or stale file is not an empty estate.

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
-"""Private PoC: scan missing running-image digests once per OCI platform.
+"""Bounded full scan of exact running image digests once per OCI platform.
 
-Reads Kubernetes API JSON (either directly or from saved, private snapshots) and
-an existing findings export. Produces a separate, owner-only evidence file for
-merging into the restricted runtime inventory; never publishes CVE details.
-Registry credentials follow the existing private Docker/credential-helper config.
+Local mode reads Kubernetes API JSON or saved private snapshots. Hosted mode
+reads only the restricted inventory export and previous cache, never cluster
+credentials. Both produce owner-only evidence for the same collector and never
+publish CVE details. Registry credentials are temporary in hosted mode.
 """
 from __future__ import annotations
 
