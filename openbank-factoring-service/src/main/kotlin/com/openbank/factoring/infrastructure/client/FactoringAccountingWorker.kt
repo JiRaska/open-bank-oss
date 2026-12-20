@@ -76,7 +76,8 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
             require(response.status == "POSTED" && response.transactionId == UUID.fromString(operation.transactionId)) {
                 "Ledger response does not prove this posting"
             }
-            state.posted(operation.id, response.id.toString(), response.transactionId.toString())
+            val posted = state.posted(operation.id, response.id.toString(), response.transactionId.toString())
+            requireRecoverable(posted)
             return response.id.toString()
         } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
             throw refusalOrRetry(operation, error, "LEDGER")
@@ -86,6 +87,12 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
     override fun recordJournal(operationId: String, journalId: String): String {
         val operation = state.operation(operationId)
         requireRecoverable(operation)
+        if (operation.journalId != journalId || journalId.isBlank()) {
+            throw ApplicationFailure.newNonRetryableFailure(
+                "Accounting operation has no matching posted journal",
+                REFUSAL_TYPE,
+            )
+        }
         if (operation.status == AccountingStatus.RECORDED) {
             return requireNotNull(state.receivable(operation.receivableId)).status.name
         }
@@ -137,7 +144,11 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
             description = "Factoring ${operation.kind.name.lowercase().replace('_', ' ')} ${operation.aggregateId}",
         )
         val recorded = transactions.record(request).ifNoItem().after(TIMEOUT).fail().await().indefinitely()
-        require(recorded.status == "COMPLETED" && recorded.journalId == UUID.fromString(journalId)) {
+        require(
+            recorded.status == "COMPLETED" &&
+                recorded.journalId == request.journalId &&
+                recorded.id == request.transactionId,
+        ) {
             "Record-only response does not prove the projection"
         }
         return recorded.id.toString()

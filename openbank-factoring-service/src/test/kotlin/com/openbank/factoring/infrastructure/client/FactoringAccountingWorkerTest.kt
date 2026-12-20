@@ -131,6 +131,87 @@ class FactoringAccountingWorkerTest {
     }
 
     @Test
+    fun `late ledger success preserves its proof but a failed operation needs explicit retry to project`() {
+        val operation = approvedFunding()
+        val late = activities(onLedgerSuccess = { service.failAccounting(operation.id, "operator hold") })
+
+        val error = assertThrows(ApplicationFailure::class.java) { late.postJournal(operation.id) }
+        assertTrue(error.isNonRetryable)
+        val stopped = requireNotNull(store.accounting(operation.id))
+        assertEquals(AccountingStatus.FAILED, stopped.status)
+        assertEquals("operator hold", stopped.failure)
+        assertEquals(journalId.toString(), stopped.journalId)
+        assertEquals(1, ledgerCalls.get())
+        assertEquals(0, recordCalls.get())
+        assertThrows(ApplicationFailure::class.java) { late.recordJournal(operation.id, journalId.toString()) }
+        assertEquals(stopped, store.accounting(operation.id))
+        assertEquals(0, recordCalls.get())
+
+        service.retryAccounting(operation.id, "operator", "reconciled-retry")
+        val retry = activities()
+        retry.recordJournal(operation.id, retry.postJournal(operation.id))
+        assertEquals(1, ledgerCalls.get())
+        assertEquals(1, recordCalls.get())
+        assertEquals(AccountingStatus.RECORDED, store.accounting(operation.id)?.status)
+    }
+
+    @Test
+    fun `late record-only success cannot complete an operation stopped during the call`() {
+        val operation = approvedFunding()
+        val posted = activities().postJournal(operation.id)
+        val late = activities(onRecordSuccess = { service.failAccounting(operation.id, "operator hold") })
+
+        val error = assertThrows(ApplicationFailure::class.java) { late.recordJournal(operation.id, posted) }
+        assertTrue(error.isNonRetryable)
+        val stopped = requireNotNull(store.accounting(operation.id))
+        assertEquals(AccountingStatus.FAILED, stopped.status)
+        assertEquals("operator hold", stopped.failure)
+        assertEquals(posted, stopped.journalId)
+        assertNull(stopped.recordOnlyId)
+        assertEquals(ReceivableStatus.FUNDING_PENDING, service.receivable(operation.receivableId).status)
+        assertEquals(1, recordCalls.get())
+    }
+
+    @Test
+    fun `record-only response must identify the exact transaction as well as the journal`() {
+        val operation = approvedFunding()
+        val wrongResponse = activities(recordResponseId = UUID.randomUUID())
+        val posted = wrongResponse.postJournal(operation.id)
+
+        assertThrows(IllegalArgumentException::class.java) { wrongResponse.recordJournal(operation.id, posted) }
+
+        assertEquals(AccountingStatus.POSTED, store.accounting(operation.id)?.status)
+        assertEquals(journalId.toString(), store.accounting(operation.id)?.journalId)
+        assertNull(store.accounting(operation.id)?.recordOnlyId)
+        assertEquals(ReceivableStatus.FUNDING_PENDING, service.receivable(operation.receivableId).status)
+        assertEquals(1, recordCalls.get())
+
+        activities().recordJournal(operation.id, posted)
+        assertEquals(operation.transactionId, store.accounting(operation.id)?.recordOnlyId)
+        assertEquals(AccountingStatus.RECORDED, store.accounting(operation.id)?.status)
+    }
+
+    @Test
+    fun `projection without a matching durable journal proof does not contact transaction service`() {
+        val operation = approvedFunding()
+        val activities = activities()
+        val absent = assertThrows(ApplicationFailure::class.java) {
+            activities.recordJournal(operation.id, journalId.toString())
+        }
+        assertTrue(absent.isNonRetryable)
+        assertEquals(AccountingStatus.PENDING, store.accounting(operation.id)?.status)
+
+        val posted = activities.postJournal(operation.id)
+        val mismatch = assertThrows(ApplicationFailure::class.java) {
+            activities.recordJournal(operation.id, UUID.randomUUID().toString())
+        }
+        assertTrue(mismatch.isNonRetryable)
+        assertEquals(AccountingStatus.POSTED, store.accounting(operation.id)?.status)
+        assertEquals(posted, store.accounting(operation.id)?.journalId)
+        assertEquals(0, recordCalls.get())
+    }
+
+    @Test
     fun `deterministic ledger refusal is failed and never calls record-only`() {
         val operation = approvedFunding()
 
@@ -237,6 +318,9 @@ class FactoringAccountingWorkerTest {
         ledgerFailure: Exception? = null,
         recordFailure: Exception? = null,
         ledgerCommitBeforeFailure: Boolean = false,
+        onLedgerSuccess: (() -> Unit)? = null,
+        recordResponseId: UUID? = null,
+        onRecordSuccess: (() -> Unit)? = null,
     ): FactoringAccountingActivitiesImpl {
         val ledger = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(FactoringLedgerClient::class.java)) {
                 _,
@@ -250,6 +334,7 @@ class FactoringAccountingWorkerTest {
                 Uni.createFrom().failure(ledgerFailure)
             } else {
                 committedLedgerTransactions.add(request.transactionId)
+                onLedgerSuccess?.invoke()
                 Uni.createFrom().item(FactoringJournalResponse(journalId, request.transactionId, "POSTED"))
             }
         } as FactoringLedgerClient
@@ -262,7 +347,10 @@ class FactoringAccountingWorkerTest {
                 Uni.createFrom().failure(recordFailure)
             } else {
                 val request = args[0] as RecordOnlyRequest
-                Uni.createFrom().item(RecordOnlyResponse(request.transactionId, request.journalId, "COMPLETED"))
+                onRecordSuccess?.invoke()
+                Uni.createFrom().item(
+                    RecordOnlyResponse(recordResponseId ?: request.transactionId, request.journalId, "COMPLETED"),
+                )
             }
         } as FactoringRecordOnlyClient
         return FactoringAccountingActivitiesImpl(FactoringAccountingState(store, service), ledger, transactions, config)

@@ -70,8 +70,7 @@ class FactoringAccountingWorkerBackoffTest {
         val healthy = operation.copy(id = "healthy")
         every { store.pendingAccounting() } returns blocked + healthy
         every { workflow.accountingRequested(any(), any()) } answers {
-            if (secondArg<String>() != healthy.id) throw IllegalStateException("workflow unavailable")
-            Unit
+            check(secondArg<String>() == healthy.id) { "workflow unavailable" }
         }
 
         repeat(3) {

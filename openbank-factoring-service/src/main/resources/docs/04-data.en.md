@@ -17,7 +17,11 @@ Only pending or posted operations can resume through recovery signals. Replaying
 operator retry key after the operation has stopped again does not restart a failed operation.
 A new explicit operator retry is required. This protects activities that observe the stopped state
 before making a remote call; an in-flight call that started before the failure may still commit.
-Reconcile before retrying such an operation. Recovery signals that fail also back off so older
+A late matching ledger success records its journal reference while keeping the operation FAILED.
+Completion requires that persisted journal reference and, for customer projection, the original
+transaction identity returned by record-only. An explicit retry is still needed before the
+stopped operation can complete. Reconcile before retrying such an operation. Recovery signals
+that fail also back off so older
 failed dispatches do not block healthy operations behind them.
 
 ## Rollback

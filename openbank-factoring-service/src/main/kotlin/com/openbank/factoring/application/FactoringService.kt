@@ -261,6 +261,22 @@ class FactoringService @Inject constructor(
         store.lockReceivable(requested.receivableId)
         // Fresh under the lock: another attempt may have finished while this one waited.
         val operation = lockAccounting(operationId)
+        conflict {
+            require(operation.journalId == journalId && journalId.isNotBlank()) {
+                "Accounting completion requires its recorded journal proof"
+            }
+            require(recordOnlyId == null || recordOnlyId == operation.transactionId) {
+                "Record-only reference does not match the accounting transaction"
+            }
+            if (operation.status == AccountingStatus.RECORDED) {
+                require(operation.recordOnlyId == recordOnlyId) { "Accounting replay differs from its stored proof" }
+                return@conflict
+            }
+            // An explicit retry may be PENDING while retaining the proof of its previous posting.
+            require(operation.status in setOf(AccountingStatus.PENDING, AccountingStatus.POSTED)) {
+                "A stopped accounting operation requires an explicit retry"
+            }
+        }
         if (operation.status == AccountingStatus.RECORDED) return
         val current = getReceivable(operation.receivableId)
         val updated = conflict {
@@ -280,20 +296,34 @@ class FactoringService @Inject constructor(
         }
     }
 
-    /** Keeps the proof of a posted journal. A finished operation never goes back. */
+    /** Keeps immutable ledger proof, including late success, without reopening an operation stopped for reconciliation. */
     @Transactional
-    fun journalPosted(operationId: String, journalId: String, transactionId: String) {
+    fun journalPosted(operationId: String, journalId: String, transactionId: String): AccountingOperation {
         val operation = lockAccounting(operationId)
-        check(operation.transactionId == transactionId) { "Ledger returned another transaction id" }
-        if (operation.status == AccountingStatus.RECORDED) return
-        store.saveAccounting(operation.copy(status = AccountingStatus.POSTED, journalId = journalId))
+        conflict {
+            require(operation.transactionId == transactionId) { "Ledger returned another transaction id" }
+            require(UUID.fromString(journalId).toString() == journalId) { "Ledger returned an invalid journal id" }
+            require(operation.journalId == null || operation.journalId == journalId) {
+                "Ledger returned a different journal for an already proven transaction"
+            }
+            require(operation.status != AccountingStatus.RECORDED || operation.journalId == journalId) {
+                "Completed accounting operation has no matching journal proof"
+            }
+        }
+        if (operation.status == AccountingStatus.RECORDED || operation.journalId == journalId) return operation
+        val status = if (operation.status == AccountingStatus.FAILED) {
+            AccountingStatus.FAILED
+        } else {
+            AccountingStatus.POSTED
+        }
+        return operation.copy(status = status, journalId = journalId).also(store::saveAccounting)
     }
 
     /** Stops an operation for an operator, with the reason in the receivable's event trail. */
     @Transactional
     fun failAccounting(operationId: String, reason: String) {
         val operation = lockAccounting(operationId)
-        if (operation.status == AccountingStatus.RECORDED) return
+        if (operation.status in setOf(AccountingStatus.RECORDED, AccountingStatus.FAILED)) return
         val failure = reason.take(MAX_FAILURE_LENGTH)
         store.saveAccounting(operation.copy(status = AccountingStatus.FAILED, failure = failure))
         record(operation.receivableId, "ACCOUNTING_FAILED", WORKER, "operation=${operation.id},reason=$failure")

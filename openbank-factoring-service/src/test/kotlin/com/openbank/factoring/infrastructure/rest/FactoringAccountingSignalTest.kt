@@ -3,6 +3,7 @@ package com.openbank.factoring.infrastructure.rest
 
 import com.openbank.factoring.application.FactoringService
 import com.openbank.factoring.application.InMemoryFactoringStore
+import com.openbank.factoring.application.completeFixtureAccounting
 import com.openbank.factoring.application.port.out.FactoringWorkflowPort
 import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.Money
@@ -14,7 +15,6 @@ import java.math.BigDecimal
 import java.security.Principal
 import java.time.Clock
 import java.time.LocalDate
-import java.util.UUID
 
 class FactoringAccountingSignalTest {
     private val store = InMemoryFactoringStore()
@@ -36,7 +36,7 @@ class FactoringAccountingSignalTest {
         val invoiceId = approvedInvoiceId()
         resource.fund(invoiceId, "funding")
         assertEquals(listOf(invoiceId to invoiceId), signals)
-        service.completeAccounting(invoiceId, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeFixtureAccounting(invoiceId)
 
         resource.fund(invoiceId, "funding")
 

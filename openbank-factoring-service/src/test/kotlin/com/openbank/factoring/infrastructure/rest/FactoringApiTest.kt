@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.factoring.infrastructure.rest
 
+import com.openbank.factoring.application.FactoringConflictException
 import com.openbank.factoring.application.FactoringService
+import com.openbank.factoring.application.completeFixtureAccounting
+import com.openbank.factoring.domain.model.AccountingKind
+import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.domain.model.Receivable
+import com.openbank.factoring.domain.model.ReceivableStatus
 import com.openbank.factoring.infrastructure.client.FactoringAccountingState
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -14,6 +19,7 @@ import jakarta.inject.Inject
 import org.hamcrest.CoreMatchers.equalTo
 import org.hamcrest.CoreMatchers.notNullValue
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -83,7 +89,7 @@ class FactoringApiTest {
         given().contentType(ContentType.JSON).header("Idempotency-Key", "allocate-${invoice.id}")
             .body("""{"receivableId":"${invoice.id}"}""").post("/receipts/$receiptId/allocations")
             .then().statusCode(200).body("amount", equalTo("30000.00")).extract().path<String>("id")
-            .let { service.completeAccounting(it, UUID.randomUUID().toString(), it) }
+            .let { service.completeFixtureAccounting(it) }
         post(
             "/credit-notes",
             "credit-${invoice.id}",
@@ -165,18 +171,48 @@ class FactoringApiTest {
     }
 
     @Test
+    fun `late ledger proof stays failed in the database until an explicit retry`() {
+        service.approve(invoice.id, "bob", "late-proof-approve-${invoice.id}")
+        service.fund(invoice.id, "bob", "late-proof-fund-${invoice.id}")
+        val operation = requireNotNull(service.accounting(invoice.id))
+        val journalId = UUID.randomUUID().toString()
+        service.failAccounting(operation.id, "operator reconciliation")
+
+        service.journalPosted(operation.id, journalId, operation.transactionId)
+        val stopped = requireNotNull(service.accounting(operation.id))
+        assertEquals(AccountingStatus.FAILED, stopped.status)
+        assertEquals(journalId, stopped.journalId)
+        assertEquals("operator reconciliation", stopped.failure)
+        assertThrows(FactoringConflictException::class.java) {
+            service.completeAccounting(operation.id, journalId, operation.transactionId)
+        }
+        assertEquals(stopped, service.accounting(operation.id))
+        assertEquals(ReceivableStatus.FUNDING_PENDING, service.receivable(invoice.id).status)
+
+        service.retryAccounting(operation.id, "operator", "late-proof-retry-${invoice.id}")
+        service.completeAccounting(operation.id, journalId, operation.transactionId)
+        val completed = requireNotNull(service.accounting(operation.id))
+        assertEquals(AccountingStatus.RECORDED, completed.status)
+        assertEquals(journalId, completed.journalId)
+        assertEquals(operation.transactionId, completed.recordOnlyId)
+        assertEquals(ReceivableStatus.FUNDED, service.receivable(invoice.id).status)
+    }
+
+    @Test
     fun `two attempts that both waited for the lock apply a credit note once`() {
         service.approve(invoice.id, "bob", "race-approve-${invoice.id}")
         service.fund(invoice.id, "bob", "race-fund-${invoice.id}")
         completeFunding(invoice.id)
         service.creditNote(invoice.id, Money.czk("5000"), "bob", "race-credit-${invoice.id}")
         val credit = store.pendingAccounting().single { it.receivableId == invoice.id }
+        val journalId = UUID.randomUUID().toString()
+        service.journalPosted(credit.id, journalId, credit.transactionId)
         val executor = Executors.newFixedThreadPool(2)
         try {
             transaction.begin()
             store.lockReceivable(invoice.id)
             val attempts = (1..2).map {
-                executor.submit { service.completeAccounting(credit.id, UUID.randomUUID().toString(), null) }
+                executor.submit { service.completeAccounting(credit.id, journalId, null) }
             }
             waitForBlockedAttempts(2)
             transaction.commit()
@@ -208,11 +244,10 @@ class FactoringApiTest {
 
     private fun completePending(receivableId: String) {
         val operation = store.pendingAccounting().single { it.receivableId == receivableId }
-        service.completeAccounting(operation.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeFixtureAccounting(operation.id, hasCustomerSide = operation.kind != AccountingKind.CREDIT_NOTE)
     }
 
-    private fun completeFunding(id: String) =
-        service.completeAccounting(id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+    private fun completeFunding(id: String) = service.completeFixtureAccounting(id)
 
     private fun post(action: String, key: String, body: String = "{}") = given().contentType(
         ContentType.JSON,
