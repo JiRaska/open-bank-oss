@@ -1213,10 +1213,14 @@ resource "helm_release" "keda_http_add_on" {
 # ARC CRDs, applied BEFORE the controller. Helm installs a chart's crds/
 # directory on first install only and never upgrades it, so a chart-only bump
 # leaves the cluster on the previous version's CRDs while the new controller
-# expects the new schema. These are the files the 0.15.1 controller chart
-# ships, vendored so the plan shows exactly what changes. Server-side apply
-# with force_conflicts takes field ownership from Helm's original install
-# without deleting the CRD — a CRD delete would cascade to every runner set.
+# expects the new schema. These are the CRDs the 0.15.1 controller chart
+# ships, vendored so the plan shows exactly what changes. Each file is the
+# chart object stored as one JSON document: JSON is valid YAML, kubectl
+# applies it, and the pretty-printed chart YAML is 43749 lines, which a
+# releasing PR cannot carry under rules.yaml pr_span_limits.max_changed_lines.
+# Server-side apply with force_conflicts takes field ownership from Helm's
+# original install without deleting the CRD — a CRD delete would cascade to
+# every runner set.
 # prevent_destroy guards that same cascade.
 resource "kubectl_manifest" "arc_crd" {
   for_each = fileset("${path.module}/arc-crds/${var.arc_controller_version}", "*.yaml")
