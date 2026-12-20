@@ -5,6 +5,7 @@
 import importlib.util
 import os
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -44,6 +45,16 @@ class RuntimeTriageTest(unittest.TestCase):
                             load_runtime_queue=lambda *_, **__: ({}, None, set())), patch.object(triage, "gh") as gh:
             self.assertEqual(triage.main(), 1)
             gh.assert_not_called()
+
+    def test_verified_awareness_duration_requires_bot_and_actual_close(self):
+        issue = {"created_at": "2026-12-20T14:00:00Z", "closed_at": "2026-12-20T15:00:01Z"}
+        aware = datetime(2026, 12, 20, 15, 0, tzinfo=timezone.utc)
+        oldest = datetime(2026, 12, 20, 14, 30, tzinfo=timezone.utc)
+        comment = {"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-20T15:00:00Z",
+                   "body": triage.verified_comment(aware, oldest)}
+        self.assertEqual(triage.verified_duration(issue, [comment]), 3600)
+        self.assertIsNone(triage.verified_duration(issue, [{**comment, "user": {"login": "human"}}]))
+        self.assertIsNone(triage.verified_duration({**issue, "closed_at": "2026-12-20T16:00:00Z"}, [comment]))
 
 
 if __name__ == "__main__":

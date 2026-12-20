@@ -107,3 +107,11 @@ jobs:
           if [ "$KEV_ONLY" = true ]; then args+=(--kev-only); fi
           if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
           python3 .github/scripts/vex-triage.py "${args[@]}"
+
+      - name: Record aggregate awareness-to-verified duration
+        if: always() && (github.event.schedule == '35 * * * *' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 .github/scripts/vex-triage.py --verified-summary >> "$GITHUB_STEP_SUMMARY"

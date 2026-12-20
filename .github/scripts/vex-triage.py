@@ -40,8 +40,9 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from runtime_findings import FindingsError, load_snapshot as load_runtime_findings, triage_queue as runtime_triage_queue
@@ -429,9 +430,82 @@ def kev_only(dry: bool) -> int:
     return 0
 
 
+VERIFIED_MARKER = "openbank-runtime-verified-v1"
+
+
+def utc_text(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def verified_comment(verified_at: datetime, oldest_scan_at: datetime) -> str:
+    payload = {"verifiedAt": utc_text(verified_at), "oldestScanAt": utc_text(oldest_scan_at),
+               "source": "runtime-digest-scan", "digestCoverageComplete": True}
+    return f"\n\n<!-- {VERIFIED_MARKER} {json.dumps(payload, separators=(',', ':'))} -->"
+
+
+def verified_duration(issue: dict, comments: list[dict]) -> int | None:
+    """Use only automation-authored evidence immediately preceding the actual close."""
+    try:
+        opened = datetime.fromisoformat(issue["created_at"].replace("Z", "+00:00"))
+        closed = datetime.fromisoformat(issue["closed_at"].replace("Z", "+00:00"))
+    except (KeyError, AttributeError, ValueError):
+        return None
+    candidates = []
+    for comment in comments:
+        if (comment.get("user") or {}).get("login") != "github-actions[bot]":
+            continue
+        match = re.search(r"<!-- " + VERIFIED_MARKER + r" (\{[^\n]*\}) -->", comment.get("body") or "")
+        if not match:
+            continue
+        try:
+            evidence = json.loads(match[1])
+            verified = datetime.fromisoformat(evidence["verifiedAt"].replace("Z", "+00:00"))
+            oldest = datetime.fromisoformat(evidence["oldestScanAt"].replace("Z", "+00:00"))
+            posted = datetime.fromisoformat(comment["created_at"].replace("Z", "+00:00"))
+        except (KeyError, AttributeError, ValueError):
+            continue
+        if (evidence.get("source") == "runtime-digest-scan" and evidence.get("digestCoverageComplete") is True
+                and opened <= oldest <= verified <= posted <= closed
+                and closed - posted <= timedelta(minutes=5)):
+            candidates.append(int((verified - opened).total_seconds()))
+    return max(candidates) if candidates else None
+
+
+def verified_summary(days: int = 30) -> dict:
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=days)
+    durations = []
+    page = 1
+    while True:
+        issues = gh(f"{API}/repos/{REPO}/issues?state=closed&labels={LABEL}&since={quote(utc_text(since))}&per_page=100&page={page}")
+        if not issues:
+            break
+        for issue in issues:
+            match = TITLE_RE.match(issue.get("title", ""))
+            if not match or not opaque_runtime(match[1]) or not issue.get("closed_at"):
+                continue
+            if datetime.fromisoformat(issue["closed_at"].replace("Z", "+00:00")) < since:
+                continue
+            comments = gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments?per_page=100")
+            duration = verified_duration(issue, comments)
+            if duration is not None:
+                durations.append(duration)
+        page += 1
+    durations.sort()
+    count = len(durations)
+    return {"version": 1, "observedAt": utc_text(now), "windowDays": days,
+            "metric": "awareness-to-verified", "sampleCount": count,
+            "p50Seconds": durations[(count + 1) // 2 - 1] if count else None,
+            "p95Seconds": durations[(95 * count + 99) // 100 - 1] if count else None,
+            "maxSeconds": durations[-1] if count else None}
+
+
 def main() -> int:
     if not TOKEN:
         sys.exit("GH_TOKEN/GITHUB_TOKEN required")
+    if "--verified-summary" in sys.argv:
+        print(json.dumps(verified_summary(), separators=(",", ":")))
+        return 0
     dry = "--dry-run" in sys.argv
     if "--kev-only" in sys.argv:
         return kev_only(dry)
@@ -443,7 +517,7 @@ def main() -> int:
     # would drop Medium KEV findings from the runtime queue and then auto-close
     # their issues, which resets the SLA clock. The hourly path already fails here.
     if not kev:
-        print("::error::KEV catalog unavailable: weekly triage was not attempted")
+        print("::error::KEV catalog unavailable: full triage was not attempted")
         return 2
     runtime, verified_since, present = load_runtime_queue(kev, kev_only=False)
     mapped, kev_tickets = runtime_keys(runtime or {}, existing, release_queue, kev)
@@ -514,6 +588,7 @@ def main() -> int:
                     "`under_investigation` in any component's latest release VEX, and the "
                     "required runtime evidence no longer reports it with complete digest coverage. "
                     "Closing automatically. — vex-triage.yml"
+                    + (verified_comment(now, verified_since) if verified_since is not None and opaque_runtime(cve) else "")
         })
         gh(f"{API}/repos/{REPO}/issues/{issue['number']}", "PATCH", {"state": "closed"})
         print(f"closed #{issue['number']} ({cve})")
