@@ -141,7 +141,6 @@
 1 openbank-infra/gitops/components/psd2-service/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/psd2-service/psd2-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/psd2-service/redis.yaml|valkey/valkey
-3 openbank-infra/gitops/components/registry-cache/registry-cache.yaml|library/registry
 1 openbank-infra/gitops/components/risk/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/risk/risk-engine.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/sanctions-service/postgres.yaml|cloudnative-pg/postgresql
