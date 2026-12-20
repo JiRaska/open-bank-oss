@@ -7,8 +7,6 @@
 1 openbank-infra/gitops/apps/alloy.yaml|quay/prometheus-operator/prometheus-config-reloader
 1 openbank-infra/gitops/apps/falco.yaml|falco
 1 openbank-infra/gitops/apps/falco.yaml|falcoctl
-1 openbank-infra/gitops/apps/kube-prometheus-stack.yaml|grafana
-1 openbank-infra/gitops/apps/kube-prometheus-stack.yaml|quay/prometheus/node-exporter
 1 openbank-infra/gitops/components/accounts/account-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/accounts/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/accounts/product-catalog-db.yaml|cloudnative-pg/postgresql
