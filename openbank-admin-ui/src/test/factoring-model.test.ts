@@ -52,15 +52,29 @@ describe('next step of an invoice', () => {
     expect(blockingAccounting([booking('RECORDED')])).toBeNull()
   })
 
-  it('requires accounting intervention for a closed day and keeps retry for other failures', () => {
-    const failed = { ...booking('FAILED'), failure: 'LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED' }
-    for (const person of [eva, admin, viewer]) {
-      const next = nextStep(invoice({ status: 'FUNDED' }), failed, person, en)
-      expect(next.action).toBeUndefined()
-      expect(next.title).toMatch(/accounting intervention/)
-      expect(next.text).toMatch(/same date/)
+  it('requires accounting intervention for a locked date and keeps retry for other failures', () => {
+    for (const code of ['ACCOUNTING_DAY_CLOSED', 'ACCOUNTING_PERIOD_FROZEN', 'ACCOUNTING_YEAR_CLOSED']) {
+      const failed = { ...booking('FAILED'), failure: `LEDGER_REFUSED:409:${code}` }
+      for (const person of [eva, admin, viewer]) {
+        const next = nextStep(invoice({ status: 'FUNDED' }), failed, person, en)
+        expect(next.action).toBeUndefined()
+        expect(next.title).toMatch(/accounting intervention/)
+        expect(next.text).toMatch(/same date/)
+        expect(next.text).toMatch(/check the accounting records/)
+      }
     }
-    expect(nextStep(invoice({ status: 'FUNDED' }), { ...failed, failure: 'LEDGER_REFUSED:422' }, eva, en).action).toBe('retry')
+    const failed = { ...booking('FAILED'), failure: 'LEDGER_REFUSED:422' }
+    expect(nextStep(invoice({ status: 'FUNDED' }), failed, eva, en).action).toBe('retry')
+  })
+
+  it('does not infer a missing ledger entry from a failed operation without a journal id', () => {
+    const failed = { ...booking('FAILED'), journalId: null, failure: 'LEDGER_REFUSED:422' }
+    const next = nextStep(invoice({ status: 'FUNDING_PENDING' }), failed, eva, en)
+    expect(next.action).toBe('retry')
+    expect(next.text).toMatch(/entry may already exist in the ledger/)
+    expect(next.text).toMatch(/Before retrying, check the ledger and customer transaction records/)
+    expect(next.text).not.toContain('was not booked')
+    expect(failureText(failed.failure, en).text).toMatch(/refused a posting attempt/)
   })
 
   it('marks exactly one current step until the invoice is closed', () => {

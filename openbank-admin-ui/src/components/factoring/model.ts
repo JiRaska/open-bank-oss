@@ -160,13 +160,14 @@ export function nextStep(
   const operator = t('operátor', 'an operator')
   const operate = hasPermission(person.roles, 'factoring:operate')
   if (accounting?.status === 'FAILED') {
-    if (accounting.failure?.split(':')[2] === 'ACCOUNTING_DAY_CLOSED') {
+    const refusalCode = accounting.failure?.split(':')[2]
+    if (refusalCode === 'ACCOUNTING_DAY_CLOSED' || refusalCode === 'ACCOUNTING_PERIOD_FROZEN' || refusalCode === 'ACCOUNTING_YEAR_CLOSED') {
       return {
         tone: 'danger', who: t('účtárna', 'the accounting team'),
         title: t('Účtování vyžaduje zásah účtárny', 'The booking requires accounting intervention'),
         text: t(
-          'Zápis má uzavřený účetní den. Opakování by použilo stejné datum. Účtárna musí nejprve určit bezpečný postup opravy. Do té doby nelze k faktuře přiřadit platbu ani dobropis.',
-          'The entry has a closed accounting day. Retrying would use the same date. The accounting team must first determine a safe correction. Until then the invoice accepts no payment or credit note.',
+          'Účetní datum zápisu je uzamčené. Opakování by použilo stejné datum. Účtárna musí nejprve ověřit účetní evidenci a určit bezpečný postup opravy. Do té doby nelze k faktuře přiřadit platbu ani dobropis.',
+          'The entry has a locked accounting date. Retrying would use the same date. The accounting team must first check the accounting records and determine a safe correction. Until then the invoice accepts no payment or credit note.',
         ),
       }
     }
@@ -174,8 +175,8 @@ export function nextStep(
       tone: 'danger', who: operator, action: operate ? 'retry' : undefined,
       title: t('Účtování se zastavilo', 'Booking has stopped'),
       text: t(
-        `Zastavil se zápis „${accountingLabel(accounting.kind, t)}“. Nejdřív odstraňte příčinu uvedenou níže, potom účtování zopakujte. Opakování dokončí stejný zápis, nic se nezaúčtuje dvakrát. Do té doby nelze k faktuře přiřadit platbu ani dobropis.`,
-        `${accountingLabel(accounting.kind, t)} was not booked. Remove the cause shown below first, then retry. A retry finishes the same entry, nothing is booked twice. Until then the invoice accepts no payment or credit note.`,
+        `Účtování „${accountingLabel(accounting.kind, t)}“ se nedokončilo. Zápis už může být v hlavní knize. Před opakováním ověřte hlavní knihu i transakční evidenci s účtárnou a odstraňte příčinu uvedenou níže. Opakování znovu požádá o zpracování stejné účetní operace. Do té doby nelze k faktuře přiřadit platbu ani dobropis.`,
+        `${accountingLabel(accounting.kind, t)} did not finish. An entry may already exist in the ledger. Before retrying, check the ledger and customer transaction records with the accounting team and resolve the cause shown below. A retry requests processing of the same accounting operation. Until then the invoice accepts no payment or credit note.`,
       ),
     }
   }
@@ -243,7 +244,7 @@ export function nextStep(
 
 /** The short form of the next step for a list row. */
 export function rowHint(row: ReceivableRow, t: Translate): string {
-  if (row.accounting?.status === 'FAILED') return t('Opravit účtování', 'Fix the booking')
+  if (row.accounting?.status === 'FAILED') return t('Ověřit účetní evidenci', 'Check the accounting records')
   if (row.accounting) return t('Účtuje se', 'Being booked')
   switch (row.receivable.status) {
     case 'SUBMITTED': return t('Ověřit', 'Verify')
@@ -280,7 +281,7 @@ export function refusalText(result: Extract<CommandResult<unknown>, { ok: false 
     ['headroom', t('Volný limit dodavatele nebo odběratele na zálohu nestačí.', 'The free limit of the supplier or the buyer does not cover the advance.')],
     ['Only a ', t('Faktura je už v jiném stavu. Někdo krok mezitím udělal.', 'The invoice is already in another state. Somebody did the step in the meantime.')],
     ['Only an ', t('Faktura je už v jiném stavu. Někdo krok mezitím udělal.', 'The invoice is already in another state. Somebody did the step in the meantime.')],
-    ['not funded', t('Na fakturu ještě není zaúčtovaná záloha, nebo už je uzavřená.', 'The advance is not booked yet, or the invoice is already closed.')],
+    ['not funded', t('Faktura ještě nemá potvrzenou zálohu, nebo už je uzavřená.', 'The advance has not been confirmed, or the invoice is already closed.')],
     ['not finished', t('Předchozí účtování této faktury ještě neskončilo.', 'The previous booking of this invoice has not finished.')],
     ['remaining reserve', t('Dobropis je vyšší než zbývající rezerva dodavatele.', 'The credit note is higher than the remaining reserve of the supplier.')],
     ['Duplicate seller', t('Tuto fakturu už v systému máme, podruhé ji financovat nelze.', 'This invoice is already in the system and cannot be financed twice.')],
@@ -304,7 +305,7 @@ export function failureText(failure: string, t: Translate): { text: string; code
     ACCOUNTING_PERIOD_FROZEN: t('Účetní období tohoto zápisu je uzamčené. Obraťte se na účtárnu.', 'The accounting period of this entry is frozen. Contact the accounting team.'),
     ACCOUNTING_YEAR_CLOSED: t('Účetní rok tohoto zápisu je uzavřený. Obraťte se na účtárnu.', 'The accounting year of this entry is closed. Contact the accounting team.'),
   }
-  const where = party === 'LEDGER' ? t('Hlavní kniha zápis odmítla', 'The ledger refused the entry')
+  const where = party === 'LEDGER' ? t('Hlavní kniha odmítla pokus o zápis', 'The ledger refused a posting attempt')
     : party === 'TRANSACTION' ? t('Zápis v hlavní knize je, ale služba transakcí ho odmítla přidat na účet klienta', 'The entry is in the ledger, but the transaction service refused to add it to the customer account')
       : party === 'FACTORING' ? t('Zápis neodpovídá současnému stavu faktury', 'The entry does not fit the current state of the invoice')
         : t('Příčinu neznáme', 'The cause is unknown')

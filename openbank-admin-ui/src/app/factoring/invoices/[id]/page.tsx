@@ -149,7 +149,7 @@ function Invoice({ id }: { id: string }) {
     verify: t(`Potvrzujete, že faktura ${invoice.invoiceNumber} je pravá a dodání proběhlo?`, `Do you confirm that invoice ${invoice.invoiceNumber} is genuine and the goods were delivered?`),
     approve: t(`Schválit financování faktury ${invoice.invoiceNumber} za ${money(invoice.originalValue)}${advance ? `, záloha ${advance}` : ''}?`, `Approve the financing of invoice ${invoice.invoiceNumber} for ${money(invoice.originalValue)}${advance ? `, advance ${advance}` : ''}?`),
     fund: t(`Zaúčtovat zálohu${advance ? ` ${advance}` : ''}? Zápis v hlavní knize nelze vzít zpět.`, `Book the advance${advance ? ` of ${advance}` : ''}? The ledger entry cannot be taken back.`),
-    retry: t('Je příčina chyby odstraněná? Jinak se účtování zastaví znovu.', 'Is the cause of the error removed? Otherwise the booking stops again.'),
+    retry: t('Ověřili jste s účtárnou hlavní knihu i transakční evidenci a odstranili příčinu chyby?', 'Have you checked the ledger and customer transaction records with the accounting team and resolved the cause of the error?'),
   }
 
   return (

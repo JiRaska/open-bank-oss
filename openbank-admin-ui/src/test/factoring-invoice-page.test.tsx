@@ -74,6 +74,15 @@ describe('the invoice page', () => {
     expect(screen.getByRole('button', { name: /Retry the booking|Zopakovat účtování/ })).toBeInTheDocument()
   })
 
+  it('requires an accounting evidence check in the retry confirmation', async () => {
+    operations = [{ ...booking('a', 'FUNDING', 'FAILED'), failure: 'LEDGER_REFUSED:422' }]
+    await show()
+    expect(screen.getByText(/entry may already exist in the ledger|Zápis už může být v hlavní knize/)).toBeInTheDocument()
+    await click(/Retry the booking|Zopakovat účtování/)
+    expect(screen.getByText(/Have you checked the ledger and customer transaction records|Ověřili jste s účtárnou hlavní knihu i transakční evidenci/)).toBeInTheDocument()
+    expect(posts).toHaveLength(0)
+  })
+
   it('retries with a new key once the history shows the lost retry ran', async () => {
     operations = [{ ...booking('a', 'FUNDING', 'FAILED'), failure: 'LEDGER_REFUSED:409' }]
     await show()
