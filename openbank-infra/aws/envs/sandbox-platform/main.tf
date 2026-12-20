@@ -739,6 +739,15 @@ resource "helm_release" "argocd" {
       name  = "global.networkPolicy.create"
       value = "false"
     },
+    # Chart 10.20.12 still renders appVersion v3.6.6. v3.6.7 is the patch
+    # release for GHSA-43vj-mr2c-f2gw and GHSA-32j2-vqvw-hj3m. The chart has
+    # no digest field, so the tag carries the index digest. Helm template of
+    # this chart with the same set renders every Argo CD container as
+    # quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910.
+    {
+      name  = "global.image.tag"
+      value = "v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
+    },
     # Server-Side Diff, cluster-wide. ServerSideApply=true (our default sync
     # option) otherwise triggers ArgoCD's *Structured-Merge* diff, which builds a
     # typed value from the live object using ArgoCD's BUNDLED OpenAPI schema. On

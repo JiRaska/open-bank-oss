@@ -161,8 +161,9 @@ variable "karpenter_version" {
 variable "argocd_version" {
   description = "argo-cd Helm chart version."
   type        = string
-  # 10.20.12 = Argo CD v3.6.6. v3.5.3 still ships the KEV-affected libbrotli1
-  # (CVE-2026-111497); v3.6.6 carries the Ubuntu fix. Chart 10.x defaults
+  # 10.20.12 ships Argo CD v3.6.6. The image tag is overridden in main.tf to
+  # v3.6.7, the patch that closes GHSA-43vj-mr2c-f2gw and GHSA-32j2-vqvw-hj3m;
+  # the chart has not yet moved its appVersion. Chart 10.x defaults
   # global.networkPolicy.create=true; main.tf pins it false (see there).
   # Apply is a manual sandbox-platform dispatch: merging this pin does not
   # roll the live control plane. Chart 10.13 adds a headless controller
