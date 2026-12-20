@@ -6,23 +6,20 @@
 # tag from 2026-09-18, and the linux/arm64 binary reports go1.25.0, which is inside
 # CVE-2025-68121 (fixed in 1.25.7). There is no newer upstream release to pin.
 #
-# Application source is the upstream tag archive, checksum-pinned. The UI is rebuilt
-# from that tree because the binary embeds ui/build. Runtime stays Alpine 3.23.4,
-# matching upstream, with current packages.
+# Application source is the upstream tag archive, vendored and checksum-pinned so the
+# image build does not depend on GitHub being reachable. The UI is rebuilt from that
+# tree because the binary embeds ui/build. Runtime stays Alpine 3.23.4, matching
+# upstream, with current packages.
 #
-# COPY cannot fetch a URL, and ADD is forbidden by semgrep dockerfile-add-not-copy.
-# The archive is fetched with wget and checked against the pin below.
-#
-# Bump = change PYRRA_VERSION and the archive checksum together.
+# Bump = change PYRRA_VERSION, the vendored archive, and the checksum together.
 
 ARG PYRRA_VERSION=v0.10.2
 
 FROM docker.io/library/node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS ui
 ARG PYRRA_VERSION
 WORKDIR /src
-RUN wget -q -O /tmp/pyrra.tar.gz \
-      https://github.com/pyrra-dev/pyrra/archive/refs/tags/v0.10.2.tar.gz \
- && echo "b7759f5ca7c8759e7877a09e9b46df8b2f80463170098702b58764f596fb37d5  /tmp/pyrra.tar.gz" | sha256sum -c - \
+COPY pyrra-v0.10.2.tar.gz /tmp/pyrra.tar.gz
+RUN echo "b7759f5ca7c8759e7877a09e9b46df8b2f80463170098702b58764f596fb37d5  /tmp/pyrra.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/pyrra.tar.gz -C /src --strip-components=1 \
  && rm /tmp/pyrra.tar.gz
 WORKDIR /src/ui
