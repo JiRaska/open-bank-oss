@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
-"""A new or edited OpenVEX statement must name its product and carry a timestamp.
+"""A new or edited OpenVEX statement must name a real product and carry a timestamp.
 
 Issue #12175: most overlays omit `products`. Trivy's `--vex` matcher ignores a
 statement that does not name the scanned product, so a human verdict can sit in
 git and still not suppress the finding. This gate does not invent PURLs and does
 not rewrite historical statements. It fails only when a pull request adds or
-changes a statement that still lacks `products[].@id` starting with `pkg:` or
-lacks `timestamp`.
+changes a statement whose product is missing, is not a purl, names a package
+this repository does not resolve, or whose timestamp is not RFC 3339.
 
 Usage:
     check-vex-product-ids.py --base <sha>
@@ -18,29 +18,143 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote
 
 VEX_DIR = "openbank-libs/governance/vex"
+MAVEN_METADATA = Path("gradle/verification-metadata.xml")
+NPM_LOCK = Path("openbank-admin-ui/package-lock.json")
+PURL = re.compile(
+    r"^pkg:(?P<type>[a-z0-9.+-]+)/(?P<path>[^@?#]+)"
+    r"(?:@(?P<version>[^?#]+))?"
+    r"(?:\?[^#]*)?(?:#.*)?$"
+)
 
 
 def statement_key(statement: dict) -> str:
     return json.dumps(statement, sort_keys=True, separators=(",", ":"))
 
 
-def problems(statement: dict) -> list[str]:
+def product_purl(product: object) -> str | None:
+    if not isinstance(product, dict):
+        return None
+    pid = product.get("@id")
+    if isinstance(pid, str) and pid:
+        return pid
+    identifiers = product.get("identifiers")
+    if isinstance(identifiers, dict):
+        purl = identifiers.get("purl")
+        if isinstance(purl, str) and purl:
+            return purl
+    return None
+
+
+def parse_purl(value: str) -> tuple[str, str, str] | None:
+    match = PURL.fullmatch(value)
+    if not match:
+        return None
+    path = unquote(match.group("path")).strip("/")
+    if not path or path.endswith("/"):
+        return None
+    parts = [part for part in path.split("/") if part]
+    if not parts:
+        return None
+    name = parts[-1]
+    namespace = "/".join(parts[:-1])
+    if not name:
+        return None
+    return match.group("type"), namespace, name
+
+
+def rfc3339(value: object) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    text = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None
+
+
+def load_maven_products(root: Path) -> set[tuple[str, str]]:
+    path = root / MAVEN_METADATA
+    if not path.is_file():
+        raise SystemExit(f"{MAVEN_METADATA}: missing — refusing to accept maven products blindly")
+    tree = ET.parse(path)
+    found: set[tuple[str, str]] = set()
+    for component in tree.iter():
+        if component.tag.endswith("component"):
+            group = component.attrib.get("group")
+            name = component.attrib.get("name")
+            if group and name:
+                found.add((group, name))
+    if not found:
+        raise SystemExit(f"{MAVEN_METADATA}: no components — refusing to accept maven products blindly")
+    return found
+
+
+def load_npm_products(root: Path) -> set[str]:
+    path = root / NPM_LOCK
+    if not path.is_file():
+        raise SystemExit(f"{NPM_LOCK}: missing — refusing to accept npm products blindly")
+    doc = json.loads(path.read_text())
+    packages = doc.get("packages")
+    if not isinstance(packages, dict):
+        raise SystemExit(f"{NPM_LOCK}: no packages map")
+    found: set[str] = set()
+    for key in packages:
+        if key.startswith("node_modules/"):
+            found.add(key[len("node_modules/") :])
+    return found
+
+
+def inventory(root: Path | None = None) -> dict[str, object]:
+    base = root or Path(".")
+    return {
+        "maven": load_maven_products(base),
+        "npm": load_npm_products(base),
+    }
+
+
+def product_problem(purl: str, resolved: dict[str, object]) -> str | None:
+    parsed = parse_purl(purl)
+    if parsed is None:
+        return f"product id is not a purl: {purl!r}"
+    kind, namespace, name = parsed
+    if kind == "maven":
+        if not namespace or (namespace, name) not in resolved["maven"]:
+            return f"product id does not name a resolved package: {purl!r}"
+    elif kind == "npm":
+        package = f"{namespace}/{name}" if namespace else name
+        if package not in resolved["npm"]:
+            return f"product id does not name a resolved package: {purl!r}"
+    return None
+
+
+def problems(statement: dict, resolved: dict[str, object] | None = None) -> list[str]:
+    resolved = resolved or inventory()
     errs = []
     products = statement.get("products")
     if not isinstance(products, list) or not products:
         errs.append("missing products")
     else:
         for product in products:
-            pid = product.get("@id") if isinstance(product, dict) else None
-            if not isinstance(pid, str) or not pid.startswith("pkg:"):
-                errs.append(f"product id is not a purl: {pid!r}")
-    if not statement.get("timestamp"):
-        errs.append("missing timestamp")
+            purl = product_purl(product)
+            if purl is None:
+                errs.append(f"product id is not a purl: {purl!r}")
+                continue
+            problem = product_problem(purl, resolved)
+            if problem:
+                errs.append(problem)
+    if not rfc3339(statement.get("timestamp")):
+        errs.append("missing timestamp" if not statement.get("timestamp") else "timestamp is not RFC 3339")
     name = ((statement.get("vulnerability") or {}).get("name")) or "<unnamed>"
     return [f"{name}: {err}" for err in errs]
 
@@ -58,24 +172,32 @@ def load_doc(text: str, label: str) -> dict:
 def changed_statements(base_text: str | None, head_text: str) -> list[dict]:
     head = load_doc(head_text, "head")
     if base_text is None:
-        return list(head["statements"])
-    base = load_doc(base_text, "base")
-    # Count copies. A set would treat a second identical bare statement as already
-    # present, so appending a duplicate would skip the product-id check.
-    previous: dict[str, int] = {}
-    for statement in base["statements"]:
-        if isinstance(statement, dict):
+        statements = head["statements"]
+    else:
+        base = load_doc(base_text, "base")
+        # Count copies. A set would treat a second identical bare statement as already
+        # present, so appending a duplicate would skip the product-id check.
+        previous: dict[str, int] = {}
+        for statement in base["statements"]:
+            if isinstance(statement, dict):
+                key = statement_key(statement)
+                previous[key] = previous.get(key, 0) + 1
+        statements = []
+        for statement in head["statements"]:
+            if not isinstance(statement, dict):
+                statements.append(statement)
+                continue
             key = statement_key(statement)
-            previous[key] = previous.get(key, 0) + 1
+            if previous.get(key, 0) > 0:
+                previous[key] -= 1
+            else:
+                statements.append(statement)
     changed = []
-    for statement in head["statements"]:
+    for statement in statements:
         if not isinstance(statement, dict):
+            changed.append({"vulnerability": {"name": "<non-object>"}, "products": None})
             continue
-        key = statement_key(statement)
-        if previous.get(key, 0) > 0:
-            previous[key] -= 1
-        else:
-            changed.append(statement)
+        changed.append(statement)
     return changed
 
 
@@ -97,13 +219,14 @@ def changed_vex_files(base: str) -> list[str]:
 def check(base: str) -> int:
     findings = []
     files = changed_vex_files(base)
+    resolved = inventory()
     for path in files:
         # A deleted overlay adds no statement. Reading it would crash the gate.
         if not Path(path).is_file():
             continue
         head = Path(path).read_text()
         for statement in changed_statements(git_show(base, path), head):
-            for problem in problems(statement):
+            for problem in problems(statement, resolved):
                 findings.append(f"{path}: {problem}")
     if findings:
         print("VEX statements added or changed without a product purl or timestamp:")
@@ -116,6 +239,15 @@ def check(base: str) -> int:
     return 0
 
 
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
+
+
 def self_test() -> int:
     bare = {
         "vulnerability": {"name": "CVE-2026-1"},
@@ -125,37 +257,107 @@ def self_test() -> int:
     named = dict(bare)
     named["timestamp"] = "2026-12-19T00:00:00Z"
     named["products"] = [{"@id": "pkg:maven/org.example/lib@1.0.0"}]
+    resolved = {"maven": {("org.example", "lib")}, "npm": {"katex"}}
     base = json.dumps({"statements": [bare]})
     if changed_statements(base, base):
         print("self-test FAIL: an unchanged bare statement was treated as new")
         return 1
     added = json.dumps({"statements": [bare, named]})
     changed = changed_statements(base, added)
-    if len(changed) != 1 or problems(changed[0]):
+    if len(changed) != 1 or problems(changed[0], resolved):
         print("self-test FAIL: a complete new statement was rejected or missed")
         return 1
     bad = json.dumps({"statements": [bare, dict(bare, status="affected")]})
     bad_changed = changed_statements(base, bad)
-    if len(bad_changed) != 1 or not problems(bad_changed[0]):
+    if len(bad_changed) != 1 or not problems(bad_changed[0], resolved):
         print("self-test FAIL: a new statement without products was accepted")
         return 1
     edited = dict(bare)
-    edited["products"] = [{"@id": "pkg:maven/org.example/lib@1.0.0"}]
+    edited["products"] = [{"identifiers": {"purl": "pkg:maven/org.example/lib@1.0.0"}}]
     edited["timestamp"] = "2026-12-19T00:00:00Z"
     repaired = changed_statements(base, json.dumps({"statements": [edited]}))
-    if len(repaired) != 1 or problems(repaired[0]):
-        print("self-test FAIL: adding products and timestamp to an existing statement was rejected")
+    if len(repaired) != 1 or problems(repaired[0], resolved):
+        print("self-test FAIL: an OpenVEX identifiers.purl product was rejected")
         return 1
     products_only = dict(bare)
     products_only["products"] = [{"@id": "pkg:maven/org.example/lib@1.0.0"}]
     partial = changed_statements(base, json.dumps({"statements": [products_only]}))
-    if len(partial) != 1 or "missing timestamp" not in " ".join(problems(partial[0])):
+    if len(partial) != 1 or "missing timestamp" not in " ".join(problems(partial[0], resolved)):
         print("self-test FAIL: a products-only repair without a timestamp was accepted")
         return 1
     duplicated = changed_statements(base, json.dumps({"statements": [bare, bare]}))
-    if len(duplicated) != 1 or not problems(duplicated[0]):
+    if len(duplicated) != 1 or not problems(duplicated[0], resolved):
         print("self-test FAIL: a second identical bare statement was treated as unchanged")
         return 1
+    for label, product, stamp in (
+        ("bare pkg:", {"@id": "pkg:"}, "2026-12-19T00:00:00Z"),
+        ("unrelated maven", {"@id": "pkg:maven/com.unrelated/other-lib@9.9.9"}, "2026-12-19T00:00:00Z"),
+        ("yesterday", {"@id": "pkg:maven/org.example/lib@1.0.0"}, "yesterday"),
+    ):
+        sample = dict(bare)
+        sample["products"] = [product]
+        sample["timestamp"] = stamp
+        if not problems(sample, resolved):
+            print(f"self-test FAIL: {label} was accepted")
+            return 1
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        overlay = repo / VEX_DIR / "account-service.openvex.json"
+        _write(overlay, json.dumps({"statements": [bare]}))
+        _write(
+            repo / MAVEN_METADATA,
+            """<?xml version="1.0" encoding="UTF-8"?>
+<verification-metadata>
+  <components>
+    <component group="org.example" name="lib" version="1.0.0"/>
+  </components>
+</verification-metadata>
+""",
+        )
+        _write(repo / NPM_LOCK, json.dumps({"packages": {"node_modules/katex": {"version": "0.18.2"}}}))
+        _git(repo, "init")
+        _git(repo, "config", "user.email", "self-test@example.invalid")
+        _git(repo, "config", "user.name", "self-test")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "base")
+        base_sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        script = Path(__file__).resolve()
+
+        def run_check() -> int:
+            return subprocess.run(
+                [sys.executable, str(script), "--base", base_sha],
+                cwd=repo, capture_output=True, text=True,
+            ).returncode
+
+        if run_check() != 0:
+            print("self-test FAIL: check() rejected an unchanged overlay")
+            return 1
+        bad_cases = {
+            "pkg:": {"@id": "pkg:"},
+            "unrelated": {"@id": "pkg:maven/com.unrelated/other-lib@9.9.9"},
+        }
+        for label, product in bad_cases.items():
+            statement = dict(named)
+            statement["products"] = [product]
+            _write(overlay, json.dumps({"statements": [bare, statement]}))
+            if run_check() == 0:
+                print(f"self-test FAIL: check() accepted {label}")
+                return 1
+        yesterday = dict(named)
+        yesterday["timestamp"] = "yesterday"
+        _write(overlay, json.dumps({"statements": [bare, yesterday]}))
+        if run_check() == 0:
+            print("self-test FAIL: check() accepted timestamp yesterday")
+            return 1
+        good = dict(named)
+        good["products"] = [{"identifiers": {"purl": "pkg:maven/org.example/lib@1.0.0"}}]
+        _write(overlay, json.dumps({"statements": [bare, good]}))
+        if run_check() != 0:
+            print("self-test FAIL: check() rejected a complete identifiers.purl statement")
+            return 1
     print("self-test ok: vex product ids")
     return 0
 
