@@ -277,6 +277,23 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                              for e in self.container(self.rollout).get("env", [])), 1)
         self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", api_env)
 
+    def rerender_message(self):
+        payments = "openbank-infra/gitops/components/payments"
+        render = ("python3 openbank-transaction-service/deploy/render-retained-worker.py "
+                  f"--source {payments}/payments-services.yaml")
+        # The dump drops the comment by which gen-transaction-opa-bundle.sh finds the annotation.
+        marker = "s/(policy-checksum: )[^0-9a-f]?([0-9a-f]+)[^0-9a-f]?$/\\1\"\\2\" # transaction-opa-bundle/"
+        return (
+            "\nThe committed worker manifest differs from the renderer output for the API template. "
+            "For a policy change run .github/scripts/regen-derived.sh, which stamps both files. "
+            "For any other API template change, run from the repository root and review:\n"
+            f"{{ {render} --legacy --image {self.registry}@sha256:{self.legacy_digest}; echo ---; "
+            f"{render} --image {self.registry}@sha256:{self.candidate_digest} "
+            f"--recovery-token {self.candidate_recovery_token}; }} "
+            f"| sed -E '{marker}' "
+            f"> {payments}/transaction-temporal-workers.yaml\n"
+        )
+
     def test_committed_workers_match_renderer_for_current_api_template(self):
         expected = []
         for digest, legacy in ((self.legacy_digest, True), (self.candidate_digest, False)):
@@ -286,7 +303,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                 legacy=legacy,
                 recovery_token=None if legacy else self.candidate_recovery_token,
             ))
-        self.assertEqual(self.worker_documents, expected)
+        self.assertEqual(self.worker_documents, expected, self.rerender_message())
 
     def test_worker_yaml_has_no_aliases_for_security_inventory(self):
         text = (self.repo / "openbank-infra/gitops/components/payments" /
