@@ -2,10 +2,15 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
 # Gateway cutover for the two developer-memory hosts (ADR-0324).
-# DNS stays on nginx: each HTTPRoute carries
-# external-dns.kubernetes.io/controller: gateway-api-cutover-pending.
-# The listeners https-memory and https-registry attach only after these
-# ReferenceGrants and edge Certificates are Ready. Do not move DNS in this step.
+# IN DNS since the cutover (2026-12-20): external-dns publishes
+# memory.open-bank.tech and registry.open-bank.tech from these routes, pointing
+# at the Gateway NLB. Each nginx Ingress now carries
+# `external-dns.kubernetes.io/controller: gateway-api-cutover-pending`, so
+# external-dns ignores it; the Ingress stays, still serving on ingress-nginx,
+# as the rollback (swap the annotation back) until a later change deletes it.
+# Live --resolve against every Envoy NLB address matched nginx: memory `/` 302
+# to /console, registry `/` 404 and `/v2/` 200. Neither Ingress enables
+# ModSecurity, so this cutover does not drop a WAF.
 # nginx proxy-body-size is 24m for memory and unlimited for the registry.
 # Memory keeps a 24Mi requestBuffer. The registry streams the body with no
 # requestBuffer: buffering an unbounded push on the shared proxy, whose memory
@@ -15,8 +20,8 @@
 # the KEDA HTTP interceptor. Envoy Gateway rejects ExternalName backends, so
 # this route names the interceptor ClusterIP in namespace keda. The grant that
 # permits that cross-namespace backend lives in components/keda-memory-edge-grant.
-# The Ingress keeps the ExternalName Service: nginx resolves it, and DNS has
-# not moved.
+# The Ingress keeps the ExternalName Service: nginx still resolves it on the
+# rollback path.
 #
 # The Ingress TLS Secrets are owned by the Ingress. Each host gets its own
 # edge Certificate so deleting the Ingress later cannot garbage-collect the
@@ -86,8 +91,6 @@ kind: HTTPRoute
 metadata:
   name: developer-memory
   namespace: developer-memory
-  annotations:
-    external-dns.kubernetes.io/controller: gateway-api-cutover-pending
 spec:
   parentRefs:
     - name: edge
@@ -127,8 +130,6 @@ kind: HTTPRoute
 metadata:
   name: zot
   namespace: developer-memory
-  annotations:
-    external-dns.kubernetes.io/controller: gateway-api-cutover-pending
 spec:
   parentRefs:
     - name: edge

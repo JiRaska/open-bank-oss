@@ -2,7 +2,8 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
 # Adopt the live zot-ingress policy and admit the Envoy proxy on TCP 5000.
-# DNS stays on nginx, so the ingress-nginx peer stays. The file is not named
+# DNS moved to Envoy. The ingress-nginx peer stays for the rollback Ingress.
+# The file is not named
 # network-policies.yaml: that name is the generator-owned coverage marker, and
 # this policy is hand-adopted from the cluster.
 #
