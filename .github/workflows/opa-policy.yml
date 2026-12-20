@@ -119,7 +119,7 @@ jobs:
           # Self-hosted runner lacks sudo — install to $HOME/bin (always writable).
           # Detect OS + arch: the runner may be macOS (darwin) or Linux.
           mkdir -p "$HOME/bin"
-          OPA_VERSION="1.21.1"
+          OPA_VERSION="1.23.3"
           OS=$(uname -s | tr '[:upper:]' '[:lower:]')   # darwin | linux
           ARCH=$(uname -m)                               # x86_64 | arm64 | aarch64
           # Verify the download against the per-platform sha256 published alongside the
@@ -127,11 +127,11 @@ jobs:
           # unverified download could rubber-stamp any bundle. Bump the checksums together
           # with the version (same standard as the oasdiff + pyyaml pins in ci.yml).
           case "${OS}_${ARCH}" in
-            darwin_arm64)   SUFFIX="darwin_arm64_static"; OPA_SHA256="a00a6469a0968c47c01137ed0dacaa88148be5d0eaa8524310cd371f3a98a169" ;;
-            darwin_x86_64)  SUFFIX="darwin_amd64";        OPA_SHA256="57a1127c8c67f819928c123163fafb307341bdb6ad543e680c0bbee7640783c5" ;;
-            linux_aarch64)  SUFFIX="linux_arm64_static";  OPA_SHA256="9a1f3625529c6f01240fe68286dde06aa0b23c5253da700ac48f4d943ff8a4de" ;;
-            linux_arm64)    SUFFIX="linux_arm64_static";  OPA_SHA256="9a1f3625529c6f01240fe68286dde06aa0b23c5253da700ac48f4d943ff8a4de" ;;
-            *)              SUFFIX="linux_amd64";         OPA_SHA256="23c654cdb52fc80c3f30e85c0c884a15f78a10173d0a5a060aa25eac15f48fbb" ;;
+            darwin_arm64)   SUFFIX="darwin_arm64_static"; OPA_SHA256="25bb390076004088c21f5f8ecf99ff75f3d7510a208217301d8d009bc7d384f1" ;;
+            darwin_x86_64)  SUFFIX="darwin_amd64";        OPA_SHA256="dd9596c39197c7aed6d828c96e44dab7014897f0dc50de1cb2f9c62a7fb8198d" ;;
+            linux_aarch64)  SUFFIX="linux_arm64_static";  OPA_SHA256="74ebcc877967025eefbf609436ae620470ddb6a504547d577b717c5610fc85c5" ;;
+            linux_arm64)    SUFFIX="linux_arm64_static";  OPA_SHA256="74ebcc877967025eefbf609436ae620470ddb6a504547d577b717c5610fc85c5" ;;
+            *)              SUFFIX="linux_amd64";         OPA_SHA256="c6baaefd4d426a92ec01dad00aa0602c5c7feada316d6d0939b1222adfeda022" ;;
           esac
           if ! curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "$HOME/bin/opa" \
             "https://github.com/open-policy-agent/opa/releases/download/v${OPA_VERSION}/opa_${SUFFIX}"; then
@@ -142,7 +142,7 @@ jobs:
           # sha256sum on Linux; macOS (self-hosted) ships shasum instead.
           SHATOOL="sha256sum"; command -v sha256sum >/dev/null 2>&1 || SHATOOL="shasum -a 256"
           echo "${OPA_SHA256}  $HOME/bin/opa" | ${SHATOOL} -c - \
-            || { echo "::error::OPA v1.21.1 download failed checksum verification"; exit 1; }
+            || { echo "::error::OPA v1.23.3 download failed checksum verification"; exit 1; }
           chmod +x "$HOME/bin/opa"
           echo "$HOME/bin" >> "$GITHUB_PATH"
           "$HOME/bin/opa" version

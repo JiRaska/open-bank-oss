@@ -1180,6 +1180,19 @@ resource "helm_release" "keda_http_add_on" {
       name  = "scaler.resources.limits.memory"
       value = "64Mi"
     },
+    # Chart 0.16.0 defaults this to true, which sends interceptor traffic to pod
+    # IPs and skips Service routing. The current 0.15.0 install uses the Service,
+    # including keda-add-ons-http-interceptor-proxy:8080. Keep that path.
+    {
+      name  = "interceptor.directPodRouting"
+      value = "false"
+    },
+    # The chart was not re-released for 0.16.1. Without this tag the 0.16.0
+    # images still carry CVE-2026-77524.
+    {
+      name  = "images.tag"
+      value = "0.16.1"
+    },
   ]
 }
 
