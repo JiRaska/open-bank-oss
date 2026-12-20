@@ -6,6 +6,8 @@
 // ROUTE_PREFIXES: which images carry which CVE is reconnaissance material.
 
 import { NextResponse } from 'next/server'
+import { promises as fs } from 'fs'
+import { parseRemediationMetrics } from '@/lib/security/remediationMetrics'
 import { auth } from '@/auth'
 import { hasPermission } from '@/lib/auth/roles'
 import { readPosture, type AssessedFinding } from '@/lib/security/vulnPostureSource'
@@ -27,13 +29,21 @@ function countImpact(findings: AssessedFinding[]) {
   return c
 }
 
+async function remediationMetrics() {
+  try {
+    return parseRemediationMetrics(await fs.readFile('/config/infra-vulns/remediation-metrics.json', 'utf8'))
+  } catch {
+    return null
+  }
+}
+
 export async function GET() {
   if (!hasPermission((await auth())?.user?.roles ?? [], 'vulns:detail')) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
-  const { summary, findings, impactAt, zones, protection, digestCoverage } = await readPosture()
+  const [{ summary, findings, impactAt, zones, protection, digestCoverage }, remediation] = await Promise.all([readPosture(), remediationMetrics()])
   return NextResponse.json(
     {
       summary, findings: findings.slice(0, MAX_FINDINGS), truncated: findings.length > MAX_FINDINGS,
-      impactAt, impactCounts: impactAt ? countImpact(findings) : null, zones, protection, digestCoverage,
+      impactAt, impactCounts: impactAt ? countImpact(findings) : null, zones, protection, digestCoverage, remediation,
       actByZone: impactAt ? Object.fromEntries([...ZONE_IDS, 'unplaced' as const].map(z => [z, findings.filter(f => f.impact?.priority === 1 && f.zones.includes(z)).length])) : null,
     },
     { headers: { 'Cache-Control': 'no-store' } },
