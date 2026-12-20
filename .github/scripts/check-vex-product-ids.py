@@ -328,6 +328,7 @@ def self_test() -> int:
         _git(repo, "init")
         _git(repo, "config", "user.email", "self-test@example.invalid")
         _git(repo, "config", "user.name", "self-test")
+        _git(repo, "config", "commit.gpgsign", "false")
         _git(repo, "add", ".")
         _git(repo, "commit", "-m", "base")
         base_sha = subprocess.run(
