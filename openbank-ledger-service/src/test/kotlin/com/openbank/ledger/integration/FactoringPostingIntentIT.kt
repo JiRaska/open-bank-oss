@@ -329,7 +329,10 @@ class FactoringPostingIntentIT {
         fun assertFenced() {
             assertThrows(LedgerConflictException::class.java) {
                 VertxContextSupport.subscribeAndAwait {
-                    uni(CoroutineScope(Dispatchers.Unconfined)) { journals.save(entry, key, emptyList()) }
+                    uni(CoroutineScope(Dispatchers.Unconfined)) {
+                        journals.save(entry, key, emptyList())
+                        Unit
+                    }
                 }
             }
             assertEquals(0, journalCount(key))
