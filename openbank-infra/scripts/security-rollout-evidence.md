@@ -2,7 +2,7 @@
 
 The read-only `security-rollout-evidence.py` tool verifies a reviewed security promotion
 against current Deployment, ReplicaSet, Pod and Trivy VulnerabilityReport objects. It
-requires Kubernetes read permission for those four resources. It produces a private
+requires Kubernetes read permission for those four resources in each explicitly selected namespace. It produces a private
 JSON evidence file and exits nonzero when any selected target cannot be verified.
 
 Supply a private JSON scope containing the exact promotion time, CVEs, and the full set

@@ -2,6 +2,7 @@
 import copy
 import importlib.util
 import pathlib
+from unittest.mock import patch
 import unittest
 
 spec = importlib.util.spec_from_file_location('evidence', pathlib.Path(__file__).with_name('security-rollout-evidence.py'))
@@ -35,6 +36,12 @@ class RolloutEvidenceTest(unittest.TestCase):
         return evidence.evaluate(self.target, self.deployments, self.sets, self.pods, self.reports,
                                  evidence.timestamp('2026-12-20T01:00:00Z'),
                                  evidence.timestamp('2026-12-20T01:03:00Z'), {CVE})
+
+    def test_inventory_reads_only_requested_namespaces(self):
+        with patch.object(evidence.subprocess, 'check_output', return_value=b'{"items": [{}]}') as get:
+            self.assertEqual(len(evidence.inventory('pods', {'demo', 'another'})), 2)
+        self.assertEqual([call.args[0][4] for call in get.call_args_list], ['another', 'demo'])
+        self.assertTrue(all('-A' not in call.args[0] for call in get.call_args_list))
 
     def test_complete(self):
         result = self.run_evaluation()
