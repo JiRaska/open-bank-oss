@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import re
 import sys
 import tempfile
 import zlib
@@ -31,9 +32,9 @@ from pathlib import Path
 MAX_AGE_SECONDS = 3 * 60 * 60
 FUTURE_SKEW_SECONDS = 5 * 60
 RANK = {"Critical": 4, "High": 3, "Medium": 2, "Low": 1, "Unknown": 0}
-# Trivy reports CVE and GHSA identifiers. Dropping either class would hide a
-# High finding the posture page still counts. The 2026-12-19 export held 19 GHSA ids.
-ID_PREFIXES = ("CVE-", "GHSA-")
+# Trivy may emit CVE, GHSA, Go advisories and vendor-native vulnerability IDs.
+# Fail malformed tokens, rather than losing all findings when a valid vendor ID appears.
+VULNERABILITY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$")
 
 
 class FindingsError(Exception):
@@ -47,6 +48,10 @@ class Finding:
     score: float | None
     fixed_version: str
     images: tuple[str, ...]
+
+
+def valid_vulnerability_id(value: object) -> bool:
+    return isinstance(value, str) and VULNERABILITY_ID.fullmatch(value) is not None
 
 
 def _parse_time(value: str) -> datetime:
@@ -100,8 +105,8 @@ def load_snapshot(path: str | Path, now: datetime | None = None) -> tuple[dict[s
                 if cursor >= len(rows):
                     raise FindingsError("findings export delta points past the row table")
                 cve, _resource, severity, score, fixed = rows[cursor]
-                if not isinstance(cve, str) or not cve.startswith(ID_PREFIXES):
-                    raise FindingsError(f"findings export id is not a CVE or GHSA: {cve!r}")
+                if not valid_vulnerability_id(cve):
+                    raise FindingsError("findings export vulnerability identifier is malformed")
                 seen_images.setdefault(cve, set()).add(label)
                 if isinstance(score, bool) or score is None:
                     score_n = None
@@ -119,7 +124,7 @@ def load_snapshot(path: str | Path, now: datetime | None = None) -> tuple[dict[s
         raise FindingsError(f"findings export row is malformed: {type(exc).__name__}") from exc
 
     all_ids = doc.get("allFindingIds")
-    all_ids_valid = (isinstance(all_ids, list) and all(isinstance(item, str) and item.startswith(ID_PREFIXES) for item in all_ids)
+    all_ids_valid = (isinstance(all_ids, list) and all(valid_vulnerability_id(item) for item in all_ids)
                      and set(worst).issubset(all_ids))
     coverage = doc.get("digestCoverage")
     complete = (all_ids_valid and isinstance(coverage, dict) and coverage.get("complete") is True
@@ -218,11 +223,13 @@ def self_test() -> int:
         findings, complete, present = load_snapshot(path, now)
         assert not complete  # legacy exports cannot prove closure
         doc = json.loads(gzip.decompress(path.read_bytes()))
-        doc["allFindingIds"] = list(findings) + ["CVE-2026-9000"]
+        doc["allFindingIds"] = list(findings) + ["CVE-2026-9000", "GO-2026-9000"]
         doc["digestCoverage"] = {"running": 2, "scanned": 2, "unknownDigest": 0, "complete": True, "oldestReportAt": fresh}
         path.write_bytes(gzip.compress(json.dumps(doc).encode()))
         assert load_snapshot(path, now)[1] == _parse_time(fresh)
         assert "CVE-2026-9000" in load_snapshot(path, now)[2]
+        assert "GO-2026-9000" in load_snapshot(path, now)[2]
+        assert not valid_vulnerability_id("invalid whitespace")
         doc["digestCoverage"]["scanned"] = 1
         path.write_bytes(gzip.compress(json.dumps(doc).encode()))
         assert not load_snapshot(path, now)[1]
