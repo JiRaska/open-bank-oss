@@ -147,7 +147,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: pyrra
-          image: ghcr.io/pyrra-dev/pyrra:v0.10.2
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pyrra:v0.10.2-38b4c29d696f@sha256:d1f5468b2f8e28a573b790a1eee3520a6b16f5c47a1bccf10e070efdba9de8b9
           args: ["kubernetes"]
           ports:
             - name: http
@@ -209,7 +209,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: pyrra
-          image: ghcr.io/pyrra-dev/pyrra:v0.10.2
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pyrra:v0.10.2-38b4c29d696f@sha256:d1f5468b2f8e28a573b790a1eee3520a6b16f5c47a1bccf10e070efdba9de8b9
           args:
             - api
             - --api-url=http://pyrra-kubernetes.observability.svc:9444
