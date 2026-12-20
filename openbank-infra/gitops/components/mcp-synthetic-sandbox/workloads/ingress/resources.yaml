@@ -90,7 +90,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: router
-        image: registry.invalid/openbank-mcp-harness@sha256:769ba1d4df5a2c37ae29a107f7a3a5a706dd85f8d71993bfb453e13c8c66de10
+        image: registry.invalid/openbank-mcp-harness@sha256:9824e52d330f621ad5270ae136982196ff7831f7dfdf477c74ae05a34425c1c5
         command:
         - node
         - /app/router.mjs
