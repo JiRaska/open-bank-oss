@@ -188,8 +188,29 @@ class OwnerApprovalTest(unittest.TestCase):
                 patch.object(gh, "app_statuses", side_effect=lambda sha: self.approval if sha == "b" * 40 else {}):
             self.assertFalse(train.live_source_intent(gh, 7, self.sha))
         with patch.object(gh, "pr", return_value=self.platform_pr(auto_merge={"x": 1})), \
-                patch.object(gh, "app_statuses", return_value=self.approval):
+                patch.object(gh, "app_statuses", return_value=self.approval), \
+                patch.object(train, "platform_owner_workflow_complete", return_value=True):
             self.assertTrue(train.live_source_intent(gh, 7, self.sha))
+
+    def test_platform_owner_workflow_must_finish_before_merge(self):
+        gh = train.GitHub("owner/repo", "main", "")
+        url = "https://github.com/owner/repo/actions/runs/99"
+        status = {"id": 1, "context": train.OWNER_APPROVAL_CONTEXT,
+                  "creator": {"login": train.BOT_LOGIN, "id": train.BOT_ID},
+                  "state": "success", "description": "owner-approved PR #7", "target_url": url}
+        actor = {"login": "owner", "type": "User", "id": 42}
+        run = {"id": 99, "path": str(train.OWNER_APPROVAL_WORKFLOW), "event": "workflow_dispatch",
+               "head_branch": "main", "run_attempt": 1, "status": "completed", "conclusion": "success",
+               "repository": {"full_name": "owner/repo"}, "html_url": url, "actor": actor, "triggering_actor": actor}
+        with patch.object(train, "paginate", return_value=[status]), patch.object(train, "get", return_value=run):
+            self.assertTrue(train.platform_owner_workflow_complete(gh, 7, self.sha))
+        for change in ({"status": "in_progress"}, {"conclusion": "failure"}, {"run_attempt": 2}, {"event": "pull_request"}):
+            with patch.object(train, "paginate", return_value=[status]), patch.object(train, "get", return_value=run | change):
+                self.assertFalse(train.platform_owner_workflow_complete(gh, 7, self.sha))
+        revoked = status | {"id": 2, "state": "failure"}
+        with patch.object(train, "paginate", return_value=[status, revoked]), patch.object(train, "get") as get:
+            self.assertFalse(train.platform_owner_workflow_complete(gh, 7, self.sha))
+            get.assert_not_called()
 
     def test_platform_approval_arms_only_reviewed_head_and_revocation_disarms(self):
         gh = Mock(repo="owner/repo")
