@@ -3,7 +3,7 @@ name: Platform images
 # Build, scan, sign, attest and push the platform images this repo owns but that are not
 # Quarkus services — openbank-keycloak (the cluster IdP), openbank-litellm (the ai-platform LLM
 # gateway), and upstream releases rebuilt with current packages (openbank-glitchtip,
-# openbank-ingress-nginx, openbank-presidio-*) — and open the GitOps PR that pins the new digest.
+# openbank-ingress-nginx, openbank-pyrra, openbank-presidio-*) — and open the GitOps PR that pins the new digest.
 #
 # WHY THIS EXISTS. Both images were built only by a human running a script from a laptop
 # (openbank-infra/scripts/build-push-keycloak.sh). That made every Keycloak CVE bump a
@@ -45,6 +45,7 @@ on:
       - openbank-infra/docker/apicurio/**
       - openbank-infra/docker/glitchtip/**
       - openbank-infra/docker/ingress-nginx/**
+      - openbank-infra/docker/pyrra/**
       - openbank-infra/docker/presidio-analyzer/**
       - openbank-infra/docker/presidio-anonymizer/**
       - e2e/mcp-harness/**
@@ -57,6 +58,7 @@ on:
       - openbank-infra/docker/apicurio/**
       - openbank-infra/docker/glitchtip/**
       - openbank-infra/docker/ingress-nginx/**
+      - openbank-infra/docker/pyrra/**
       - openbank-infra/docker/presidio-analyzer/**
       - openbank-infra/docker/presidio-anonymizer/**
       - e2e/mcp-harness/**
@@ -68,7 +70,7 @@ on:
       image:
         description: Which image to rebuild
         type: choice
-        options: [all, keycloak, litellm, mcp-harness, apicurio, glitchtip, ingress-nginx, presidio-analyzer, presidio-anonymizer]
+        options: [all, keycloak, litellm, mcp-harness, apicurio, glitchtip, ingress-nginx, pyrra, presidio-analyzer, presidio-anonymizer]
         default: all
 
 permissions:
@@ -115,6 +117,7 @@ jobs:
             {"name":"apicurio","context":"openbank-infra/docker/apicurio","repo":"openbank-apicurio","version_arg":"APICURIO_VERSION","suffix":"","refresh":true},
             {"name":"glitchtip","context":"openbank-infra/docker/glitchtip","repo":"openbank-glitchtip","version_arg":"GLITCHTIP_VERSION","suffix":"","refresh":true},
             {"name":"ingress-nginx","context":"openbank-infra/docker/ingress-nginx","repo":"openbank-ingress-nginx","version_arg":"INGRESS_NGINX_VERSION","suffix":"","refresh":true},
+            {"name":"pyrra","context":"openbank-infra/docker/pyrra","repo":"openbank-pyrra","version_arg":"PYRRA_VERSION","suffix":"","refresh":true},
             {"name":"presidio-analyzer","context":"openbank-infra/docker/presidio-analyzer","repo":"openbank-presidio-analyzer","version_arg":"PRESIDIO_VERSION","suffix":"","refresh":true},
             {"name":"presidio-anonymizer","context":"openbank-infra/docker/presidio-anonymizer","repo":"openbank-presidio-anonymizer","version_arg":"PRESIDIO_VERSION","suffix":"","refresh":true}
           ]'
