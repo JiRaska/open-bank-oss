@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
-# Step 1 of the Gateway cutover for posture-sandbox.open-bank.tech (ADR-0324).
-# DNS stays on nginx. The listener https-posture-sandbox is a later change,
-# after this ReferenceGrant is live.
+# Gateway cutover for posture-sandbox.open-bank.tech (ADR-0324).
+# DNS stays on nginx. The listener https-posture-sandbox attaches only after
+# this ReferenceGrant and the edge Certificate are Ready. The live Ingress
+# sets only ssl-redirect, so the route uses the nginx default 1Mi body cap
+# and 60s timeout.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -62,3 +64,19 @@ spec:
       backendRefs:
         - name: posture-sso
           port: 80
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: posture-sso
+  namespace: sandbox-posture-poc
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: posture-sso
+  requestBuffer:
+    limit: 1Mi
+  timeout:
+    http:
+      requestTimeout: 60s
