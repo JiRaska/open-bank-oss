@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.5](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.4...legal-process-service-v0.6.5) (2026-12-19)
+
+
+### Security
+
+* **legal-process:** just-in-time admin elevation into legal roles (ADR-0406) ([#18805](https://github.com/JiRaska/open-bank-oss/issues/18805)) ([49e3185](https://github.com/JiRaska/open-bank-oss/commit/49e31850d195b704b76f5f9b9e1cca19d25238a3))
+
 ## [0.6.4](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.3...legal-process-service-v0.6.4) (2026-12-18)
 
 

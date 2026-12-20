@@ -142,14 +142,16 @@ spec:
               path: /ping
               port: ch-http
             periodSeconds: 15
-          # ADR-0328 FinOps section: same requests as the analytics instance.
+          # ClickHouse caps itself at 90 % of the limit. At 2Gi the retention DELETE on events_full
+          # (wide rows) does not fit, so rows past the cutoff stay. The pool's nodes have about
+          # 6.7Gi allocatable and are shared with databases: do not go past 3Gi without sizing them.
           resources:
             requests:
               cpu: 250m
-              memory: 1Gi
+              memory: 1536Mi
             limits:
               cpu: "2"
-              memory: 2Gi
+              memory: 3Gi
       volumes:
         - name: server-config
           configMap:

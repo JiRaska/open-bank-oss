@@ -36,6 +36,9 @@ data class EventAddress(
     val synthetic: Boolean = false,
     /** `ce-id` header — the outbox event id, when the producer stamped one. */
     val ceId: String? = null,
+    /** Partition and offset: where to find the record in [topic], never part of an event id. */
+    val partition: Int? = null,
+    val offset: Long? = null,
 ) {
     companion object {
         val NONE = EventAddress()
@@ -73,6 +76,8 @@ data class EventAddress(
                 ceType = ceType,
                 synthetic = synthetic,
                 ceId = ceId,
+                partition = record.partition,
+                offset = record.offset,
             )
         }
     }

@@ -92,6 +92,13 @@ edge, which base `rest.rego` otherwise grants the whole `document.` family.
 
 ## Change log
 
+- **2026-12-18** — **OpenBao listener certificate reload and TLS on 8200 (#18710 phase 2).** The OpenBao leg of the
+  document-signing client (8203, CA-pinned) is unchanged. What changed is the server side: a `tls-reloader` sidecar
+  sends SIGHUP to OpenBao when cert-manager renews its listener certificate, so a renewal reaches the running
+  listener without a restart, and a blackbox probe alerts on the certificate actually served (before expiry, when
+  it falls behind the Secret, and when the measurement is missing). Both listeners require TLS 1.3 and prefer
+  X25519MLKEM768; 8200 is no longer plaintext. **Risk class:** availability of the signing leg (**D**). Rollback:
+  revert and restart the OpenBao pod.
 - **2026-12-12** — **OpenBao PKI leg moves to TLS** (#18710). `OpenBaoClientSignatureAdapter` sent the
   Kubernetes-auth JWT, the client token and the returned one-time signing private key over plaintext
   `http://openbao.vault.svc:8200`. It now calls `https://openbao.vault.svc:8203` and trusts only the PEM CA named by

@@ -81,12 +81,12 @@
     {
       "name": "helm-chart/prometheus-blackbox-exporter",
       "kind": "helm-chart",
-      "version": "11.19.1",
+      "version": "12.1.1",
       "repo": "https://prometheus-community.github.io/helm-charts",
       "platforms": {
         "any": {
-          "url": "https://github.com/prometheus-community/helm-charts/releases/download/prometheus-blackbox-exporter-11.19.1/prometheus-blackbox-exporter-11.19.1.tgz",
-          "sha256": "3c1ef041d3ef27e4929dab50b9c9ca0cd68b47acaf5fd15b4abf70f96fdca0a9"
+          "url": "https://github.com/prometheus-community/helm-charts/releases/download/prometheus-blackbox-exporter-12.1.1/prometheus-blackbox-exporter-12.1.1.tgz",
+          "sha256": "b742aa53a2b458e67103f25284b7f1ce5ea2e33ca663e146a132a09e78711e3d"
         }
       }
     },
@@ -153,12 +153,12 @@
     {
       "name": "helm-chart/holmes",
       "kind": "helm-chart",
-      "version": "0.42.0",
+      "version": "0.48.0",
       "repo": "https://robusta-charts.storage.googleapis.com",
       "platforms": {
         "any": {
-          "url": "https://robusta-charts.storage.googleapis.com/holmes-0.42.0.tgz",
-          "sha256": "c631e5a308d04de8fda1e144a85ef0e6ca8cd5fbd0d20d68facf6497d017f2b0"
+          "url": "https://robusta-charts.storage.googleapis.com/holmes-0.48.0.tgz",
+          "sha256": "7dddcbc82882b11790fb0a5091fae089e2c99203d5b4a477b4f3fbbfeb3c522e"
         }
       }
     },
@@ -297,12 +297,12 @@
     {
       "name": "helm-chart/vpa",
       "kind": "helm-chart",
-      "version": "4.6.0",
+      "version": "4.12.5",
       "repo": "https://charts.fairwinds.com/stable",
       "platforms": {
         "any": {
-          "url": "https://charts.fairwinds.com/stable/vpa-4.6.0.tgz",
-          "sha256": "b365de628768dddfe024d66e80b48a36901edea560acef964b17e49b449bb0a5"
+          "url": "https://charts.fairwinds.com/stable/vpa-4.12.5.tgz",
+          "sha256": "7b6dcadf2d3b989f776634f936db031a8ba7390771a802db2c00316af75fe174"
         }
       }
     }

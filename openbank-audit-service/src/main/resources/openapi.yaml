@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Audit Service API
-  version: 1.10.0
+  version: 1.11.0
   description: Immutable audit trail — retrieve event history per aggregate; verify hash-chain integrity (ADR-0086) and externally-signed anchors (ADR-0031 D5).
   license:
     name: Apache-2.0
@@ -315,6 +315,25 @@ paths:
         '404':
           description: No public verification key exists for the requested recorded key
 
+  /api/v1/audit/producer-watermarks/{producer}:
+    get:
+      tags: [Audit]
+      summary: Read a producer's monotonic audit-chain watermark (ADR-0406 D4)
+      operationId: producerWatermark
+      parameters:
+        - name: producer
+          in: path
+          required: true
+          schema: {type: string, enum: [legal-process-service]}
+      responses:
+        '200':
+          description: Current independently stored producer head
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminElevationWatermark'}
+        '404':
+          description: No commitment has been durably stored for this producer
+
 components:
   securitySchemes:
     bearerAuth:
@@ -323,6 +342,12 @@ components:
       bearerFormat: JWT
 
   schemas:
+    AdminElevationWatermark:
+      type: object
+      required: [seq, hash]
+      properties:
+        seq: {type: integer, format: int64, minimum: 1}
+        hash: {type: string, pattern: '^[0-9a-f]{64}$'}
     EvidenceResponse:
       type: object
       required: [aggregateId, attestation, entryCount, truncated, tampered, hashStatusCounts, fullChainVerification, entries]

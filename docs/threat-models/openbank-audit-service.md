@@ -26,17 +26,17 @@ in-cluster ARC runner, without giving that runner the audit-service signing iden
    using a CI-only client certificate and that bearer; NetworkPolicy admits `arc-runners` on
    8443 only, and OPA binds this exact client id to `audit.anchors.export`, not to integrity,
    trail, verification-key or online-verify operations;
-3. it obtains GitHub-OIDC-assumed AWS credentials and calls KMS `GetPublicKey` for every immutable
-   `keyId` in the export. This role is separate from the audit-service Pod Identity and is intended
-   to have only `kms:GetPublicKey` on the enumerated classical key ARNs. The service Pod Identity
+3. it obtains GitHub-OIDC-assumed AWS credentials and calls KMS `GetPublicKey` only for pinned key
+   ARNs, never for an identifier read from the export. This role is separate from the audit-service Pod Identity and is intended
+   to have only `kms:GetPublicKey` on the enumerated classical and ML-DSA key ARNs. The service Pod Identity
    remains the signing identity (`Sign`/`Verify`/`GetPublicKey` on the classical key and the
    separately constrained ML-DSA key); the private signing keys never enter either workload.
 
 The public-key material is fetched from KMS, never from audit-service's verification-key endpoint.
 Client credentials, the mTLS private key, bearer tokens and AWS session credentials are confined to
 their consuming shell steps and are not artifact contents. The artifact is the
-`audit-anchor-attestation` GitHub Actions artifact, retained for 30 days: raw and filtered anchor
-exports, KMS public-key PEMs and their manifest, the dual-required-key-id input, verifier log and
+`audit-anchor-attestation` GitHub Actions artifact, retained for 30 days: the raw anchor
+export, KMS public-key PEMs and their manifest, the three key-pin inputs, verifier log and
 `verdict.json`. This is a retained evidence bundle, **not** an append-only/WORM attestation store;
 its repository access control, retention and deletion semantics are GitHub's. A green artifact
 also does not replace the separate hourly anchor-capture liveness check.
@@ -49,11 +49,30 @@ also does not replace the separate hourly anchor-capture liveness check.
   by the workflow definition. No live AWS, Keycloak or certificate provisioning has been performed
   by this change.
 - **Tampering / downgrade:** the independent verifier recomputes every anchor digest, rejects an
-  invalid classical signature or a captured non-INTACT chain, and never treats an empty, unsigned,
-  unsupported-key or dual/ML-DSA anchor as verified. A classical key in the independently reviewed
-  dual-required set remains UNVERIFIABLE even if ML-DSA fields were stripped. Pre-cutover HMAC rows
-  are excluded because a third party cannot verify a shared secret; this limits the claim to the
-  post-KMS-cutover window. The workflow does not pass `--entries`, so it does not prove that the
+  invalid classical signature or a captured non-INTACT chain, and never treats an empty, unsigned
+  or unsupported-key anchor as verified. ADR-0403 D5 dual anchors (#18533) verify both halves
+  offline: the classical one as before, and the ML-DSA-87 one (pure FIPS 204, empty context, over
+  the same digest bytes) under the public key fetched from KMS for `mlDsaKeyId`, with the parameter
+  set pinned by key type and a distinct key id required. A classical generation in the
+  independently reviewed dual-required set, or any anchor after the first dual one (by position or
+  higher `chainedCount`, using export order rather than `signedAt`), with the ML-DSA half missing or invalid is TAMPERED
+  (downgrade), mirroring the producer. ML-DSA trust is pinned independently
+  (`AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS`): only pinned keys are fetched and an `mlDsaKeyId`
+  outside the pin is TAMPERED, so the export never chooses its own trust anchor. `keyId` is not
+  covered by the signed digest, so the classical keys are pinned the same way
+  (`AUDIT_ANCHOR_ATTESTATION_CLASSICAL_KEY_IDS`): any other value, including an alias or bare id that
+  AWS would resolve to the same key, is TAMPERED before anything reaches the AWS CLI. While the
+  dual-required set is non-empty the newest anchor must be under one of its keys, so a window with
+  no dual anchor cannot pass. All pins accept
+  immutable key ARNs only — aliases (`alias/...` or `...:alias/...` ARNs) are refused because a
+  retarget would silently change what the control trusts or requires. The CI role's
+  `GetPublicKey` must stay resource-scoped to the audit anchor keys (runbook 0014 §8.1). HMAC rows
+  are excluded only before the first KMS anchor and only while the dual-required set is empty,
+  because a third party cannot verify a shared secret; otherwise they are TAMPERED. **Residual:** export order is the
+  database row order and is not signed; while the dual-required set is empty, every row except the
+  newest can be relabelled HMAC and leave the claim (`hmac_anchors_excluded` reports the count) and
+  a dual anchor protects only the rows after it; and whoever can forge the legacy classical key can insert an
+  anchor before the first dual one. The workflow does not pass `--entries`, so it does not prove that the
   entry log still matches the attested heads.
 - **Replay / omission:** one global verification spans all key generations and rejects decreasing
   `chainedCount` or different digests at the same `signedAt`. It cannot prove external signing time,

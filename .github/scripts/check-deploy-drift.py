@@ -48,7 +48,9 @@
 #       python3 .github/scripts/check-deploy-drift.py --root . --offline
 
 import argparse
+import contextlib
 import datetime
+import io
 import json
 import pathlib
 import re
@@ -133,6 +135,94 @@ def parse_sandbox_tag(tag: str):
     """Hex sha prefix from an approved immutable sandbox tag, else None."""
     m = SANDBOX_TAG_RE.match(tag)
     return m.group(1) if m else None
+
+
+# The approval store is chosen when the image is BUILT, so no Application or Rollout snapshot can show
+# it: an image built for Redis satisfies this check too. The verdict names only what was compared.
+DOMESTIC_APPROVAL_VERDICT = (
+    "SNAPSHOT_CONSISTENT the supplied snapshots agree; build variant NOT verified (a Redis-built image "
+    "gives this same result); verify the approval backend, image provenance and approval drain separately"
+)
+
+
+def domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed):
+    """Return a static refusal reason, or None when the supplied snapshots agree with each other."""
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        return "invalid-source-revision"
+    try:
+        for application in (source_app, app):
+            if (application["kind"] != "Application" or
+                    application["metadata"]["namespace"] != "argocd" or
+                    application["metadata"]["name"] != "payments" or
+                    application["spec"]["source"]["path"] != "openbank-infra/gitops/components/payments" or
+                    application["spec"]["source"]["targetRevision"] != "main"):
+                return "unexpected-application-source"
+        source_repo = source_app["spec"]["source"]["repoURL"]
+        if (not isinstance(source_repo, str) or not source_repo.strip() or
+                app["spec"]["source"]["repoURL"] != source_repo):
+            return "application-repository-mismatch"
+        sync = app["status"]["sync"]
+        if sync["status"] != "Synced" or sync["revision"] != revision:
+            return "application-not-synced-to-source"
+
+        images = []
+        for rollout in (desired, observed):
+            if (rollout["kind"] != "Rollout" or
+                    rollout["metadata"]["namespace"] != "payments" or
+                    rollout["metadata"]["name"] != "domestic-payment"):
+                return "unexpected-rollout"
+            pod = rollout["spec"]["template"]["spec"]
+            containers = [c for c in pod["containers"] if c["name"] == "domestic-payment"]
+            if len(containers) != 1:
+                return "ambiguous-application-container"
+            container = containers[0]
+            if any(container.get(field) for field in ("envFrom", "command", "args")):
+                return "unverified-container-overrides"
+            if any(re.sub(r"[^a-zA-Z0-9]", "_", env["name"]).upper() == "OPENBANK_APPROVAL_STORE"
+                   for env in container.get("env", [])):
+                return "runtime-approval-store-setting"
+            image = container["image"]
+            match = IMAGE_RE.fullmatch(f"image: {image}")
+            if (not match or match[1] != "openbank-domestic-payment" or
+                    not parse_sandbox_tag(match[2]) or "@sha256:" not in match[2]):
+                return "invalid-immutable-image"
+            images.append(image)
+        if images[0] != images[1]:
+            return "image-mismatch"
+
+        status = observed["status"]
+        generation = observed["metadata"]["generation"]
+        if type(generation) is not int or generation < 1:
+            return "invalid-rollout-generation"
+        observed_generation = status["observedGeneration"]
+        if (type(observed_generation) not in (int, str) or
+                observed_generation not in (generation, str(generation))):
+            return "stale-rollout-generation"
+        replicas = desired["spec"]["replicas"]
+        counts = [observed["spec"]["replicas"], status["replicas"],
+                  status["updatedReplicas"], status["readyReplicas"], status["availableReplicas"]]
+        if (type(replicas) is not int or replicas < 1 or
+                any(type(count) is not int or count != replicas for count in counts) or
+                status["phase"] != "Healthy" or
+                not status["stableRS"] or status["stableRS"] != status["currentPodHash"]):
+            return "rollout-not-converged"
+    except (AttributeError, KeyError, TypeError):
+        return "invalid-snapshot"
+    return None
+
+
+def run_domestic_approval_snapshots(revision, paths):
+    try:
+        source_app, app, desired, observed = (json.loads(path.read_text(encoding="utf-8")) for path in paths)
+    except (OSError, UnicodeError, ValueError):
+        print("NO_GO unreadable-or-invalid-json")
+        return 1
+    refusal = domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed)
+    if refusal:
+        print(f"NO_GO {refusal}")
+        return 1
+    print(DOMESTIC_APPROVAL_VERDICT)
+    return 0
 
 
 def classify_version_drift(deployed_version, main_version, age_days, threshold_days):
@@ -312,6 +402,95 @@ def _git_fixture(root: pathlib.Path, date: str, *args: str):
                    capture_output=True, env=_git_env(date))
 
 
+def domestic_approval_snapshot_cases():
+    revision = "a" * 40
+    app = {
+        "kind": "Application",
+        "metadata": {"name": "payments", "namespace": "argocd"},
+        "spec": {"source": {"path": "openbank-infra/gitops/components/payments", "targetRevision": "main",
+                            "repoURL": "https://example.invalid/repository"}},
+        "status": {"sync": {"revision": revision, "status": "Synced"}},
+    }
+    source_app = json.loads(json.dumps(app))
+    desired = {
+        "kind": "Rollout",
+        "metadata": {"name": "domestic-payment", "namespace": "payments"},
+        "spec": {"replicas": 1, "template": {"spec": {"containers": [{
+            "name": "domestic-payment",
+            "image": "example.amazonaws.com/openbank-domestic-payment:sandbox-bbbbbbbb@sha256:" + "c" * 64,
+        }]}}},
+    }
+    observed = json.loads(json.dumps(desired))
+    observed["metadata"]["generation"] = 2
+    observed["status"] = {
+        "observedGeneration": "2", "phase": "Healthy", "currentPodHash": "rs", "stableRS": "rs",
+        "replicas": 1, "updatedReplicas": 1, "readyReplicas": 1, "availableReplicas": 1,
+    }
+    yield "approval snapshots agree", domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed) is None
+    cases = (
+        (app["spec"]["source"], "targetRevision", "HEAD", "unexpected-application-source"),
+        (app["spec"]["source"], "repoURL", "https://example.invalid/other", "application-repository-mismatch"),
+        (app["status"]["sync"], "status", "OutOfSync", "application-not-synced-to-source"),
+        (app["status"]["sync"], "revision", "b" * 40, "application-not-synced-to-source"),
+        (observed["status"], "observedGeneration", "1", "stale-rollout-generation"),
+        (observed["status"], "updatedReplicas", 0, "rollout-not-converged"),
+        (observed["status"], "stableRS", "old", "rollout-not-converged"),
+        (observed["spec"], "replicas", 0, "rollout-not-converged"),
+    )
+    for record, field, invalid, reason in cases:
+        previous = record[field]
+        record[field] = invalid
+        yield f"approval snapshots reject {field}", (
+            domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed) == reason
+        )
+        record[field] = previous
+
+    container = observed["spec"]["template"]["spec"]["containers"][0]
+    image = container["image"]
+    container["image"] = image.split("@")[0]
+    yield "approval snapshots reject tag-only image", (
+        domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed) == "invalid-immutable-image"
+    )
+    container["image"] = image[:-1] + "d"
+    yield "approval snapshots reject different digest", (
+        domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed) == "image-mismatch"
+    )
+    container["image"] = image
+    container["env"] = [{"name": "OPENBANK_APPROVAL_STORE", "value": "postgres"}]
+    yield "approval snapshots reject runtime approval setting", (
+        domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed) == "runtime-approval-store-setting"
+    )
+    del container["env"]
+    for field in ("envFrom", "command", "args"):
+        container[field] = ["override"]
+        yield f"approval snapshots reject {field}", (
+            domestic_approval_snapshot_refusal(revision, source_app, app, desired, observed)
+            == "unverified-container-overrides"
+        )
+        del container[field]
+    yield "approval snapshots reject missing evidence", (
+        domestic_approval_snapshot_refusal(revision, source_app, app, {}, observed) == "invalid-snapshot"
+    )
+
+    def run(*records):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [pathlib.Path(tmp) / f"{index}.json" for index in range(len(records))]
+            for path, record in zip(paths, records, strict=True):
+                path.write_text(json.dumps(record), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = run_domestic_approval_snapshots(revision, paths)
+        return code, out.getvalue()
+
+    code, verdict = run(source_app, app, desired, observed)
+    yield "approval verdict claims snapshot consistency only", (
+        code == 0 and verdict.startswith("SNAPSHOT_CONSISTENT ") and "PASS" not in verdict
+    )
+    yield "approval verdict says the build variant is not verified", "build variant NOT verified" in verdict
+    code, verdict = run(source_app, app, {}, observed)
+    yield "approval verdict refuses inconsistent snapshots", (code, verdict) == (1, "NO_GO invalid-snapshot\n")
+
+
 def self_test() -> int:
     failures = []
 
@@ -321,6 +500,9 @@ def self_test() -> int:
             print(f"SELF-TEST FAIL: {name}")
         else:
             print(f"self-test ok: {name}")
+
+    for label, passed in domestic_approval_snapshot_cases():
+        expect(label, passed)
 
     # --- pure functions, both directions ----------------------------------
     expect("parses sandbox-<sha>", parse_sandbox_tag("sandbox-99114189") == "99114189")
@@ -454,7 +636,18 @@ def main() -> int:
                     help="declaration checks only (PR lane; no git queries)")
     ap.add_argument("--self-test", "--selftest", action="store_true",
                     help="falsify this checker's own flagging paths and exit")
+    ap.add_argument("--domestic-approval-rollout", nargs=4, type=pathlib.Path,
+                    metavar=("SOURCE_APP", "OBSERVED_APP", "DESIRED_ROLLOUT", "OBSERVED_ROLLOUT"),
+                    help="offline consistency check of trusted local snapshots; does not verify "
+                         "which approval store the image was built for")
+    ap.add_argument("--source-revision", help="full GitOps source commit for the desired Rollout")
     args = ap.parse_args()
+    if args.domestic_approval_rollout:
+        if not args.source_revision or args.offline or args.self_test:
+            ap.error("--domestic-approval-rollout requires --source-revision and its own mode")
+        return run_domestic_approval_snapshots(args.source_revision, args.domestic_approval_rollout)
+    if args.source_revision:
+        ap.error("--source-revision requires --domestic-approval-rollout")
     if args.self_test:
         return self_test()
     root = pathlib.Path(args.root).resolve()

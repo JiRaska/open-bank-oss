@@ -14,6 +14,7 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
+import java.util.UUID
 
 @ApplicationScoped
 class DomesticPaymentOutboxRepositoryImpl(clock: Clock) :
@@ -25,8 +26,12 @@ class DomesticPaymentOutboxRepositoryImpl(clock: Clock) :
     DomesticPaymentOutboxRepository,
     PanacheRepository<DomesticPaymentOutboxEntity> {
 
-    fun persistWithinCurrentTransaction(message: OutboxMessage): Uni<DomesticPaymentOutboxEntity> =
-        persist(message.toEntity())
+    /** [consumedApprovalId] names the four-eyes approval spent on this change; null when none was. */
+    fun persistWithinCurrentTransaction(
+        message: OutboxMessage,
+        consumedApprovalId: UUID? = null,
+    ): Uni<DomesticPaymentOutboxEntity> =
+        persist(message.toEntity().also { it.consumedApprovalId = consumedApprovalId })
 
     private fun OutboxMessage.toEntity() = DomesticPaymentOutboxEntity().also {
         it.eventId = eventId

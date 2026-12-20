@@ -43,6 +43,7 @@ export const ROLE_DESCRIPTIONS = {
   "ROLE_LEGAL_COUNSEL": {"name": {"cs": "Právník", "en": "Legal counsel"}, "description": {"cs": "Sporné a vyhrazené právní věci včetně trestních a AML případů.", "en": "Contested and restricted legal matters, including criminal and AML cases."}},
   "ROLE_LEGAL_SUPERVISOR": {"name": {"cs": "Vedoucí právního oddělení", "en": "Legal supervisor"}, "description": {"cs": "Dohled nad frontou právních případů a příjmem.", "en": "Oversight of the legal case queue and intake."}},
   "ROLE_TREASURY_REFERENCE_EDITOR": {"name": {"cs": "Editor číselníků treasury", "en": "Treasury reference-data editor"}, "description": {"cs": "Příprava změn referenčních údajů treasury.", "en": "Prepare treasury reference-data changes."}},
+  "POSTURE_REPORTS_CLIENT_VIEWER": {"name": {"cs": "Čtenář privátních reportů", "en": "Private reports viewer"}, "description": {"cs": "Čtení privátních reportů sandboxu.", "en": "Read private sandbox reports."}},
 } satisfies Record<Role, AccessDescription>
 
 export const PERMISSION_DESCRIPTIONS = {
@@ -62,6 +63,7 @@ export const PERMISSION_DESCRIPTIONS = {
   "interest:view": {"name": {"cs": "Prohlížení úroků", "en": "View interest"}, "description": {"cs": "Nahlížení do výpočtů a zpracování úroků.", "en": "Inspect interest calculations and processing."}},
   "lending:compliance:view": {"name": {"cs": "Úvěrové podklady compliance", "en": "View lending compliance packs"}, "description": {"cs": "Nahlížení do kontrolních podkladů k úvěrům.", "en": "Inspect lending compliance evidence packs."}},
   "lending:risk:view": {"name": {"cs": "Prohlížení úvěrových rizik", "en": "View credit risk"}, "description": {"cs": "Nahlížení do posouzení úvěrového rizika.", "en": "Inspect credit-risk assessments."}},
+  "lending:decline-review:manage": {"name": {"cs": "Přezkum zamítnutých úvěrů", "en": "Review declined credit applications"}, "description": {"cs": "Čtení a rozhodování o žádostech o lidský přezkum.", "en": "Read and decide requests for human review."}},
   "balance-sheet:view": {"name": {"cs": "Prohlížení rozvahy a rizik", "en": "View balance sheet and risk"}, "description": {"cs": "Nahlížení do rozvahových snímků a křivek.", "en": "Inspect balance-sheet snapshots and curves."}},
   "balance-sheet:snapshot:create": {"name": {"cs": "Vytvoření snímku rozvahy", "en": "Create balance-sheet snapshot"}, "description": {"cs": "Spuštění výpočtu nového rozvahového snímku.", "en": "Trigger calculation of a new balance-sheet snapshot."}},
   "balance-sheet:curves:upload": {"name": {"cs": "Nahrání výnosových křivek", "en": "Upload yield curves"}, "description": {"cs": "Vložení podkladů výnosových křivek.", "en": "Upload yield-curve data."}},
@@ -133,6 +135,9 @@ export const PERMISSION_DESCRIPTIONS = {
   "legal:protected-read": {"name": {"cs": "Prohlížení žádostí o chráněný účet", "en": "View protected-account requests"}, "description": {"cs": "Detail žádosti o chráněný účet.", "en": "Read a protected-account request."}},
   "legal:protected-record": {"name": {"cs": "Záznam žádosti o chráněný účet", "en": "Record protected-account requests"}, "description": {"cs": "Záznam žádosti dlužníka a jejího zpětvzetí.", "en": "Record a debtor's request and its withdrawal."}},
   "legal:court-notice": {"name": {"cs": "Záznam oznámení soudu", "en": "Record court notices"}, "description": {"cs": "Záznam oznámení soudu k chráněnému účtu.", "en": "Record the court's notice for a protected account."}},
+  "account:protected-status": {"name": {"cs": "Stav chráněného účtu", "en": "Protected-account status"}, "description": {"cs": "Zobrazí, zda je účet nebo klient chráněným účtem.", "en": "Show whether an account or party holds a protected account."}},
+  "account:protected-client-document": {"name": {"cs": "Předání dokumentu klienta", "en": "Hand over client documents"}, "description": {"cs": "Předání neověřeného dokumentu klienta k žádosti o chráněný účet.", "en": "Hand over an unverified client document for a protected-account request."}},
+  "account:protected-client-document-erase": {"name": {"cs": "Výmaz dokumentů klienta", "en": "Erase client documents"}, "description": {"cs": "Seznam dokumentů klienta k žádosti o chráněný účet a jejich nevratný výmaz.", "en": "List the client documents of a protected-account request and permanently erase them."}},
   "legal:propose": {"name": {"cs": "Návrh chráněného účtu", "en": "Propose protected accounts"}, "description": {"cs": "Návrh na zřízení chráněného účtu ke schválení.", "en": "Propose opening a protected account for approval."}},
   "legal:funds-request": {"name": {"cs": "Žádost o uvolnění prostředků", "en": "Request legal funds release"}, "description": {"cs": "Žádost o uvolnění nezaúčtovaného povoleného odpisu.", "en": "Request release of a permitted debit that never booked."}},
   "legal:funds-view": {"name": {"cs": "Uvolnění právně blokovaných prostředků", "en": "Legal funds release"}, "description": {"cs": "Obrazovka žádosti a schválení uvolnění.", "en": "The release request and approval screen."}},
@@ -140,6 +145,7 @@ export const PERMISSION_DESCRIPTIONS = {
   "legal:approve": {"name": {"cs": "Schválení právních úkonů", "en": "Approve legal actions"}, "description": {"cs": "Rozhodnutí o návrzích jiného referenta.", "en": "Decide on proposals made by another officer."}},
   "legal:restricted": {"name": {"cs": "Vyhrazené právní případy", "en": "Restricted legal cases"}, "description": {"cs": "Přístup k trestním a AML případům s omezeným okruhem osob.", "en": "Access criminal and AML cases with a restricted audience."}},
   "legal:admin-packs-view": {"name": {"cs": "Prohlížení národních balíčků", "en": "View country packs"}, "description": {"cs": "Nahlížení do pravidel jednotlivých jurisdikcí.", "en": "Inspect the per-jurisdiction rule packs."}},
+  "legal:elevate": {"name": {"cs": "Převzetí právních oprávnění", "en": "Take over legal rights"}, "description": {"cs": "Dočasné, auditované převzetí právních rolí pro ladění a opravy; samo nedává přístup k datům.", "en": "Time-boxed, audited take-over of legal roles for debugging and repair; grants no data access by itself."}},
   "compliance:view": {"name": {"cs": "Prohlížení compliance agendy", "en": "View compliance workspace"}, "description": {"cs": "Přístup k přehledům kontrol a souladu.", "en": "Access compliance and control views."}},
   "sanctions:view": {"name": {"cs": "Prohlížení sankční agendy", "en": "View sanctions workspace"}, "description": {"cs": "Nahlížení do sankčních kontrol a seznamů.", "en": "Inspect sanctions checks and lists."}},
   "sanctions:screen": {"name": {"cs": "Spuštění sankční kontroly", "en": "Run sanctions screening"}, "description": {"cs": "Prověření subjektu proti sankčním seznamům.", "en": "Screen a subject against sanctions lists."}},
@@ -179,8 +185,10 @@ export const PERMISSION_DESCRIPTIONS = {
   "system:config": {"name": {"cs": "Konfigurace systému", "en": "Configure system"}, "description": {"cs": "Přístup k nastavení systémové konfigurace.", "en": "Access system configuration controls."}},
   "keys:view": {"name": {"cs": "Klíče a certifikáty", "en": "Keys & certificates"}, "description": {"cs": "Přehled klíčů a certifikátů banky, k čemu slouží a kolik dní jim zbývá. Bez jakéhokoli klíčového materiálu.", "en": "Overview of the bank's keys and certificates, what each is for and how many days are left. No key material."}},
   "keys:expert": {"name": {"cs": "Klíče a certifikáty — expert", "en": "Keys & certificates — expert"}, "description": {"cs": "Seznam každého změřeného certifikátu podle namespace, názvu a vydavatele.", "en": "List of every measured certificate by namespace, name and issuer."}},
+  "vulns:detail": {"name": {"cs": "Zranitelnosti — detail", "en": "Vulnerabilities — detail"}, "description": {"cs": "Nálezy podle zóny, součásti a dopadu.", "en": "Findings by zone, component and impact."}},
   "docs:view": {"name": {"cs": "Prohlížení dokumentace", "en": "View documentation"}, "description": {"cs": "Čtení dokumentace a katalogu služeb.", "en": "Read documentation and the service catalog."}},
   "settings:view": {"name": {"cs": "Prohlížení nastavení", "en": "View settings"}, "description": {"cs": "Přístup k osobnímu nastavení a preview přístupů.", "en": "Access personal settings and the access preview."}},
+  "posture-reports:view": {"name": {"cs": "Privátní reporty", "en": "Private reports"}, "description": {"cs": "Přístup k privátním reportům sandboxu.", "en": "Access private sandbox reports."}},
 } satisfies Record<Permission, AccessDescription>
 
 /** Search both languages and technical IDs, ignoring case and Czech diacritics. */

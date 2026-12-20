@@ -9,7 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.mcp.application.port.out.ConsentContext
 import com.openbank.mcp.application.port.out.PaymentConfirmationReadPort
 import jakarta.enterprise.context.ApplicationScoped
-import jakarta.ws.rs.NotFoundException
+import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.util.UUID
 
@@ -54,17 +54,17 @@ class RealPaymentConfirmationReadPort(
         return payment.deepCopy<ObjectNode>().put("rail", rail)
     }
 
-    private fun fetchPayment(id: UUID): Pair<JsonNode, String> {
-        try {
-            return sepaPayments.getPayment(id) to "SEPA"
-        } catch (ignored: NotFoundException) {
-            // Fall through to the domestic rail — see class KDoc on why a paymentId names no rail.
-        }
-        try {
-            return domesticPayments.getPayment(id) to "DOMESTIC"
-        } catch (ignored: NotFoundException) {
-            throw NoSuchElementException("no SEPA or domestic payment found for id '$id'")
-        }
+    /** SEPA first, then domestic: see class KDoc on why a paymentId names no rail. */
+    private fun fetchPayment(id: UUID): Pair<JsonNode, String> =
+        nullIfNotFound { sepaPayments.getPayment(id) }?.let { it to "SEPA" }
+            ?: nullIfNotFound { domesticPayments.getPayment(id) }?.let { it to "DOMESTIC" }
+            ?: throw NoSuchElementException("no SEPA or domestic payment found for id '$id'")
+
+    /** Only a 404 means the rail does not know the payment; every other failure is rethrown. */
+    private fun nullIfNotFound(read: () -> JsonNode): JsonNode? = try {
+        read()
+    } catch (e: WebApplicationException) {
+        if (e.isDownstreamNotFound()) null else throw e
     }
 
     /**

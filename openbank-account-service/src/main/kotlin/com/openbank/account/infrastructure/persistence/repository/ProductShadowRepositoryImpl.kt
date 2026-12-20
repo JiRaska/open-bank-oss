@@ -16,6 +16,7 @@ import com.openbank.account.infrastructure.persistence.entity.ProductRevisionIrE
 import com.openbank.account.infrastructure.persistence.entity.ProductShadowInputEntity
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.productrevision.IrSignature
+import com.openbank.libs.productrevision.MlDsaIrSignature
 import com.openbank.libs.productrevision.RevisionIdentity
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -203,6 +204,8 @@ class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, privat
             keyId = copy.signature?.keyId
             algorithm = copy.signature?.algorithm
             signature = copy.signature?.signature
+            mlDsaKeyId = copy.mlDsa?.keyId
+            mlDsaSignature = copy.mlDsa?.signature
             productCode = copy.identity?.productCode
             revisionNumber = copy.identity?.revisionNumber
             irVersion = copy.identity?.irVersion
@@ -218,6 +221,14 @@ class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, privat
         return copy
     }
 
+    override suspend fun firstDualRevisionNumber(productCode: String): Long? = sf.withSession { s ->
+        s.createQuery(
+            "SELECT e.revisionNumber FROM ProductRevisionIrEntity e " +
+                "WHERE e.productCode = :p AND e.mlDsaSignature IS NOT NULL ORDER BY e.revisionNumber",
+            Long::class.javaObjectType,
+        ).setParameter("p", productCode).setMaxResults(1).singleResultOrNull
+    }.awaitSuspending()
+
     private fun ProductRevisionIrEntity.toDomain() = StoredRevisionIr(
         revisionId = revisionId.toString(),
         hasIr = hasIr,
@@ -232,5 +243,10 @@ class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, privat
             RevisionIdentity(productCode!!, revisionId, revisionNumber!!, irVersion!!, revisionHash!!)
         }.getOrNull(),
         contentHash = contentHash,
+        mlDsa = if (mlDsaKeyId != null && mlDsaSignature != null) {
+            MlDsaIrSignature(mlDsaKeyId!!, mlDsaSignature!!)
+        } else {
+            null
+        },
     )
 }

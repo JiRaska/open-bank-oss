@@ -26,7 +26,7 @@ spec:
       annotations:
         # Rolls the Deployment when the OPA policy bundle changes (subPath mounts don't
         # hot-reload). Kept in sync by gen-communication-opa-bundle.sh.
-        openbank.tech/policy-checksum: "0947778927a7310e"
+        openbank.tech/policy-checksum: "cbaafc41b95ca18a"
       labels:
         app.kubernetes.io/name: communication-service
         app.kubernetes.io/part-of: communication
@@ -131,7 +131,7 @@ spec:
         # OpaSidecarPolicyDecisionPoint gets connection-refused on localhost:8181 → 503 for
         # the whole publish/approval path.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

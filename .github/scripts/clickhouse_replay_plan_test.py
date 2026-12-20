@@ -69,12 +69,29 @@ class ReplayPlanTest(unittest.TestCase):
         first_view = next(
             i for i, (_, sql) in enumerate(compiled) if plan.VIEW.match(sql) or plan.MATERIALIZED_VIEW.match(sql)
         )
+        finalizers = [
+            i for i, (_, sql) in enumerate(compiled)
+            if " ".join(sql.split()).startswith("ALTER TABLE " + plan.PRODUCTION_EVIDENCE + " MODIFY TTL ")
+        ]
+        self.assertEqual(finalizers, [len(compiled) - 1])
         self.assertTrue(
-            all(plan.VIEW.match(sql) or plan.MATERIALIZED_VIEW.match(sql) for _, sql in compiled[first_view:])
+            all(plan.VIEW.match(sql) or plan.MATERIALIZED_VIEW.match(sql) for _, sql in compiled[first_view:-1])
         )
         for _, sql in compiled:
             self.assertEqual(plan.statements(sql), [sql])
         self.assertTrue(any("ADD INDEX IF NOT EXISTS" in sql for _, sql in compiled))
+        evidence_ddl = [sql for _, sql in compiled if plan.PRODUCTION_EVIDENCE in sql]
+        self.assertEqual(len(evidence_ddl), 2)
+        self.assertTrue(evidence_ddl[0].startswith("CREATE TABLE IF NOT EXISTS " + plan.PRODUCTION_EVIDENCE))
+        self.assertIn("ENGINE = ReplacingMergeTree(evidence_version)", evidence_ddl[0])
+        self.assertIn("ORDER BY (service, deployment_id)", evidence_ddl[0])
+        self.assertIn("TTL toDateTime(exposed_at) + INTERVAL 13 MONTH", evidence_ddl[0])
+        self.assertEqual(
+            " ".join(evidence_ddl[1].split()),
+            "ALTER TABLE " + plan.PRODUCTION_EVIDENCE
+            + " MODIFY TTL toDateTime(exposed_at) + INTERVAL 13 MONTH;",
+        )
+        self.assertEqual(compiled[-1][1], evidence_ddl[1])
 
     def test_negative_source_extensions_fail_closed(self):
         import shutil
@@ -93,6 +110,7 @@ class ReplayPlanTest(unittest.TestCase):
                 'CREATE TABLE IF NOT EXISTS openbank_analytics.bad AS SELECT * FROM openbank_analytics.bronze_events;',
                 'DROP TABLE openbank_analytics.bronze_events;',
                 'ALTER TABLE openbank_analytics.bronze_events ADD COLUMN IF NOT EXISTS x UInt8, DROP COLUMN event_id;',
+                'ALTER TABLE openbank_analytics.production_delivery_evidence MODIFY TTL toDateTime(exposed_at) + INTERVAL 13 MONTH;',
                 'ALTER TABLE openbank_analytics.bronze_events ADD COLUMN IF NOT EXISTS x UInt8, DELETE WHERE 1;',
                 'CREATE TABLE IF NOT EXISTS openbank_analytics.bad (x UInt8) ENGINE=MergeTree ORDER BY x AS WITH 1 AS x SELECT x;',
                 'CREATE MATERIALIZED VIEW IF NOT EXISTS openbank_analytics.bad TO openbank_analytics.missing AS SELECT * FROM openbank_analytics.bronze_events;',
@@ -106,6 +124,30 @@ class ReplayPlanTest(unittest.TestCase):
             obsolete.write_text(obsolete.read_text().replace('SELECT', 'SELECT 999 AS unexpected,', 1))
             with self.assertRaises(plan.PlanError):
                 plan.compile_plan(fixture)
+
+
+    def test_supplemental_ttl_alter_is_exactly_allowlisted(self):
+        import shutil
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp)
+            shutil.copytree(root / plan.SQL_DIRECTORY, fixture / plan.SQL_DIRECTORY)
+            (fixture / plan.DIRECTORY).mkdir(parents=True)
+            for name in (*plan.SUPPLEMENTS, plan.OBSOLETE):
+                shutil.copyfile(root / plan.DIRECTORY / name, fixture / plan.DIRECTORY / name)
+            schema = fixture / plan.DIRECTORY / plan.SUPPLEMENTS[0]
+            valid = "MODIFY TTL toDateTime(exposed_at) + INTERVAL 13 MONTH;"
+            invalid_values = (
+                "MODIFY TTL toDateTime(exposed_at) + INTERVAL 12 MONTH;",
+                "MODIFY TTL toDateTime(exposed_at) + INTERVAL 13 MONTH DELETE WHERE 1;",
+            )
+            for invalid in invalid_values:
+                original = schema.read_text()
+                self.assertEqual(original.count(valid), 1)
+                schema.write_text(original.replace(valid, invalid, 1))
+                with self.subTest(sql=invalid), self.assertRaisesRegex(plan.PlanError, "unsupported supplemental TTL alteration"):
+                    plan.compile_plan(fixture)
+                schema.write_text(original)
 
 
 if __name__ == '__main__':

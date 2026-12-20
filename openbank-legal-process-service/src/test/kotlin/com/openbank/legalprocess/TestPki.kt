@@ -63,6 +63,14 @@ class TestPki(name: String = "ISDS Test") {
 
     fun writeAnchors(): Path = Files.createTempFile("isds-anchors", ".pem").also { Files.writeString(it, pem()) }
 
+    /** A throwaway key pair for a TLS bucket that only has to load: certificate path to key path. */
+    fun writeTlsIdentity(): Pair<Path, Path> {
+        val key = Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(caKeys.private.encoded)
+        val keyFile = Files.createTempFile("test-tls", ".key")
+        Files.writeString(keyFile, "-----BEGIN PRIVATE KEY-----\n$key\n-----END PRIVATE KEY-----\n")
+        return writeAnchors() to keyFile
+    }
+
     /** Which certificate signs: the trusted signer, a stranger, or a CA-issued signer with a defect. */
     enum class Signer { TRUSTED, STRANGER, EXPIRED, CA_USAGE_ONLY }
 

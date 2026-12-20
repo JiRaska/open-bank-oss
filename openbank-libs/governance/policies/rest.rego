@@ -908,3 +908,94 @@ prohibited if {
 		role_only_write_reason(r)
 	}
 }
+
+# ---------------------------------------------------------------------------------------
+# JIT admin elevation into legal roles (ADR-0406, rules.yaml: admin_elevation). A service's
+# augmentor elevates a human ADMIN from a SERVER-SIDE record and libs-runtime forwards that record
+# as `attributes.admin_elevation_*` (never from a header or a token claim). These are VETOES on top
+# of whatever reason would allow the elevated roles; none of them ever grants anything:
+#  - a machine principal can never act under an elevation;
+#  - missing or malformed policy data or elevation attributes deny elevated application actions;
+#  - an expired elevation is refused, whatever the service cached;
+#  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, open question in
+#    the ADR) is refused even when elevated;
+#  - a READ elevation reaches only admin_elevation.read_actions (fail closed: an unlisted action
+#    counts as a write), plus the five lifecycle actions so the admin can always END it.
+# ---------------------------------------------------------------------------------------
+# Keep in sync with the @Authorize actions declared by AdminElevationResource.
+admin_elevation_lifecycle_actions := {
+	"legal.admin-elevation.config.inspect",
+	"legal.admin-elevation.current.inspect",
+	"legal.admin-elevation.request",
+	"legal.admin-elevation.end",
+	"legal.admin-elevation.approve",
+}
+
+admin_elevated if {
+	some key in object.keys(input.attributes)
+	startswith(key, "admin_elevation_")
+}
+
+valid_elevation_list(values, pattern) if {
+	is_array(values)
+	count(values) > 0
+	every value in values {
+		is_string(value)
+		regex.match(pattern, value)
+	}
+}
+
+admin_elevation_config_valid if {
+	config := data.rules.admin_elevation
+	valid_elevation_list(config.elevatable_roles, "^ROLE_LEGAL_(INTAKE|OFFICER|APPROVER|COUNSEL|SUPERVISOR)$")
+	valid_elevation_list(config.read_actions, "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
+	valid_elevation_list(config.excluded_actions, "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
+	"legal.court-notification.unmatched.read" in config.excluded_actions
+}
+
+admin_elevation_live if {
+	attrs := input.attributes
+	is_string(attrs.admin_elevation_id)
+	trim_space(attrs.admin_elevation_id) != ""
+	attrs.admin_elevation_access in {"READ", "WRITE"}
+	is_number(attrs.admin_elevation_expires_at)
+	time.now_ns() / 1000000000 < attrs.admin_elevation_expires_at
+	is_array(attrs.admin_elevation_roles)
+	count(attrs.admin_elevation_roles) > 0
+	every role in attrs.admin_elevation_roles {
+		role in data.rules.admin_elevation.elevatable_roles
+		role in input.principal.roles
+	}
+	input.principal.type == "HUMAN"
+	"ROLE_ADMIN" in input.principal.roles
+}
+
+prohibited if {
+	admin_elevated
+	principal_is_machine
+}
+
+prohibited if {
+	admin_elevated
+	not input.action in admin_elevation_lifecycle_actions
+	not admin_elevation_config_valid
+}
+
+prohibited if {
+	admin_elevated
+	not input.action in admin_elevation_lifecycle_actions
+	not admin_elevation_live
+}
+
+prohibited if {
+	admin_elevated
+	not input.action in admin_elevation_lifecycle_actions
+	input.action in data.rules.admin_elevation.excluded_actions
+}
+
+prohibited if {
+	admin_elevated
+	input.attributes.admin_elevation_access == "READ"
+	not input.action in admin_elevation_lifecycle_actions
+	not input.action in data.rules.admin_elevation.read_actions
+}

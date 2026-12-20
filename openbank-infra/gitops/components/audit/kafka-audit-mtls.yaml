@@ -69,6 +69,25 @@ spec:
           patternType: literal
         operations: [Read, Describe]
         host: "*"
+      # ADR-0406 D4: independently watermarked legal admin elevation commitments.
+      - resource:
+          type: topic
+          name: openbank.legal.admin-elevation.audit-chain
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
+      - resource:
+          type: group
+          name: audit-service-admin-elevation
+          patternType: literal
+        operations: [Read]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.dlq.audit.admin-elevation-audit-in
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
       # ADR-0323 / ADR-0401 D5: delegation-service's hash-linked audit envelopes.
       - resource:
           type: topic

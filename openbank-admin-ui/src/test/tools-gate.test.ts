@@ -17,7 +17,7 @@
 // them, so a path added to one and not the other would only be discovered by
 // trying it.
 
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { NextRequest } from 'next/server'
 import { parseAllDocuments } from 'yaml'
@@ -282,7 +282,12 @@ describe('ADR-0234 wiring — the halves of the boundary agree', () => {
   it('every Sidebar tool link has a gate entry', () => {
     // The other direction: a nav link pointing at a /tools path the gate does not
     // know is a dead link — the gate denies an unknown tool with 403 by design.
-    const navTools = [...sidebarSrc.matchAll(/href: '\/tools\/([A-Za-z0-9_-]+)'/g)].map(m => m[1])
+    // Only `external` links are served by the edge; the rest must be pages of this app.
+    const navLinks = [...sidebarSrc.matchAll(/href: '\/tools\/([A-Za-z0-9_-]+)'([^}]*)/g)]
+    const navTools = navLinks.filter(m => m[2].includes('external: true')).map(m => m[1])
+    for (const [, tool] of navLinks.filter(m => !navTools.includes(m[1]))) {
+      expect(existsSync(`src/app/tools/${tool}/page.tsx`), `/tools/${tool} is neither external nor a page`).toBe(true)
+    }
     expect(navTools.length).toBeGreaterThan(0)
     expect([...new Set(navTools)].sort()).toEqual([...new Set(ingressTools)].sort())
   })

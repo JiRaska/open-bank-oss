@@ -198,6 +198,9 @@ class ProductCatalogPactProviderVerificationTest {
     @State("a published fixed-rate deposit revision exists for interest synchronization")
     fun publishedFixedRateDepositRevisionExists() = catalogFixtures.publishedFixedRateDepositRevisionExists()
 
+    @State("a published protected-account offering qualifies in CZ")
+    fun publishedProtectedAccountOfferingQualifies() = catalogFixtures.publishedProtectedAccountOfferingQualifies()
+
     @State("a published priced loan revision exists for lending originations")
     fun publishedPricedLoanRevisionExists() = catalogFixtures.publishedPricedLoanRevisionExists()
 

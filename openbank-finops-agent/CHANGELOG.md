@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.7](https://github.com/JiRaska/open-bank-oss/compare/finops-agent-v0.6.6...finops-agent-v0.6.7) (2026-12-19)
+
+
+### Bug Fixes
+
+* **agents:** keep finops, flaky-test-hunter and release-steward continuations on the safe Vert.x context ([#19340](https://github.com/JiRaska/open-bank-oss/issues/19340)) ([44dede7](https://github.com/JiRaska/open-bank-oss/commit/44dede776dbd043b0d2753c5e4fb50e54940376f)), closes [#18759](https://github.com/JiRaska/open-bank-oss/issues/18759)
+
 ## [0.6.6](https://github.com/JiRaska/open-bank-oss/compare/finops-agent-v0.6.5...finops-agent-v0.6.6) (2026-12-12)
 
 
