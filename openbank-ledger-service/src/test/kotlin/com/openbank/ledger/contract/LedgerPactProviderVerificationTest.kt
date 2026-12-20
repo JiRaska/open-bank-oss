@@ -48,7 +48,7 @@ import javax.sql.DataSource
  * production path (balance-service calls ledger with the `service` OIDC role, ADR-0018).
  */
 @QuarkusTest
-@TestProfile(InterestSyntheticPactProfile::class)
+@TestProfile(LedgerSyntheticPactProfile::class)
 @QuarkusTestResource(com.openbank.ledger.it.PostgresRedpandaTestResource::class)
 @TestSecurity(user = "pact-verifier", roles = ["ROLE_API", "ROLE_OPERATOR"])
 @Provider("openbank-ledger-service")
@@ -84,7 +84,7 @@ class LedgerPactProviderVerificationTest {
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
-        verifyWithInterestSyntheticIdentity(context, testIdentityAssociation)
+        verifyWithSyntheticIdentity(context, testIdentityAssociation)
     }
 
     /**
@@ -130,6 +130,9 @@ class LedgerPactProviderVerificationTest {
 
     @State(INTEREST_SYNTHETIC_PACT_STATE)
     fun stateWithTrustedInterestSyntheticIdentity() = Unit
+
+    @State(FACTORING_SYNTHETIC_PACT_STATE)
+    fun stateWithTrustedFactoringSyntheticIdentity() = Unit
 
     @State("the standard chart of accounts is seeded")
     fun stateWithSeededChartOfAccounts() {

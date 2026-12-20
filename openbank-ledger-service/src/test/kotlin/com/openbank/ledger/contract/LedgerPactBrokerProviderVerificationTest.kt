@@ -50,7 +50,7 @@ import javax.sql.DataSource
  * zero-infra-dependency verification) is unaffected by this addition.
  */
 @QuarkusTest
-@TestProfile(InterestSyntheticPactProfile::class)
+@TestProfile(LedgerSyntheticPactProfile::class)
 @QuarkusTestResource(
     value = com.openbank.ledger.it.PostgresRedpandaTestResource::class,
     restrictToAnnotatedClass = true,
@@ -106,7 +106,7 @@ class LedgerPactBrokerProviderVerificationTest {
         if (context != null && context.interaction.providerStates.any { it.name == NEGATIVE_AUTH_STATE }) {
             testIdentityAssociation.setTestIdentity(null)
         }
-        verifyWithInterestSyntheticIdentity(context, testIdentityAssociation)
+        verifyWithSyntheticIdentity(context, testIdentityAssociation)
     }
 
     @State(NEGATIVE_AUTH_STATE)
@@ -140,6 +140,9 @@ class LedgerPactBrokerProviderVerificationTest {
      */
     @State(INTEREST_SYNTHETIC_PACT_STATE)
     fun stateWithTrustedInterestSyntheticIdentity() = Unit
+
+    @State(FACTORING_SYNTHETIC_PACT_STATE)
+    fun stateWithTrustedFactoringSyntheticIdentity() = Unit
 
     @State("the standard chart of accounts is seeded")
     fun stateWithSeededChartOfAccounts() {

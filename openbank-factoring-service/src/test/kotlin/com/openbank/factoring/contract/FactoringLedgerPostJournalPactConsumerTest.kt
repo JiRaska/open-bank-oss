@@ -19,6 +19,7 @@ import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.domain.model.Receivable
 import com.openbank.factoring.infrastructure.client.FactoringJournalFactory
 import com.openbank.factoring.infrastructure.client.FactoringLedgerConfig
+import com.openbank.libs.synthetic.SyntheticTaint
 import io.restassured.RestAssured.given
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.notNullValue
@@ -32,8 +33,8 @@ import java.util.UUID
  * The funding journal factoring posts to ledger-service. The body comes from the real
  * [FactoringJournalFactory], so a change to the journal changes the recorded pact.
  *
- * The synthetic header is not part of this contract: the ledger honours it only for an allowlisted
- * service identity, and its replay runs under a shared test identity.
+ * The provider replays the synthetic journal under the allowlisted Factoring service identity,
+ * with the same account bindings as the request.
  */
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-ledger-service", pactVersion = PactSpecVersion.V3)
@@ -65,6 +66,8 @@ class FactoringLedgerPostJournalPactConsumerTest {
         FundingTerms(BigDecimal("0.8"), BigDecimal("0.01")),
     )
 
+    private val fundingKey = "factoring:funding:${receivable.id}"
+
     private val operation = AccountingOperation(
         receivable.id,
         AccountingKind.FUNDING,
@@ -73,20 +76,25 @@ class FactoringLedgerPostJournalPactConsumerTest {
         Money.czk("80000"),
         "operator",
         LocalDate.parse("2026-07-01"),
-        "33333333-3333-3333-3333-333333333333",
-        "factoring:funding:${receivable.id}",
+        UUID.nameUUIDFromBytes(fundingKey.toByteArray()).toString(),
+        fundingKey,
     )
 
     private val requestBody: String = ObjectMapper().registerKotlinModule()
         .writeValueAsString(FactoringJournalFactory.journal(operation, receivable, facility, config))
 
+    private val requestHeaders = mapOf(
+        "Content-Type" to "application/json",
+        SyntheticTaint.KAFKA_HEADER to SyntheticTaint.TRUE_VALUE,
+    )
+
     @Pact(consumer = "openbank-factoring-service", provider = "openbank-ledger-service")
     fun postsFundingJournal(builder: PactDslWithProvider): RequestResponsePact = builder
-        .given("the standard chart of accounts is seeded")
+        .given("Ledger trusts the named Factoring synthetic posting identity")
         .uponReceiving("POST a balanced CZK factoring funding journal")
         .path("/api/v1/journals")
         .method("POST")
-        .headers(mapOf("Content-Type" to "application/json"))
+        .headers(requestHeaders)
         .body(requestBody)
         .willRespondWith()
         .status(201)
@@ -96,6 +104,7 @@ class FactoringLedgerPostJournalPactConsumerTest {
                 o.uuid("id")
                 o.stringValue("transactionId", operation.transactionId)
                 o.stringValue("status", "POSTED")
+                o.booleanValue("synthetic", true)
             }.build(),
         )
         .toPact()
@@ -106,7 +115,7 @@ class FactoringLedgerPostJournalPactConsumerTest {
         .uponReceiving("POST a factoring funding journal with a missing or expired token")
         .path("/api/v1/journals")
         .method("POST")
-        .headers(mapOf("Content-Type" to "application/json"))
+        .headers(requestHeaders)
         .body(requestBody)
         .willRespondWith()
         .status(401)
@@ -115,17 +124,18 @@ class FactoringLedgerPostJournalPactConsumerTest {
     @Test
     @PactTestFor(pactMethod = "postsFundingJournal")
     fun `the ledger accepts the funding journal as posted`(mockServer: MockServer) {
-        given().baseUri(mockServer.getUrl()).contentType("application/json").body(requestBody)
+        given().baseUri(mockServer.getUrl()).headers(requestHeaders).body(requestBody)
             .post("/api/v1/journals").then().statusCode(201)
             .body("id", notNullValue())
             .body("transactionId", equalTo(operation.transactionId))
             .body("status", equalTo("POSTED"))
+            .body("synthetic", equalTo(true))
     }
 
     @Test
     @PactTestFor(pactMethod = "rejectsJournalWithoutToken")
     fun `the ledger refuses the journal without a valid identity`(mockServer: MockServer) {
-        given().baseUri(mockServer.getUrl()).contentType("application/json").body(requestBody)
+        given().baseUri(mockServer.getUrl()).headers(requestHeaders).body(requestBody)
             .post("/api/v1/journals").then().statusCode(401)
     }
 }
