@@ -2,6 +2,8 @@
 import datetime as dt
 import importlib.util
 import pathlib
+import json
+from unittest.mock import patch
 import unittest
 
 spec = importlib.util.spec_from_file_location('metrics', pathlib.Path(__file__).with_name('security-remediation-metrics.py'))
@@ -35,6 +37,23 @@ class MetricsTest(unittest.TestCase):
         record = sample(1)
         record['observedAt'] = (NOW - dt.timedelta(days=40)).isoformat()
         self.assertEqual(metrics.summarize([record], NOW, 30)['repair']['missingCount'], 0)
+
+    def test_publish_only_aggregate(self):
+        summary = {'observedAt': NOW.isoformat(), '30d': {'verify': {'sampleCount': 1}}, '90d': {}}
+        expected = metrics.publication_patch(summary)
+        with patch.object(metrics.subprocess, 'run') as run, patch.object(
+                metrics.subprocess, 'check_output', return_value=json.dumps(expected).encode()):
+            metrics.publish(summary)
+        sent = json.loads(run.call_args.kwargs['input'])
+        self.assertEqual(list(sent['data']), ['remediation-metrics.json'])
+        self.assertEqual(json.loads(sent['data']['remediation-metrics.json']), summary)
+        self.assertIn('--patch-file', run.call_args.args[0])
+
+    def test_publish_detects_readback_mismatch(self):
+        with patch.object(metrics.subprocess, 'run'), patch.object(
+                metrics.subprocess, 'check_output', return_value=b'{"data":{}}'):
+            with self.assertRaises(RuntimeError):
+                metrics.publish({'observedAt': NOW.isoformat(), '30d': {}, '90d': {}})
 
     def test_missing_source(self):
         record = sample(1)

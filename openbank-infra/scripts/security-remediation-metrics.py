@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import math
 import statistics
+import subprocess
 from pathlib import Path
 
 
@@ -56,9 +57,26 @@ def summarize(records, now, days):
     return results
 
 
+def publication_patch(summary):
+    """Allow only the derived fields; never publish private input evidence."""
+    return {"data": {"remediation-metrics.json": json.dumps(summary, separators=(",", ":"))}}
+
+
+def publish(summary):
+    patch = publication_patch(summary)
+    subprocess.run(["kubectl", "-n", "admin-ui", "patch", "configmap", "infra-vulns",
+                    "--type", "merge", "--patch-file", "/dev/stdin", "-o", "name"],
+                   input=json.dumps(patch), text=True, check=True, stdout=subprocess.DEVNULL)
+    current = json.loads(subprocess.check_output(["kubectl", "-n", "admin-ui", "get",
+                                                 "configmap", "infra-vulns", "-o", "json"]))
+    if current.get("data", {}).get("remediation-metrics.json") != patch["data"]["remediation-metrics.json"]:
+        raise RuntimeError("published metrics could not be verified")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('evidence', nargs='+', type=Path)
+    parser.add_argument('--publish', action='store_true', help='publish aggregate to the existing authorized posture ConfigMap')
     args = parser.parse_args()
     records = [json.loads(path.read_text()) for path in args.evidence]
     # One observation per unique scope/promotion, latest wins; do not overweight retries.
@@ -72,8 +90,11 @@ def main():
         if previous is None or record['observedAt'] > previous['observedAt']:
             unique[key] = record
     now = dt.datetime.now(dt.timezone.utc)
-    print(json.dumps({'observedAt': now.isoformat(), '30d': summarize(unique.values(), now, 30),
-                      '90d': summarize(unique.values(), now, 90)}, indent=2))
+    summary = {'observedAt': now.isoformat(), '30d': summarize(unique.values(), now, 30),
+               '90d': summarize(unique.values(), now, 90)}
+    if args.publish:
+        publish(summary)
+    print(json.dumps(summary, indent=2))
 
 
 if __name__ == '__main__':

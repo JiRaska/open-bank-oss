@@ -42,3 +42,12 @@ observations out of tracked files and public issues. The aggregate statistics de
 promotions, including explicitly missing timestamps, and cannot establish coverage of unrecorded
 promotions. This initial tool is an on-demand evidence path; automated milestone ingestion and
 retention are still tracked in #19611.
+
+An authorized operator can publish the derived aggregate to the existing admin UI posture
+ConfigMap using the explicit `--publish` flag. The command merges only the single
+`remediation-metrics.json` key and verifies its read-back. Without that flag the tool
+performs no cluster write. Example with an operator's private evidence directory:
+
+```bash
+python3 openbank-infra/scripts/security-remediation-metrics.py --publish /tmp/private-evidence.json
+```
