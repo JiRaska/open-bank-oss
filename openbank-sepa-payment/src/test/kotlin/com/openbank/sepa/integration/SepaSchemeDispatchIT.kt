@@ -385,9 +385,9 @@ class SepaSchemeDispatchIT {
         val id = payment(SepaPaymentStatus.RECEIVED)
         assertThat(column(id, "scheme_dispatch_tracked")).isNull()
 
-        onWorkerThread { activities { ACCEPTED }.validatePayment(id) }
+        onWorkerThread { activities(scheme = { ACCEPTED }, clock = Clock.systemUTC()).validatePayment(id) }
         assertThat(column(id, "scheme_dispatch_tracked")).isEqualTo("t")
-        onWorkerThread { activities { ACCEPTED }.validatePayment(id) }
+        onWorkerThread { activities(scheme = { ACCEPTED }, clock = Clock.systemUTC()).validatePayment(id) }
 
         assertThat(announced(id)).containsExactly("VALIDATED")
         assertThat(attempt(id) { ACCEPTED }).isEqualTo(SepaPaymentStatus.COMPLETED)
