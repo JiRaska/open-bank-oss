@@ -126,14 +126,16 @@ def load_snapshot(path: str | Path, now: datetime | None = None) -> tuple[dict[s
     all_ids = doc.get("allFindingIds")
     all_ids_valid = (isinstance(all_ids, list) and all(valid_vulnerability_id(item) for item in all_ids)
                      and set(worst).issubset(all_ids))
-    coverage = doc.get("digestCoverage")
+    coverage = doc.get("exactScanCoverage")
     complete = (all_ids_valid and isinstance(coverage, dict) and coverage.get("complete") is True
                 and type(coverage.get("running")) is int and coverage["running"] > 0
                 and coverage.get("scanned") == coverage["running"]
-                and coverage.get("unknownDigest") == 0)
+                and coverage.get("unknownIdentity") == 0)
     try:
         verified_since = _parse_time(coverage.get("oldestReportAt")) if complete else None
-        if verified_since is not None and verified_since > generated:
+        database_since = _parse_time(coverage.get("oldestDatabaseUpdatedAt")) if complete else None
+        if verified_since is not None and (verified_since > generated or database_since > verified_since
+                                           or (now - database_since).total_seconds() > 24 * 60 * 60):
             verified_since = None
     except FindingsError:
         verified_since = None
@@ -224,13 +226,13 @@ def self_test() -> int:
         assert not complete  # legacy exports cannot prove closure
         doc = json.loads(gzip.decompress(path.read_bytes()))
         doc["allFindingIds"] = list(findings) + ["CVE-2026-9000", "GO-2026-9000"]
-        doc["digestCoverage"] = {"running": 2, "scanned": 2, "unknownDigest": 0, "complete": True, "oldestReportAt": fresh}
+        doc["exactScanCoverage"] = {"running": 2, "scanned": 2, "unknownIdentity": 0, "complete": True, "oldestReportAt": fresh, "oldestDatabaseUpdatedAt": fresh}
         path.write_bytes(gzip.compress(json.dumps(doc).encode()))
         assert load_snapshot(path, now)[1] == _parse_time(fresh)
         assert "CVE-2026-9000" in load_snapshot(path, now)[2]
         assert "GO-2026-9000" in load_snapshot(path, now)[2]
         assert not valid_vulnerability_id("invalid whitespace")
-        doc["digestCoverage"]["scanned"] = 1
+        doc["exactScanCoverage"]["scanned"] = 1
         path.write_bytes(gzip.compress(json.dumps(doc).encode()))
         assert not load_snapshot(path, now)[1]
         kev = {"CVE-2026-1002"}

@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+import gzip
 import hashlib
 import importlib.util
 import json
 import unittest
+import tempfile
+import subprocess
+import sys
+from datetime import datetime, timezone, timedelta
+
+import yaml
 from pathlib import Path
 from unittest.mock import patch
 
@@ -53,6 +60,73 @@ class RescanTest(unittest.TestCase):
         self.assertEqual(len(merged["workloads"]), 2)
         self.assertEqual(merged["allFindingIds"], ["CVE-2000-0001", "CVE-2000-0002"])
         self.assertEqual(len(merged["rows"]), 1)
+
+    def test_export_priority_and_cache_scope_freshness(self):
+        now = datetime.now(timezone.utc)
+        seen = rescan.utc_now()
+        first = "registry.invalid/repo@sha256:" + "1" * 64
+        second = "registry.invalid/repo@sha256:" + "2" * 64
+        findings = {"version": 1, "generatedAt": seen, "rows": [["CVE-2000-0001"]], "runningImageInventory": [
+            {"ref": first, "platform": "linux/arm64", "instances": 2, "priority": 2, "findingRows": [0]},
+            {"ref": second, "platform": "linux/arm64", "instances": 9, "priority": 1}]}
+        candidates = rescan.export_candidates(findings, now + timedelta(seconds=1), {"CVE-2000-0001"})
+        self.assertEqual(candidates[0][0], first)
+        cached = {"runtimeRef": first, "scannedRef": first, "platform": "linux/arm64", "scannedAt": seen,
+                  "databaseUpdatedAt": seen, "configDigest": "sha256:" + "3" * 64, "report": {"Results": []}}
+        cache = {"version": 1, "scans": [cached, {**cached, "runtimeRef": second, "platform": "linux/amd64"}]}
+        valid = rescan.fresh_cache(cache, candidates, now=now + timedelta(seconds=1))
+        self.assertEqual(list(valid), [(first, ("linux", "arm64"))])
+        self.assertEqual(valid[(first, ("linux", "arm64"))]["instances"], 2)
+        self.assertFalse(rescan.fresh_cache(cache, candidates, now + timedelta(hours=1), now=now + timedelta(hours=1)))
+        with self.assertRaises(rescan.EvidenceError):
+            rescan.export_candidates(findings, now + timedelta(hours=4))
+
+    def test_collector_merges_only_current_ref_platform_with_full_scan(self):
+        root = Path(__file__).resolve().parents[2]
+        manifest = root / "openbank-infra/gitops/components/infra-vuln-scanner/vuln-findings.yaml"
+        source = next(doc["data"]["build.py"] for doc in yaml.safe_load_all(manifest.read_text())
+                      if doc["metadata"]["name"] == "vuln-findings-script")
+        collector = {}
+        exec(source, collector)
+        now = datetime.now(timezone.utc)
+        seen = rescan.utc_now()
+        first = "registry.invalid/repo@sha256:" + "1" * 64
+        second = "registry.invalid/repo@sha256:" + "2" * 64
+        record = {"runtimeRef": first, "scannedRef": first, "platform": "linux/arm64", "scannedAt": seen,
+                  "databaseUpdatedAt": seen, "configDigest": "sha256:" + "3" * 64,
+                  "report": {"Results": [{"Vulnerabilities": [{"VulnerabilityID": "CVE-2000-0001", "Severity": "LOW"}]}]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cache.gz"
+            path.write_bytes(gzip.compress(json.dumps({"version": 1, "scans": [record, {**record, "runtimeRef": second, "platform": "linux/amd64"}]}).encode()))
+            cache, available = collector["read_exact_cache"](str(path), now + timedelta(seconds=1))
+        a = (first, "linux/arm64", ("ns", "Pod", "a", "app"))
+        b = (second, "linux/arm64", ("ns", "Pod", "b", "app"))
+        inputs, exact = collector["merge_inputs"]([], [a, b], cache)
+        result = collector["build"](inputs, seen)
+        self.assertEqual(result["allFindingIds"], ["CVE-2000-0001"])
+        coverage = collector["exact_coverage"]([a, b], exact, cache, available, now + timedelta(seconds=1))
+        self.assertEqual(coverage["scanned"], 1)
+        self.assertFalse(coverage["complete"])
+        inventory = collector["runtime_inventory"]([a, b], result, {"ns/Pod/a": "internet"})
+        self.assertEqual(inventory[0]["priority"], 0)
+        self.assertEqual(inventory[1]["priority"], 1)
+        self.assertTrue(collector["exact_coverage"]([a], exact, cache, available, now + timedelta(seconds=1))["complete"])
+
+    def test_check_cache_fast_path_uses_private_export_only(self):
+        ref = "registry.invalid/repo@sha256:" + "1" * 64
+        now = rescan.utc_now()
+        findings = {"version": 1, "generatedAt": now, "runningImageInventory": [
+            {"ref": ref, "platform": "linux/arm64", "instances": 1, "priority": 0}]}
+        record = {"runtimeRef": ref, "scannedRef": ref, "platform": "linux/arm64", "scannedAt": now,
+                  "databaseUpdatedAt": now, "configDigest": "sha256:" + "2" * 64, "report": {"Results": []}}
+        cache = {"version": 1, "lastDatabaseCheckAt": now, "scans": [record]}
+        with tempfile.TemporaryDirectory() as tmp:
+            export, previous = Path(tmp) / "export.gz", Path(tmp) / "cache.gz"
+            export.write_bytes(gzip.compress(json.dumps(findings).encode()))
+            previous.write_bytes(gzip.compress(json.dumps(cache).encode()))
+            command = [sys.executable, str(Path(__file__).with_name("runtime-digest-rescan.py")), "--check-cache", "--findings", str(export)]
+            self.assertEqual(subprocess.check_output(command, text=True).strip(), "true")
+            self.assertEqual(subprocess.check_output(command + ["--cache-input", str(previous)], text=True).strip(), "false")
 
 
 if __name__ == "__main__":

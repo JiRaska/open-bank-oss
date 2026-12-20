@@ -25,7 +25,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}$")
-REFERENCE = re.compile(r"([^\s@]+)@(sha256:[0-9a-f]{64})$")
+REFERENCE = re.compile(r"([^\s@]+/[^\s@]+)@(sha256:[0-9a-f]{64})$")
 EXCLUDED = {"arc-runners", "kube-node-lease"}
 
 
@@ -258,26 +258,92 @@ def existing_json(path, command):
     return json.loads(Path(path).read_bytes() if path else run(command, timeout=180))["items"]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pods", help="private kubectl get pods -A -o json snapshot")
-    parser.add_argument("--nodes", help="private kubectl get nodes -o json snapshot")
-    parser.add_argument("--findings", required=True, help="private runtime findings gzip export")
-    parser.add_argument("--output", required=True, help="new private scan evidence JSON path")
-    parser.add_argument("--merge-output", help="optional new private inventory gzip with the verified scans integrated")
-    parser.add_argument("--registry", help="optional repository prefix filter for a small PoC")
-    parser.add_argument("--cache-dir", type=Path, default=Path.home() / ".cache" / "openbank-runtime-trivy",
-                        help="dedicated owner-only cache, never the shared default Trivy cache")
-    parser.add_argument("--max-images", type=int, default=8, choices=range(1, 101), metavar="1..100")
-    parser.add_argument("--workers", type=int, default=2, choices=range(1, 5), metavar="1..4")
-    args = parser.parse_args()
-    pods = existing_json(args.pods, ["kubectl", "get", "pods", "-A", "-o", "json"])
-    nodes = existing_json(args.nodes, ["kubectl", "get", "nodes", "-o", "json"])
-    findings = json.loads(gzip.decompress(Path(args.findings).read_bytes()))
-    candidates, unknown = candidate_counts(pods, nodes, findings)
-    candidates = [(ref, platform, count) for (ref, platform), count in candidates.most_common()
-                  if not args.registry or ref.startswith(args.registry)]
-    selected = candidates[:args.max_images]
+MAX_EXPORT_AGE = timedelta(hours=3)
+MAX_SCAN_AGE = timedelta(hours=24)
+
+
+def export_candidates(findings, now, kev=None):
+    observed = timestamp(findings.get("generatedAt"))
+    base_observed = timestamp(findings.get("baseObservedAt") or findings.get("generatedAt"))
+    if findings.get("version") != 1 or not observed or not base_observed or any(
+            not timedelta(0) <= now - item <= MAX_EXPORT_AGE for item in (observed, base_observed)):
+        raise EvidenceError("running digest inventory is missing or stale")
+    inventory = findings.get("runningImageInventory")
+    if not isinstance(inventory, list) or not inventory:
+        raise EvidenceError("running digest inventory is unavailable")
+    counts = Counter()
+    priorities = {}
+    kev = kev or set()
+    for item in inventory:
+        ref = runtime_ref(item.get("ref")) if isinstance(item, dict) else None
+        platform = item.get("platform", "").split("/") if isinstance(item, dict) else []
+        count = item.get("instances") if isinstance(item, dict) else None
+        if not ref or len(platform) != 2 or platform[0] != "linux" or platform[1] not in {"arm64", "amd64"} or type(count) is not int or count < 1:
+            raise EvidenceError("running digest inventory contains malformed identities")
+        key = ref, tuple(platform)
+        priority = item.get("priority")
+        if type(priority) is not int or priority not in {0, 1, 2}:
+            priority = 1  # Unclassified is conservatively ahead of internal-only work.
+        row_ids = item.get("findingRows") or []
+        rows = findings.get("rows") or []
+        if not isinstance(row_ids, list) or not isinstance(rows, list) or any(type(index) is not int or not 0 <= index < len(rows) for index in row_ids):
+            raise EvidenceError("running digest inventory references invalid finding rows")
+        ids = {rows[index][0] for index in row_ids}
+        kev_priority = 0 if ids & kev else 1
+        critical = item.get("critical") is True
+        priorities[key] = min(priorities.get(key, (1, 2, 1)), (kev_priority, priority, 0 if critical else 1))
+        counts[key] += count
+    ordered = sorted(counts, key=lambda key: (*priorities[key], -counts[key], key))
+    return [(ref, platform, counts[(ref, platform)]) for ref, platform in ordered]
+
+
+def fresh_cache(cache, candidates, database_updated=None, now=None):
+    now = now or datetime.now(timezone.utc)
+    if cache.get("version") != 1 or not isinstance(cache.get("scans"), list):
+        raise EvidenceError("invalid exact scan cache")
+    active = {(ref, platform): count for ref, platform, count in candidates}
+    valid = {}
+    for item in cache["scans"]:
+        if not isinstance(item, dict):
+            continue
+        ref = runtime_ref(item.get("runtimeRef"))
+        raw_platform = item.get("platform")
+        platform = tuple(raw_platform.split("/")) if isinstance(raw_platform, str) else ()
+        scanned = timestamp(item.get("scannedAt"))
+        db = timestamp(item.get("databaseUpdatedAt"))
+        selected = runtime_ref(item.get("scannedRef"))
+        if ((ref, platform) not in active or not selected or not scanned or not db
+                or selected.rsplit("@", 1)[0] != ref.rsplit("@", 1)[0]
+                or not isinstance(item.get("configDigest"), str) or not DIGEST.fullmatch(item["configDigest"])
+                or not timedelta(0) <= now - scanned <= MAX_SCAN_AGE
+                or not timedelta(0) <= scanned - db <= MAX_SCAN_AGE
+                or not timedelta(0) <= now - db <= MAX_SCAN_AGE
+                or (database_updated is not None and db < database_updated)
+                or not isinstance(item.get("report"), dict) or not isinstance(item["report"].get("Results"), list)):
+            continue
+        current = valid.get((ref, platform))
+        if current is None or timestamp(current["scannedAt"]) < scanned:
+            valid[(ref, platform)] = {**item, "instances": active[(ref, platform)]}
+    return valid
+
+
+def authenticate_registries(candidates, auth_config):
+    # The reviewed OIDC role is read-only for the bank ECR repository namespace.
+    # Credentials are transient, owner-only and never included in the evidence.
+    os.environ["DOCKER_CONFIG"] = str(auth_config)
+    registries = sorted({ref.split("/", 1)[0] for ref, _, _ in candidates})
+    for registry in registries:
+        match = re.fullmatch(r"[0-9]{12}\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com", registry)
+        if match is None:
+            continue
+        password = run(["aws", "ecr", "get-login-password", "--region", match[1]], timeout=60)
+        result = subprocess.run(["crane", "auth", "login", registry, "--username", "AWS", "--password-stdin"],
+                                input=password, capture_output=True, timeout=60, check=False)
+        if result.returncode:
+            raise EvidenceError("private registry authentication failed")
+
+
+def scan_batch(candidates, args, cached=None, auth_config=None):
     # Do not let another concurrent agent clear or replace the scanner database.
     # The lock also prevents two invocations with the same private cache from
     # updating a database while one batch is reading it.
@@ -286,22 +352,16 @@ def main():
         raise EvidenceError("dedicated scan cache must be owner-only")
     verified = []
     failures = Counter()
+    updated = None
+    selected = []
     with (args.cache_dir / "batch.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         database_updated = None
         java_preloaded = False
         workers = args.workers
-        if selected:
+        if candidates:
             trivy = ["trivy", "--cache-dir", str(args.cache_dir)]
             run(trivy + ["image", "--download-db-only", "--quiet"], timeout=300)
-            if workers > 1:
-                try:
-                    run(trivy + ["image", "--download-java-db-only", "--quiet"], timeout=600)
-                    java_preloaded = True
-                except (EvidenceError, subprocess.TimeoutExpired):
-                    # No parallel Java DB writers after a failed warmup. Trivy can
-                    # still fetch it lazily for individual JVM images, sequentially.
-                    workers = 1
             version = json.loads(run(trivy + ["version", "--format", "json"], timeout=30))
             database = version.get("VulnerabilityDB") or {}
             updated = timestamp(database.get("UpdatedAt"))
@@ -309,6 +369,22 @@ def main():
             if not updated or not next_update or next_update < datetime.now(timezone.utc):
                 raise EvidenceError("vulnerability database freshness could not be established")
             database_updated = updated.strftime("%Y-%m-%dT%H:%M:%SZ")
+        if cached is not None:
+            cached = fresh_cache(cached, candidates, updated if candidates else None)
+            # New digests first; old evidence remains private but cannot suppress a refresh.
+            selected = [candidate for candidate in candidates if (candidate[0], candidate[1]) not in cached][:args.max_images]
+        else:
+            selected = candidates[:args.max_images]
+        if selected and workers > 1:
+            try:
+                run(trivy + ["image", "--download-java-db-only", "--quiet"], timeout=600)
+                java_preloaded = True
+            except (EvidenceError, subprocess.TimeoutExpired):
+                # No parallel Java DB writers after a failed warmup. Trivy can
+                # still fetch it lazily for individual JVM images, sequentially.
+                workers = 1
+        if args.export_cache and selected:
+            authenticate_registries(selected, auth_config)
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
             futures = [executor.submit(scan, *candidate, args.cache_dir, java_preloaded) for candidate in selected]
             for future in concurrent.futures.as_completed(futures):
@@ -320,6 +396,69 @@ def main():
                     failures[str(exc)] += 1
                 except (subprocess.TimeoutExpired, OSError, ValueError):
                     failures["scan timed out or produced unusable evidence"] += 1
+    return verified, failures, selected, cached
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--export-cache", action="store_true", help="scan restricted export only; no Kubernetes API access")
+    parser.add_argument("--check-cache", action="store_true", help="report whether a bounded rescan is needed without initializing Trivy")
+    parser.add_argument("--cache-input", help="previous restricted exact scan cache gzip")
+    parser.add_argument("--kev-catalogue", help="optional current public CISA KEV JSON for scan priority")
+    parser.add_argument("--pods", help="private kubectl get pods -A -o json snapshot")
+    parser.add_argument("--nodes", help="private kubectl get nodes -o json snapshot")
+    parser.add_argument("--findings", required=True, help="private runtime findings gzip export")
+    parser.add_argument("--output", help="new private scan evidence JSON path")
+    parser.add_argument("--merge-output", help="optional new private inventory gzip with the verified scans integrated")
+    parser.add_argument("--registry", help="optional repository prefix filter for a small PoC")
+    parser.add_argument("--cache-dir", type=Path, default=Path.home() / ".cache" / "openbank-runtime-trivy",
+                        help="dedicated owner-only cache, never the shared default Trivy cache")
+    parser.add_argument("--max-images", type=int, default=8, choices=range(1, 101), metavar="1..100")
+    parser.add_argument("--workers", type=int, default=2, choices=range(1, 5), metavar="1..4")
+    args = parser.parse_args()
+    findings = json.loads(gzip.decompress(Path(args.findings).read_bytes()))
+    if args.check_cache:
+        now = datetime.now(timezone.utc)
+        candidates = export_candidates(findings, now)
+        cache = json.loads(gzip.decompress(Path(args.cache_input).read_bytes())) if args.cache_input else {"version": 1, "scans": []}
+        # Avoid restoring several GB of public scanner databases when every live
+        # identity already has fresh evidence. Check again within the DB cadence.
+        valid = fresh_cache(cache, candidates, now=now)
+        checked = timestamp(cache.get("lastDatabaseCheckAt"))
+        due = checked is None or not timedelta(0) <= now - checked <= timedelta(hours=6)
+        print("true" if due or len(valid) < len(candidates) else "false")
+        return 0
+    if not args.output:
+        parser.error("--output is required for a scan")
+    if args.export_cache:
+        kev = set()
+        if args.kev_catalogue:
+            try:
+                catalogue = json.loads(Path(args.kev_catalogue).read_bytes())
+                kev = {item["cveID"] for item in catalogue["vulnerabilities"]}
+            except (OSError, ValueError, TypeError, KeyError):
+                print("KEV priority feed unavailable; retaining public/critical scan priority")
+        candidates = export_candidates(findings, datetime.now(timezone.utc), kev)
+        cached = json.loads(gzip.decompress(Path(args.cache_input).read_bytes())) if args.cache_input else {"version": 1, "scans": []}
+        with tempfile.TemporaryDirectory(prefix="runtime-rescan-auth-") as auth_config:
+            verified, failures, selected, retained = scan_batch(candidates, args, cached, auth_config)
+        retained.update({(record["runtimeRef"], tuple(record["platform"].split("/"))): record for record in verified})
+        evidence = {"version": 1, "generatedAt": utc_now(), "lastDatabaseCheckAt": utc_now(), "sourceObservedAt": findings["generatedAt"],
+                    "candidateDigests": len(candidates), "attempted": len(selected), "failed": sum(failures.values()),
+                    "scans": sorted(retained.values(), key=lambda item: (item["runtimeRef"], item["platform"]))}
+        compressed = gzip.compress(json.dumps(evidence, separators=(",", ":")).encode(), 9)
+        if len(compressed) > 10_000_000:
+            raise EvidenceError("exact scan cache exceeds the collector's bounded read size")
+        private_output(args.output, compressed)
+        print(f"private exact scan cache: {len(retained)}/{len(candidates)} current digest/platform identities verified; "
+              f"{len(verified)} new scans, {sum(failures.values())} failed")
+        return 1 if failures else 0
+    pods = existing_json(args.pods, ["kubectl", "get", "pods", "-A", "-o", "json"])
+    nodes = existing_json(args.nodes, ["kubectl", "get", "nodes", "-o", "json"])
+    counts, unknown = candidate_counts(pods, nodes, findings)
+    candidates = [(ref, platform, count) for (ref, platform), count in counts.most_common()
+                  if not args.registry or ref.startswith(args.registry)]
+    verified, failures, selected, _ = scan_batch(candidates, args)
     failed = sum(failures.values())
     evidence = {"version": 1, "generatedAt": utc_now(), "unknownRuntimeIdentities": unknown,
                 "candidateDigests": len(candidates), "attempted": len(selected), "failed": failed,
@@ -343,4 +482,12 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except EvidenceError as exc:
+        print(f"runtime digest rescan failed: {exc}")
+        raise SystemExit(1) from None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.TimeoutExpired):
+        # Never echo tool errors or private inventory values into a public run.
+        print("runtime digest rescan failed: restricted input or tool invocation was unusable")
+        raise SystemExit(1) from None

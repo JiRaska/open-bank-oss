@@ -24,6 +24,8 @@ RUNTIME_FINDINGS = {
     "aws_eks_pod_identity_association.vuln_findings_writer",
     "aws_iam_role.vuln_findings_reader",
     "aws_iam_role_policy.vuln_findings_reader",
+    "aws_iam_role.vuln_findings_rescan",
+    "aws_iam_role_policy.vuln_findings_rescan",
 }
 ALLOWED_BY_SCOPE = {"admin-ui-evidence": ALLOWED, "runtime-findings": RUNTIME_FINDINGS}
 NON_MUTATING = {"no-op", "read"}

@@ -7,9 +7,11 @@
 # same shape as the standing-critical digest (ADR-0382):
 #
 #   writer — EKS Pod Identity for admin-ui/vuln-findings; s3:PutObject on
-#            runtime/vuln-findings.json.gz only. No Get, no List, no Delete.
+#            runtime/vuln-findings.json.gz; Get only the exact scan cache. No List or Delete.
 #   reader — GitHub OIDC, main of this repo, vex-triage.yml only; Get on that
-#            one key. It cannot write, so a CI job cannot forge the inventory.
+#            one key. It cannot write, so triage cannot forge the inventory.
+#   rescan — separate GitHub OIDC workflow, read primary export, read/write exact
+#            scan cache only, pull immutable bank ECR images read-only.
 #
 # The object is the same gzip the admin UI reads. It is not public: findings
 # describe the running estate. Versioned, so an overwrite stays recoverable.
@@ -115,6 +117,11 @@ data "aws_iam_policy_document" "vuln_findings_writer" {
     actions   = ["s3:PutObject"]
     resources = ["${aws_s3_bucket.vuln_findings.arn}/runtime/vuln-findings.json.gz"]
   }
+  statement {
+    sid       = "ReadExactScanCache"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.vuln_findings.arn}/runtime/exact-scans.json.gz"]
+  }
 }
 
 resource "aws_iam_role_policy" "vuln_findings_writer" {
@@ -181,4 +188,81 @@ resource "aws_iam_role_policy" "vuln_findings_reader" {
 output "vuln_findings_reader_role_arn" {
   description = "Set as repository variable VULN_FINDINGS_READER_ROLE_ARN for vex-triage.yml."
   value       = aws_iam_role.vuln_findings_reader.arn
+}
+
+# The rescan workflow has no Kubernetes access and cannot replace the primary export.
+data "aws_iam_policy_document" "vuln_findings_rescan_assume" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github_actions.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci_oidc_host}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci_oidc_host}:sub"
+      values   = ["repo:${local.ci_github_repo}:ref:refs/heads/main"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci_oidc_host}:job_workflow_ref"
+      values   = ["${local.ci_github_repo}/.github/workflows/runtime-digest-rescan.yml@refs/heads/main"]
+    }
+  }
+}
+
+resource "aws_iam_role" "vuln_findings_rescan" {
+  name                 = "${local.cluster_name}-vuln-findings-rescan"
+  assume_role_policy   = data.aws_iam_policy_document.vuln_findings_rescan_assume.json
+  max_session_duration = 10800
+  tags                 = { Project = "openbank", ManagedBy = "opentofu", Adr = "0408" }
+}
+
+data "aws_iam_policy_document" "vuln_findings_rescan" {
+  statement {
+    sid       = "ReadRuntimeInventory"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.vuln_findings.arn}/runtime/vuln-findings.json.gz"]
+  }
+  statement {
+    sid       = "ReadWriteExactScanCache"
+    actions   = ["s3:GetObject", "s3:PutObject"]
+    resources = ["${aws_s3_bucket.vuln_findings.arn}/runtime/exact-scans.json.gz"]
+  }
+  statement {
+    sid       = "CheckOnlyExactCacheObject"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.vuln_findings.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "s3:prefix"
+      values   = ["runtime/exact-scans.json.gz"]
+    }
+  }
+  statement {
+    sid       = "EcrRegistryAuthentication"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"] # This action cannot be scoped to an ECR repository.
+  }
+  statement {
+    sid       = "PullOnlyBankRuntimeImages"
+    actions   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+    resources = ["arn:aws:ecr:${local.region}:${data.aws_caller_identity.current.account_id}:repository/openbank-*"]
+  }
+}
+
+resource "aws_iam_role_policy" "vuln_findings_rescan" {
+  name   = "vuln-findings-rescan-cache-and-pull"
+  role   = aws_iam_role.vuln_findings_rescan.id
+  policy = data.aws_iam_policy_document.vuln_findings_rescan.json
+}
+
+output "vuln_findings_rescan_role_arn" {
+  description = "Set as repository variable RUNTIME_DIGEST_RESCAN_ROLE_ARN for runtime-digest-rescan.yml."
+  value       = aws_iam_role.vuln_findings_rescan.arn
 }

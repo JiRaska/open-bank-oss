@@ -582,7 +582,7 @@ gates:
     group: lint
     mode: enforced
     budget_seconds: 15
-    min_subjects: 2
+    min_subjects: 5
     rationale: "An artifact digest or a verified OCI index child is the immutable image identity. A tag or workload key cannot establish scan coverage, and an ambiguous platform or failed scan must leave closure unverified."
     review_after: "2027-03-20"
     run: |
