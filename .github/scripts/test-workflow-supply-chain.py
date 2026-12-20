@@ -245,7 +245,8 @@ class SupplyChainTest(unittest.TestCase):
                     context.mkdir(parents=True)
                     (context / 'Dockerfile').write_text(f"ARG {entry['version_arg']}=1.2.3\n")
                 output = fixture / 'output'
-                fixture_env = {**os.environ, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
+                fixture_env = {**{key: value for key, value in os.environ.items() if not key.startswith('GIT_')},
+                               'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
                 before = ''
                 if event in ('push', 'pull_request'):
                     workflow_file = fixture / '.github/workflows/platform-images.yml'

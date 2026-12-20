@@ -65,7 +65,8 @@ class PinPlanTest(unittest.TestCase):
         # concurrently on the same base, Git's existing exact merge check refuses their overlap.
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
-            env = {**os.environ, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
+            env = {**{key: value for key, value in os.environ.items() if not key.startswith('GIT_')},
+                               'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
 
             def git(*args, check=True):
                 return subprocess.run(['git', '-C', name, '-c', 'core.hooksPath=/dev/null',
