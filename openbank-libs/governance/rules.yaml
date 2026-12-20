@@ -2379,6 +2379,14 @@ dependencies:
     # refresh. Verify those lane proofs before the independently reviewed strict flip.
     target_enforce_date: "2027-03-15"   # ADR-0144; strict-lane proofs remain pending (#11686, #14442).
     ci_producer: "gradle.properties org.gradle.dependency.verification=lenient + .github/workflows/dependabot-verification-metadata.yml"
+  dependency_intake:
+    # ADR-0409. dependency-review above matches known VULNERABILITIES; a hijacked release has no
+    # CVE. This refuses versions OSV lists as malicious (no waiver, VEX does not apply) and makes
+    # Dependabot's npm/gradle version updates wait before they are proposed. `npm ci` installs
+    # whatever the lockfile pins, so the lockfile change is where the check has to sit.
+    enforced: true
+    gate: dependency-intake
+    ci_producer: ".github/scripts/check-malicious-packages.py (PR) + .github/workflows/malicious-package-watch.yml (daily, whole tree)"
 
 # ---------------------------------------------------------------------------------------
 # Architecture invariants (ADR-0002 hexagonal).
@@ -5666,6 +5674,10 @@ merge_train:
     actor: user_repository_owner
     bind: [repository, pull_request, head_sha]
     stale_on_push: true
+    # A verified train App update carries the approval: two parents, first parent the
+    # approved head, second parent on main, recomputed merge tree. Any other head still
+    # needs a fresh decision. See ADR-0343 amendment 2026-12-19.
+    carry_verified_update: true
     revocable: true
   extra_gates:
     - {workflow: .github/workflows/security.yml, check: Trivy}

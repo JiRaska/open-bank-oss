@@ -30,6 +30,7 @@ import com.openbank.ledger.domain.model.SubLedgerBalance
 import com.openbank.ledger.domain.model.TrialBalance
 import com.openbank.ledger.domain.model.YearEndResultAllocationPlan
 import com.openbank.ledger.infrastructure.security.BranchJournalBooks
+import com.openbank.ledger.infrastructure.security.FactoringJournalBindings
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
@@ -85,6 +86,9 @@ class LedgerResource(
 
     @jakarta.inject.Inject
     private lateinit var branchBooks: BranchJournalBooks
+
+    @jakarta.inject.Inject
+    private lateinit var factoringBindings: FactoringJournalBindings
 
     /**
      * Request-scoped taint decision, written by [com.openbank.libs.web.SyntheticTaintRequestFilter]
@@ -280,6 +284,9 @@ class LedgerResource(
         // unattributed closing journal that blocks the year's attestation.
         require(!request.idempotencyKey.startsWith(YearEndResultAllocationPlan.KEY_PREFIX)) {
             "idempotency keys starting with '${YearEndResultAllocationPlan.KEY_PREFIX}' are reserved"
+        }
+        factoringBindings.requireAllowed(callerIdentity, synthetic) {
+            request.requireLines().map { it.side to it.subAccountId }
         }
         request.branchBookId?.let { branchBooks.requireDisbursementBook(it, callerIdentity, request.idempotencyKey) }
         val command = PostJournalCommand(
