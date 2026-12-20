@@ -635,7 +635,8 @@ paths:
         Available only to the verified Factoring client with a trusted synthetic marker. The ledger
         owns the intent: the factoring-prefixed key, its deterministic transaction UUID (Java
         UUID.nameUUIDFromBytes of the UTF-8 key), exact financial facts and posting date are fixed.
-        Entry date and value date must agree. Currency codes must be canonical uppercase ISO 4217.
+        Entry date and value date must agree. The key and description must be valid UTF-8 Unicode;
+        currency codes must be canonical uppercase ISO 4217.
         Positive amounts and FX rates must fit the ledger's decimal precision without rounding;
         validation of deterministic journal facts precedes reservation. An exact historical journal
         may be adopted only if its authenticated Factoring origin and all journal facts agree. The

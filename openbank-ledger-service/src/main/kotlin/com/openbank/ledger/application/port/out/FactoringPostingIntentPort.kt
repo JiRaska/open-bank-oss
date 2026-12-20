@@ -42,6 +42,7 @@ data class FactoringPostingIntent(
             checkConflict(validKeyLength(command.idempotencyKey)) {
                 "Factoring key must be within its reserved length limit"
             }
+            validateText(command.idempotencyKey, command.description)
             checkConflict(command.transactionId == transactionFor(command.idempotencyKey)) {
                 "Factoring journal does not match its transaction identity"
             }
@@ -53,11 +54,6 @@ data class FactoringPostingIntent(
                     command.branchBookId == null &&
                     command.bookingAttribution == null,
             ) { "Factoring journal does not match its accounting scope" }
-            command.description?.let {
-                require(Character.codePointCount(it, 0, it.length) <= MAX_DESCRIPTION_LENGTH) {
-                    "Factoring journal description exceeds the ledger length limit"
-                }
-            }
             val lines = command.lines.map(FactoringLineFacts::facts)
             return FactoringPostingIntent(
                 command.idempotencyKey,
@@ -69,6 +65,7 @@ data class FactoringPostingIntent(
 
         /** Require trustworthy historical origin and compare every booked financial fact. */
         fun from(key: String, entry: JournalEntry): FactoringPostingIntent {
+            validateText(key, entry.description)
             checkConflict(isReserved(key) && entry.transactionId == transactionFor(key)) {
                 "Existing journal cannot prove its factoring transaction identity"
             }
@@ -108,6 +105,20 @@ data class FactoringPostingIntent(
         /** The exact same bounded canonical values are fingerprinted and handed to the journal writer. */
         fun canonicalize(command: PostJournalCommand): PostJournalCommand =
             command.copy(lines = command.lines.map(FactoringLineFacts::canonicalize))
+
+        private fun validateText(key: String, description: String?) {
+            // String.toByteArray(UTF_8) otherwise silently replaces unpaired surrogates, making
+            // different wire identities indistinguishable both to UUID derivation and the digest.
+            require(Charsets.UTF_8.newEncoder().canEncode(key)) { "Factoring journal key contains invalid Unicode" }
+            description?.let {
+                require(Charsets.UTF_8.newEncoder().canEncode(it)) {
+                    "Factoring journal description contains invalid Unicode"
+                }
+                require(Character.codePointCount(it, 0, it.length) <= MAX_DESCRIPTION_LENGTH) {
+                    "Factoring journal description exceeds the ledger length limit"
+                }
+            }
+        }
 
         private fun transactionFor(key: String) = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8))
 

@@ -123,6 +123,51 @@ class FactoringPostingIntentIT {
     }
 
     @Test
+    fun `malformed Unicode cannot reserve the key or description with replacement bytes`() {
+        val base = newKey()
+        val replacement = "$base?"
+        assertThrows(IllegalArgumentException::class.java) {
+            FactoringPostingIntent.from(intendedPosting(base + '\uD800'))
+        }
+        val replacementId = UUID.nameUUIDFromBytes(replacement.toByteArray(Charsets.UTF_8))
+        // Send a literal JSON escape, not a malformed JVM String that an HTTP encoder may replace.
+        assertEquals(400, postRaw("$base\\uD800", replacementId, "null").statusCode)
+        assertEquals(0, intentCount(replacement))
+        assertEquals(0, journalCount(replacement))
+        assertEquals(201, post(replacement).statusCode)
+
+        val key = newKey()
+        assertThrows(IllegalArgumentException::class.java) {
+            FactoringPostingIntent.from(intendedPosting(key).copy(description = "\uD800"))
+        }
+        val transaction = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8))
+        assertEquals(400, postRaw(key, transaction, "\"\\uD800\"").statusCode)
+        assertEquals(0, intentCount(key))
+        assertEquals(0, journalCount(key))
+        assertEquals(201, post(key, description = "?").statusCode)
+    }
+
+    private fun postRaw(keyJson: String, transaction: UUID, descriptionJson: String): Response =
+        given().contentType("application/json").header("x-openbank-synthetic", "true").body(
+            """
+            {
+              "idempotencyKey": "$keyJson",
+              "transactionId": "$transaction",
+              "entryDate": "2026-09-01",
+              "valueDate": "2026-09-01",
+              "createdBy": "$ACTOR",
+              "description": $descriptionJson,
+              "lines": [
+                {"glAccountId":"$RECEIVABLE","side":"DEBIT","amount":4.00,"currencyCode":"CZK",
+                 "baseAmount":4.00,"baseCurrencyCode":"CZK"},
+                {"glAccountId":"$DEPOSIT","side":"CREDIT","amount":4.00,"currencyCode":"CZK",
+                 "baseAmount":4.00,"baseCurrencyCode":"CZK","subAccountId":"$SELLER"}
+              ]
+            }
+            """.trimIndent(),
+        ).post("/api/v1/journals/factoring")
+
+    @Test
     fun `equivalent decimal rates and amounts replay after database storage`() {
         val key = newKey()
         val description = "x".repeat(FactoringPostingIntent.MAX_DESCRIPTION_LENGTH)

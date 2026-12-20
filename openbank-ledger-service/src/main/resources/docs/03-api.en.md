@@ -82,7 +82,8 @@ Body (`PostJournalRequest`):
 This opt-in endpoint accepts the same journal body from the verified `openbank-factoring` service
 account with `x-openbank-synthetic: true` and the configured Factoring account bindings. The key must
 start with `factoring:` and the transaction ID must be the name-based UUID of the UTF-8 bytes of that
-key (`UUID.nameUUIDFromBytes`). Entry and value dates must match. Currency codes must be canonical
+key (`UUID.nameUUIDFromBytes`). The key and description must be valid UTF-8 Unicode. Entry and
+value dates must match. Currency codes must be canonical
 uppercase ISO 4217, and positive amounts and FX rates must fit the ledger's decimal columns without
 rounding, and the description has a 500-character limit. The ledger validates deterministic journal
 facts before reserving the key, transaction ID, exact financial facts and posting date. A matching historical journal
