@@ -1025,15 +1025,24 @@ resource "helm_release" "cnpg" {
   chart            = "cloudnative-pg"
   version          = var.cnpg_version
 
-  # In-place instance-manager upgrades. By default an operator upgrade rolls
-  # EVERY Postgres pod to inject the new instance manager, and a single-instance
-  # Cluster has no replica to switch over to, so each one restarts (a few
-  # minutes of downtime per DB, all clusters at once). With this set, the
-  # operator swaps the instance-manager binary inside the running pod and the
-  # postmaster keeps running: no restart, no switchover. Trade-off: the pod's
-  # init-container image keeps the old version until the pod is next recreated.
-  # A change to the instance pod TEMPLATE itself still rolls pods regardless.
+  # Chart 0.29.2 appVersion is 1.30.2. Operator 1.30.3 has no chart of its own;
+  # image.tag overrides the chart default. Stay on the 1.30 line (see cnpg_version).
+  # Helm stores CRDs under templates/crds, so this chart bump upgrades them.
+  # 1.30.2 added delete on coordination.k8s.io leases; the chart RBAC carries it.
   set = [
+    {
+      name  = "image.tag"
+      value = var.cnpg_operator_image_tag
+      type  = "string"
+    },
+    # In-place instance-manager upgrades. By default an operator upgrade rolls
+    # EVERY Postgres pod to inject the new instance manager, and a single-instance
+    # Cluster has no replica to switch over to, so each one restarts (a few
+    # minutes of downtime per DB, all clusters at once). With this set, the
+    # operator swaps the instance-manager binary inside the running pod and the
+    # postmaster keeps running: no restart, no switchover. Trade-off: the pod's
+    # init-container image keeps the old version until the pod is next recreated.
+    # A change to the instance pod TEMPLATE itself still rolls pods regardless.
     {
       name  = "config.data.ENABLE_INSTANCE_MANAGER_INPLACE_UPDATES"
       value = "true"
@@ -1042,9 +1051,10 @@ resource "helm_release" "cnpg" {
     # Default operand image for a Cluster that names none. The admission webhook
     # writes it into spec.imageName at CREATION, so it only governs new clusters
     # rendered by third-party charts that expose no image value (GlitchTip's
-    # chart is one). Left unset it is whatever the operator release ships, which
-    # put glitchtip-pg on 18.3 while every cluster we pin runs 18.6. Keep this
-    # equal to the fleet's pinned PostgreSQL image.
+    # chart is one). Left unset it is whatever the operator release ships.
+    # 1.30.2 made that default 18.7-system-trixie; 1.30.3 made it
+    # 19.0-system-trixie. Keep this explicit and on the fleet pin so a new
+    # unnamed cluster cannot jump a PostgreSQL major.
     {
       name = "config.data.POSTGRES_IMAGE_NAME"
       # Pull-through path, as the fleet's pinned clusters use (and Kyverno would rewrite to).

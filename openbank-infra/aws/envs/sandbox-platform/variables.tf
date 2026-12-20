@@ -174,12 +174,26 @@ variable "argocd_version" {
 }
 
 variable "cnpg_version" {
-  description = "CloudNativePG operator Helm chart version (cnpg/cloudnative-pg; chart 0.29.1 = operator 1.30.1)."
+  description = "CloudNativePG operator Helm chart version (cnpg/cloudnative-pg; chart 0.29.2 = operator 1.30.2)."
   type        = string
   # 1.30.x supports Kubernetes 1.34-1.36; 1.29.x (1.33-1.35) is EOL 2026-09-29.
   # 1.30 is the LAST minor with in-tree `barmanObjectStore` backups (removed in
   # 1.31): moving past 1.30 requires the Barman Cloud plugin migration first.
-  default = "0.29.1"
+  # Chart 0.30.0 is operator 1.31.0 and must not be selected here.
+  # There is no upstream chart for operator 1.30.3; pin that patch with
+  # cnpg_operator_image_tag. Apply stays a manual sandbox-platform dispatch.
+  default = "0.29.2"
+}
+
+variable "cnpg_operator_image_tag" {
+  description = "CloudNativePG operator image tag. Chart 0.29.2 defaults to 1.30.2; 1.30.3 has no dedicated chart."
+  type        = string
+  # 1.30.2 rebuilt the operator Go binary (CVE-2026-78663). 1.30.3 is the
+  # current 1.30 patch. Merging this pin does not roll the operator; apply
+  # stays a manual sandbox-platform dispatch.
+  # 1.30.3 changes the chart default operand image to 19.0-system-trixie for
+  # clusters that name none; main.tf keeps POSTGRES_IMAGE_NAME explicit.
+  default = "1.30.3"
 }
 
 variable "arc_controller_version" {
