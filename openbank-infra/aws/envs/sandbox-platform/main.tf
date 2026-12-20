@@ -1218,6 +1218,8 @@ resource "helm_release" "keda_http_add_on" {
 # chart object stored as one JSON document: JSON is valid YAML, kubectl
 # applies it, and the pretty-printed chart YAML is 43749 lines, which a
 # releasing PR cannot carry under rules.yaml pr_span_limits.max_changed_lines.
+# The JSON keeps a space after ':' and ',' so the yamllint commas/colons
+# rules accept the flow style.
 # Server-side apply with force_conflicts takes field ownership from Helm's
 # original install without deleting the CRD — a CRD delete would cascade to
 # every runner set.

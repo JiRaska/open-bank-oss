@@ -199,7 +199,7 @@ variable "arc_controller_version" {
   # a chart's crds/ directory on first install only and never upgrades it, and
   # 0.15.1 changes those CRDs (AutoscalingRunnerSet status moves from runner
   # counters to phase). The 0.15.1 CRDs are vendored in arc-crds/0.15.1 as
-  # compact JSON (same objects as the chart YAML) and applied before the
+  # one-line JSON (same objects as the chart YAML) and applied before the
   # controller, the same pattern as Karpenter. The runner
   # image stays the digest pinned in arc-runners.tf. Apply stays a manual
   # sandbox-platform dispatch.
