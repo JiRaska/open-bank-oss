@@ -87,6 +87,9 @@ it('keeps apart images with different findings and refuses an empty or nameless 
   const json = { ...JSON.parse(build([report, report, other])), generatedAt: new Date(NOW).toISOString() }
   expect(json.images).toHaveLength(2)
   const read = parseFindingsFile(gzipSync(JSON.stringify(json)), NOW)!
+  expect(read.digestCoverage).toBeNull()
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, digestCoverage: { running: 3, scanned: 1, unknownDigest: 1, complete: false } })), NOW)?.digestCoverage).toEqual({ running: 3, scanned: 1, unknownDigest: 1, complete: false })
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, digestCoverage: { running: 3, scanned: 1, unknownDigest: 1, complete: true } })), NOW)?.digestCoverage).toBeNull()
   expect(read.rated.map(r => `${r.metric.namespace} ${r.metric.image_repository} ${r.metric.vuln_id} ${r.metric.severity}`))
     .toEqual(['a i CVE-1 High', 'a i CVE-1 High', 'b other CVE-1 High', 'b other CVE-9 Critical'])
   expect(() => build([])).toThrow()

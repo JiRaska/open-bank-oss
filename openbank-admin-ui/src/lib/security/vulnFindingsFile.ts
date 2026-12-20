@@ -18,9 +18,11 @@ interface FindingsFile {
   /** `findings` are indexes into `rows`, each stored as the difference from the one before. */
   images: { image: [string, string, string, string]; findings: number[] }[]
   titles: Record<string, string>
+  digestCoverage?: DigestCoverage
 }
 
-export interface FindingsRead { rated: PromSample[]; noSeverity: PromSample[]; reportKeys: PromSample[]; titles: Map<string, string>; generatedAt: string }
+export interface DigestCoverage { running: number; scanned: number; unknownDigest: number; complete: boolean }
+export interface FindingsRead { rated: PromSample[]; noSeverity: PromSample[]; reportKeys: PromSample[]; titles: Map<string, string>; generatedAt: string; digestCoverage: DigestCoverage | null }
 
 /**
  * null = no usable findings: unreadable, of another version, empty or dated ahead.
@@ -44,6 +46,10 @@ export function parseFindingsFile(gz: Buffer, now = Date.now()): FindingsRead | 
         ;(severity === 'Unknown' ? noSeverity : rated).push({ metric, value: 1 })
       }
     }
-    return { rated, noSeverity, reportKeys, titles: new Map(Object.entries(j.titles ?? {})), generatedAt: j.generatedAt }
+    const dc = j.digestCoverage
+    const digestCoverage = dc && [dc.running, dc.scanned, dc.unknownDigest].every(n => Number.isSafeInteger(n) && n >= 0)
+      && dc.scanned + dc.unknownDigest <= dc.running && dc.complete === (dc.running > 0 && dc.scanned === dc.running && dc.unknownDigest === 0)
+      ? dc : null
+    return { digestCoverage, rated, noSeverity, reportKeys, titles: new Map(Object.entries(j.titles ?? {})), generatedAt: j.generatedAt }
   } catch { return null }
 }
