@@ -436,30 +436,31 @@ class SepaSchemeDispatchIT {
         scheme: suspend (SepaPayment) -> SchemeSubmissionOutcome,
     ): SepaPaymentStatus = onWorkerThread { activities(scheme, clock).submitToScheme(id) }
 
-    private fun activities(scheme: suspend (SepaPayment) -> SchemeSubmissionOutcome, clock: Clock) = SepaPaymentActivitiesImpl(
-        paymentRepository = payments,
-        bookingWrites = bookingWrites,
-        bookingQuery = bookingQuery,
-        screeningPort = mockk(),
-        amlCasePort = mockk(),
-        fraudScoringPort = mockk(),
-        schemeGatewayPort = object : SchemeGatewayPort {
-            override suspend fun submit(payment: SepaPayment): SchemeSubmissionOutcome {
-                submissions.incrementAndGet()
-                return scheme(payment)
-            }
-        },
-        schemeDispatch = schemeDispatch,
-        settlementPort = object : SettlementPort {
-            override suspend fun settle(payment: SepaPayment, acceptedAt: Instant): SettlementOutcome {
-                bookings.incrementAndGet()
-                return SettlementOutcome(settled = true, transactionId = UUID.randomUUID())
-            }
-        },
-        clock = clock,
-        metrics = metrics,
-        schemeSubmissionEnabled = true,
-    )
+    private fun activities(scheme: suspend (SepaPayment) -> SchemeSubmissionOutcome, clock: Clock) =
+        SepaPaymentActivitiesImpl(
+            paymentRepository = payments,
+            bookingWrites = bookingWrites,
+            bookingQuery = bookingQuery,
+            screeningPort = mockk(),
+            amlCasePort = mockk(),
+            fraudScoringPort = mockk(),
+            schemeGatewayPort = object : SchemeGatewayPort {
+                override suspend fun submit(payment: SepaPayment): SchemeSubmissionOutcome {
+                    submissions.incrementAndGet()
+                    return scheme(payment)
+                }
+            },
+            schemeDispatch = schemeDispatch,
+            settlementPort = object : SettlementPort {
+                override suspend fun settle(payment: SepaPayment, acceptedAt: Instant): SettlementOutcome {
+                    bookings.incrementAndGet()
+                    return SettlementOutcome(settled = true, transactionId = UUID.randomUUID())
+                }
+            },
+            clock = clock,
+            metrics = metrics,
+            schemeSubmissionEnabled = true,
+        )
 
     private fun transition(id: UUID, target: SepaPaymentStatus) = onWorkerThread {
         runOnSafeVertxContext {
@@ -491,7 +492,8 @@ class SepaSchemeDispatchIT {
                 debtorIban = "DE89370400440532013000", debtorName = "Synthetic payer",
                 creditorIban = "FR1420041010050500013M02606", creditorName = "Synthetic payee",
                 creditorBic = "BNPAFRPPXXX", amount = Money.of("42.50", "EUR"),
-                remittanceInfo = null, endToEndId = id.toString().replace("-", ""), rejectReason = null, rejectDetail = null,
+                remittanceInfo = null, endToEndId = id.toString().replace("-", ""),
+                rejectReason = null, rejectDetail = null,
                 submittedAt = now, completedAt = null, createdAt = now, updatedAt = now,
             ),
             message(id, "test.seeded", "{}"),
