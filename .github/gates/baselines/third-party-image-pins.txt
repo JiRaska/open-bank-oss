@@ -23,7 +23,6 @@
 1 openbank-infra/gitops/components/agent/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/ai-platform/langfuse-exporter.yaml|library/python
 1 openbank-infra/gitops/components/aml/aml-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/aml/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/aml/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/anacredit/anacredit-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/analytics/ci-gate-runs-schema-apply-job.yaml|curlimages/curl
@@ -78,10 +77,8 @@
 1 openbank-infra/gitops/components/interest-service/redis.yaml|valkey/valkey
 2 openbank-infra/gitops/components/keycloak-realm-drift/keycloak-realm-drift.yaml|alpine/k8s
 1 openbank-infra/gitops/components/keycloak-realm-drift/keycloak-user-deletion-watch.yaml|alpine/k8s
-1 openbank-infra/gitops/components/keycloak/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/kyb/kyb-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/kyc/kyc-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/kyc/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/ledger-pension-co/ledger-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/ledger-pension-co/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/ledger-pension-co/redis.yaml|valkey/valkey
@@ -101,7 +98,6 @@
 2 openbank-infra/gitops/components/observability/pyrra.yaml|pyrra-dev/pyrra
 1 openbank-infra/gitops/components/onboarding/onboarding-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/openbank-fetch-broker/fetch-broker.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/party/namespace.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/party/party-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/party/redis.yaml|valkey/valkey
 11 openbank-infra/gitops/components/payments/payments-services.yaml|openpolicyagent/opa
@@ -129,7 +125,6 @@
 1 openbank-infra/gitops/components/sdd/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/sdd/sdd-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/statements/statement-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/tax-reporting/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/tax-reporting/tax-reporting-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/temporal/temporal-helmrelease.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/temporal/temporal-helmrelease.yaml|helm:spec.source.helm.server.image
