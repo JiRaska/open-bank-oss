@@ -20,7 +20,7 @@ import re
 import subprocess
 import tempfile
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}$")
@@ -51,29 +51,17 @@ def runtime_ref(value):
 
 
 def candidate_counts(pods, nodes, findings):
-    platforms = {node["metadata"]["name"]: (node["status"]["nodeInfo"]["operatingSystem"],
-                                               node["status"]["nodeInfo"]["architecture"])
-                 for node in nodes}
     # The existing report already proves a digest match only where its immutable
     # artifact digest and scan timestamp are present. A tag is never a substitute.
     covered = {item["image"][3] for item in findings["images"]
                if DIGEST.fullmatch(item["image"][3] or "") and item.get("reportUpdatedAt")}
     counts = Counter()
     unknown = 0
-    for pod in pods:
-        if pod["metadata"].get("namespace") in EXCLUDED:
-            continue
-        platform = platforms.get(pod.get("spec", {}).get("nodeName"))
-        for key in ("containerStatuses", "initContainerStatuses", "ephemeralContainerStatuses"):
-            for container in pod.get("status", {}).get(key, []):
-                if "running" not in container.get("state", {}):
-                    continue
-                ref = runtime_ref(container.get("imageID"))
-                if not ref or not platform:
-                    unknown += 1
-                    continue
-                if ref.rsplit("@", 1)[1] not in covered:
-                    counts[(ref, platform)] += 1
+    for ref, platform, _workload in running_instances(pods, nodes):
+        if not ref or not platform:
+            unknown += 1
+        elif ref.rsplit("@", 1)[1] not in covered:
+            counts[(ref, platform)] += 1
     return counts, unknown
 
 
@@ -162,7 +150,7 @@ def timestamp(value):
         return None
 
 
-def merged_findings(findings, verified, pods, nodes):
+def merged_findings(findings, verified, pods, nodes, *, live_inventory=False):
     """Append exact scan evidence to the same compact inventory schema.
 
     This is a private PoC snapshot, never a mutation of the running cluster. Existing
@@ -227,12 +215,17 @@ def merged_findings(findings, verified, pods, nodes):
         if when:
             matched += 1
             times.append(when)
-    complete = running > 0 and matched == running
+    base_time = timestamp(findings.get("baseObservedAt") or findings.get("generatedAt"))
+    now = datetime.now(timezone.utc)
+    fresh_base = base_time is not None and timedelta(0) <= now - base_time <= timedelta(hours=3)
+    complete = running > 0 and matched == running and live_inventory and fresh_base
     findings["rows"] = list(rows)
     findings["allFindingIds"] = sorted(all_ids)
-    findings["generatedAt"] = utc_now()
+    findings["baseObservedAt"] = findings.get("baseObservedAt") or findings.get("generatedAt")
+    findings["generatedAt"] = utc_now() if live_inventory and fresh_base else findings.get("baseObservedAt")
     findings["digestCoverage"] = {"running": running, "scanned": matched, "unknownDigest": unknown,
-                                  "complete": complete, "oldestReportAt": min(times).strftime("%Y-%m-%dT%H:%M:%SZ") if complete else None}
+                                  "complete": complete, "oldestReportAt": min(times).strftime("%Y-%m-%dT%H:%M:%SZ") if complete else None,
+                                  "liveInventory": live_inventory}
     return findings
 
 
@@ -296,7 +289,13 @@ def main():
                 "scans": sorted(verified, key=lambda item: (item["runtimeRef"], item["platform"]))}
     private_output(args.output, json.dumps(evidence, separators=(",", ":")).encode())
     if args.merge_output:
-        merged = merged_findings(findings, verified, pods, nodes)
+        live_inventory = not args.pods and not args.nodes
+        if live_inventory:
+            # Re-observe current digests after scans; a rollout during the batch
+            # cannot silently inherit coverage from the earlier pod inventory.
+            pods = existing_json(None, ["kubectl", "get", "pods", "-A", "-o", "json"])
+            nodes = existing_json(None, ["kubectl", "get", "nodes", "-o", "json"])
+        merged = merged_findings(findings, verified, pods, nodes, live_inventory=live_inventory)
         private_output(args.merge_output, gzip.compress(json.dumps(merged, separators=(",", ":")).encode(), 9))
     print(f"runtime digest scans: {len(verified)}/{len(selected)} verified; {failed} failed; "
           f"{sum(item['instances'] for item in verified)} container instances represented")

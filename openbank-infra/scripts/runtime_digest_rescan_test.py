@@ -37,7 +37,7 @@ class RescanTest(unittest.TestCase):
         node = {"metadata": {"name": "worker"}, "status": {"nodeInfo": {"operatingSystem": "linux", "architecture": "arm64"}}}
         pod = lambda name: {"metadata": {"namespace": "a", "name": name}, "spec": {"nodeName": "worker"}, "status": {
             "containerStatuses": [{"name": "app", "state": {"running": {}}, "imageID": ref}]}}
-        findings = {"version": 1, "rows": [], "images": [], "titles": {}, "workloads": [], "allFindingIds": []}
+        findings = {"version": 1, "rows": [], "images": [], "titles": {}, "workloads": [], "allFindingIds": [], "generatedAt": rescan.utc_now()}
         pods = [pod("p1"), pod("p2")]
         candidates, unknown = rescan.candidate_counts(pods, [node], findings)
         self.assertEqual(candidates[(ref, ("linux", "arm64"))], 2)
@@ -47,9 +47,9 @@ class RescanTest(unittest.TestCase):
         evidence = {"runtimeRef": ref, "platform": "linux/arm64", "scannedRef": ref,
                     "configDigest": "sha256:" + "2" * 64, "scannedAt": "2026-12-20T15:00:00Z",
                     "databaseUpdatedAt": "2026-12-20T14:00:00Z", "report": report}
-        merged = rescan.merged_findings(findings, [evidence], pods, [node])
+        merged = rescan.merged_findings(findings, [evidence], pods, [node], live_inventory=True)
         self.assertEqual(merged["digestCoverage"], {"running": 2, "scanned": 2, "unknownDigest": 0,
-                                                   "complete": True, "oldestReportAt": "2026-12-20T15:00:00Z"})
+                                                   "complete": True, "oldestReportAt": "2026-12-20T15:00:00Z", "liveInventory": True})
         self.assertEqual(len(merged["workloads"]), 2)
         self.assertEqual(merged["allFindingIds"], ["CVE-2000-0001", "CVE-2000-0002"])
         self.assertEqual(len(merged["rows"]), 1)
