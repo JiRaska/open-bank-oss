@@ -44,6 +44,18 @@ class EvidencePlanGuardTest(unittest.TestCase):
         ]}
         self.assertEqual(len(GUARD.validate_plan(plan)), 4)
 
+    def test_runtime_findings_scope_accepts_only_declared_resources(self):
+        definition = (REPO_ROOT / "openbank-infra/aws/envs/sandbox-platform/vuln-findings.tf").read_text()
+        declared = {f"{kind}.{name}" for kind, name in re.findall(r'^resource "([^"]+)" "([^"]+)"', definition, re.M)}
+        self.assertEqual(GUARD.RUNTIME_FINDINGS, declared)
+        plan = {"resource_changes": [resource(address, ["create"]) for address in sorted(declared)]}
+        self.assertEqual(len(GUARD.validate_plan(plan, "runtime-findings")), len(declared))
+        for address, actions in [("aws_iam_role.admin_ui_evidence", ["update"]),
+                                 ("aws_eks_cluster.platform", ["update"]),
+                                 ("aws_s3_bucket.vuln_findings", ["delete", "create"])]:
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                GUARD.validate_plan({"resource_changes": [resource(address, actions)]}, "runtime-findings")
+
     def test_rejects_managed_change_outside_allowlist(self):
         plan = {"resource_changes": [resource("aws_eks_cluster.platform", ["update"])]}
         with self.assertRaisesRegex(ValueError, "outside the admin-ui-evidence allowlist"):
