@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          if ! aws s3api get-object --bucket "$VULN_FINDINGS_BUCKET" --key runtime/vuln-findings.json.gz "$RUNNER_TEMP/runtime-findings.gz" >/dev/null 2>"$RUNNER_TEMP/runtime-rescan-private.log"; then
+          if ! aws s3api get-object --range bytes=0-10000000 --bucket "$VULN_FINDINGS_BUCKET" --key runtime/vuln-findings.json.gz "$RUNNER_TEMP/runtime-findings.gz" >/dev/null 2>"$RUNNER_TEMP/runtime-rescan-private.log"; then
             echo "::error::Restricted runtime inventory unavailable."
             exit 1
           fi
@@ -57,7 +57,7 @@ jobs:
             exit 1
           fi
           if [ "$count" -gt 0 ]; then
-            if ! aws s3api get-object --bucket "$VULN_FINDINGS_BUCKET" --key runtime/exact-scans.json.gz "$RUNNER_TEMP/exact-scan-cache.gz" >/dev/null 2>"$RUNNER_TEMP/runtime-rescan-private.log"; then
+            if ! aws s3api get-object --range bytes=0-10000000 --bucket "$VULN_FINDINGS_BUCKET" --key runtime/exact-scans.json.gz "$RUNNER_TEMP/exact-scan-cache.gz" >/dev/null 2>"$RUNNER_TEMP/runtime-rescan-private.log"; then
               echo "::error::Existing exact scan cache unavailable."
               exit 1
             fi

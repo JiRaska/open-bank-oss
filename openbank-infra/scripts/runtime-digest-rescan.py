@@ -254,6 +254,21 @@ def private_output(path, data):
         output.write(data)
 
 
+def read_private_gzip(path, limit=50_000_000):
+    """Both private export and cache are bounded before decompression and JSON decoding."""
+    source = Path(path)
+    if source.stat().st_size > 10_000_000:
+        raise EvidenceError("restricted input exceeds compressed size limit")
+    with gzip.open(source, "rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise EvidenceError("restricted input exceeds decompressed size limit")
+    result = json.loads(raw)
+    if not isinstance(result, dict):
+        raise EvidenceError("restricted input must contain an object")
+    return result
+
+
 def existing_json(path, command):
     return json.loads(Path(path).read_bytes() if path else run(command, timeout=180))["items"]
 
@@ -416,11 +431,11 @@ def main():
     parser.add_argument("--max-images", type=int, default=8, choices=range(1, 101), metavar="1..100")
     parser.add_argument("--workers", type=int, default=2, choices=range(1, 5), metavar="1..4")
     args = parser.parse_args()
-    findings = json.loads(gzip.decompress(Path(args.findings).read_bytes()))
+    findings = read_private_gzip(args.findings)
     if args.check_cache:
         now = datetime.now(timezone.utc)
         candidates = export_candidates(findings, now)
-        cache = json.loads(gzip.decompress(Path(args.cache_input).read_bytes())) if args.cache_input else {"version": 1, "scans": []}
+        cache = read_private_gzip(args.cache_input) if args.cache_input else {"version": 1, "scans": []}
         # Avoid restoring several GB of public scanner databases when every live
         # identity already has fresh evidence. Check again within the DB cadence.
         valid = fresh_cache(cache, candidates, now=now)
@@ -439,7 +454,7 @@ def main():
             except (OSError, ValueError, TypeError, KeyError):
                 print("KEV priority feed unavailable; retaining public/critical scan priority")
         candidates = export_candidates(findings, datetime.now(timezone.utc), kev)
-        cached = json.loads(gzip.decompress(Path(args.cache_input).read_bytes())) if args.cache_input else {"version": 1, "scans": []}
+        cached = read_private_gzip(args.cache_input) if args.cache_input else {"version": 1, "scans": []}
         with tempfile.TemporaryDirectory(prefix="runtime-rescan-auth-") as auth_config:
             verified, failures, selected, retained = scan_batch(candidates, args, cached, auth_config)
         retained.update({(record["runtimeRef"], tuple(record["platform"].split("/"))): record for record in verified})

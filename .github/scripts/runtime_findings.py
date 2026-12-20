@@ -65,8 +65,14 @@ def load_snapshot(path: str | Path, now: datetime | None = None) -> tuple[dict[s
     """CVE -> worst finding. Raises FindingsError when the file is not usable."""
     now = now or datetime.now(timezone.utc)
     try:
-        raw = Path(path).read_bytes()
-        doc = json.loads(gzip.decompress(raw))
+        source = Path(path)
+        if source.stat().st_size > 10_000_000:
+            raise FindingsError("findings export exceeds compressed size limit")
+        with gzip.open(source, "rb") as stream:
+            raw = stream.read(50_000_001)
+        if len(raw) > 50_000_000:
+            raise FindingsError("findings export exceeds decompressed size limit")
+        doc = json.loads(raw)
     except (OSError, EOFError, gzip.BadGzipFile, zlib.error, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise FindingsError(f"cannot read findings export: {type(exc).__name__}") from exc
     if not isinstance(doc, dict) or doc.get("version") != 1:

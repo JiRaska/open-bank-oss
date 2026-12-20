@@ -450,7 +450,7 @@ spec:
                 - |
                   umask 077
                   # Restricted cache absence or failure remains visible as partial exact coverage.
-                  aws s3api get-object --bucket "$VULN_FINDINGS_BUCKET" --key runtime/exact-scans.json.gz /tmp/exact-scans.json.gz >/dev/null 2>&1 || true
+                  aws s3api get-object --range bytes=0-10000000 --bucket "$VULN_FINDINGS_BUCKET" --key runtime/exact-scans.json.gz /tmp/exact-scans.json.gz >/dev/null 2>&1 || true
                   kubectl -n admin-ui get configmap infra-vulns -o 'jsonpath={.data.vuln-zones\.json}' > /tmp/zones.json 2>/dev/null || true
                   build_status=0
                   patch_status=0

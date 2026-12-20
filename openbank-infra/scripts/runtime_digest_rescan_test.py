@@ -128,6 +128,13 @@ class RescanTest(unittest.TestCase):
             self.assertEqual(subprocess.check_output(command, text=True).strip(), "true")
             self.assertEqual(subprocess.check_output(command + ["--cache-input", str(previous)], text=True).strip(), "false")
 
+    def test_private_gzip_rejects_an_oversized_decompressed_object(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cache.gz"
+            path.write_bytes(gzip.compress(json.dumps({"data": "x" * 100}).encode()))
+            with self.assertRaises(rescan.EvidenceError):
+                rescan.read_private_gzip(path, limit=32)
+
 
 if __name__ == "__main__":
     print(f"SUBJECTS={unittest.defaultTestLoader.loadTestsFromTestCase(RescanTest).countTestCases()}")
