@@ -102,6 +102,11 @@ function Vulnerabilities() {
   const s = data?.summary
   const counted = (s?.state === 'ok' || s?.state === 'partial') && s.counts
   const ge = s?.state === 'partial' ? '≥' : ''
+  const publicZone = zones?.zones.find(z => z.id === 'internet')
+  const publicBound = publicZone && (zones?.unplaced || publicZone.scanned < publicZone.running || s?.state === 'partial') ? '≥' : ''
+  const publicCounts = publicZone && publicZone.scanned > 0 ? publicZone.counts : null
+  const publicCritical = publicCounts?.critical
+  const publicHigh = publicCounts?.high
   return <AuthGuard permission="vulns:detail"><div style={{ padding: '28px 32px', maxWidth: 1400 }}>
     <PageHeader
       icon={<ShieldAlert size={20} />}
@@ -124,8 +129,8 @@ function Vulnerabilities() {
       <p>{t('Nálezy v image veřejně dostupných workloadů. Zneužitelnost konkrétní zranitelné funkce vyžaduje samostatné důkazy.',
         'Findings in images of internet-facing workloads. Exploitability of a vulnerable function requires separate evidence.')}</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
-        <StatCard label={t('Veřejné kritické', 'Public Critical')} tone="danger" value={zones && zones.zones[0].scanned > 0 ? `${zones.unplaced || zones.zones[0].scanned < zones.zones[0].running || s.state === 'partial' ? '≥' : ''}${zones.zones[0].counts.critical}` : t('Neznámé', 'Unknown')} />
-        <StatCard label={t('Veřejné vysoké', 'Public High')} tone="warning" value={zones && zones.zones[0].scanned > 0 ? `${zones.unplaced || zones.zones[0].scanned < zones.zones[0].running || s.state === 'partial' ? '≥' : ''}${zones.zones[0].counts.high}` : t('Neznámé', 'Unknown')} />
+        <StatCard label={t('Veřejné kritické', 'Public Critical')} tone="danger" value={publicCritical !== undefined ? `${publicBound}${publicCritical}` : t('Neznámé', 'Unknown')} />
+        <StatCard label={t('Veřejné vysoké', 'Public High')} tone="warning" value={publicHigh !== undefined ? `${publicBound}${publicHigh}` : t('Neznámé', 'Unknown')} />
         <StatCard label={t('Pokrytí skenu', 'Scan coverage')} value={s.coverage ? `${s.coverage.scanned}/${s.coverage.running}` : t('Neznámé', 'Unknown')} />
         <StatCard label={t('Rychlost mitigace', 'Time to mitigate')} value={t('Neměřeno', 'Not measured')} />
       </div>
