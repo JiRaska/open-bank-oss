@@ -38,7 +38,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-ledger-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "229365231397eda7"
+        openbank.tech/policy-checksum: "20cc89ad4b8c5524"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -105,8 +105,12 @@ spec:
             # x-openbank-synthetic header and survives the CDI suspend boundary (#14059);
             # OPA admits exactly ledger.create for this principal (ledger_rest_ext.rego:
             # synthetic-ledger-seed-post).
+            # service-account-openbank-factoring marks every posting synthetic; untrusted, they would be
+            # booked as real. The trust is broader than that use: acceptable only while factoring
+            # handles synthetic data only. Bind it to synthetic accounts, or remove it, before any real
+            # receivable (openbank-ledger-service threat model).
             - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS
-              value: "service-account-openbank-synthetic-ledger-seed"
+              value: "service-account-openbank-synthetic-ledger-seed,service-account-openbank-factoring"
             # Optional sandbox fixture identity. An absent binding keeps the scoped route unavailable.
             - name: OPENBANK_SYNTHETIC_TRANSFER_SOURCE_ACCOUNT_ID
               valueFrom:
