@@ -88,6 +88,12 @@ it('keeps apart images with different findings and refuses an empty or nameless 
   expect(json.images).toHaveLength(2)
   const read = parseFindingsFile(gzipSync(JSON.stringify(json)), NOW)!
   expect(read.digestCoverage).toBeNull()
+  expect(read.exactScanCoverage).toBeNull()
+  const exactScanCoverage = { running: 2, scanned: 2, unknownIdentity: 0, complete: true, cacheAvailable: true,
+    oldestReportAt: new Date(NOW - 1000).toISOString(), oldestDatabaseUpdatedAt: new Date(NOW - 2000).toISOString() }
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, exactScanCoverage })), NOW)?.exactScanCoverage).toEqual(exactScanCoverage)
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, exactScanCoverage: { ...exactScanCoverage, scanned: 1 } })), NOW)?.exactScanCoverage).toBeNull()
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, exactScanCoverage: { ...exactScanCoverage, cacheAvailable: false } })), NOW)?.exactScanCoverage).toBeNull()
   expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, digestCoverage: { running: 3, scanned: 1, unknownDigest: 1, complete: false } })), NOW)?.digestCoverage).toEqual({ running: 3, scanned: 1, unknownDigest: 1, complete: false })
   expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, digestCoverage: { running: 3, scanned: 1, unknownDigest: 1, complete: true } })), NOW)?.digestCoverage).toBeNull()
   expect(read.rated.map(r => `${r.metric.namespace} ${r.metric.image_repository} ${r.metric.vuln_id} ${r.metric.severity}`))

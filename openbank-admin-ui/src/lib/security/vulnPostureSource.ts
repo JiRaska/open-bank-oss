@@ -13,7 +13,7 @@ import {
   type PromSample, type VexIndex, type PostureSummary, type Finding,
 } from './vulnPosture'
 import { parseZoneIndex, publicWorkloads, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary, type ProtectionCoverage } from './vulnZones'
-import { parseFindingsFile, type FindingsRead, type DigestCoverage } from './vulnFindingsFile'
+import { parseFindingsFile, type FindingsRead, type DigestCoverage, type ExactScanCoverage } from './vulnFindingsFile'
 import { assessImpact, parseImpactIndex, placementsOf, type Impact, type ImpactIndex } from './vulnImpact'
 
 export const KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
@@ -94,7 +94,7 @@ export async function zoneIndex(): Promise<ZoneIndex | null> {
 
 export type AssessedFinding = Finding & { impact: Impact | null; zones: ZoneKey[] }
 
-export interface PostureRead { summary: PostureSummary; findings: AssessedFinding[]; impactAt: string | null; zones: ZoneSummary | null; protection: (ProtectionCoverage & { observedAt: string }) | null; digestCoverage: (DigestCoverage & { observedAt: string }) | null }
+export interface PostureRead { summary: PostureSummary; findings: AssessedFinding[]; impactAt: string | null; zones: ZoneSummary | null; protection: (ProtectionCoverage & { observedAt: string }) | null; digestCoverage: (DigestCoverage & { observedAt: string }) | null; exactScanCoverage: (ExactScanCoverage & { observedAt: string }) | null }
 
 /** Reports change at most daily per image and the badge refreshes every 5 minutes. */
 const READ_TTL_MS = 5 * 60_000
@@ -162,5 +162,6 @@ async function loadPosture(now: number): Promise<PostureRead> {
     summary, findings: assessed, impactAt: ix?.generatedAt ?? null, zones,
     protection: zix?.protection ? { ...zix.protection, observedAt: zix.generatedAt } : null,
     digestCoverage: counted && file?.digestCoverage ? { ...file.digestCoverage, observedAt: file.generatedAt } : null,
+    exactScanCoverage: counted && file?.exactScanCoverage ? { ...file.exactScanCoverage, observedAt: file.generatedAt } : null,
   }
 }
