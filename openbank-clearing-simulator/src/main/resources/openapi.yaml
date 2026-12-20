@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Clearing Simulator API
-  version: 1.2.0
+  version: 1.2.1
   description: >-
     NON-PRODUCTION scheme/clearing counterparty (ADR-0104 D2). Receives a real ISO 20022
     pacs.008 credit transfer, validates it against the XSD, decides settle/reject
