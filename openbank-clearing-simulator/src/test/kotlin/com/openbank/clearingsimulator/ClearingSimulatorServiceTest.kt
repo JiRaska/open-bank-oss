@@ -8,6 +8,7 @@ import com.openbank.clearingsimulator.application.ClearingSimulatorService
 import com.openbank.clearingsimulator.application.dto.ReturnRequest
 import com.openbank.libs.iso20022.ChargeBearer
 import com.openbank.libs.iso20022.CreditTransferInstruction
+import com.openbank.libs.iso20022.Pacs002Reader
 import com.openbank.libs.iso20022.Pacs008Builder
 import com.openbank.libs.iso20022.Pacs008Reader
 import com.openbank.libs.iso20022.PaymentTypeInformation
@@ -59,6 +60,17 @@ class ClearingSimulatorServiceTest {
         assertThat(result.creditNotificationXml!!).contains("<CdtDbtInd>CRDT</CdtDbtInd>")
         assertThat(result.creditNotificationXml!!).contains("<IBAN>FR1420041010050500013M02606</IBAN>")
         assertThat(result.creditNotificationXml!!).contains("<EndToEndId>E2E-0001</EndToEndId>")
+    }
+
+    @Test
+    fun `responses correlate two transfers with the same customer reference to their own message ids`() {
+        val first = pacs008Xml("12.34")
+        val second = pacs008Xml("10.01").replace("OB-MSG-0001", "OB-MSG-0002")
+        val reports = listOf(first, second).map { Pacs002Reader().read(service.clear(it, now).statusReportXml) }
+
+        assertThat(reports.map { it.originalEndToEndId }).containsOnly("E2E-0001")
+        assertThat(reports.map { it.originalMessageId }).containsExactly("OB-MSG-0001", "OB-MSG-0002")
+        assertThat(reports.map { it.status.name }).containsExactly("ACSC", "RJCT")
     }
 
     // #13663: sepa-payment and sepa-instant now send PmtTpInf. The simulator validates against the

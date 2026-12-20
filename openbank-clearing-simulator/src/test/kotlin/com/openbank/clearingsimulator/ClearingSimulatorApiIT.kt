@@ -76,6 +76,8 @@ class ClearingSimulatorApiIT {
 
         assertThat(body).contains("urn:iso:std:iso:20022:tech:xsd:pacs.002.001.10")
         assertThat(body).contains("<TxSts>ACSC</TxSts>")
+        assertThat(body).contains("<OrgnlMsgId>OB-MSG-0001</OrgnlMsgId>")
+        assertThat(body).contains("<OrgnlMsgNmId>pacs.008.001.08</OrgnlMsgNmId>")
     }
 
     @Test
