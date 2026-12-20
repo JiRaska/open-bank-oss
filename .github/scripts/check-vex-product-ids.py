@@ -36,7 +36,7 @@ PURL = re.compile(
     r"(?:\?[^#]*)?(?:#.*)?$"
 )
 RFC3339 = re.compile(
-    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
+    r"^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
 )
 
 
@@ -138,6 +138,9 @@ def product_problem(purl: str, resolved: dict[str, object]) -> str | None:
         package = f"{namespace}/{name}" if namespace else name
         if package not in resolved["npm"]:
             return f"product id does not name a resolved package: {purl!r}"
+    elif kind == "generic" and purl.startswith("pkg:generic/openbank-fleet/") and name:
+        # Fleet statements are required to use this purl. Maven and npm cannot name them.
+        return None
     else:
         return f"product id does not name a resolved package: {purl!r}"
     return None
@@ -302,6 +305,7 @@ def self_test() -> int:
         ("basic time", {"@id": "pkg:maven/org.example/lib@1.0.0"}, "20261219T000000Z"),
         ("space separator", {"@id": "pkg:maven/org.example/lib@1.0.0"}, "2026-12-19 00:00:00Z"),
         ("generic purl", {"@id": "pkg:generic/totally-unrelated/fake@1.0.0"}, "2026-12-19T00:00:00Z"),
+        ("hour 24", {"@id": "pkg:maven/org.example/lib@1.0.0"}, "2026-12-19T24:00:00Z"),
     ):
         sample = dict(bare)
         sample["products"] = [product]
@@ -309,11 +313,19 @@ def self_test() -> int:
         if not problems(sample, resolved):
             print(f"self-test FAIL: {label} was accepted")
             return 1
+    fleet = dict(bare)
+    fleet["products"] = [{"@id": "pkg:generic/openbank-fleet/base-image@*"}]
+    fleet["timestamp"] = "2026-12-19T00:00:00Z"
+    if problems(fleet, resolved):
+        print("self-test FAIL: a fleet purl was rejected")
+        return 1
 
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp)
         overlay = repo / VEX_DIR / "account-service.openvex.json"
+        fleet_doc = repo / VEX_DIR / "_fleet.vex.json"
         _write(overlay, json.dumps({"statements": [bare]}))
+        _write(fleet_doc, json.dumps({"statements": []}))
         _write(
             repo / MAVEN_METADATA,
             """<?xml version="1.0" encoding="UTF-8"?>
@@ -378,6 +390,19 @@ def self_test() -> int:
         _write(overlay, json.dumps({"statements": [bare, generic]}))
         if run_check() == 0:
             print("self-test FAIL: check() accepted an unresolved generic purl")
+            return 1
+        hour24 = dict(named)
+        hour24["timestamp"] = "2026-12-19T24:00:00Z"
+        _write(overlay, json.dumps({"statements": [bare, hour24]}))
+        if run_check() == 0:
+            print("self-test FAIL: check() accepted hour 24")
+            return 1
+        fleet_statement = dict(named)
+        fleet_statement["products"] = [{"@id": "pkg:generic/openbank-fleet/base-image@*"}]
+        _write(fleet_doc, json.dumps({"statements": [fleet_statement]}))
+        _write(overlay, json.dumps({"statements": [bare]}))
+        if run_check() != 0:
+            print("self-test FAIL: check() rejected a fleet purl")
             return 1
         good = dict(named)
         good["products"] = [{"identifiers": {"purl": "pkg:maven/org.example/lib@1.0.0"}}]
