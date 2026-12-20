@@ -22,7 +22,6 @@
 1 openbank-infra/gitops/components/analytics/cronjob-deploy-event-puller.yaml|library/python
 2 openbank-infra/gitops/components/analytics/cronjob-gate-health-puller.yaml|library/python
 1 openbank-infra/gitops/components/ap2/ap2-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/apicurio/registry.yaml|apicurio/apicurio-registry-sql
 2 openbank-infra/gitops/components/argocd-sync-verifier/argocd-sync-verifier.yaml|alpine/k8s
 1 openbank-infra/gitops/components/audit/audit-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/balances/balance-service.yaml|openpolicyagent/opa
