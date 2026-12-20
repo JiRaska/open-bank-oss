@@ -123,9 +123,15 @@ def scan(ref, platform, instances, cache_dir, java_preloaded):
     selected_digest = selected.rsplit("@", 1)[1]
     if not any(item.endswith("@" + selected_digest) for item in (metadata.get("RepoDigests") or [])):
         raise EvidenceError("scanner did not attest the resolved repository digest")
+    # Store only the evidence needed by the inventory. Raw Trivy metadata can
+    # contain image config environment variables and unrelated private details.
+    fields = ("VulnerabilityID", "PkgName", "Severity", "CVSS", "FixedVersion", "Title")
+    report = {"Results": [{"Vulnerabilities": [{key: vuln[key] for key in fields if key in vuln}
+                                                 for vuln in component.get("Vulnerabilities") or []]}
+                          for component in result.get("Results") or []]}
     return {"runtimeRef": ref, "platform": "/".join(platform), "instances": instances,
             "scannedRef": selected, "configDigest": config, "scannedAt": utc_now(),
-            "report": result}
+            "report": report}
 
 
 def running_instances(pods, nodes):
@@ -235,7 +241,15 @@ def merged_findings(findings, verified, pods, nodes, *, live_inventory=False):
 
 
 def private_output(path, data):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    repository = Path(__file__).resolve().parents[2]
+    destination = Path(path).resolve()
+    if destination.is_relative_to(repository):
+        relative = destination.relative_to(repository)
+        ignored = subprocess.run(["git", "-C", str(repository), "check-ignore", "-q", "--", str(relative)],
+                                 capture_output=True, check=False)
+        if ignored.returncode != 0:
+            raise EvidenceError("private scan evidence cannot be written to a tracked repository path")
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as output:
         output.write(data)
 
