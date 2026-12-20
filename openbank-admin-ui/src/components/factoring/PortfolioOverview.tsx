@@ -65,7 +65,7 @@ export function Attention({ overview, view, onView, onPayments }: Props) {
           <button type="button" className={css.alertTile} data-tone="danger" aria-pressed={view === 'failed'} onClick={() => onView('failed')}>
             <span className={css.stageName}>{t('Účtování zastavené chybou', 'Bookings stopped by an error')}</span>
             <span className={css.stageCount}>{failed}</span>
-            <span className={css.stageMeta}>{t('Odstraňte příčinu a účtování zopakujte', 'Remove the cause and retry the booking')}</span>
+            <span className={css.stageMeta}>{t('Zkontrolujte příčinu a další postup u faktury', 'Review the cause and next step on the invoice')}</span>
           </button>
         )}
         {overdue.count > 0 && (

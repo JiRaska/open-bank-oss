@@ -52,6 +52,17 @@ describe('next step of an invoice', () => {
     expect(blockingAccounting([booking('RECORDED')])).toBeNull()
   })
 
+  it('requires accounting intervention for a closed day and keeps retry for other failures', () => {
+    const failed = { ...booking('FAILED'), failure: 'LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED' }
+    for (const person of [eva, admin, viewer]) {
+      const next = nextStep(invoice({ status: 'FUNDED' }), failed, person, en)
+      expect(next.action).toBeUndefined()
+      expect(next.title).toMatch(/accounting intervention/)
+      expect(next.text).toMatch(/same date/)
+    }
+    expect(nextStep(invoice({ status: 'FUNDED' }), { ...failed, failure: 'LEDGER_REFUSED:422' }, eva, en).action).toBe('retry')
+  })
+
   it('marks exactly one current step until the invoice is closed', () => {
     for (const status of RECEIVABLE_STATUSES) {
       const closed = status === 'SETTLED' || status === 'RECOURSED'

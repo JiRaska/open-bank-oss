@@ -147,15 +147,27 @@ test('an operator verifies but cannot approve; credit risk approves but cannot b
   await expect(main.getByRole('button', { name: /Zaúčtovat zálohu|Book the advance/ })).toHaveCount(0)
 })
 
-test('a failed booking shows its cause, is retried, and the screen follows the booking by itself', async ({ page, context, baseURL }) => {
+test('a closed accounting day requires accounting intervention without retry', async ({ page, context, baseURL }) => {
   await signIn(context, baseURL!, ['ROLE_OPERATOR'])
-  const service = await mockService(page, { status: 'FUNDING_PENDING', fundedAmount: '80000.00', verifiedBy: 'eva.operator', approvedBy: 'petr.riziko' },
+  const service = await mockService(page, { status: 'FUNDING_PENDING', fundedAmount: '80000.00' },
     [operation('FUNDING', '80000.00', 'FAILED', 'LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED')])
   await page.goto(`/factoring/invoices/${ID}`)
   const main = page.locator('main')
-  await expect(main.getByText(/Účetní den tohoto zápisu je uzavřený|accounting day of this entry is closed/)).toBeVisible({ timeout: 20_000 })
+  await expect(main.getByRole('heading', { name: /Účtování vyžaduje zásah účtárny|The booking requires accounting intervention/ })).toBeVisible({ timeout: 20_000 })
+  await expect(main.getByText(/Účetní den tohoto zápisu je uzavřený|accounting day of this entry is closed/)).toBeVisible()
+  await expect(main.getByRole('button', { name: /Zopakovat účtování|Retry the booking/ })).toHaveCount(0)
+  expect(service.posts).toHaveLength(0)
   await shot(page, 'invoice-failed')
   await expectAccessible(page)
+})
+
+test('a failed booking shows its cause, is retried, and the screen follows the booking by itself', async ({ page, context, baseURL }) => {
+  await signIn(context, baseURL!, ['ROLE_OPERATOR'])
+  const service = await mockService(page, { status: 'FUNDING_PENDING', fundedAmount: '80000.00', verifiedBy: 'eva.operator', approvedBy: 'petr.riziko' },
+    [operation('FUNDING', '80000.00', 'FAILED', 'LEDGER_REFUSED:422')])
+  await page.goto(`/factoring/invoices/${ID}`)
+  const main = page.locator('main')
+  await expect(main.getByText(/Předejte to podpoře|Pass it on to support/)).toBeVisible({ timeout: 20_000 })
   await main.getByRole('button', { name: /Zopakovat účtování|Retry the booking/ }).click()
   await main.getByRole('button', { name: /Ano, potvrdit|Yes, confirm/ }).click()
   await expect(main.getByRole('heading', { name: /Účtuje se, nic nedělejte|Booking in progress/ })).toBeVisible()

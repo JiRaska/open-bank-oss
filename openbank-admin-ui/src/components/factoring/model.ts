@@ -160,6 +160,16 @@ export function nextStep(
   const operator = t('operátor', 'an operator')
   const operate = hasPermission(person.roles, 'factoring:operate')
   if (accounting?.status === 'FAILED') {
+    if (accounting.failure?.split(':')[2] === 'ACCOUNTING_DAY_CLOSED') {
+      return {
+        tone: 'danger', who: t('účtárna', 'the accounting team'),
+        title: t('Účtování vyžaduje zásah účtárny', 'The booking requires accounting intervention'),
+        text: t(
+          'Zápis má uzavřený účetní den. Opakování by použilo stejné datum. Účtárna musí nejprve určit bezpečný postup opravy. Do té doby nelze k faktuře přiřadit platbu ani dobropis.',
+          'The entry has a closed accounting day. Retrying would use the same date. The accounting team must first determine a safe correction. Until then the invoice accepts no payment or credit note.',
+        ),
+      }
+    }
     return {
       tone: 'danger', who: operator, action: operate ? 'retry' : undefined,
       title: t('Účtování se zastavilo', 'Booking has stopped'),

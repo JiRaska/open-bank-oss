@@ -128,7 +128,7 @@ function Invoice({ id }: { id: string }) {
     setBusy(true)
     setNotice(null)
     if (action === 'retry') {
-      if (!blocking) { setBusy(false); return }
+      if (!blocking || next.action !== 'retry') { setBusy(false); setConfirming(null); return }
       finish(await send(`/accounting-operations/${encodeURIComponent(blocking.id)}/retry`, {}, accountingSchema, events?.length), t('Účtování běží znovu.', 'The booking is running again.'))
       return
     }

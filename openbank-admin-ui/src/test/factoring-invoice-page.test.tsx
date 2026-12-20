@@ -61,7 +61,9 @@ describe('the invoice page', () => {
     operations = [{ ...booking('a', 'FUNDING', 'FAILED'), failure: 'LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED' }]
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
     expect(screen.queryByText(/last refresh failed|Poslední obnovení se nepovedlo/)).toBeNull()
-    expect(screen.getByRole('button', { name: /Retry the booking|Zopakovat účtování/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /requires accounting intervention|vyžaduje zásah účtárny/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Retry the booking|Zopakovat účtování/ })).not.toBeInTheDocument()
+    expect(posts).toHaveLength(0)
   })
 
   it('reads again by itself when the first read of the bookings failed', async () => {
