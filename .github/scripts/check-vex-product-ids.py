@@ -112,9 +112,15 @@ def load_npm_products(root: Path) -> set[str]:
     if not isinstance(packages, dict):
         raise SystemExit(f"{NPM_LOCK}: no packages map")
     found: set[str] = set()
+    marker = "node_modules/"
     for key in packages:
-        if key.startswith("node_modules/"):
-            found.add(key[len("node_modules/") :])
+        # Nested installs are stored as parent/node_modules/name, not only at the top level.
+        idx = key.rfind(marker)
+        if idx < 0:
+            continue
+        name = key[idx + len(marker) :]
+        if name:
+            found.add(name)
     return found
 
 
@@ -265,7 +271,7 @@ def self_test() -> int:
     named = dict(bare)
     named["timestamp"] = "2026-12-19T00:00:00Z"
     named["products"] = [{"@id": "pkg:maven/org.example/lib@1.0.0"}]
-    resolved = {"maven": {("org.example", "lib")}, "npm": {"katex"}}
+    resolved = {"maven": {("org.example", "lib")}, "npm": {"katex", "fdir"}}
     base = json.dumps({"statements": [bare]})
     if changed_statements(base, base):
         print("self-test FAIL: an unchanged bare statement was treated as new")
@@ -319,6 +325,12 @@ def self_test() -> int:
     if problems(fleet, resolved):
         print("self-test FAIL: a fleet purl was rejected")
         return 1
+    nested = dict(bare)
+    nested["products"] = [{"@id": "pkg:npm/fdir@6.5.0"}]
+    nested["timestamp"] = "2026-12-19T00:00:00Z"
+    if problems(nested, resolved):
+        print("self-test FAIL: a nested npm package was rejected")
+        return 1
 
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp)
@@ -336,7 +348,17 @@ def self_test() -> int:
 </verification-metadata>
 """,
         )
-        _write(repo / NPM_LOCK, json.dumps({"packages": {"node_modules/katex": {"version": "0.18.2"}}}))
+        _write(
+            repo / NPM_LOCK,
+            json.dumps(
+                {
+                    "packages": {
+                        "node_modules/katex": {"version": "0.18.2"},
+                        "node_modules/tinyglobby/node_modules/fdir": {"version": "6.5.0"},
+                    }
+                }
+            ),
+        )
         _git(repo, "init")
         _git(repo, "config", "user.email", "self-test@example.invalid")
         _git(repo, "config", "user.name", "self-test")
@@ -409,6 +431,13 @@ def self_test() -> int:
         _write(overlay, json.dumps({"statements": [bare, good]}))
         if run_check() != 0:
             print("self-test FAIL: check() rejected a complete identifiers.purl statement")
+            return 1
+        nested_npm = dict(named)
+        nested_npm["products"] = [{"@id": "pkg:npm/fdir@6.5.0"}]
+        _write(overlay, json.dumps({"statements": [bare, nested_npm]}))
+        _write(fleet_doc, json.dumps({"statements": []}))
+        if run_check() != 0:
+            print("self-test FAIL: check() rejected a nested npm package")
             return 1
     print("self-test ok: vex product ids")
     return 0
