@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Live nginx Ingresses for memory.open-bank.tech and registry.open-bank.tech.
+# These objects existed only in the cluster. Importing them is adoption, not a
+# cutover: DNS stays on ingress-nginx, and the Deployments in this namespace stay
+# outside this directory. The Argo Application therefore sets prune: false.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: developer-memory
+  namespace: developer-memory
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: 24m
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: memory.open-bank.tech
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: developer-memory
+                port:
+                  name: http
+  tls:
+    - hosts:
+        - memory.open-bank.tech
+      secretName: developer-memory-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: zot
+  namespace: developer-memory
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: registry.open-bank.tech
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: zot
+                port:
+                  name: http
+  tls:
+    - hosts:
+        - registry.open-bank.tech
+      secretName: developer-memory-registry-tls

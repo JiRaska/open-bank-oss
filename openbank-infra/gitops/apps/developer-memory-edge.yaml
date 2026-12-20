@@ -1,0 +1,27 @@
+# Edge objects for memory.open-bank.tech and registry.open-bank.tech (ADR-0324).
+# prune is false: this directory adopts the live Ingresses and stages Gateway
+# routes. The Deployments, Services and NetworkPolicies in developer-memory are
+# not in this path. prune: true would delete them.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: developer-memory-edge
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:JiRaska/open-bank-oss.git
+    targetRevision: main
+    path: openbank-infra/gitops/components/developer-memory-edge
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: developer-memory
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true

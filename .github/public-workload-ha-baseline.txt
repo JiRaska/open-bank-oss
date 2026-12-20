@@ -19,6 +19,10 @@ openbank-infra/gitops/components/balances/balance-service.yaml: Rollout/balance-
 openbank-infra/gitops/components/copilot/copilot-service.yaml: Deployment/copilot-service is publicly routed and does not spread its pods across nodes
 openbank-infra/gitops/components/copilot/copilot-service.yaml: Deployment/copilot-service is publicly routed and no PodDisruptionBudget selects its pods
 openbank-infra/gitops/components/copilot/copilot-service.yaml: Deployment/copilot-service is publicly routed and runs 1 replica(s), needs >= 2
+openbank-infra/gitops/components/developer-memory-edge/httproute.yaml: routes to Service keda/keda-add-ons-http-interceptor-proxy, which no gitops manifest declares — cannot check
+openbank-infra/gitops/components/developer-memory-edge/httproute.yaml: routes to Service developer-memory/zot, which no gitops manifest declares — cannot check
+openbank-infra/gitops/components/developer-memory-edge/ingress.yaml: routes to Service developer-memory/developer-memory, which no gitops manifest declares — cannot check
+openbank-infra/gitops/components/developer-memory-edge/ingress.yaml: routes to Service developer-memory/zot, which no gitops manifest declares — cannot check
 openbank-infra/gitops/components/developer-portal/developer-portal.yaml: Deployment/developer-portal is publicly routed and does not spread its pods across nodes
 openbank-infra/gitops/components/developer-portal/developer-portal.yaml: Deployment/developer-portal is publicly routed and no PodDisruptionBudget selects its pods
 openbank-infra/gitops/components/keycloak/keycloak.yaml: Deployment/keycloak is publicly routed and does not spread its pods across nodes
@@ -50,6 +54,8 @@ openbank-infra/gitops/components/payments/payments-services.yaml: Rollout/transa
 openbank-infra/gitops/components/pricing/workloads.yaml: Deployment/pricing-console is publicly routed and does not spread its pods across nodes
 openbank-infra/gitops/components/pricing/workloads.yaml: Deployment/pricing-console is publicly routed and no PodDisruptionBudget selects its pods
 openbank-infra/gitops/components/pricing/workloads.yaml: Deployment/pricing-console is publicly routed and runs 1 replica(s), needs >= 2
+openbank-infra/gitops/components/sandbox-posture-edge/httproute.yaml: routes to Service sandbox-posture-poc/posture-sso, which no gitops manifest declares — cannot check
+openbank-infra/gitops/components/sandbox-posture-edge/ingress.yaml: routes to Service sandbox-posture-poc/posture-sso, which no gitops manifest declares — cannot check
 openbank-infra/gitops/components/sanctions-service/sanctions-service.yaml: Rollout/sanctions-service is publicly routed and does not spread its pods across nodes
 openbank-infra/gitops/components/sanctions-service/sanctions-service.yaml: Rollout/sanctions-service is publicly routed and no PodDisruptionBudget selects its pods
 openbank-infra/gitops/components/sanctions-service/sanctions-service.yaml: Rollout/sanctions-service is publicly routed and runs 1 replica(s), needs >= 2
