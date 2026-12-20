@@ -34,7 +34,7 @@ const MAX_REFRESHES = 60
 
 export default function FactoringInvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
-  return <AuthGuard permission="factoring:view"><Invoice id={id} /></AuthGuard>
+  return <AuthGuard permission="factoring:view"><Invoice key={id} id={id} /></AuthGuard>
 }
 
 type Loaded = { invoice: Receivable; operations: Accounting[] | null; events: FactoringEvent[] | null }
@@ -55,11 +55,13 @@ function Invoice({ id }: { id: string }) {
   const [refreshes, setRefreshes] = useState(0)
   const [stale, setStale] = useState(false)
   const shown = useRef(false)
-  const request = useRef(0)
+  const request = useRef({ sequence: 0 })
+  const active = useRef(false)
   const [refreshing, setRefreshing] = useState(false)
 
   const load = useCallback(async () => {
-    const current = ++request.current
+    if (!active.current) return
+    const current = ++request.current.sequence
     setRefreshing(true)
     setConfirming(null)
     setMatching(false)
@@ -68,10 +70,9 @@ function Invoice({ id }: { id: string }) {
       getJson(factoringUrl(`${path}/accounting-operations`), accountingListSchema),
       getJson(factoringUrl(`${path}/events`), eventListSchema),
     ])
-    if (current !== request.current) return
-    setRefreshing(false)
+    if (current !== request.current.sequence) return
     // One failed refresh must not wipe what the person is reading, nor stop the refreshing.
-    if (!invoice.ok) { if (shown.current) setStale(true); else setUnavailable(invoice.kind); return }
+    if (!invoice.ok) { setRefreshing(false); if (shown.current) setStale(true); else setUnavailable(invoice.kind); return }
     shown.current = true
     // Without the bookings nobody can tell whether one is running: keep the last known ones, say so, read again.
     setStale(!operations.ok)
@@ -82,17 +83,24 @@ function Invoice({ id }: { id: string }) {
       events: events.ok ? events.data : previous?.events ?? null,
     }))
     const beforeAdvance = ['SUBMITTED', 'VERIFIED', 'APPROVED'].includes(invoice.data.status)
-    if (!beforeAdvance) { setLimits(null); return }
-    setLimits(previous => previous ?? 'loading')
+    if (!beforeAdvance) { setLimits(null); setRefreshing(false); return }
+    setLimits('loading')
     const free = await getJson(factoringUrl(`/facilities/${encodeURIComponent(invoice.data.facilityId)}/availability`, {
       debtorIco: invoice.data.debtorIco, invoiceValue: invoice.data.originalValue,
     }), availabilitySchema)
-    if (current !== request.current) return
+    if (current !== request.current.sequence) return
     setLimits(free.ok ? free.data : 'failed')
+    setRefreshing(false)
   }, [path])
   useEffect(() => {
+    active.current = true
+    const pending = request.current
     const timer = setTimeout(() => { void load() }, 0)
-    return () => clearTimeout(timer)
+    return () => {
+      active.current = false
+      pending.sequence++
+      clearTimeout(timer)
+    }
   }, [load])
 
   const blocking = blockingAccounting(data?.operations ?? [])
@@ -132,6 +140,7 @@ function Invoice({ id }: { id: string }) {
   const advance = known ? money(known.eligibleAdvance) : null
 
   const finish = (result: CommandResult<unknown>, success: string, tone: Notice['tone'] = 'success') => {
+    if (!active.current) return
     setBusy(false)
     setConfirming(null)
     setRefreshes(0)
@@ -139,10 +148,10 @@ function Invoice({ id }: { id: string }) {
     void load()
   }
   const verifyAccounting = async (expected: Accounting | null) => {
-    if (!accountingKnown) return false
-    const current = request.current
+    if (!active.current || !accountingKnown) return false
+    const current = request.current.sequence
     const result = await getJson(factoringUrl(`${path}/accounting-operations`), accountingListSchema)
-    if (current !== request.current || !result.ok) return false
+    if (current !== request.current.sequence || !result.ok) return false
     const actual = blockingAccounting(result.data)
     return expected === null ? actual === null : actual?.id === expected.id && actual.status === expected.status
       && actual.failure === expected.failure && actual.journalId === expected.journalId

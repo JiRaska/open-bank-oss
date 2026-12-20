@@ -24,12 +24,19 @@ let events: unknown[]
 let postResponse: unknown
 let posts: { path: string; key: string }[]
 
+const page = (params: Promise<{id: string}>) => <LanguageProvider><Suspense fallback={null}><FactoringInvoicePage params={params} /></Suspense></LanguageProvider>
 async function show() {
   const params = Promise.resolve({ id: 'i' })
-  await act(async () => {
-    render(<LanguageProvider><Suspense fallback={null}><FactoringInvoicePage params={params} /></Suspense></LanguageProvider>)
-  })
+  let view!: ReturnType<typeof render>
+  await act(async () => { view = render(page(params)) })
   await settle()
+  return view
+}
+
+function delayedResponse() {
+  let resolve!: (value: Response) => void
+  const promise = new Promise<Response>(done => { resolve = done })
+  return { promise, resolve }
 }
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
 const click = async (name: RegExp) => { fireEvent.click(screen.getByRole('button', { name })); await settle() }
@@ -52,6 +59,56 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('the invoice page', () => {
+  it('isolates a new invoice from old data and a pending old refresh', async () => {
+    const old = delayedResponse()
+    const next = delayedResponse()
+    let oldReads = 0
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = String(input)
+      if (url.includes('/events')) return Response.json([])
+      if (url.includes('/accounting-operations')) return url.includes('/receivables/i/') ? Response.json([booking('a', 'FUNDING', 'PENDING')]) : Response.json([])
+      if (url.includes('/receivables/i')) return oldReads++ === 0 ? Response.json(invoice) : old.promise
+      return next.promise
+    }))
+    const { rerender } = await show()
+    expect(screen.getByRole('heading', { name: /Invoice A|Faktura A/ })).toBeInTheDocument()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    const nextParams = Promise.resolve({ id: 'j' })
+    await act(async () => { rerender(page(nextParams)) })
+    await settle()
+    expect(screen.queryByRole('heading', { name: /Invoice A|Faktura A/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Match a payment|Přiřadit platbu/ })).toBeNull()
+    next.resolve(Response.json({ ...invoice, id: 'j', invoiceNumber: 'B' }))
+    await settle()
+    old.resolve(Response.json({ ...invoice, invoiceNumber: 'Old late' }))
+    await settle()
+    expect(screen.getByRole('heading', { name: /Invoice B|Faktura B/ })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Old late/ })).toBeNull()
+  })
+
+  it('disables funding until the current headroom refresh finishes', async () => {
+    const delayed = delayedResponse()
+    const free = { facilityHeadroom: '100.00', debtorHeadroom: '100.00', eligibleAdvance: '80.00', availableAdvance: '80.00' }
+    let calls = 0
+    let pending = true
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = String(input)
+      if (url.includes('/availability')) return calls++ === 0 ? Response.json(free) : delayed.promise
+      if (url.includes('/events')) return Response.json([])
+      if (url.includes('/accounting-operations')) return pending ? new Response('', { status: 503 }) : Response.json([])
+      return Response.json({ ...invoice, status: 'APPROVED' })
+    }))
+    await show()
+    pending = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(calls).toBe(2)
+    expect(screen.queryByRole('button', { name: /Book the advance|Zaúčtovat zálohu/ })).toBeNull()
+    delayed.resolve(Response.json({ ...free, availableAdvance: '10.00' }))
+    await settle()
+    expect(screen.queryByRole('button', { name: /Book the advance|Zaúčtovat zálohu/ })).toBeNull()
+    expect(screen.getByText(/does not cover the whole advance|na celou zálohu nestačí/)).toBeInTheDocument()
+  })
+
   it('keeps refreshing after the bookings could not be read, and tells when one stops', async () => {
     operations = [booking('a', 'FUNDING', 'PENDING')]
     await show()

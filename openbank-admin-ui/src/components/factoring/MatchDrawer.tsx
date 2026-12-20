@@ -4,7 +4,7 @@
 
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Drawer, EmptyState, LoadingState } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { getJson } from '@/lib/services/resourceClient'
@@ -41,18 +41,25 @@ function useMatch(onMatched: Props['onMatched']) {
   const { t } = useLanguage()
   const { money } = useFactoringFormat()
   const send = useCommand()
+  const active = useRef(false)
+  useEffect(() => {
+    active.current = true
+    return () => { active.current = false }
+  }, [])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const match = async (payment: Receipt, invoice: Receivable) => {
     setBusy(true)
     setNotice(null)
     const operations = await getJson(factoringUrl(`/receivables/${encodeURIComponent(invoice.id)}/accounting-operations`), accountingListSchema)
+    if (!active.current) return
     if (!operations.ok || blockingAccounting(operations.data)) {
       setBusy(false)
       setNotice({ tone: 'danger', text: refusalText({ ok: false, kind: 'unverified', message: null }, t) })
       return
     }
     const result = await send(`/receipts/${encodeURIComponent(payment.id)}/allocations`, { receivableId: invoice.id, expectedAmount: lowerAmount(payment.availableAmount, invoice.outstandingValue) }, allocationSchema)
+    if (!active.current) return
     setBusy(false)
     if (result.ok) {
       onMatched(t(`${money(result.data.amount)} přiřazeno k faktuře ${invoice.invoiceNumber}. Zůstatek se změní po zaúčtování.`, `${money(result.data.amount)} matched to invoice ${invoice.invoiceNumber}. The balance changes once it is booked.`))
