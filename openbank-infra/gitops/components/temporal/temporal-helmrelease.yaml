@@ -27,10 +27,11 @@ spec:
         server:
           # Includes the stale downstream gRPC connection-cache fix from server 1.31.1
           # (temporalio/temporal#10601); chart 1.2.0 otherwise defaults to server 1.31.0.
-          # PostgreSQL schema versions remain temporal 1.19 / visibility 1.14, but upstream
-          # migration scripts changed. The pre-upgrade schema hook still uses admin-tools
-          # 1.31.0; verify its result and database compatibility before completing rollout.
-          # Reverting the server image does not reverse schema-hook database changes.
+          # PostgreSQL schema versions remain temporal 1.19 / visibility 1.14. The pre-upgrade
+          # schema hook uses the admintools image below; 1.31.7 ships the same schema versions,
+          # so update-schema is a no-op on a database already at those versions. Historical
+          # visibility scripts were rewritten to be idempotent, but already-applied versions
+          # are not re-run. Reverting the server image does not reverse schema-hook changes.
           image:
             tag: 1.31.4
           replicaCount: 1
@@ -221,6 +222,12 @@ spec:
 
         admintools:
           enabled: true
+          # Chart 1.2.0 defaults this to 1.31.0, which carries CVE-2026-118264 in
+          # github.com/labstack/echo/v4. 1.31.7 is the current 1.31 patch and scanned
+          # Critical 0. Pin the manifest-list digest; the chart renders repository:tag.
+          image:
+            repository: temporalio/admin-tools
+            tag: "1.31.7@sha256:83afd6bfb3169aac3ede212906262b4c992ed551aa69f662966b37900853e70e"
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
