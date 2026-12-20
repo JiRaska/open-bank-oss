@@ -40,7 +40,7 @@ spec:
               type: RuntimeDefault
           initContainers:
             - name: ledger-mtls-proxy
-              image: docker.io/library/nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+              image: docker.io/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
               restartPolicy: Always
               command: [nginx, "-c", "/scripts/ledger-proxy.conf", "-g", "daemon off;"]
               startupProbe:
