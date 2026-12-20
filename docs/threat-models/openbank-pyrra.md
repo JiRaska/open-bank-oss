@@ -27,7 +27,7 @@ service.
 ```
  ServiceLevelObjective CRs ──▶ pyrra-kubernetes ──(TB-1: ClusterRole)──▶ PrometheusRule
                                                                       │
- admin-ui / port-forward ──(TB-2: cluster-internal HTTP)──▶ pyrra-api ─┴─▶ Prometheus query API
+ admin tools gate / port-forward ──(TB-2: identity-aware console route)──▶ pyrra-api ─┴─▶ Prometheus query API
 ```
 
 - **TB-1** — the controller ServiceAccount is bound to ClusterRole `pyrra-kubernetes`. It may
