@@ -115,6 +115,7 @@ class FactoringPostingIntentIT {
         refused(400) { post(it, amount = "1E+1000000000") }
         refused(400) { post(it, amount = "100000000000000.00") }
         refused(400) { post(it, currency = "czk") }
+        refused(400) { post(it, description = "x".repeat(501)) }
         refused(422) { post(it, creditAmount = "3.99") }
         refused(422) { post(it, debitGl = UUID.randomUUID().toString()) }
         refused(422) { post(it, pairs = 251) }
@@ -123,9 +124,10 @@ class FactoringPostingIntentIT {
     @Test
     fun `equivalent decimal rates and amounts replay after database storage`() {
         val key = newKey()
-        val original = post(key, amount = "4.0", fxRate = "1.2")
+        val description = "x".repeat(FactoringPostingIntent.MAX_DESCRIPTION_LENGTH)
+        val original = post(key, amount = "4.0", fxRate = "1.2", description = description)
         assertEquals(201, original.statusCode)
-        val replay = post(key, amount = "4.00", fxRate = "1.2000000000")
+        val replay = post(key, amount = "4.00", fxRate = "1.2000000000", description = description)
         assertEquals(201, replay.statusCode)
         assertEquals(original.jsonPath().getString("id"), replay.jsonPath().getString("id"))
         assertEquals(1, intentCount(key))
@@ -348,6 +350,7 @@ class FactoringPostingIntentIT {
         creditAmount: String = amount,
         debitGl: String = RECEIVABLE,
         pairs: Int = 1,
+        description: String? = null,
     ): Response {
         val transaction = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8))
         fun line(gl: String, side: String, value: String, account: String? = null) = mapOf(
@@ -367,6 +370,7 @@ class FactoringPostingIntentIT {
                 "entryDate" to date,
                 "valueDate" to date,
                 "createdBy" to ACTOR,
+                "description" to description,
                 "origin" to mapOf("kind" to "OTHER", "sourceRecordId" to transaction),
                 "lines" to List(pairs) {
                     listOf(line(debitGl, "DEBIT", amount), line(DEPOSIT, "CREDIT", creditAmount, SELLER))

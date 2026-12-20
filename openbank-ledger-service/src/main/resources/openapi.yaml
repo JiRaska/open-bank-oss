@@ -662,6 +662,8 @@ paths:
                       type: string
                       pattern: '^factoring:.+$'
                       maxLength: 255
+                    description:
+                      maxLength: 500
       responses:
         '201':
           description: Journal posted, or existing matching journal returned on exact replay

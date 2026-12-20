@@ -84,8 +84,8 @@ account with `x-openbank-synthetic: true` and the configured Factoring account b
 start with `factoring:` and the transaction ID must be the name-based UUID of the UTF-8 bytes of that
 key (`UUID.nameUUIDFromBytes`). Entry and value dates must match. Currency codes must be canonical
 uppercase ISO 4217, and positive amounts and FX rates must fit the ledger's decimal columns without
-rounding. The ledger validates deterministic journal facts before reserving the key, transaction ID,
-exact financial facts and posting date. A matching historical journal
+rounding, and the description has a 500-character limit. The ledger validates deterministic journal
+facts before reserving the key, transaction ID, exact financial facts and posting date. A matching historical journal
 may be adopted only when its original Factoring identity and every journal fact agree.
 
 An exact replay returns `201` and the original journal; inconsistent facts or a closed accounting day

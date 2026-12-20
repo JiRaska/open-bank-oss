@@ -34,6 +34,8 @@ class FactoringPostingIntentContractTest {
         assertEquals("#/components/schemas/PostJournalRequest", allOf.first()["\$ref"])
         val key = child(child(allOf.last(), "properties"), "idempotencyKey")
         assertEquals(FactoringPostingIntent.MAX_KEY_LENGTH, key["maxLength"])
+        val description = child(child(allOf.last(), "properties"), "description")
+        assertEquals(FactoringPostingIntent.MAX_DESCRIPTION_LENGTH, description["maxLength"])
         val pattern = Regex(key["pattern"] as String)
         assertTrue(pattern.matches("factoring:funding:example"))
         assertFalse(pattern.matches("factoring:"))

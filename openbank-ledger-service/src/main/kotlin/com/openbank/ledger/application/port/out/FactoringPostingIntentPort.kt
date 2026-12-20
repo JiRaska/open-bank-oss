@@ -29,6 +29,7 @@ data class FactoringPostingIntent(
     companion object {
         const val PREFIX = "factoring:"
         const val MAX_KEY_LENGTH = 255
+        const val MAX_DESCRIPTION_LENGTH = 500 // journal_entries VARCHAR(500)
         const val PRINCIPAL = "service-account-openbank-factoring"
         private const val AMOUNT_INTEGER_DIGITS = 14 // journal_lines NUMERIC(20,6)
         private const val AMOUNT_FRACTION_DIGITS = 6
@@ -56,6 +57,11 @@ data class FactoringPostingIntent(
                     command.branchBookId == null &&
                     command.bookingAttribution == null,
             ) { "Factoring journal does not match its accounting scope" }
+            command.description?.let {
+                require(Character.codePointCount(it, 0, it.length) <= MAX_DESCRIPTION_LENGTH) {
+                    "Factoring journal description exceeds the ledger length limit"
+                }
+            }
             val lines = command.lines.map { facts(canonicalLine(it)) }
             return FactoringPostingIntent(
                 command.idempotencyKey,
