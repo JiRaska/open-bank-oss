@@ -22,12 +22,13 @@ import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { useLanguage, type Language } from '@/lib/i18n/LanguageContext'
 import type { Finding, PostureSummary, Severity } from '@/lib/security/vulnPosture'
 import { VulnZoneMap, zoneBarView } from '@/components/security/VulnZones'
-import { ZONE_IDS, type ZoneKey, type ZoneSummary } from '@/lib/security/vulnZones'
+import { ZONE_IDS, type ZoneKey, type ZoneSummary, type ProtectionCoverage } from '@/lib/security/vulnZones'
+import type { DigestCoverage } from '@/lib/security/vulnFindingsFile'
 import type { Impact, Verdict } from '@/lib/security/vulnImpact'
 
 type Row = Finding & { impact: Impact | null; zones: ZoneKey[] }
 type ImpactCounts = { act: number; plan: number; verify: number; low: number; notApplicable: number }
-type Payload = { summary: PostureSummary; findings: Row[]; truncated: boolean; impactAt: string | null; impactCounts: ImpactCounts | null; zones: ZoneSummary | null; actByZone: Record<ZoneKey, number> | null }
+type Payload = { summary: PostureSummary; findings: Row[]; truncated: boolean; impactAt: string | null; impactCounts: ImpactCounts | null; zones: ZoneSummary | null; actByZone: Record<ZoneKey, number> | null; protection?: (ProtectionCoverage & { observedAt: string }) | null; digestCoverage?: (DigestCoverage & { observedAt: string }) | null }
 const VERDICT: Record<Verdict, { cs: string; en: string; tone: Tone }> = {
   affects: { cs: 'Týká se nás', en: 'Affects us', tone: 'danger' },
   conditional: { cs: 'Jen při zapnuté funkci', en: 'Only if a feature is on', tone: 'warning' },
@@ -102,13 +103,18 @@ function Vulnerabilities() {
   const s = data?.summary
   const counted = (s?.state === 'ok' || s?.state === 'partial') && s.counts
   const ge = s?.state === 'partial' ? '≥' : ''
+  const publicZone = zones?.zones.find(z => z.id === 'internet')
+  const publicBound = publicZone && (zones?.unplaced || publicZone.scanned < publicZone.running || s?.state === 'partial') ? '≥' : ''
+  const publicCounts = publicZone && publicZone.scanned > 0 ? publicZone.counts : null
+  const publicCritical = publicCounts?.critical
+  const publicHigh = publicCounts?.high
   return <AuthGuard permission="vulns:detail"><div style={{ padding: '28px 32px', maxWidth: 1400 }}>
     <PageHeader
       icon={<ShieldAlert size={20} />}
-      title={t('Zranitelnosti v běžícím clusteru', 'Vulnerabilities in the running cluster')}
+      title={t('Bezpečnostní stav', 'Security posture')}
       subtitle={t(
-        'Trivy Operator skenuje každý běžící image. Počítá se každé CVE jednou, bez verdiktů VEX not_affected. Triage a SLA běží ve vex-triage (ADR-0030).',
-        'Trivy Operator scans every running image. Each CVE counts once, minus VEX not_affected verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
+        'Trivy Operator sbírá nálezy z běžících image. Počítá se každé CVE jednou, bez verdiktů VEX not_affected. Triage a SLA běží ve vex-triage (ADR-0030).',
+        'Trivy Operator collects findings from running images. Each CVE counts once, minus VEX not_affected verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
     />
     {failure && <DataUnavailable kind={failure} feature={t('Zranitelnosti v clusteru', 'Cluster vulnerabilities')} lang={language} />}
     {s?.state === 'partial' && s.coverage && <p role="status" data-testid="posture-partial">
@@ -119,7 +125,37 @@ function Vulnerabilities() {
       {s.state === 'stale' ? t('Inventář není čerstvý', 'Inventory is not fresh') : t('Stav není znám', 'Posture unknown')}
       {' '}({s.reason}){s.observedAt ? ` — ${s.observedAt}` : ''}
     </p>}
-    {counted && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0,1fr))', gap: 12, margin: '16px 0' }}>
+    {counted && <section aria-label={t('Veřejná expozice', 'Internet exposure')} style={{ margin: '16px 0' }}>
+      <h2>{t('Veřejná expozice', 'Internet exposure')}</h2>
+      <p>{t('Nálezy v image veřejně dostupných workloadů. Zneužitelnost konkrétní zranitelné funkce vyžaduje samostatné důkazy.',
+        'Findings in images of internet-facing workloads. Exploitability of a vulnerable function requires separate evidence.')}</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+        <StatCard label={t('Veřejné kritické', 'Public Critical')} tone="danger" value={publicCritical !== undefined ? `${publicBound}${publicCritical}` : t('Neznámé', 'Unknown')} />
+        <StatCard label={t('Veřejné vysoké', 'Public High')} tone="warning" value={publicHigh !== undefined ? `${publicBound}${publicHigh}` : t('Neznámé', 'Unknown')} />
+        <StatCard label={t('Pokrytí skenu', 'Scan coverage')} value={s.coverage ? `${s.coverage.scanned}/${s.coverage.running}` : t('Neznámé', 'Unknown')} />
+        <StatCard label={t('Pokrytí běžících digestů', 'Running digest coverage')} value={data?.digestCoverage ? `${data.digestCoverage.scanned}/${data.digestCoverage.running}` : t('Neznámé', 'Unknown')} tone={data?.digestCoverage?.complete ? 'success' : 'warning'} />
+        <StatCard label={t('Rychlost mitigace', 'Time to mitigate')} value={t('Neměřeno', 'Not measured')} />
+      </div>
+      {data?.digestCoverage && <p>{t('Reporty odpovídající přesnému digestu kontejneru', 'Reports matching the exact running container digest')} · {t('Neznámý digest', 'Unknown digest')}: {data.digestCoverage.unknownDigest} · {t('Ověřeno', 'Observed')}: {data.digestCoverage.observedAt}</p>}
+      <details style={{ marginTop: 16 }}>
+        <summary>{t('Ochranné vrstvy a jejich ověření', 'Protection layers and evidence')}</summary>
+        <p>{t('Veřejné požadavky mohou procházet vstupní proxy a WAF. Chráněná API vyžadují autentizaci a autorizaci podle daného endpointu. Interní služby podléhají síťové segmentaci.',
+          'Public requests can traverse the edge proxy and WAF. Protected APIs require endpoint-specific authentication and authorization. Internal services are subject to network segmentation.')}</p>
+        {data?.protection ? <div>
+          <p>{t('Ověřeno podle stavu Kubernetes HTTPRoute a přijatých Envoy policies', 'Observed Kubernetes HTTPRoute and accepted Envoy policy status')} · {data.protection.observedAt}</p>
+          <ul>
+            <li>{t('Přijaté HTTPRoute', 'Accepted HTTPRoutes')}: {data.protection.acceptedHttpRoutes}</li>
+            <li>{t('Přímé cíle blokujícího Coraza policy', 'Direct targets of blocking Coraza policy')}: {data.protection.blockingCorazaTargets}</li>
+            <li>{t('Přímé cíle fail-closed extAuth', 'Direct targets of fail-closed extAuth')}: {data.protection.failClosedExtAuthTargets}</li>
+          </ul>
+          <p>{t('Počty nezahrnují ingress, zděděné policy ani autentizaci aplikací. Přijetí policy nedokládá účinnost proti konkrétní CVE.', 'Counts exclude ingress, inherited policies, and application authentication. Accepted policy status does not establish effectiveness against a specific CVE.')}</p>
+        </div> : <p>{t('Aktuální stav ochranných politik není k dispozici.', 'Current protection policy evidence unavailable.')}</p>}
+        <p>{t('Úplné blokující pokrytí všech veřejných tras, účinnost WAF proti konkrétním CVE a čas ověřené opravy zde zatím nejsou měřeny.',
+          'Complete blocking coverage across public routes, WAF effectiveness against individual CVEs, and time to verified remediation are not yet measured here.')}</p>
+      </details>
+      <h2>{t('Celá infrastruktura', 'Entire infrastructure')}</h2>
+    </section>}
+    {counted && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px,1fr))', gap: 12, margin: '16px 0' }}>
       <StatCard label={t('Kritické', 'Critical')} value={`${ge}${s.counts!.critical}`} tone="danger" />
       <StatCard label={t('Vysoké', 'High')} value={`${ge}${s.counts!.high}`} tone="warning" />
       <StatCard label={t('Střední', 'Medium')} value={`${ge}${s.counts!.medium}`} tone="info" />
