@@ -14,6 +14,7 @@ import jakarta.ws.rs.WebApplicationException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
 import java.math.BigDecimal
@@ -27,6 +28,7 @@ class FactoringAccountingWorkerTest {
     private val service = FactoringService(store, Clock.systemUTC(), true)
     private val journalId = UUID.randomUUID()
     private val ledgerCalls = AtomicInteger()
+    private val committedLedgerTransactions = mutableSetOf<UUID>()
     private val recordCalls = AtomicInteger()
     private val config = FactoringAccountingConfiguration(
         true,
@@ -65,6 +67,67 @@ class FactoringAccountingWorkerTest {
         assertEquals(0, recordCalls.get())
         assertEquals(AccountingStatus.PENDING, store.accounting(operation.id)?.status)
         assertNull(service.receivable(operation.id).fundingJournalId)
+    }
+
+    @Test
+    fun `a final refusal after a lost committed response stops for reconciliation without proving nonposting`() {
+        val operation = approvedFunding()
+
+        assertThrows(ProcessingException::class.java) {
+            activities(
+                ledgerFailure = ProcessingException("response timed out"),
+                ledgerCommitBeforeFailure = true,
+            ).postJournal(operation.id)
+        }
+        assertEquals(AccountingStatus.PENDING, store.accounting(operation.id)?.status)
+        assertNull(store.accounting(operation.id)?.journalId)
+        assertEquals(setOf(UUID.fromString(operation.transactionId)), committedLedgerTransactions)
+
+        val error = assertThrows(ApplicationFailure::class.java) {
+            activities(ledgerFailure = WebApplicationException(403)).postJournal(operation.id)
+        }
+
+        assertTrue(error.isNonRetryable)
+        assertEquals(AccountingStatus.FAILED, store.accounting(operation.id)?.status)
+        assertEquals("LEDGER_REFUSED:403", store.accounting(operation.id)?.failure)
+        assertNull(store.accounting(operation.id)?.journalId)
+        assertEquals(setOf(UUID.fromString(operation.transactionId)), committedLedgerTransactions)
+        assertEquals(2, ledgerCalls.get())
+        assertEquals(0, recordCalls.get())
+        assertEquals(ReceivableStatus.FUNDING_PENDING, service.receivable(operation.receivableId).status)
+    }
+
+    @Test
+    fun `stale activities cannot reopen a failed operation without a journal`() {
+        val operation = approvedFunding()
+        service.failAccounting(operation.id, "refused")
+        assertStopped(operation.id)
+    }
+
+    @Test
+    fun `stale activities cannot project a failed operation even when it has a posted journal`() {
+        val operation = approvedFunding()
+        service.journalPosted(operation.id, journalId.toString(), operation.transactionId)
+        service.failAccounting(operation.id, "projection refused")
+        assertStopped(operation.id)
+    }
+
+    private fun assertStopped(operationId: String) {
+        val stopped = requireNotNull(store.accounting(operationId))
+        val activities = activities()
+        val posting = assertThrows(ApplicationFailure::class.java) { activities.postJournal(operationId) }
+        val projection = assertThrows(ApplicationFailure::class.java) {
+            activities.recordJournal(operationId, journalId.toString())
+        }
+
+        listOf(posting, projection).forEach {
+            assertEquals("FactoringAccountingRefused", it.type)
+            assertTrue(it.isNonRetryable)
+        }
+        assertEquals(stopped, store.accounting(operationId))
+        assertEquals(AccountingStatus.FAILED, store.accounting(operationId)?.status)
+        assertEquals(0, ledgerCalls.get())
+        assertEquals(0, recordCalls.get())
     }
 
     @Test
@@ -173,6 +236,7 @@ class FactoringAccountingWorkerTest {
     private fun activities(
         ledgerFailure: Exception? = null,
         recordFailure: Exception? = null,
+        ledgerCommitBeforeFailure: Boolean = false,
     ): FactoringAccountingActivitiesImpl {
         val ledger = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(FactoringLedgerClient::class.java)) {
                 _,
@@ -180,10 +244,12 @@ class FactoringAccountingWorkerTest {
                 args,
             ->
             ledgerCalls.incrementAndGet()
+            val request = args[0] as FactoringJournalRequest
             if (ledgerFailure != null) {
+                if (ledgerCommitBeforeFailure) committedLedgerTransactions.add(request.transactionId)
                 Uni.createFrom().failure(ledgerFailure)
             } else {
-                val request = args[0] as FactoringJournalRequest
+                committedLedgerTransactions.add(request.transactionId)
                 Uni.createFrom().item(FactoringJournalResponse(journalId, request.transactionId, "POSTED"))
             }
         } as FactoringLedgerClient

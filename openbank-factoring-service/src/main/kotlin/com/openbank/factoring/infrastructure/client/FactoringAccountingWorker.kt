@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import java.time.Clock
 import java.time.Duration
 import java.util.UUID
 
@@ -67,6 +68,7 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
 ) : FactoringAccountingActivities {
     override fun postJournal(operationId: String): String {
         val operation = state.operation(operationId)
+        requireRecoverable(operation)
         operation.journalId?.let { return it }
         try {
             val request = journal(operation)
@@ -83,6 +85,7 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
 
     override fun recordJournal(operationId: String, journalId: String): String {
         val operation = state.operation(operationId)
+        requireRecoverable(operation)
         if (operation.status == AccountingStatus.RECORDED) {
             return requireNotNull(state.receivable(operation.receivableId)).status.name
         }
@@ -94,10 +97,20 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
         }
     }
 
+    /** A stale signal must not bypass the explicit operator transition out of FAILED. */
+    private fun requireRecoverable(operation: AccountingOperation) {
+        if (operation.status == AccountingStatus.FAILED) {
+            throw ApplicationFailure.newNonRetryableFailure(
+                "Accounting operation is stopped for reconciliation",
+                REFUSAL_TYPE,
+            )
+        }
+    }
+
     private fun refusalOrRetry(operation: AccountingOperation, error: Exception, party: String): Exception {
         if (!deterministic(error)) return error
         state.failed(operation.id, refusalReason(error, party))
-        return ApplicationFailure.newNonRetryableFailure(error.message, "FactoringAccountingRefused")
+        return ApplicationFailure.newNonRetryableFailure(error.message, REFUSAL_TYPE)
     }
 
     private fun journal(operation: AccountingOperation): FactoringJournalRequest {
@@ -131,13 +144,15 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
     }
 
     private companion object {
+        const val REFUSAL_TYPE = "FactoringAccountingRefused"
         const val HTTP_CLIENT_ERROR_MIN = 400
         const val HTTP_CLIENT_ERROR_MAX = 499
         const val HTTP_REQUEST_TIMEOUT = 408
         const val HTTP_TOO_MANY_REQUESTS = 429
         val TIMEOUT: Duration = Duration.ofSeconds(3)
         fun deterministic(error: Throwable): Boolean {
-            // Our own rules refused the result: retrying cannot help, an operator has to look.
+            // A final answer stops automation for reconciliation. It cannot prove a prior
+            // timed-out attempt did not commit, even if the operation has no journalId yet.
             if (error is FactoringConflictException) return true
             val status = (error as? WebApplicationException)?.response?.status ?: return false
             return status in HTTP_CLIENT_ERROR_MIN..HTTP_CLIENT_ERROR_MAX &&
@@ -154,8 +169,9 @@ class FactoringAccountingWorker @Inject constructor(
     private val workflow: FactoringWorkflowPort,
     private val config: FactoringAccountingConfiguration,
     metrics: DomainMetrics,
+    clock: Clock,
 ) {
-    private val backoff = SignalBackoff()
+    private val backoff = SignalBackoff(clock)
     private val liveness = metrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
 
     @Scheduled(
@@ -171,7 +187,6 @@ class FactoringAccountingWorker @Inject constructor(
             state.dispatchPending(backoff) { operation ->
                 try {
                     workflow.accountingRequested(operation.receivableId, operation.id)
-                    backoff.signalled(operation.id)
                     succeeded++
                 } catch (e: CancellationException) {
                     throw e
@@ -179,6 +194,8 @@ class FactoringAccountingWorker @Inject constructor(
                     failed++
                     LOG.warnf(e, "Temporal recovery signal for %s remains retryable", operation.id)
                 }
+                // Back off failed attempts as well; otherwise the oldest 20 failures monopolise the batch.
+                backoff.attempted(operation.id)
             }
         }
         liveness.recordRun(succeeded, if (failed == 0) emptyMap() else mapOf("temporal_signal" to failed))
