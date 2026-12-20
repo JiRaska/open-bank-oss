@@ -3,8 +3,9 @@
 **Component:** in-cluster SLO controller and error-budget UI; our own digest-pinned, scanned and
 signed rebuild of upstream Pyrra v0.10.2 (`openbank-infra/docker/pyrra`).
 **Manifests:** `openbank-infra/gitops/components/observability/pyrra.yaml`, `pyrra-crd.yaml`,
-`pyrra-slo-money-path.yaml`
-**ADRs:** ADR-0088 (SLO-as-code), ADR-0030 (threat-model discipline), ADR-0056 (no public Ingress)
+`pyrra-slo-money-path.yaml`, `httproute-tools-gate.yaml`, `networkpolicy-tools-gate.yaml`,
+and the rollback Ingress in `openbank-infra/gitops/components/admin-ui/tools-gate.yaml`
+**ADRs:** ADR-0088 (SLO-as-code), ADR-0030 (threat-model discipline), ADR-0234 (identity-aware tools gate)
 **Review cadence:** on any change to the ClusterRole, the Prometheus query path, or a Pyrra
 major/minor upgrade.
 
@@ -31,8 +32,9 @@ service.
 
 - **TB-1** — the controller ServiceAccount is bound to ClusterRole `pyrra-kubernetes`. It may
   write Prometheus rules and SLO status. It has no Secret read grant in that role.
-- **TB-2** — `pyrra-api` is cluster-internal. The manifest records that Pyrra keeps no Ingress;
-  the console is reached through the admin-ui path or a port-forward.
+- **TB-2** — `pyrra.yaml` defines no Ingress of its own. The console is published on the
+  identity-aware admin tools route `/tools/pyrra`, with a rollback Ingress kept for the
+  Gateway cutover. A NetworkPolicy limits which sources may reach `pyrra-api`.
 
 ## 3. Assets
 
@@ -49,7 +51,7 @@ service.
 | **Spoofing** | A pod other than the controller writes SLO status | Only `pyrra-kubernetes` is bound to the ClusterRole | Any compromise of that ServiceAccount inherits the role |
 | **Tampering** | A modified image rewrites Prometheus rules | Image built in CI, digest-pinned, scanned, cosign-signed | Upstream Pyrra supply chain, tracked by the scan gate |
 | **Repudiation** | A rule change cannot be attributed | Kubernetes audit of the controller ServiceAccount | Rule history is not stored inside Pyrra |
-| **Information disclosure** | Error-budget data leaves the cluster | No Ingress on Pyrra; API stays cluster-internal | Anyone who can reach the API Service can read the budgets |
+| **Information disclosure** | Error-budget data leaves the cluster | `pyrra.yaml` defines no Ingress. The console is published only on the identity-aware admin tools route, and a NetworkPolicy limits who may reach `pyrra-api` | A caller who passes that gate, or who can reach the API Service from an allowed source, can read the budgets |
 | **Denial of service** | Controller stops reconciling SLOs | Single-replica Deployments; the manifests define no readiness, liveness, or startup probe; rules already written remain | A stopped controller leaves stale rules until it returns |
 | **Elevation of privilege** | The ClusterRole is wider than reconciliation needs | Role is limited to PrometheusRule and ServiceLevelObjective verbs listed in the manifest | The role is cluster-scoped, so a stolen token is not namespace-bound |
 
