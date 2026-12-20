@@ -110,8 +110,9 @@ def load(path: str | Path, now: datetime | None = None) -> dict[str, Finding]:
                 else:
                     score_n = None
                 current = worst.get(cve)
-                if current is None or RANK.get(severity, -1) > RANK.get(current.severity, -1):
-                    worst[cve] = Finding(cve, str(severity), score_n, str(fixed or ""), ())
+                candidate = Finding(cve, str(severity), score_n, str(fixed or ""), ())
+                if current is None or _worse(candidate, current):
+                    worst[cve] = candidate
                 elif current is not None and not current.fixed_version and fixed:
                     worst[cve] = Finding(cve, current.severity, current.score, str(fixed), ())
     except (IndexError, KeyError, TypeError, ValueError) as exc:
@@ -121,6 +122,24 @@ def load(path: str | Path, now: datetime | None = None) -> dict[str, Finding]:
         cve: Finding(item.cve, item.severity, item.score, item.fixed_version, tuple(sorted(seen_images.get(cve, ()))))
         for cve, item in worst.items()
     }
+
+
+def _queue_rank(finding: Finding) -> tuple[int, float]:
+    """Worst finding for one CVE. Unrated CVSS >= 7 outranks Medium.
+
+    The weekly queue opens Critical, High, and an unrated finding whose score is
+    at least 7. Ranking Unknown below Medium would keep the Medium copy and drop
+    that unrated finding from the queue.
+    """
+    rank = RANK.get(finding.severity, -1)
+    if finding.severity == "Unknown" and finding.score is not None and finding.score >= 7:
+        rank = max(rank, RANK["High"])
+    score = finding.score if finding.score is not None else -1.0
+    return rank, score
+
+
+def _worse(candidate: Finding, current: Finding) -> bool:
+    return _queue_rank(candidate) > _queue_rank(current)
 
 
 def needs_triage(finding: Finding, kev: set[str]) -> bool:
@@ -246,6 +265,50 @@ def self_test() -> int:
         else:
             print("self-test FAIL: a truncated gzip was accepted")
             return 1
+
+        def collapsed(rows: list[list[object]]) -> Finding:
+            path = Path(tmp) / "collapse.json.gz"
+            doc = {
+                "version": 1,
+                "generatedAt": fresh,
+                "workloads": [["payments", "Deployment", "api", 0, "app"]],
+                "rows": rows,
+                "images": [{"image": ["ghcr.io", "example/api", "1", "sha256:abc"], "findings": [0] + [1] * (len(rows) - 1)}],
+            }
+            path.write_bytes(gzip.compress(json.dumps(doc).encode()))
+            return load(path, now)["CVE-2026-2000"]
+
+        kept = collapsed([
+            ["CVE-2026-2000", "lib", "Unknown", 5.0, ""],
+            ["CVE-2026-2000", "lib", "Unknown", 8.8, ""],
+        ])
+        if kept.score != 8.8 or "CVE-2026-2000" not in triage_queue({"CVE-2026-2000": kept}, set()):
+            print(f"self-test FAIL: unrated 8.8 lost to unrated 5.0 ({kept})")
+            return 1
+        kept = collapsed([
+            ["CVE-2026-2000", "lib", "Unknown", None, ""],
+            ["CVE-2026-2000", "lib", "Unknown", 8.8, ""],
+        ])
+        if kept.score != 8.8:
+            print(f"self-test FAIL: unrated 8.8 lost to an unscored copy ({kept})")
+            return 1
+        for rows in (
+            [
+                ["CVE-2026-2000", "lib", "Medium", 5.0, ""],
+                ["CVE-2026-2000", "lib", "Unknown", 9.1, ""],
+            ],
+            [
+                ["CVE-2026-2000", "lib", "Unknown", 9.1, ""],
+                ["CVE-2026-2000", "lib", "Medium", 5.0, ""],
+            ],
+        ):
+            kept = collapsed(rows)
+            if kept.severity != "Unknown" or kept.score != 9.1:
+                print(f"self-test FAIL: unrated 9.1 lost to Medium ({kept})")
+                return 1
+            if "CVE-2026-2000" not in triage_queue({"CVE-2026-2000": kept}, set()):
+                print("self-test FAIL: unrated 9.1 was not queued")
+                return 1
     print("self-test ok: runtime findings parser")
     return 0
 
