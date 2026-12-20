@@ -194,7 +194,15 @@ variable "arc_controller_version" {
   # itself (with a finalizer strip when it hung) actually cleared it. Took the latest
   # stable (0.14.2, 2026-05-22) rather than stopping at the minimum fix version — no
   # BREAKING/migration/CRD-manual-step notes in 0.13.1-0.14.2's release notes.
-  default = "0.14.2"
+  #
+  # 0.14.2 -> 0.15.1: 0.15.1 rebuilds the controller on Go 1.27.3. Helm installs
+  # a chart's crds/ directory on first install only and never upgrades it, and
+  # 0.15.1 changes those CRDs (AutoscalingRunnerSet status moves from runner
+  # counters to phase). The 0.15.1 CRDs are vendored in arc-crds/0.15.1 and
+  # applied before the controller, the same pattern as Karpenter. The runner
+  # image stays the digest pinned in arc-runners.tf. Apply stays a manual
+  # sandbox-platform dispatch.
+  default = "0.15.1"
 }
 
 variable "keda_version" {
