@@ -40,7 +40,7 @@ class RuntimeTriageTest(unittest.TestCase):
         cve = "CVE-2000-0001"
         ticket = triage.runtime_ticket(cve)
         issue = {"number": 1, "body": triage.RUNTIME_MARK, "created_at": "2026-01-01T00:00:00Z", "labels": [{"name": "severity:critical"}]}
-        with patch.multiple(triage, TOKEN="test", triage_queue=lambda: ({}, True), open_triage_issues=lambda: {ticket: issue},
+        with patch.multiple(triage, TOKEN="test", triage_queue=lambda: ({}, True, {"with_bundle": [], "cve": {}}), open_triage_issues=lambda: {ticket: issue},
                             kev_catalog=lambda: {"CVE-2000-0002": "2026-01-01"}, sla_days=lambda: {"critical": 7, "high": 30},
                             load_runtime_queue=lambda *_, **__: ({}, None, set())), patch.object(triage, "gh") as gh:
             self.assertEqual(triage.main(), 1)
@@ -55,6 +55,18 @@ class RuntimeTriageTest(unittest.TestCase):
         self.assertEqual(triage.verified_duration(issue, [comment]), 3600)
         self.assertIsNone(triage.verified_duration(issue, [{**comment, "user": {"login": "human"}}]))
         self.assertIsNone(triage.verified_duration({**issue, "closed_at": "2026-12-20T16:00:00Z"}, [comment]))
+
+    def test_release_disposition_requires_original_signed_scope_and_keeps_runtime_independent(self):
+        issue = {"number": 1, "body": "`CVE-2000-0001` is `under_investigation` in the latest release VEX of: `a`, `b`.\n\n"}
+        inventory = {"with_bundle": ["a", "b"], "cve": {"CVE-2000-0001": {"a": "fixed", "b": "affected"}}}
+        self.assertEqual(triage.release_disposition("CVE-2000-0001", issue, inventory), {"a": "fixed", "b": "affected"})
+        self.assertIsNone(triage.release_disposition("CVE-2000-0001", issue, {**inventory, "with_bundle": ["a"]}))
+        self.assertIsNone(triage.release_disposition("CVE-2000-0001", {**issue, "body": issue["body"].replace("`b`", "`b` and 1 more")}, inventory))
+        with patch.object(triage, "gh") as gh:
+            self.assertTrue(triage.record_release_disposition("CVE-2000-0001", issue, inventory, datetime.now(timezone.utc), False))
+            self.assertIn(triage.RELEASE_DISPOSITION_MARK, gh.call_args.args[2]["body"])
+            self.assertIn("remediation obligation", gh.call_args.args[2]["body"])
+            self.assertEqual(gh.call_args.args[1], "POST")
 
 
 if __name__ == "__main__":

@@ -185,7 +185,7 @@ def osv_severity(vuln_id: str) -> str:
     return "high"  # unknown severity → conservative
 
 
-def triage_queue() -> tuple[dict[str, list[str]], bool]:
+def triage_queue() -> tuple[dict[str, list[str]], bool, dict]:
     """(CVE -> [components] under_investigation, inventory_had_bundles) from vex-inventory.py.
 
     The second element guards the auto-close loop: if the inventory transiently returns nothing
@@ -204,10 +204,12 @@ def triage_queue() -> tuple[dict[str, list[str]], bool]:
         comps = [c for c, s in data["cve"].get(cve, {}).items() if s == "under_investigation"]
         out[cve] = sorted(comps)
     had_bundles = bool(data.get("with_bundle"))
-    return out, had_bundles
+    return out, had_bundles, data
 
 
 RUNTIME_MARK = "Source: runtime inventory"
+RELEASE_SCOPE_MARK = "openbank-release-vex-scope-v1"
+RELEASE_DISPOSITION_MARK = "openbank-release-vex-disposition-v1"
 
 
 def load_runtime_queue(kev: dict[str, str], kev_only: bool) -> tuple[dict[str, list[str]] | None, datetime | None, set[str]]:
@@ -359,6 +361,7 @@ def open_issue(cve: str, comps: list[str], sev: str, kev_due: str | None, dry: b
     else:
         origin = (
             f"`{cve}` is `under_investigation` in the latest release VEX of: {shown}.\n\n"
+            f"<!-- {RELEASE_SCOPE_MARK} {json.dumps({'components': sorted(comps)}, separators=(',', ':'))} -->\n\n"
         )
     if runtime:
         close_rule = (
@@ -428,6 +431,76 @@ def kev_only(dry: bool) -> int:
         f"opened={opened} escalated={escalated}"
     )
     return 0
+
+
+def release_components(issue: dict) -> set[str] | None:
+    """The public issue's original released components, or unknown if incomplete."""
+    body = issue.get("body") or ""
+    if RUNTIME_MARK in body:
+        return None
+    marker = re.search(r"<!-- " + RELEASE_SCOPE_MARK + r" (\{[^\n]*\}) -->", body)
+    if marker:
+        try:
+            components = json.loads(marker[1])["components"]
+            if isinstance(components, list) and components and all(isinstance(item, str) and item for item in components):
+                return set(components)
+        except (ValueError, KeyError, TypeError):
+            return None
+    # Older release-VEX issues have a human-readable list. A truncated list
+    # cannot prove the disposition of every previously affected component.
+    legacy = re.search(r"latest release VEX of: (.*?)\.\n", body)
+    if not legacy or re.search(r" and \d+ more", legacy[1]):
+        return None
+    components = set(re.findall(r"`([^`]+)`", legacy[1]))
+    return components or None
+
+
+def release_disposition(cve: str, issue: dict, inventory: dict) -> dict[str, str] | None:
+    """Prove release disposition independently of the live runtime closure."""
+    components = release_components(issue)
+    bundled = set(inventory.get("with_bundle") or [])
+    if not components or not components <= bundled:
+        return None
+    statuses = inventory.get("cve", {}).get(cve, {})
+    result: dict[str, str] = {}
+    for component in components:
+        status = statuses.get(component, "absent-from-current-release-vex")
+        if status not in {"fixed", "not_affected", "affected", "absent-from-current-release-vex"}:
+            return None
+        result[component] = status
+    return result
+
+
+def record_release_disposition(cve: str, issue: dict, inventory: dict, now: datetime, dry: bool) -> bool:
+    dispositions = release_disposition(cve, issue, inventory)
+    if dispositions is None:
+        return False
+    existing = []
+    if issue.get("comments", 0):
+        comments = max(1, (issue["comments"] + 99) // 100)
+        existing = gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments?per_page=100&page={comments}")
+    for comment in existing:
+        if (comment.get("user") or {}).get("login") != "github-actions[bot]":
+            continue
+        match = re.search(r"<!-- " + RELEASE_DISPOSITION_MARK + r" (\{[^\n]*\}) -->", comment.get("body") or "")
+        if match:
+            try:
+                if json.loads(match[1]).get("dispositions") == dispositions:
+                    return True
+            except (ValueError, AttributeError):
+                pass
+    if dry:
+        print(f"[dry-run] would record release disposition for #{issue['number']}")
+        return True
+    payload = {"observedAt": utc_text(now), "source": "signed-release-vex", "dispositions": dispositions}
+    gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
+        "body": "All previously listed released components have a current signed evidence bundle and no unresolved "
+                "release VEX investigation for this issue. This records release disposition only. An affected verdict "
+                "is still a remediation obligation. Live runtime closure requires independent coverage evidence.\n\n"
+                f"<!-- {RELEASE_DISPOSITION_MARK} {json.dumps(payload, separators=(',', ':'))} -->"
+    })
+    print(f"recorded release disposition for #{issue['number']}; runtime closure evaluated separately")
+    return True
 
 
 VERIFIED_MARKER = "openbank-runtime-verified-v1"
@@ -510,7 +583,7 @@ def main() -> int:
     if "--kev-only" in sys.argv:
         return kev_only(dry)
     slas = sla_days()
-    release_queue, inventory_had_data = triage_queue()
+    release_queue, inventory_had_data, release_inventory = triage_queue()
     existing = open_triage_issues()
     kev = kev_catalog()
     # An empty catalogue is a failed read, not "nothing is exploited". Continuing
@@ -551,6 +624,13 @@ def main() -> int:
     # 2b: escalate issues whose CVE entered the KEV catalog AFTER the issue opened.
     escalate_newly_kev(existing, kev_tickets, slas, dry)
 
+    # Release disposition remains observable while private runtime evidence is incomplete.
+    release_dispositioned = {cve for cve, issue in existing.items()
+                            if not opaque_runtime(cve) and cve not in release_queue and inventory_had_data
+                            and record_release_disposition(cve, issue, release_inventory, now, dry)}
+    release_resolved = {cve for cve in release_dispositioned
+                        if "affected" not in release_disposition(cve, existing[cve], release_inventory).values()}
+
     # 4: close issues whose CVE left the queue — but ONLY if the inventory actually returned
     # bundles. A transiently-empty inventory must not be read as "everything triaged" and
     # close every open issue (which would reset every SLA clock). SLA enforcement below still
@@ -575,6 +655,10 @@ def main() -> int:
     for cve, issue in ([] if not close_ok else sorted(existing.items())):
         if cve in queue or cve in runtime_marked or cve in present_tickets:
             continue
+        if not opaque_runtime(cve) and RUNTIME_MARK not in (issue.get("body") or "") and cve not in release_resolved:
+            # Missing signed bundles, an affected verdict or unknown historical scope cannot prove closure.
+            runtime_marked.add(cve)
+            continue
         if (runtime_required or opaque_runtime(cve) or RUNTIME_MARK in (issue.get("body") or "")) and (
                 verified_since is None or verified_since < datetime.fromisoformat(issue["created_at"].replace("Z", "+00:00"))):
             print(f"runtime closure evidence not newer than issue #{issue['number']} — retaining SLA clock")
@@ -596,7 +680,12 @@ def main() -> int:
     # 3: SLA enforcement on whatever remains open
     for cve, issue in sorted(existing.items()):
         if cve not in queue and cve not in runtime_marked and cve not in present_tickets:
-            continue
+            if cve in release_dispositioned:
+                print(f"release disposition recorded for #{issue['number']}; runtime verification may remain pending")
+            elif cve not in release_queue and not opaque_runtime(cve):
+                print(f"release disposition evidence incomplete for #{issue['number']}; retaining open clock")
+            else:
+                continue
         sev = next((lbl["name"].split(":", 1)[1] for lbl in issue.get("labels", [])
                     if lbl.get("name", "").startswith("severity:")), "high")
         limit = slas.get(sev, slas["high"])
