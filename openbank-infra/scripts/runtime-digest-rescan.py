@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import fcntl
 import gzip
 import hashlib
 import json
@@ -102,13 +103,17 @@ def resolve_manifest(ref, platform):
     return selected, config
 
 
-def scan(ref, platform, instances):
+def scan(ref, platform, instances, cache_dir, java_preloaded):
     selected, config = resolve_manifest(ref, platform)
     with tempfile.TemporaryDirectory(prefix="runtime-digest-scan-") as temp:
         out = Path(temp) / "scan.json"
-        run(["trivy", "image", "--image-src", "remote", "--platform", "/".join(platform),
-             "--scanners", "vuln", "--severity", "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL",
-             "--skip-db-update", "--format", "json", "--output", str(out), selected], timeout=900)
+        command = ["trivy", "--cache-dir", str(cache_dir), "image", "--cache-backend", "memory",
+                   "--image-src", "remote", "--platform", "/".join(platform), "--scanners", "vuln",
+                   "--severity", "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL", "--skip-db-update",
+                   "--format", "json", "--output", str(out)]
+        if java_preloaded:
+            command.append("--skip-java-db-update")
+        run(command + [selected], timeout=900)
         result = json.loads(out.read_bytes())
     metadata = result.get("Metadata") or {}
     if result.get("ArtifactType") != "container_image" or metadata.get("ImageID") != config:
@@ -247,6 +252,8 @@ def main():
     parser.add_argument("--output", required=True, help="new private scan evidence JSON path")
     parser.add_argument("--merge-output", help="optional new private inventory gzip with the verified scans integrated")
     parser.add_argument("--registry", help="optional repository prefix filter for a small PoC")
+    parser.add_argument("--cache-dir", type=Path, default=Path.home() / ".cache" / "openbank-runtime-trivy",
+                        help="dedicated owner-only cache, never the shared default Trivy cache")
     parser.add_argument("--max-images", type=int, default=8, choices=range(1, 101), metavar="1..100")
     parser.add_argument("--workers", type=int, default=2, choices=range(1, 5), metavar="1..4")
     args = parser.parse_args()
@@ -257,31 +264,48 @@ def main():
     candidates = [(ref, platform, count) for (ref, platform), count in candidates.most_common()
                   if not args.registry or ref.startswith(args.registry)]
     selected = candidates[:args.max_images]
-    # Prepare the vulnerability database once, then use a shared read-only database
-    # during the bounded parallel scans. Tool-level errors remain private.
-    database_updated = None
-    if selected:
-        run(["trivy", "image", "--download-db-only", "--quiet"], timeout=300)
-        version = json.loads(run(["trivy", "version", "--format", "json"], timeout=30))
-        database = version.get("VulnerabilityDB") or {}
-        updated = timestamp(database.get("UpdatedAt"))
-        next_update = timestamp(database.get("NextUpdate"))
-        if not updated or not next_update or next_update < datetime.now(timezone.utc):
-            raise EvidenceError("vulnerability database freshness could not be established")
-        database_updated = updated.strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Do not let another concurrent agent clear or replace the scanner database.
+    # The lock also prevents two invocations with the same private cache from
+    # updating a database while one batch is reading it.
+    args.cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if args.cache_dir.stat().st_mode & 0o077:
+        raise EvidenceError("dedicated scan cache must be owner-only")
     verified = []
     failures = Counter()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as executor:
-        futures = [executor.submit(scan, *candidate) for candidate in selected]
-        for future in concurrent.futures.as_completed(futures):
-            try:
-                result = future.result()
-                result["databaseUpdatedAt"] = database_updated
-                verified.append(result)
-            except EvidenceError as exc:
-                failures[str(exc)] += 1
-            except (subprocess.TimeoutExpired, OSError, ValueError):
-                failures["scan timed out or produced unusable evidence"] += 1
+    with (args.cache_dir / "batch.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        database_updated = None
+        java_preloaded = False
+        workers = args.workers
+        if selected:
+            trivy = ["trivy", "--cache-dir", str(args.cache_dir)]
+            run(trivy + ["image", "--download-db-only", "--quiet"], timeout=300)
+            if workers > 1:
+                try:
+                    run(trivy + ["image", "--download-java-db-only", "--quiet"], timeout=600)
+                    java_preloaded = True
+                except (EvidenceError, subprocess.TimeoutExpired):
+                    # No parallel Java DB writers after a failed warmup. Trivy can
+                    # still fetch it lazily for individual JVM images, sequentially.
+                    workers = 1
+            version = json.loads(run(trivy + ["version", "--format", "json"], timeout=30))
+            database = version.get("VulnerabilityDB") or {}
+            updated = timestamp(database.get("UpdatedAt"))
+            next_update = timestamp(database.get("NextUpdate"))
+            if not updated or not next_update or next_update < datetime.now(timezone.utc):
+                raise EvidenceError("vulnerability database freshness could not be established")
+            database_updated = updated.strftime("%Y-%m-%dT%H:%M:%SZ")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = [executor.submit(scan, *candidate, args.cache_dir, java_preloaded) for candidate in selected]
+            for future in concurrent.futures.as_completed(futures):
+                try:
+                    result = future.result()
+                    result["databaseUpdatedAt"] = database_updated
+                    verified.append(result)
+                except EvidenceError as exc:
+                    failures[str(exc)] += 1
+                except (subprocess.TimeoutExpired, OSError, ValueError):
+                    failures["scan timed out or produced unusable evidence"] += 1
     failed = sum(failures.values())
     evidence = {"version": 1, "generatedAt": utc_now(), "unknownRuntimeIdentities": unknown,
                 "candidateDigests": len(candidates), "attempted": len(selected), "failed": failed,
