@@ -12,8 +12,8 @@ import {
   summarisePosture, foldFindings, openUnrated, rateByScore, COVERAGE_GRACE_S,
   type PromSample, type VexIndex, type PostureSummary, type Finding,
 } from './vulnPosture'
-import { parseZoneIndex, publicWorkloads, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary } from './vulnZones'
-import { parseFindingsFile, type FindingsRead } from './vulnFindingsFile'
+import { parseZoneIndex, publicWorkloads, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary, type ProtectionCoverage } from './vulnZones'
+import { parseFindingsFile, type FindingsRead, type DigestCoverage } from './vulnFindingsFile'
 import { assessImpact, parseImpactIndex, placementsOf, type Impact, type ImpactIndex } from './vulnImpact'
 
 export const KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
@@ -94,7 +94,7 @@ export async function zoneIndex(): Promise<ZoneIndex | null> {
 
 export type AssessedFinding = Finding & { impact: Impact | null; zones: ZoneKey[] }
 
-export interface PostureRead { summary: PostureSummary; findings: AssessedFinding[]; impactAt: string | null; zones: ZoneSummary | null }
+export interface PostureRead { summary: PostureSummary; findings: AssessedFinding[]; impactAt: string | null; zones: ZoneSummary | null; protection: (ProtectionCoverage & { observedAt: string }) | null; digestCoverage: (DigestCoverage & { observedAt: string }) | null }
 
 /** Reports change at most daily per image and the badge refreshes every 5 minutes. */
 const READ_TTL_MS = 5 * 60_000
@@ -158,5 +158,9 @@ async function loadPosture(now: number): Promise<PostureRead> {
   const assessed = findings.map(f => ({ ...f, title: file?.titles.get(f.vulnId) || f.title, zones: zix ? zonesOfFinding(f, zix) : [], impact: ix && places ? assessImpact(f, places.get(f.vulnId) ?? [], ix) : null }))
   // Only an assessed run reorders: act-now first, then the severity order foldFindings produced.
   if (ix) assessed.sort((a, b) => (a.impact?.priority ?? 9) - (b.impact?.priority ?? 9))
-  return { summary, findings: assessed, impactAt: ix?.generatedAt ?? null, zones }
+  return {
+    summary, findings: assessed, impactAt: ix?.generatedAt ?? null, zones,
+    protection: zix?.protection ? { ...zix.protection, observedAt: zix.generatedAt } : null,
+    digestCoverage: counted && file?.digestCoverage ? { ...file.digestCoverage, observedAt: file.generatedAt } : null,
+  }
 }
