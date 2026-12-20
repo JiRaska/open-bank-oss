@@ -275,6 +275,7 @@ export function refusalText(result: Extract<CommandResult<unknown>, { ok: false 
     ['remaining reserve', t('Dobropis je vyšší než zbývající rezerva dodavatele.', 'The credit note is higher than the remaining reserve of the supplier.')],
     ['Duplicate seller', t('Tuto fakturu už v systému máme, podruhé ji financovat nelze.', 'This invoice is already in the system and cannot be financed twice.')],
     ['Duplicate external', t('Platba s tímto číslem už je zaznamenaná.', 'A payment with this number is already recorded.')],
+    ['Allocation amount changed', t('Částka se mezitím změnila. Zavřete přiřazení, obnovte údaje a potvrďte znovu.', 'The amount has changed. Close the match, refresh the data and confirm again.')],
     ['no unallocated cash', t('Platba je už celá přiřazená.', 'The payment is already fully matched.')],
     ['debtor limit not found', t('Odběratel nemá nastavený limit.', 'The buyer has no limit.')],
   ]

@@ -45,7 +45,7 @@ function useMatch(onMatched: Props['onMatched']) {
   const match = async (payment: Receipt, invoice: Receivable) => {
     setBusy(true)
     setNotice(null)
-    const result = await send(`/receipts/${encodeURIComponent(payment.id)}/allocations`, { receivableId: invoice.id }, allocationSchema)
+    const result = await send(`/receipts/${encodeURIComponent(payment.id)}/allocations`, { receivableId: invoice.id, expectedAmount: lowerAmount(payment.availableAmount, invoice.outstandingValue) }, allocationSchema)
     setBusy(false)
     if (result.ok) {
       onMatched(t(`${money(result.data.amount)} přiřazeno k faktuře ${invoice.invoiceNumber}. Zůstatek se změní po zaúčtování.`, `${money(result.data.amount)} matched to invoice ${invoice.invoiceNumber}. The balance changes once it is booked.`))

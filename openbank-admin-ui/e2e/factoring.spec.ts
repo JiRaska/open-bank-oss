@@ -175,6 +175,7 @@ test('a failed booking shows its cause, is retried, and the screen follows the b
   await expect(drawer).toHaveCount(0)
   await expect(main.getByRole('heading', { name: /Účtuje se, nic nedělejte|Booking in progress/ })).toBeVisible()
   expect(service.posts.map(item => item.path)).toEqual(['/accounting-operations/op-FUNDING/retry', '/receipts/receipt-1/allocations'])
+  expect(service.posts[1].body).toEqual({ receivableId: ID, expectedAmount: '30000.00' })
 })
 
 test('a viewer sees everything and can change nothing', async ({ page, context, baseURL }) => {

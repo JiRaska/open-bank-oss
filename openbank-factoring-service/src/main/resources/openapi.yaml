@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OpenBank Factoring PoC API
-  version: 0.3.0
+  version: 0.4.0
   description: |-
     Recourse factoring proof of concept. Monetary values are decimal CZK strings.
     Local PoC authentication is disabled; deployed endpoints require a Keycloak bearer token,
@@ -272,7 +272,11 @@ components:
     AllocationRequest:
       type: object
       required: [receivableId]
-      properties: {receivableId: {type: string, format: uuid}}
+      properties:
+        receivableId: {type: string, format: uuid}
+        expectedAmount:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          description: Amount confirmed by the operator. If supplied, allocation is refused when the current allocatable amount differs.
     Facility:
       type: object
       properties: {id: {type: string}, sellerId: {type: string}, creditLimit: {$ref: '#/components/schemas/Money'}, advanceRate: {type: number}, feeRate: {type: number}}

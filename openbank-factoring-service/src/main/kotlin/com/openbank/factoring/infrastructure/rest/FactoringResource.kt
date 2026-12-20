@@ -146,8 +146,13 @@ class FactoringResource @Inject constructor(
         @PathParam("id") id: String,
         request: AllocationRequest,
         @HeaderParam("Idempotency-Key") key: String?,
-    ) = service.allocateReceipt(id, request.receivableId, actor(), requiredKey(key))
-        .also { signalAccountingIfRecoverable(it.id) }
+    ) = service.allocateReceipt(
+        id,
+        request.receivableId,
+        actor(),
+        requiredKey(key),
+        request.expectedAmount?.let(::money),
+    ).also { signalAccountingIfRecoverable(it.id) }
         .let { it.toResponse(service.accounting(it.id)?.status?.name ?: "PENDING") }
 
     @GET
@@ -216,7 +221,7 @@ data class ReceivableRequest(
 )
 data class AmountRequest(val amount: String = "0")
 data class ReceiptRequest(val externalId: String = "", val amount: String = "0")
-data class AllocationRequest(val receivableId: String = "")
+data class AllocationRequest(val receivableId: String = "", val expectedAmount: String? = null)
 data class AccountingOperationResponse(
     val id: String,
     val kind: String,

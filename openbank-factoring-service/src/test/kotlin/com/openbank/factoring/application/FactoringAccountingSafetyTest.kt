@@ -46,6 +46,29 @@ class FactoringAccountingSafetyTest {
     }
 
     @Test
+    fun `allocation refuses stale confirmation and retries preserve the confirmed amount`() {
+        val invoice = funded()
+        val receipt = service.receiveCash("pay", Money.czk("40000"), "carol", "r")
+
+        assertThrows<FactoringConflictException> {
+            service.allocateReceipt(receipt.id, invoice.id, "carol", "stale", Money.czk("50000"))
+        }
+        assertTrue(store.allocationsForReceipt(receipt.id).isEmpty())
+        assertTrue(store.pendingAccounting().isEmpty())
+
+        val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "confirmed", Money.czk("40000"))
+        assertEquals(Money.czk("40000"), allocation.amount)
+        assertEquals(
+            allocation,
+            service.allocateReceipt(receipt.id, invoice.id, "carol", "confirmed", Money.czk("40000")),
+        )
+        assertThrows<FactoringConflictException> {
+            service.allocateReceipt(receipt.id, invoice.id, "carol", "confirmed", Money.czk("30000"))
+        }
+        assertEquals(1, store.pendingAccounting().size)
+    }
+
+    @Test
     fun `a second receipt waits until the first posting is finished`() {
         val invoice = funded()
         val receipts = listOf("1", "2").map { service.receiveCash("pay$it", Money.czk("100000"), "carol", "r$it") }
