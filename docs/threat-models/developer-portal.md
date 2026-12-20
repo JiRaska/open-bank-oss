@@ -33,9 +33,10 @@ Accepted on listener `https-developer-portal` and `--resolve` to the Envoy NLB s
 portal. That is not a cutover: the route stays `gateway-api-cutover-pending`, and DNS stays
 on nginx until `--resolve` against Envoy returns 403 for the same SQLi/XSS probes
 nginx blocks today. The staged route maps rate limit, body cap, timeout and response
-headers. Envoy has no native ModSecurity. The replacement is Coraza via Composer:
-the module is mounted and allow-listed on the shared proxy, then attached only to
-this HTTPRoute (`waf-extension.yaml`). Until that filter is live and `--resolve`
+headers. Envoy has no native ModSecurity. The replacement is Coraza via Composer,
+inspecting request bodies up to 1MiB as nginx does today. The module is mounted and
+allow-listed on the shared proxy, then attached only to this HTTPRoute
+(`waf-extension.yaml`). Until that filter is live and `--resolve`
 returns 403, SQLi/XSS probes against the Envoy path still return 200 while nginx
 returns 403. Cutting DNS over in that state would drop the injection control in
 the table above.
