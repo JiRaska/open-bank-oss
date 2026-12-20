@@ -92,6 +92,11 @@ spec:
                 secretKeyRef:
                   name: admin-ui-oidc
                   key: nextauth-secret
+            # Turns on /tools/posture-reports (private sandbox scan reports). Without it the pages
+            # answer 404 and the Keycloak client role is ignored. The value is the origin of the
+            # standalone report site; links to it inside the matrix are rewritten to the console.
+            - name: OPENBANK_SANDBOX_POSTURE_REPORTS_URL
+              value: https://posture-sandbox.open-bank.tech/
             # BFF tracing (issue #5735 follow-up). Until this, admin-ui had ZERO Prometheus
             # scrape targets and ZERO spans, so an operator hitting a failure on a money-path
             # route like /api/approvals/pending produced a backend trace with nothing linking

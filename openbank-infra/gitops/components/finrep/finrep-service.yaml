@@ -30,7 +30,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "21adc6ad554fc01f"
+        openbank.tech/policy-checksum: "696e12fe5e7bde7b"
       labels:
         app.kubernetes.io/name: finrep-service
         app.kubernetes.io/part-of: finrep
@@ -128,7 +128,7 @@ spec:
               readOnly: true
         # OPA sidecar for the advisory regulatory report decisions (ADR-0034).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

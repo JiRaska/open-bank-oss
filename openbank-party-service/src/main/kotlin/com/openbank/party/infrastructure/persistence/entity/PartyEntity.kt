@@ -251,6 +251,18 @@ class PartyDocumentFileEntity {
 
     @Column(name = "uploaded_at", nullable = false)
     lateinit var uploadedAt: java.time.Instant
+
+    @Column(name = "scan_status", nullable = false)
+    lateinit var scanStatus: String
+
+    @Column(name = "content_sha256", length = 64)
+    var contentSha256: String? = null
+
+    @Column(name = "scanned_at")
+    var scannedAt: Instant? = null
+
+    @Column(name = "scan_signature")
+    var scanSignature: String? = null
 }
 
 @Entity

@@ -87,6 +87,9 @@ class ScaChallengeEntity : PanacheEntityBase() {
     @Column(name = "dynamic_payload_sha256")
     var dynamicPayloadSha256: String? = null
 
+    @Column(name = "dynamic_device_id")
+    var dynamicDeviceId: UUID? = null
+
     @Column(name = "on_behalf_of_party_id")
     var onBehalfOfPartyId: UUID? = null
 
@@ -130,6 +133,7 @@ class ScaChallengeEntity : PanacheEntityBase() {
                 dynamicCardAction,
                 dynamicApprovalRequestId,
                 dynamicPayloadSha256,
+                dynamicDeviceId,
             )
         } else {
             null
@@ -150,7 +154,8 @@ class ScaChallengeEntity : PanacheEntityBase() {
         dynamicCardId != null ||
         dynamicCardAction != null ||
         dynamicApprovalRequestId != null ||
-        dynamicPayloadSha256 != null
+        dynamicPayloadSha256 != null ||
+        dynamicDeviceId != null
 
     companion object {
         fun fromDomain(c: ScaChallenge): ScaChallengeEntity = ScaChallengeEntity().apply {
@@ -176,6 +181,7 @@ class ScaChallengeEntity : PanacheEntityBase() {
             dynamicCardAction = c.dynamicLinkingData?.cardAction
             dynamicApprovalRequestId = c.dynamicLinkingData?.approvalRequestId
             dynamicPayloadSha256 = c.dynamicLinkingData?.payloadSha256
+            dynamicDeviceId = c.dynamicLinkingData?.deviceId
             onBehalfOfPartyId = c.onBehalfOfPartyId
             decidedByPartyId = c.decidedByPartyId
             decidedByCredentialId = c.decidedByCredentialId

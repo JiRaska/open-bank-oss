@@ -1,0 +1,20 @@
+.page { display: grid; min-width: 0; gap: 1.15rem; }
+.header { margin-bottom: 0; flex-wrap: wrap; gap: 1rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+.timestamp time { font-size: clamp(1.05rem, 2vw, 1.45rem); }
+.panel { padding: clamp(1rem, 2vw, 1.5rem); min-width: 0; }
+.panel h2 { font-size: 1.15rem; font-weight: 700; margin: 0 0 .65rem; }
+.note { color: var(--text-secondary); }
+.entries { margin: .75rem 0 0; padding-inline-start: 1.4rem; overflow-wrap: anywhere; }
+.entries li { padding: .5rem 0; }
+.entries p { margin: .25rem 0; }
+.gaps { margin-top: .65rem; }
+.gaps summary { cursor: pointer; }
+.scroll { overflow-x: auto; margin: .75rem 0; }
+.scroll td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.matrix { overflow-wrap: anywhere; }
+.matrix h2:not(:first-child) { margin-top: 1.5rem; }
+.matrix table { font-size: .9rem; }
+.matrix td { white-space: normal; }
+.matrix pre { white-space: pre-wrap; }

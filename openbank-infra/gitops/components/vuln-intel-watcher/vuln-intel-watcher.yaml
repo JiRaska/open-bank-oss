@@ -61,7 +61,7 @@ spec:
         - name: vuln-intel-watcher
           # Not built yet: a first-registration placeholder (fleet-attestation-placeholders.txt);
           # auto-deploy re-pins this line to sandbox-<sha>@sha256 once the image exists.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-4113fca7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-d27bab90@sha256:152746576627a53770ae07428ff790c32eedd1b887ee650e9cbcc25219a1c850
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -163,7 +163,7 @@ spec:
         # draft.ticket decision point (ADR-0031 D9): the agents-only bundle, queried over localhost
         # before every issue. Decision API bound to loopback; probes use the diagnostic listener.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

@@ -434,7 +434,8 @@ class AuthorizeInterceptor {
         }
         val attrs = resolveAttributes(annotation) +
             customerTokenAttributes(annotation.action, identity.get().principal) +
-            stepUpTokenAttributes(identity.get().principal)
+            stepUpTokenAttributes(identity.get().principal) +
+            adminElevationAttributes(identity.get())
         return AuthzQuery(principal = principal, action = annotation.action, resource = resource, attributes = attrs)
     }
 
@@ -550,6 +551,33 @@ internal fun stepUpTokenAttributes(principal: java.security.Principal?): Map<Str
     return buildMap {
         acr?.let { put(TOKEN_ACR_ATTRIBUTE, it) }
         authTime?.let { put(TOKEN_AUTH_TIME_ATTRIBUTE, it) }
+    }
+}
+
+/** Identity attribute a service's elevation augmentor sets (ADR-0406 D3). */
+const val ADMIN_ELEVATION_IDENTITY_ATTRIBUTE = "openbank.admin-elevation"
+
+/**
+ * ADR-0406 JIT admin elevation: when a service's augmentor has elevated this request from a
+ * server-side record, forward that record's id, expiry (epoch seconds), roles and access to OPA so
+ * `rest.rego` can veto an expired, machine-held, READ-only-violating or excluded-action use. The
+ * attribute is set only by in-process code from the service's own database, never from a header or
+ * a token claim, so a client cannot supply it. Absent ⇒ no keys (the policy's elevation rules are
+ * then inert). A malformed attribute yields an `admin_elevation_id` with no expiry, which the policy
+ * treats as expired (fail closed).
+ */
+internal fun adminElevationAttributes(identity: SecurityIdentity?): Map<String, Any?> {
+    // Defensive: an identity implementation (or a test double) that cannot answer getAttribute is
+    // simply not elevated. Absence of the attribute grants nothing, so failing open here is safe.
+    val attribute = runCatching { identity?.getAttribute<Any?>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) }.getOrNull()
+        ?: return emptyMap()
+    val raw = attribute as? Map<*, *> ?: return mapOf("admin_elevation_id" to null)
+    return buildMap {
+        put("admin_elevation_id", raw["id"] as? String)
+        (raw["expires_at"] as? Long)?.let { put("admin_elevation_expires_at", it) }
+        (raw["roles"] as? Collection<*>)?.takeIf { roles -> roles.all { it is String } }
+            ?.let { put("admin_elevation_roles", it.toList()) }
+        (raw["access"] as? String)?.let { put("admin_elevation_access", it) }
     }
 }
 

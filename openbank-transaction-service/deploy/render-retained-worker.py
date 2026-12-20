@@ -17,9 +17,12 @@ import yaml
 
 APP_LABEL = "app.kubernetes.io/name"
 OPA_IMAGE = (
-    "docker.io/openpolicyagent/opa:1.21.1@sha256:"
-    "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053"
+    "docker.io/openpolicyagent/opa:1.23.3@sha256:"
+    "012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74"
 )
+
+# Request validation of the record-only API. Retained workers serve no API.
+API_ONLY_PREFIX = "OPENBANK_TRANSACTION_RECORD_ONLY_"
 
 
 class NoAliasSafeDumper(yaml.SafeDumper):
@@ -69,18 +72,18 @@ def render(source, image, legacy=False, recovery_token=None):
         # SmallRye into mp.messaging.incoming.payment.scheme.accepted.enabled, discovering an
         # unconfigured channel named `payment` and aborting startup with SRMSG00071.
         values["QUARKUS_CONFIG_LOCATIONS"] = "/mnt/legacy-msg-config/override.properties"
-        # Within this retained pair only the candidate owns schema migration. The legacy image
-        # must neither alter nor validate its older history against the newer compatible schema.
-        values["QUARKUS_FLYWAY_MIGRATE_AT_START"] = "false"
     else:
         values.update({
             "OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME": "payment-execution",
             "OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID": digest,
         })
+    # A retained image is pinned while the API moves on, so its migration history becomes shorter
+    # than the schema's. The API Rollout alone migrates; a pinned worker must neither migrate nor
+    # validate, or it cannot start after the next migration.
+    values["QUARKUS_FLYWAY_MIGRATE_AT_START"] = "false"
     env = container.setdefault("env", [])
     prefix = "OPENBANK_TRANSACTION_WORKER_VERSIONING_"
-    env[:] = [e for e in env if e["name"] not in values and not e["name"].startswith(prefix)
-              and e["name"] != "QUARKUS_FLYWAY_MIGRATE_AT_START"]
+    env[:] = [e for e in env if e["name"] not in values and not e["name"].startswith((prefix, API_ONLY_PREFIX))]
     env.extend({"name": key, "value": value} for key, value in values.items())
     template["spec"]["terminationGracePeriodSeconds"] = max(
         60, template["spec"].get("terminationGracePeriodSeconds", 0),

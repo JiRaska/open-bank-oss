@@ -219,6 +219,12 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'be4cda2ca559c40791558e0ce452169ddef29087',
     # #19063: scan each pinned source tree in the trusted merge-admission path.
     'cfa15880093112835ff0c80f8e60f109230f83cf',
+    # #19212: smaller Actions job pages; exact source for review with that PR.
+    '12e1e496f2a17b9f695447dc70537eb7d85d86b5',
+    # #19393: a verified train App update may carry the owner approval of its first parent.
+    '2cb3901b90bcd16cd05760ed2a193ce9bfb86cda',
+    # #19393: zip() names the unequal chain walk for ruff B905.
+    '86da05e8b296e796a2a1a06c3b217453aa056ced',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}

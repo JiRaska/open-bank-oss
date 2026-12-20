@@ -1,5 +1,48 @@
 # Changelog
 
+## [6.3.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.0...admin-ui-v6.3.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **gitops:** adopt the remaining nginx edge hosts without moving DNS ([#19461](https://github.com/JiRaska/open-bank-oss/issues/19461)) ([8b56b34](https://github.com/JiRaska/open-bank-oss/commit/8b56b3474074a22eeb42ed7287af38f734ee0330))
+
+## [6.3.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.2.0...admin-ui-v6.3.0) (2026-12-19)
+
+
+### Features
+
+* **admin-ui:** show private sandbox scan reports in the console ([#19381](https://github.com/JiRaska/open-bank-oss/issues/19381)) ([8426078](https://github.com/JiRaska/open-bank-oss/commit/84260789146dc7a57da21de2b7b28e1fba36d8b2))
+* **admin-ui:** show vulnerability findings on access-boundary doors ([#19468](https://github.com/JiRaska/open-bank-oss/issues/19468)) ([d30b030](https://github.com/JiRaska/open-bank-oss/commit/d30b030e1a9836d337c7b4f330bc40ba798c0402))
+* **interest:** accept the v2 product IR key and refuse unclassified IR keys at boot ([#19441](https://github.com/JiRaska/open-bank-oss/issues/19441)) ([51ceec0](https://github.com/JiRaska/open-bank-oss/commit/51ceec00fd2eb97c268bc2c418c5a986095a9bab))
+* **party:** scan uploaded documents for malware ([#19041](https://github.com/JiRaska/open-bank-oss/issues/19041)) ([17cc1b0](https://github.com/JiRaska/open-bank-oss/commit/17cc1b0ff361b2d2f137b03d38d55171f4e124c5))
+
+## [6.2.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.1.0...admin-ui-v6.2.0) (2026-12-19)
+
+
+### Features
+
+* **account:** protected-account status read and front-line client-document hand-over ([#18800](https://github.com/JiRaska/open-bank-oss/issues/18800)) ([2fa8b37](https://github.com/JiRaska/open-bank-oss/commit/2fa8b373b739421edc09d38178ba647f361e7dcf))
+
+
+### Security
+
+* **infra:** serve OpenBao 8200 over TLS and reload the listener cert ([#19226](https://github.com/JiRaska/open-bank-oss/issues/19226)) ([ace6646](https://github.com/JiRaska/open-bank-oss/commit/ace6646ff6d46de32cf4695a9186edaf7825d3ee))
+
+## [6.1.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.0.0...admin-ui-v6.1.0) (2026-12-19)
+
+
+### Features
+
+* **admin-ui:** add the declined credit review queue ([#19338](https://github.com/JiRaska/open-bank-oss/issues/19338)) ([732ead5](https://github.com/JiRaska/open-bank-oss/commit/732ead5215069488a0e674f9a710bd50fe05baed)), closes [#15751](https://github.com/JiRaska/open-bank-oss/issues/15751)
+* **admin-ui:** refresh the vulnerability zone map on a schedule ([#19348](https://github.com/JiRaska/open-bank-oss/issues/19348)) ([4c8ce09](https://github.com/JiRaska/open-bank-oss/commit/4c8ce09b9bc412fbb54346b1b4344f63c937a1ae))
+* **admin-ui:** show vulnerabilities by zone and impact, and limit the detail ([#19335](https://github.com/JiRaska/open-bank-oss/issues/19335)) ([f3ebf8c](https://github.com/JiRaska/open-bank-oss/commit/f3ebf8cc0cff93a979f038cb49659d08ec278498))
+
+
+### Security
+
+* **legal-process:** just-in-time admin elevation into legal roles (ADR-0406) ([#18805](https://github.com/JiRaska/open-bank-oss/issues/18805)) ([49e3185](https://github.com/JiRaska/open-bank-oss/commit/49e31850d195b704b76f5f9b9e1cca19d25238a3))
+
 ## [6.0.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v5.0.1...admin-ui-v6.0.0) (2026-12-18)
 
 

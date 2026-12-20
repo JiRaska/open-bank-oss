@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.5.6](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.5...transaction-service-v2.5.6) (2026-12-20)
+
+
+### Bug Fixes
+
+* **transaction:** declare the factoring access in Git and bind its records to configured accounts ([#19390](https://github.com/JiRaska/open-bank-oss/issues/19390)) ([ff0ee7a](https://github.com/JiRaska/open-bank-oss/commit/ff0ee7a36f57a7e713474ba04c48ccc44c1d7eb2))
+
+## [2.5.5](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.4...transaction-service-v2.5.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* **transaction:** publish the record-only producer as an open vocabulary ([#19339](https://github.com/JiRaska/open-bank-oss/issues/19339)) ([18b8a44](https://github.com/JiRaska/open-bank-oss/commit/18b8a44da7713f33f47595746c6727833e91f3af))
+
 ## [2.5.4](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.3...transaction-service-v2.5.4) (2026-12-18)
 
 

@@ -63,8 +63,6 @@
 # manifest pins the commit that introduced the module before any image exists.
 #
 # REMOVE THIS LINE once auto-deploy has built and pushed the service.
-265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-4113fca7
-
 # 2026-12-18. openbank-factoring-service (#19283): the pin precedes the first image build.
 # REMOVE THIS LINE once auto-deploy has built and pushed the service.
 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-e4261ddf65c5bcd373a165c9fb44e2b326b8d96c

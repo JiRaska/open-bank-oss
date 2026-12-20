@@ -330,3 +330,16 @@ stays until the second #18710 change removes it. Rollback: revert; 8200 still an
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the
 `transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+## 2026-12-18 — OpenBao listener certificate reload and TLS on 8200 (#18710 phase 2)
+
+Closes the residual recorded for this service's OpenBao leg: OpenBao re-read its listener certificate only on
+restart or SIGHUP, and nothing sent one, so a renewed Secret never reached the running listener. A `tls-reloader`
+sidecar in the OpenBao pod now sends SIGHUP when the mounted certificate changes, and a blackbox probe measures
+the certificate the listener actually serves on 8200 and 8203, with alerts before expiry, when it falls behind the
+Secret, and when the measurement is missing (**D/S**: an expired listener certificate is a total outage of the leg
+and would tempt an operator to skip verification). Both listeners now require TLS 1.3 and prefer the hybrid
+X25519MLKEM768 group; the former plaintext 8200 listener is TLS as well (**I/T**). No new caller, route, role or
+authority; this service's client, CA and port are unchanged. **Residual:** a reloader that stops working is caught
+by the served-certificate alerts, not prevented; the operator reload is in runbook 0027. Rollback: revert and
+restart the OpenBao pod.

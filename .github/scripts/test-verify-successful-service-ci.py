@@ -1408,6 +1408,24 @@ class ReconcileQuotaAndContractFreeTest(unittest.TestCase):
         self.assertFalse(MODULE._names_no_committed_pact("openbank-delegation-service", head))
         self.assertFalse(MODULE._names_no_committed_pact("openbank-anacredit-service", "0" * 40))
 
+    def test_names_no_committed_pact_entry_point_needs_every_sha_free(self):
+        # Entry point of the completed-CI handoff (#19387): exit 0 only when EVERY sha is free.
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
+            cwd=SCRIPT.parent,
+        ).stdout.strip()
+        for service, shas, expected in (
+            ("openbank-ap2-service", [head, head], 0),
+            ("openbank-pid-service", [head], 1),
+            ("openbank-ap2-service", [head, "0" * 40], 1),
+            ("not-a-service", [head], 2),
+            ("openbank-ap2-service", ["short"], 2),
+        ):
+            with self.subTest(service=service, shas=shas), patch.object(
+                MODULE.sys, "argv", ["x", "--names-no-committed-pact", service, *shas]
+            ):
+                self.assertEqual(MODULE.main(), expected)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
