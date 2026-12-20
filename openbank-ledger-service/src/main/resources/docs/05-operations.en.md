@@ -179,6 +179,12 @@ The dedicated `/api/v1/journals/factoring` route records an intent in the ledger
 checks it in the journal's database transaction. An exact historic replay can reserve the same
 facts; a mismatch must remain refused. The existing generic Factoring writer is still compatible
 and does not use this fence, so this release provides no global date-movement guarantee.
+A generic writer can still commit while a dedicated writer is waiting on its intent. If the
+Factoring operation is `FAILED` after a mismatch `409` and its local `journalId` is absent, do
+not infer that the journal is absent. Read `GET /api/v1/journals/transaction/{transactionId}` using
+the original transaction identity, compare the ledger's authenticated origin, amounts, accounts,
+lines and date with the operation. Resume the same journal only after an exact match; otherwise
+keep the operation blocked for reviewed accounting reconciliation. Never retry under a new key or date.
 
 Deploy the ledger route to every pod and verify readiness before migrating the Factoring client to
 it. Do not configure fallback to the generic route. A future date-movement feature additionally

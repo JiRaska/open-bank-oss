@@ -635,9 +635,12 @@ paths:
         Available only to the verified Factoring client with a trusted synthetic marker. The ledger
         owns the intent: the factoring-prefixed key, its deterministic transaction UUID (Java
         UUID.nameUUIDFromBytes of the UTF-8 key), exact financial facts and posting date are fixed.
-        Entry date and value date must agree. An exact historical journal may be adopted only if its
-        authenticated Factoring origin and all journal facts agree. The reserved date does not move,
-        including after accounting-day closure. The generic journal routes are unchanged.
+        Entry date and value date must agree. Currency codes must be canonical uppercase ISO 4217.
+        Positive amounts and FX rates must fit the ledger's decimal precision without rounding;
+        validation of deterministic journal facts precedes reservation. An exact historical journal
+        may be adopted only if its authenticated Factoring origin and all journal facts agree. The
+        reserved date does not move, including after accounting-day closure. The generic journal
+        routes are unchanged. A conflict with an existing journal does not prove that no posting occurred.
       operationId: postFactoringJournal
       parameters:
         - name: x-openbank-synthetic
@@ -678,7 +681,9 @@ paths:
         '403':
           description: Factoring identity, synthetic origin or configured account binding was refused
         '409':
-          description: Intent or historical journal differs from the request, or the accounting day is closed
+          description: >-
+            Intent or historical journal differs from the request, or the accounting day is closed.
+            A historical mismatch may refer to a journal already posted; reconcile the original transaction.
           content:
             application/json:
               schema:

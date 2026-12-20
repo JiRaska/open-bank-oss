@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.ledger.application.port.out
 
+import com.openbank.ledger.application.port.`in`.JournalLineRequest
 import com.openbank.ledger.application.port.`in`.PostJournalCommand
 import com.openbank.ledger.domain.model.JournalEntry
 import com.openbank.ledger.domain.model.JournalOrigin
 import com.openbank.ledger.domain.model.JournalOriginKind
 import com.openbank.ledger.domain.model.JournalStatus
 import com.openbank.ledger.domain.model.checkConflict
+import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.domain.money.Money
+import java.math.BigDecimal
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.UUID
 
 interface FactoringPostingIntentPort {
-    suspend fun reserve(intent: FactoringPostingIntent): FactoringPostingIntent
+    suspend fun reserve(intent: FactoringPostingIntent, newLineCount: Int? = null): FactoringPostingIntent
 }
 
 /** Stable ledger-owned facts. The posting date is a separate, fenced reservation. */
@@ -26,6 +30,10 @@ data class FactoringPostingIntent(
         const val PREFIX = "factoring:"
         const val MAX_KEY_LENGTH = 255
         const val PRINCIPAL = "service-account-openbank-factoring"
+        private const val AMOUNT_INTEGER_DIGITS = 14 // journal_lines NUMERIC(20,6)
+        private const val AMOUNT_FRACTION_DIGITS = 6
+        private const val RATE_INTEGER_DIGITS = 10 // journal_lines NUMERIC(20,10)
+        private const val RATE_FRACTION_DIGITS = 10
         fun isReserved(key: String) = key.startsWith(PREFIX)
         fun validKeyLength(key: String) = key.length in PREFIX.length + 1..MAX_KEY_LENGTH
         fun origin(transactionId: UUID) = JournalOrigin(JournalOriginKind.OTHER, transactionId, PRINCIPAL)
@@ -48,18 +56,7 @@ data class FactoringPostingIntent(
                     command.branchBookId == null &&
                     command.bookingAttribution == null,
             ) { "Factoring journal does not match its accounting scope" }
-            val lines = command.lines.map {
-                listOf(
-                    it.glAccountId,
-                    it.side,
-                    it.amount.stripTrailingZeros().toPlainString(),
-                    it.currencyCode,
-                    it.fxRate?.stripTrailingZeros()?.toPlainString(),
-                    it.baseAmount.stripTrailingZeros().toPlainString(),
-                    it.baseCurrencyCode,
-                    it.subAccountId,
-                )
-            }
+            val lines = command.lines.map { facts(canonicalLine(it)) }
             return FactoringPostingIntent(
                 command.idempotencyKey,
                 command.transactionId,
@@ -85,15 +82,19 @@ data class FactoringPostingIntent(
                     entry.reversalOf == null,
             ) { "Existing journal cannot prove its factoring accounting scope" }
             val lines = entry.lines.sortedBy { it.sequence }.map {
-                listOf(
-                    it.glAccountId,
-                    it.side,
-                    it.amount.amount.stripTrailingZeros().toPlainString(),
-                    it.amount.currency.code,
-                    it.fxRate?.stripTrailingZeros()?.toPlainString(),
-                    it.baseAmount.amount.stripTrailingZeros().toPlainString(),
-                    it.baseAmount.currency.code,
-                    it.subAccountId,
+                facts(
+                    canonicalLine(
+                        JournalLineRequest(
+                            glAccountId = it.glAccountId,
+                            side = it.side,
+                            amount = it.amount.amount,
+                            currencyCode = it.amount.currency.code,
+                            fxRate = it.fxRate,
+                            baseAmount = it.baseAmount.amount,
+                            baseCurrencyCode = it.baseAmount.currency.code,
+                            subAccountId = it.subAccountId,
+                        ),
+                    ),
                 )
             }
             return FactoringPostingIntent(
@@ -103,6 +104,60 @@ data class FactoringPostingIntent(
                 entry.entryDate,
             )
         }
+
+        /** The exact same bounded canonical values are fingerprinted and handed to the journal writer. */
+        fun canonicalize(command: PostJournalCommand): PostJournalCommand =
+            command.copy(lines = command.lines.map(::canonicalLine))
+
+        private fun canonicalLine(line: JournalLineRequest): JournalLineRequest {
+            val amount = canonicalMoney(line.amount, line.currencyCode)
+            val base = canonicalMoney(line.baseAmount, line.baseCurrencyCode)
+            return line.copy(
+                amount = amount.amount,
+                currencyCode = amount.currency.code,
+                fxRate = canonicalRate(line.fxRate),
+                baseAmount = base.amount,
+                baseCurrencyCode = base.currency.code,
+            )
+        }
+
+        private fun canonicalMoney(amount: BigDecimal, code: String): Money {
+            require(CurrencyCode.isCanonical(code)) {
+                "Factoring journal currency must use canonical uppercase ISO 4217"
+            }
+            // Money checks precision/scale before any expansion, and never rounds on construction.
+            val money = Money.of(amount, code)
+            require(money.isPositive()) { "Factoring journal amounts must be positive" }
+            require(
+                money.amount.precision().toLong() - money.amount.scale().toLong() <= AMOUNT_INTEGER_DIGITS &&
+                    money.amount.scale() <= AMOUNT_FRACTION_DIGITS,
+            ) { "Factoring journal amount exceeds ledger column precision" }
+            return money
+        }
+
+        private fun canonicalRate(rate: BigDecimal?): BigDecimal? {
+            if (rate == null) return null
+            require(
+                rate.scale() <= Money.MAX_INPUT_SCALE &&
+                    rate.precision().toLong() - rate.scale().toLong() <= RATE_INTEGER_DIGITS,
+            ) { "Factoring journal FX rate exceeds ledger column precision" }
+            val normalized = rate.stripTrailingZeros()
+            require(normalized.signum() > 0 && normalized.scale() <= RATE_FRACTION_DIGITS) {
+                "Factoring journal FX rate must be positive and fit ledger scale without rounding"
+            }
+            return normalized
+        }
+
+        private fun facts(line: JournalLineRequest): List<Any?> = listOf(
+            line.glAccountId,
+            line.side,
+            line.amount.stripTrailingZeros().toPlainString(),
+            line.currencyCode,
+            line.fxRate?.toPlainString(),
+            line.baseAmount.stripTrailingZeros().toPlainString(),
+            line.baseCurrencyCode,
+            line.subAccountId,
+        )
 
         private fun transactionFor(key: String) = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8))
 

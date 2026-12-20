@@ -168,6 +168,11 @@ Vyhrazená cesta `/api/v1/journals/factoring` vytvoří před zápisem rezervaci
 v databázové transakci zápisu. Přesné opakování historického zápisu může rezervovat shodné údaje,
 neshoda zůstává odmítnutá. Stávající obecná factoringová cesta je stále kompatibilní a tuto kontrolu
 nepoužívá, takže tato verze nezaručuje možnost bezpečného globálního posunu účetního data.
+Obecný zapisující proces může zaúčtovat zápis, zatímco vyhrazená cesta čeká na rezervaci. Ani stav
+`FAILED` ve factoringu po neshodě `409` a chybějící lokální `journalId` nedokazují, že zápis nevznikl.
+Vyhledejte původní transakci přes `GET /api/v1/journals/transaction/{transactionId}` a porovnejte ověřený
+původ, částky, účty, řádky a datum s operací. Dokončujte tentýž zápis jen při přesné shodě; jinak nechte
+operaci zablokovanou k posouzené účetní rekonciliaci. Nevytvářejte nový klíč ani datum.
 
 Cestu nejprve nasaďte na všechny ledger pody a ověřte jejich připravenost, až pak převeďte klienta
 factoringu. Nenastavujte záložní volání obecné cesty. Budoucí posun data vyžaduje samostatně posouzený

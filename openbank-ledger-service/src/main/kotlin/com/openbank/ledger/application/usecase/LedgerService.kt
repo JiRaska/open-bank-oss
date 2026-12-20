@@ -92,7 +92,8 @@ class LedgerService(
             .setSpanKind(SpanKind.INTERNAL)
             .startSpan()
         return try {
-            postJournalInternal(command).also { outcome ->
+            val canonical = if (command.factoringPosting) FactoringPostingIntent.canonicalize(command) else command
+            postJournalInternal(canonical).also { outcome ->
                 span.setAttribute("openbank.ledger.journal.status", outcome.entry.status.name)
                 span.setAttribute("openbank.ledger.journal.replayed", outcome.replayed)
             }
@@ -126,7 +127,13 @@ class LedgerService(
             }
             return PostJournalOutcome(it.verifyReplay(command), replayed = true)
         }
-        if (factoring != null) factoringIntents.reserve(factoring)
+        // The dedicated route must reject deterministic validation failures before it reserves a key.
+        // Date locks and posting-transaction restrictions remain authoritative at their normal boundaries.
+        val validatedFactoringEntry = factoring?.let {
+            val entry = prepareJournal(command, allocateNumber = false)
+            factoringIntents.reserve(it, newLineCount = command.lines.size)
+            entry
+        }
 
         // Day lock (ADR-0207 D3) runs BEFORE the year check because the day is the tighter
         // constraint: a day already CUTOFF/TIED_OUT/LOCKED refuses a posting even inside an open
@@ -145,9 +152,31 @@ class LedgerService(
         // silently invalidate the attested trial-balance hash. Reject before doing any work.
         requireOpenPeriod(command.entryDate.year)
 
+        val entry = validatedFactoringEntry?.copy(
+            entryNumber = journalRepository.nextEntryNumber(),
+            createdAt = clock.instant(),
+        ) ?: prepareJournal(command, allocateNumber = true)
+
+        val messages =
+            listOf(journalPostedMessage(entry, command.synthetic)) +
+                bookedChangedMessages(entry, command.synthetic) +
+                command.additionalOutboxMessages(entry)
+        val saved = try {
+            journalRepository.save(entry, command.idempotencyKey, messages)
+        } catch (e: PersistenceException) {
+            return PostJournalOutcome(recoverConcurrentReplay(e, command), replayed = true)
+        } catch (e: PgException) {
+            return PostJournalOutcome(recoverConcurrentReplay(e, command), replayed = true)
+        }
+        recordPostings(entry, POSTING, metrics)
+        recordPostingAmounts(entry, metrics)
+        return PostJournalOutcome(saved, replayed = false)
+    }
+
+    private suspend fun prepareJournal(command: PostJournalCommand, allocateNumber: Boolean): JournalEntry {
         val glAccounts = loadAndValidateGlAccounts(command.lines)
 
-        val entryNumber = journalRepository.nextEntryNumber()
+        val entryNumber = if (allocateNumber) journalRepository.nextEntryNumber() else null
         val journalId = UUID.randomUUID()
 
         val lines = command.lines.mapIndexed { index, req ->
@@ -192,20 +221,7 @@ class LedgerService(
             "Unvalidated GL account referenced in journal entry"
         }
 
-        val messages =
-            listOf(journalPostedMessage(entry, command.synthetic)) +
-                bookedChangedMessages(entry, command.synthetic) +
-                command.additionalOutboxMessages(entry)
-        val saved = try {
-            journalRepository.save(entry, command.idempotencyKey, messages)
-        } catch (e: PersistenceException) {
-            return PostJournalOutcome(recoverConcurrentReplay(e, command), replayed = true)
-        } catch (e: PgException) {
-            return PostJournalOutcome(recoverConcurrentReplay(e, command), replayed = true)
-        }
-        recordPostings(entry, POSTING, metrics)
-        recordPostingAmounts(entry, metrics)
-        return PostJournalOutcome(saved, replayed = false)
+        return entry
     }
 
     /**

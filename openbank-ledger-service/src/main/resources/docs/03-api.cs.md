@@ -75,12 +75,14 @@ Tělo (`PostJournalRequest`):
 Tento volitelný endpoint přijímá stejné tělo zápisu od ověřeného service-accountu `openbank-factoring`
 s hlavičkou `x-openbank-synthetic: true` a odpovídající konfigurací účtů factoringu. Klíč musí začínat
 `factoring:` a ID transakce musí být UUID odvozené z UTF-8 bajtů klíče (`UUID.nameUUIDFromBytes`). Účetní
-datum a datum valuty se musí shodovat. Ledger před novým zaúčtováním rezervuje klíč, ID transakce,
-přesné účetní údaje a účetní datum. Historický zápis lze převzít pouze při shodě původní factoringové
+datum a datum valuty se musí shodovat. Kódy měn musí být kanonické ISO 4217 psané velkými písmeny,
+kladné částky i kurz se musí vejít do desetinné přesnosti ledgeru bez zaokrouhlení. Ledger ověří
+jednoznačně kontrolovatelné účetní údaje před rezervací klíče, ID transakce, údajů a účetního data. Historický zápis lze převzít pouze při shodě původní factoringové
 identity a všech účetních údajů.
 
 Přesné opakování vrací `201` a původní zápis, neshoda údajů nebo uzavřený účetní den vrací `409`.
-Rezervované účetní datum žádná operace neposouvá. Obecná a syntetická cesta zápisu si zachovávají
+Neshoda historického zápisu může znamenat, že původní zápis už byl zaúčtován. Nejprve proveďte
+rekonciliaci transakce, nevytvářejte náhradní klíč. Rezervované účetní datum žádná operace neposouvá. Obecná a syntetická cesta zápisu si zachovávají
 původní kontrakt včetně opakování požadavků.
 
 ### `POST /api/v1/journals/{journalId}/reverse` — storno zaúčtovaného zápisu

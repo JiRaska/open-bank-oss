@@ -93,8 +93,10 @@ isolation from transport/persistence.
   exact financial facts and posting date; the journal save transaction holds a shared lock on that
   reservation before any journal or outbox write. Historical replay through this route requires
   the original synthetic Factoring origin and matching journal facts. Existing generic routes
-  retain their previous contract; they do not enforce this intent fence. Thus the fence is not a
-  global key-ownership or date-movement guarantee. No date-move operation is enabled. A future
+  retain their previous contract; they do not enforce this intent fence. A generic writer can
+  commit the journal while a dedicated writer waits on its intent, then the dedicated request
+  can return a conflict despite a posted journal. Thus the fence is not a global key-ownership or
+  date-movement guarantee; a conflict requires reconciliation and does not prove absence. No date-move operation is enabled. A future
   move mechanism requires separately reviewed client migration, retirement of unfenced generic
   Factoring writers, and drainage of all old ledger processes and their in-flight transactions.
 - **Period lock (#869):** once a fiscal year is `ATTESTED`, no posting **or reversal** may land in it

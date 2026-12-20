@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.ledger.integration
 
+import com.openbank.ledger.application.port.`in`.JournalLineRequest
+import com.openbank.ledger.application.port.`in`.PostJournalCommand
 import com.openbank.ledger.application.port.out.FactoringPostingIntent
 import com.openbank.ledger.application.port.out.JournalRepository
 import com.openbank.ledger.domain.model.JournalEntry
@@ -98,6 +100,158 @@ class FactoringPostingIntentIT {
     }
 
     @Test
+    fun `invalid money rate or journal facts do not reserve a poisoned key`() {
+        fun refused(status: Int, attempt: (String) -> Response) {
+            val key = newKey()
+            assertEquals(status, attempt(key).statusCode)
+            assertEquals(0, intentCount(key))
+            assertEquals(0, journalCount(key))
+            assertEquals(201, post(key).statusCode)
+            assertEquals(1, intentCount(key))
+            assertEquals(1, journalCount(key))
+        }
+        refused(400) { post(it, fxRate = "1.12345678901") }
+        refused(400) { post(it, fxRate = "1E+1000000000") }
+        refused(400) { post(it, amount = "1E+1000000000") }
+        refused(400) { post(it, amount = "100000000000000.00") }
+        refused(400) { post(it, currency = "czk") }
+        refused(422) { post(it, creditAmount = "3.99") }
+        refused(422) { post(it, debitGl = UUID.randomUUID().toString()) }
+        refused(422) { post(it, pairs = 251) }
+    }
+
+    @Test
+    fun `equivalent decimal rates and amounts replay after database storage`() {
+        val key = newKey()
+        val original = post(key, amount = "4.0", fxRate = "1.2")
+        assertEquals(201, original.statusCode)
+        val replay = post(key, amount = "4.00", fxRate = "1.2000000000")
+        assertEquals(201, replay.statusCode)
+        assertEquals(original.jsonPath().getString("id"), replay.jsonPath().getString("id"))
+        assertEquals(1, intentCount(key))
+        assertEquals(1, journalCount(key))
+        // Unlike the dedicated route, generic posting still accepts lowercase instructed currency.
+        val generic = newKey()
+        assertEquals(201, post(generic, generic = true, currency = "czk").statusCode)
+        assertEquals(0, intentCount(generic))
+    }
+
+    @Test
+    fun `concurrent dedicated requests with different facts reserve only one winner`() {
+        val key = newKey()
+        val attempts = listOf("4.00" to "2026-09-01", "5.00" to "2026-09-02")
+        val gate = CyclicBarrier(2)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val responses = attempts.map { (amount, date) ->
+                executor.submit<Response> {
+                    gate.await(10, TimeUnit.SECONDS)
+                    post(key, amount, date)
+                }
+            }.map { it.get(30, TimeUnit.SECONDS) }
+            assertEquals(listOf(201, 409), responses.map { it.statusCode }.sorted())
+            val winner = attempts[responses.indexOfFirst { it.statusCode == 201 }]
+            val loser = attempts[responses.indexOfFirst { it.statusCode == 409 }]
+            assertEquals(201, post(key, winner.first, winner.second).statusCode)
+            assertEquals(409, post(key, loser.first, loser.second).statusCode)
+            assertEquals(1, intentCount(key))
+            assertEquals(1, journalCount(key))
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `unfenced generic writer can win a journal while dedicated posting waits on its intent`() {
+        val key = newKey()
+        val transaction = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8))
+        val date = LocalDate.of(2026, 9, 1)
+        val amount = BigDecimal("4.00")
+        val intended = PostJournalCommand(
+            idempotencyKey = key,
+            transactionId = transaction,
+            entryDate = date,
+            valueDate = date,
+            description = null,
+            lines = listOf(
+                JournalLineRequest(
+                    UUID.fromString(RECEIVABLE),
+                    JournalSide.DEBIT,
+                    amount,
+                    "CZK",
+                    null,
+                    amount,
+                    "CZK",
+                ),
+                JournalLineRequest(
+                    UUID.fromString(DEPOSIT),
+                    JournalSide.CREDIT,
+                    amount,
+                    "CZK",
+                    null,
+                    amount,
+                    "CZK",
+                    UUID.fromString(SELLER),
+                ),
+            ),
+            postedBy = UUID.fromString(ACTOR),
+            synthetic = true,
+            origin = FactoringPostingIntent.origin(transaction),
+            factoringPosting = true,
+        )
+        insertIntent(FactoringPostingIntent.from(intended))
+        val workers = Executors.newSingleThreadExecutor()
+        try {
+            db.connection.use { holder ->
+                holder.autoCommit = false
+                try {
+                    holder.prepareStatement(
+                        "SELECT idempotency_key FROM ledger_factoring_posting_intents " +
+                            "WHERE idempotency_key = ? FOR UPDATE",
+                    ).use { statement ->
+                        statement.setString(1, key)
+                        statement.executeQuery().use { rows -> check(rows.next()) }
+                    }
+                    val dedicated = workers.submit<Response> { post(key) }
+                    waitForIntentLock()
+                    val generic = post(key, amount = "5.00", generic = true)
+                    assertEquals(201, generic.statusCode)
+                    assertEquals(1, journalCount(key))
+                    holder.commit()
+                    // A 409 here does not mean no money has moved: the old writer already committed.
+                    assertEquals(409, dedicated.get(30, TimeUnit.SECONDS).statusCode)
+                    assertEquals(409, post(key).statusCode)
+                    assertEquals(1, intentCount(key))
+                    assertEquals(1, journalCount(key))
+                } finally {
+                    holder.rollback()
+                }
+            }
+        } finally {
+            workers.shutdownNow()
+        }
+    }
+
+    private fun waitForIntentLock() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+        while (true) {
+            db.connection.use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.executeQuery(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() " +
+                            "AND wait_event_type='Lock' AND query LIKE '%ledger_factoring_posting_intents%'",
+                    ).use { rows ->
+                        check(rows.next())
+                        if (rows.getInt(1) > 0) return
+                    }
+                }
+            }
+            check(System.nanoTime() < deadline) { "Dedicated request never reached the intent row lock" }
+            Thread.sleep(100)
+        }
+    }
+
+    @Test
     fun `historical journal is adopted only on an exact replay of verified facts`() {
         val key = newKey()
         // The generic route still has its original replay contract and no intent fence.
@@ -165,19 +319,23 @@ class FactoringPostingIntentIT {
         }
         assertFenced()
         val intent = FactoringPostingIntent.from(key, entry)
+        insertIntent(intent.copy(postingDate = date.plusDays(1)))
+        assertFenced()
+    }
+
+    private fun insertIntent(intent: FactoringPostingIntent) {
         db.connection.use { connection ->
             connection.prepareStatement(
                 "INSERT INTO ledger_factoring_posting_intents " +
                     "(idempotency_key, transaction_id, fingerprint, posting_date) VALUES (?, ?, ?, ?)",
             ).use { statement ->
-                statement.setString(1, key)
-                statement.setObject(2, transaction)
+                statement.setString(1, intent.key)
+                statement.setObject(2, intent.transactionId)
                 statement.setString(3, intent.fingerprint)
-                statement.setObject(4, date.plusDays(1))
+                statement.setObject(4, intent.postingDate)
                 statement.executeUpdate()
             }
         }
-        assertFenced()
     }
 
     private fun post(
@@ -185,14 +343,20 @@ class FactoringPostingIntentIT {
         amount: String = "4.00",
         date: String = "2026-09-01",
         generic: Boolean = false,
+        currency: String = "CZK",
+        fxRate: String? = null,
+        creditAmount: String = amount,
+        debitGl: String = RECEIVABLE,
+        pairs: Int = 1,
     ): Response {
         val transaction = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8))
-        fun line(gl: String, side: String, account: String? = null) = mapOf(
+        fun line(gl: String, side: String, value: String, account: String? = null) = mapOf(
             "glAccountId" to gl,
             "side" to side,
-            "amount" to amount,
-            "currencyCode" to "CZK",
-            "baseAmount" to amount,
+            "amount" to value,
+            "currencyCode" to currency,
+            "fxRate" to fxRate,
+            "baseAmount" to value,
             "baseCurrencyCode" to "CZK",
             "subAccountId" to account,
         )
@@ -202,12 +366,11 @@ class FactoringPostingIntentIT {
                 "transactionId" to transaction,
                 "entryDate" to date,
                 "valueDate" to date,
-                "createdBy" to "00000000-0000-0000-0000-0000000000fa",
+                "createdBy" to ACTOR,
                 "origin" to mapOf("kind" to "OTHER", "sourceRecordId" to transaction),
-                "lines" to listOf(
-                    line("a0000000-0000-0000-0000-000000001200", "DEBIT"),
-                    line("a0000000-0000-0000-0000-000000000002", "CREDIT", SELLER),
-                ),
+                "lines" to List(pairs) {
+                    listOf(line(debitGl, "DEBIT", amount), line(DEPOSIT, "CREDIT", creditAmount, SELLER))
+                }.flatten(),
             ),
         ).post(if (generic) "/api/v1/journals" else "/api/v1/journals/factoring")
     }
@@ -251,5 +414,8 @@ class FactoringPostingIntentIT {
 
     private companion object {
         const val SELLER = "77777777-7777-7777-7777-777777777777"
+        const val RECEIVABLE = "a0000000-0000-0000-0000-000000001200"
+        const val DEPOSIT = "a0000000-0000-0000-0000-000000000002"
+        const val ACTOR = "00000000-0000-0000-0000-0000000000fa"
     }
 }
