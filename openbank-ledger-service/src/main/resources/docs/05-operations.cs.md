@@ -59,6 +59,7 @@ Toto pravidlo listeneru samo nezapíná vynucování OPA. `AUTHZ_ENFORCE` má v 
 | `FX_SERVICE_URL` | `http://localhost:8119` | REST base fx-service (kurzy ČNB) |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build metadata pro `/api/v1/info` |
 | `openbank.ledger.partition.*` | viz níže | knoby životního cyklu partitionů |
+| `OPENBANK_LEDGER_FACTORING_BINDINGS` | nenastaveno (zápisy factoringu dostanou 503) | dvojice `STRANA:účet`, které smí factoring účtovat, oddělené čárkou |
 
 Knoby partitionů (`application.yaml`): `future-years: 2`, `retention-years: 10`, `drop-enabled: false`, `dry-run: true`. Přepnutí `drop-enabled`/`dry-run` je vědomá, archivovaná operátorská akce — DROP je fyzicky destruktivní.
 
@@ -137,6 +138,29 @@ Broker ověření FINREP odvozuje reportovaný měsíc z požadavků vybraného 
 původ. Bez potvrzení důvěryhodné identity služba vrátí HTTP 403 před zaúčtováním. Použití stejného
 idempotency klíče pro různé klasifikace původu vrací HTTP 409. Starší verze ledgeru syntetický
 endpoint neobsluhuje, takže požadavek workeru selže před zaúčtováním.
+
+## Účty pro zápisy factoringu
+
+Zápisy ověřeného klienta `openbank-factoring` jsou přijaty, jen když jsou označené jako syntetické
+a každý řádek se `subAccountId` odpovídá dvojici v `openbank.ledger.factoring-bindings`
+(`CREDIT:<prodávající>,DEBIT:<dlužník>`). Řádky hlavní knihy, které `subAccountId` nemají, se
+nekontrolují. Ostatních volajících se to netýká. V obou následujících případech se nic nezaúčtuje:
+
+- **503, lze opakovat:** nastavení chybí, je prázdné nebo chybné. Hledejte při startu podu ERROR
+  s názvem `openbank.ledger.factoring-bindings`; vypíše chybné položky a jediná z nich zastaví všechny
+  zápisy factoringu. Opravte hodnotu v Gitu a restartujte pody, protože se čte při startu. Factoring
+  požadavek opakuje sám, i u zápisu, který už byl zaúčtován.
+- **403, konečné:** zápis neodpovídá platnému nastavení nebo není označený jako syntetický. Porovnejte
+  hodnotu s účty v konfiguraci factoringu a s odpovídajícím nastavením transaction-service a ověřte, že
+  klient je v `OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS`. Odmítnuté operace je pak potřeba obnovit ve
+  factoringu.
+
+Konečnou odpověď 403 dostane i opakovaný požadavek na zápis, který už je zaúčtovaný, a to ve dvou
+případech: jeho dvojice byla po zaúčtování odebrána nebo změněna, nebo klient chybí v seznamu důvěryhodných
+identit. Uložený zápis zůstává, ale factoring operaci eviduje jako odmítnutou a je potřeba ji tam obnovit.
+
+**Než dvojici odeberete nebo změníte, ověřte, že ve factoringu nečeká žádná účetní operace.** Hodnotu
+nastavte ve stejném nasazení jako image, který ji čte.
 
 ## Sdílené výchozí konfigurace
 
