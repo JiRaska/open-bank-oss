@@ -483,11 +483,11 @@ spec:
               - key: kubernetes.io/metadata.name
                 operator: In
                 values: [accounts, balances, payments, sanctions]
-    # Remaining nginx hosts (ADR-0324 step 2). The ReferenceGrants, edge
-    # Certificates and HTTPRoutes land in #19461 and must be Ready before this
-    # sync: a listener in the same change as its grant left langfuse
-    # RefNotPermitted on 2026-10-03. DNS stays on nginx. Each route still
-    # carries external-dns.kubernetes.io/controller: gateway-api-cutover-pending.
+    # memory, registry and posture-sandbox (ADR-0324). Listeners attached after
+    # the grants (#19566). Live --resolve against every Envoy NLB address
+    # matched nginx. DNS moved to the Gateway on 2026-12-20. Each nginx Ingress
+    # keeps external-dns.kubernetes.io/controller: gateway-api-cutover-pending
+    # as the rollback.
     - name: https-memory
       protocol: HTTPS
       port: 443
