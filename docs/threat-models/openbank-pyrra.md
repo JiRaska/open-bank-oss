@@ -50,7 +50,7 @@ service.
 | **Tampering** | A modified image rewrites Prometheus rules | Image built in CI, digest-pinned, scanned, cosign-signed | Upstream Pyrra supply chain, tracked by the scan gate |
 | **Repudiation** | A rule change cannot be attributed | Kubernetes audit of the controller ServiceAccount | Rule history is not stored inside Pyrra |
 | **Information disclosure** | Error-budget data leaves the cluster | No Ingress on Pyrra; API stays cluster-internal | Anyone who can reach the API Service can read the budgets |
-| **Denial of service** | Controller stops reconciling SLOs | Single-replica Deployments with readiness probes; rules already written remain | A stopped controller leaves stale rules until it returns |
+| **Denial of service** | Controller stops reconciling SLOs | Single-replica Deployments; the manifests define no readiness, liveness, or startup probe; rules already written remain | A stopped controller leaves stale rules until it returns |
 | **Elevation of privilege** | The ClusterRole is wider than reconciliation needs | Role is limited to PrometheusRule and ServiceLevelObjective verbs listed in the manifest | The role is cluster-scoped, so a stolen token is not namespace-bound |
 
 ## 5. Verification
