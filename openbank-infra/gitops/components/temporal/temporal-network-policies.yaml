@@ -90,6 +90,14 @@ spec:
                   # connecting_and_lb_delay" out of CaseWorkerRegistrar.onStart. The plane-label
                   # branch above does not cover it — see the note there.
                   - platform
+        # factoring-service runs receivable funding and collection workflows. Its pods only: the
+        # workload is not in this tree, so nothing here vouches for the rest of its namespace.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: factoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: factoring-service
       ports:
         - protocol: TCP
           port: 7233
