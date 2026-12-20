@@ -49,7 +49,7 @@ services:
   # Kafka (KRaft mode — no ZooKeeper)
   # ─────────────────────────────────────────────
   kafka:
-    image: ${KAFKA_IMAGE:-apache/kafka:4.2.0}
+    image: ${KAFKA_IMAGE:-apache/kafka:4.2.2}
     container_name: openbank-kafka
     restart: unless-stopped
     environment:
@@ -198,7 +198,7 @@ services:
   # Keycloak (IAM)
   # ─────────────────────────────────────────────
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.0
+    image: quay.io/keycloak/keycloak:26.8.3
     container_name: openbank-keycloak
     restart: unless-stopped
     environment:
@@ -340,7 +340,7 @@ services:
   # Kafka topic initializer (one-shot)
   # ─────────────────────────────────────────────
   kafka-init:
-    image: ${KAFKA_IMAGE:-apache/kafka:4.2.0}
+    image: ${KAFKA_IMAGE:-apache/kafka:4.2.2}
     container_name: openbank-kafka-init
     depends_on:
       kafka:
@@ -361,7 +361,7 @@ services:
   # still uses deny-by-default and never calls this sidecar until enforcement is switched on.
   # ─────────────────────────────────────────────
   opa:
-    image: openpolicyagent/opa:1.21.1
+    image: openpolicyagent/opa:1.23.3
     container_name: openbank-opa
     restart: unless-stopped
     command:

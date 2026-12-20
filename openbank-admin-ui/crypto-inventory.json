@@ -15,7 +15,7 @@
     "key-exchange": {
       "compliant": 0,
       "interim-ok": 37,
-      "gap": 90,
+      "gap": 94,
       "unknown-default": 80
     },
     "at-rest": {
@@ -454,6 +454,54 @@
       "kind": "cert-manager-certificate",
       "file": "openbank-infra/gitops/components/delegation/mcp-read-https.yaml",
       "subject": "delegation/delegation-mcp-server-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fdeveloper-memory-edge%2Fhttproute.yaml:developer-memory%2Fdeveloper-memory-edge-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/developer-memory-edge/httproute.yaml",
+      "subject": "developer-memory/developer-memory-edge-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fdeveloper-memory-edge%2Fhttproute.yaml:developer-memory%2Fdeveloper-memory-registry-edge-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/developer-memory-edge/httproute.yaml",
+      "subject": "developer-memory/developer-memory-registry-edge-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fdeveloper-portal%2Fhttproute.yaml:developer-portal%2Fdeveloper-portal-edge-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/developer-portal/httproute.yaml",
+      "subject": "developer-portal/developer-portal-edge-tls",
       "algorithm": "ECDSA-256",
       "cnsaStatus": "gap",
       "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
@@ -1302,6 +1350,22 @@
       "kind": "cert-manager-certificate",
       "file": "openbank-infra/gitops/components/sanctions-service/sanctions-service-internal-tls.yaml",
       "subject": "sanctions/sanctions-service-internal-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fsandbox-posture-edge%2Fhttproute.yaml:sandbox-posture-poc%2Fposture-sso-edge-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/sandbox-posture-edge/httproute.yaml",
+      "subject": "sandbox-posture-poc/posture-sso-edge-tls",
       "algorithm": "ECDSA-256",
       "cnsaStatus": "gap",
       "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
@@ -4628,7 +4692,7 @@
       "kind": "hash-usage",
       "file": "openbank-party-service",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 2 file(s)",
+      "algorithm": "SHA-256 in 3 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

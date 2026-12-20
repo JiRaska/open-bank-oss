@@ -8,6 +8,7 @@ import type { JWT } from "next-auth/jwt"
 import { extractCatalogScopeRoles } from '@/lib/auth/catalogScopes'
 import { requireSecurePublicUrl } from '@/lib/auth/publicUrl'
 import { extractAuthContext } from '@/lib/auth/authContext'
+import { ROLES } from '@/lib/auth/roles'
 
 // Public URL is what the browser and OIDC issuer metadata should see.
 // Internal URL is what the NextAuth server uses for discovery/token refresh inside Docker.
@@ -103,6 +104,13 @@ function extractRoles(jwt: string): string[] {
   const realmAccess = payload["realm_access"] as { roles?: string[] } | undefined
   const roles = realmAccess?.roles?.filter(r => r.startsWith("ROLE_")) ?? []
   roles.push(...extractCatalogScopeRoles(payload))
+  const resources = payload.resource_access as
+    | Record<string, { roles?: unknown }>
+    | undefined
+  const reportRoles = resources?.["sandbox-posture-reports"]?.roles
+  if (process.env.OPENBANK_SANDBOX_POSTURE_REPORTS_URL && Array.isArray(reportRoles) && reportRoles.includes("viewer")) {
+    roles.push(ROLES.POSTURE_REPORTS_VIEWER)
+  }
   return [...new Set(roles)]
 }
 

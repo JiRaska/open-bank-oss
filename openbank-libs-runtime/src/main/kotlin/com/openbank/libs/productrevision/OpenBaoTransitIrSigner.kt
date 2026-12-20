@@ -361,14 +361,16 @@ fun interface IrMlDsaCutover {
  * consumer that sees revisions one by one. It is EMPTY on every boot, so a restart forgets the
  * cutover until a dual revision is seen again: it is defence in depth only. The mandatory control
  * for a consumer is the key marker (`dualRequiredKeyIds`), which comes from configuration and
- * survives a restart. A consumer with a store should derive the cutover from it instead (the lowest
- * revision number per product that carries an ML-DSA half).
+ * survives a restart. A consumer with a store seeds it from there (the lowest revision number per
+ * product that carries a verified ML-DSA half), see [ConsumerIrSignatureVerifier.seedCutover].
  */
 class ObservedIrMlDsaCutover : IrMlDsaCutover {
     private val first = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    fun observeDual(identity: RevisionIdentity) {
-        first.merge(identity.productCode, identity.revisionNumber, ::minOf)
+    fun observeDual(identity: RevisionIdentity) = observeDual(identity.productCode, identity.revisionNumber)
+
+    fun observeDual(productCode: String, revisionNumber: Long) {
+        first.merge(productCode, revisionNumber, ::minOf)
     }
 
     override fun firstDualRevisionNumber(productCode: String): Long? = first[productCode]

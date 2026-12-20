@@ -6,18 +6,14 @@ package com.openbank.settlement.application.workflow
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.audit.AuditResult
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.settlement.application.port.out.SettlementCoverPort
 import com.openbank.settlement.application.port.out.SettlementMetricsPort
 import com.openbank.settlement.application.port.out.SettlementRepository
 import com.openbank.settlement.application.port.out.SettlementStep
 import com.openbank.settlement.application.port.out.SettlementStepOutcome
 import com.openbank.settlement.domain.model.SettlementStatus
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import java.util.UUID
 
 @ApplicationScoped
@@ -77,7 +73,5 @@ open class LedgerSettlementActivitiesImpl(
         }
     }
 
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }

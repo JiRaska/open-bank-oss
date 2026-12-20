@@ -48,7 +48,7 @@ verify (caller)   ──► COMPLETED only if a valid APPROVED decision exists
 | Portability (Art. 20) | N/A (authentication state is not portable customer-provided data) |
 
 ### Data flows out
-- → **Kafka** `openbank.sca.challenge.event` (`DEVICE_ENROLLED`): `deviceId`, `partyId`, `credentialId`, `algorithm`, `occurredAt` — intra-OpenBank, consumed by the onboarding read-model (ADR-0068). No private keys, no OTPs, no signatures.
+- → **Kafka** `openbank.sca.events` (`DEVICE_ENROLLED`): `deviceId`, `partyId`, `credentialId`, `algorithm`, `occurredAt` — intra-OpenBank, consumed by the onboarding read-model (ADR-0068). No private keys, no OTPs, no signatures.
 - → **audit/evidence pipeline**: authentication-evidence export (`evidenceExported: true`).
 - No data leaves the EU/EEA region.
 

@@ -12,6 +12,7 @@ import com.openbank.domestic.application.port.`in`.DelegatedPaymentClaim
 import com.openbank.domestic.application.port.`in`.DomesticPaymentUseCase
 import com.openbank.domestic.application.port.`in`.ListDomesticPaymentsQuery
 import com.openbank.domestic.application.port.`in`.TransitionDomesticPaymentStatusCommand
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.DelegatedPaymentSaveOutcome
 import com.openbank.domestic.application.port.out.DelegatedSpendBindingRepository
@@ -185,7 +186,7 @@ class DomesticPaymentService(
                 accountNumber = normalized.debtorAccountNumber,
                 bankCode = normalized.debtorBankCode,
             ) ?: throw InitiatorScopeViolationException(command.debtorAccountId)
-            if (accountLookupPort.findAccountIdByIban(debtorIban) != command.debtorAccountId) {
+            if (accountLookupPort.findAccountIdByIban(debtorIban) != AccountIdLookup.Found(command.debtorAccountId)) {
                 throw InitiatorScopeViolationException(command.debtorAccountId)
             }
         }
@@ -231,7 +232,7 @@ class DomesticPaymentService(
         ) ?: return DelegatedDomesticPaymentResult.ReservationMismatch(
             "Debtor account coordinates are not a canonical Czech account",
         )
-        val resolvedAccountId = accountLookupPort.findAccountIdByIban(debtorIban)
+        val resolvedAccountId = (accountLookupPort.findAccountIdByIban(debtorIban) as? AccountIdLookup.Found)?.accountId
             ?: return DelegatedDomesticPaymentResult.AccountAuthorityUnavailable
         if (resolvedAccountId != snapshot.resourceId) {
             return DelegatedDomesticPaymentResult.ReservationMismatch(

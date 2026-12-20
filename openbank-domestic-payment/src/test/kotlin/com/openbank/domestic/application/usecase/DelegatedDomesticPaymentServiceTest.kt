@@ -6,6 +6,7 @@ package com.openbank.domestic.application.usecase
 
 import com.openbank.domestic.application.port.`in`.CreateDomesticPaymentCommand
 import com.openbank.domestic.application.port.`in`.DelegatedDomesticPaymentResult
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.DelegatedPaymentSaveOutcome
 import com.openbank.domestic.application.port.out.DelegatedSpendBindingRepository
@@ -68,7 +69,7 @@ class DelegatedDomesticPaymentServiceTest {
     fun setUp() {
         every { eventPublisher.paymentCreatedPayload(any()) } returns "{\"event\":\"created\"}"
         coEvery { paymentRepository.findByIdempotencyKey(any()) } returns null
-        coEvery { accountLookup.findAccountIdByIban(DEBTOR_IBAN) } returns ACCOUNT_ID
+        coEvery { accountLookup.findAccountIdByIban(DEBTOR_IBAN) } returns AccountIdLookup.Found(ACCOUNT_ID)
         coEvery { accountLookup.findPartyByAccountId(ACCOUNT_ID) } returns GRANTOR_ID
         coEvery { accountLookup.findPartyByIban(any()) } returns GRANTEE_ID
         // The live grant is the DEFAULT so that every pre-existing test keeps asserting what it
@@ -132,7 +133,7 @@ class DelegatedDomesticPaymentServiceTest {
         coEvery { bindingRepository.findByReservationId(RESERVATION_ID) } returns binding(
             DelegatedSpendBindingState.PENDING,
         )
-        coEvery { accountLookup.findAccountIdByIban(DEBTOR_IBAN) } returns UUID.randomUUID()
+        coEvery { accountLookup.findAccountIdByIban(DEBTOR_IBAN) } returns AccountIdLookup.Found(UUID.randomUUID())
 
         val result = service.createDelegatedPayment(RESERVATION_ID, command())
 
@@ -167,11 +168,13 @@ class DelegatedDomesticPaymentServiceTest {
         coEvery { bindingRepository.findByReservationId(RESERVATION_ID) } returns binding(
             DelegatedSpendBindingState.PENDING,
         )
-        coEvery { accountLookup.findAccountIdByIban(DEBTOR_IBAN) } returns null
+        listOf(AccountIdLookup.Unavailable, AccountIdLookup.NotFound).forEach { unresolved ->
+            coEvery { accountLookup.findAccountIdByIban(DEBTOR_IBAN) } returns unresolved
 
-        val result = service.createDelegatedPayment(RESERVATION_ID, command())
+            val result = service.createDelegatedPayment(RESERVATION_ID, command())
 
-        assertThat(result).isEqualTo(DelegatedDomesticPaymentResult.AccountAuthorityUnavailable)
+            assertThat(result).isEqualTo(DelegatedDomesticPaymentResult.AccountAuthorityUnavailable)
+        }
         coVerify(exactly = 0) { accountLookup.findPartyByAccountId(any()) }
         assertNoCreationSideEffects()
     }

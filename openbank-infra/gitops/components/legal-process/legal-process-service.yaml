@@ -27,7 +27,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: legal-process-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-1a6938bd@sha256:558933808223685e24ec2f9376f9fe9d82d5d0a993e02cd35ac410943a7e5386
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-6c329fe3@sha256:337737a79484634efdbdfea323815fe765dd50251c1894ac0d3aa071437a2279
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8191}
@@ -141,7 +141,7 @@ spec:
             - {name: kafka-keystore, mountPath: /mnt/kafka-keystore, readOnly: true}
             - {name: kafka-truststore, mountPath: /mnt/kafka-truststore, readOnly: true}
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           args: [run, --server, --addr=0.0.0.0:8181, --log-level=info, --bundle, /bundle]
           ports: [{name: opa, containerPort: 8181}]
           readinessProbe:

@@ -15,6 +15,7 @@ internal fun submitAdmissionPayment(
     amount: BigDecimal = BigDecimal("1234.56"),
     idempotencyKey: String = "admission-it-${UUID.randomUUID()}",
     customerScope: String? = null,
+    creditorBankCode: String = "0100",
 ): UUID {
     val scope = customerScope?.let { """"customerSubmissionScope": "$it",""" }.orEmpty()
     val response = RestAssured.given()
@@ -29,7 +30,7 @@ internal fun submitAdmissionPayment(
               "debtorBankCode": "0800",
               "debtorName": "Alice Example",
               "creditorAccountNumber": "9876543211",
-              "creditorBankCode": "0100",
+              "creditorBankCode": "$creditorBankCode",
               "creditorName": "$creditorName",
               "amount": $amount,
               "currency": "CZK",

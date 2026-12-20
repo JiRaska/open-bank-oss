@@ -1069,6 +1069,33 @@ After a strict-lane update, review the combined head and its fresh CI before rec
 owner decision. A closed PR cannot receive a retroactive approval, and this change does not
 alter historical merge execution or recorder evidence.
 
+### Amendment (2026-12-19) — a verified train update may carry the owner approval (#19393)
+
+The exact-head rule stays the default. The owner approved one exception: when the new head
+is the train's own update of an approved head, the earlier decision may carry.
+
+Approval on head H covers a later head H' only when every first-parent step from H' back to
+H is a merge that meets all of these conditions:
+
+- the commit has exactly two parents, and GitHub resolves its author to the branch-updater
+  App or the GitOps App, its committer to `web-flow`, and its signature as verified;
+- the first parent is the previous head on that walk, so the approved head H is that parent;
+- the second parent is reachable from live `main`;
+- the commit tree equals the tree `git merge-tree --write-tree` computes from those two
+  parents.
+
+The walk stops at the first commit that fails any condition. A foreign commit on top, a
+wrong first parent, a second parent that is not on `main`, a tree that differs from the
+recomputed merge, a hand-resolved conflict, missing or unreadable commit metadata, and a
+revoked approval all refuse the carry. A current-head decision is never overridden by an
+ancestor. A later revoke on the proven chain still withdraws the carried approval.
+
+`owner_approval_valid` still admits a `codex/` head only when the App status presented to
+it is the canonical approval for that PR. The carry happens before that check, by presenting
+the earlier decision only after the walk and the commit metadata both prove the update.
+The merge recorder accepts the same carried approval, and still verifies the owner workflow
+that wrote it. Until this amendment is on `main`, the 2026-11-08 exact-head rule remains in force.
+
 ## Amendment: owner break-glass for the `merge-train` status (#17006)
 
 **When.** Only when the merge train itself cannot post `merge-train` — the train is broken, and

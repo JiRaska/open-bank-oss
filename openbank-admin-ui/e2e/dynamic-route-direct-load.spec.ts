@@ -26,6 +26,8 @@ const expectedTerminalText: Record<string, RegExp> = {
   '/lending/applications/[id]': /lending-service is unreachable/i,
   // No record fetch (no GET endpoint yet): the settled state is the header plus the revoke form.
   '/markets/grants/[grantId]': /Market grant|Grant trhu/,
+  // Server-rendered from the cluster, which e2e does not have.
+  '/tools/posture-reports/findings/[id]': /The finding could not be loaded|Detail nálezu se nepodařilo načíst/,
 }
 
 function isLocalTelemetryPost(request: import('@playwright/test').Request, expectedOrigin: string): boolean {
