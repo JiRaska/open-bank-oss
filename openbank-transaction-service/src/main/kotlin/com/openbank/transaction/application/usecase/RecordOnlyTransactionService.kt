@@ -46,7 +46,8 @@ import java.time.Instant
  * returns the existing row; the same id from another producer is a 409 `producer_conflict` and is
  * never overwritten (V26 `record_only_transaction_ids` makes the id unique across producers, so
  * a concurrent cross-producer race also loses); the same producer with different facts is 409. A journal that is missing or not
- * yet POSTED is retryable (503); a journal that contradicts the request is terminal (422).
+ * yet POSTED is retryable (503), and so is a producer whose configuration is missing; a journal that
+ * contradicts the request is terminal (422).
  */
 @ApplicationScoped
 class RecordOnlyTransactionService(
@@ -79,14 +80,20 @@ class RecordOnlyTransactionService(
         // Another producer, or a row this service posted itself, already owns this id: never shadow it.
         transactionRepository.findById(command.transactionId)?.let { return resolveExistingOwner(it, command) }
 
+        // Our fault, so retryable. After the lookups above: a replay does not depend on the configuration.
+        if (!policy.isConfigured(command.producer)) {
+            reject(command, RecordOnlyFailureReason.PRODUCER_NOT_CONFIGURED, "producer accounts are not configured")
+        }
         // Each producer may record only its own kind of posting: interest cannot book a fee, billing
         // cannot book a transfer. After the ownership checks (a cross-producer replay is a
         // producer_conflict whatever its type), before the ledger is read.
-        if (command.type !in command.producer.allowedTypes) {
+        // A synthetic-only producer is bound further, to configured (account, type) pairs on the matching side.
+        val bound = policy.mayRecord(command.producer, command.accountId, command.type, command.side)
+        if (command.type !in command.producer.allowedTypes || !bound) {
             reject(
                 command,
                 RecordOnlyFailureReason.TYPE_NOT_ALLOWED,
-                "${command.producer} may not record ${command.type}",
+                "${command.producer} may not record ${command.type} on this account",
             )
         }
         val journal = readJournal(command)
@@ -180,14 +187,21 @@ class RecordOnlyTransactionService(
      * else is refused always. A missing origin is refused only once origin is required; until then
      * it is accepted and (after a successful save) counted, so the rollout is visible on
      * `journal_origin_missing`. Returns true for that accepted-without-origin case.
+     *
+     * A [RecordOnlyProducer.syntheticOnly] producer gets no such grace: its journal must name it and
+     * be marked synthetic by the ledger, so it can never record a real posting.
      */
     private fun verifyOrigin(journal: LedgerJournalView, command: RecordOnlyTransactionCommand): Boolean {
         val submitter = journal.originSubmitter
+        val syntheticOnly = command.producer.syntheticOnly
+        if (syntheticOnly && !journal.synthetic) {
+            reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal is not marked synthetic")
+        }
         return when {
             submitter == command.producer.ledgerSubmitter() -> false
             submitter != null ->
                 reject(command, RecordOnlyFailureReason.JOURNAL_NOT_OWNED, "journal was posted by $submitter")
-            policy.requireJournalOrigin() ->
+            syntheticOnly || policy.requireJournalOrigin() ->
                 reject(command, RecordOnlyFailureReason.JOURNAL_NOT_OWNED, "journal carries no origin")
             else -> true
         }
