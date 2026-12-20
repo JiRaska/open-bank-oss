@@ -33,9 +33,10 @@ listener `https-developer-portal` are live and `--resolve` against every Envoy N
 address returns the portal, but DNS still points at ingress-nginx. The nginx
 ModSecurity/OWASP CRS WAF has no native Envoy Gateway equivalent (see the annotation
 table). The replacement is Coraza via the Composer dynamic module, mounted and
-allow-listed on the shared proxy first and attached to the developer-portal
-HTTPRoute only after that proxy roll is healthy. DNS must not move until that
-route-scoped filter blocks the same SQLi/XSS probes nginx blocks today.
+allow-listed on the shared proxy first and attached only to the developer-portal
+HTTPRoute (`developer-portal/waf-extension.yaml`) after that proxy roll is healthy.
+DNS must not move until that live filter returns 403 for the same SQLi/XSS probes
+nginx blocks today.
 
 ## Context
 
@@ -102,7 +103,7 @@ The nginx annotations map as follows:
 | `limit-rps`, `limit-burst-multiplier`, `limit-connections` | `BackendTrafficPolicy.rateLimit` (local) and connection limits |
 | `proxy-body-size`, `proxy-*-timeout`, `proxy-buffering` | `ClientTrafficPolicy` / `BackendTrafficPolicy` limits and timeouts; the 32k OIDC header buffer becomes `ClientTrafficPolicy` header limits |
 | `use-regex` | HTTPRoute `RegularExpression` path match |
-| `enable-modsecurity`, `enable-owasp-core-rules`, `modsecurity-snippet` | **no native equivalent.** Developer portal: Coraza via the Composer Envoy dynamic module, route-scoped, blocking, CRS paranoia 1. DNS stays on nginx until that filter is live and proven. |
+| `enable-modsecurity`, `enable-owasp-core-rules`, `modsecurity-snippet` | **no native equivalent.** Developer portal: Coraza via the Composer Envoy dynamic module, route-scoped, blocking, CRS paranoia 1 (`developer-portal/waf-extension.yaml`). DNS stays on nginx until that filter is live and proven. |
 
 Snippets have no place in the target design. Each one becomes a typed field, which removes
 the reason the controller was run at `Critical` risk.
