@@ -203,11 +203,7 @@ class ClearingSimulatorService {
         return validated(pacs002Builder.build(report), pacs002Validator, "pacs.002")
     }
 
-    private fun buildStatusReport(
-        received: ReceivedCreditTransfer,
-        decision: SchemeDecision,
-        now: Instant,
-    ): String {
+    private fun buildStatusReport(received: ReceivedCreditTransfer, decision: SchemeDecision, now: Instant): String {
         val report = PaymentStatusReport(
             messageId = id("SIM-STS-", received.endToEndId),
             creationDateTime = now.atUtc(),
