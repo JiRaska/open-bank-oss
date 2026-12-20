@@ -9012,6 +9012,7 @@ gates:
     budget_seconds: 15  # self-test only; a few gzip fixtures
     run: |
       python3 .github/scripts/runtime_findings.py --self-test
+      python3 .github/scripts/test-vex-runtime-triage.py
 
   # ADR-0254. incluster-hostname-resolution shipped advisory with a "these six findings are
   # all benign" note; three were live (settlement-service and onboarding-service dialling
