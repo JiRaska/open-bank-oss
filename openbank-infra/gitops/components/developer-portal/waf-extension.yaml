@@ -6,10 +6,9 @@
 # attaches the blocking filter to THIS HTTPRoute only. Other hosts on the
 # Gateway stay unchanged.
 #
-# DNS STAYS ON NGINX. The HTTPRoute keeps
-# `external-dns.kubernetes.io/controller: gateway-api-cutover-pending`.
-# Move DNS only after --resolve against the Envoy NLB returns 403 for the
-# same SQLi/XSS probes nginx blocks today, and 200 for a normal GET.
+# IN DNS since the cutover (2026-12-20). Live --resolve against every Envoy NLB
+# address returned GET 200 and SQLi/XSS 403 before the pending annotation moved
+# from the HTTPRoute to the Ingress. The Ingress remains the rollback.
 #
 # Local proof on the live proxy image (distroless Envoy 1.39.1) with Composer
 # 0.17.0, GODEBUG=cgocheck=0 and this CRS 4.25 directive set
@@ -24,7 +23,7 @@
 # the 1MiB inspect limit; the live proxy root is writable and /tmp is 1777.
 # Without cgocheck=0 the same filter aborted the proxy. The Composer module is
 # loaded on the live edge; this policy is the route-scoped blocking filter.
-# Until that filter is Accepted, --resolve SQLi/XSS still return 200 and nginx 403.
+# The live filter is Accepted and --resolve SQLi/XSS return 403.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyExtensionPolicy
 metadata:
