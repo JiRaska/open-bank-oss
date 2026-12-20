@@ -483,6 +483,59 @@ spec:
               - key: kubernetes.io/metadata.name
                 operator: In
                 values: [accounts, balances, payments, sanctions]
+    # memory, registry and posture-sandbox (ADR-0324). Listeners attached after
+    # the grants (#19566). Live --resolve against every Envoy NLB address
+    # matched nginx. DNS moved to the Gateway on 2026-12-20. Each nginx Ingress
+    # keeps external-dns.kubernetes.io/controller: gateway-api-cutover-pending
+    # as the rollback.
+    - name: https-memory
+      protocol: HTTPS
+      port: 443
+      hostname: memory.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: developer-memory-edge-tls
+            namespace: developer-memory
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: developer-memory
+    - name: https-registry
+      protocol: HTTPS
+      port: 443
+      hostname: registry.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: developer-memory-registry-edge-tls
+            namespace: developer-memory
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: developer-memory
+    - name: https-posture-sandbox
+      protocol: HTTPS
+      port: 443
+      hostname: posture-sandbox.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: posture-sso-edge-tls
+            namespace: sandbox-posture-poc
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-posture-poc
 ---
 # Listener-wide connection ceiling for api.open-bank.tech (ADR-0324 Phase 4 amendment). nginx
 # capped concurrent connections PER CLIENT IP at 10 (`limit-connections`); Envoy Gateway has no
