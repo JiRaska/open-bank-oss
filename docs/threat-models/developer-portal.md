@@ -22,7 +22,7 @@
 | **Injection / OWASP Top-10 probing** | **ModSecurity + OWASP CRS** (blocking) at the ingress; no server-side code, no DB, no query processing in the pod (static files only) → no SQLi/SSRF/RCE sink. |
 | **XSS** | Strict same-origin **CSP** (`script-src 'self'`, no inline script, no external CDN); `nosniff`; content is author-controlled static HTML. |
 | **Clickjacking** | `X-Frame-Options: DENY` + CSP `frame-ancestors 'none'`. |
-| **Repudiation** | WAF audit log (JSON) to stdout → Loki; ingress access logs. |
+| **Repudiation** | WAF audit log (JSON) to stdout → Loki; ingress access logs today, Envoy access logs after cutover. |
 | **Information disclosure** | No secrets in the image or pod (verified: zero-secret); `server_tokens off`; only the already-public spec + docs are served. |
 | **DoS** | Per-client **rate limiting** + connection caps at the ingress; 2 replicas; tiny resource footprint. Volumetric DDoS beyond the ingress is a known gap (no CDN/edge-DDoS in the cloud-agnostic posture — accepted for sandbox; revisit for production per ADR-0027). |
 | **Elevation / cluster pivot** | Restricted PSS, non-root (uid 101), `allowPrivilegeEscalation: false`, all caps dropped, seccomp RuntimeDefault; **egress NetworkPolicy = DNS only** (no path to internal services); dedicated namespace. |

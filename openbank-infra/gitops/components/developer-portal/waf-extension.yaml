@@ -17,6 +17,7 @@
 # POST SQLi is 403. A 200KiB POST whose SQLi sits at the end is 403 with
 # SecRequestBodyLimit 1048576; the Composer default 128KiB rejects the same
 # body with 413 before CRS inspects it. Nginx inspects up to 1MiB.
+# SecAuditEngine RelevantOnly writes the same JSON audit events to stdout.
 # Without cgocheck=0 the same filter aborted the proxy. The Composer module is
 # loaded on the live edge; this policy is the route-scoped blocking filter.
 # Until that filter is Accepted, --resolve SQLi/XSS still return 200 and nginx 403.
@@ -46,6 +47,11 @@ spec:
           - SecRequestBodyAccess On
           - SecRequestBodyLimit 1048576
           - SecResponseBodyAccess Off
+          # Nginx writes relevant WAF events as JSON to stdout
+          # (modsecurity-configmap.yaml). @coraza.conf leaves audit off.
+          - SecAuditEngine RelevantOnly
+          - SecAuditLog /dev/stdout
+          - SecAuditLogFormat JSON
           - SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.blocking_paranoia_level=1"
           - Include @crs-setup.conf
           - Include @owasp_crs/*.conf
