@@ -79,7 +79,6 @@
 1 openbank-infra/gitops/components/fx-service/fx-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/fx-service/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/fx-service/redis.yaml|valkey/valkey
-2 openbank-infra/gitops/components/gradle-build-cache/gradle-build-cache.yaml|library/nginx
 2 openbank-infra/gitops/components/infra-vuln-scanner/infra-vuln-scanner.yaml|alpine/k8s
 1 openbank-infra/gitops/components/infra-vuln-scanner/infra-vuln-scanner.yaml|anchore/grype
 1 openbank-infra/gitops/components/infra-vuln-scanner/infra-vuln-scanner.yaml|cloudnative-pg/postgresql
