@@ -41,7 +41,8 @@ the shared proxy, then attached only to this HTTPRoute (`waf-extension.yaml`).
 - Volumetric DDoS protection is ingress-level only (no managed CDN) — acceptable for sandbox.
 - WAF tuning: CRS paranoia level 1 to start; monitor Coraza match logs for false positives/bypass and raise.
 - Rollback is swapping `gateway-api-cutover-pending` back onto the HTTPRoute and off the
-  Ingress. Do not delete the Ingress or ingress-nginx while memory, registry and
-  posture-sandbox still resolve to the nginx NLB (ADR-0324).
+  Ingress. Do not delete the Ingress or ingress-nginx while
+  `grafana.open-bank.tech` still resolves to the nginx NLB, or while rollback
+  Ingresses remain (ADR-0324).
 - Phase 2 (TPP self-service, Keycloak realm) introduces an auth + state surface — **separate threat
   model** before it ships.
