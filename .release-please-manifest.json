@@ -32,7 +32,7 @@
   "openbank-governance-auditor": "0.6.7",
   "openbank-interest-service": "0.33.0",
   "openbank-kyc-service": "0.20.0",
-  "openbank-ledger-service": "1.53.0",
+  "openbank-ledger-service": "1.53.1",
   "openbank-legal-process-service": "0.6.5",
   "openbank-lending-service": "0.55.1",
   "openbank-mcp-service": "0.31.3",
