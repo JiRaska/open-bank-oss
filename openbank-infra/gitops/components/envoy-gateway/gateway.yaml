@@ -147,10 +147,10 @@ spec:
         minAvailable: 2
   # Allow-list for EnvoyExtensionPolicy dynamic modules. Loading the library is inert
   # until a policy names it. The developer-portal HTTPRoute attaches the blocking
-  # Coraza filter in developer-portal/waf-extension.yaml; DNS stays on nginx until
-  # that live filter returns 403. composer 0.17.0 requires Envoy >= 1.39.0; the live
-  # proxy is distroless-v1.39.1. doNotClose keeps the Go runtime alive across
-  # xDS updates.
+  # Coraza filter in developer-portal/waf-extension.yaml. Live --resolve returned
+  # 403 for SQLi/XSS on 2026-12-20 and DNS moved to this Gateway. composer 0.17.0
+  # requires Envoy >= 1.39.0; the live proxy is distroless-v1.39.1. doNotClose
+  # keeps the Go runtime alive across xDS updates.
   dynamicModules:
     - name: composer
       doNotClose: true
@@ -438,13 +438,12 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: iam
-    # developer.open-bank.tech (ADR-0324). Step 2 of the five-step cutover: the
-    # ReferenceGrant and HTTPRoute landed in #19452 and are live. This listener only
-    # attaches that route. DNS stays on nginx — the route still carries
-    # external-dns.kubernetes.io/controller: gateway-api-cutover-pending — until the
-    # route-scoped blocking WAF is proven. The Composer module is already loaded. The
-    # certificate is developer-portal-edge-tls, admitted by the grant in
-    # developer-portal/httproute.yaml.
+    # developer.open-bank.tech (ADR-0324). The ReferenceGrant, HTTPRoute, Coraza
+    # filter and this listener are live. DNS moved to the Gateway on 2026-12-20
+    # after --resolve returned GET 200 and SQLi/XSS 403. The nginx Ingress keeps
+    # external-dns.kubernetes.io/controller: gateway-api-cutover-pending as the
+    # rollback. The certificate is developer-portal-edge-tls, admitted by the grant
+    # in developer-portal/httproute.yaml.
     - name: https-developer-portal
       protocol: HTTPS
       port: 443
@@ -484,6 +483,59 @@ spec:
               - key: kubernetes.io/metadata.name
                 operator: In
                 values: [accounts, balances, payments, sanctions]
+    # memory, registry and posture-sandbox (ADR-0324). Listeners attached after
+    # the grants (#19566). Live --resolve against every Envoy NLB address
+    # matched nginx. DNS moved to the Gateway on 2026-12-20. Each nginx Ingress
+    # keeps external-dns.kubernetes.io/controller: gateway-api-cutover-pending
+    # as the rollback.
+    - name: https-memory
+      protocol: HTTPS
+      port: 443
+      hostname: memory.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: developer-memory-edge-tls
+            namespace: developer-memory
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: developer-memory
+    - name: https-registry
+      protocol: HTTPS
+      port: 443
+      hostname: registry.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: developer-memory-registry-edge-tls
+            namespace: developer-memory
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: developer-memory
+    - name: https-posture-sandbox
+      protocol: HTTPS
+      port: 443
+      hostname: posture-sandbox.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: posture-sso-edge-tls
+            namespace: sandbox-posture-poc
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-posture-poc
 ---
 # Listener-wide connection ceiling for api.open-bank.tech (ADR-0324 Phase 4 amendment). nginx
 # capped concurrent connections PER CLIENT IP at 10 (`limit-connections`); Envoy Gateway has no

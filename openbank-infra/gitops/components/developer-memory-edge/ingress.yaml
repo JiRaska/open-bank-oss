@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# nginx Ingresses for memory.open-bank.tech and registry.open-bank.tech.
+# DNS moved to the Envoy Gateway routes (httproute.yaml, 2026-12-20). Each
+# Ingress carries gateway-api-cutover-pending so external-dns ignores it; the
+# objects stay as the rollback until a later change deletes them. The
+# Deployments in this namespace stay outside this directory, so the Argo
+# Application sets prune: false.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: developer-memory
+  namespace: developer-memory
+  annotations:
+    # DNS moved to the Envoy Gateway route (httproute.yaml, 2026-12-20). This
+    # makes external-dns ignore the Ingress; it stays as the rollback.
+    external-dns.kubernetes.io/controller: gateway-api-cutover-pending
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: 24m
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: memory.open-bank.tech
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: developer-memory
+                port:
+                  name: http
+  tls:
+    - hosts:
+        - memory.open-bank.tech
+      secretName: developer-memory-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: zot
+  namespace: developer-memory
+  annotations:
+    # DNS moved to the Envoy Gateway route (httproute.yaml, 2026-12-20). This
+    # makes external-dns ignore the Ingress; it stays as the rollback.
+    external-dns.kubernetes.io/controller: gateway-api-cutover-pending
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: registry.open-bank.tech
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: zot
+                port:
+                  name: http
+  tls:
+    - hosts:
+        - registry.open-bank.tech
+      secretName: developer-memory-registry-tls
