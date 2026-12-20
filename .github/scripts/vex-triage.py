@@ -31,6 +31,8 @@ Env: GH_TOKEN (required), GITHUB_REPOSITORY (default JiRaska/open-bank-oss).
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -42,7 +44,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from runtime_findings import FindingsError, load as load_runtime_findings, triage_queue as runtime_triage_queue
+from runtime_findings import FindingsError, load_snapshot as load_runtime_findings, triage_queue as runtime_triage_queue
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "JiRaska/open-bank-oss")
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
@@ -207,7 +209,7 @@ def triage_queue() -> tuple[dict[str, list[str]], bool]:
 RUNTIME_MARK = "Source: runtime inventory"
 
 
-def load_runtime_queue(kev: dict[str, str], kev_only: bool) -> dict[str, list[str]] | None:
+def load_runtime_queue(kev: dict[str, str], kev_only: bool) -> tuple[dict[str, list[str]] | None, datetime | None, set[str]]:
     """Runtime CVEs that need a triage issue, or None when the export is not in use.
 
     RUNTIME_FINDINGS_REQUIRED=true means a missing, stale or unreadable export fails the
@@ -220,17 +222,17 @@ def load_runtime_queue(kev: dict[str, str], kev_only: bool) -> dict[str, list[st
         if required:
             sys.exit("runtime findings export required but OPENBANK_VULN_FINDINGS is unset")
         print("::warning::runtime findings export not configured — triage stays on release VEX only")
-        return None
+        return None, None, set()
     try:
-        findings = load_runtime_findings(path)
+        findings, verified_since, present = load_runtime_findings(path)
     except FindingsError as exc:
         if required:
             sys.exit(f"runtime findings export unusable: {exc}")
         print(f"::warning::runtime findings export unusable ({exc}) — continuing without it")
-        return None
+        return None, None, set()
     queue = runtime_triage_queue(findings, set(kev), kev_only=kev_only)
     print(f"runtime findings: {len(findings)} CVEs, {len(queue)} queued")
-    return queue
+    return queue, verified_since, present
 
 
 def merge_queue(release: dict[str, list[str]], runtime: dict[str, list[str]] | None) -> dict[str, list[str]]:
@@ -240,6 +242,35 @@ def merge_queue(release: dict[str, list[str]], runtime: dict[str, list[str]] | N
     for cve, images in runtime.items():
         merged[cve] = sorted(set(merged.get(cve, [])) | set(images))
     return merged
+
+
+def runtime_ticket(cve: str) -> str:
+    key = os.environ.get("RUNTIME_TRIAGE_HMAC_KEY", "").strip()
+    if len(key) < 32:
+        sys.exit("runtime tracking requires RUNTIME_TRIAGE_HMAC_KEY (at least 32 characters)")
+    return "runtime-" + hmac.new(key.encode(), cve.encode(), hashlib.sha256).hexdigest()
+
+
+def opaque_runtime(ticket: str) -> bool:
+    return ticket.startswith("runtime-")
+
+
+def runtime_keys(runtime: dict[str, list[str]], existing: dict[str, dict], release: dict[str, list[str]],
+                 kev: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+    """Use the same issue store and creation clock, with non-reversible public titles.
+
+    Public release VEX findings retain their existing title. If a runtime-only finding
+    later appears in release VEX, preserve its original clock instead of duplicating it.
+    """
+    mapped = {}
+    for cve in runtime:
+        ticket = runtime_ticket(cve)
+        mapped[cve] = cve if cve in existing or (cve in release and ticket not in existing) else ticket
+    # Include existing opaque tickets even when their finding vanished from this snapshot.
+    kev_tickets = dict(kev)
+    if any(opaque_runtime(ticket) for ticket in existing) or mapped:
+        kev_tickets.update({runtime_ticket(cve): due for cve, due in kev.items()})
+    return mapped, kev_tickets
 
 
 def open_triage_issues() -> dict[str, dict]:
@@ -278,9 +309,10 @@ def escalate_newly_kev(existing: dict[str, dict], kev: dict[str, str], slas: dic
                             | {"kev-listed", "severity:critical"})
         gh(f"{API}/repos/{REPO}/issues/{issue['number']}", "PATCH", {"labels": new_labels})
         gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
-            "body": f"⚠️ `{cve}` entered the CISA KEV catalog (actively exploited; CISA due "
-                    f"{kev[cve]}). Escalated to `severity:critical` — the SLA clock now reads "
-                    f"the critical limit from this issue's creation date. — vex-triage.yml"
+            "body": ("Restricted runtime finding became KEV-listed. Escalated to critical from the original issue creation date."
+                     if opaque_runtime(cve) else f"⚠️ `{cve}` entered the CISA KEV catalog (actively exploited; CISA due "
+                     f"{kev[cve]}). Escalated to `severity:critical` — the SLA clock now reads "
+                     f"the critical limit from this issue's creation date. — vex-triage.yml")
         })
         print(f"escalated #{issue['number']} ({cve}) — newly KEV-listed")
         issue["labels"] = [{"name": n} for n in new_labels]
@@ -288,7 +320,22 @@ def escalate_newly_kev(existing: dict[str, dict], kev: dict[str, str], slas: dic
     return escalated
 
 
-def open_issue(cve: str, comps: list[str], sev: str, kev_due: str | None, dry: bool, runtime: bool) -> None:
+def open_issue(cve: str, comps: list[str], sev: str, kev_due: str | None, dry: bool, runtime: bool, ticket: str | None = None) -> None:
+    ticket = ticket or cve
+    if opaque_runtime(ticket):
+        labels = [LABEL, f"severity:{sev}", "governance"]
+        if kev_due is not None:
+            labels.append("kev-listed")
+        if not dry:
+            gh(f"{API}/repos/{REPO}/issues", "POST", {
+                "title": f"VEX triage: {ticket}",
+                "body": f"{RUNTIME_MARK}. This case refers to restricted runtime evidence. "
+                        "Authorized operators use the private findings export and the stable tracking key. "
+                        "The issue creation date is the SLA clock. Closure requires complete digest coverage.",
+                "labels": labels,
+            })
+        print(f"runtime triage: {ticket} (severity:{sev})")
+        return
     slas = sla_days()
     epss = epss_score(cve)
     exploit_note = ""
@@ -364,15 +411,17 @@ def kev_only(dry: bool) -> int:
         print("::error::KEV catalog unavailable: no escalation was attempted this hour")
         return 2
     existing = open_triage_issues()
-    runtime = load_runtime_queue(kev, kev_only=True)
+    runtime, _verified_since, _present = load_runtime_queue(kev, kev_only=True)
+    mapped, kev_tickets = runtime_keys(runtime or {}, existing, {}, kev)
     opened = 0
     if runtime:
         for cve, images in sorted(runtime.items()):
-            if cve in existing:
+            ticket = mapped[cve]
+            if ticket in existing:
                 continue
-            open_issue(cve, images, "critical", kev.get(cve), dry, runtime=True)
+            open_issue(cve, images, "critical", kev.get(cve), dry, runtime=True, ticket=ticket)
             opened += 1
-    escalated = escalate_newly_kev(existing, kev, sla_days(), dry)
+    escalated = escalate_newly_kev(existing, kev_tickets, sla_days(), dry)
     print(
         f"vex-triage --kev-only: kev={len(kev)} open_issues={len(existing)} "
         f"opened={opened} escalated={escalated}"
@@ -396,14 +445,26 @@ def main() -> int:
     if not kev:
         print("::error::KEV catalog unavailable: weekly triage was not attempted")
         return 2
-    runtime = load_runtime_queue(kev, kev_only=False)
-    queue = merge_queue(release_queue, runtime)
+    runtime, verified_since, present = load_runtime_queue(kev, kev_only=False)
+    mapped, kev_tickets = runtime_keys(runtime or {}, existing, release_queue, kev)
+    # Preserve pre-existing opaque runtime clocks after findings move into release evidence.
+    if any(opaque_runtime(ticket) for ticket in existing):
+        for cve in release_queue:
+            if cve not in mapped and runtime_ticket(cve) in existing:
+                mapped[cve] = runtime_ticket(cve)
+    raw_queue = merge_queue(release_queue, runtime)
+    queue = {mapped.get(cve, cve): comps for cve, comps in raw_queue.items()}
+    # A downgrade below the triage threshold does not prove that the finding disappeared.
+    present_tickets = set(present)
+    if present and (runtime or any(opaque_runtime(ticket) for ticket in existing)):
+        present_tickets.update(runtime_ticket(cve) for cve in present)
     now = datetime.now(timezone.utc)
     failures = 0
 
     # 1+2: ensure an issue per queued CVE
-    for cve, comps in sorted(queue.items()):
-        if cve in existing:
+    for cve, comps in sorted(raw_queue.items()):
+        ticket = mapped.get(cve, cve)
+        if ticket in existing:
             continue
         sev = osv_severity(cve)
         kev_due = kev.get(cve)
@@ -411,34 +472,39 @@ def main() -> int:
             # Actively exploited in the wild: triage at the critical SLA whatever the base
             # score said — CVSS measures theoretical impact, KEV measures current reality.
             sev = "critical"
-        open_issue(cve, comps, sev, kev_due, dry, runtime=cve not in release_queue)
+        open_issue(cve, release_queue.get(cve, comps), sev, kev_due, dry, runtime=cve not in release_queue, ticket=ticket)
 
     # 2b: escalate issues whose CVE entered the KEV catalog AFTER the issue opened.
-    escalate_newly_kev(existing, kev, slas, dry)
+    escalate_newly_kev(existing, kev_tickets, slas, dry)
 
     # 4: close issues whose CVE left the queue — but ONLY if the inventory actually returned
     # bundles. A transiently-empty inventory must not be read as "everything triaged" and
     # close every open issue (which would reset every SLA clock). SLA enforcement below still
     # runs on the existing issues regardless.
     runtime_required = os.environ.get("RUNTIME_FINDINGS_REQUIRED") == "true"
-    close_ok = inventory_had_data and (runtime is not None or not runtime_required)
+    complete = verified_since is not None
+    close_ok = inventory_had_data and (complete or not runtime_required)
     if not inventory_had_data and existing:
         print("::warning::vex-inventory returned no bundles this run — skipping auto-close to "
               "avoid resetting SLA clocks on a transient empty inventory.")
-    if runtime is None and runtime_required:
-        print("::error::runtime findings export was required and not read — skipping auto-close")
-        failures += 1
+    if runtime_required and not complete:
+        print("::warning::runtime exact digest coverage is incomplete — skipping auto-close")
         close_ok = False
-    if runtime is None:
-        # A runtime-only issue must not close just because this run did not read the export.
+    if not complete:
+        # Missing or partial exact digest coverage cannot justify closure.
         runtime_marked = {
             cve for cve, issue in existing.items()
-            if RUNTIME_MARK in (issue.get("body") or "")
+            if opaque_runtime(cve) or RUNTIME_MARK in (issue.get("body") or "")
         }
     else:
         runtime_marked = set()
     for cve, issue in ([] if not close_ok else sorted(existing.items())):
-        if cve in queue or cve in runtime_marked:
+        if cve in queue or cve in runtime_marked or cve in present_tickets:
+            continue
+        if (runtime_required or opaque_runtime(cve) or RUNTIME_MARK in (issue.get("body") or "")) and (
+                verified_since is None or verified_since < datetime.fromisoformat(issue["created_at"].replace("Z", "+00:00"))):
+            print(f"runtime closure evidence not newer than issue #{issue['number']} — retaining SLA clock")
+            runtime_marked.add(cve)
             continue
         if dry:
             print(f"[dry-run] would close #{issue['number']} ({cve}) — no longer in triage queue")
@@ -446,7 +512,7 @@ def main() -> int:
         gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
             "body": "This CVE is no longer in the triage queue: it is not "
                     "`under_investigation` in any component's latest release VEX, and the "
-                    "runtime inventory no longer reports it. "
+                    "required runtime evidence no longer reports it with complete digest coverage. "
                     "Closing automatically. — vex-triage.yml"
         })
         gh(f"{API}/repos/{REPO}/issues/{issue['number']}", "PATCH", {"state": "closed"})
@@ -454,7 +520,7 @@ def main() -> int:
 
     # 3: SLA enforcement on whatever remains open
     for cve, issue in sorted(existing.items()):
-        if cve not in queue:
+        if cve not in queue and cve not in runtime_marked and cve not in present_tickets:
             continue
         sev = next((lbl["name"].split(":", 1)[1] for lbl in issue.get("labels", [])
                     if lbl.get("name", "").startswith("severity:")), "high")

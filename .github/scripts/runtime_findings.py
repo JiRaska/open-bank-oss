@@ -56,7 +56,7 @@ def _parse_time(value: str) -> datetime:
         raise FindingsError(f"generatedAt is not UTC: {value!r}") from exc
 
 
-def load(path: str | Path, now: datetime | None = None) -> dict[str, Finding]:
+def load_snapshot(path: str | Path, now: datetime | None = None) -> tuple[dict[str, Finding], datetime | None, set[str]]:
     """CVE -> worst finding. Raises FindingsError when the file is not usable."""
     now = now or datetime.now(timezone.utc)
     try:
@@ -118,10 +118,28 @@ def load(path: str | Path, now: datetime | None = None) -> dict[str, Finding]:
     except (IndexError, KeyError, TypeError, ValueError) as exc:
         raise FindingsError(f"findings export row is malformed: {type(exc).__name__}") from exc
 
-    return {
+    all_ids = doc.get("allFindingIds")
+    all_ids_valid = (isinstance(all_ids, list) and all(isinstance(item, str) and item.startswith(ID_PREFIXES) for item in all_ids)
+                     and set(worst).issubset(all_ids))
+    coverage = doc.get("digestCoverage")
+    complete = (all_ids_valid and isinstance(coverage, dict) and coverage.get("complete") is True
+                and type(coverage.get("running")) is int and coverage["running"] > 0
+                and coverage.get("scanned") == coverage["running"]
+                and coverage.get("unknownDigest") == 0)
+    try:
+        verified_since = _parse_time(coverage.get("oldestReportAt")) if complete else None
+        if verified_since is not None and verified_since > generated:
+            verified_since = None
+    except FindingsError:
+        verified_since = None
+    return ({
         cve: Finding(item.cve, item.severity, item.score, item.fixed_version, tuple(sorted(seen_images.get(cve, ()))))
         for cve, item in worst.items()
-    }
+    }, verified_since, set(all_ids) if all_ids_valid else set(worst))
+
+
+def load(path: str | Path, now: datetime | None = None) -> dict[str, Finding]:
+    return load_snapshot(path, now)[0]
 
 
 def _queue_rank(finding: Finding) -> tuple[int, float]:
@@ -197,7 +215,17 @@ def self_test() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "findings.json.gz"
         path.write_bytes(_fixture(fresh))
-        findings = load(path, now)
+        findings, complete, present = load_snapshot(path, now)
+        assert not complete  # legacy exports cannot prove closure
+        doc = json.loads(gzip.decompress(path.read_bytes()))
+        doc["allFindingIds"] = list(findings) + ["CVE-2026-9000"]
+        doc["digestCoverage"] = {"running": 2, "scanned": 2, "unknownDigest": 0, "complete": True, "oldestReportAt": fresh}
+        path.write_bytes(gzip.compress(json.dumps(doc).encode()))
+        assert load_snapshot(path, now)[1] == _parse_time(fresh)
+        assert "CVE-2026-9000" in load_snapshot(path, now)[2]
+        doc["digestCoverage"]["scanned"] = 1
+        path.write_bytes(gzip.compress(json.dumps(doc).encode()))
+        assert not load_snapshot(path, now)[1]
         kev = {"CVE-2026-1002"}
         queue = triage_queue(findings, kev)
         expect = {"CVE-2026-1000", "CVE-2026-1001", "CVE-2026-1002", "CVE-2026-1003", "GHSA-xxxx-yyyy-zzzz"}
