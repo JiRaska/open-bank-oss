@@ -22,8 +22,10 @@ import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductEvaluationException
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductRevisionIr
+import com.openbank.libs.productrevision.ConsumerIrSignatureVerifier
 import com.openbank.libs.productrevision.HmacIrSigner
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
+import com.openbank.libs.productrevision.LocalMlDsaIrSigner
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -42,7 +44,16 @@ class IrOpeningDeciderTest {
     private class Copies : RevisionIrCopyPort {
         val rows = mutableMapOf<String, StoredRevisionIr>()
         override suspend fun find(revisionId: String): StoredRevisionIr? = rows[revisionId]
-        override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
+
+        /** This many writes fail before the store works. */
+        var failStores = 0
+        override suspend fun store(copy: StoredRevisionIr): StoredRevisionIr {
+            if (failStores-- > 0) error("database down")
+            return rows.getOrPut(copy.revisionId) { copy }
+        }
+        override suspend fun firstDualRevisionNumber(productCode: String) =
+            rows.values.filter { it.mlDsa != null && it.identity?.productCode == productCode }
+                .minOfOrNull { it.identity!!.revisionNumber }
     }
 
     private fun decider(
@@ -158,5 +169,45 @@ class IrOpeningDeciderTest {
     @Test
     fun `shadow mode leaves the legacy path deciding`() {
         assertThat(runBlocking { ProductIrOpeningDecision.LegacyDecides.decide(ShadowFixtures.opening()) }).isNull()
+    }
+
+    /** ADR-0403 D5: the opening decision path seeds the cutover from the store too, not only the shadow. */
+    @Test
+    fun `a later legacy-key revision is refused once the store holds a dual revision of the product`() {
+        val legacy = HmacIrSigner(ShadowFixtures.SECRET.toByteArray(), "legacy")
+        val mlDsa = LocalMlDsaIrSigner("ml-dsa")
+        val base = ShadowFixtures.opening()
+        val opening = base.copy(pin = base.pin.copy(revisionNumber = 2))
+        val copies = Copies()
+        fun decide(): IrOpeningOutcome? = runBlocking {
+            val fetch = { id: String ->
+                val stored = ShadowFixtures.signed(id)
+                val identity = stored.identity!!.copy(revisionNumber = 2)
+                stored.copy(identity = identity, signature = legacy.sign(identity))
+            }
+            val verifier =
+                ConsumerIrSignatureVerifier(mapOf("legacy" to legacy), emptyMap(), emptySet(), setOf("legacy"))
+            decider(fetch, verifier, copies).decide(opening)
+        }
+        assertThat(decide()).isInstanceOf(IrOpeningOutcome.Allowed::class.java)
+        copies.rows.clear()
+        val dual = ShadowFixtures.signed("00000000-0000-0000-0000-0000000000d1")
+        copies.rows[dual.revisionId] = dual.copy(mlDsa = mlDsa.signMlDsa(dual.identity!!))
+        assertThat(decide()).isEqualTo(IrOpeningOutcome.Refused(IrOpeningRefusal.VERIFICATION_FAILED))
+    }
+
+    @Test
+    fun `after a failed write, a different second answer is verified itself and never stored`() {
+        val opening = ShadowFixtures.opening()
+        val good = ShadowFixtures.signed(opening.pin.revisionId.toString())
+        val forger = HmacIrSigner("another-secret-of-sufficient-length".toByteArray(), good.signature!!.keyId)
+        val answers = ArrayDeque(listOf(good, good.copy(signature = forger.sign(good.identity!!)), good))
+        val copies = Copies().apply { failStores = 1 }
+        val decider = decider({ answers.removeFirst() }, copies = copies)
+        assertThat(decide(decider, opening)).isEqualTo(IrOpeningOutcome.Refused(IrOpeningRefusal.RESOLUTION_FAILED))
+        assertThat(decide(decider, opening)).isEqualTo(IrOpeningOutcome.Refused(IrOpeningRefusal.VERIFICATION_FAILED))
+        assertThat(copies.rows).describedAs("an unverified copy is never stored").isEmpty()
+        assertThat(decide(decider, opening)).isInstanceOf(IrOpeningOutcome.Allowed::class.java)
+        assertThat(copies.rows.values).containsExactly(good)
     }
 }

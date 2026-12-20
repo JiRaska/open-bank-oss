@@ -1,8 +1,9 @@
 name: Platform images
 
 # Build, scan, sign, attest and push the platform images this repo owns but that are not
-# Quarkus services — today openbank-keycloak (the cluster IdP) and openbank-litellm (the
-# ai-platform LLM gateway) — and open the GitOps PR that pins the new digest.
+# Quarkus services — openbank-keycloak (the cluster IdP), openbank-litellm (the ai-platform LLM
+# gateway), and upstream releases rebuilt with current packages (openbank-glitchtip,
+# openbank-ingress-nginx, openbank-pyrra, openbank-presidio-*) — and open the GitOps PR that pins the new digest.
 #
 # WHY THIS EXISTS. Both images were built only by a human running a script from a laptop
 # (openbank-infra/scripts/build-push-keycloak.sh). That made every Keycloak CVE bump a
@@ -22,11 +23,17 @@ name: Platform images
 # cluster schedules on is Graviton; the service images are arm64-only for the same reason,
 # and a multi-arch index would only add an amd64 image nothing can pull.
 #
+# REFRESH. Images marked `"refresh": true` change only distribution packages and libraries, so an
+# unchanged Dockerfile still yields a newer image over time. The weekly run rebuilds them; the
+# others move when their Dockerfile does.
+#
 # DEPLOY. After a push the `gitops-pr` job rewrites the image reference in whichever
 # openbank-infra/gitops manifest already pins that repository to `<tag>@<digest>` and opens a
 # PR with the GitOps App token (signed commit, required checks run). It deliberately does NOT
 # arm auto-merge, unlike the service deploy PRs: these are the IdP every login depends on and
 # the one pod with 0.0.0.0/0:443 egress (ADR-0175), and a human looks at the rollout.
+# A Helm Application splits the reference over several values keys; a trailing `# pin:<repo>:tag`,
+# `# pin:<repo>:digest` or `# pin:<repo>:tag@digest` marks the lines to rewrite there.
 # A repository that no manifest pins yet (a brand-new image) is pushed and reported, and the
 # first pin is a reviewed human PR.
 
@@ -35,6 +42,12 @@ on:
     paths:
       - openbank-infra/docker/keycloak/**
       - openbank-infra/docker/litellm/**
+      - openbank-infra/docker/apicurio/**
+      - openbank-infra/docker/glitchtip/**
+      - openbank-infra/docker/ingress-nginx/**
+      - openbank-infra/docker/pyrra/**
+      - openbank-infra/docker/presidio-analyzer/**
+      - openbank-infra/docker/presidio-anonymizer/**
       - e2e/mcp-harness/**
       - .github/workflows/platform-images.yml
   push:
@@ -42,14 +55,22 @@ on:
     paths:
       - openbank-infra/docker/keycloak/**
       - openbank-infra/docker/litellm/**
+      - openbank-infra/docker/apicurio/**
+      - openbank-infra/docker/glitchtip/**
+      - openbank-infra/docker/ingress-nginx/**
+      - openbank-infra/docker/pyrra/**
+      - openbank-infra/docker/presidio-analyzer/**
+      - openbank-infra/docker/presidio-anonymizer/**
       - e2e/mcp-harness/**
       - .github/workflows/platform-images.yml
+  schedule:
+    - cron: "17 3 * * 1"
   workflow_dispatch:
     inputs:
       image:
         description: Which image to rebuild
         type: choice
-        options: [all, keycloak, litellm, mcp-harness]
+        options: [all, keycloak, litellm, mcp-harness, apicurio, glitchtip, ingress-nginx, pyrra, presidio-analyzer, presidio-anonymizer]
         default: all
 
 permissions:
@@ -69,6 +90,7 @@ env:
 jobs:
   plan:
     name: Plan
+    if: github.event_name != 'schedule' || (vars.PLATFORM_IMAGES_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -90,10 +112,18 @@ jobs:
           # name | context | ECR repository | ARG holding the upstream version | tag suffix
           ALL='[
             {"name":"keycloak","context":"openbank-infra/docker/keycloak","repo":"openbank-keycloak","version_arg":"KEYCLOAK_VERSION","suffix":"-optimized"},
-            {"name":"litellm","context":"openbank-infra/docker/litellm","repo":"openbank-litellm","version_arg":"LITELLM_VERSION","suffix":""},
-            {"name":"mcp-harness","context":"e2e/mcp-harness","repo":"openbank-mcp-harness","version_arg":"PLAYWRIGHT_VERSION","suffix":""}
+            {"name":"litellm","context":"openbank-infra/docker/litellm","repo":"openbank-litellm","version_arg":"LITELLM_VERSION","suffix":"","refresh":true},
+            {"name":"mcp-harness","context":"e2e/mcp-harness","repo":"openbank-mcp-harness","version_arg":"PLAYWRIGHT_VERSION","suffix":""},
+            {"name":"apicurio","context":"openbank-infra/docker/apicurio","repo":"openbank-apicurio","version_arg":"APICURIO_VERSION","suffix":"","refresh":true},
+            {"name":"glitchtip","context":"openbank-infra/docker/glitchtip","repo":"openbank-glitchtip","version_arg":"GLITCHTIP_VERSION","suffix":"","refresh":true},
+            {"name":"ingress-nginx","context":"openbank-infra/docker/ingress-nginx","repo":"openbank-ingress-nginx","version_arg":"INGRESS_NGINX_VERSION","suffix":"","refresh":true},
+            {"name":"pyrra","context":"openbank-infra/docker/pyrra","repo":"openbank-pyrra","version_arg":"PYRRA_VERSION","suffix":"","refresh":true},
+            {"name":"presidio-analyzer","context":"openbank-infra/docker/presidio-analyzer","repo":"openbank-presidio-analyzer","version_arg":"PRESIDIO_VERSION","suffix":"","refresh":true},
+            {"name":"presidio-anonymizer","context":"openbank-infra/docker/presidio-anonymizer","repo":"openbank-presidio-anonymizer","version_arg":"PRESIDIO_VERSION","suffix":"","refresh":true}
           ]'
           case "$EVENT" in
+            schedule)
+              sel="$(jq -c '[.[] | select(.refresh == true)]' <<<"$ALL")" ;;
             workflow_dispatch)
               sel="$(jq -c --arg i "$INPUT_IMAGE" '[.[] | select($i == "all" or .name == $i)]' <<<"$ALL")" ;;
             *)
@@ -273,7 +303,9 @@ jobs:
     name: Gitops PR
     needs: build
     # always(): one image failing its CVE gate must not stop the other's pin.
-    if: always() && github.event_name != 'pull_request' && needs.build.result != 'skipped'
+    if: >-
+      (github.event_name != 'schedule' || (vars.PLATFORM_IMAGES_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')) &&
+      (always() && github.event_name != 'pull_request' && needs.build.result != 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Read-only GITHUB_TOKEN: the branch push and the PR are made with the GitOps App
@@ -328,7 +360,11 @@ jobs:
             fi
             for f in $files; do
               before="$(shasum "$f")"
-              sed -E -i "s#${host//./\\.}(:[A-Za-z0-9._-]+)?(@sha256:[0-9a-f]{64})?#${host}:${tag}@${digest}#g" "$f"
+              sed -E -i "s#${host//./\\.}(:[A-Za-z0-9._-]+(@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})#${host}:${tag}@${digest}#g" "$f"
+              sed -E -i \
+                -e "s#^( *[a-z]+: ).*( \# pin:${repo}:tag@digest)\$#\1\"${tag}@${digest}\"\2#" \
+                -e "s#^( *[a-z]+: ).*( \# pin:${repo}:tag)\$#\1\"${tag}\"\2#" \
+                -e "s#^( *[a-z]+: ).*( \# pin:${repo}:digest)\$#\1\"${digest}\"\2#" "$f"
               [ "$before" = "$(shasum "$f")" ] && continue
               changed+=("$f"); summary+=("${repo} -> ${tag}@${digest}")
             done
@@ -351,7 +387,9 @@ jobs:
           add-paths: |
             openbank-infra/gitops/**
           base: main
-          branch: chore/platform-images-${{ github.sha }}
+          # One standing branch for the weekly run: a newer refresh replaces the open PR instead of
+          # leaving an older one that would pin an older digest.
+          branch: chore/platform-images-${{ github.event_name == 'schedule' && 'weekly' || github.sha }}
           delete-branch: true
           commit-message: "chore(gitops): pin platform images built from ${{ github.sha }}"
           title: "chore(gitops): pin platform images @ ${{ github.sha }}"
@@ -362,8 +400,8 @@ jobs:
 
             ${{ steps.rewrite.outputs.summary }}
 
-            **Auto-merge is deliberately NOT armed** — these are the cluster IdP and the LLM
-            egress gateway. Merge after checking the rollout plan; ArgoCD syncs on merge.
+            **Auto-merge is deliberately NOT armed** — these are shared platform components (sign-in,
+            ingress, LLM gateway, error tracking). Merge after checking the rollout plan; ArgoCD syncs on merge.
 
             ## Linked issues
 

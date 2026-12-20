@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.1](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.24.0...sca-service-v0.24.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **sca:** require the customer step-up to revoke their device ([#19057](https://github.com/JiRaska/open-bank-oss/issues/19057)) ([a87a705](https://github.com/JiRaska/open-bank-oss/commit/a87a705598f3e3a31e9de4f662af7dcb30fb3273))
+
 ## [0.24.0](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.23.2...sca-service-v0.24.0) (2026-12-08)
 
 

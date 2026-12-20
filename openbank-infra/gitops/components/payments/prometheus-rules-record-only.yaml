@@ -2,16 +2,18 @@
 # ADR-0392 (#17821): record-only transactions refused by transaction-service.
 #
 # Signal: openbank_record_only_failures_total{producer,reason}, a counter with closed label sets
-# (producer in {interest, billing}; settlement deferred to #17837; reason in {journal_not_found, journal_not_posted,
-# ledger_unavailable, ledger_mismatch, producer_conflict, fact_mismatch,
+# (producer in {interest, billing, factoring}; settlement deferred to #17837; reason in {journal_not_found, journal_not_posted,
+# ledger_unavailable, producer_not_configured, ledger_mismatch, producer_conflict, fact_mismatch,
 # type_not_allowed, journal_not_owned, journal_origin_missing}). Every series is
 # registered at 0 when the pod boots, so `increase()` sees the FIRST failure as well; a series born
 # at 1 would be invisible to it.
 #
-# Terminal refusals (mismatch, conflicts) are dead-lettered by the producer at once: the posting
-# moved money and will never get a statement entry on its own, so any increase pages. Retryable
-# refusals (ledger 404/5xx, journal still PENDING) are retried by the producer's outbox with
-# backoff; one during a ledger deploy is expected, so that alert needs the condition to persist.
+# Terminal refusals (mismatch, conflicts) are final at once: interest and billing dead-letter the
+# command, factoring marks the operation as failed. The posting moved money and will never get a
+# statement entry on its own, so any increase pages. Retryable refusals (ledger 404/5xx, journal
+# still PENDING) are retried, by the outbox of interest and billing with capped attempts, by
+# factoring's workflow without a limit; one during a ledger deploy is expected, so that alert
+# needs the condition to persist.
 # Either way the unrecorded posting also stays visible to the #17819 postings-without-transaction
 # sweep.
 ---
@@ -43,13 +45,16 @@ spec:
             description: >-
               transaction-service refused a {{ $labels.producer }} record-only call with
               {{ $labels.reason }}. The journal is posted in the ledger and its customer will get no
-              statement entry for it; the producer has dead-lettered the command. Compare the
-              dead-lettered command with GET /api/v1/journals/{journalId} in ledger-service.
+              statement entry for it;
+              {{ if eq $labels.producer "factoring" }}factoring has marked the operation as failed and
+              waits for an operator. Compare that operation{{ else }}the producer has dead-lettered the
+              command. Compare the dead-lettered command{{ end }}
+              with GET /api/v1/journals/{journalId} in ledger-service.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
         - alert: RecordOnlyTransactionRetrying
           expr: |
             sum by (producer, reason) (
-              increase(openbank_record_only_failures_total{reason=~"journal_not_found|journal_not_posted|ledger_unavailable"}[15m])
+              increase(openbank_record_only_failures_total{reason=~"journal_not_found|journal_not_posted|ledger_unavailable|producer_not_configured"}[15m])
             ) > 0
           for: 30m
           labels:
@@ -61,8 +66,13 @@ spec:
             summary: "Record-only calls from {{ $labels.producer }} keep failing with {{ $labels.reason }}"
             description: >-
               For 30 minutes {{ $labels.producer }} record-only calls have been refused as retryable
-              ({{ $labels.reason }}). The producer's outbox is retrying; if ledger-service cannot
-              serve the journal it will dead-letter after its capped attempts.
+              ({{ $labels.reason }}).
+              {{ if eq $labels.producer "factoring" }}Factoring's workflow retries without a limit and
+              never dead-letters, so the records stay pending until the cause is corrected. For
+              producer_not_configured, correct
+              openbank.transaction.record-only.factoring-bindings.{{ else }}The producer's outbox is
+              retrying; if ledger-service cannot serve the journal it will dead-letter after its capped
+              attempts.{{ end }}
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
         - alert: RecordOnlyJournalOriginMissing
           # Not a refusal: the record was accepted because origin is not yet required. Expected to

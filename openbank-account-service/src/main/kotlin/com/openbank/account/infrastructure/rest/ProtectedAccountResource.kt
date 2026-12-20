@@ -47,7 +47,9 @@ import java.util.UUID
 /**
  * Back-office intake for Czech protected accounts (o.s.ř. §304c–§304e). Staff-only and human-only:
  * the debtor's request and the court's notice reach the bank through branch / data-box channels
- * and are keyed in by legal operations; no customer-edge route and no machine caller exists.
+ * and are keyed in by legal operations; no machine may call any route of this resource. The one
+ * machine that reads anything about protected accounts is customer-edge, and only the status of
+ * one party, through [PartyProtectionResource].
  *
  * Opening a protected account is maker-checker across the ADR-0397 legal-operations roles: intake or counsel
  * records the court notice, a legal officer proposes the opening, a legal approver — a third

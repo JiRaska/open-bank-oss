@@ -65,7 +65,7 @@ function platformExcludes(f: ImpactFacts | undefined, arch: string[]): boolean {
   return false
 }
 
-export function assessImpact(f: Pick<Finding, 'vulnId' | 'severity' | 'kev'>, places: Placement[], ix: ImpactIndex): Impact {
+export function assessImpact(f: Pick<Finding, 'vulnId' | 'severity' | 'kev' | 'unrated'>, places: Placement[], ix: ImpactIndex): Impact {
   const facts = ix.facts[f.vulnId]
   // Worst case per image: one loaded package of an image makes that image "in use".
   const perImage = new Map<string, Usage>()
@@ -93,9 +93,11 @@ export function assessImpact(f: Pick<Finding, 'vulnId' | 'severity' | 'kev'>, pl
   else if (f.kev || (exploited && verdict !== 'dormant')) priority = 1
   else if (verdict === 'dormant') priority = 4
   else if (verdict === 'unverified') priority = 3
+  // An unrated CVE is not a medium finding. The fold placeholder must not set the priority.
+  else if (f.unrated) priority = 3
   else if (verdict === 'affects' && exposed && f.severity === 'critical') priority = 1
   else priority = f.severity === 'medium' ? 3 : 2
-  return { verdict, priority, raised: priority === 1 && f.severity !== 'critical', kev: f.kev, epss, exposed, usage, facts: facts ?? null }
+  return { verdict, priority, raised: priority === 1 && (f.unrated || f.severity !== 'critical'), kev: f.kev, epss, exposed, usage, facts: facts ?? null }
 }
 
 /** Parse the published index; anything malformed means "no assessment", never "no impact". */
