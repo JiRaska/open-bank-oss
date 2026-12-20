@@ -212,7 +212,7 @@ RELEASE_SCOPE_MARK = "openbank-release-vex-scope-v1"
 RELEASE_DISPOSITION_MARK = "openbank-release-vex-disposition-v1"
 
 
-def load_runtime_queue(kev: dict[str, str], kev_only: bool) -> tuple[dict[str, list[str]] | None, datetime | None, set[str]]:
+def load_runtime_queue(kev: dict[str, str], kev_only: bool) -> tuple[dict[str, list[str]] | None, datetime | None, set[str], dict[str, str]]:
     """Runtime CVEs that need a triage issue, or None when the export is not in use.
 
     RUNTIME_FINDINGS_REQUIRED=true means a missing, stale or unreadable export fails the
@@ -225,17 +225,19 @@ def load_runtime_queue(kev: dict[str, str], kev_only: bool) -> tuple[dict[str, l
         if required:
             sys.exit("runtime findings export required but OPENBANK_VULN_FINDINGS is unset")
         print("::warning::runtime findings export not configured — triage stays on release VEX only")
-        return None, None, set()
+        return None, None, set(), {}
     try:
         findings, verified_since, present = load_runtime_findings(path)
     except FindingsError as exc:
         if required:
             sys.exit(f"runtime findings export unusable: {exc}")
         print(f"::warning::runtime findings export unusable ({exc}) — continuing without it")
-        return None, None, set()
+        return None, None, set(), {}
     queue = runtime_triage_queue(findings, set(kev), kev_only=kev_only)
     print(f"runtime findings: {len(findings)} CVEs, {len(queue)} queued")
-    return queue, verified_since, present
+    severity = {cve: ("critical" if finding.severity == "Critical" or (finding.severity == "Unknown" and (finding.score or 0) >= 9)
+                      else "high") for cve, finding in findings.items() if cve in queue}
+    return queue, verified_since, present, severity
 
 
 def merge_queue(release: dict[str, list[str]], runtime: dict[str, list[str]] | None) -> dict[str, list[str]]:
@@ -415,7 +417,7 @@ def kev_only(dry: bool) -> int:
         print("::error::KEV catalog unavailable: no escalation was attempted this hour")
         return 2
     existing = open_triage_issues()
-    runtime, _verified_since, _present = load_runtime_queue(kev, kev_only=True)
+    runtime, _verified_since, _present, _severity = load_runtime_queue(kev, kev_only=True)
     mapped, kev_tickets = runtime_keys(runtime or {}, existing, {}, kev)
     opened = 0
     if runtime:
@@ -592,7 +594,7 @@ def main() -> int:
     if not kev:
         print("::error::KEV catalog unavailable: full triage was not attempted")
         return 2
-    runtime, verified_since, present = load_runtime_queue(kev, kev_only=False)
+    runtime, verified_since, present, runtime_severity = load_runtime_queue(kev, kev_only=False)
     mapped, kev_tickets = runtime_keys(runtime or {}, existing, release_queue, kev)
     # Preserve pre-existing opaque runtime clocks after findings move into release evidence.
     if any(opaque_runtime(ticket) for ticket in existing):
@@ -609,11 +611,19 @@ def main() -> int:
     failures = 0
 
     # 1+2: ensure an issue per queued CVE
-    for cve, comps in sorted(raw_queue.items()):
+    # First creation on the runtime path must be cheap and urgent. The scanner
+    # already resolved severity; avoid hundreds of serial external lookups.
+    def triage_priority(item):
+        cve = item[0]
+        return (0 if cve in kev else 1 if runtime_severity.get(cve) == "critical" else 2, cve)
+
+    for cve, comps in sorted(raw_queue.items(), key=triage_priority):
         ticket = mapped.get(cve, cve)
         if ticket in existing:
             continue
-        sev = osv_severity(cve)
+        sev = osv_severity(cve) if cve in release_queue else runtime_severity.get(cve, "high")
+        if runtime_severity.get(cve) == "critical":
+            sev = "critical"
         kev_due = kev.get(cve)
         if kev_due is not None:
             # Actively exploited in the wild: triage at the critical SLA whatever the base

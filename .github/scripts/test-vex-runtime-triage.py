@@ -42,7 +42,7 @@ class RuntimeTriageTest(unittest.TestCase):
         issue = {"number": 1, "body": triage.RUNTIME_MARK, "created_at": "2026-01-01T00:00:00Z", "labels": [{"name": "severity:critical"}]}
         with patch.multiple(triage, TOKEN="test", triage_queue=lambda: ({}, True, {"with_bundle": [], "cve": {}}), open_triage_issues=lambda: {ticket: issue},
                             kev_catalog=lambda: {"CVE-2000-0002": "2026-01-01"}, sla_days=lambda: {"critical": 7, "high": 30},
-                            load_runtime_queue=lambda *_, **__: ({}, None, set())), patch.object(triage, "gh") as gh:
+                            load_runtime_queue=lambda *_, **__: ({}, None, set(), {})), patch.object(triage, "gh") as gh:
             self.assertEqual(triage.main(), 1)
             gh.assert_not_called()
 
@@ -67,6 +67,19 @@ class RuntimeTriageTest(unittest.TestCase):
             self.assertIn(triage.RELEASE_DISPOSITION_MARK, gh.call_args.args[2]["body"])
             self.assertIn("remediation obligation", gh.call_args.args[2]["body"])
             self.assertEqual(gh.call_args.args[1], "POST")
+
+    @patch.dict(os.environ, {"RUNTIME_TRIAGE_HMAC_KEY": "synthetic-test-secret-000000000000", "RUNTIME_FINDINGS_REQUIRED": "true"})
+    def test_runtime_queue_prioritizes_kev_then_critical_without_osv_roundtrips(self):
+        high, critical, kev = "CVE-2000-0001", "CVE-2000-0002", "CVE-2000-0003"
+        findings = {high: ["private/example"], critical: ["private/example"], kev: ["private/example"]}
+        with patch.multiple(triage, TOKEN="test", triage_queue=lambda: ({}, True, {"with_bundle": [], "cve": {}}),
+                            open_triage_issues=lambda: {}, kev_catalog=lambda: {kev: "2026-01-01"},
+                            sla_days=lambda: {"critical": 7, "high": 30},
+                            load_runtime_queue=lambda *_, **__: (findings, None, set(findings), {high: "high", critical: "critical", kev: "high"})), \
+                patch.object(triage, "open_issue") as opened, patch.object(triage, "osv_severity") as osv:
+            self.assertEqual(triage.main(), 0)
+            self.assertEqual([call.args[0] for call in opened.call_args_list], [kev, critical, high])
+            osv.assert_not_called()
 
 
 if __name__ == "__main__":
