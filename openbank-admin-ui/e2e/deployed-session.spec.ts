@@ -110,6 +110,19 @@ test.describe('deployed security posture', () => {
         const row = metrics.getByRole('row').filter({ has: page.getByRole('cell', { name: /^(Verification|Ověření)$/i }) })
         const cells = row.getByRole('cell')
         const verify = detail.remediation['30d'].verify
+        // Both locales render duration using the selected units and one decimal digit.
+        const locale = (await page.locator('html').getAttribute('lang')) === 'cs' ? 'cs-CZ' : 'en-GB'
+        const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
+        const expectedTime = (seconds: number | null) => {
+          if (seconds === null) return /Not measured|Neměřeno/i
+          if (seconds < 60) return `${format.format(seconds)} s`
+          if (seconds < 3600) return `${format.format(seconds / 60)} min`
+          if (seconds < 86400) return `${format.format(seconds / 3600)} h`
+          return `${format.format(seconds / 86400)} d`
+        }
+        await expect(cells.nth(1)).toHaveText(expectedTime(verify.medianSeconds))
+        await expect(cells.nth(2)).toHaveText(expectedTime(verify.p95Seconds))
+        await expect(cells.nth(3)).toHaveText(expectedTime(verify.maxSeconds))
         await expect(cells.nth(4)).toHaveText(String(verify.sampleCount))
         await expect(cells.nth(5)).toHaveText(String(verify.missingCount))
         await metrics.getByRole('combobox').selectOption('90d')
