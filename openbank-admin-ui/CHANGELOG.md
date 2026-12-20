@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.3.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.1...admin-ui-v6.3.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **admin-ui:** read rebuilt Apicurio pins and every PostgreSQL version ([#19603](https://github.com/JiRaska/open-bank-oss/issues/19603)) ([f8a03da](https://github.com/JiRaska/open-bank-oss/commit/f8a03da7e0d08f9f9d47a64bfafd8453ac78bd02))
+
 ## [6.3.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.0...admin-ui-v6.3.1) (2026-12-20)
 
 
