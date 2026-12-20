@@ -24,8 +24,9 @@ name: Platform images
 # and a multi-arch index would only add an amd64 image nothing can pull.
 #
 # REFRESH. Images marked `"refresh": true` change only distribution packages and libraries, so an
-# unchanged Dockerfile still yields a newer image over time. The weekly run rebuilds them; the
-# others move when their Dockerfile does.
+# unchanged Dockerfile still yields a newer image over time. The daily run rebuilds them.
+# An advisory watcher or an operator may request a specific image immediately via dispatch.
+# Dispatches rebuild current main and follow the same scan, signing and reviewed promotion path.
 #
 # DEPLOY. After a push the `gitops-pr` job rewrites the image reference in whichever
 # openbank-infra/gitops manifest already pins that repository to `<tag>@<digest>` and opens a
@@ -64,7 +65,9 @@ on:
       - e2e/mcp-harness/**
       - .github/workflows/platform-images.yml
   schedule:
-    - cron: "17 3 * * 1"
+    - cron: "17 3 * * *"
+  repository_dispatch:
+    types: [platform-image-refresh]
   workflow_dispatch:
     inputs:
       image:
@@ -77,7 +80,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: platform-images-${{ github.event_name }}-${{ github.ref }}
+  group: platform-images-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || inputs.image || github.event.client_payload.image || 'default' }}
   # A main push must finish: a cancelled run can leave a pushed-but-unattested image.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -90,7 +93,9 @@ env:
 jobs:
   plan:
     name: Plan
-    if: github.event_name != 'schedule' || (vars.PLATFORM_IMAGES_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')
+    if: >-
+      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'schedule' || (vars.PLATFORM_IMAGES_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -104,7 +109,7 @@ jobs:
         id: plan
         env:
           EVENT: ${{ github.event_name }}
-          INPUT_IMAGE: ${{ inputs.image }}
+          INPUT_IMAGE: ${{ inputs.image || github.event.client_payload.image }}
           BEFORE: ${{ github.event.before }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -124,8 +129,9 @@ jobs:
           case "$EVENT" in
             schedule)
               sel="$(jq -c '[.[] | select(.refresh == true)]' <<<"$ALL")" ;;
-            workflow_dispatch)
-              sel="$(jq -c --arg i "$INPUT_IMAGE" '[.[] | select($i == "all" or .name == $i)]' <<<"$ALL")" ;;
+            repository_dispatch|workflow_dispatch)
+              sel="$(jq -c --arg i "$INPUT_IMAGE" '[.[] | select($i == "all" or .name == $i)]' <<<"$ALL")"
+              [ "$(jq length <<<"$sel")" -gt 0 ] || { echo "::error::unknown platform image selection"; exit 1; } ;;
             *)
               base="${PR_BASE:-$BEFORE}"
               # A first push / force-push has no usable `before`: rebuild everything.
@@ -145,7 +151,9 @@ jobs:
           # version under the bare `<ver><suffix>` tag left that tag on the OLD digest and failed
           # "Tag attested image" (#14333). The version stays the tag's leading component, which is
           # what render-verify-keycloak-realm-import.sh reads.
-          build="${GITHUB_SHA::12}"
+          # Rebuilds can produce a new digest at the same commit, including retries.
+          # An immutable tag must identify the build attempt as well as its source.
+          build="${GITHUB_SHA::12}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           out='[]'
           for row in $(jq -c '.[]' <<<"$sel"); do
             ctx="$(jq -r .context <<<"$row")"; arg="$(jq -r .version_arg <<<"$row")"
@@ -285,7 +293,8 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/result"
           jq -n --arg repo "$IMAGE" --arg tag "$TAG" --arg digest "$DIGEST" \
-            '{repo: $repo, tag: $tag, digest: $digest}' > "$RUNNER_TEMP/result/${NAME}.json"
+            --arg context "$CONTEXT" \
+            '{repo: $repo, tag: $tag, digest: $digest, context: $context}' > "$RUNNER_TEMP/result/${NAME}.json"
           {
             echo "## ${IMAGE} pushed, signed and attested"
             echo ""
@@ -352,8 +361,14 @@ jobs:
           shopt -s nullglob
           for r in "$RUNNER_TEMP"/results/*.json; do
             repo="$(jq -r .repo "$r")"; tag="$(jq -r .tag "$r")"; digest="$(jq -r .digest "$r")"
+            context="$(jq -er .context "$r")"
+            # Never promote a build whose Docker context changed while it was running.
+            if ! git diff --quiet "$GITHUB_SHA" origin/main -- "$context"; then
+              echo "::warning::${repo} build source changed; a newer build must supply its pin"
+              continue
+            fi
             host="${ECR_REGISTRY}/${repo}"
-            files="$(grep -rlE "${host//./\\.}[:@]" openbank-infra/gitops || true)"
+            files="$(grep -rlE "${host//./\\.}[:@]|# pin:${repo}:" openbank-infra/gitops || true)"
             if [ -z "$files" ]; then
               echo "::notice::${repo}:${tag}@${digest} pushed; no gitops manifest pins ${repo} yet — the first pin is a reviewed human PR."
               continue
@@ -387,9 +402,9 @@ jobs:
           add-paths: |
             openbank-infra/gitops/**
           base: main
-          # One standing branch for the weekly run: a newer refresh replaces the open PR instead of
+          # One standing branch for scheduled refresh: a newer refresh replaces the open PR instead of
           # leaving an older one that would pin an older digest.
-          branch: chore/platform-images-${{ github.event_name == 'schedule' && 'weekly' || github.sha }}
+          branch: chore/platform-images-${{ github.event_name == 'schedule' && 'weekly' || format('{0}-run{1}', github.sha, github.run_id) }}
           delete-branch: true
           commit-message: "chore(gitops): pin platform images built from ${{ github.sha }}"
           title: "chore(gitops): pin platform images @ ${{ github.sha }}"
@@ -400,8 +415,9 @@ jobs:
 
             ${{ steps.rewrite.outputs.summary }}
 
-            **Auto-merge is deliberately NOT armed** — these are shared platform components (sign-in,
-            ingress, LLM gateway, error tracking). Merge after checking the rollout plan; ArgoCD syncs on merge.
+            Review the rollout plan and arm auto-merge after approval. Required CI and merge-train
+            checks still apply; ArgoCD syncs on merge. The owner may prioritize an urgent CVE.
+            Source build: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
             ## Linked issues
 
