@@ -9,6 +9,7 @@ import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import com.openbank.libs.domain.money.Money
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
+import com.openbank.sepa.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
@@ -17,6 +18,7 @@ import io.quarkus.test.junit.QuarkusTest
 import jakarta.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.catchThrowableOfType
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Instant
@@ -61,9 +63,10 @@ class SchemeGatewaySimulatorIT {
 
     @Test
     fun `submits a real pacs_008 over HTTP and accepts the ACSC response`() {
-        ClearingSimulatorWireMockResource.stubSettle()
+        val payment = payment()
+        ClearingSimulatorWireMockResource.stubSettle(payment)
 
-        val outcome = runBlocking { schemeGateway.submit(payment()) }
+        val outcome = runBlocking { schemeGateway.submit(payment) }
 
         assertThat(outcome.accepted).isTrue()
         assertThat(outcome.reasonCode).isNull()
@@ -77,12 +80,26 @@ class SchemeGatewaySimulatorIT {
 
     @Test
     fun `maps an RJCT response from the scheme to a rejected outcome`() {
-        ClearingSimulatorWireMockResource.stubReject("AC04")
+        val payment = payment()
+        ClearingSimulatorWireMockResource.stubReject("AC04", payment)
 
-        val outcome = runBlocking { schemeGateway.submit(payment()) }
+        val outcome = runBlocking { schemeGateway.submit(payment) }
 
         assertThat(outcome.accepted).isFalse()
         assertThat(outcome.reasonCode).isEqualTo("AC04")
+    }
+
+    @Test
+    fun `the same customer reference cannot correlate a status for another payment over HTTP`() {
+        val first = payment()
+        val second = payment()
+        ClearingSimulatorWireMockResource.stubSettle(first)
+
+        assertThat(runBlocking { schemeGateway.submit(first) }.accepted).isTrue()
+        val failure = catchThrowableOfType(SchemeGatewayUnavailableException::class.java) {
+            runBlocking { schemeGateway.submit(second) }
+        }
+        assertThat(failure.requestLeftThisProcess).isTrue()
     }
 
     // #13663: the payment type must reach the WIRE, not just the domain. Reads the body the real
@@ -99,9 +116,10 @@ class SchemeGatewaySimulatorIT {
 
     @Test
     fun `an SCT goes on the wire with service level SEPA and no local instrument`() {
-        ClearingSimulatorWireMockResource.stubSettle("E2E-IT-SCT-PTI")
+        val payment = payment(SepaPaymentType.SCT, "E2E-IT-SCT-PTI")
+        ClearingSimulatorWireMockResource.stubSettle(payment)
 
-        runBlocking { schemeGateway.submit(payment(SepaPaymentType.SCT, "E2E-IT-SCT-PTI")) }
+        runBlocking { schemeGateway.submit(payment) }
 
         assertThat(pmtTpInf(postedBody("E2E-IT-SCT-PTI")))
             .isEqualTo("<PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl></PmtTpInf>")
@@ -109,9 +127,10 @@ class SchemeGatewaySimulatorIT {
 
     @Test
     fun `an SCT_INST goes on the wire with service level SEPA and local instrument INST`() {
-        ClearingSimulatorWireMockResource.stubSettle("E2E-IT-INST-PTI")
+        val payment = payment(SepaPaymentType.SCT_INST, "E2E-IT-INST-PTI")
+        ClearingSimulatorWireMockResource.stubSettle(payment)
 
-        runBlocking { schemeGateway.submit(payment(SepaPaymentType.SCT_INST, "E2E-IT-INST-PTI")) }
+        runBlocking { schemeGateway.submit(payment) }
 
         assertThat(pmtTpInf(postedBody("E2E-IT-INST-PTI")))
             .isEqualTo("<PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl><LclInstrm><Cd>INST</Cd></LclInstrm></PmtTpInf>")

@@ -8,11 +8,14 @@ import com.openbank.libs.iso20022.ChargeBearer
 import com.openbank.libs.iso20022.CreditTransferInstruction
 import com.openbank.libs.iso20022.Iso20022ValidationResult
 import com.openbank.libs.iso20022.Iso20022Validator
+import com.openbank.libs.iso20022.Pacs002Builder
 import com.openbank.libs.iso20022.Pacs002Reader
 import com.openbank.libs.iso20022.Pacs008Builder
 import com.openbank.libs.iso20022.PaymentStatus
 import com.openbank.libs.iso20022.PaymentTypeInformation
+import com.openbank.libs.iso20022.ReceivedStatusReport
 import com.openbank.libs.iso20022.SettlementMethod
+import com.openbank.libs.xml.SecureXml
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
 import com.openbank.sepa.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.sepa.application.port.out.SchemeSubmissionOutcome
@@ -60,6 +63,7 @@ class SchemeGatewayAdapter(
     private val builder = Pacs008Builder()
     private val validator = Iso20022Validator.forSchema(Pacs008Builder.SCHEMA_RESOURCE)
     private val statusReader = Pacs002Reader()
+    private val statusValidator = Iso20022Validator.forSchema(Pacs002Builder.SCHEMA_RESOURCE)
     private val log = Logger.getLogger(SchemeGatewayAdapter::class.java)
 
     /**
@@ -75,12 +79,16 @@ class SchemeGatewayAdapter(
 
         val transmission = SchemeTransmission()
         return try {
-            val pacs008 = builder.build(instruction(payment, creditorAgentBic))
+            val instruction = instruction(payment, creditorAgentBic)
+            val pacs008 = builder.build(instruction)
             check(validator.validate(pacs008) is Iso20022ValidationResult.Valid) {
                 "rail built a non-conforming pacs.008 for payment ${payment.id}"
             }
-            val status = statusReader.read(self.submitWithResilience(pacs008, transmission))
-            check(status.originalEndToEndId == payment.endToEndId) {
+            val status = readSingleStatus(self.submitWithResilience(pacs008, transmission))
+            check(
+                status.originalMessageId == instruction.messageId &&
+                    status.originalEndToEndId == instruction.endToEndId,
+            ) {
                 "scheme response does not identify payment ${payment.id}"
             }
             when (status.status) {
@@ -104,6 +112,20 @@ class SchemeGatewayAdapter(
             )
             throw SchemeGatewayUnavailableException(ex, requestLeftThisProcess = mayHaveLeft)
         }
+    }
+
+    /** The rail submits one credit transfer and can only act on one schema-conforming status report. */
+    private fun readSingleStatus(xml: String): ReceivedStatusReport {
+        check(statusValidator.validate(xml) is Iso20022ValidationResult.Valid) { "non-conforming pacs.002" }
+        val document = SecureXml.parse(xml)
+        check(document.getElementsByTagNameNS(Pacs002Builder.NAMESPACE, "TxInfAndSts").length == 1) {
+            "scheme must return exactly one transaction status"
+        }
+        val messageName = document.getElementsByTagNameNS(Pacs002Builder.NAMESPACE, "OrgnlMsgNmId").item(0)?.textContent
+        check(messageName == Pacs008Builder.NAMESPACE.substringAfterLast(':')) {
+            "scheme response does not name a pacs.008 message"
+        }
+        return statusReader.read(xml)
     }
 
     // Resilience tuning constants (mirrors the established SanctionsScreeningAdapter values).
@@ -151,7 +173,8 @@ class SchemeGatewayAdapter(
         // is no scheme-supplied value date to carry, unlike SWIFT MT103's field 32A.
         val now = OffsetDateTime.now(ZoneOffset.UTC)
         return CreditTransferInstruction(
-            messageId = "MSG-${payment.endToEndId}".take(MAX_35),
+            // The customer reference may repeat; the full payment UUID in hex is unique and fits Max35Text.
+            messageId = payment.id.toString().replace("-", ""),
             creationDateTime = now,
             interbankSettlementDate = now,
             endToEndId = payment.endToEndId,
@@ -173,8 +196,6 @@ class SchemeGatewayAdapter(
     }
 
     internal companion object {
-        const val MAX_35 = 35
-
         /** Bounds the walk over a cause chain, which can be cyclic. */
         const val MAX_CAUSES = 20
 

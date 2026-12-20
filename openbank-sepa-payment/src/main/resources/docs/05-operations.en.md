@@ -213,7 +213,7 @@ Payment activities run on Temporal threads and read and write the database on a 
 
 ### One submission per payment (#19423)
 
-The activity commits `scheme_dispatched_at` before it calls the scheme. An attempt that finds it does not submit again. A final answer must identify the submitted payment by its original end-to-end ID. On acceptance, the same recorded dispatch time pins the booking clock and value date for the first write and any recovery.
+The activity commits `scheme_dispatched_at` before it calls the scheme. An attempt that finds it does not submit again. The outgoing message ID is the full payment UUID in hexadecimal, independent of the customer end-to-end ID. A final answer must be a valid pacs.002 with exactly one transaction, the matching `OrgnlGrpInf/OrgnlMsgId`, the original pacs.008 message name, and the matching `OrgnlEndToEndId`. The scheme gateway must support these original references before SEPA submissions are enabled. On acceptance, the same recorded dispatch time pins the booking clock and value date for the first write and any recovery.
 
 | What happened | Result |
 |---|---|

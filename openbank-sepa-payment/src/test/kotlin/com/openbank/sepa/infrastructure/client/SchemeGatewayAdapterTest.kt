@@ -6,6 +6,7 @@ package com.openbank.sepa.infrastructure.client
 
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.iso20022.Pacs002Builder
+import com.openbank.libs.iso20022.Pacs008Reader
 import com.openbank.libs.iso20022.PaymentStatus
 import com.openbank.libs.iso20022.PaymentStatusReport
 import com.openbank.sepa.application.port.out.SchemeGatewayUnavailableException
@@ -45,8 +46,11 @@ class SchemeGatewayAdapterTest {
     private val adapter = SchemeGatewayAdapter(client, ownBankBic = "OPBKCZ22", oidcClient = oidcClientInstance)
         .also { it.self = it }
 
-    private fun payment(creditorBic: String? = "BNPAFRPPXXX") = SepaPayment(
-        id = UUID.randomUUID(),
+    private val paymentId = UUID.randomUUID()
+    private val messageId = paymentId.toString().replace("-", "")
+
+    private fun payment(creditorBic: String? = "BNPAFRPPXXX", id: UUID = paymentId) = SepaPayment(
+        id = id,
         idempotencyKey = "idem-1",
         type = SepaPaymentType.SCT,
         status = SepaPaymentStatus.VALIDATED,
@@ -71,6 +75,8 @@ class SchemeGatewayAdapterTest {
         status: PaymentStatus,
         reason: String? = null,
         originalEndToEndId: String? = "E2E-0001",
+        originalMessageId: String? = messageId,
+        originalMessageNameId: String = "pacs.008.001.08",
     ): String = Pacs002Builder().build(
         PaymentStatusReport(
             messageId = "SIM-STS-1",
@@ -80,6 +86,8 @@ class SchemeGatewayAdapterTest {
             status = status,
             reasonCode = reason,
             additionalInfo = null,
+            originalMessageId = originalMessageId,
+            originalMessageNameId = originalMessageNameId,
         ),
     )
 
@@ -155,6 +163,55 @@ class SchemeGatewayAdapterTest {
     }
 
     @Test
+    fun `a legacy answer without original message id is held as possibly sent`() {
+        every { client.submitCreditTransfer(any(), any()) } returns
+            Uni.createFrom().item(pacs002(PaymentStatus.ACSC, originalMessageId = null))
+
+        assertThat(failure().requestLeftThisProcess).isTrue()
+        verify(exactly = 1) { client.submitCreditTransfer(any(), any()) }
+    }
+
+    @Test
+    fun `a report referring to the wrong original message type is held as possibly sent`() {
+        every { client.submitCreditTransfer(any(), any()) } returns
+            Uni.createFrom().item(pacs002(PaymentStatus.ACSC, originalMessageNameId = "pacs.009.001.08"))
+
+        assertThat(failure().requestLeftThisProcess).isTrue()
+        verify(exactly = 1) { client.submitCreditTransfer(any(), any()) }
+    }
+
+    @Test
+    fun `different payments sharing an end to end id send distinct message ids and reject a replayed answer`() {
+        val first = payment()
+        val second = payment(id = UUID.randomUUID())
+        val sent = mutableListOf<String>()
+        every { client.submitCreditTransfer(any(), capture(sent)) } returns
+            Uni.createFrom().item(pacs002(PaymentStatus.ACSC))
+
+        assertThat(runBlocking { adapter.submit(first) }.accepted).isTrue()
+        assertThat(failure(second).requestLeftThisProcess).isTrue()
+
+        val messages = sent.map(Pacs008Reader()::read)
+        assertThat(messages.map { it.endToEndId }).containsOnly(first.endToEndId)
+        assertThat(messages.map { it.messageId }).containsExactly(
+            first.id.toString().replace("-", ""),
+            second.id.toString().replace("-", ""),
+        )
+        verify(exactly = 2) { client.submitCreditTransfer(any(), any()) }
+    }
+
+    @Test
+    fun `a batch answer with two transaction statuses is held as possibly sent`() {
+        val single = pacs002(PaymentStatus.ACSC)
+        val transaction = single.substringAfter("<TxInfAndSts>").substringBefore("</TxInfAndSts>")
+        val batch = single.replace("</TxInfAndSts>", "</TxInfAndSts><TxInfAndSts>$transaction</TxInfAndSts>")
+        every { client.submitCreditTransfer(any(), any()) } returns Uni.createFrom().item(batch)
+
+        assertThat(failure().requestLeftThisProcess).isTrue()
+        verify(exactly = 1) { client.submitCreditTransfer(any(), any()) }
+    }
+
+    @Test
     fun `only a failure to connect proves that nothing was sent`() {
         val cases = mapOf(
             ProcessingException(ConnectException("refused")) to false,
@@ -200,8 +257,8 @@ class SchemeGatewayAdapterTest {
             .isInstanceOf(CancellationException::class.java)
     }
 
-    private fun failure(): SchemeGatewayUnavailableException =
+    private fun failure(payment: SepaPayment = payment()): SchemeGatewayUnavailableException =
         catchThrowableOfType(SchemeGatewayUnavailableException::class.java) {
-            runBlocking { adapter.submit(payment()) }
+            runBlocking { adapter.submit(payment) }
         }
 }

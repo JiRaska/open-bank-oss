@@ -57,6 +57,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.sql.DataSource
 
 /**
@@ -92,6 +93,7 @@ class SepaSchemeDispatchIT {
 
     private val submissions = AtomicInteger()
     private val bookings = AtomicInteger()
+    private val bookingAcceptedAt = AtomicReference<Instant>()
 
     // ---- a write that fails after the scheme answered ----
 
@@ -106,27 +108,50 @@ class SepaSchemeDispatchIT {
         assertThat(attempt(id, clock) { ACCEPTED }).isEqualTo(SepaPaymentStatus.COMPLETED)
         assertThat(column(id, "booking_first_due_at")).isEqualTo(column(id, "scheme_dispatched_at"))
         assertThat(bookings).hasValue(1)
+        assertThat(bookingAcceptedAt.get()).isEqualTo(claim)
     }
 
     @Test
     fun `a final scheme answer with no original end to end id leaves the claim held`() {
-        assertUncorrelatedAnswerHeld(null)
+        assertUncorrelatedAnswerHeld { Pacs002Builder().build(it.copy(originalEndToEndId = null)) }
     }
 
     @Test
     fun `a final scheme answer for another transfer leaves the claim held`() {
-        assertUncorrelatedAnswerHeld("another-transfer")
+        assertUncorrelatedAnswerHeld { Pacs002Builder().build(it.copy(originalEndToEndId = "another-transfer")) }
     }
 
-    private fun assertUncorrelatedAnswerHeld(originalEndToEndId: String?) {
+    @Test
+    fun `a final scheme answer without original message id leaves the claim held`() {
+        assertUncorrelatedAnswerHeld { Pacs002Builder().build(it.copy(originalMessageId = null)) }
+    }
+
+    @Test
+    fun `a final scheme answer for another message with the same customer reference leaves the claim held`() {
+        assertUncorrelatedAnswerHeld { Pacs002Builder().build(it.copy(originalMessageId = "another-message")) }
+    }
+
+    @Test
+    fun `a batch answer with a matching first transfer leaves the claim held`() {
+        assertUncorrelatedAnswerHeld {
+            val single = Pacs002Builder().build(it)
+            val transaction = single.substringAfter("<TxInfAndSts>").substringBefore("</TxInfAndSts>")
+            single.replace("</TxInfAndSts>", "</TxInfAndSts><TxInfAndSts>$transaction</TxInfAndSts>")
+        }
+    }
+
+    private fun assertUncorrelatedAnswerHeld(response: (PaymentStatusReport) -> String) {
         val id = validatedPayment()
-        val xml = Pacs002Builder().build(
+        val messageId = id.toString().replace("-", "")
+        val xml = response(
             PaymentStatusReport(
                 messageId = "uncorrelated-status",
                 creationDateTime = OffsetDateTime.now(ZoneOffset.UTC),
-                originalEndToEndId = originalEndToEndId,
+                originalEndToEndId = messageId,
                 originalTransactionId = null,
                 status = PaymentStatus.ACSC,
+                originalMessageId = messageId,
+                originalMessageNameId = "pacs.008.001.08",
             ),
         )
         val client = mockk<ClearingSimulatorClient> {
@@ -454,6 +479,7 @@ class SepaSchemeDispatchIT {
             settlementPort = object : SettlementPort {
                 override suspend fun settle(payment: SepaPayment, acceptedAt: Instant): SettlementOutcome {
                     bookings.incrementAndGet()
+                    bookingAcceptedAt.set(acceptedAt)
                     return SettlementOutcome(settled = true, transactionId = UUID.randomUUID())
                 }
             },

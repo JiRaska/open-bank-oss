@@ -181,7 +181,7 @@ Aktivity platby běží na vláknech Temporalu a s databází pracují na Vert.x
 
 ### Každá platba se odešle nejvýš jednou (#19423)
 
-Aktivita před voláním schématu uloží `scheme_dispatched_at`. Pokus, který tuto značku najde, platbu znovu neodešle. Konečná odpověď musí obsahovat původní end-to-end ID odeslané platby. Po přijetí platby schématem se hodiny bookingu a datum valuty řídí stejným uloženým okamžikem odeslání při prvním zápisu i při obnově.
+Aktivita před voláním schématu uloží `scheme_dispatched_at`. Pokus, který tuto značku najde, platbu znovu neodešle. Identifikátor odeslané zprávy je celé UUID platby v hexadecimálním zápisu, nezávislé na klientském end-to-end ID. Konečná odpověď musí být platný pacs.002 s právě jednou transakcí, odpovídajícím `OrgnlGrpInf/OrgnlMsgId`, názvem původní zprávy pacs.008 a `OrgnlEndToEndId`. Brána schématu musí tyto původní reference podporovat před povolením odesílání SEPA. Po přijetí platby schématem se hodiny bookingu a datum valuty řídí stejným uloženým okamžikem odeslání při prvním zápisu i při obnově.
 
 | Co se stalo | Výsledek |
 |---|---|
