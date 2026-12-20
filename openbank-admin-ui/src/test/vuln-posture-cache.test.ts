@@ -37,9 +37,9 @@ it('requires exact running image digests for complete closure evidence', () => {
   } })
   const coverage = (pods: unknown[]) => JSON.parse(execFileSync('python3', ['-c',
     `${script.split('if __name__')[0]}\npods, images = json.load(sys.stdin)\nprint(json.dumps(digest_coverage(pods, images)))`],
-  { input: JSON.stringify([pods, [{ image: ['r', 'i', 'same-tag', sha] }]]) }).toString())
-  expect(coverage([pod(`r/i@${sha}`)])).toEqual({ running: 1, scanned: 1, unknownDigest: 0, complete: true })
-  expect(coverage([pod(`r/i@${differentSha}`), pod('r/i:same-tag')])).toEqual({ running: 2, scanned: 0, unknownDigest: 1, complete: false })
+  { input: JSON.stringify([pods, [{ image: ['r', 'i', 'same-tag', sha], reportUpdatedAt: '2026-12-18T15:00:00Z' }]]) }).toString())
+  expect(coverage([pod(`r/i@${sha}`)])).toEqual({ running: 1, scanned: 1, unknownDigest: 0, complete: true, oldestReportAt: '2026-12-18T15:00:00Z' })
+  expect(coverage([pod(`r/i@${differentSha}`), pod('r/i:same-tag')])).toEqual({ running: 2, scanned: 0, unknownDigest: 1, complete: false, oldestReportAt: null })
   expect(coverage([]).complete).toBe(false)
 })
 const built = JSON.parse(build([report]))

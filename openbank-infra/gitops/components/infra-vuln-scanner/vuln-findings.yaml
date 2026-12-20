@@ -114,6 +114,14 @@ data:
         return match.group(1) if match else None
 
 
+    def scan_time(value):
+        try:
+            time = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return time.astimezone(timezone.utc) if time.tzinfo else None
+        except (AttributeError, ValueError):
+            return None
+
+
     def digest_coverage(pods, images):
         """Strict aggregate evidence: no tag equality and no missing runtime identity.
 
@@ -123,7 +131,14 @@ data:
         """
         scanned = {digest(item["image"][3]) for item in images}
         scanned.discard(None)
+        report_times = {}
+        for item in images:
+            identifier = digest(item["image"][3])
+            timestamp = scan_time(item.get("reportUpdatedAt"))
+            if identifier and timestamp and (identifier not in report_times or timestamp > report_times[identifier]):
+                report_times[identifier] = timestamp
         running = covered = unknown = 0
+        times = []
         for pod in pods:
             if pod["metadata"].get("namespace") in {"arc-runners", "kube-node-lease"}:
                 continue
@@ -138,17 +153,23 @@ data:
                         unknown += 1
                     elif identifier in scanned:
                         covered += 1
+                        if identifier in report_times:
+                            times.append(report_times[identifier])
+        complete = running > 0 and running == covered == len(times)
+        oldest = min(times).strftime("%Y-%m-%dT%H:%M:%SZ") if complete else None
         return {"running": running, "scanned": covered, "unknownDigest": unknown,
-                "complete": running > 0 and running == covered}
+                "complete": complete, "oldestReportAt": oldest}
 
 
     def build(items, now):
-        rows, images, titles, workloads = {}, {}, {}, []
+        rows, images, titles, workloads, report_times = {}, {}, {}, [], {}
+        all_ids = set()
         for item in items:
             meta, report = item["metadata"], item["report"]
             labels, artifact = meta.get("labels") or {}, report.get("artifact") or {}
             ids = set()
             for v in report.get("vulnerabilities") or []:
+                all_ids.add(v["vulnerabilityID"])
                 severity = SEVERITY.get(v["severity"])
                 if not severity:
                     continue
@@ -163,6 +184,9 @@ data:
                      artifact.get("tag") or "", artifact.get("digest") or "")
             # Findings are part of the key: two reports on one image may come from different databases.
             index = images.setdefault((image, steps), len(images))
+            timestamp = scan_time(report.get("updateTimestamp"))
+            if timestamp and (index not in report_times or timestamp > report_times[index]):
+                report_times[index] = timestamp
             name = labels.get("trivy-operator.resource.name") or (meta.get("annotations") or {}).get("trivy-operator.resource.name")
             kind = labels.get("trivy-operator.resource.kind")
             container = labels.get("trivy-operator.container.name")
@@ -173,7 +197,8 @@ data:
         if not workloads:
             raise SystemExit("no vulnerability reports: refusing to publish an empty posture")
         return {"version": 1, "generatedAt": now, "workloads": workloads, "rows": list(rows),
-                "images": [{"image": i, "findings": s} for i, s in images], "titles": titles}
+                "images": [{"image": i, "findings": s, "reportUpdatedAt": report_times[index].strftime("%Y-%m-%dT%H:%M:%SZ") if index in report_times else None}
+                           for (i, s), index in images.items()], "titles": titles, "allFindingIds": sorted(all_ids)}
 
 
     if __name__ == "__main__":
@@ -182,6 +207,7 @@ data:
         # Observe running images after the report list so a newly started digest cannot
         # be treated as covered by an earlier tag or workload report.
         data["digestCoverage"] = digest_coverage(pages("/api/v1/pods?limit=100"), data["images"])
+        data["generatedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         blob = gzip.compress(json.dumps(data, separators=(",", ":")).encode(), 9)
         if len(blob) > MAX_BYTES:
             raise SystemExit(f"{len(blob)} bytes do not fit the ConfigMap")
