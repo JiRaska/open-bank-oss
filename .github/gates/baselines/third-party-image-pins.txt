@@ -159,8 +159,6 @@
 1 openbank-infra/gitops/components/tax-reporting/tax-reporting-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/temporal/temporal-helmrelease.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/temporal/temporal-helmrelease.yaml|helm:spec.source.helm.server.image
-1 openbank-infra/gitops/components/temporal/temporal-namespace-reconcile.yaml|temporalio/admin-tools
-1 openbank-infra/gitops/components/temporal/temporal-namespace-registration.yaml|temporalio/admin-tools
 1 openbank-infra/gitops/components/tpp-registry/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/tpp-registry/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/tpp-registry/tpp-registry-service.yaml|openpolicyagent/opa
