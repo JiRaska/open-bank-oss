@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.3.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.0...admin-ui-v6.3.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **gitops:** adopt the remaining nginx edge hosts without moving DNS ([#19461](https://github.com/JiRaska/open-bank-oss/issues/19461)) ([8b56b34](https://github.com/JiRaska/open-bank-oss/commit/8b56b3474074a22eeb42ed7287af38f734ee0330))
+
 ## [6.3.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.2.0...admin-ui-v6.3.0) (2026-12-19)
 
 
