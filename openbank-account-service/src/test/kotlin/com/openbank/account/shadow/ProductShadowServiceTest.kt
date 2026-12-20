@@ -103,7 +103,16 @@ class ProductShadowServiceTest {
             finds++
             return rows[revisionId]
         }
-        override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
+
+        /** This many writes fail before the store works. */
+        var failStores = 0
+        override suspend fun store(copy: StoredRevisionIr): StoredRevisionIr {
+            if (failStores-- > 0) error("database down")
+            return rows.getOrPut(copy.revisionId) { copy }
+        }
+        override suspend fun firstDualRevisionNumber(productCode: String) =
+            rows.values.filter { it.mlDsa != null && it.identity?.productCode == productCode }
+                .minOfOrNull { it.identity!!.revisionNumber }
     }
 
     private fun service(
@@ -417,5 +426,51 @@ class ProductShadowServiceTest {
         }
         assertThat(outcome(withHalf = true)).isEqualTo("AGREED")
         assertThat(outcome(withHalf = false)).isEqualTo("VERIFICATION_FAILED")
+    }
+
+    /** ADR-0403 D5: the cutover comes from the stored copies, so a fresh pod (new service, new verifier) keeps it. */
+    @Test
+    fun `after a restart a later legacy-key revision of a dual product is still refused`() {
+        val legacy = HmacIrSigner(ShadowFixtures.SECRET.toByteArray(), "legacy")
+        val v2 = HmacIrSigner(ShadowFixtures.SECRET.toByteArray(), "v2")
+        val mlDsa = LocalMlDsaIrSigner("ml-dsa")
+        fun freshVerifier() = ConsumerIrSignatureVerifier(
+            mapOf("legacy" to legacy, "v2" to v2),
+            mapOf("ml-dsa" to mlDsa.publicKey),
+            setOf("v2"),
+            setOf("legacy"),
+        )
+        fun run(copies: Copies, number: Long, sign: (StoredRevisionIr) -> StoredRevisionIr): String {
+            val base = ShadowFixtures.opening()
+            val world = World(base.copy(pin = base.pin.copy(revisionNumber = number)))
+            val fetch = { id: String ->
+                val stored = ShadowFixtures.signed(id)
+                sign(stored.copy(identity = stored.identity!!.copy(revisionNumber = number)))
+            }
+            drain(service(world, fetch, freshVerifier(), copies))
+            return world.completed.values.single().outcome
+        }
+        val classicalOnly = { c: StoredRevisionIr -> c.copy(signature = legacy.sign(c.identity!!)) }
+        val store = Copies()
+
+        assertThat(run(Copies(), 2, classicalOnly)).isEqualTo("AGREED")
+        assertThat(
+            run(store, 1) { it.copy(signature = v2.sign(it.identity!!), mlDsa = mlDsa.signMlDsa(it.identity!!)) },
+        ).isEqualTo("AGREED")
+        assertThat(run(store, 2, classicalOnly)).isEqualTo("VERIFICATION_FAILED")
+    }
+
+    @Test
+    fun `after a failed write, a different second answer is verified itself and never stored`() {
+        val first = ShadowFixtures.opening()
+        val world = World(first, first.copy(accountId = UUID.randomUUID()))
+        val good = ShadowFixtures.signed(first.pin.revisionId.toString())
+        val forger = HmacIrSigner("another-secret-of-sufficient-length".toByteArray(), good.signature!!.keyId)
+        val answers = ArrayDeque(listOf(good, good.copy(signature = forger.sign(good.identity!!))))
+        val copies = Copies().apply { failStores = 1 }
+        drain(service(world, { answers.removeFirst() }, copies = copies))
+        assertThat(world.retried.values).containsExactly(ProductShadowService.TRANSIENT_FAILURE)
+        assertThat(world.completed.values.single().outcome).isEqualTo("VERIFICATION_FAILED")
+        assertThat(copies.rows).describedAs("an unverified copy is never stored").isEmpty()
     }
 }

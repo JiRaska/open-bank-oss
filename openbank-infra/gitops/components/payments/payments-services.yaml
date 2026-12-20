@@ -42,7 +42,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-transaction-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "f6d82ea8fd9372c5" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "d3e42ac696545c74" # transaction-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transaction-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-6c329fe3@sha256:31c7f948a0cc360d4f9ad78f353221ce1da6a6f23f0de54b623cdf2044ae0112
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-cb18417b@sha256:e85b152b8d2d42b9310bd83c5b77ea5997afdb1f56cfacc1932a61f894389a44
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -187,6 +187,11 @@ spec:
             # The Temporal client stays enabled; outbox dispatch stays paused until the separate re-enable.
             - name: OPENBANK_TRANSACTION_WORKER_ENABLED
               value: "false"
+            # ADR-0392: the exact pairs the sandbox factoring proof of concept may record: CREDIT on the
+            # synthetic seller account, DEBIT on the synthetic debtor account. While none is set,
+            # factoring gets a retryable 503. Change a pair only while no factoring accounting work is pending.
+            - name: OPENBANK_TRANSACTION_RECORD_ONLY_FACTORING_BINDINGS
+              value: "CREDIT:b0000000-0000-0000-0000-000000000001,DEBIT:b0000000-0000-0000-0000-000000000002"
             # OPA sidecar is deployed (ADR-0034 Phase 5, issue #266). AUTHZ_ENFORCE=true
             # enables the @Authorize HTTP interceptor to enforce decisions from
             # data.openbank.rest.allow. RBAC via OIDC remains the outer gate; OPA is the
@@ -246,7 +251,7 @@ spec:
         # @Authorize-annotated endpoints in transaction-service (transaction.*). Bundle
         # mounted from transaction-opa-bundle ConfigMap (gen-transaction-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -585,12 +590,14 @@ spec:
               value: temporal-frontend.temporal.svc.cluster.local:7233
             # ADR-0104 D3: build a real pacs.008 and submit it to the scheme gateway
             # (the in-namespace clearing-simulator). Same-namespace call, OIDC Bearer via
-            # the shared openbank-services client. Flag flipped ON for the sandbox e2e —
-            # money-path, four-eyes; fail-closed (gateway down ⇒ payment holds at VALIDATED).
+            # the shared openbank-services client. Money-path, four-eyes;
+            # fail-closed (gateway down ⇒ payment holds at VALIDATED).
+            # OFF until the release that claims a payment before sending it runs alone (#19423): an older
+            # pod ignores the claim, so a mixed canary or a rollback could send a payment twice.
             - name: CLEARING_SIMULATOR_URL
               value: http://clearing-simulator.payments.svc:8139
             - name: SEPA_SCHEME_SUBMISSION_ENABLED
-              value: "true"
+              value: "false"
             # ADR-0108: after clearing-simulator returns ACSC (PROCESSING), book the outbound
             # debit in transaction-service then advance to COMPLETED. Same namespace.
             - name: TRANSACTION_SERVICE_URL
@@ -660,7 +667,7 @@ spec:
         # all @Authorize-annotated endpoints in sepa-payment (sepaPayment.*).
         # Bundle mounted from sepa-payment-opa-bundle ConfigMap (gen-sepa-payment-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -863,7 +870,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-eb2607c9@sha256:bb5d673a6c7b00e0e35fbe03a540f6e11805b5adbdde73e00960789e59b4b4aa
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-d2bfe628@sha256:d0033e7a44c3a023e1cde23a7495c2538d4df8075e2516428616be5bdaab7a22
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -1066,7 +1073,7 @@ spec:
         # Bundle mounted from domestic-payment-opa-bundle ConfigMap
         # (gen-domestic-payment-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -1422,7 +1429,7 @@ spec:
         # all @Authorize-annotated endpoints in sepa-instant (sctInstPayment.*).
         # Bundle mounted from sepa-instant-opa-bundle ConfigMap (gen-sepa-instant-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -1745,7 +1752,7 @@ spec:
         # all @Authorize-annotated endpoints in clearing-service (clearingBatch.*).
         # Bundle mounted from clearing-opa-bundle ConfigMap (gen-clearing-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -2115,7 +2122,7 @@ spec:
         # endpoint). Bundle mounted from standing-order-opa-bundle ConfigMap
         # (gen-standing-order-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -2430,7 +2437,7 @@ spec:
         # card-issuance-service (card.*). Bundle mounted from card-issuance-opa-bundle
         # ConfigMap (gen-card-issuance-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -2721,7 +2728,7 @@ spec:
         # cardprocessing.* actions. Bundle from the card-processing-opa-bundle ConfigMap
         # (gen-card-processing-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -2859,7 +2866,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: settlement-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-settlement-service:sandbox-53fdd5d2@sha256:102fe0d834be8d6d6317a17aeb0d1ecccf53a37341d6db466b4bf011b23500bc
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-settlement-service:sandbox-1d0e8450@sha256:6fadbd8242d6a20faae4fdf8f3dd5e888e38e3e16efa7bf179c5088768f91705
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -3025,7 +3032,7 @@ spec:
         # the @Authorize-annotated endpoint in settlement-service (settlement.create).
         # Bundle mounted from settlement-opa-bundle ConfigMap (gen-settlement-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -3481,7 +3488,7 @@ spec:
         # all @Authorize-annotated endpoints in swift-service (swift.*). Bundle
         # mounted from swift-opa-bundle ConfigMap (gen-swift-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -3784,7 +3791,7 @@ spec:
         # OPA policy-decision sidecar (ADR-0034). Serves data.openbank.rest.allow for
         # vop.verify. Bundle mounted from vop-opa-bundle ConfigMap (gen-vop-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

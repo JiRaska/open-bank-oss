@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.2](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.10.1...domestic-payment-v1.10.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **domestic-payment:** never book an in-house transfer without its payee ([#19421](https://github.com/JiRaska/open-bank-oss/issues/19421)) ([65385b8](https://github.com/JiRaska/open-bank-oss/commit/65385b8e81f4471dcab5f212b9b73a0a57de2d85))
+
 ## [1.10.1](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.10.0...domestic-payment-v1.10.1) (2026-12-19)
 
 
