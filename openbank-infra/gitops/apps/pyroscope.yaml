@@ -31,6 +31,8 @@ spec:
         fullnameOverride: pyroscope
         pyroscope:
           replicaCount: 1
+          image:
+            tag: "1.21.0@sha256:751794786ee566c6b6200272546ba0200221c6c5660a03ca3b3b3d64d6b3d557"
           # On-demand observability node pool (ADR-0082) — survive spot reclamation.
           nodeSelector:
             workload: observability

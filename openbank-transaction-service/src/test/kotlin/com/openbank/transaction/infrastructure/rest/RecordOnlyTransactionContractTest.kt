@@ -46,10 +46,15 @@ class RecordOnlyTransactionContractTest {
     }
 
     @Test
-    fun `producers are exactly interest and billing, keyed by verified client id`() {
+    fun `producers are exactly interest billing and factoring, keyed by verified client id`() {
         assertThat(RecordOnlyProducer.ofClientId("openbank-interest")).isEqualTo(RecordOnlyProducer.INTEREST)
         assertThat(RecordOnlyProducer.ofClientId("openbank-billing")).isEqualTo(RecordOnlyProducer.BILLING)
-        assertThat(RecordOnlyProducer.entries).hasSize(2)
+        assertThat(RecordOnlyProducer.ofClientId("openbank-factoring")).isEqualTo(RecordOnlyProducer.FACTORING)
+        assertThat(RecordOnlyProducer.entries).containsExactly(
+            RecordOnlyProducer.INTEREST,
+            RecordOnlyProducer.BILLING,
+            RecordOnlyProducer.FACTORING,
+        )
         // Settlement deferred to #17837: its client id resolves to no producer, so it is refused (403).
         listOf("openbank-settlement", "openbank-edge", "openbank-services", "openbank-transaction", null, "").forEach {
             assertThat(RecordOnlyProducer.ofClientId(it)).describedAs("client %s", it).isNull()
@@ -139,7 +144,12 @@ class RecordOnlyTransactionContractTest {
             .containsExactly(RecordOnlyFailureReason.JOURNAL_ORIGIN_MISSING)
         assertThat(RecordOnlyErrorCode.entries.map { it.name }).noneMatch { it.contains("ORIGIN_MISSING") }
         assertThat(RecordOnlyFailureReason.entries.filter { it.isRefusal && it.retryable }.map { it.label })
-            .containsExactlyInAnyOrder("journal_not_found", "journal_not_posted", "ledger_unavailable")
+            .containsExactlyInAnyOrder(
+                "journal_not_found",
+                "journal_not_posted",
+                "ledger_unavailable",
+                "producer_not_configured",
+            )
     }
 
     @Test

@@ -17,7 +17,7 @@ Všechna čtení jsou autentizovaná — neexistuje **žádný `@PermitAll` endp
 
 ## Record-only — `POST /api/v1/transactions/record-only` (ADR-0392)
 
-Zapíše dokončenou transakci k účetnímu zápisu, který už je v ledgeru zaúčtovaný. Sama nic neúčtuje. Volat ji smějí jen služby interest a billing. Úplný popis je v `03-api.en.md`.
+Zapíše dokončenou transakci k účetnímu zápisu, který už je v ledgeru zaúčtovaný. Sama nic neúčtuje. Volat ji smějí jen služby interest, billing a factoring. Factoring smí zapsat jen syntetické účetní zápisy a jen pro nastavené dvojice účtu a typu. Úplný popis je v `03-api.en.md`.
 
 Pole `producer` v odpovědi a pole `code` v těle chyby mají otevřený výčet: nové hodnoty mohou přibýt bez nové hlavní verze API. Klient musí přijmout i `producer`, který nezná. U neznámého `code` se rozhodne podle HTTP stavu a pole `retryable`.
 
