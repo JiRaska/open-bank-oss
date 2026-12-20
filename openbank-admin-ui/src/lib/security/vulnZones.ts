@@ -21,7 +21,13 @@ export const ZONE_INDEX_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 export const AUDIENCES = ['customer', 'tool', 'edge'] as const
 /** Who a public workload serves: customers, our own staff, or everyone as the shared front door. */
 export type Audience = (typeof AUDIENCES)[number]
-export interface ZoneIndex { generatedAt: string; zones: Record<string, ZoneId>; audience?: Record<string, Audience> }
+export interface ProtectionCoverage {
+  acceptedHttpRoutes: number
+  blockingCorazaTargets: number
+  failClosedExtAuthTargets: number
+}
+export interface ZoneIndex { generatedAt: string; zones: Record<string, ZoneId>; audience?: Record<string, Audience>; protection?: ProtectionCoverage }
+export const PROTECTION_MAX_AGE_MS = 8 * 60 * 60 * 1000
 /** What a group of workloads carries. Zero findings means clean only with running === scanned. */
 export interface GroupPosture {
   counts: Record<Severity, number>
@@ -60,7 +66,10 @@ export function parseZoneIndex(raw: string, now = Date.now()): ZoneIndex | null 
     const entries = Object.entries(j.zones)
     if (entries.length === 0 || entries.some(([, z]) => !ZONE_IDS.includes(z))) return null
     const audience = Object.fromEntries(Object.entries(j.audience ?? {}).filter(([, a]) => AUDIENCES.includes(a)))
-    return { generatedAt: j.generatedAt, zones: j.zones, audience }
+    const p = j.protection
+    const protection = age <= PROTECTION_MAX_AGE_MS && p && [p.acceptedHttpRoutes, p.blockingCorazaTargets, p.failClosedExtAuthTargets].every(n => Number.isSafeInteger(n) && n >= 0)
+      && p.blockingCorazaTargets <= p.acceptedHttpRoutes && p.failClosedExtAuthTargets <= p.acceptedHttpRoutes ? p : undefined
+    return { generatedAt: j.generatedAt, zones: j.zones, audience, ...(protection ? { protection: { acceptedHttpRoutes: protection.acceptedHttpRoutes, blockingCorazaTargets: protection.blockingCorazaTargets, failClosedExtAuthTargets: protection.failClosedExtAuthTargets } } : {}) }
   } catch { return null }
 }
 
