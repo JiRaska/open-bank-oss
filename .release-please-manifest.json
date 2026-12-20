@@ -58,7 +58,7 @@
   "openbank-statement-service": "0.12.12",
   "openbank-swift-service": "0.14.4",
   "openbank-tpp-registry-service": "0.12.1",
-  "openbank-transaction-service": "2.5.5",
+  "openbank-transaction-service": "2.5.6",
   "openbank-vop-service": "0.5.6",
   "openbank-campaign-service": "0.42.6",
   "openbank-tax-reporting-service": "2.0.0",
