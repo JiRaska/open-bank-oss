@@ -33,7 +33,9 @@ RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X main.version=${PYRRA_VERSION}" \
       -o /out/pyrra
 # Guard: refuse a binary still built with the vulnerable stdlib.
-RUN go version /out/pyrra | grep -E 'go1\.(25\.(1[0-9]|[7-9])|[2-9][0-9])'
+# CVE-2025-68121 is fixed in 1.25.7 and 1.26.0. Anchor the whole version token:
+# an unanchored [2-9][0-9] matches the 25 in go1.25.0 and the 24 in go1.24.13.
+RUN go version /out/pyrra | grep -E 'go1\.25\.([7-9]|[1-9][0-9]+)$|go1\.(2[6-9]|[3-9][0-9])\.[0-9]+$'
 
 FROM docker.io/library/alpine:3.23.4@sha256:5b10f432ef3da1b8d4c7eb6c487f2f5a8f096bc91145e68878dd4a5019afde11
 RUN apk upgrade --no-cache
