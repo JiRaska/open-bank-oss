@@ -161,18 +161,38 @@ variable "karpenter_version" {
 variable "argocd_version" {
   description = "argo-cd Helm chart version."
   type        = string
-  # 10.9.2 = Argo CD v3.5.3 (tested on K8s 1.33-1.36). Chart 10.x defaults
+  # 10.20.12 = Argo CD v3.6.6. v3.5.3 still ships the KEV-affected libbrotli1
+  # (CVE-2026-111497); v3.6.6 carries the Ubuntu fix. Chart 10.x defaults
   # global.networkPolicy.create=true; main.tf pins it false (see there).
-  default = "10.9.2"
+  # Apply is a manual sandbox-platform dispatch: merging this pin does not
+  # roll the live control plane. Chart 10.13 adds a headless controller
+  # Service, 10.17 drops the helm.sh/chart pod label and rolls every Argo CD
+  # pod once, and 10.20 stops mounting the repo-server and Redis API token.
+  # This install has no repo-server plugin and no controller Service today.
+  default = "10.20.12"
 }
 
 variable "cnpg_version" {
-  description = "CloudNativePG operator Helm chart version (cnpg/cloudnative-pg; chart 0.29.1 = operator 1.30.1)."
+  description = "CloudNativePG operator Helm chart version (cnpg/cloudnative-pg; chart 0.29.2 = operator 1.30.2)."
   type        = string
   # 1.30.x supports Kubernetes 1.34-1.36; 1.29.x (1.33-1.35) is EOL 2026-09-29.
   # 1.30 is the LAST minor with in-tree `barmanObjectStore` backups (removed in
   # 1.31): moving past 1.30 requires the Barman Cloud plugin migration first.
-  default = "0.29.1"
+  # Chart 0.30.0 is operator 1.31.0 and must not be selected here.
+  # There is no upstream chart for operator 1.30.3; pin that patch with
+  # cnpg_operator_image_tag. Apply stays a manual sandbox-platform dispatch.
+  default = "0.29.2"
+}
+
+variable "cnpg_operator_image_tag" {
+  description = "CloudNativePG operator image tag. Chart 0.29.2 defaults to 1.30.2; 1.30.3 has no dedicated chart."
+  type        = string
+  # 1.30.2 rebuilt the operator Go binary (CVE-2026-78663). 1.30.3 is the
+  # current 1.30 patch. Merging this pin does not roll the operator; apply
+  # stays a manual sandbox-platform dispatch.
+  # 1.30.3 changes the chart default operand image to 19.0-system-trixie for
+  # clusters that name none; main.tf keeps POSTGRES_IMAGE_NAME explicit.
+  default = "1.30.3"
 }
 
 variable "arc_controller_version" {
@@ -360,10 +380,12 @@ variable "arc_reaper_idle_threshold_minutes" {
 variable "keda_http_add_on_version" {
   description = "KEDA HTTP add-on Helm chart version (kedacore/keda-add-ons-http). The add-on installs the interceptor and HTTPScaledObject CRD that enable T1 (HTTP → 0) scaling without a synchronous-caller 5xx — the interceptor parks the first request while the deployment scales 0 → 1. Required by ADR-0083 pilot (product-catalog T1)."
   type        = string
-  # 0.15.0: gcr.io/kubebuilder/kube-rbac-proxy sidecar removed (GCR defunct for this image);
-  # label selectors changed between 0.10 and 0.15 — requires uninstall+reinstall, not upgrade.
-  # 0.15.x is compatible with KEDA 2.19 per the upstream compatibility matrix.
-  default = "0.15.0"
+  # 0.16.0 is the chart that can run the 0.16.1 images. Those images move
+  # github.com/kedacore/keda/v2 to 2.21.1 and clear CVE-2026-77524, which the
+  # 0.15.0 and 0.16.0 images still carry. Chart 0.16.0 alone is not the fix:
+  # upstream did not re-release the chart for the patch, so images.tag must be
+  # 0.16.1. Apply is a manual sandbox-platform dispatch.
+  default = "0.16.0"
 }
 
 variable "arc_batch_max_runners" {

@@ -24,6 +24,23 @@ FROM ghcr.io/berriai/litellm:${LITELLM_VERSION}@sha256:625981c83410a3ea68eb06975
 # No `USER root` needed: the upstream image already builds and runs as root; the last line of
 # this file is what drops to uid 1000.
 
+# Distribution packages: upstream does not rebuild a released version, so take the current ones.
+# The base is Wolfi, a rolling distribution: an upgrade can move a library's major version, which
+# is why guard 2 below runs the Prisma engine instead of only looking at it.
+#
+# `apk upgrade` does not move a package the base pins by exact version in /etc/apk/world.
+# Measured on v1.104.0 (CVE-2026-91403): after upgrade, ca-certificates-bundle stayed at
+# 20260611-r1 because world still said `ca-certificates-bundle=20260611-r1`. Drop only that
+# pin, then upgrade the bundle. Leave the other exact pins (glibc, openssl, busybox) alone:
+# those hold the ABI that guard 2 checks. Do not hard-code the replacement version.
+# After `--no-cache`, `apk info -v` prints an empty version, so the guard reads the installed db.
+RUN apk upgrade --no-cache \
+    && sed -i '/^ca-certificates-bundle=/d' /etc/apk/world \
+    && apk add --no-cache --upgrade ca-certificates-bundle \
+    && ver=$(awk '/^P:ca-certificates-bundle$/{p=1;next} p&&/^V:/{print substr($0,3); exit}' /lib/apk/db/installed) \
+    && test -n "$ver" \
+    && test "$ver" != "20260611-r1"
+
 # PyJWT: v1.99.4 shipped 2.13.0 and this file force-installed a hashed 2.14.0 wheel for
 # CVE-2026-102268. Upstream v1.104.0 ships 2.15.0 in /app/.venv, so the override is gone; the
 # assertion below keeps the floor so a future base cannot silently regress below the fix.
@@ -67,5 +84,5 @@ assert found, f"no {platform.machine()} schema-engine under {root}"
 PY
 
 USER 1000:1000
-# Guard 2: the engine must be readable and executable by the runtime user, not only by root.
-RUN set -eux; for f in /opt/prisma/.cache/prisma/master/*/linux-*/schema-engine; do test -r "$f" && test -x "$f"; done
+# Guard 2: the engine must be readable by the runtime user and start on the upgraded libraries.
+RUN set -eux; for f in /opt/prisma/.cache/prisma/master/*/linux-*/schema-engine; do test -r "$f"; "$f" --version; done

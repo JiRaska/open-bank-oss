@@ -67,7 +67,7 @@ jobs:
       NET: mcp-net-${{ github.run_id }}
       KAFKA: mcp-kafka-${{ github.run_id }}
       # Same pinned image as perf-gate.yml (JVM build; tag is mutable, the digest is the identity).
-      KAFKA_IMAGE: docker.io/apache/kafka:4.2.0@sha256:9516fb7634bad307d17c33b589fde9023003b0cb761374f500002b980a3149b9
+      KAFKA_IMAGE: docker.io/apache/kafka:4.2.2@sha256:1213eb3943d551e5ed1fca7a4e109001cee35770b66a02a0c37a8964efe09b69
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

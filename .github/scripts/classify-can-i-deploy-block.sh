@@ -44,6 +44,14 @@
 #     resolve-can-i-deploy-selector.sh. Only (no + workflow_dispatch) is treated specially;
 #     see the NOT_ASKED note below.
 #
+#   HANDOFF_EVENT — the REAL trigger when the gate hands the selector `workflow_dispatch`
+#     semantics for a workflow_run (completed-CI handoff). The gate REFUSEs there for every
+#     probe answer that is not an exact/equivalent version, so (no|absent) + HANDOFF_EVENT=
+#     workflow_run is NOT_ASKED with handoff wording. For `no` that only changes the text; for
+#     `absent` it CHANGES THE CLASS from NO_CONTRACTS to NOT_ASKED (the gate never asked, and
+#     "the fix is a contract" is wrong for a refused contract-free service). Nothing outside
+#     this script and its test consumes NO_CONTRACTS. Without HANDOFF_EVENT nothing changes.
+#
 #   COUNTERPART_STATE / COUNTERPART_DETAIL — the caller's probe of the counterpart versions
 #     this verdict names, from probe-blocking-counterparts.sh (#3223):
 #       contentless → at least one of them carries NO pacts, so nothing can ever verify it
@@ -168,6 +176,15 @@ maybe_unproven() {
 #    verification failure the gate never observed. Keeping this first also makes the
 #    NOT_ASKED ⇔ REFUSE equivalence hold for ANY stdin, which is what the cross-product
 #    test in test-classify-can-i-deploy-block.sh asserts.
+# Completed-CI handoff (auto-deploy on workflow_run): the gate passes the selector the event
+# `workflow_dispatch` (dispatch semantics), so HANDOFF_EVENT=workflow_run is how this script
+# learns the refusal was NOT a manual dispatch. For `no` that changes the wording only; for
+# `absent` it changes the class (NO_CONTRACTS -> NOT_ASKED), because the gate refuses there too.
+if { [ "$PRESENT" = "no" ] || [ "$PRESENT" = "absent" ]; } && [ "$EVENT" = "workflow_dispatch" ] \
+   && [ "${HANDOFF_EVENT:-}" = "workflow_run" ]; then
+  emit NOT_ASKED "the contract gate was never asked about this commit — the deploy that follows Services CI has no exact or proven-equivalent pact version for ${SVC} at the commit CI built, so the gate REFUSEd rather than answer about a different commit. A service with no contracts at all is deployable here only when it is proven contract-free (no committed pact, green Services CI at that commit, no broker integration); otherwise deploy via the reconcile lane or publish a pact version"
+  exit 0
+fi
 if [ "$PRESENT" = "no" ] && [ "$EVENT" = "workflow_dispatch" ]; then
   emit NOT_ASKED "the contract gate was never asked about this commit — a manual dispatch of a sha with no published pact version for ${SVC}, so the selector REFUSEd rather than answer about a different commit (#3318). This is NOT self-clearing: services-ci is path-scoped, so a sha that did not touch ${SVC} never gains a version, and re-running the same dispatch cannot change that. Deploy the sha services-ci built for ${SVC} (the push/reconcile lane), or publish a pact version for this one"
   exit 0

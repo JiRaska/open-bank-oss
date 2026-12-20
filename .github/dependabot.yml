@@ -8,6 +8,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Prague"
+    # ADR-0409: patch bumps here merge without a human, so a new release waits a week for the
+    # ecosystem to notice a hijack. GitHub does not delay security updates. The minimum is
+    # enforced by .github/scripts/check-malicious-packages.py.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -61,6 +66,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Prague"
+    # ADR-0409: patch bumps here merge without a human, so a new release waits a week for the
+    # ecosystem to notice a hijack. GitHub does not delay security updates. The minimum is
+    # enforced by .github/scripts/check-malicious-packages.py.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
     labels:
       - "dependencies"
@@ -80,6 +90,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Prague"
+    # ADR-0409: patch bumps here merge without a human, so a new release waits a week for the
+    # ecosystem to notice a hijack. GitHub does not delay security updates. The minimum is
+    # enforced by .github/scripts/check-malicious-packages.py.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
