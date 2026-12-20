@@ -962,7 +962,7 @@ def owner_approval_valid(number: int, ref: str, app: dict | None) -> bool:
             and (app or {}).get(OWNER_APPROVAL_CONTEXT) == ("success", f"owner-approved PR #{number}"))
 
 
-APPROVAL_CHAIN_MAX = 16   # heads inspected for live withdrawal; never approval inheritance
+APPROVAL_CHAIN_MAX = 16   # heads inspected for a proven train update; any other commit stops the walk
 
 
 def approval_chain(git, base: str, head: str) -> list[str]:
@@ -972,10 +972,9 @@ def approval_chain(git, base: str, head: str) -> list[str]:
     parents, the second reachable from `base` (main brought in nothing but main), and its tree equal to
     the tree `git merge-tree --write-tree` computes from the two parents — conflict-free and with no
     edit smuggled into the merge. The walk stops at the first commit that is anything else (a push, a
-    hand-resolved conflict, a merge of a non-main branch), so only withdrawals on the verified
-    main-update chain are considered. Deterministic and local: commits are immutable, so the chain
-    is a git fact, not approval inheritance. Only the current head may supply an approval;
-    decisions on the walk are read live to preserve newer revocations (owner_decision)."""
+    hand-resolved conflict, a merge of a non-main branch). Deterministic and local: commits are
+    immutable, so the chain is a git fact. Approval carries only when every merge on that chain is
+    also the train App's verified update (owner_decision); a newer revocation still withdraws it."""
     chain, c = [head], head
     while len(chain) < APPROVAL_CHAIN_MAX:
         parents = git("rev-list", "--parents", "-n", "1", c, check=False).stdout.split()
@@ -1002,12 +1001,34 @@ def remember_approval_chain(gh, git, base: str, head: str) -> list[str]:
     return chain
 
 
-def owner_decision(gh, chain: list[str]) -> tuple[str, str] | None:
-    """Current-head approval only; a newer revoke on the proven main-update chain still withdraws it.
+def train_carried_chain(gh, chain: list[str]) -> bool:
+    """True only when every merge on `chain` is the train App's verified two-parent update.
 
-    An ancestor approval never grants admission or overrides a current-head decision. A fresh
-    current-head approval may supersede an older active revoke, but not a later one. As before,
-    each head contributes its latest authenticated decision, not superseded status history."""
+    `chain` is newest first. Missing or unreadable commit metadata fails closed, so a merge the
+    owner or another App made cannot carry an earlier approval.
+    """
+    if not isinstance(chain, list) or len(chain) < 2:
+        return False
+    for newer, older in zip(chain, chain[1:], strict=False):
+        try:
+            meta = gh.commit_meta(newer)
+        except Exception:
+            return False
+        if not hotfix_updater_commit(meta):
+            return False
+        parents = meta.get("parents") or []
+        if len(parents) != 2 or parents[0] != older:
+            return False
+    return True
+
+
+def owner_decision(gh, chain: list[str]) -> tuple[str, str] | None:
+    """Current-head decision wins. A proven train update may carry the approved first parent.
+
+    Carry-over needs the git chain (two parents, second on main, recomputed tree) and the train
+    App's verified merge. A foreign commit, a wrong first parent, a different tree, a hand-resolved
+    conflict, or a newer revoke still needs a fresh approval. A current-head decision is never
+    overridden by an ancestor. Each head contributes its latest authenticated decision."""
     current, revoke = None, None
     for sha in chain:
         rec = gh.app_status_latest(sha, OWNER_APPROVAL_CONTEXT)
@@ -1017,7 +1038,16 @@ def owner_decision(gh, chain: list[str]) -> tuple[str, str] | None:
             current = rec
         if rec[1] == "failure" and (revoke is None or rec[0] > revoke[0]):
             revoke = rec
-    decision = revoke if revoke and (current is None or revoke[0] > current[0]) else current
+    inherited = None
+    if current is None and train_carried_chain(gh, chain):
+        for sha in chain[1:]:
+            rec = gh.app_status_latest(sha, OWNER_APPROVAL_CONTEXT)
+            if rec is None or rec[1] != "success":
+                continue
+            if inherited is None or rec[0] > inherited[0]:
+                inherited = rec
+    base = current if current is not None else inherited
+    decision = revoke if revoke and (base is None or revoke[0] > base[0]) else base
     return (decision[1], decision[2]) if decision else None
 
 
@@ -10069,6 +10099,7 @@ class FakeGitHub:
         self.gate_records_by: dict = {}          # (sha, slug) -> --json records of a red shard; default: content
         self.pending_shas: set[str] = set()      # carrier heads whose CI is still running
         self.updates: list[int] = []             # update-branch calls, in order
+        self.updater_shas: set[str] = set()      # heads this fixture attributes to the train App
         self.update_refuse = False               # True: update-branch answers as GitHub does on a refusal
         self.notice_times: dict[str, str] = {}   # head -> when its notice was posted (statuses here have no clock)
         self.stuck_open: tuple = (None, None)    # the tracking issue: (number, body)
@@ -10115,7 +10146,15 @@ class FakeGitHub:
     def commit_parents(self, sha):
         return self.g("rev-list", "--parents", "-n", "1", sha).stdout.split()[1:]
     def head_arrived_at(self, sha, branch): return self.__dict__.get("arrivals", {}).get(sha)
-    def commit_meta(self, sha): return None
+    def commit_meta(self, sha):
+        parents = self.commit_parents(sha)
+        # Only a head the fixture recorded as the train's update carries App identity.
+        # Any other two-parent commit stays a foreign merge, so approval does not travel.
+        if sha in self.updater_shas and len(parents) == 2:
+            return {"parents": parents, "author_login": BRANCH_UPDATER_LOGIN,
+                    "committer_login": "web-flow", "verified": True}
+        return {"parents": parents, "author_login": "someone",
+                "committer_login": "someone", "verified": False}
     def green_since(self, sha): return self.__dict__.get("green_at", {}).get(sha)
     def armed_since(self, n): return self.__dict__.get("armed_at", {}).get(n)
     def unverified(self, sha, guard):
@@ -10256,6 +10295,7 @@ class FakeGitHub:
         self.g("merge", "-q", "--no-edit", "main")
         self.g("checkout", "-q", "-f", "main")
         p["head"]["ref"], p["head"]["sha"] = br, self.g("rev-parse", br).stdout.strip()
+        self.updater_shas.add(p["head"]["sha"])
         self.updates.append(n)
         return True
 
@@ -12759,6 +12799,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.comments.clear()
                 gh.statuses.clear()
                 gh.updates.clear()
+                gh.updater_shas.clear()
                 # Also per-scenario, so no scenario inherits another's (a shard skips scenarios, #17006).
                 gh.reruns.clear()
                 gh.stuck_writes.clear()
@@ -12820,8 +12861,8 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 reset()
             _sc = _scenario(3)
 
-            # Every new head needs its own approval, including a pure main update. Topology still
-            # bounds inherited revocations; it never grants approval. Negative cases first.
+            # A proven train update may carry the approval of its first parent. Any other commit,
+            # and a newer revoke, still needs a fresh approval. Negative cases first.
             def owner_updated(case):
                 """Approve #70 on H, move main, then give the PR head H' per `case`."""
                 gh.add_pr(70, "codex/owner-feature", "2026-01-01")
@@ -12862,6 +12903,10 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.g("worktree", "remove", "--force", wt)
                 gh.g("branch", "-f", "codex/owner-feature", h1)
                 gh.prs[70]["head"]["sha"] = h1
+                # The clean case, and the content-negative merges, are the train's own update.
+                # A later ordinary commit or a re-made push is not.
+                if case not in ("extra", "force-push"):
+                    gh.updater_shas.add(h1)
                 if case == "revoke":   # revoked on H after the train moved the PR to H'
                     gh.post_status(h0, "failure", "owner-revoked PR #70", OWNER_APPROVAL_CONTEXT)
                 return h0, h1
@@ -12877,10 +12922,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 check("owner chain: the clean update is a main-only merge of H",
                       remember_approval_chain(gh, Git(clone("chain")), gh.main_sha(), h1)[:2] == [h1, h0])
                 drain()
-                check("owner chain: approval on H does not cover a clean update merge with main", gh.merged == [], str(gh.merged))
-                gh.post_status(h1, "success", "owner-approved PR #70", OWNER_APPROVAL_CONTEXT)
-                drain()
-                check("owner chain: fresh approval on updated H merges through the normal lane", gh.merged == [70], str(gh.merged))
+                check("owner chain: approval on H covers a clean train update merge with main", gh.merged == [70], str(gh.merged))
                 reset()
             _sc = _scenario(4)
             if _sc:
