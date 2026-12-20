@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.1](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.53.0...ledger-service-v1.53.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **ledger:** bind factoring journals to configured synthetic accounts ([#19558](https://github.com/JiRaska/open-bank-oss/issues/19558)) ([0d06e02](https://github.com/JiRaska/open-bank-oss/commit/0d06e02f64079c53712c80ef2b6ebbf3a4dcd072))
+
 ## [1.53.0](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.52.2...ledger-service-v1.53.0) (2026-12-18)
 
 

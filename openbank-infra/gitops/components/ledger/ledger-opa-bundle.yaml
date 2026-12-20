@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: ledger-service
     app.kubernetes.io/part-of: ledger
   annotations:
-    openbank.tech/policy-checksum: "229365231397eda7"
+    openbank.tech/policy-checksum: "20cc89ad4b8c5524"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1315,6 +1315,16 @@ data:
     	input.action in {"ledger.restriction.inspect", "ledger.restriction.permit", "ledger.restriction.revoke"}
     }
 
+    # Factoring (sandbox) posts balanced funding and collection journals on its own Keycloak client
+    # `openbank-factoring` and reads a journal back -> ledger.create + ledger.read. Never reverse, list,
+    # trigger, replay, approve or close.
+    # Synthetic data only: account binding follows in ledger-service and must be in place before real use.
+    allowed_reasons contains "service-factoring-ledger-write" if {
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-factoring")
+    	input.action in {"ledger.create", "ledger.read"}
+    }
+
     allowed_reasons contains "service-clearing-ledger-post" if {
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-clearing")
@@ -1333,6 +1343,14 @@ data:
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-transaction")
     	input.action in {"ledger.create", "ledger.reverse"}
+    }
+
+    # Record-only producers delegate the already-posted journal check to transaction-service.
+    # Its own M2M identity therefore needs exactly ledger.read, never ledger.list or another write.
+    allowed_reasons contains "service-transaction-record-only-ledger-read" if {
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-transaction")
+    	input.action == "ledger.read"
     }
 
     allowed_reasons contains "service-settlement-ledger-post" if {
