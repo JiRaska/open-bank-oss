@@ -3,11 +3,7 @@
 # Format: `<count> <file>|<repository>` (host and tag omitted on purpose).
 # Ratchet: a new key or a higher count fails; when you pin a reference, lower/delete its line in the
 # SAME PR (a baselined key that shrank fails as STALE). Never raise a count to make the gate pass.
-1 openbank-infra/gitops/apps/alloy.yaml|alloy
-1 openbank-infra/gitops/apps/alloy.yaml|quay/prometheus-operator/prometheus-config-reloader
 1 openbank-infra/gitops/apps/ci-metrics-gateway.yaml|otel/opentelemetry-collector-contrib
-1 openbank-infra/gitops/apps/falco.yaml|falco
-1 openbank-infra/gitops/apps/falco.yaml|falcoctl
 1 openbank-infra/gitops/apps/kube-prometheus-stack.yaml|grafana
 1 openbank-infra/gitops/apps/kube-prometheus-stack.yaml|quay/prometheus/node-exporter
 1 openbank-infra/gitops/apps/loki.yaml|helm:spec.source.helm.valuesObject.loki.image
