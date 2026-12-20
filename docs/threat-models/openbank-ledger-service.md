@@ -1243,8 +1243,8 @@ this rule file but prohibits every machine it does not name, so neither grant re
 **Synthetic marking (the trust entry).** The factoring client marks every request synthetic. The entry
 makes the Ledger book its journals as synthetic, outside the regulatory aggregates.
 
-This is for synthetic data only, in the sandbox. Binding factoring's journals to synthetic accounts in
-ledger-service follows in a separate change and must be in place before any real use. The entry is an
+This is for synthetic data only, in the sandbox. The next entry binds factoring's journals to synthetic
+accounts in ledger-service. The trust entry is an
 exception with an end date: `check-synthetic-customer-identity.py` admits the name in
 `ledger-service.yaml` only, refuses it in every other manifest, and fails after that date until the
 name is removed, bound or consciously renewed. The second ledger instance (pension company) sets no
@@ -1254,6 +1254,34 @@ trusted principals.
 terms as every other admitted caller.
 
 **Information disclosure.** `ledger.read` carries no ownership condition, as for settlement and treasury.
-The account binding above is the place to narrow it for factoring.
+The account binding is the place to narrow it for factoring.
 
 **Rollback.** Revert the rules, the trust entry and the caller declaration together. Posted journals stay.
+
+## 2026-12-18 — Factoring journals bound to configured accounts (sandbox)
+
+**What changed.** `FactoringJournalBindings` runs before every journal posting. For the verified
+`openbank-factoring` client (`azp` and account name together) it requires a synthetic journal and, on
+each line with a `subAccountId`, a `SIDE:account` pair from `openbank.ledger.factoring-bindings`. A
+mismatch is HTTP 403, before anything is stored.
+
+**Fail-closed configuration.** With absent, blank or malformed configuration no factoring journal is
+accepted: the answer is a retryable HTTP 503, so a missing setting does not make factoring record an
+already posted journal as failed. Nothing else is affected. Malformed entries are logged as an ERROR at boot. The sandbox value
+holds two synthetic accounts and is set in the GitOps manifest of the bank ledger. The pension-company
+ledger sets none.
+
+**Repeated journals.** The check runs before the lookup of a stored journal, so a repeated request is
+decided by the setting valid now. Two cases therefore answer 403, which factoring treats as final, for a
+journal that is already posted: its pair was removed or changed afterwards, or the client is missing from
+`OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS`. Nothing is posted twice and the stored journal stays. Operator
+rule: before removing or changing a pair, make sure no factoring accounting work is pending.
+
+**Scope.** The check covers customer accounts only. General ledger lines, which have no `subAccountId`,
+are not checked. Reversal is not available to this client: `ledger_rest_ext.rego` does not grant it, and
+its rego test covers that. Reads are unchanged.
+
+**Other callers.** Their requests are not inspected by this check. Unit tests cover the generic, the
+synthetic and the attributed posting route.
+
+**Rollback.** Revert the code and the setting together. Posted journals stay.
