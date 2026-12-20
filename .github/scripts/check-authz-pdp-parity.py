@@ -97,6 +97,8 @@ NON_MODULE_IMAGES = {
                          "it has no src/main and therefore no @Authorize surface",
     "openbank-litellm": "our own build of the upstream LiteLLM gateway (openbank-infra/docker/litellm), "
                         "not a Quarkus module; it has no src/main and therefore no @Authorize surface",
+    "openbank-pyrra": "our own rebuild of upstream Pyrra (openbank-infra/docker/pyrra), "
+                      "not a Quarkus module; it has no src/main and therefore no @Authorize surface",
     "openbank-pricing-service": "code lives in JiRaska/openbank-pricing (adopted under GitOps "
                                 "2026-09-28, openbank-pricing#1); its @Authorize coverage is a "
                                 "code-review follow-up in docs/threat-models/openbank-pricing-service.md",

@@ -92,7 +92,6 @@
 1 openbank-infra/gitops/components/observability/cronjob-rum-attribute-audit.yaml|curlimages/curl
 1 openbank-infra/gitops/components/observability/holmes-rca.yaml|library/python
 1 openbank-infra/gitops/components/observability/ntfy.yaml|binwiederhier/ntfy
-2 openbank-infra/gitops/components/observability/pyrra.yaml|pyrra-dev/pyrra
 1 openbank-infra/gitops/components/onboarding/onboarding-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/openbank-fetch-broker/fetch-broker.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/party/namespace.yaml|cloudnative-pg/postgresql
