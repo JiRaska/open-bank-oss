@@ -2,20 +2,22 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
 # developer.open-bank.tech on the shared Gateway (ADR-0324), the Gateway API translation
-# of ingress.yaml. This is step 1 of the three-step cutover used by the other hosts:
+# of ingress.yaml. Cutover is staged:
 #   1. this file — Certificate, ReferenceGrant, HTTPRoute held out of DNS, policy;
 #   2. the Gateway listener https-developer-portal, after the grant is live
 #      (a listener in the same sync as its grant left langfuse RefNotPermitted on 2026-10-03);
-#   3. DNS cutover, which moves the pending annotation from this route to the Ingress.
+#   3. Composer Coraza module loaded on the shared proxy (#19510, live);
+#   4. attach a route-scoped blocking WAF and prove SQLi/XSS on --resolve;
+#   5. DNS cutover, which moves the pending annotation from this route to the Ingress.
 #
 # DNS STAYS ON NGINX. The route carries
 # `external-dns.kubernetes.io/controller: gateway-api-cutover-pending`, so external-dns
 # keeps publishing the host from the Ingress. The Ingress remains the rollback.
 #
 # WAF. ingress.yaml enables ModSecurity + OWASP CRS in blocking mode. Envoy Gateway has
-# no native equivalent (ADR-0324). This route therefore does NOT cut DNS. Cutting over
-# before a WAF replacement is decided would drop that control. Rate limit, body cap,
-# timeouts and response headers are mapped; the WAF is the residual that blocks step 3.
+# no native equivalent (ADR-0324). waf-extension.yaml attaches blocking Coraza to THIS
+# route. Until --resolve proves the same SQLi/XSS blocks nginx returns, this route does
+# NOT cut DNS. Rate limit, body cap, timeouts and response headers are mapped.
 #
 # WHY ITS OWN CERTIFICATE. cert-manager runs with --enable-certificate-owner-ref, so
 # `developer-portal-tls` is owned by the Ingress. Deleting that Ingress after cutover
@@ -31,7 +33,8 @@
 #   limit-connections 20         -> no per-client connection limit on Envoy Gateway (same residual
 #                                   as the Phase 4 amendment for api.open-bank.tech)
 #   nginx default body 1m / 60s  -> BackendTrafficPolicy requestBuffer and requestTimeout
-#   enable-modsecurity / CRS     -> no mapping; DNS cutover waits on that decision
+#   enable-modsecurity / CRS     -> Coraza EnvoyExtensionPolicy on this route; the
+#                                   Composer module is already loaded; DNS waits
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate

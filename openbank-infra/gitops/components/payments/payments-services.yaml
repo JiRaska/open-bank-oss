@@ -42,7 +42,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-transaction-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "f6d82ea8fd9372c5" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "d3e42ac696545c74" # transaction-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -187,6 +187,11 @@ spec:
             # The Temporal client stays enabled; outbox dispatch stays paused until the separate re-enable.
             - name: OPENBANK_TRANSACTION_WORKER_ENABLED
               value: "false"
+            # ADR-0392: the exact pairs the sandbox factoring proof of concept may record: CREDIT on the
+            # synthetic seller account, DEBIT on the synthetic debtor account. While none is set,
+            # factoring gets a retryable 503. Change a pair only while no factoring accounting work is pending.
+            - name: OPENBANK_TRANSACTION_RECORD_ONLY_FACTORING_BINDINGS
+              value: "CREDIT:b0000000-0000-0000-0000-000000000001,DEBIT:b0000000-0000-0000-0000-000000000002"
             # OPA sidecar is deployed (ADR-0034 Phase 5, issue #266). AUTHZ_ENFORCE=true
             # enables the @Authorize HTTP interceptor to enforce decisions from
             # data.openbank.rest.allow. RBAC via OIDC remains the outer gate; OPA is the
@@ -865,7 +870,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-eb2607c9@sha256:bb5d673a6c7b00e0e35fbe03a540f6e11805b5adbdde73e00960789e59b4b4aa
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-d2bfe628@sha256:d0033e7a44c3a023e1cde23a7495c2538d4df8075e2516428616be5bdaab7a22
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -2861,7 +2866,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: settlement-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-settlement-service:sandbox-53fdd5d2@sha256:102fe0d834be8d6d6317a17aeb0d1ecccf53a37341d6db466b4bf011b23500bc
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-settlement-service:sandbox-1d0e8450@sha256:6fadbd8242d6a20faae4fdf8f3dd5e888e38e3e16efa7bf179c5088768f91705
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

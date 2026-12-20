@@ -21,15 +21,25 @@
 #      taint: in customer-edge, the declared canary clients; anywhere else, customer-edge's own
 #      service account, the one relay the edge forwards the taint through. Any other value lets
 #      a caller drop real activity out of the regulatory aggregates by sending one header.
+#      The value must be a literal in the container's `env`. One supplied through valueFrom,
+#      envFrom or a property file in an in-tree ConfigMap cannot be judged here, so it fails.
+#      One principal is trusted only until a date (LEDGER_DATED_PRINCIPALS), read as a UTC date: the
+#      entry is valid until that day ends in UTC.
 #
 # WHAT IT DOES NOT DO
 #   It reads the committed realm template and standalone transfer persona. The live realm is
 #   imported from Vault and provisioned by kcadm
 #   (ADR-0331 D5), so this gate cannot see the running Keycloak. ADR-0331's Delivery check is
 #   the live half.
+#   It also cannot see a property file mounted from a ConfigMap or Secret that is not in this tree.
+#   envFrom with such a source is a finding; a volume mount of one is NOT, because secret and
+#   certificate mounts look the same.
 #
 # Exit: 0 clean; 2 findings; prints SUBJECTS=<n>.
 import argparse
+import contextlib
+import datetime as dt
+import io
 import json
 import pathlib
 import sys
@@ -47,6 +57,9 @@ EDGE_MANIFEST_DIR = "openbank-infra/gitops/components/customer-edge"
 PREFIX = "openbank-synthetic-"
 SA_PREFIX = "service-account-"
 ENV_NAME = "OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS"
+PROPERTY_NAME = "openbank.synthetic.trusted-principals"
+# The last segment finds the property in nested YAML too, inside a ConfigMap value or not.
+PROPERTY_LEAF = "trusted-principals"
 # The one principal a downstream service may trust: customer-edge's M2M identity, which
 # forwards the taint only after its own trusted-principal decision (UpstreamClient, #12050).
 RELAY_PRINCIPALS = {"service-account-openbank-edge"}
@@ -58,6 +71,17 @@ RELAY_PRINCIPALS = {"service-account-openbank-edge"}
 # deliberately one name long and lives next to the ledger manifest it guards.
 LEDGER_MANIFEST = "openbank-infra/gitops/components/ledger/ledger-service.yaml"
 LEDGER_SEED_PRINCIPALS = {"service-account-openbank-synthetic-ledger-seed"}
+# Dated exceptions: principals ledger-service (and only ledger-service) may trust for a limited time.
+# Each needs `expires` (ISO date, last valid day) and `reason`. After that day this gate fails while the
+# manifest still names the principal: remove the name, bind it to synthetic accounts, or renew the date
+# in a reviewed change. A ::warning:: is printed on every run in the last EXPIRY_WARN_DAYS.
+LEDGER_DATED_PRINCIPALS = {
+    "service-account-openbank-factoring": {
+        "expires": "2027-01-31",
+        "reason": "synthetic data only, until ledger-service binds these journals to synthetic accounts",
+    },
+}
+EXPIRY_WARN_DAYS = 14
 FLOWS_OFF = ("standardFlowEnabled", "implicitFlowEnabled", "directAccessGrantsEnabled")
 
 
@@ -154,7 +178,92 @@ def _env_values(node):
             yield from _env_values(v)
 
 
-def check(root: pathlib.Path) -> tuple[list[str], int]:
+def indirect_declarations(root: pathlib.Path) -> list[str]:
+    """Ways to set the trust list whose value this gate cannot read. Each one is a finding."""
+    findings: list[str] = []
+    config_maps: set[tuple[str, str]] = set()
+    env_from: list[tuple[str, str, dict]] = []
+    for path in sorted(gatelib.rglob(root / GITOPS, "*.yaml")):
+        text = gatelib.read_text(path, errors="replace")
+        if not any(s in text for s in (ENV_NAME, PROPERTY_LEAF, "envFrom", "kind: ConfigMap")):
+            continue
+        rel = str(path.relative_to(root))
+        try:
+            docs = [d for d in gatelib.loads_all(text) if isinstance(d, dict)]
+        except Exception:  # trusted_declarations() reports the file when it names the variable
+            if ENV_NAME not in text:
+                findings.append(f"{rel}: unparseable, so its envFrom and property files cannot be cleared")
+            continue
+        for doc in docs:
+            namespace = str((doc.get("metadata") or {}).get("namespace", ""))
+            if doc.get("kind") == "ConfigMap":
+                config_maps.add((namespace, str((doc.get("metadata") or {}).get("name", ""))))
+            findings.extend(f"{rel}: {reason}" for reason in _indirect(doc))
+            env_from.extend((rel, namespace, source) for source in _env_from(doc))
+    for rel, namespace, source in env_from:
+        name = (source.get("configMapRef") or {}).get("name")
+        # A ConfigMap in this tree is searched above for the key; anything else is out of sight.
+        if source.get("prefix") or (namespace, str(name)) not in config_maps:
+            findings.append(f"{rel}: envFrom source {json.dumps(source, sort_keys=True)} cannot be read here, so it could set "
+                            f"{ENV_NAME}; use an unprefixed ConfigMap from this tree or explicit env entries")
+    return findings
+
+
+def _indirect(node):
+    if isinstance(node, dict):
+        is_env = node.get("name") == ENV_NAME
+        if is_env and not isinstance(node.get("value"), str):
+            yield f"{ENV_NAME} has no literal value (valueFrom or empty), so the gate cannot read whom it trusts"
+        for k, v in node.items():
+            if k == ENV_NAME or PROPERTY_LEAF in str(k):
+                yield f"{ENV_NAME} is set through a data key, not a literal env value"
+            elif not (is_env and k in ("name", "valueFrom")):
+                yield from _indirect(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _indirect(v)
+    elif isinstance(node, str) and any(
+        (ENV_NAME in line or PROPERTY_LEAF in line) and not line.lstrip().startswith("#") for line in node.splitlines()
+    ):  # a comment, such as one in an embedded policy, sets nothing
+        yield f"{ENV_NAME} is supplied indirectly, not as a literal env value"
+
+
+def _env_from(node):
+    if isinstance(node, dict):
+        yield from (s for s in node.get("envFrom") or [] if isinstance(s, dict))
+        for v in node.values():
+            yield from _env_from(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _env_from(v)
+
+
+def dated_exceptions(used: set[str], today: dt.date, entries: dict[str, dict]) -> tuple[list[str], list[str]]:
+    """(findings, warnings) about the dated exceptions the ledger manifest actually uses."""
+    findings: list[str] = []
+    warnings: list[str] = []
+    for name in sorted(used & entries.keys()):
+        entry = entries[name]
+        if not str(entry.get("reason") or "").strip():
+            findings.append(f"dated exception {name}: no reason")
+        try:
+            expires = dt.date.fromisoformat(str(entry.get("expires")))
+        except ValueError:
+            findings.append(f"dated exception {name}: expires must be YYYY-MM-DD, is {entry.get('expires')!r}")
+            continue
+        if today > expires:
+            findings.append(f"{LEDGER_MANIFEST}: the exception for {name} expired {expires}; remove the name, "
+                            "bind it to synthetic accounts, or renew the date in a reviewed change")
+        elif (expires - today).days <= EXPIRY_WARN_DAYS:
+            warnings.append(f"the exception for {name} expires {expires}; after that day this gate fails for every PR")
+    return findings, warnings
+
+
+def check(
+    root: pathlib.Path, today: dt.date | None = None, dated: dict[str, dict] | None = None,
+) -> tuple[list[str], int]:
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    dated = LEDGER_DATED_PRINCIPALS if dated is None else dated
     realm_path = root / REALM
     if not realm_path.is_file():
         return [f"{REALM}: missing — cannot check the synthetic identity"], 0
@@ -167,6 +276,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         findings.extend(persona_findings)
         canaries.update(persona_canaries)
     decls = trusted_declarations(root)
+    findings.extend(indirect_declarations(root))
     for rel, principals in decls:
         in_edge = rel.startswith(EDGE_MANIFEST_DIR + "/")
         in_ledger = rel == LEDGER_MANIFEST
@@ -174,8 +284,12 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             allowed = canaries
             role = "a declared openbank-synthetic-* client"
         elif in_ledger:
-            allowed = RELAY_PRINCIPALS | LEDGER_SEED_PRINCIPALS
-            role = "customer-edge's relay identity or the ledger fixture-seed identity (#14058)"
+            allowed = RELAY_PRINCIPALS | LEDGER_SEED_PRINCIPALS | dated.keys()
+            expiry_findings, warnings = dated_exceptions(set(principals), today, dated)
+            findings.extend(expiry_findings)
+            for w in warnings:
+                print(f"::warning::synthetic-customer-identity: {w}")
+            role = "customer-edge's relay identity, the ledger fixture-seed identity (#14058) or a dated exception"
         else:
             allowed = RELAY_PRINCIPALS
             role = "customer-edge's relay identity"
@@ -248,6 +362,9 @@ def self_test() -> int:
         ("ledger trusts the seed identity", "service-account-openbank-synthetic-ledger-seed", 0),
         ("ledger trusts a non-seed principal", "service-account-openbank-mcp-service", 1),
         ("downstream (wealth) trusts the seed identity", "service-account-openbank-synthetic-ledger-seed", 1),
+        ("ledger trusts the seed and factoring", "service-account-openbank-synthetic-ledger-seed,service-account-openbank-factoring", 0),
+        ("ledger trusts a name that only starts like factoring", "service-account-openbank-factoring-x", 1),
+        ("downstream (wealth) trusts factoring", "service-account-openbank-factoring", 1),
     ]
     failed = 0
     for name, client, user, edge_env, other_env, want in cases:
@@ -257,10 +374,67 @@ def self_test() -> int:
         ok = got == want
         failed += 0 if ok else 1
         print(f"  {'ok  ' if ok else 'FAIL'} {name}: {'finding' if got else 'clean'} (want {'finding' if want else 'clean'})")
+    # Pinned, so the cases do not change verdict when the real exception expires.
+    factoring = "service-account-openbank-factoring"
+    today = dt.date(2027, 1, 1)
     for name, ledger_env, want in ledger_cases:
         other_env = ledger_env if name.startswith("downstream") else None
         with tempfile.TemporaryDirectory() as d:
-            findings, _ = check(_tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, None, other_env, ledger_env))
+            findings, _ = check(_tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, None, other_env, ledger_env), today)
+        got = 1 if findings else 0
+        ok = got == want
+        failed += 0 if ok else 1
+        print(f"  {'ok  ' if ok else 'FAIL'} {name}: {'finding' if got else 'clean'} (want {'finding' if want else 'clean'})")
+    good = {"expires": "2027-01-31", "reason": "r"}
+    for name, entry, day, trusts, want, want_warning in (
+        ("dated exception, valid", good, "2027-01-16", factoring, 0, False),
+        ("dated exception, 14 days left warns", good, "2027-01-17", factoring, 0, True),
+        ("dated exception, last valid day warns", good, "2027-01-31", factoring, 0, True),
+        ("dated exception, expired", good, "2027-02-01", factoring, 1, False),
+        ("dated exception, expired but the name is gone", good, "2027-02-01", relay_ok, 0, False),
+        ("dated exception without an expiry", {"reason": "r"}, "2027-01-01", factoring, 1, False),
+        ("dated exception with a malformed expiry", {**good, "expires": "soon"}, "2027-01-01", factoring, 1, False),
+        ("dated exception without a reason", {"expires": "2027-01-31"}, "2027-01-01", factoring, 1, False),
+        ("the committed exception, valid", LEDGER_DATED_PRINCIPALS[factoring], "2027-01-01", factoring, 0, False),
+    ):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(out):
+            root = _tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, None, None, trusts)
+            findings, _ = check(root, dt.date.fromisoformat(day), {factoring: entry})
+        ok = len(findings) == want and ("::warning::" in out.getvalue()) == want_warning
+        failed += 0 if ok else 1
+        print(f"  {'ok  ' if ok else 'FAIL'} {name}: {findings or 'clean'}")
+    # The value must be readable: every indirect way to set it is a finding.
+    config_map = "kind: ConfigMap\nmetadata: {name: cm, namespace: wealth}\ndata:\n"
+    pod = "\n---\nkind: Deployment\nmetadata: {name: w, namespace: wealth}\nspec:\n  containers:\n  - name: c\n"
+    from_cm = pod + "    envFrom: [{configMapRef: {name: cm}}]\n"
+    indirect_cases = [
+        ("literal relay value", f"{pod}    env: [{{name: {ENV_NAME}, value: {relay_ok}}}]\n", 0),
+        ("value from a Secret key", f"{pod}    env: [{{name: {ENV_NAME}, valueFrom: {{secretKeyRef: {{name: s, key: k}}}}}}]\n", 1),
+        ("value from a ConfigMap key", f"{pod}    env: [{{name: {ENV_NAME}, valueFrom: {{configMapKeyRef: {{name: s, key: {ENV_NAME}}}}}}}]\n", 1),
+        ("name without any value", f"{pod}    env: [{{name: {ENV_NAME}}}]\n", 1),
+        ("envFrom an in-tree ConfigMap without the key", f"{config_map}  OTHER: x{from_cm}", 0),
+        ("envFrom an in-tree ConfigMap with the key", f"{config_map}  {ENV_NAME}: {relay_ok}{from_cm}", 1),
+        ("envFrom a ConfigMap outside the tree", from_cm, 1),
+        ("envFrom a Secret", f"{config_map}  OTHER: x{pod}    envFrom: [{{secretRef: {{name: cm}}}}]\n", 1),
+        ("envFrom with a prefix", f"{config_map}  OTHER: x{pod}    envFrom: [{{prefix: A_, configMapRef: {{name: cm}}}}]\n", 1),
+        ("ConfigMap data key named as the variable", f"{config_map}  {ENV_NAME}: {relay_ok}\n", 1),
+        ("ConfigMap data key named as the property", f"{config_map}  {PROPERTY_NAME}: {relay_ok}\n", 1),
+        ("nested YAML inside a ConfigMap value",
+         f"{config_map}  application.yaml: |\n    openbank:\n      synthetic:\n        trusted-principals: {relay_ok}\n", 1),
+        ("variable name inside a ConfigMap value", f"{config_map}  app.env: |\n    {ENV_NAME}={relay_ok}\n", 1),
+        ("property in a resource that is not a ConfigMap",
+         f"kind: Custom\nmetadata: {{name: x, namespace: wealth}}\nspec:\n  settings:\n    {PROPERTY_NAME}: {relay_ok}\n", 1),
+        ("variable name only in a comment inside a ConfigMap value", f"{config_map}  p.rego: |\n    # see {ENV_NAME}\n    x := 1\n", 0),
+        ("property in a mounted file", f"{config_map}  override.properties: |\n    {PROPERTY_NAME}=alice\n", 1),
+    ]
+    for name, manifest, want in indirect_cases:
+        with tempfile.TemporaryDirectory() as d:
+            root = _tree(pathlib.Path(d), GOOD_CLIENT, GOOD_USER, None, None)
+            path = root / GITOPS / "components/wealth/deploy.yaml"
+            path.parent.mkdir(parents=True)
+            path.write_text(manifest)
+            findings, _ = check(root)
         got = 1 if findings else 0
         ok = got == want
         failed += 0 if ok else 1
