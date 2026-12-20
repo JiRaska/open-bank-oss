@@ -71,7 +71,6 @@
 1 openbank-infra/gitops/components/document-service/document-service-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/document-service/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/engagement/engagement-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/external-dns/external-dns.yaml|external-dns/external-dns
 1 openbank-infra/gitops/components/finops-scaledown/cronjob-scale-down.yaml|alpine/k8s
 1 openbank-infra/gitops/components/finops-scaledown/cronjob-scale-up.yaml|alpine/k8s
 1 openbank-infra/gitops/components/finrep/finrep-service.yaml|openpolicyagent/opa
