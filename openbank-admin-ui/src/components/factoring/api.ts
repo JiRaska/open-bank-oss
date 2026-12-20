@@ -15,7 +15,7 @@ export const factoringUrl = (path: string, query?: Record<string, string>) =>
 
 export type CommandResult<T> =
   | { ok: true; data: T }
-  | { ok: false; kind: 'refused' | 'forbidden' | 'signed_out' | 'unknown'; message: string | null }
+  | { ok: false; kind: 'refused' | 'forbidden' | 'signed_out' | 'unknown' | 'unverified'; message: string | null }
 
 export async function postCommand<T>(
   path: string, body: unknown, schema: z.ZodType<T>, idempotencyKey: string,

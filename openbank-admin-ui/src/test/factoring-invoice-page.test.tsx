@@ -21,6 +21,7 @@ const event = (type: string, n: number) => ({ id: String(n), type, actor: 'alice
 
 let operations: unknown[] | null
 let events: unknown[]
+let postResponse: unknown
 let posts: { path: string; key: string }[]
 
 async function show() {
@@ -36,12 +37,13 @@ const click = async (name: RegExp) => { fireEvent.click(screen.getByRole('button
 beforeEach(() => {
   vi.useFakeTimers()
   posts = []
+  postResponse = undefined
   events = [event('FUNDED', 1)]
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input)
     if (init?.method === 'POST') {
       posts.push({ path: url, key: (init.headers as Record<string, string>)['idempotency-key'] })
-      return new Response('', { status: 503 })
+      return postResponse === undefined ? new Response('', { status: 503 }) : Response.json(postResponse)
     }
     if (url.includes('/accounting-operations')) return operations ? Response.json(operations) : new Response('', { status: 500 })
     return Response.json(url.includes('/events') ? events : invoice)
@@ -81,6 +83,37 @@ describe('the invoice page', () => {
     await click(/Retry the booking|Zopakovat účtování/)
     expect(screen.getByText(/Have you checked the ledger and customer transaction records|Ověřili jste s účtárnou hlavní knihu i transakční evidenci/)).toBeInTheDocument()
     expect(posts).toHaveLength(0)
+  })
+
+  it('does not send a retry when the bookings cannot be verified after opening confirmation', async () => {
+    operations = [{ ...booking('a', 'FUNDING', 'FAILED'), failure: 'LEDGER_REFUSED:409' }]
+    await show()
+    await click(/Retry the booking|Zopakovat účtování/)
+    operations = null
+    await click(/Yes, confirm|Ano, potvrdit/)
+    expect(posts).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: /Retry the booking|Zopakovat účtování/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Match a payment|Přiřadit platbu/ })).toBeNull()
+  })
+
+  it('does not allow money actions when the first booking lookup fails', async () => {
+    operations = null
+    await show()
+    expect(screen.queryByRole('button', { name: /Match a payment|Přiřadit platbu/ })).toBeNull()
+    expect(screen.queryByText(/issued a credit note|Dodavatel vystavil dobropis/)).toBeNull()
+  })
+
+  it('reports the current failed state on replay of a retry with a lost response', async () => {
+    const failed = { ...booking('a', 'FUNDING', 'FAILED'), failure: 'LEDGER_REFUSED:409' }
+    operations = [failed]
+    await show()
+    const retry = async () => { await click(/Retry the booking|Zopakovat účtování/); await click(/Yes, confirm|Ano, potvrdit/) }
+    await retry()
+    postResponse = failed
+    await retry()
+    expect(posts[1].key).toBe(posts[0].key)
+    expect(screen.getByText(/Booking is still stopped by an error|Účtování je stále zastavené chybou/)).toBeInTheDocument()
+    expect(screen.queryByText(/running again|běží znovu/)).toBeNull()
   })
 
   it('retries with a new key once the history shows the lost retry ran', async () => {

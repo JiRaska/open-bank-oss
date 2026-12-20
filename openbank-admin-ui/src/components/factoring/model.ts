@@ -154,14 +154,19 @@ type Person = { actor: string | null; roles: string[] }
 export type Limits = Availability | 'loading' | 'failed'
 
 /** One sentence about now, one person, one button. The service still decides every command. */
+const lockedDateRefusal = /^LEDGER_REFUSED:409:(ACCOUNTING_DAY_CLOSED|ACCOUNTING_PERIOD_FROZEN|ACCOUNTING_YEAR_CLOSED)$/
+
 export function nextStep(
-  receivable: Receivable, accounting: Accounting | null, person: Person, t: Translate, limits?: Limits | null,
+  receivable: Receivable, accounting: Accounting | null, person: Person, t: Translate, limits?: Limits | null, accountingKnown = true,
 ): NextStep {
   const operator = t('operátor', 'an operator')
   const operate = hasPermission(person.roles, 'factoring:operate')
+  if (!accountingKnown) return {
+    tone: 'warning', who: operator, title: t('Stav účtování nelze ověřit', 'Booking state unavailable'),
+    text: t('Před dalším krokem obnovte stav účtování.', 'Refresh the booking state before taking another action.'),
+  }
   if (accounting?.status === 'FAILED') {
-    const refusalCode = accounting.failure?.split(':')[2]
-    if (refusalCode === 'ACCOUNTING_DAY_CLOSED' || refusalCode === 'ACCOUNTING_PERIOD_FROZEN' || refusalCode === 'ACCOUNTING_YEAR_CLOSED') {
+    if (!accounting.journalId && lockedDateRefusal.test(accounting.failure ?? '')) {
       return {
         tone: 'danger', who: t('účtárna', 'the accounting team'),
         title: t('Účtování vyžaduje zásah účtárny', 'The booking requires accounting intervention'),
@@ -244,6 +249,7 @@ export function nextStep(
 
 /** The short form of the next step for a list row. */
 export function rowHint(row: ReceivableRow, t: Translate): string {
+  if (row.accounting === undefined) return t('Stav účtování není dostupný', 'Booking state unavailable')
   if (row.accounting?.status === 'FAILED') return t('Ověřit účetní evidenci', 'Check the accounting records')
   if (row.accounting) return t('Účtuje se', 'Being booked')
   switch (row.receivable.status) {
@@ -265,6 +271,7 @@ export function parseAmount(input: string): string | null {
 
 /** The service explains a refusal in English; a known one is said in the officer's words. */
 export function refusalText(result: Extract<CommandResult<unknown>, { ok: false }>, t: Translate): string {
+  if (result.kind === 'unverified') return t('Stav účtování se změnil nebo jej nelze ověřit. Žádný požadavek nebyl odeslán.', 'The booking state changed or could not be verified. No request was sent.')
   if (result.kind === 'forbidden') return t('Na tento krok nemáte oprávnění.', 'You are not allowed to do this step.')
   if (result.kind === 'signed_out') return t('Přihlášení vypršelo. Přihlaste se znovu a krok zopakujte.', 'Your sign-in has expired. Sign in again and repeat the step.')
   if (result.kind === 'unknown') {
@@ -306,10 +313,10 @@ export function failureText(failure: string, t: Translate): { text: string; code
     ACCOUNTING_YEAR_CLOSED: t('Účetní rok tohoto zápisu je uzavřený. Obraťte se na účtárnu.', 'The accounting year of this entry is closed. Contact the accounting team.'),
   }
   const where = party === 'LEDGER' ? t('Hlavní kniha odmítla pokus o zápis', 'The ledger refused a posting attempt')
-    : party === 'TRANSACTION' ? t('Zápis v hlavní knize je, ale služba transakcí ho odmítla přidat na účet klienta', 'The entry is in the ledger, but the transaction service refused to add it to the customer account')
+    : party === 'TRANSACTION' ? t('Služba transakcí odmítla pokus o zápis. Transakce na účtu klienta už může existovat', 'The transaction service refused a recording attempt. A customer transaction may already exist')
       : party === 'FACTORING' ? t('Zápis neodpovídá současnému stavu faktury', 'The entry does not fit the current state of the invoice')
         : t('Příčinu neznáme', 'The cause is unknown')
-  const cause = reasons[code ?? ''] ?? (status === '401' || status === '403'
+  const cause = (lockedDateRefusal.test(failure) ? reasons[code ?? ''] : undefined) ?? (status === '401' || status === '403'
     ? t('Faktoring k tomu nemá oprávnění. Předejte to podpoře.', 'Factoring is not allowed to do it. Pass it on to support.')
     : t('Předejte to podpoře i s kódem níže.', 'Pass it on to support with the code below.'))
   return { text: `${where}. ${cause}`, code: failure }

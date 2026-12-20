@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { useCommand } from '@/components/factoring/api'
 import { receivableSchema, type Overview } from '@/components/factoring/contracts'
+import { MatchDrawer } from '@/components/factoring/MatchDrawer'
 import { Attention } from '@/components/factoring/PortfolioOverview'
 import { FactoringUnavailable } from '@/components/factoring/shared'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
@@ -68,5 +69,29 @@ describe('commands', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 401 })))
     const { result } = renderHook(() => useCommand())
     expect(await result.current('/receipts', {}, receivableSchema)).toMatchObject({ ok: false, kind: 'signed_out' })
+  })
+})
+
+
+describe('matching a payment', () => {
+  it('disables invoices without a booking state and checks again on confirmation', async () => {
+    const funded = { ...receivable, status: 'FUNDED' }
+    const payment = { id: 'r', externalId: 'Receipt-1', amount: '1.00', availableAmount: '1.00', allocatedAmount: '0.00', reservedAmount: '0.00', receivedAt: '2026-12-18T10:00:00Z' }
+    const send = vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST') throw new Error('unexpected POST')
+      if (String(input).includes('/accounting-operations')) return new Response('', { status: 503 })
+      return Response.json({ items: [
+        { receivable: { ...funded, id: 'unknown', invoiceNumber: 'Unknown' } },
+        { receivable: funded, accounting: null },
+      ], hasMore: false })
+    })
+    vi.stubGlobal('fetch', send)
+    render(<LanguageProvider><MatchDrawer payment={payment} onMatched={vi.fn()} onClose={vi.fn()} /></LanguageProvider>)
+    const unknown = await screen.findByRole('button', { name: /Unknown/ })
+    expect(unknown).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /[, ]A$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Yes, match|Ano, přiřadit/ }))
+    await waitFor(() => expect(screen.getByText(/No request was sent|Žádný požadavek nebyl odeslán/)).toBeInTheDocument())
+    expect(send.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
   })
 })

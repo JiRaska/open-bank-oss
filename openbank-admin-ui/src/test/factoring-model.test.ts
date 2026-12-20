@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest'
-import { RECEIVABLE_STATUSES, type Accounting, type Receivable } from '@/components/factoring/contracts'
-import { blockingAccounting, daysOverdue, daysText, eventFacts, eventLabel, failureText, lowerAmount, nextStep, parseAmount, refusalText, steps, subtractAmount } from '@/components/factoring/model'
+import { RECEIVABLE_STATUSES, receivableRowSchema, type Accounting, type Receivable } from '@/components/factoring/contracts'
+import { blockingAccounting, daysOverdue, daysText, eventFacts, eventLabel, failureText, lowerAmount, nextStep, parseAmount, refusalText, rowHint, steps, subtractAmount } from '@/components/factoring/model'
 import { hasPermission, pathAllowedByRoles } from '@/lib/auth/roles'
 
 const en = (_cs: string, text: string) => text
@@ -63,6 +63,11 @@ describe('next step of an invoice', () => {
         expect(next.text).toMatch(/check the accounting records/)
       }
     }
+    for (const failure of ['TRANSACTION_REFUSED:409:ACCOUNTING_DAY_CLOSED', 'LEDGER_REFUSED:422:ACCOUNTING_DAY_CLOSED', 'LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED_OTHER']) {
+      expect(nextStep(invoice(), { ...booking('FAILED'), failure }, eva, en).action).toBe('retry')
+      expect(failureText(failure, en).text).not.toMatch(/accounting day .* closed/)
+    }
+    expect(nextStep(invoice(), { ...booking('FAILED'), failure: 'LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED', journalId: 'ledger-journal' }, eva, en).action).toBe('retry')
     const failed = { ...booking('FAILED'), failure: 'LEDGER_REFUSED:422' }
     expect(nextStep(invoice({ status: 'FUNDED' }), failed, eva, en).action).toBe('retry')
   })
@@ -75,6 +80,16 @@ describe('next step of an invoice', () => {
     expect(next.text).toMatch(/Before retrying, check the ledger and customer transaction records/)
     expect(next.text).not.toContain('was not booked')
     expect(failureText(failed.failure, en).text).toMatch(/refused a posting attempt/)
+  })
+
+  it('blocks actions on unknown accounting data and distinguishes omitted list state from explicit null', () => {
+    for (const status of ['APPROVED', 'FUNDED'] as const) {
+      expect(nextStep(invoice({ status }), null, eva, en, null, false).action).toBeUndefined()
+      expect(nextStep(invoice({ status }), booking('FAILED'), eva, en, null, false).action).toBeUndefined()
+    }
+    const funded = invoice({ status: 'FUNDED' })
+    expect(rowHint(receivableRowSchema.parse({ receivable: funded }), en)).toMatch(/unavailable/)
+    expect(rowHint(receivableRowSchema.parse({ receivable: funded, accounting: null }), en)).toBe('Match a payment')
   })
 
   it('marks exactly one current step until the invoice is closed', () => {
@@ -107,7 +122,7 @@ describe('what the officer types and reads', () => {
 
   it('names the cause it knows and admits the one it does not', () => {
     expect(failureText('LEDGER_REFUSED:409:ACCOUNTING_DAY_CLOSED', en).text).toMatch(/accounting day .* closed/)
-    expect(failureText('TRANSACTION_REFUSED:422', en).text).toMatch(/entry is in the ledger.*support/)
+    expect(failureText('TRANSACTION_REFUSED:422', en).text).toMatch(/refused a recording attempt.*may already exist.*support/)
     expect(failureText('LEDGER_REFUSED:403', en).text).toMatch(/not allowed/)
     for (const old of ['Remote accounting refused: ClientWebApplicationException', '']) {
       expect(failureText(old, en)).toEqual({ text: expect.stringMatching(/cause is unknown/), code: old })

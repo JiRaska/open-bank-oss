@@ -55,13 +55,21 @@ function Invoice({ id }: { id: string }) {
   const [refreshes, setRefreshes] = useState(0)
   const [stale, setStale] = useState(false)
   const shown = useRef(false)
+  const request = useRef(0)
+  const [refreshing, setRefreshing] = useState(false)
 
   const load = useCallback(async () => {
+    const current = ++request.current
+    setRefreshing(true)
+    setConfirming(null)
+    setMatching(false)
     const [invoice, operations, events] = await Promise.all([
       getJson(factoringUrl(path), receivableSchema),
       getJson(factoringUrl(`${path}/accounting-operations`), accountingListSchema),
       getJson(factoringUrl(`${path}/events`), eventListSchema),
     ])
+    if (current !== request.current) return
+    setRefreshing(false)
     // One failed refresh must not wipe what the person is reading, nor stop the refreshing.
     if (!invoice.ok) { if (shown.current) setStale(true); else setUnavailable(invoice.kind); return }
     shown.current = true
@@ -79,9 +87,13 @@ function Invoice({ id }: { id: string }) {
     const free = await getJson(factoringUrl(`/facilities/${encodeURIComponent(invoice.data.facilityId)}/availability`, {
       debtorIco: invoice.data.debtorIco, invoiceValue: invoice.data.originalValue,
     }), availabilitySchema)
+    if (current !== request.current) return
     setLimits(free.ok ? free.data : 'failed')
   }, [path])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    const timer = setTimeout(() => { void load() }, 0)
+    return () => clearTimeout(timer)
+  }, [load])
 
   const blocking = blockingAccounting(data?.operations ?? [])
   const running = Boolean(blocking && blocking.status !== 'FAILED')
@@ -113,23 +125,44 @@ function Invoice({ id }: { id: string }) {
   if (!data) return <LoadingState label={t('Načítám fakturu', 'Loading the invoice')} />
 
   const { invoice, operations, events } = data
-  const next = nextStep(invoice, blocking, { actor: principalNameFromToken(auth.accessToken), roles: auth.roles }, t, limits)
+  const accountingKnown = operations !== null && !stale && !refreshing
+  const person = { actor: principalNameFromToken(auth.accessToken), roles: auth.roles }
+  const next = nextStep(invoice, blocking, person, t, limits, accountingKnown)
   const known = limits && typeof limits === 'object' ? limits : null
   const advance = known ? money(known.eligibleAdvance) : null
 
-  const finish = (result: CommandResult<unknown>, success: string) => {
+  const finish = (result: CommandResult<unknown>, success: string, tone: Notice['tone'] = 'success') => {
     setBusy(false)
     setConfirming(null)
     setRefreshes(0)
-    setNotice(result.ok ? { tone: 'success', text: success } : { tone: 'danger', text: refusalText(result, t) })
+    setNotice(result.ok ? { tone, text: success } : { tone: 'danger', text: refusalText(result, t) })
     void load()
   }
+  const verifyAccounting = async (expected: Accounting | null) => {
+    if (!accountingKnown) return false
+    const current = request.current
+    const result = await getJson(factoringUrl(`${path}/accounting-operations`), accountingListSchema)
+    if (current !== request.current || !result.ok) return false
+    const actual = blockingAccounting(result.data)
+    return expected === null ? actual === null : actual?.id === expected.id && actual.status === expected.status
+      && actual.failure === expected.failure && actual.journalId === expected.journalId
+  }
+  const unverified = { ok: false, kind: 'unverified', message: null } as const
   const run = async (action: Exclude<Action, 'allocate'>) => {
+    if (next.action !== action || !accountingKnown) return
     setBusy(true)
     setNotice(null)
+    if ((action === 'retry' || action === 'fund') && !await verifyAccounting(blocking)) { finish(unverified, ''); return }
     if (action === 'retry') {
       if (!blocking || next.action !== 'retry') { setBusy(false); setConfirming(null); return }
-      finish(await send(`/accounting-operations/${encodeURIComponent(blocking.id)}/retry`, {}, accountingSchema, events?.length), t('Účtování běží znovu.', 'The booking is running again.'))
+      const result = await send(`/accounting-operations/${encodeURIComponent(blocking.id)}/retry`, {}, accountingSchema, events?.length)
+      if (result.ok && result.data.status === 'FAILED') {
+        finish(result, t('Účtování je stále zastavené chybou. Ověřte aktuální stav s účtárnou.', 'Booking is still stopped by an error. Check the current state with the accounting team.'), 'danger')
+      } else if (result.ok && result.data.status === 'RECORDED') {
+        finish(result, t('Účtování je dokončeno.', 'Booking is complete.'))
+      } else {
+        finish(result, t('Účtování bylo předáno ke zpracování.', 'Booking was submitted for processing.'))
+      }
       return
     }
     const target = { verify: 'verification', approve: 'approval', fund: 'funding' }[action]
@@ -186,7 +219,7 @@ function Invoice({ id }: { id: string }) {
           </div>
         ) : next.action ? (
           <div className={css.actions}>
-            <button type="button" className="btn btn-primary" onClick={() => next.action === 'allocate' ? setMatching(true) : setConfirming(next.action ?? null)}>{labels[next.action]}</button>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => next.action === 'allocate' ? setMatching(true) : setConfirming(next.action ?? null)}>{labels[next.action]}</button>
           </div>
         ) : next.who && <p className={css.muted}>{t(`Tento krok dělá: ${next.who}.`, `Done by: ${next.who}.`)}</p>}
         {(stale || limits === 'failed' || (running && refreshes >= MAX_REFRESHES)) && <div><button type="button" className="btn btn-secondary btn-sm" onClick={refreshNow}>{t('Načíst znovu', 'Load again')}</button></div>}
@@ -219,8 +252,8 @@ function Invoice({ id }: { id: string }) {
         </section>
       </div>
 
-      {invoice.status === 'FUNDED' && operations && !stale && !blocking && auth.hasPermission('factoring:operate') && (
-        <CreditNote outstanding={invoice.outstandingValue} onSend={amount => send(`${path}/credit-notes`, { amount }, receivableSchema, operations.length)} onDone={result => finish(result, t('Dobropis je předaný k zaúčtování.', 'The credit note was sent for booking.'))} />
+      {invoice.status === 'FUNDED' && operations && accountingKnown && !blocking && auth.hasPermission('factoring:operate') && (
+        <CreditNote outstanding={invoice.outstandingValue} onSend={async amount => await verifyAccounting(null) ? send(`${path}/credit-notes`, { amount }, receivableSchema, operations.length) : unverified} onDone={result => finish(result, t('Dobropis je předaný k zaúčtování.', 'The credit note was sent for booking.'))} />
       )}
 
       <section className="card" aria-labelledby="factoring-bookings">
@@ -273,7 +306,7 @@ function Invoice({ id }: { id: string }) {
         )}
       </section>
 
-      {matching && <MatchDrawer invoice={invoice} onClose={() => setMatching(false)} onMatched={text => { setMatching(false); setRefreshes(0); setNotice({ tone: 'success', text }); void load() }} />}
+      {matching && next.action === 'allocate' && <MatchDrawer invoice={invoice} onClose={() => setMatching(false)} onMatched={text => { setMatching(false); setRefreshes(0); setNotice({ tone: 'success', text }); void load() }} />}
     </div>
   )
 }

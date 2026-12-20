@@ -7,9 +7,10 @@
 import { useState } from 'react'
 import { Drawer, EmptyState, LoadingState } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
-import { useCommand } from './api'
-import { allocationSchema, receiptPageSchema, receivablePageSchema, type Receipt, type Receivable } from './contracts'
-import { lowerAmount, refusalText, subtractAmount } from './model'
+import { getJson } from '@/lib/services/resourceClient'
+import { factoringUrl, useCommand } from './api'
+import { accountingListSchema, allocationSchema, receiptPageSchema, receivablePageSchema, type Receipt, type Receivable } from './contracts'
+import { blockingAccounting, lowerAmount, refusalText, subtractAmount } from './model'
 import { DrawerBody, FactoringUnavailable, NoticeCard, useFactoringFormat, type Notice } from './shared'
 import { usePagedList } from './usePagedList'
 import css from './factoring.module.css'
@@ -45,6 +46,12 @@ function useMatch(onMatched: Props['onMatched']) {
   const match = async (payment: Receipt, invoice: Receivable) => {
     setBusy(true)
     setNotice(null)
+    const operations = await getJson(factoringUrl(`/receivables/${encodeURIComponent(invoice.id)}/accounting-operations`), accountingListSchema)
+    if (!operations.ok || blockingAccounting(operations.data)) {
+      setBusy(false)
+      setNotice({ tone: 'danger', text: refusalText({ ok: false, kind: 'unverified', message: null }, t) })
+      return
+    }
     const result = await send(`/receipts/${encodeURIComponent(payment.id)}/allocations`, { receivableId: invoice.id, expectedAmount: lowerAmount(payment.availableAmount, invoice.outstandingValue) }, allocationSchema)
     setBusy(false)
     if (result.ok) {
@@ -107,7 +114,7 @@ function PaymentChoice({ invoice, onMatched }: { invoice: Receivable; onMatched:
         : (
           <ul id="factoring-payment-choice">
             {list.items.map(item => (
-              <Choice key={item.id} name={item.externalId} detail={t(`volných ${money(item.availableAmount)} z ${money(item.amount)}, zaznamenána ${moment(item.receivedAt)}`, `${money(item.availableAmount)} free of ${money(item.amount)}, recorded ${moment(item.receivedAt)}`)} payment={item} invoice={invoice} busy={busy} onTake={() => void match(item, invoice)} />
+              <Choice key={item.id} name={item.externalId} detail={t(`volných ${money(item.availableAmount)} z ${money(item.amount)}, zaznamenána ${moment(item.receivedAt)}`, `${money(item.availableAmount)} free of ${money(item.amount)}, recorded ${moment(item.receivedAt)}`)} payment={item} invoice={invoice} busy={busy || list.busy} onTake={() => void match(item, invoice)} />
             ))}
           </ul>
         )}
@@ -134,8 +141,10 @@ function InvoiceChoice({ payment, onMatched }: { payment: Receipt; onMatched: Pr
           <ul id="factoring-invoice-choice">
             {list.items.map(({ receivable, accounting }) => (
               <Choice
-                key={receivable.id} name={receivable.invoiceNumber} busy={busy || Boolean(accounting)} payment={payment} invoice={receivable}
-                detail={accounting
+                key={receivable.id} name={receivable.invoiceNumber} busy={busy || list.busy || accounting !== null} payment={payment} invoice={receivable}
+                detail={accounting === undefined
+                  ? t('Stav účtování není dostupný', 'Booking state unavailable')
+                  : accounting
                   ? t(`${receivable.sellerId}, předchozí účtování ještě neskončilo`, `${receivable.sellerId}, the previous booking has not finished`) // raw-id-ok: supplier name entered with the limit, the service holds no other
                   : t(`${receivable.sellerId}, odběratel IČO ${receivable.debtorIco}, zbývá ${money(receivable.outstandingValue)}, splatnost ${day(receivable.dueDate)}`, `${receivable.sellerId}, buyer ICO ${receivable.debtorIco}, ${money(receivable.outstandingValue)} left, due ${day(receivable.dueDate)}`)} // raw-id-ok: supplier name entered with the limit, the service holds no other
                 onTake={() => void match(payment, receivable)}
