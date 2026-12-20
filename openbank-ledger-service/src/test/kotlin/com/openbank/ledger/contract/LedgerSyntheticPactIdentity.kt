@@ -21,7 +21,9 @@ class LedgerSyntheticPactProfile : QuarkusTestProfile {
     override fun getConfigOverrides(): Map<String, String> = mapOf(
         "openbank.synthetic.trusted-principals" to "$INTEREST_PRINCIPAL,$FACTORING_PRINCIPAL",
         // The synthetic seller/debtor accounts in FactoringLedgerPostJournalPactConsumerTest.
-        "openbank.ledger.factoring-bindings" to "CREDIT:77777777-7777-7777-7777-777777777777,DEBIT:88888888-8888-8888-8888-888888888888",
+        "openbank.ledger.factoring-bindings" to
+            "CREDIT:77777777-7777-7777-7777-777777777777," +
+            "DEBIT:88888888-8888-8888-8888-888888888888",
     )
 }
 
