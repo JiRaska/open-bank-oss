@@ -23,9 +23,6 @@
 1 openbank-infra/gitops/components/agent/agent-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/agent/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/ai-platform/langfuse-exporter.yaml|library/python
-1 openbank-infra/gitops/components/ai-platform/langfuse-postgres.yaml|ghcr/cloudnative-pg/postgresql
-1 openbank-infra/gitops/components/ai-platform/langfuse-retention-cronjob.yaml|ghcr/cloudnative-pg/postgresql
-1 openbank-infra/gitops/components/ai-platform/postgres.yaml|ghcr/cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/aml/aml-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/aml/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/aml/redis.yaml|valkey/valkey
@@ -63,7 +60,6 @@
 1 openbank-infra/gitops/components/dispute-service/dispute-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/dispute-service/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/dispute-service/redis.yaml|valkey/valkey
-1 openbank-infra/gitops/components/document-service/document-service-db.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/document-service/document-service-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/document-service/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/engagement/engagement-service.yaml|openpolicyagent/opa
@@ -89,7 +85,6 @@
 1 openbank-infra/gitops/components/keycloak-realm-drift/keycloak-user-deletion-watch.yaml|alpine/k8s
 1 openbank-infra/gitops/components/keycloak/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/kyb/kyb-service.yaml|openpolicyagent/opa
-1 openbank-infra/gitops/components/kyb/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/kyc/kyc-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/kyc/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/ledger-pension-co/ledger-service.yaml|openpolicyagent/opa
@@ -98,17 +93,14 @@
 1 openbank-infra/gitops/components/ledger/ledger-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/ledger/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/ledger/redis.yaml|valkey/valkey
-1 openbank-infra/gitops/components/legal-process/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/lending/lending-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/lending/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/lending/redis.yaml|valkey/valkey
-1 openbank-infra/gitops/components/loyalty/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/mcp-synthetic-sandbox/workloads/keycloak-db/resources.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/mcp/mcp-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/notifications/notification-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/notifications/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/observability/cronjob-rum-attribute-audit.yaml|curlimages/curl
-1 openbank-infra/gitops/components/observability/goalert.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/observability/holmes-rca.yaml|library/python
 1 openbank-infra/gitops/components/observability/ntfy.yaml|binwiederhier/ntfy
 2 openbank-infra/gitops/components/observability/pyrra.yaml|pyrra-dev/pyrra
@@ -126,7 +118,6 @@
 1 openbank-infra/gitops/components/pension-fund/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/pension/pension-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/pension/postgres.yaml|cloudnative-pg/postgresql
-1 openbank-infra/gitops/components/pid/namespace.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/pid/pid-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/pricing/database.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/psd2-service/postgres.yaml|cloudnative-pg/postgresql
