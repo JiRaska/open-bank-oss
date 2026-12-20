@@ -196,7 +196,7 @@ def merged_findings(findings, verified, pods, nodes, *, live_inventory=False):
                 if vuln.get("Title"):
                     findings["titles"].setdefault(cve, vuln["Title"])
         ordered = sorted(identifiers)
-        steps = [b - a for a, b in zip([0] + ordered, ordered)]
+        steps = [b - a for a, b in zip([0] + ordered, ordered, strict=False)]
         index = len(findings["images"])
         findings["images"].append({"image": [registry, repository, "", digest], "findings": steps,
                                     "reportUpdatedAt": evidence["scannedAt"], "proof": {

@@ -56,4 +56,5 @@ class RescanTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    print(f"SUBJECTS={unittest.defaultTestLoader.loadTestsFromTestCase(RescanTest).countTestCases()}")
     unittest.main()
