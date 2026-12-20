@@ -50,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: copilot-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-copilot-service:sandbox-40e48fb4@sha256:c1d78decdad8c566e08bfc87a38a6c95c72a36666ea7bd68ecc4f00ed647d90b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-copilot-service:sandbox-d2bfe628@sha256:d1c62e4c2bc925940cc1e450288e6b7518495ea6c3fcdb6dcef94a6a3d46c143
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -313,7 +313,7 @@ spec:
         #   data.openbank.copilot.tool.allow — for CopilotToolGate (get_balance, initiate_transfer…)
         # Both packages are in the same bundle; a single sidecar answers both query paths.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
