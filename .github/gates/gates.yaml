@@ -576,6 +576,17 @@ gates:
       python3 .github/scripts/standing-critical-digest.py --self-test
       python3 openbank-infra/scripts/alert_digest_readonly_test.py
 
+  - id: runtime-digest-rescan-evidence
+    selftest_exempt: "is-a-test-suite — the run executes the exact registry digest and coverage regression suite"
+    name: "exact running image rescan resolves verified OCI manifests and preserves coverage evidence"
+    group: lint
+    mode: enforced
+    budget_seconds: 15
+    rationale: "An artifact digest or a verified OCI index child is the immutable image identity. A tag or workload key cannot establish scan coverage, and an ambiguous platform or failed scan must leave closure unverified."
+    review_after: "2027-03-20"
+    run: |
+      python3 openbank-infra/scripts/runtime_digest_rescan_test.py
+
   - id: yamllint
     selftest_exempt: "third-party — yamllint's own test suite is not ours to run"
     name: "yamllint"
