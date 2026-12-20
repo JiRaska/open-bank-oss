@@ -7,7 +7,7 @@
 // non-empty inventory may yield a zero.
 
 import { describe, it, expect } from 'vitest'
-import { summarisePosture, foldFindings, vexComponentsFor, coverageOf, type PostureInputs, type PromSample, type VexIndex } from '@/lib/security/vulnPosture'
+import { summarisePosture, foldFindings, vexComponentsFor, coverageOf, findingsOnLiveWorkloads, type PostureInputs, type PromSample, type VexIndex } from '@/lib/security/vulnPosture'
 import { badgeView } from '@/components/layout/VulnPostureBadge'
 
 const NOW = Date.parse('2026-12-17T12:00:00Z')
@@ -18,7 +18,7 @@ function row(vuln: string, severity: string, repo = 'openbank-account-service', 
   return {
     metric: {
       vuln_id: vuln, severity, image_repository: repo, image_registry: 'reg', image_tag: '1',
-      namespace: 'accounts', resource_kind: 'ReplicaSet', resource_name: `${repo}-abc`, ...extra,
+      namespace: 'accounts', resource_kind: 'ReplicaSet', resource_name: 'acc-abc', ...extra,
     },
     value: 1,
   }
@@ -104,7 +104,9 @@ describe('no silent zero (vuln-posture-no-silent-zero)', () => {
 
 describe('counting', () => {
   it('counts a CVE once, at its highest severity, across images and workloads', () => {
-    const s = summarisePosture(inputs({ vulnerabilityRows: [
+    const s = summarisePosture(inputs({
+      podOwners: [...OWNERS, { metric: { namespace: 'accounts', pod: 'other-1', owner_kind: 'ReplicaSet', owner_name: 'other', owner_is_controller: 'true' }, value: 1 }],
+      vulnerabilityRows: [
       row('CVE-1', 'Medium', 'openbank-a'), row('CVE-1', 'High', 'openbank-b'),
       row('CVE-1', 'High', 'openbank-b', { resource_name: 'other' }),
       row('CVE-2', 'Critical'), row('CVE-3', 'Low'), row('CVE-4', 'Unknown'),
@@ -211,6 +213,15 @@ it('an unrated CVE stays open when VEX cleared it in another image, and counts a
     vex: { fleet: {}, components: { 'x-service': { 'CVE-5': 'not_affected' } } }, kev: new Set(['CVE-5']),
   }))
   expect(s).toMatchObject({ counts: { high: 0 }, unrated: 1, kev: { count: 1 }, suppressedByVex: 1 })
+})
+
+it('drops a report whose ReplicaSet no longer has a pod, and keeps a live Critical', () => {
+  const stale = row('CVE-OLD', 'Critical', 'nginx', { resource_name: 'gradle-build-cache-57d69867dd' })
+  const live = row('CVE-LIVE', 'Critical', 'pyrra')
+  const s = summarisePosture(inputs({ vulnerabilityRows: [stale, live], severityTotal: [{ metric: {}, value: 2 }] }))
+  expect(s.counts).toEqual({ critical: 1, high: 0, medium: 0 })
+  expect(findingsOnLiveWorkloads([stale, live], OWNERS).map(r => r.metric.vuln_id)).toEqual(['CVE-LIVE'])
+  expect(findingsOnLiveWorkloads([stale, live], []).map(r => r.metric.vuln_id)).toEqual(['CVE-OLD', 'CVE-LIVE'])
 })
 
 it('says the age of the older of scan health and findings', () => {

@@ -7,6 +7,8 @@
 // Source: the Trivy Operator's reports, folded hourly into a file (vulnFindingsFile.ts), i.e. what RUNS, not what was released. A finding is a distinct CVE id
 // present in at least one running image, counted once at its highest severity, minus CVEs a
 // human VEX verdict (`not_affected` / `fixed`) suppresses for every image it appears in.
+// The findings file keeps every VulnerabilityReport, including ReplicaSets scaled to zero, so
+// counts, the detail list and the zone map drop a report whose controlling pod is gone.
 //
 // The badge has three states and the third one is the point of this module (ADR-0253):
 //   ok      counts are backed by a fresh inventory covering every running container;
@@ -257,6 +259,29 @@ export function coverageKeys(runningContainers: PromSample[], podOwners: PromSam
   return { required: [...required], missing }
 }
 
+/**
+ * Workloads that still have a controlling pod. Coverage waits out [COVERAGE_GRACE_S]; this set
+ * must not, or a just-rolled Critical would disappear for an hour. An empty owner map cannot
+ * tell a retired ReplicaSet from a live one, so callers keep every row in that case.
+ */
+export function liveWorkloadKeys(podOwners: PromSample[]): Set<string> {
+  const live = new Set<string>()
+  for (const o of podOwners) {
+    const m = o.metric
+    if (m.owner_is_controller !== 'true' || !m.namespace || !m.pod) continue
+    if (REPORTED_OWNER_KINDS.has(m.owner_kind ?? '') && m.owner_name) live.add(`${m.namespace}/${m.owner_kind}/${m.owner_name}`)
+    else live.add(`${m.namespace}/Pod/${m.pod}`)
+  }
+  return live
+}
+
+/** Findings whose workload still has a pod. With no owner map the rows stay as written. */
+export function findingsOnLiveWorkloads(rows: PromSample[], podOwners: PromSample[] | null): PromSample[] {
+  if (!podOwners || podOwners.length === 0) return rows
+  const live = liveWorkloadKeys(podOwners)
+  return rows.filter(r => live.has(`${r.metric.namespace ?? ''}/${r.metric.resource_kind ?? ''}/${r.metric.resource_name ?? ''}`))
+}
+
 function unknown(reason: string, kevKnown: boolean, observedAt: string | null = null): PostureSummary {
   return {
     state: 'unknown', counts: null, unrated: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
@@ -300,8 +325,8 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   }
   const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs)
   if (cov.running === 0) return unknown('no-running-inventory', kevKnown, observedAt)
-  const { rated, unrated } = rateByScore(i.unratedRows)
-  const counted = [...i.vulnerabilityRows, ...rated]
+  const { rated, unrated } = rateByScore(findingsOnLiveWorkloads(i.unratedRows, i.podOwners))
+  const counted = [...findingsOnLiveWorkloads(i.vulnerabilityRows, i.podOwners), ...rated]
   const { findings, suppressed } = foldFindings(counted, i.vex, i.kev)
   const noSeverity = openUnrated(unrated, findings, i.vex, i.kev)
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0 }

@@ -9,7 +9,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import { promQuery } from '@/lib/live-platform-versions'
 import {
-  summarisePosture, foldFindings, openUnrated, rateByScore, COVERAGE_GRACE_S,
+  summarisePosture, foldFindings, findingsOnLiveWorkloads, openUnrated, rateByScore, COVERAGE_GRACE_S,
   type PromSample, type VexIndex, type PostureSummary, type Finding,
 } from './vulnPosture'
 import { parseZoneIndex, publicWorkloads, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary } from './vulnZones'
@@ -132,8 +132,10 @@ async function loadPosture(now: number): Promise<PostureRead> {
     settle(QUERIES.runningContainers), settle(QUERIES.podOwners), settle(QUERIES.cronJobJobs), vexIndex(), kevCatalogue(now),
   ])
   const ratedRows = file?.rated ?? null, noSeverityRows = file?.noSeverity ?? null, reportKeys = file?.reportKeys ?? null
-  const { rated, unrated: unratedRows } = rateByScore(noSeverityRows ?? [])
-  const vulnerabilityRows = ratedRows && [...ratedRows, ...rated]
+  const liveRated = ratedRows && findingsOnLiveWorkloads(ratedRows, podOwners)
+  const liveNoSeverity = noSeverityRows && findingsOnLiveWorkloads(noSeverityRows, podOwners)
+  const { rated, unrated: unratedRows } = rateByScore(liveNoSeverity ?? [])
+  const vulnerabilityRows = liveRated && [...liveRated, ...rated]
   const summary = summarisePosture({
     operatorUp, operatorScrapedAt, inventorySize, severityTotal, vulnerabilityRows: ratedRows, unratedRows: noSeverityRows, reportKeys,
     runningContainers, podOwners, cronJobJobs, vex, kev, findingsAt: file?.generatedAt ?? null, now,
