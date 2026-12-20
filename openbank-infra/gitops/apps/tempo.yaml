@@ -39,6 +39,7 @@ spec:
           annotations:
             eks.amazonaws.com/role-arn: arn:aws:iam::265175468565:role/openbank-observability-s3
         tempo:
+          tag: "3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731"
           # ADR-0088 D3 names >=30d of traces as the audit window; 7d was the interim.
           # Measured 2026-09-30: 7 days of blocks = 2.84 GB in S3, so 30d is ~12 GB.
           # The bucket lifecycle rule (today `expire-7d`) has to be raised to 30d by hand — it must

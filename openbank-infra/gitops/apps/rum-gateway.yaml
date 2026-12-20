@@ -57,6 +57,8 @@ spec:
               - kc.open-bank.tech
         image:
           repository: docker.io/otel/opentelemetry-collector-contrib
+          tag: "0.167.0"
+          digest: sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
         # PSS restricted (threat E2): non-root, read-only rootfs, no caps.
         securityContext:
           runAsNonRoot: true

@@ -49,7 +49,7 @@ services:
   # Kafka (KRaft mode — no ZooKeeper)
   # ─────────────────────────────────────────────
   kafka:
-    image: ${KAFKA_IMAGE:-apache/kafka:4.2.0}
+    image: ${KAFKA_IMAGE:-apache/kafka:4.2.2}
     container_name: openbank-kafka
     restart: unless-stopped
     environment:
@@ -340,7 +340,7 @@ services:
   # Kafka topic initializer (one-shot)
   # ─────────────────────────────────────────────
   kafka-init:
-    image: ${KAFKA_IMAGE:-apache/kafka:4.2.0}
+    image: ${KAFKA_IMAGE:-apache/kafka:4.2.2}
     container_name: openbank-kafka-init
     depends_on:
       kafka:
