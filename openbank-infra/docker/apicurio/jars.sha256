@@ -1,0 +1,15 @@
+eeba11b77070b9aa6337d886fdf778f6695f6c4c3dcfd2a02389925c885079fa  avro-1.11.4.jar
+f474b14c7734f15e0540394cb6f39d67777b7581a42919e4ac89d253d4efd929  netty-buffer-4.1.137.Final.jar
+9987b6a660b0a6b1f0d791485dae33180b3d1c63687c006fe6d3fd025e9e3798  netty-codec-4.1.137.Final.jar
+2d9a33ce41bd9f6f607df95039e42518a1fca16f83c9bbfe72beb57df6e2489f  netty-codec-dns-4.1.137.Final.jar
+5ffa58b94c5ac48fb7e41843c18acf7a268e90b5b85423987829c9291ce3a5df  netty-codec-haproxy-4.1.137.Final.jar
+0535bb5a736472bef5c948d15eb273c4ab9f796656fc7c5d6b982ad92bddbd49  netty-codec-http-4.1.137.Final.jar
+576ddcfb51b78e86f145c9a52b60e500b1a1d5a257cafec8aa5416ffba044b49  netty-codec-http2-4.1.137.Final.jar
+4a6190e08988c058bfeef2b5965e71946439c771abf721c68f4039b4e7b023e8  netty-codec-socks-4.1.137.Final.jar
+d31926b01adcc07af86f5e27b81b6d6c115df17d366e835d1fc3f5a1924e7e52  netty-common-4.1.137.Final.jar
+d0e4c6ee4779f59f6ab2fb5d388e4f57147c82270164b37945764bb9bda96a44  netty-handler-4.1.137.Final.jar
+843de10c4cef34cbc1a5344090f1b57db532fbebf141559862da675f6b656df4  netty-handler-proxy-4.1.137.Final.jar
+b4cf2aeedd9fc7c8c439bbfe574f63cfe5b83392e88bbc07ca0e8424b7cff955  netty-resolver-4.1.137.Final.jar
+898d63ca62ed68ff46543c5344f969424b417f1e8d082fe2bb0181ba10144194  netty-resolver-dns-4.1.137.Final.jar
+6251adc2a2921572382732a2db188d4f4f2251fd6ebb49c5d44bbf33d6bfb1a7  netty-transport-4.1.137.Final.jar
+8056e7637f9948f953314894cf995ab664711b66c73c4cd5b593ae84f0b1048c  netty-transport-native-unix-common-4.1.137.Final.jar

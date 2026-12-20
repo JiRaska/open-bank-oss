@@ -23,7 +23,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-fraud-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "70efe86aa74986c2"
+        openbank.tech/policy-checksum: "7da52d8fff25e0d7"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -181,7 +181,7 @@ spec:
         # all @Authorize-annotated endpoints in fraud-service (fraud.*). Bundle
         # mounted from fraud-opa-bundle ConfigMap (gen-fraud-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

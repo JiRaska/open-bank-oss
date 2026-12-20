@@ -103,7 +103,11 @@ class AuditConsumer {
     suspend fun consume(payload: String, address: EventAddress): Unit = persist(payload, address)
 
     /** Writes an audit event; failure propagates so the caller cannot report a durable success. */
-    suspend fun persist(payload: String, address: EventAddress = EventAddress.NONE) {
+    suspend fun persist(
+        payload: String,
+        address: EventAddress = EventAddress.NONE,
+        afterSave: (suspend () -> Unit)? = null,
+    ) {
         val node: JsonNode = objectMapper.readTree(payload)
         require(node.isObject) { "Audit event must be a JSON object" }
         val eventTime = eventTime(node)
@@ -202,7 +206,7 @@ class AuditConsumer {
         if (entry.sourceServiceSource != AttributionSource.EVENT) {
             countMissingAttribution(entry.sourceService, entry.sourceServiceSource)
         }
-        repo.save(entry)
+        repo.save(entry, afterSave)
         if (entry.eventType == "PARTY_MERGED" && ::mergeIndex.isInitialized) {
             recordPartyMergeIndex(mergeIndex, log, node, entry.occurredAt)
         }

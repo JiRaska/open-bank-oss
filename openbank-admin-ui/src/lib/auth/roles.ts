@@ -9,6 +9,7 @@ export const ROLES = {
   ADMIN:      "ROLE_ADMIN",
   OPERATOR:   "ROLE_OPERATOR",
   VIEWER:     "ROLE_VIEWER",
+  POSTURE_REPORTS_VIEWER: "POSTURE_REPORTS_CLIENT_VIEWER",
   COMPLIANCE: "ROLE_COMPLIANCE",
   PAYMENTS:   "ROLE_PAYMENTS",
   AUDITOR:    "ROLE_AUDITOR",
@@ -296,11 +297,19 @@ export const PERMISSIONS = {
   // Protected-account requests (account-service ProtectedAccountResource). Front-line staff
   // (operator, supervisor) serve the debtor who asked for the account: they read requests, file them
   // and record the client's withdrawal. Recording the court notice (evidence) and every decision
-  // stay legal-only.
-  "legal:protected-read":   [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.OPERATOR, ROLES.SUPERVISOR],
+  // stay legal-only. Compliance reads a request to erase its client documents (GDPR).
+  "legal:protected-read":   [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.COMPLIANCE, ROLES.OPERATOR, ROLES.SUPERVISOR],
   "legal:protected-record": [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.OPERATOR, ROLES.SUPERVISOR],
   "legal:court-notice":     [ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL],
   "legal:propose":          [ROLES.LEGAL_OFFICER],
+  // Protection status (account-service account.protected.status): front-line, the four legal
+  // roles, compliance and audit. No ADMIN, no VIEWER (ADR-0397 D5) — mirrors the endpoint's
+  // @RolesAllowed and account_rest_ext.rego exactly.
+  "account:protected-status": [ROLES.OPERATOR, ROLES.SUPERVISOR, ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.COMPLIANCE, ROLES.AUDITOR],
+  // Front-line hand-over of a client-supplied (UNVERIFIED) document (account.protected.client-document).
+  "account:protected-client-document": [ROLES.OPERATOR, ROLES.SUPERVISOR, ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER],
+  // List and GDPR erasure of those documents (account.protected.client-document-inventory / -erase).
+  "account:protected-client-document-erase": [ROLES.COMPLIANCE, ROLES.LEGAL_COUNSEL],
   // Release of a permitted legal debit that never booked (balance-service void-requests).
   "legal:funds-request":    [ROLES.LEGAL_SUPERVISOR],
   // The release screen: its requester (supervisor) and its checker (approver).
@@ -310,6 +319,11 @@ export const PERMISSIONS = {
   // to holders of this permission; everyone else sees the effect alone.
   "legal:restricted":       [ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
   "legal:admin-packs-view": [ROLES.LEGAL_SUPERVISOR, ROLES.LEGAL_COUNSEL],
+  // Admin just-in-time legal elevation (ADR-0397 D5 exception). The ONLY legal-area permission an
+  // ADMIN holds: it lets them REQUEST a time-boxed, audited take-over of named legal roles. It reads
+  // no legal data; while an elevation is live the console widens the admin's roles
+  // (src/lib/legal/elevation.ts) and legal-process-service decides and audits every call.
+  "legal:elevate":          [ROLES.ADMIN],
   "sanctions:view":       [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER],
   "sanctions:screen":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:manage":     [ROLES.ADMIN, ROLES.OPERATOR],
@@ -433,6 +447,9 @@ export const PERMISSIONS = {
   // Which zone holds an open critical, and which CVE in which workload, tells an attacker where
   // to start: same audience as keys:expert. Everyone else sees only the estate-wide counts.
   "vulns:detail":             [ROLES.ADMIN, ROLES.OPERATOR],
+  // Private sandbox scan reports. Deliberately not granted to ADMIN: access comes only from the
+  // `viewer` role of the sandbox-posture-reports Keycloak client (mapped in authOptions.ts).
+  "posture-reports:view":     [ROLES.POSTURE_REPORTS_VIEWER],
   // Docs
   "docs:view":                [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER, ROLES.COMPLIANCE, ROLES.PAYMENTS, ROLES.AUDITOR],
   // Settings — demo user is blocked
@@ -463,6 +480,7 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
  */
 const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[], readonly string[]]> = [
   ['dashboard:view', ['/dashboard']],
+  ['posture-reports:view', ['/tools/posture-reports']],
   ['system:config', ['/system/config']],
   ['catalog:read', ['/product-studio']],
   // Longest prefix wins: /markets/grants/new is the author's form; the rest (lookup, revoke) the publisher's.
@@ -498,7 +516,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ]],
   ['interest:view', ['/interest']],
   // Each BFF additionally requires the exact action permission (legal:evidence, legal:intake, legal:approve, …).
-  // '/api/legal-protected-accounts' is gated below: legal staff OR front-line protected-read.
+  // '/api/legal-protected-accounts' is gated below: legal staff OR front-line / compliance protected-read.
   ['legal:view', ['/legal-process', '/api/legal-inbox', '/api/legal-process', '/api/legal-funds']],
   [['legal:view', 'legal:protected-read'], ['/api/legal-protected-accounts']],
   // Longest prefix wins: each legal screen is gated by the permission of the API it reads.
@@ -506,6 +524,8 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['legal:replies', ['/legal-process/replies']],
   ['legal:protected-read', ['/legal-process/protected-accounts']],
   ['legal:funds-view', ['/legal-process/funds-release']],
+  // Admin elevation BFF: request/end/approve an elevation; reads no legal data itself.
+  ['legal:elevate', ['/api/admin-elevation', '/system/legal-elevation']],
   ['sanctions:view', ['/sanctions']],
   ['compliance:view', [
     '/aml', '/fraud', '/disputes', '/consents', '/customer-360',

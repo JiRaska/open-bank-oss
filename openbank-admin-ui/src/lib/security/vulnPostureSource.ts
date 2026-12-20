@@ -9,7 +9,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import { promQuery } from '@/lib/live-platform-versions'
 import {
-  summarisePosture, foldFindings, rateByScore, COVERAGE_GRACE_S,
+  summarisePosture, foldFindings, openUnrated, rateByScore, COVERAGE_GRACE_S,
   type PromSample, type VexIndex, type PostureSummary, type Finding,
 } from './vulnPosture'
 import { parseZoneIndex, publicWorkloads, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary } from './vulnZones'
@@ -140,12 +140,21 @@ async function loadPosture(now: number): Promise<PostureRead> {
   })
   const counted = summary.state === 'ok' || summary.state === 'partial'
   const zix = counted ? await zoneIndex() : null
-  const findings = counted && vulnerabilityRows ? foldFindings(vulnerabilityRows, vex, kev).findings : []
+  const ratedFindings = counted && vulnerabilityRows ? foldFindings(vulnerabilityRows, vex, kev).findings : []
+  // The zone map already counts these. The detail list has to name the same CVEs, or a selected zone opens empty.
+  const findings = counted ? [...ratedFindings, ...openUnrated(unratedRows, ratedFindings, vex, kev)] : []
+  // Same queue as the rated fold: KEV first. An unrated CVE stays behind a rated one of equal exploitation.
+  const rank = { medium: 1, high: 2, critical: 3 } as const
+  findings.sort((a, b) => Number(b.kev) - Number(a.kev)
+    || Number(!!a.unrated) - Number(!!b.unrated)
+    || rank[b.severity] - rank[a.severity]
+    || a.vulnId.localeCompare(b.vulnId))
   const impact = counted ? await impactIndex() : null
   // The zone map is measured every few hours; the list in the impact index dates from its own run.
   const ix = impact && zix ? { ...impact, exposed: publicWorkloads(zix) } : impact
   const zones = summariseZones({ vulnerabilityRows, runningContainers, podOwners, reportKeys, cronJobJobs }, vex, kev, zix, ix?.evidence, unratedRows)
-  const places = ix && vulnerabilityRows ? placementsOf(vulnerabilityRows) : null
+  const placeRows = vulnerabilityRows ? [...vulnerabilityRows, ...unratedRows] : null
+  const places = ix && placeRows ? placementsOf(placeRows) : null
   const assessed = findings.map(f => ({ ...f, title: file?.titles.get(f.vulnId) || f.title, zones: zix ? zonesOfFinding(f, zix) : [], impact: ix && places ? assessImpact(f, places.get(f.vulnId) ?? [], ix) : null }))
   // Only an assessed run reorders: act-now first, then the severity order foldFindings produced.
   if (ix) assessed.sort((a, b) => (a.impact?.priority ?? 9) - (b.impact?.priority ?? 9))

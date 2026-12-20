@@ -4,6 +4,7 @@
 
 package com.openbank.pension.infrastructure.exit.temporal
 
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.pension.application.exit.ExitExecutionService
 import com.openbank.pension.application.exit.ExitWorkflowLauncher
 import com.openbank.pension.application.exit.workflow.DeathSettlementWorkflow
@@ -12,15 +13,10 @@ import com.openbank.pension.application.exit.workflow.EarlyTerminationWorkflow
 import com.openbank.pension.application.exit.workflow.ExitActivities
 import com.openbank.pension.application.exit.workflow.PlannedInstallment
 import com.openbank.pension.application.exit.workflow.RegularPayoutWorkflow
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowExecutionAlreadyStarted
 import io.temporal.client.WorkflowOptions
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.util.UUID
@@ -28,15 +24,15 @@ import java.util.UUID
 /**
  * Activity bindings: a thin bridge onto [ExitExecutionService]. Temporal runs activities on its own
  * threads, which carry no Vert.x context, and Hibernate Reactive refuses to run without one — so
- * every call is lifted onto a duplicated context through [VertxContextSupport], exactly as
- * domestic-payment's activities do. Never `runBlocking`.
+ * every call runs through [runOnSafeVertxContext], which also brings it back to that context after a
+ * call that completes elsewhere (an annuity partner's HTTP answer), so the write that follows is
+ * accepted. Never `runBlocking`.
  */
 @Suppress("TooManyFunctions") // one bridge per activity
 @ApplicationScoped
 class ExitActivitiesImpl(private val execution: ExitExecutionService) : ExitActivities {
 
-    private fun <T> vtx(block: suspend () -> T): T =
-        VertxContextSupport.subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni() }
+    private fun <T> vtx(block: suspend () -> T): T = runOnSafeVertxContext(block)
 
     override fun terminationRedeem(noticeId: String) = vtx { execution.terminationRedeem(UUID.fromString(noticeId)) }
     override fun terminationSettle(noticeId: String) = vtx { execution.terminationSettle(UUID.fromString(noticeId)) }

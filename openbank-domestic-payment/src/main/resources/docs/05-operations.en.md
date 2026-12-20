@@ -83,11 +83,34 @@ These clocks are separate from payment creation, clearing dispatch, refunds and 
 
 ### Unsettled internal booking outcomes
 
-`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` counts unsuccessful transaction-service attempts. Its Micrometer name is `openbank.payment.unsettled`. The bounded outcomes are `mismatch`, `failed-replay`, `conflict`, `unexpected-status` and `transport-error`; five zero series are registered before any attempt. Retries count as separate attempts, not unique payments. Cancellation and matched successful responses do not increment it. `failed-replay` denotes a decoded FAILED response, not proof that this call was a replay. The metric rail label is `DOMESTIC_CZK`; the transaction request still uses `rail=DOMESTIC` and `instructionType=ONE_OFF`.
+`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` counts unsuccessful settlement attempts. Its Micrometer name is `openbank.payment.unsettled`. The bounded outcomes are `mismatch`, `failed-replay`, `conflict`, `unexpected-status` and `transport-error` for the transaction-service call, and `payee-lookup-unavailable` and `payee-unresolved` for an in-house payee that was not resolved; seven zero series are registered before any attempt. Retries count as separate attempts, not unique payments. Cancellation and matched successful responses do not increment it. `failed-replay` denotes a decoded FAILED response, not proof that this call was a replay. The metric rail label is `DOMESTIC_CZK`; the transaction request still uses `rail=DOMESTIC` and `instructionType=ONE_OFF`.
 
 Settlement requires HTTP 201, a COMPLETED transaction with an id, and a match to the submitted type, account identities, amount, currency, rail and instruction type. A failed or uncertain attempt does not advance the payment from SENT_TO_CLEARING to SETTLED. The existing provider resilience and Temporal activity policies may retry; this counter does not change those policies or count the outer exception wrapper again. Preserve `domestic-settlement-<paymentId>` during investigation: a 409 or uncertain response is not proof that no booking occurred. Establish the transaction outcome through approved reconciliation tooling before corrective action; do not rotate the key or use a new booking POST as a lookup.
 
 The attempt counter alone does not establish durable age or reconciliation. The separate tracked booking clock above adds partial durable coverage, not a public transaction lookup by idempotency key or a recovery endpoint; the age alert is below. The existing stranded-payment gauge remains unchanged and does not establish those missing guarantees. Neither a zero counter nor a successful local build proves reconciliation or deployment readiness.
+
+### In-house transfer whose payee is not resolved
+
+An in-house transfer (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) is booked with the payee's account or not at all. account-service is asked for that account twice.
+
+**Before submission to the scheme.** If account-service answers that it does not hold the account (404 with the code `ACCOUNT_NOT_FOUND`), or the coordinates denote no issuable Czech account, the payment is `REJECTED` with `INVALID_ACCOUNT_NUMBER`. Nothing is sent or booked, no booking clock opens, and the customer is notified. If account-service gives no answer, the payment is not rejected; it goes on and settlement asks again.
+
+**At settlement**, before the booking is requested:
+
+| Answer | Outcome counted | What happens |
+|---|---|---|
+| Account found | none | One booking: payer debited, payee credited. |
+| Any other error, including a 404 without that code, a refused or dropped connection, an unreadable answer | `payee-lookup-unavailable` | This attempt requests no booking. Temporal asks again with growing pauses, at most 5 minutes apart, for up to 7 days. The payment completes on its own once account-service answers. |
+| No answer within the 8-second limit of one attempt | none (the attempt is cancelled) | This attempt requests no booking. Two more attempts follow at once, then Temporal retries as above. |
+| 404 `ACCOUNT_NOT_FOUND`, or coordinates that denote no issuable Czech account | `payee-unresolved` | This attempt requests no booking. The same retries run, but they succeed only if the account appears. |
+
+The outcome describes one attempt. An earlier attempt, or a pod of an older version, may have booked under the same key, so only a lookup of `domestic-settlement-<paymentId>` in transaction-service shows whether the money moved. While nothing is booked, the payer is not debited and transaction-service holds no cover: the payment stays `SENT_TO_CLEARING` and the payer can still spend the money. `DomesticPaymentBookingUnsettled` fires after 1h in both cases, whatever the outcome label.
+
+For `payee-unresolved`, follow "In-house payment whose payee is not resolved" in runbook 0032. It covers finding the payment, checking for a booking, confirming that the account is absent, and the rejection with finance's agreement: `PATCH /{id}/status` with `{"targetStatus":"REJECTED","rejectReason":"INVALID_ACCOUNT_NUMBER"}` (`rejectReason` is mandatory; roles `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_PAYMENTS`). An attempt in flight can still book after the status change, so check for a booking again once the workflow has ended. The booking clock stays open after the rejection. Do not book the debit by hand.
+
+If the lookup shows a booking without a payee, do not reject. The runbook reverses it and ends the payment as `RETURNED`; the payee is paid only by a new payment. A payment that already reads `SETTLED` has no transition left and is escalated.
+
+An external transfer never asks this question. Its debit has no internal payee.
 
 ### Payments stuck in RECEIVED
 
@@ -191,6 +214,8 @@ With the flag on, a new payment is admitted by one activity before anything else
 Authority, limits, AML destination risk and payee verification are not run on this rail yet and each admission records that, with the reason.
 
 A control that **cannot answer** (timeout, dependency down, an account lookup without `standing`) never admits the payment. The payment is `HELD` at once and evaluated again every 15 minutes, up to five times. If the control answers and admits, the payment proceeds with no human involved. If it still cannot answer after the fifth attempt, the hold becomes a case.
+
+One admission has a budget of 30 seconds in total (`openbank.domestic.admission.budget`). When it runs out while a control is still being asked, that same activity attempt records the hold: the activities of this service resume on their Vert.x context after every call to another service, so a late or timed-out answer does not prevent the write that follows it. A payment that stays `RECEIVED` after a control timed out is therefore a fault, not an expected wait.
 
 A **hold that needs a human** writes a `PAYMENT_HELD` event in the same transaction as the move to `HELD`. aml-service opens exactly one case from it (alert code `PAYMENT_HELD`, idempotency key `payment-hold:domestic:<paymentId>`). The rail calls no case endpoint. Deciding that case ends the hold: `CLEARED` releases, `BLOCKED` rejects as `AML_HOLD`; any other status keeps the payment waiting. A release evaluates the whole chain again first. The payment is sent only if every control answers and none refuses: a payment whose account was frozen during the hold, or whose screening now finds a hit, is rejected instead of sent, and while a control still cannot answer the payment stays `HELD`. A case decision covers exactly the evidence the case was shown (`hold_case_reasons` on the payment row: step, reason and a fingerprint of that control's evidence). The same reason on other evidence, such as another matched list entry, is not covered, and a match that does not name its list entry never is. It does not stand in for a control that never answered, so an outage that turned payments into cases cannot send them unscreened; and when a control reports at release something the case was not asked about, the payment stays `HELD` and a further review is requested as a case of its own (`hold_review`, case key `payment-hold:domestic:<paymentId>:<n>`), inside the same 48 hours. A hold is rejected 48 hours after the payment was first held unless it was released before that; a decision that arrives later is refused, and one accepted but not applied by then is not applied. The run notices within 15 minutes. The decision arrives on `fraud-hold-resolution-in` (env `DOMESTIC_FRAUD_HOLD_RESOLUTION_CONSUMER_ENABLED`), which must be on whenever the chain is on, or every hold ends by expiry. aml-service's `payment-held-in` (env `AML_PAYMENT_HELD_CONSUMER_ENABLED`) must be on too, or no case is opened.
 

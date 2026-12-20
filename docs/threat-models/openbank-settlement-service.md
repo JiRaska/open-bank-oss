@@ -583,3 +583,14 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the
 `transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
+
+- **Denial of service / tampering:** after a balance or ledger answer that completed on another thread, a
+  settlement activity could resume off its Vert.x context, and the status write that followed was refused.
+  The money had then moved, or a reversal had been refused, and the row did not say so. Continuations now
+  return to the context, so the same attempt records the outcome. The current REST clients did not trigger
+  this in tests, because their own context accepts the write; the change removes the dependence on that.
+- Unchanged: every movement keeps its reference id, so a retried activity is deduplicated by that
+  reference and moves the money once. A cancelled reversal is retried and is no longer recorded as failed.
+  No new caller, endpoint, credential or privilege.

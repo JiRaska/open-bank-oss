@@ -1,11 +1,11 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-18T17:36:20.000Z",
-  "inputFingerprint": "sha256:b7f53cd04d7a65bc1d7e61ffec244b823d7856249cb32c042b84d6c3d2a23b14",
+  "generatedAt": "2026-12-20T07:55:34.000Z",
+  "inputFingerprint": "sha256:9df419b2a030cd815a0c6412bf853a62f7ba741ed4e8c9a10cebcfef1724bae3",
   "counts": {
-    "namespaces": 91,
-    "networkPolicies": 182,
+    "namespaces": 93,
+    "networkPolicies": 188,
     "externalSecrets": 295,
     "clusterPolicies": 0
   },
@@ -264,6 +264,15 @@
       "declared": true
     },
     {
+      "name": "developer-memory",
+      "group": "domain",
+      "role": {
+        "cs": "developer-memory",
+        "en": "developer-memory"
+      },
+      "declared": true
+    },
+    {
       "name": "developer-portal",
       "group": "domain",
       "role": {
@@ -486,7 +495,7 @@
         "cs": "KEDA — autoscaling",
         "en": "KEDA — autoscaling"
       },
-      "declared": false
+      "declared": true
     },
     {
       "name": "kyb",
@@ -759,6 +768,15 @@
       "declared": true
     },
     {
+      "name": "sandbox-posture-poc",
+      "group": "domain",
+      "role": {
+        "cs": "sandbox-posture-poc",
+        "en": "sandbox-posture-poc"
+      },
+      "declared": true
+    },
+    {
       "name": "sca",
       "group": "domain",
       "role": {
@@ -916,11 +934,11 @@
         "en": "Locked doors between floors — without a pass you cannot move between departments."
       },
       "summary": {
-        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 182 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
-        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 182 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
+        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 188 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
+        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 188 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
       },
       "controls": [
-        "NetworkPolicy manifests (182)",
+        "NetworkPolicy manifests (188)",
         "per-namespace deny-by-default (target)"
       ],
       "adr": [
@@ -1169,8 +1187,8 @@
         "en": "Technical separation of workloads and legal entities"
       },
       "reality": {
-        "cs": "91 namespaců",
-        "en": "91 namespaces"
+        "cs": "93 namespaců",
+        "en": "93 namespaces"
       },
       "status": "live"
     },
@@ -1184,8 +1202,8 @@
         "en": "deny-by-default in every ns"
       },
       "reality": {
-        "cs": "182 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
-        "en": "182 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
+        "cs": "188 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
+        "en": "188 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
       },
       "status": "partial"
     },

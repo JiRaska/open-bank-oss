@@ -522,6 +522,17 @@ presents them. At the next realm-import reconcile, pass the same secret as `KYC_
 add this client to the OpenBao import artifact by additive merge; until then the nightly drift job
 deliberately reports the new template client as absent from that artifact.
 
+### Factoring proof of concept (sandbox)
+
+| Keycloak client | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
+|---|---|---|---|
+| `openbank-factoring` | `keycloak/factoring-service` | none (workload not in this tree) | `FACTORING_CLIENT_SECRET` |
+
+Seed the KV entry (property `client_secret`) and add the client and its service-account user to the
+OpenBao import artifact by additive merge, with the same secret. Where a realm already has the client,
+keep its secret instead of minting a new one. Between the two changes the nightly drift job reports the
+client as present on one side only.
+
 ### Synthetic journey identity: Product Catalog read (#7324)
 
 One client, and it differs from the batches above in two ways: it holds **no realm role at all**

@@ -42,7 +42,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-anacredit-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "acd8d3e42666b5b4"
+        openbank.tech/policy-checksum: "1b8c6d10e8dd64c2"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -176,7 +176,7 @@ spec:
         # anacredit-service (anacredit.*). Bundle mounted from anacredit-opa-bundle
         # ConfigMap (gen-anacredit-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

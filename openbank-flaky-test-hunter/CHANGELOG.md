@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.3](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.16.2...flaky-test-hunter-v0.16.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **agents:** keep finops, flaky-test-hunter and release-steward continuations on the safe Vert.x context ([#19340](https://github.com/JiRaska/open-bank-oss/issues/19340)) ([44dede7](https://github.com/JiRaska/open-bank-oss/commit/44dede776dbd043b0d2753c5e4fb50e54940376f)), closes [#18759](https://github.com/JiRaska/open-bank-oss/issues/18759)
+* **agents:** read the source checkout off the event loop ([#19377](https://github.com/JiRaska/open-bank-oss/issues/19377)) ([646d25e](https://github.com/JiRaska/open-bank-oss/commit/646d25ef5b63cfe37858c84a0356793635559d72)), closes [#18759](https://github.com/JiRaska/open-bank-oss/issues/18759)
+
 ## [0.16.2](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.16.1...flaky-test-hunter-v0.16.2) (2026-11-29)
 
 
