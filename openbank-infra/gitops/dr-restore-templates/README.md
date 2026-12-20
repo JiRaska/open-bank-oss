@@ -34,11 +34,19 @@ cross-service consistency; see the design document's remaining acceptance condit
 
 ## Image
 
-The template pins no tag. The workflow step must set it to the same image the LIVE
-`ledger-service` Rollout is currently running (`kubectl get rollout ledger-service -n
-ledger -o jsonpath='{.spec.template.spec.containers[0].image}'`) at apply time — a
-stale pinned tag here would silently test a different build than the one in
-production, which defeats the point of a restore drill.
+The template pins no image itself. The workflow reads the live `ledger-service` Rollout
+image at apply time and requires a canonical `repository[:tag]@sha256:<digest>` reference
+before it creates the restore namespace. The check workload receives that exact reference.
+After readiness, the workflow selects the sole Ready, non-terminating pod matching the
+Deployment selector, verifies its requested image and repository-qualified runtime
+`imageID`, then forwards to that pod. It rechecks the same Pod UID, container ID and runtime
+digest after the response. The receipt stores the requested digest and runtime digest as
+separate values: a requested OCI index digest may differ from the platform manifest
+reported by the runtime, and their equivalence is recorded as `unverified`, not compared.
+If the runtime exposes only a config hash, the check fails
+without publishing a verified receipt. The runner cannot read ReplicaSets, so it records
+the ReplicaSet controller reference without claiming the complete owner chain to the
+Deployment.
 
 ## Check workload network boundary
 
