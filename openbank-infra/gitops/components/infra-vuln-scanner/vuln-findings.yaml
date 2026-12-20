@@ -260,9 +260,19 @@ spec:
                 - |
                   python3 /script/build.py /tmp/patch.json
                   kubectl -n admin-ui patch configmap infra-vulns --type merge --patch-file /tmp/patch.json
+                  # S3b hand-off. The ConfigMap is patched first so a failed upload cannot
+                  # blank the admin posture page. The job still fails: a missing export
+                  # must not look like a successful publish. CI reads this object with a
+                  # separate OIDC role and never talks to the cluster.
+                  python3 -c 'import base64,json; raw=json.load(open("/tmp/patch.json")); open("/tmp/vuln-findings.json.gz","wb").write(base64.b64decode(raw["binaryData"]["vuln-findings.json.gz"]))'
+                  aws s3api put-object --bucket "$VULN_FINDINGS_BUCKET" --key runtime/vuln-findings.json.gz --body /tmp/vuln-findings.json.gz --server-side-encryption AES256 --region "$AWS_REGION" >/dev/null
               env:
                 - name: HOME
                   value: /tmp
+                - name: AWS_REGION
+                  value: eu-north-1
+                - name: VULN_FINDINGS_BUCKET
+                  value: openbank-sandbox-vuln-findings
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

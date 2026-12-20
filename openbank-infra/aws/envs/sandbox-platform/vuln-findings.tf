@@ -1,0 +1,184 @@
+# ---------------------------------------------------------------------------
+# Runtime vulnerability findings export (ADR-0408 S3b).
+#
+# The hourly vuln-findings CronJob already folds Trivy Operator reports into
+# ConfigMap infra-vulns for admin-ui. vex-triage.py runs in GitHub Actions, and
+# no workflow in this repo has cluster credentials. This bucket is the hand-off,
+# same shape as the standing-critical digest (ADR-0382):
+#
+#   writer — EKS Pod Identity for admin-ui/vuln-findings; s3:PutObject on
+#            runtime/vuln-findings.json.gz only. No Get, no List, no Delete.
+#   reader — GitHub OIDC, main of this repo, vex-triage.yml only; Get on that
+#            one key. It cannot write, so a CI job cannot forge the inventory.
+#
+# The object is the same gzip the admin UI reads. It is not public: findings
+# describe the running estate. Versioned, so an overwrite stays recoverable.
+# ---------------------------------------------------------------------------
+
+resource "aws_s3_bucket" "vuln_findings" {
+  # Must equal VULN_FINDINGS_BUCKET in gitops/components/infra-vuln-scanner/vuln-findings.yaml
+  # and the bucket in .github/workflows/vex-triage.yml.
+  bucket        = "${local.cluster_name}-vuln-findings"
+  force_destroy = false
+  tags          = { Project = "openbank", ManagedBy = "opentofu", Adr = "0408" }
+}
+
+resource "aws_s3_bucket_versioning" "vuln_findings" {
+  bucket = aws_s3_bucket.vuln_findings.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "vuln_findings" {
+  bucket                  = aws_s3_bucket.vuln_findings.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "vuln_findings" {
+  bucket = aws_s3_bucket.vuln_findings.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+data "aws_iam_policy_document" "vuln_findings_bucket" {
+  statement {
+    sid     = "DenyInsecureTransport"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.vuln_findings.arn,
+      "${aws_s3_bucket.vuln_findings.arn}/*",
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "vuln_findings" {
+  bucket     = aws_s3_bucket.vuln_findings.id
+  policy     = data.aws_iam_policy_document.vuln_findings_bucket.json
+  depends_on = [aws_s3_bucket_public_access_block.vuln_findings]
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "vuln_findings" {
+  bucket = aws_s3_bucket.vuln_findings.id
+  rule {
+    id     = "findings-retention"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = 30
+    }
+    noncurrent_version_expiration {
+      noncurrent_days = 90
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+  depends_on = [aws_s3_bucket_versioning.vuln_findings]
+}
+
+data "aws_iam_policy_document" "vuln_findings_writer_assume" {
+  statement {
+    actions = ["sts:AssumeRole", "sts:TagSession"]
+    principals {
+      type        = "Service"
+      identifiers = ["pods.eks.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "vuln_findings_writer" {
+  name               = "${local.cluster_name}-vuln-findings-writer"
+  assume_role_policy = data.aws_iam_policy_document.vuln_findings_writer_assume.json
+  tags               = { Project = "openbank", ManagedBy = "opentofu", Adr = "0408" }
+}
+
+data "aws_iam_policy_document" "vuln_findings_writer" {
+  statement {
+    sid       = "PutFindingsOnly"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.vuln_findings.arn}/runtime/vuln-findings.json.gz"]
+  }
+}
+
+resource "aws_iam_role_policy" "vuln_findings_writer" {
+  name   = "vuln-findings-put-export"
+  role   = aws_iam_role.vuln_findings_writer.id
+  policy = data.aws_iam_policy_document.vuln_findings_writer.json
+}
+
+resource "aws_eks_pod_identity_association" "vuln_findings_writer" {
+  cluster_name    = local.cluster_name
+  namespace       = "admin-ui"
+  service_account = "vuln-findings"
+  role_arn        = aws_iam_role.vuln_findings_writer.arn
+}
+
+data "aws_iam_policy_document" "vuln_findings_reader_assume" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github_actions.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci_oidc_host}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci_oidc_host}:sub"
+      values   = ["repo:${local.ci_github_repo}:ref:refs/heads/main"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci_oidc_host}:job_workflow_ref"
+      values = [
+        "${local.ci_github_repo}/.github/workflows/vex-triage.yml@refs/heads/main",
+      ]
+    }
+  }
+}
+
+resource "aws_iam_role" "vuln_findings_reader" {
+  name                 = "${local.cluster_name}-vuln-findings-reader"
+  assume_role_policy   = data.aws_iam_policy_document.vuln_findings_reader_assume.json
+  max_session_duration = 3600
+  tags                 = { Project = "openbank", ManagedBy = "opentofu", Adr = "0408" }
+}
+
+data "aws_iam_policy_document" "vuln_findings_reader" {
+  statement {
+    sid       = "ReadFindings"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.vuln_findings.arn}/runtime/vuln-findings.json.gz"]
+  }
+}
+
+resource "aws_iam_role_policy" "vuln_findings_reader" {
+  name   = "vuln-findings-read-export"
+  role   = aws_iam_role.vuln_findings_reader.id
+  policy = data.aws_iam_policy_document.vuln_findings_reader.json
+}
+
+output "vuln_findings_reader_role_arn" {
+  description = "Set as repository variable VULN_FINDINGS_READER_ROLE_ARN for vex-triage.yml."
+  value       = aws_iam_role.vuln_findings_reader.arn
+}
