@@ -53,9 +53,11 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
-        runAsUser: 100
-        runAsGroup: 101
-        fsGroup: 101
+        # The Debian image user is clamav (1000). UID 100 cannot chown the signature volume,
+        # and the image entrypoint exits on that chown before clamd starts.
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -63,6 +65,9 @@ spec:
           # Official multi-architecture Debian image: amd64, arm64 and ppc64le in this digest.
           image: docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
           imagePullPolicy: IfNotPresent
+          # Bypass /init: it chowns /var/lib/clamav and starts freshclam as user clamav, both of
+          # which require root. This process is already the image user.
+          command: ["/bin/sh", "/health/scanner-start.sh"]
           ports:
             - name: clamav
               containerPort: 3310
@@ -292,7 +297,7 @@ spec:
               cpu: "1"
               memory: 1536Mi
         - name: http
-          image: docker.io/library/nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+          image: docker.io/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
           imagePullPolicy: IfNotPresent
           command: ["nginx", "-c", "/config/nginx.conf", "-g", "daemon off;"]
           ports:
