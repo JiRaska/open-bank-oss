@@ -20,8 +20,12 @@ import com.openbank.interest.domain.shadow.ShadowLegacyDecision
 import com.openbank.interest.domain.shadow.ShadowSourceKind
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
+import com.openbank.libs.productrevision.ConsumerIrSignatureVerifier
+import com.openbank.libs.productrevision.HmacIrSigner
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
+import com.openbank.libs.productrevision.LocalMlDsaIrSigner
 import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
+import com.openbank.libs.productrevision.shadow.ShadowNotComparable
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -68,7 +72,16 @@ class ProductShadowServiceTest {
     private class Copies : RevisionIrCopyPort {
         val rows = mutableMapOf<String, StoredRevisionIr>()
         override suspend fun find(revisionId: String) = rows[revisionId]
-        override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
+
+        /** This many writes fail before the store works. */
+        var failStores = 0
+        override suspend fun store(copy: StoredRevisionIr): StoredRevisionIr {
+            if (failStores-- > 0) error("database down")
+            return rows.getOrPut(copy.revisionId) { copy }
+        }
+        override suspend fun firstDualRevisionNumber(productCode: String) =
+            rows.values.filter { it.mlDsa != null && it.identity?.productCode == productCode }
+                .minOfOrNull { it.identity!!.revisionNumber }
     }
 
     private fun signed(revisionId: String, ir: String = ShadowFixtures.SAVINGS_CZK): StoredRevisionIr {
@@ -88,10 +101,11 @@ class ProductShadowServiceTest {
         world: World,
         fetch: (String) -> StoredRevisionIr,
         verifier: IrSignatureVerifierPort? = ShadowFixtures.signer,
+        copies: Copies = Copies(),
     ) = ProductShadowService(
         ProductShadowSources(world, world),
         VerifiedRevisionResolver(
-            Copies(),
+            copies,
             object : CatalogRevisionIrPort {
                 override suspend fun fetch(revisionId: String) = fetch(revisionId)
             },
@@ -206,5 +220,103 @@ class ProductShadowServiceTest {
         drain(service(world, { signed(it) }))
         assertThat(world.completed.values.single().outcome).isEqualTo("AGREED")
         assertThat(registry.find(ProductShadowRecorder.DIVERGED).counter()).isNull()
+    }
+
+    /** ADR-0403 D5 (#18533): the service itself must hand the stored ML-DSA half to the verifier. */
+    @Test
+    fun `a dual-required revision is compared with its ML-DSA half and refused without it`() {
+        val v2 = HmacIrSigner(ShadowFixtures.SECRET.toByteArray(), "v2")
+        val mlDsa = LocalMlDsaIrSigner("ml-dsa")
+        val verifier = ConsumerIrSignatureVerifier(mapOf("v2" to v2), mapOf("ml-dsa" to mlDsa.publicKey), setOf("v2"))
+        fun dual(id: String, withHalf: Boolean): StoredRevisionIr {
+            val stored = signed(id)
+            val identity = stored.identity!!
+            return stored.copy(
+                signature = v2.sign(identity),
+                mlDsa = if (withHalf) mlDsa.signMlDsa(identity) else null,
+            )
+        }
+        fun outcome(withHalf: Boolean): String {
+            val world = World(ShadowFixtures.accrual("250000.00", "20.547950"))
+            drain(service(world, { id -> dual(id, withHalf) }, verifier))
+            return world.completed.values.single().outcome
+        }
+        assertThat(outcome(withHalf = true)).isEqualTo("AGREED")
+        assertThat(outcome(withHalf = false)).isEqualTo("VERIFICATION_FAILED")
+    }
+
+    /** ADR-0403 D5: the cutover comes from the stored copies, so a fresh pod (new service, new verifier) keeps it. */
+    @Test
+    fun `after a restart a later legacy-key revision of a dual product is still refused`() {
+        val legacy = HmacIrSigner(ShadowFixtures.SECRET.toByteArray(), "legacy")
+        val v2 = HmacIrSigner(ShadowFixtures.SECRET.toByteArray(), "v2")
+        val mlDsa = LocalMlDsaIrSigner("ml-dsa")
+        fun freshVerifier() = ConsumerIrSignatureVerifier(
+            mapOf("legacy" to legacy, "v2" to v2),
+            mapOf("ml-dsa" to mlDsa.publicKey),
+            setOf("v2"),
+            setOf("legacy"),
+        )
+        fun run(copies: Copies, number: Long, sign: (StoredRevisionIr) -> StoredRevisionIr): String {
+            val world = World(ShadowFixtures.accrual("250000.00", "20.547950"))
+            val fetch = { id: String ->
+                val stored = signed(id)
+                sign(stored.copy(identity = stored.identity!!.copy(revisionNumber = number)))
+            }
+            drain(service(world, fetch, freshVerifier(), copies))
+            return world.completed.values.single().outcome
+        }
+        val classicalOnly = { c: StoredRevisionIr -> c.copy(signature = legacy.sign(c.identity!!)) }
+        val store = Copies()
+
+        assertThat(run(Copies(), 2, classicalOnly)).isEqualTo("AGREED")
+        assertThat(
+            run(store, 1) { it.copy(signature = v2.sign(it.identity!!), mlDsa = mlDsa.signMlDsa(it.identity!!)) },
+        ).isEqualTo("AGREED")
+        assertThat(run(store, 2, classicalOnly)).isEqualTo("VERIFICATION_FAILED")
+    }
+
+    @Test
+    fun `after a failed write, a different second answer is verified itself and never stored`(): Unit = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val good = signed(id)
+        val forger = HmacIrSigner("another-secret-of-sufficient-length".toByteArray(), good.signature!!.keyId)
+        val forged = good.copy(signature = forger.sign(good.identity!!))
+        val answers = ArrayDeque(listOf(good, forged))
+        val copies = Copies().apply { failStores = 1 }
+        val resolver = VerifiedRevisionResolver(
+            copies,
+            object : CatalogRevisionIrPort {
+                override suspend fun fetch(revisionId: String) = answers.removeFirst()
+            },
+            ShadowFixtures.signer,
+        )
+        assertThat(runCatching { resolver.resolve(id, ShadowFixtures.CONTENT_HASH) }.exceptionOrNull())
+            .hasMessage("database down")
+        assertThat(resolver.resolve(id, ShadowFixtures.CONTENT_HASH))
+            .isEqualTo(VerifiedRevisionResolver.Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED))
+        assertThat(copies.rows).describedAs("an unverified copy is never stored").isEmpty()
+    }
+
+    @Test
+    fun `a copy that failed verification is not reused, the next good answer loads`(): Unit = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val good = signed(id)
+        val forger = HmacIrSigner("another-secret-of-sufficient-length".toByteArray(), good.signature!!.keyId)
+        val forged = good.copy(signature = forger.sign(good.identity!!))
+        val answers = ArrayDeque(listOf(forged, good))
+        val copies = Copies()
+        val resolver = VerifiedRevisionResolver(
+            copies,
+            object : CatalogRevisionIrPort {
+                override suspend fun fetch(revisionId: String) = answers.removeFirst()
+            },
+            ShadowFixtures.signer,
+        )
+        assertThat(resolver.resolve(id, ShadowFixtures.CONTENT_HASH))
+            .isEqualTo(VerifiedRevisionResolver.Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED))
+        assertThat(resolver.resolve(id, ShadowFixtures.CONTENT_HASH))
+            .isInstanceOf(VerifiedRevisionResolver.Resolution.Loaded::class.java)
+        assertThat(copies.rows.values).containsExactly(good)
     }
 }

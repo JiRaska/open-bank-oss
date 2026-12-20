@@ -83,7 +83,10 @@ revision and lets a consumer load it only after verification.
   should derive the cutover from it. Consumers reach it through
   `ConsumerIrSignatureVerifier` (#18533): only configured classical key ids
   verify, and `PinnedRevisionLoader` passes a copy's ML-DSA half to it, so a
-  revision under a dual-required key without a valid half is refused.
+  revision under a dual-required key without a valid half is refused. Every
+  accepted key must be dual-required or declared classical-only, else the
+  verifier refuses to build. Enforcing today: account and interest; billing is
+  pending.
 - `HmacIrSigner` (HMAC-SHA256) is for development and tests only. A shared
   secret cannot show who signed, so a deployment must use the Transit signer.
 - `PinnedRevisionLoader.load(pin)` loads a revision by its full

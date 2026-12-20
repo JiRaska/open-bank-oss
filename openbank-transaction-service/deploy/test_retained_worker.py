@@ -44,7 +44,8 @@ class RetainedWorkerTest(unittest.TestCase):
         self.assertEqual(env["POSTGRES_PASSWORD"], original["spec"]["template"]["spec"]["containers"][0]["env"][0])
         self.assertEqual(container["image"], self.image)
         self.assertEqual(env["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"]["value"], "a" * 64)
-        for key in ["QUARKUS_SCHEDULER_ENABLED", "OPENBANK_OUTBOX_DISPATCH_ENABLED", "OPENBANK_OUTBOX_RETENTION_ENABLED"]:
+        for key in ["QUARKUS_SCHEDULER_ENABLED", "OPENBANK_OUTBOX_DISPATCH_ENABLED",
+                    "OPENBANK_OUTBOX_RETENTION_ENABLED", "QUARKUS_FLYWAY_MIGRATE_AT_START"]:
             self.assertEqual(env[key]["value"], "false")
         self.assertGreaterEqual(pod["terminationGracePeriodSeconds"], 60)
         self.assertEqual(deployment["spec"]["strategy"], {
@@ -103,9 +104,27 @@ class RetainedWorkerTest(unittest.TestCase):
         env = {e["name"]: e for e in pod["containers"][0]["env"]}
         self.assertNotIn("MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED", env)
         self.assertNotIn("QUARKUS_CONFIG_LOCATIONS", env)
-        self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", env)
         self.assertEqual(pod["volumes"], self.source["spec"]["template"]["spec"]["volumes"])
         self.assertEqual([r["kind"] for r in resources], ["Deployment", "NetworkPolicy"])
+
+    def test_no_retained_worker_inherits_startup_migration(self):
+        self.source["spec"]["template"]["spec"]["containers"][0]["env"].append(
+            {"name": "QUARKUS_FLYWAY_MIGRATE_AT_START", "value": "true"})
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy):
+                pod = renderer.render(self.source, self.image, legacy=legacy)[0]["spec"]["template"]["spec"]
+                flyway = [e for e in pod["containers"][0]["env"] if e["name"].startswith("QUARKUS_FLYWAY_")]
+                self.assertEqual(flyway, [{"name": "QUARKUS_FLYWAY_MIGRATE_AT_START", "value": "false"}])
+
+    def test_no_retained_worker_receives_api_only_record_bindings(self):
+        self.source["spec"]["template"]["spec"]["containers"][0]["env"].append(
+            {"name": "OPENBANK_TRANSACTION_RECORD_ONLY_FACTORING_BINDINGS", "value": "CREDIT:synthetic"})
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy):
+                pod = renderer.render(self.source, self.image, legacy=legacy)[0]["spec"]["template"]["spec"]
+                names = [e["name"] for e in pod["containers"][0]["env"]]
+                self.assertIn("POSTGRES_PASSWORD", names)
+                self.assertFalse([n for n in names if n.startswith("OPENBANK_TRANSACTION_RECORD_ONLY_")])
 
     def test_different_images_have_separate_retained_deployments(self):
         a = renderer.render(self.source, self.image)[0]
@@ -115,7 +134,7 @@ class RetainedWorkerTest(unittest.TestCase):
 
     def test_worker_opa_sidecar_uses_the_reviewed_digest_pin(self):
         self.source["spec"]["template"]["spec"]["containers"].append({
-            "name": "opa", "image": "docker.io/openpolicyagent/opa:1.21.1", "args": ["run"],
+            "name": "opa", "image": "docker.io/openpolicyagent/opa:1.23.3", "args": ["run"],
         })
         deployment, _ = renderer.render(self.source, self.image)
         opa = next(c for c in deployment["spec"]["template"]["spec"]["containers"]
@@ -124,8 +143,8 @@ class RetainedWorkerTest(unittest.TestCase):
             opa,
             {
                 "name": "opa",
-                "image": "docker.io/openpolicyagent/opa:1.21.1@sha256:"
-                         "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053",
+                "image": "docker.io/openpolicyagent/opa:1.23.3@sha256:"
+                         "012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74",
                 "args": ["run"],
             },
         )
@@ -219,8 +238,8 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                 worker_opa = next(c for c in pod["containers"] if c["name"] == "opa")
                 api_opa = copy.deepcopy(next(c for c in api_pod["containers"] if c["name"] == "opa"))
                 api_opa["image"] = (
-                    "docker.io/openpolicyagent/opa:1.21.1@sha256:"
-                    "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053"
+                    "docker.io/openpolicyagent/opa:1.23.3@sha256:"
+                    "012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74"
                 )
                 self.assertEqual(worker_opa, api_opa)
                 self.assertIn({"name": "management", "containerPort": 8085},
@@ -229,7 +248,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                 self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_ENABLED"], "true")
                 self.assertEqual(values["OPENBANK_TEMPORAL_TASK_QUEUE"], "openbank-payment-execution")
                 for key in ("QUARKUS_SCHEDULER_ENABLED", "OPENBANK_OUTBOX_DISPATCH_ENABLED",
-                            "OPENBANK_OUTBOX_RETENTION_ENABLED"):
+                            "OPENBANK_OUTBOX_RETENTION_ENABLED", "QUARKUS_FLYWAY_MIGRATE_AT_START"):
                     self.assertEqual(values[key], "false")
                 self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED"],
                                  "false" if legacy else "true")
@@ -238,10 +257,8 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                     self.assertNotIn("MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED", values)
                     self.assertEqual(values["QUARKUS_CONFIG_LOCATIONS"],
                                      "/mnt/legacy-msg-config/override.properties")
-                    self.assertEqual(values["QUARKUS_FLYWAY_MIGRATE_AT_START"], "false")
                 else:
                     self.assertNotIn("QUARKUS_CONFIG_LOCATIONS", values)
-                    self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", values)
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME"],
                                      "payment-execution")
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"], digest)

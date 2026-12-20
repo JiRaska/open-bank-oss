@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.5](https://github.com/JiRaska/open-bank-oss/compare/copilot-service-v0.18.4...copilot-service-v0.18.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* **campaign:** keep activity continuations on the safe Vert.x context ([#19420](https://github.com/JiRaska/open-bank-oss/issues/19420)) ([6521b19](https://github.com/JiRaska/open-bank-oss/commit/6521b193b9ade6a88660fab535f5f74b877221e8))
+
 ## [0.18.4](https://github.com/JiRaska/open-bank-oss/compare/copilot-service-v0.18.3...copilot-service-v0.18.4) (2026-12-03)
 
 

@@ -40,7 +40,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sca-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-7ec3426a@sha256:793d64e82cf5dd93cab1139fb4af58224d4581157936e1004bf93aaadf10899f
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-d2bfe628@sha256:94727607038ac4ec98aeb23f23f591d0ff8ea736644848c8bfdf2bfc2f947b2a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -187,7 +187,7 @@ spec:
         # all @Authorize-annotated endpoints in sca-service (scaChallenge.* / device.*).
         # Bundle mounted from sca-opa-bundle ConfigMap (gen-sca-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
