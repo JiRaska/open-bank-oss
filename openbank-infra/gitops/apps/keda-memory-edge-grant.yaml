@@ -1,0 +1,28 @@
+# ReferenceGrant in namespace keda for the memory HTTPRoute (ADR-0324).
+# Separate from developer-memory-edge: that Application destinations
+# developer-memory, and a ReferenceGrant must be created in the backend
+# namespace. prune is false so a sync cannot delete the Helm-owned
+# interceptor Service this grant names.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keda-memory-edge-grant
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:JiRaska/open-bank-oss.git
+    targetRevision: main
+    path: openbank-infra/gitops/components/keda-memory-edge-grant
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: keda
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true

@@ -2,7 +2,7 @@
 date: 2026-09-28
 decision-status: proposed
 delivery-status: partial
-followup: "#11258 — four public hosts still resolve to the ingress-nginx NLB, cut-over hosts still keep nginx Ingress rollback objects, and Phase 5 cannot delete the controller"
+followup: "#11258 — grafana.open-bank.tech is a leftover upsert-only record, cut-over hosts still keep nginx Ingress rollback objects, and Phase 5 cannot delete the controller"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -37,6 +37,26 @@ allow-listed on the shared proxy first and attached only to the developer-portal
 HTTPRoute (`developer-portal/waf-extension.yaml`) after that proxy roll is healthy.
 DNS must not move until that live filter returns 403 for the same SQLi/XSS probes
 nginx blocks today.
+
+**Delivery audit (2026-12-20).** The route-scoped Coraza filter is Accepted. Live
+`--resolve` against every Envoy NLB address returned GET 200 and SQLi/XSS 403. This
+change moves `gateway-api-cutover-pending` from the developer-portal HTTPRoute to its
+nginx Ingress, so external-dns publishes `developer.open-bank.tech` from the Gateway.
+The Ingress stays as the rollback. `memory.open-bank.tech`, `registry.open-bank.tech`
+and `posture-sandbox.open-bank.tech` still resolve to the ingress-nginx NLB: they are
+live Ingresses with no manifest on this branch. `grafana.open-bank.tech` remains a
+leftover upsert-only record with no Ingress. ingress-nginx stays until those hosts
+move or are retired and the rollback Ingresses are removed.
+
+**Delivery audit (2026-12-20, remaining nginx hosts).** Listeners
+`https-memory`, `https-registry` and `https-posture-sandbox` are Programmed.
+Live `--resolve` against every Envoy NLB address matched nginx: memory `/` 302,
+registry `/` 404 and `/v2/` 200, posture `/` 302. Those Ingresses do not enable
+ModSecurity. This change moves `gateway-api-cutover-pending` from the three
+HTTPRoutes to the nginx Ingresses, so external-dns publishes the hosts from the
+Gateway. The Ingresses stay as the rollback. `grafana.open-bank.tech` remains a
+leftover upsert-only record with no Ingress. ingress-nginx stays until that
+record is retired and the rollback Ingresses are removed.
 
 ## Context
 
@@ -103,7 +123,7 @@ The nginx annotations map as follows:
 | `limit-rps`, `limit-burst-multiplier`, `limit-connections` | `BackendTrafficPolicy.rateLimit` (local) and connection limits |
 | `proxy-body-size`, `proxy-*-timeout`, `proxy-buffering` | `ClientTrafficPolicy` / `BackendTrafficPolicy` limits and timeouts; the 32k OIDC header buffer becomes `ClientTrafficPolicy` header limits |
 | `use-regex` | HTTPRoute `RegularExpression` path match |
-| `enable-modsecurity`, `enable-owasp-core-rules`, `modsecurity-snippet` | **no native equivalent.** Developer portal: Coraza via the Composer Envoy dynamic module, route-scoped, blocking, CRS paranoia 1 (`developer-portal/waf-extension.yaml`). DNS stays on nginx until that filter is live and proven. |
+| `enable-modsecurity`, `enable-owasp-core-rules`, `modsecurity-snippet` | **no native equivalent.** Developer portal: Coraza via the Composer Envoy dynamic module, route-scoped, blocking, CRS paranoia 1 (`developer-portal/waf-extension.yaml`). Live `--resolve` returned SQLi/XSS 403 on 2026-12-20 and DNS moved to the Gateway. |
 
 Snippets have no place in the target design. Each one becomes a typed field, which removes
 the reason the controller was run at `Critical` risk.
@@ -122,7 +142,7 @@ the reason the controller was run at `Critical` risk.
   Coraza via the Composer dynamic module, attached only to that HTTPRoute after the
   module is mounted and allow-listed on the shared proxy. Cut over through external-dns only after that
   filter is live and proven, and keep the old Ingress until DNS is observed on the new
-  NLB.
+  NLB. That proof landed on 2026-12-20; the Ingress remains the rollback.
 - **Phase 2 — gated tools.** Migrate `admin-ui/tools-gate.yaml` and the
   kube-prometheus-stack Grafana route to `SecurityPolicy.extAuth`. Rewrite the Kyverno
   policy to require a SecurityPolicy targeting every HTTPRoute in `observability`, and
@@ -213,8 +233,8 @@ mapped them loosely; this records what each actually becomes and the residual ri
   substrate (ADR-0062), or about +6% while both run. Envoy (control plane plus proxy) uses
   about the same requests as the current single controller.
 - Every Ingress, the Kyverno policy, the NetworkPolicy generator and the edge-5xx alert
-  change. Developer-portal WAF is Coraza via Composer on that HTTPRoute only; DNS stays
-  on nginx until `--resolve` returns the same SQLi/XSS blocks nginx returns today.
+  change. Developer-portal WAF is Coraza via Composer on that HTTPRoute only. Live
+  `--resolve` returned the same SQLi/XSS blocks nginx returns, and DNS moved on 2026-12-20.
 - **Gate.** No new gate is needed while both controllers run. In Phase 5 a checker is
   added under `.github/scripts/` that fails on any `kind: Ingress` with
   `ingressClassName: nginx` or any `nginx.ingress.kubernetes.io/` annotation. It runs in
