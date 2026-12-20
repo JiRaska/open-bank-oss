@@ -235,10 +235,17 @@ class SupplyChainTest(unittest.TestCase):
         self.assertEqual(events['schedule'][0]['cron'], '17 3 * * *')
         plan = next(step['run'] for step in workflow['jobs']['plan']['steps'] if step.get('id') == 'plan')
 
+        catalog = json.loads(re.search(r"ALL='(.*?)'", plan, re.S).group(1))
+
         def select(event, image, run_id, attempt):
             with tempfile.TemporaryDirectory() as directory:
-                output = Path(directory) / 'output'
-                result = subprocess.run(['bash', '-c', plan], cwd=guard.ROOT, capture_output=True,
+                fixture = Path(directory)
+                for entry in catalog:
+                    context = fixture / entry['context']
+                    context.mkdir(parents=True)
+                    (context / 'Dockerfile').write_text(f"ARG {entry['version_arg']}=1.2.3\n")
+                output = fixture / 'output'
+                result = subprocess.run(['bash', '-c', plan], cwd=fixture, capture_output=True,
                                         text=True, env={**os.environ, 'EVENT': event,
                                                         'INPUT_IMAGE': image,
                                                         'GITHUB_SHA': 'a' * 40,
