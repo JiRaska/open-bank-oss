@@ -6,7 +6,7 @@
 #   1. this file — Certificate, ReferenceGrant, HTTPRoute held out of DNS, policy;
 #   2. the Gateway listener https-developer-portal, after the grant is live
 #      (a listener in the same sync as its grant left langfuse RefNotPermitted on 2026-10-03);
-#   3. load the Composer Coraza module on the shared proxy;
+#   3. Composer Coraza module loaded on the shared proxy (#19510, live);
 #   4. attach a route-scoped blocking WAF and prove SQLi/XSS on --resolve;
 #   5. DNS cutover, which moves the pending annotation from this route to the Ingress.
 #
@@ -33,8 +33,8 @@
 #   limit-connections 20         -> no per-client connection limit on Envoy Gateway (same residual
 #                                   as the Phase 4 amendment for api.open-bank.tech)
 #   nginx default body 1m / 60s  -> BackendTrafficPolicy requestBuffer and requestTimeout
-#   enable-modsecurity / CRS     -> Coraza EnvoyExtensionPolicy on this route, after the
-#                                   Composer module is loaded on the proxy; DNS waits
+#   enable-modsecurity / CRS     -> Coraza EnvoyExtensionPolicy on this route; the
+#                                   Composer module is already loaded; DNS waits
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
