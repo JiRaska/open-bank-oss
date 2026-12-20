@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
-# Step 1 of the Gateway cutover for the two developer-memory hosts (ADR-0324).
+# Gateway cutover for the two developer-memory hosts (ADR-0324).
 # DNS stays on nginx: each HTTPRoute carries
 # external-dns.kubernetes.io/controller: gateway-api-cutover-pending.
-# The Gateway listeners https-memory and https-registry are a later change,
-# after these ReferenceGrants are live. Do not add those listeners here.
+# The listeners https-memory and https-registry attach only after these
+# ReferenceGrants and edge Certificates are Ready. Do not move DNS in this step.
+# nginx proxy-body-size is 24m for memory and unlimited for the registry.
+# Memory keeps a 24Mi requestBuffer. The registry streams the body with no
+# requestBuffer: buffering an unbounded push on the shared proxy, whose memory
+# limit is 256Mi, can OOM the edge (same reason as glitchtip).
 #
 # The live Ingress backends Service developer-memory, which is ExternalName to
 # the KEDA HTTP interceptor. Envoy Gateway rejects ExternalName backends, so
@@ -101,6 +105,23 @@ spec:
           namespace: keda
           port: 8080
 ---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: developer-memory
+  namespace: developer-memory
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: developer-memory
+  requestBuffer:
+    limit: 24Mi
+  timeout:
+    http:
+      requestTimeout: 60s
+---
+
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -123,3 +144,19 @@ spec:
       backendRefs:
         - name: zot
           port: 5000
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: zot
+  namespace: developer-memory
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: zot
+  # No requestBuffer: nginx proxy-body-size 0 is unlimited, and the shared
+  # proxy memory limit is 256Mi.
+  timeout:
+    http:
+      requestTimeout: 60s

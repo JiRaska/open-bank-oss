@@ -1,11 +1,11 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-19T16:21:03.000Z",
-  "inputFingerprint": "sha256:0a004d39c5be48239ce3b8fa715d58cfb820e1553c8d55887129b53cb87d14f6",
+  "generatedAt": "2026-12-20T07:55:34.000Z",
+  "inputFingerprint": "sha256:2e2908ee170ee0a40647b3ea17d51cdbd918da5239353ddbe5bbbdcd48bbc11a",
   "counts": {
     "namespaces": 93,
-    "networkPolicies": 184,
+    "networkPolicies": 186,
     "externalSecrets": 294,
     "clusterPolicies": 0
   },
@@ -934,11 +934,11 @@
         "en": "Locked doors between floors — without a pass you cannot move between departments."
       },
       "summary": {
-        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 184 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
-        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 184 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
+        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 186 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
+        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 186 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
       },
       "controls": [
-        "NetworkPolicy manifests (184)",
+        "NetworkPolicy manifests (186)",
         "per-namespace deny-by-default (target)"
       ],
       "adr": [
@@ -1202,8 +1202,8 @@
         "en": "deny-by-default in every ns"
       },
       "reality": {
-        "cs": "184 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
-        "en": "184 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
+        "cs": "186 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
+        "en": "186 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
       },
       "status": "partial"
     },

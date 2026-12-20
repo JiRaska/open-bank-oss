@@ -1,6 +1,7 @@
 # Edge objects for posture-sandbox.open-bank.tech (ADR-0324).
-# prune is false: the Deployment, Service and NetworkPolicy in
-# sandbox-posture-poc are not in this path.
+# prune is false: the Deployment and Service in sandbox-posture-poc are not
+# in this path. edge-ingress-netpol.yaml adopts posture-sso-ingress and adds
+# the Envoy peer.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
