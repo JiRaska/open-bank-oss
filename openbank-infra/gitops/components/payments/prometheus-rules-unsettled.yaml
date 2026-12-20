@@ -103,6 +103,8 @@ spec:
           # 15m ago. It needs an older case, because the first one pages through the age. The series counts only
           # claims older than 15m, so a payment that is being sent does not move it. It clears after 15m.
           # Limit: a case resolved in the same 15m hides a new one here; the age alert keeps firing.
+          # No range window: the comparison is an instant count against the same series 15m ago.
+          # subject_period is omitted because the window gate cannot verify an annotation without a range.
           expr: |
             max by (rail, state) (openbank_payment_scheme_dispatch_payments{rail="SEPA", state="held"}) > (
               max by (rail, state) (openbank_payment_scheme_dispatch_payments{rail="SEPA", state="held"} offset 15m) > 0
@@ -113,7 +115,6 @@ spec:
             service: sepa-payment
           annotations:
             absence: "covered-by:SepaPaymentDispatchMetricsAbsent"
-            subject_period: 30s
             summary: "Another SEPA payment is held without the scheme's answer"
             description: "{{ $value }} SEPA payments are held, more than 15 minutes ago. SepaPaymentDispatchHeld was already firing for the older ones, so this is a new case. List all of them by the runbook."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-held-before-the-schemes-answer"
