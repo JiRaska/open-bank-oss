@@ -53,6 +53,9 @@ on:
       - .github/workflows/platform-images.yml
       - .github/scripts/platform-image-pin-plan.py
       - .github/scripts/test-platform-image-pin-plan.py
+      - .github/scripts/platform-scan-receipt.py
+      - .github/scripts/test-platform-scan-receipt.py
+      - openbank-infra/scripts/lib/cosign-attest.sh
   push:
     branches: [main]
     paths:
@@ -107,9 +110,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Test promotion generation planner
+      - name: Test promotion generation and scan evidence
         if: github.event_name == 'pull_request'
-        run: python3 .github/scripts/test-platform-image-pin-plan.py
+        run: |
+          python3 .github/scripts/test-platform-image-pin-plan.py
+          python3 .github/scripts/test-platform-scan-receipt.py
       - name: Select images
         id: plan
         env:
@@ -249,19 +254,26 @@ jobs:
         env:
           REF: ${{ steps.push.outputs.ref }}
         run: |
-          set -uo pipefail
+          set -euo pipefail
+          # Complete report includes unfixed vulnerabilities and every reviewed exception. Keep
+          # the raw report on the runner; attest a compact receipt rather than disclosing raw
+          # package inventory or registry identities in a transparency log.
+          trivy image --platform "$PLATFORM" --scanners vuln --format json --exit-code 0 \
+            --output "$RUNNER_TEMP/platform-scan.json" "$REF"
+          trivy --version --format json > "$RUNNER_TEMP/platform-scanner.json"
           # Per-image, EXPIRING exceptions: <context>/.trivyignore.yaml lists triaged CVEs with a
-          # statement and `expired_at`. Trivy stops honouring an entry the day it expires, so the
-          # gate fails again on its own; an exception cannot quietly outlive its reason. The
-          # report step shows every finding regardless, ignored ones included.
+          # statement and `expired_at`. Use the same DB snapshot as the complete report.
           ignore=()
           [ -f "$CONTEXT/.trivyignore.yaml" ] && ignore=(--ignorefile "$CONTEXT/.trivyignore.yaml")
-          trivy image --platform "$PLATFORM" --scanners vuln --severity CRITICAL,HIGH \
-            --ignore-unfixed --format table --exit-code 0 "$REF" || true
           trivy image --platform "$PLATFORM" --scanners vuln --severity CRITICAL \
-            --ignore-unfixed --quiet --exit-code 1 "${ignore[@]}" "$REF"
+            --skip-db-update --skip-java-db-update --ignore-unfixed --quiet --exit-code 1 "${ignore[@]}" "$REF"
+          # A failed gate exits before a signed receipt claiming that it passed can be produced.
+          python3 .github/scripts/platform-scan-receipt.py \
+            --report "$RUNNER_TEMP/platform-scan.json" --scanner "$RUNNER_TEMP/platform-scanner.json" \
+            --ref "$REF" --platform "$PLATFORM" --ignore-file "$CONTEXT/.trivyignore.yaml" \
+            --output "$RUNNER_TEMP/platform-scan-receipt.json"
 
-      # Sign + CycloneDX SBOM + SLSA provenance, each verified after the fact, by the shared
+      # Sign + CycloneDX SBOM + SLSA provenance + exact-digest scan receipt, each verified by the shared
       # helper (root CLAUDE.md: never hand-roll trivy + cosign). Kyverno Enforce admits nothing
       # without all of it.
       - name: Sign + attest (cosign + KMS, shared lib)
@@ -270,10 +282,11 @@ jobs:
         env:
           REF: ${{ steps.push.outputs.ref }}
         run: |
-          set -uo pipefail
+          set -euo pipefail
           # shellcheck source=openbank-infra/scripts/lib/cosign-attest.sh
           source openbank-infra/scripts/lib/cosign-attest.sh
           cosign_sign_and_attest "$REF" "$PLATFORM"
+          cosign_attest_platform_scan "$REF" "$RUNNER_TEMP/platform-scan-receipt.json"
 
       # Only now does the tag move: every step above (CVE gate, sign, SBOM, provenance) passed
       # for this exact digest. A failure anywhere earlier leaves the tag on the last good image.
@@ -299,13 +312,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/result"
+          receipt_sha="$(sha256sum "$RUNNER_TEMP/platform-scan-receipt.json" | cut -d' ' -f1)"
           jq -n --arg repo "$IMAGE" --arg tag "$TAG" --arg digest "$DIGEST" \
-            --arg context "$CONTEXT" \
-            '{repo: $repo, tag: $tag, digest: $digest, context: $context}' > "$RUNNER_TEMP/result/${NAME}.json"
+            --arg context "$CONTEXT" --arg receipt_sha "$receipt_sha" \
+            --slurpfile receipt "$RUNNER_TEMP/platform-scan-receipt.json" \
+            '{repo: $repo, tag: $tag, digest: $digest, context: $context, scanReceiptSha256: $receipt_sha, counts: $receipt[0].counts}' \
+            > "$RUNNER_TEMP/result/${NAME}.json"
           {
             echo "## ${IMAGE} pushed, signed and attested"
             echo ""
             echo "\`${ECR_REGISTRY}/${IMAGE}:${TAG}@${DIGEST}\`"
+            echo "Signed scan receipt SHA256: \`${receipt_sha}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -372,6 +389,7 @@ jobs:
           for r in "$RUNNER_TEMP"/results/*.json; do
             repo="$(jq -r .repo "$r")"; tag="$(jq -r .tag "$r")"; digest="$(jq -r .digest "$r")"
             context="$(jq -er .context "$r")"
+            receipt_sha="$(jq -er ' .scanReceiptSha256 | select(test("^[0-9a-f]{64}$")) ' "$r")"
             # Never promote a build whose Docker context changed while it was running.
             if ! git diff --quiet "$GITHUB_SHA" origin/main -- "$context"; then
               echo "::warning::${repo} build source changed; a newer build must supply its pin"
@@ -402,7 +420,7 @@ jobs:
                 -e "s#^( *[a-z]+: ).*( \# pin:${repo}:tag)\$#\1\"${tag}\"\2#" \
                 -e "s#^( *[a-z]+: ).*( \# pin:${repo}:digest)\$#\1\"${digest}\"\2#" "$f"
               [ "$before" = "$(shasum "$f")" ] && continue
-              changed+=("$f"); summary+=("${repo} -> ${tag}@${digest}")
+              changed+=("$f"); summary+=("${repo} -> ${tag}@${digest} (signed scan receipt sha256:${receipt_sha})")
             done
           done
           if [ "${#changed[@]}" -eq 0 ]; then
@@ -427,12 +445,16 @@ jobs:
           # leaving an older one that would pin an older digest.
           branch: chore/platform-images-${{ github.event_name == 'schedule' && 'weekly' || format('{0}-run{1}', github.sha, github.run_id) }}
           delete-branch: true
-          commit-message: "chore(gitops): pin platform images built from ${{ github.sha }}"
+          commit-message: |
+            chore(gitops): pin platform images built from ${{ github.sha }}
+
+            ${{ steps.rewrite.outputs.summary }}
           title: "chore(gitops): pin platform images @ ${{ github.sha }}"
           body: |
             Automated by `platform-images.yml` for commit ${{ github.sha }}. Each image below was
             built for linux/arm64, passed the fixable-CRITICAL trivy gate, and is signed with a
-            CycloneDX SBOM and SLSA provenance attestation (verified by `cosign-attest.sh`).
+            CycloneDX SBOM, SLSA provenance and exact-digest Trivy scan receipt attestation
+            (verified by `cosign-attest.sh`; receipt counts and hash cover the complete scan).
 
             ${{ steps.rewrite.outputs.summary }}
 

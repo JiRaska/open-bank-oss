@@ -327,17 +327,26 @@ class SupplyChainTest(unittest.TestCase):
             tag = by_name['Tag attested image']['run']
             if 'push-by-digest=true' not in push or re.search(r'(^|\s)-t\s+', push):
                 errors.append('build must push an untagged digest')
-            if not scan or '--exit-code 1' not in scan[-1] or '|| true' in scan[-1]:
-                errors.append('critical vulnerability scan must stop the release')
-            if not attest or not attest[-1].startswith('cosign_sign_and_attest ') or '|| true' in attest[-1]:
-                errors.append('failed signing or attestation must stop the release')
+            gate = next((i for i, line in enumerate(scan) if '--exit-code 1' in line and '|| true' not in line), -1)
+            receipt = next((i for i, line in enumerate(scan) if line.startswith('python3 .github/scripts/platform-scan-receipt.py ')), -1)
+            if not scan or scan[0] != 'set -euo pipefail' or gate < 0 or receipt <= gate:
+                errors.append('critical vulnerability scan must stop the release before receipt creation')
+            signing = next((i for i, line in enumerate(attest) if line.startswith('cosign_sign_and_attest ') and '|| true' not in line), -1)
+            scan_signing = next((i for i, line in enumerate(attest) if line.startswith('cosign_attest_platform_scan ') and '|| true' not in line), -1)
+            if not attest or attest[0] != 'set -euo pipefail' or signing < 0 or scan_signing <= signing:
+                errors.append('failed signing, attestation or scan receipt verification must stop the release')
+            if 'scanReceiptSha256' not in by_name['Record result']['run']:
+                errors.append('the promotion artifact must carry the signed scan receipt hash')
+            promotion = next(step for step in doc['jobs']['gitops-pr']['steps'] if step.get('id') == 'gitops_pr')
+            if 'steps.rewrite.outputs.summary' not in promotion['with']['commit-message']:
+                errors.append('the signed promotion commit must bind the scan receipt hash, not only the PR body')
             if '--prefer-index=false' not in tag or '[ "$got" = "$DIGEST" ]' not in tag:
                 errors.append('tag must preserve and verify the attested digest')
             return errors
 
         self.assertEqual(defects(workflow), [])
         for mutation in ('early-tag', 'tagged-build', 'scan-bypass', 'attest-bypass',
-                         'index-wrap', 'no-digest-check'):
+                         'scan-receipt-bypass', 'scan-receipt-no-hash', 'scan-receipt-pr-body-only', 'index-wrap', 'no-digest-check'):
             doc = copy.deepcopy(workflow)
             steps = doc['jobs']['build']['steps']
             named = {step.get('name'): step for step in steps}
@@ -352,7 +361,16 @@ class SupplyChainTest(unittest.TestCase):
                     named['Trivy image scan (gate fixable CRITICAL, report HIGH)']['run'].replace(
                         '--exit-code 1', '--exit-code 0'))
             elif mutation == 'attest-bypass':
-                named['Sign + attest (cosign + KMS, shared lib)']['run'] += '\necho attestation skipped'
+                named['Sign + attest (cosign + KMS, shared lib)']['run'] = (
+                    named['Sign + attest (cosign + KMS, shared lib)']['run'].replace('set -euo pipefail', 'set -uo pipefail') + '\necho attestation skipped')
+            elif mutation == 'scan-receipt-bypass':
+                named['Sign + attest (cosign + KMS, shared lib)']['run'] = (
+                    named['Sign + attest (cosign + KMS, shared lib)']['run'].replace('cosign_attest_platform_scan', 'echo skip'))
+            elif mutation == 'scan-receipt-no-hash':
+                named['Record result']['run'] = named['Record result']['run'].replace('scanReceiptSha256', 'skipped')
+            elif mutation == 'scan-receipt-pr-body-only':
+                promotion = next(step for step in doc['jobs']['gitops-pr']['steps'] if step.get('id') == 'gitops_pr')
+                promotion['with']['commit-message'] = 'chore(gitops): pin image'
             elif mutation == 'index-wrap':
                 named['Tag attested image']['run'] = named['Tag attested image']['run'].replace(
                     '--prefer-index=false', '')
