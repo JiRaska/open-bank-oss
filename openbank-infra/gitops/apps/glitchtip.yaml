@@ -56,10 +56,10 @@ spec:
       valuesObject:
         # Upstream 6.2.3 rebuilt with current Debian packages and libraries
         # (openbank-infra/docker/glitchtip); platform-images.yml rewrites this reference.
-        # 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-glitchtip:6.2.3-20261218@sha256:90e523bf3415d3a3885955147c2dc2c37c597b1a1153e4480331a498f3fc6700
+        # 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-glitchtip:6.2.3-38b4c29d696f@sha256:03970b784dc263fefc842dccd9369d664d0d320f8b31aa1a226c4662768a1c6d
         image:
           repository: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-glitchtip
-          tag: "6.2.3-20261218@sha256:90e523bf3415d3a3885955147c2dc2c37c597b1a1153e4480331a498f3fc6700" # pin:openbank-glitchtip:tag@digest
+          tag: "6.2.3-38b4c29d696f@sha256:03970b784dc263fefc842dccd9369d664d0d320f8b31aa1a226c4662768a1c6d" # pin:openbank-glitchtip:tag@digest
         glitchtip:
           # Public origin used to build absolute URLs + CSRF trust. Matches the
           # ingress host below.
