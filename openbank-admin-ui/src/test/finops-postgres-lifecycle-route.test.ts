@@ -27,9 +27,11 @@ vi.mock('@/lib/live-platform-versions', () => ({
 }))
 
 import { GET } from '@/app/api/finops/lifecycle/route'
+import { platformVersions } from '@/lib/platform-versions'
+import { postgresPins } from '@/lib/postgres-platform-lifecycle'
 
 describe('FinOps platform lifecycle route', () => {
-  it('shows both PostgreSQL GitOps pins and their sourced major EOL', async () => {
+  it('shows every PostgreSQL GitOps pin, every mocked live version, and their sourced major EOL', async () => {
     const response = await GET()
     expect(response.status).toBe(200)
     const body = await response.json()
@@ -37,12 +39,23 @@ describe('FinOps platform lifecycle route', () => {
     const snapshot = JSON.parse(readFileSync(path.resolve(__dirname, '..', '..', 'infra-lifecycle.json'), 'utf8'))
     const eol = snapshot.components.find((c: { id: string }) => c.id === 'postgres')
       .lifecycle.cycles.find((c: { cycle: string }) => c.cycle === '18').eol
-    expect(postgres).toEqual(expect.arrayContaining([
-      expect.objectContaining({ version: '18.6', standardEnd: eol }),
-      expect.objectContaining({ version: '18.1', standardEnd: eol }),
-    ]))
-    expect(postgres).toHaveLength(2)
+    const declared = postgresPins(platformVersions?.components.postgres ?? null)
+    const live = [
+      { version: '18.6', count: 50 },
+      { version: '18.1', count: 1 },
+    ]
+    const expectedVersions = [...new Set([
+      ...declared.map(pin => pin.version),
+      ...live.map(pin => pin.version),
+    ])].sort()
+    expect(declared.length).toBeGreaterThan(1)
+    expect(postgres.map((c: { version: string }) => c.version).sort()).toEqual(expectedVersions)
+    expect(postgres).toEqual(expect.arrayContaining(
+      expectedVersions.map(version => expect.objectContaining({ version, standardEnd: eol })),
+    ))
     expect(postgres.find((c: { version: string }) => c.version === '18.6').name).toContain('50 running pods')
+    const minority = declared.find(pin => pin.version === '18.1')
+    expect(minority?.manifests).toBe(1)
     expect(postgres.find((c: { version: string }) => c.version === '18.1').name).toContain('1 GitOps manifest')
   })
 })
