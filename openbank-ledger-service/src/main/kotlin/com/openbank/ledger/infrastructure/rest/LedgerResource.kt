@@ -25,6 +25,7 @@ import com.openbank.ledger.domain.model.JournalBookingAttribution
 import com.openbank.ledger.domain.model.JournalBookingMode
 import com.openbank.ledger.domain.model.JournalEntry
 import com.openbank.ledger.domain.model.JournalLine
+import com.openbank.ledger.domain.model.JournalOrigin
 import com.openbank.ledger.domain.model.JournalSide
 import com.openbank.ledger.domain.model.LedgerScope
 import com.openbank.ledger.domain.model.SubLedgerBalance
@@ -308,19 +309,7 @@ class LedgerResource(
         require(!request.idempotencyKey.startsWith(YearEndResultAllocationPlan.KEY_PREFIX)) {
             "idempotency keys starting with '${YearEndResultAllocationPlan.KEY_PREFIX}' are reserved"
         }
-        val expectedFactoringOrigin = FactoringPostingIntent.origin(request.transactionId)
-        if (factoringPosting) {
-            if (!FactoringPostingIntent.isReserved(request.idempotencyKey)) {
-                throw ForbiddenException("Factoring journal intent requires a factoring key")
-            }
-            require(FactoringPostingIntent.validKeyLength(request.idempotencyKey)) {
-                "Factoring journal key exceeds its reserved length or has no operation identifier"
-            }
-            val suppliedOrigin = request.origin?.toDomain(FactoringPostingIntent.PRINCIPAL)
-            if (suppliedOrigin != null && suppliedOrigin != expectedFactoringOrigin) {
-                throw ForbiddenException("Factoring journal origin does not match its transaction identity")
-            }
-        }
+        val factoringOrigin = if (factoringPosting) verifyFactoringOrigin(request) else null
         factoringBindings.requireAllowed(callerIdentity, synthetic) {
             request.requireLines().map { it.side to it.subAccountId }
         }
@@ -336,13 +325,9 @@ class LedgerResource(
             synthetic = synthetic,
             bookingAttribution = bookingAttribution,
             branchBookId = request.branchBookId,
-            origin = if (factoringPosting) {
-                expectedFactoringOrigin
-            } else {
-                request.origin?.let { origin ->
-                    check(!callerIdentity.isAnonymous) { "authenticated journal submitter is required" }
-                    origin.toDomain(callerIdentity.principal.name)
-                }
+            origin = factoringOrigin ?: request.origin?.let { origin ->
+                check(!callerIdentity.isAnonymous) { "authenticated journal submitter is required" }
+                origin.toDomain(callerIdentity.principal.name)
             },
             factoringPosting = factoringPosting,
         )
@@ -355,6 +340,21 @@ class LedgerResource(
             // original posting. This header is the only thing telling the caller nothing was posted.
             .header(IDEMPOTENT_REPLAYED_HEADER, outcome.replayed.toString())
             .build()
+    }
+
+    private fun verifyFactoringOrigin(request: PostJournalRequest): JournalOrigin {
+        if (!FactoringPostingIntent.isReserved(request.idempotencyKey)) {
+            throw ForbiddenException("Factoring journal intent requires a factoring key")
+        }
+        require(FactoringPostingIntent.validKeyLength(request.idempotencyKey)) {
+            "Factoring journal key exceeds its reserved length or has no operation identifier"
+        }
+        val expected = FactoringPostingIntent.origin(request.transactionId)
+        val supplied = request.origin?.toDomain(FactoringPostingIntent.PRINCIPAL)
+        if (supplied != null && supplied != expected) {
+            throw ForbiddenException("Factoring journal origin does not match its transaction identity")
+        }
+        return expected
     }
 
     @POST

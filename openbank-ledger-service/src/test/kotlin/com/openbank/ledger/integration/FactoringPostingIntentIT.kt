@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.sql.Connection
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -166,10 +167,32 @@ class FactoringPostingIntentIT {
     @Test
     fun `unfenced generic writer can win a journal while dedicated posting waits on its intent`() {
         val key = newKey()
+        insertIntent(FactoringPostingIntent.from(intendedPosting(key)))
+        val workers = Executors.newSingleThreadExecutor()
+        try {
+            val dedicated = withLockedIntent(key) {
+                val pending = workers.submit<Response> { post(key) }
+                waitForIntentLock()
+                val generic = post(key, amount = "5.00", generic = true)
+                assertEquals(201, generic.statusCode)
+                assertEquals(1, journalCount(key))
+                pending
+            }
+            // A 409 here does not mean no money has moved: the old writer already committed.
+            assertEquals(409, dedicated.get(30, TimeUnit.SECONDS).statusCode)
+            assertEquals(409, post(key).statusCode)
+            assertEquals(1, intentCount(key))
+            assertEquals(1, journalCount(key))
+        } finally {
+            workers.shutdownNow()
+        }
+    }
+
+    private fun intendedPosting(key: String): PostJournalCommand {
         val transaction = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8))
         val date = LocalDate.of(2026, 9, 1)
         val amount = BigDecimal("4.00")
-        val intended = PostJournalCommand(
+        return PostJournalCommand(
             idempotencyKey = key,
             transactionId = transaction,
             entryDate = date,
@@ -201,55 +224,47 @@ class FactoringPostingIntentIT {
             origin = FactoringPostingIntent.origin(transaction),
             factoringPosting = true,
         )
-        insertIntent(FactoringPostingIntent.from(intended))
-        val workers = Executors.newSingleThreadExecutor()
+    }
+
+    /** Keep the existing intent row locked until the unfenced generic writer commits. */
+    private fun <T> withLockedIntent(key: String, block: () -> T): T = db.connection.use { holder ->
+        holder.autoCommit = false
         try {
-            db.connection.use { holder ->
-                holder.autoCommit = false
-                try {
-                    holder.prepareStatement(
-                        "SELECT idempotency_key FROM ledger_factoring_posting_intents " +
-                            "WHERE idempotency_key = ? FOR UPDATE",
-                    ).use { statement ->
-                        statement.setString(1, key)
-                        statement.executeQuery().use { rows -> check(rows.next()) }
-                    }
-                    val dedicated = workers.submit<Response> { post(key) }
-                    waitForIntentLock()
-                    val generic = post(key, amount = "5.00", generic = true)
-                    assertEquals(201, generic.statusCode)
-                    assertEquals(1, journalCount(key))
-                    holder.commit()
-                    // A 409 here does not mean no money has moved: the old writer already committed.
-                    assertEquals(409, dedicated.get(30, TimeUnit.SECONDS).statusCode)
-                    assertEquals(409, post(key).statusCode)
-                    assertEquals(1, intentCount(key))
-                    assertEquals(1, journalCount(key))
-                } finally {
-                    holder.rollback()
-                }
-            }
+            lockIntent(holder, key)
+            val result = block()
+            holder.commit()
+            result
         } finally {
-            workers.shutdownNow()
+            holder.rollback()
+        }
+    }
+
+    private fun lockIntent(connection: Connection, key: String) {
+        connection.prepareStatement(
+            "SELECT idempotency_key FROM ledger_factoring_posting_intents WHERE idempotency_key = ? FOR UPDATE",
+        ).use { statement ->
+            statement.setString(1, key)
+            statement.executeQuery().use { rows -> check(rows.next()) }
         }
     }
 
     private fun waitForIntentLock() {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
-        while (true) {
-            db.connection.use { connection ->
-                connection.createStatement().use { statement ->
-                    statement.executeQuery(
-                        "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() " +
-                            "AND wait_event_type='Lock' AND query LIKE '%ledger_factoring_posting_intents%'",
-                    ).use { rows ->
-                        check(rows.next())
-                        if (rows.getInt(1) > 0) return
-                    }
-                }
-            }
+        while (!hasIntentWaiter()) {
             check(System.nanoTime() < deadline) { "Dedicated request never reached the intent row lock" }
             Thread.sleep(100)
+        }
+    }
+
+    private fun hasIntentWaiter(): Boolean = db.connection.use { connection ->
+        connection.createStatement().use { statement ->
+            statement.executeQuery(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() " +
+                    "AND wait_event_type='Lock' AND query LIKE '%ledger_factoring_posting_intents%'",
+            ).use { rows ->
+                check(rows.next())
+                rows.getInt(1) > 0
+            }
         }
     }
 
