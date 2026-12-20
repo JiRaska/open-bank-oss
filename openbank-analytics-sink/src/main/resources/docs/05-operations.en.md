@@ -8,11 +8,13 @@
 ./gradlew detekt ktlintCheck koverVerify build     # the local gate before a PR
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 - **Tech:** Kotlin / Quarkus 3 LTS / JDK 25 (`jvmToolchain(25)`). Deps: SmallRye Reactive Messaging (Kafka), SmallRye Health, Micrometer/Prometheus, OpenTelemetry, OIDC, Scheduler, Fault Tolerance, kotlinx-coroutines.
 - The default `test` task is **unit-only and infra-free** (preserves the offline-buildable promise); the `@Tag("integration")` adapter ITs (ClickHouse / Vault / Apicurio / S3) self-skip without Docker and run only with `-PwithDocker`.
 - **SBOM:** CycloneDX (`cyclonedxBom`, schema 1.5, runtime classpath).
 
-> **Dockerfile note:** the current `Dockerfile` builds with `-Dquarkus.package.type=uber-jar` yet the runtime stage COPYs the `quarkus-app/` fast-jar layout. Per the repo's hardened build rule, service images must use **fast-jar** (`-Dquarkus.package.jar.type=fast-jar`); the uber-jar flag leaves `quarkus-app/` empty and crashloops the pod. **This is a known discrepancy to fix** (align the Dockerfile build flag with the COPYed layout, or use `openbank-infra/scripts/build-push-service.sh analytics-sink`). Flagged as a follow-up.
+> **Dockerfile note:** `openbank-analytics-sink/Dockerfile` is a declaration stub. The stub does not build the service; the pipeline reads its `EXPOSE` line.
 
 ## Configuration (env)
 
@@ -132,7 +134,7 @@ intermediate view downgrade. This plan does not delete tables or business rows.
 
 - No checked-in `openapi.yaml` + contract test yet (see [03 — API](./03-api.md)).
 - No `version.txt` — the service is **not yet a released component** (not in `release-please-config.json`); `build.gradle.kts` pins `0.1.0-SNAPSHOT`.
-- Dockerfile fast-jar vs uber-jar discrepancy (above).
+- Per-service `Dockerfile` remains a declaration stub; the runtime image is assembled by `Dockerfile.deploy`.
 
 ## Telemetry export settings
 

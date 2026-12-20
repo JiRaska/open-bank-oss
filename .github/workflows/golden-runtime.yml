@@ -1,0 +1,86 @@
+# Build and prove the owned Java 25 golden runtime (ADR-0410).
+#
+# The service recipe FROMs an unpublished local tag, so this workflow is the place
+# that builds the runtime itself, checks that the deploy image has no shell, and
+# records the HIGH/CRITICAL gate the weekly rescan already uses. Unique MEDIUM
+# findings are printed; they are not the weekly gate.
+name: Golden runtime
+
+on:
+  pull_request:
+    paths:
+      - "openbank-infra/docker/golden-runtime/**"
+      - ".github/scripts/build-golden-runtime.sh"
+      - ".github/workflows/Dockerfile.deploy"
+      - ".github/workflows/golden-runtime.yml"
+  push:
+    branches: [main]
+    paths:
+      - "openbank-infra/docker/golden-runtime/**"
+      - ".github/scripts/build-golden-runtime.sh"
+      - ".github/workflows/Dockerfile.deploy"
+      - ".github/workflows/golden-runtime.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: golden-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: golden runtime (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build golden runtime
+        run: |
+          set -euo pipefail
+          bash .github/scripts/build-golden-runtime.sh \
+            --platform "${{ matrix.platform }}" \
+            --oci-dir "$RUNNER_TEMP/ob-golden-oci"
+
+      - name: Service recipe builds on the golden runtime
+        run: |
+          set -euo pipefail
+          ctx="$(mktemp -d)"
+          mkdir -p "$ctx/quarkus-app/lib" "$ctx/quarkus-app/app" "$ctx/quarkus-app/quarkus"
+          printf 'placeholder\n' > "$ctx/quarkus-app/quarkus-run.jar"
+          cp .github/workflows/Dockerfile.deploy "$ctx/Dockerfile"
+          docker buildx build \
+            --platform "${{ matrix.platform }}" \
+            --provenance=false \
+            --sbom=false \
+            --build-context "openbank-golden-runtime:local=oci-layout://${RUNNER_TEMP}/ob-golden-oci/runtime" \
+            --load \
+            -t golden-service-smoke \
+            "$ctx"
+          docker run --rm --platform "${{ matrix.platform }}" --entrypoint java golden-service-smoke -XX:+UseZGC -Xshare:on -version
+
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          cache: true
+
+      - name: Scan golden runtime
+        run: |
+          set -euo pipefail
+          trivy image openbank-golden-runtime:local \
+            --scanners vuln \
+            --severity CRITICAL,HIGH \
+            --exit-code 1
+          trivy image openbank-golden-runtime:local \
+            --scanners vuln \
+            --severity MEDIUM,HIGH,CRITICAL \
+            --exit-code 0

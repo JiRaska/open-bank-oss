@@ -200,7 +200,7 @@ updates:
           - "minor"
           - "patch"
 
-  # Docker — per-service runtime images (eclipse-temurin, node, alpine base bumps)
+  # Docker — per-service runtime declarations, golden runtime, node, alpine base bumps
   - package-ecosystem: "docker"
     directories:
       - "/openbank-*"
@@ -215,6 +215,7 @@ updates:
       # nothing builds (#3016) — watching those and not this one is backwards.
       - "/.github/workflows"
       - "/openbank-infra/docker/services"
+      - "/openbank-infra/docker/golden-runtime"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -235,6 +236,9 @@ updates:
       docker-svc-temurin:
         patterns:
           - "eclipse-temurin"
+      docker-svc-distroless:
+        patterns:
+          - "gcr.io/distroless/cc-debian13"
       docker-svc-node:
         patterns:
           - "node"

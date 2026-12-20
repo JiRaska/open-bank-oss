@@ -78,17 +78,28 @@ function countKind(kind) {
 }
 
 // ── derived: image anatomy from a representative Dockerfile ────────────────────────────────────
+function dockerfileInstructions(df) {
+  // Comments can mention FROM (Dockerfile.deploy currently says the builder
+  // "cannot FROM a daemon-local tag"). Matching those lines invents a second
+  // stage and a bogus buildBase, which /docs/cluster then renders as fact.
+  return df.split(/\r?\n/).filter((line) => {
+    const trimmed = line.trim()
+    return trimmed.length > 0 && !trimmed.startsWith('#')
+  }).join('\n')
+}
+
 function imageFacts() {
   // The ONE recipe every service image is built from. Per-service Dockerfiles were
   // declarations nothing built, and are being removed in favour of this file.
   const df = read(path.join(REPO, '.github', 'workflows', 'Dockerfile.deploy'))
   if (!df) return { ok: false }
-  const froms = [...df.matchAll(/FROM\s+([^\s]+)(?:\s+AS\s+(\w+))?/g)].map((m) => ({ image: m[1], stage: m[2] || null }))
+  const instructions = dockerfileInstructions(df)
+  const froms = [...instructions.matchAll(/^FROM\s+([^\s]+)(?:\s+AS\s+(\w+))?/gm)].map((m) => ({ image: m[1], stage: m[2] || null }))
   const buildBase = (froms.find((f) => f.stage === 'build') || froms[0] || {}).image
   const runtimeBase = (froms[froms.length - 1] || {}).image
-  const nonRoot = /^\s*USER\s+(?!root)\w+/m.test(df) || /adduser/.test(df)
-  const fastJar = /quarkus-app/.test(df)
-  const zgc = /UseZGC/.test(df)
+  const nonRoot = /^\s*USER\s+(?!root\b)\S+/m.test(instructions) || /adduser/.test(instructions)
+  const fastJar = /quarkus-app/.test(instructions)
+  const zgc = /UseZGC/.test(instructions)
   return { ok: true, multiStage: froms.length > 1, buildBase, runtimeBase, nonRoot, fastJar, zgc }
 }
 
@@ -101,6 +112,29 @@ function podSecurity() {
     seccomp: /type:\s*RuntimeDefault/.test(txt),
     fsGroup: /fsGroup:/.test(txt),
     readOnlyRootFs: /readOnlyRootFilesystem:\s*true/.test(txt),
+  }
+}
+
+// Read the named CEL policy from the exact GitOps file. This is a declared
+// configuration fact; the dossier has no live Kubernetes credentials.
+function imageVerificationPolicy() {
+  const file = path.join(GITOPS, 'components', 'kyverno', 'cel-image-validating-sbom-attestation.yaml')
+  const text = read(file)
+  if (!text) return { present: false, action: null, signature: false, cyclonedx: false }
+  const docs = text.split(/^---\s*$/m)
+  const doc = docs.find((part) => /^kind:\s*ImageValidatingPolicy\s*$/m.test(part) &&
+    /^metadata:\s*\n(?:[ \t]+.*\n)*?  name:\s*verify-openbank-image-sbom-attestation-cel\s*$/m.test(part))
+  if (!doc) return { present: false, action: null, signature: false, cyclonedx: false }
+  const match = doc.match(/^  validationActions:\s*\[([^\]\n]+)\]\s*(?:#.*)?$/m) ||
+    doc.match(/^  validationActions:[ \t]*\n((?:[ \t]+-[ \t]+[^\n]+\n?)+)/m)
+  const actions = (match?.[1] || '').match(/\b(?:Deny|Audit|Warn)\b/g) || []
+  return {
+    present: true,
+    action: actions.includes('Deny') ? 'Deny' : actions.includes('Audit') ? 'Audit' : actions.includes('Warn') ? 'Warn' : null,
+    signature: /verifyImageSignatures\(image,\s*\[attestors\.kms\]\)\s*>\s*0/.test(doc),
+    cyclonedx: /type:\s*https:\/\/cyclonedx\.org\/bom\s*$/m.test(doc) &&
+      /verifyAttestationSignatures\(image,\s*attestations\.cyclonedx,\s*\[attestors\.kms\]\)\s*>\s*0/.test(doc) &&
+      /predicate\.bomFormat\.orValue\(''\)\s*==\s*'CycloneDX'/.test(doc),
   }
 }
 
@@ -178,6 +212,20 @@ const counts = {
 }
 const img = imageFacts()
 const pod = podSecurity()
+const imagePolicy = imageVerificationPolicy()
+const policyAction = imagePolicy.action || (imagePolicy.present ? 'unknown' : 'absent')
+const policyDeclaration = !imagePolicy.present
+  ? L('Konkrétní ImageValidatingPolicy v GitOpsu nebyla nalezena.', 'The specific ImageValidatingPolicy was not found in GitOps.')
+  : L(`GitOps deklaruje ImageValidatingPolicy (validationActions: ${imagePolicy.action || 'nezjištěno'}).`,
+      `GitOps declares an ImageValidatingPolicy (validationActions: ${imagePolicy.action || 'not detected'}).`)
+const declaredChecks = [
+  ...(imagePolicy.signature ? [L('podpis KMS', 'KMS signature')] : []),
+  ...(imagePolicy.cyclonedx ? [L('podepsaná CycloneDX SBOM', 'signed CycloneDX SBOM')] : []),
+]
+const policyDetail = L(
+  `${policyDeclaration.cs}${declaredChecks.length ? ` Deklarované kontroly: ${declaredChecks.map((c) => c.cs).join(', ')}.` : ''} Tento přehled neověřuje stav admission v clusteru.`,
+  `${policyDeclaration.en}${declaredChecks.length ? ` Declared checks: ${declaredChecks.map((c) => c.en).join(', ')}.` : ''} This dossier does not verify admission state in the cluster.`,
+)
 
 const securityLayers = [
   { id: 'edge', label: L('Edge', 'Edge'), icon: 'globe', status: 'partial',
@@ -204,9 +252,9 @@ const securityLayers = [
   { id: 'image', label: L('Image (dodavatelský řetězec)', 'Image (supply chain)'), icon: 'box', status: 'partial',
     analogy: L('Zapečetěná, zarentgenovaná a podepsaná zásilka — víš, co je uvnitř a že s ní nikdo nehnul.',
       'A sealed, X-rayed and signed shipment — you know what is inside and that nobody tampered with it.'),
-    summary: L('Multi-stage non-root image + CycloneDX SBOM + Cosign podpis (KMS). Kyverno ověřuje, zatím v režimu Audit (ne Enforce).',
-      'Multi-stage non-root image + CycloneDX SBOM + Cosign signature (KMS). Kyverno verifies, for now in Audit mode (not Enforce).'),
-    controls: ['multi-stage JRE-only', 'non-root', 'CycloneDX SBOM', 'Cosign signature', 'kyverno verify (Audit)'], adr: ['0029', '0030'], detailRoute: '#image' },
+    summary: L(`Recept Dockerfile.deploy v tomto worktree: vlastní golden runtime openbank-golden-runtime:local (Temurin 25 jlink + CDS na gcr.io/distroless/cc-debian13, uid 100 / gid 101, bez shellu a bez apt) + non-root + CycloneDX SBOM + Cosign podpis (KMS). ${policyDetail.cs} Lokální start account-service a fraud-service na této bázi prošel na arm64 i amd64. Tento přehled neověřuje, že cluster už na této bázi běží.`,
+      `Dockerfile.deploy recipe in this worktree: owned golden runtime openbank-golden-runtime:local (Temurin 25 jlink + CDS on gcr.io/distroless/cc-debian13, uid 100 / gid 101, no shell, no apt) + non-root + CycloneDX SBOM + Cosign signature (KMS). ${policyDetail.en} Local account-service and fraud-service boots on this base passed on arm64 and amd64. This dossier does not verify that the cluster already runs that base.`),
+    controls: ['owned golden runtime', 'non-root', 'CycloneDX SBOM', 'Cosign signature', `kyverno ImageValidatingPolicy (${policyAction}, declared)`], adr: ['0029', '0030', '0410'], detailRoute: '#image' },
   { id: 'secrets', label: L('Tajemství', 'Secrets'), icon: 'key', status: 'live',
     analogy: L('Trezor s časovým zámkem — hesla nikdy neleží v kódu.', 'A time-locked vault — passwords never sit in the code.'),
     summary: L(`OpenBao drží tajemství; ${counts.externalSecrets} ExternalSecret je sype do k8s. Žádný secret v gitu.`,
@@ -219,15 +267,15 @@ const imageAnatomy = {
   buildBase: img.ok ? img.buildBase : null,
   runtimeBase: img.ok ? img.runtimeBase : null,
   steps: [
-    { id: 'build', label: L('Build stage (JDK)', 'Build stage (JDK)'), status: img.ok ? 'live' : 'partial', adr: [],
-      detail: L(`Plný JDK (${img.ok ? img.buildBase : 'nezjištěno / neparsováno'}) zkompiluje a sestaví aplikaci. Tento stage se NEDISTRIBUUJE — zůstává v něm jen nářadí.`,
-        `The full JDK (${img.ok ? img.buildBase : 'not detected / not parsed'}) compiles and assembles the application. This stage is NOT DISTRIBUTED — only the tooling stays in it.`) },
-    { id: 'runtime', label: L('Runtime stage (JRE-only)', 'Runtime stage (JRE-only)'), status: img.ok ? 'live' : 'partial', adr: [],
-      detail: L(`Distribuuje se jen štíhlý JRE (${img.ok ? img.runtimeBase : 'nezjištěno / neparsováno'}) + aplikace. Menší image = menší útočná plocha, žádný kompilátor/shell nářadí navíc.`,
-        `Only a slim JRE (${img.ok ? img.runtimeBase : 'not detected / not parsed'}) + the application are distributed. Smaller image = smaller attack surface, no extra compiler/shell tooling.`) },
+    { id: 'build', label: L('Golden runtime (mimo service image)', 'Golden runtime (outside the service image)'), status: img.ok ? 'live' : 'partial', adr: ['0410'],
+      detail: L(`Služba se sestaví na hostu jako Quarkus fast-jar. Runtime base v receptu je ${img.ok ? img.runtimeBase : 'nezjištěno / neparsováno'}: Temurin 25 jlink s CDS, JAVA_HOME=/opt/java/openjdk, HealthProbe v /opt/openbank/health, OS vrstva gcr.io/distroless/cc-debian13. JDK a jlink zůstávají v odděleném buildu golden image, ne v distribuovaném service image.`,
+        `The service is assembled on the host as a Quarkus fast-jar. The recipe runtime base is ${img.ok ? img.runtimeBase : 'not detected / not parsed'}: Temurin 25 jlink with CDS, JAVA_HOME=/opt/java/openjdk, HealthProbe at /opt/openbank/health, OS layer gcr.io/distroless/cc-debian13. The JDK and jlink stay in the separate golden-image build, not in the distributed service image.`) },
+    { id: 'runtime', label: L('Service image (golden runtime + aplikace)', 'Service image (golden runtime + application)'), status: img.ok ? 'live' : 'partial', adr: ['0410'],
+      detail: L(`Dockerfile.deploy startuje FROM ${img.ok ? img.runtimeBase : 'nezjištěno / neparsováno'} a kopíruje jen quarkus-app/. Image běží jako uid 100 / gid 101, nemá shell ani apt. Nativní knihovny se před pushem ověřují ELF loaderem uvnitř tohoto image.`,
+        `Dockerfile.deploy starts FROM ${img.ok ? img.runtimeBase : 'not detected / not parsed'} and copies only quarkus-app/. The image runs as uid 100 / gid 101, with no shell and no apt. Native libraries are resolved by the ELF loader inside this image before push.`) },
     { id: 'nonroot', label: L('Non-root uživatel', 'Non-root user'), status: img.ok && img.nonRoot ? 'live' : 'partial', adr: ['0081'],
-      detail: L('Proces běží jako `openbank` (ne root). I kdyby útočník unikl z aplikace, nemá v kontejneru práva roota.',
-        'The process runs as `openbank` (not root). Even if an attacker escaped the application, they have no root rights in the container.') },
+      detail: L('Proces běží jako uid 100 / gid 101 (`openbank`, ne root). I kdyby útočník unikl z aplikace, nemá v kontejneru práva roota.',
+        'The process runs as uid 100 / gid 101 (`openbank`, not root). Even if an attacker escaped the application, they have no root rights in the container.') },
     { id: 'fastjar', label: L('Quarkus fast-jar vrstvy', 'Quarkus fast-jar layers'), status: img.ok && img.fastJar ? 'live' : 'partial', adr: [],
       detail: L('Závislosti (lib/) jsou ve vlastní vrstvě oddělené od kódu aplikace — rychlejší rebuild, lepší cache, čitelný obsah.',
         'Dependencies (lib/) sit in their own layer separate from application code — faster rebuilds, better caching, readable contents.') },
@@ -241,15 +289,15 @@ const imageAnatomy = {
       detail: L('Build pipeline podepíše každý image klíčem v AWS KMS. Ověřitelné: `cosign verify`. Tamper-evidence — podepsaný digest nelze podvrhnout.',
         'The build pipeline signs every image with a key in AWS KMS. Verifiable: `cosign verify`. Tamper evidence — a signed digest cannot be forged.') },
     { id: 'verify', label: L('Kyverno admission verify', 'Kyverno admission verify'), status: 'partial', adr: ['0030'],
-      detail: L('Kyverno při nasazení ověřuje podpis proti veřejnému klíči. Zatím v režimu Audit (reportuje); flip na Enforce (blokovat nepodepsané) až po pokrytí celé flotily.',
-        'At deploy time Kyverno verifies the signature against the public key. For now in Audit mode (reports); the flip to Enforce (block unsigned) comes once the whole fleet is covered.') },
+      detail: policyDetail },
   ],
 }
 
 const planVsReality = [
   { item: L('Namespace segmentace', 'Namespace segmentation'), plan: L('Technické oddělení služeb a právních entit', 'Technical separation of workloads and legal entities'), reality: L(`${counts.namespaces} namespaců`, `${counts.namespaces} namespaces`), status: 'live' },
   { item: L('NetworkPolicy (east-west)', 'NetworkPolicy (east-west)'), plan: L('deny-by-default v každém ns', 'deny-by-default in every ns'), reality: L(`${counts.networkPolicies} NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny`, `${counts.networkPolicies} NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified`), status: counts.networkPolicies > 0 ? 'partial' : 'planned' },
-  { item: L('Podpis image', 'Image signing'), plan: L('Enforce — blokovat nepodepsané', 'Enforce — block unsigned'), reality: L('Cosign podpis zapojen, kyverno zatím Audit', 'Cosign signing wired, kyverno still Audit'), status: 'partial' },
+  { item: L('Podpis image', 'Image signing'), plan: L('Enforce — blokovat nepodepsané', 'Enforce — block unsigned'), reality: policyDetail, status: 'partial' },
+  { item: L('Runtime base', 'Runtime base'), plan: L('Vlastní golden runtime bez shellu, ADR-0410', 'Owned golden runtime with no shell, ADR-0410'), reality: L('Recept v tomto worktree je openbank-golden-runtime:local; nasazení v clusteru tento přehled neověřuje', 'The recipe in this worktree is openbank-golden-runtime:local; this dossier does not verify cluster deployment'), status: 'partial' },
   { item: L('Tajemství', 'Secrets'), plan: L('OpenBao + ESO, nic v gitu', 'OpenBao + ESO, nothing in git'), reality: L(`${counts.externalSecrets} ExternalSecret`, `${counts.externalSecrets} ExternalSecrets`), status: 'live' },
   { item: L('Pod hardening', 'Pod hardening'), plan: L('non-root + seccomp + read-only FS + drop caps', 'non-root + seccomp + read-only FS + drop caps'), reality: L(`non-root ${pod.runAsNonRoot ? '✓' : '✗'}, seccomp ${pod.seccomp ? '✓' : '✗'}, read-only/caps jen místy`, `non-root ${pod.runAsNonRoot ? '✓' : '✗'}, seccomp ${pod.seccomp ? '✓' : '✗'}, read-only/caps only in places`), status: 'partial' },
   { item: L('Admission policy', 'Admission policy'), plan: L('sada kyverno policies', 'a set of kyverno policies'), reality: L(`${counts.clusterPolicies} ClusterPolicy deklarovaných v GitOpsu; runtime stav neověřen`, `${counts.clusterPolicies} ClusterPolicies declared in GitOps; runtime state unverified`), status: counts.clusterPolicies > 0 ? 'partial' : 'planned' },
@@ -260,7 +308,7 @@ const out = {
   source: 'derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081',
   // Commit time of the newest input, not the clock — see scripts/lib/source-date.mjs (#2621).
   generatedAt: sourceDate(REPO, INPUTS),
-  inputFingerprint: inputFingerprint({ ns, counts, img, pod }),
+  inputFingerprint: inputFingerprint({ ns, counts, img, pod, imagePolicy }),
   counts,
   groups: GROUPS,
   namespaces: ns,
