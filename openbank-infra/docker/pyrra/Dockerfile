@@ -10,6 +10,9 @@
 # from that tree because the binary embeds ui/build. Runtime stays Alpine 3.23.4,
 # matching upstream, with current packages.
 #
+# COPY cannot fetch a URL, and ADD is forbidden by semgrep dockerfile-add-not-copy.
+# The archive is fetched with wget and checked against the pin below.
+#
 # Bump = change PYRRA_VERSION and the archive checksum together.
 
 ARG PYRRA_VERSION=v0.10.2
@@ -17,10 +20,10 @@ ARG PYRRA_VERSION=v0.10.2
 FROM docker.io/library/node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS ui
 ARG PYRRA_VERSION
 WORKDIR /src
-ADD --checksum=sha256:b7759f5ca7c8759e7877a09e9b46df8b2f80463170098702b58764f596fb37d5 \
-    https://github.com/pyrra-dev/pyrra/archive/refs/tags/v0.10.2.tar.gz \
-    /tmp/pyrra.tar.gz
-RUN tar -xzf /tmp/pyrra.tar.gz -C /src --strip-components=1 \
+RUN wget -q -O /tmp/pyrra.tar.gz \
+      https://github.com/pyrra-dev/pyrra/archive/refs/tags/v0.10.2.tar.gz \
+ && echo "b7759f5ca7c8759e7877a09e9b46df8b2f80463170098702b58764f596fb37d5  /tmp/pyrra.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/pyrra.tar.gz -C /src --strip-components=1 \
  && rm /tmp/pyrra.tar.gz
 WORKDIR /src/ui
 RUN npm ci && npm run build
