@@ -22,7 +22,7 @@
 | **Injection / OWASP Top-10 probing** | **ModSecurity + OWASP CRS** (blocking) at the ingress; no server-side code, no DB, no query processing in the pod (static files only) → no SQLi/SSRF/RCE sink. |
 | **XSS** | Strict same-origin **CSP** (`script-src 'self'`, no inline script, no external CDN); `nosniff`; content is author-controlled static HTML. |
 | **Clickjacking** | `X-Frame-Options: DENY` + CSP `frame-ancestors 'none'`. |
-| **Repudiation** | WAF audit log (JSON) to stdout → Loki; ingress access logs today, Envoy access logs after cutover. |
+| **Repudiation** | Nginx ModSecurity JSON audit to stdout today. After cutover, Coraza matched-rule logs go through the WAF logger and Envoy access logs record the 403; do not point Coraza `SecAuditLog` at `/dev/stdout` on the shared proxy (Composer: that writer can split Envoy access-log lines). |
 | **Information disclosure** | No secrets in the image or pod (verified: zero-secret); `server_tokens off`; only the already-public spec + docs are served. |
 | **DoS** | Per-client **rate limiting** + connection caps at the ingress; 2 replicas; tiny resource footprint. Volumetric DDoS beyond the ingress is a known gap (no CDN/edge-DDoS in the cloud-agnostic posture — accepted for sandbox; revisit for production per ADR-0027). |
 | **Elevation / cluster pivot** | Restricted PSS, non-root (uid 101), `allowPrivilegeEscalation: false`, all caps dropped, seccomp RuntimeDefault; **egress NetworkPolicy = DNS only** (no path to internal services); dedicated namespace. |
@@ -43,7 +43,7 @@ the table above.
 
 ## Residual risk / follow-ups
 - Volumetric DDoS protection is ingress-level only (no managed CDN) — acceptable for sandbox.
-- WAF tuning: CRS paranoia level 1 to start; monitor audit logs for false positives/bypass and raise.
+- WAF tuning: CRS paranoia level 1 to start; monitor Coraza match logs for false positives/bypass and raise.
 - Developer-portal DNS must not move to Envoy Gateway until the route-scoped Coraza filter
   is live and blocks the same probes nginx blocks today (ADR-0324).
 - Phase 2 (TPP self-service, Keycloak realm) introduces an auth + state surface — **separate threat

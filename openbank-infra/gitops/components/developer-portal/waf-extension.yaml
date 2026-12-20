@@ -17,7 +17,11 @@
 # POST SQLi is 403. A 200KiB POST whose SQLi sits at the end is 403 with
 # SecRequestBodyLimit 1048576; the Composer default 128KiB rejects the same
 # body with 413 before CRS inspects it. Nginx inspects up to 1MiB.
-# SecAuditEngine RelevantOnly writes the same JSON audit events to stdout.
+# Do not point SecAuditLog at /dev/stdout: Composer writes Coraza audit records
+# to the pipe itself, and Envoy access logs share that stream, so the two can
+# split each other's lines. Matched rules already go through the WAF logger.
+# Bodies above 128KiB spill to /tmp unless SecRequestBodyInMemoryLimit matches
+# the 1MiB inspect limit; the live proxy root is writable and /tmp is 1777.
 # Without cgocheck=0 the same filter aborted the proxy. The Composer module is
 # loaded on the live edge; this policy is the route-scoped blocking filter.
 # Until that filter is Accepted, --resolve SQLi/XSS still return 200 and nginx 403.
@@ -46,12 +50,13 @@ spec:
           # matching nginx.
           - SecRequestBodyAccess On
           - SecRequestBodyLimit 1048576
+          # @coraza.conf keeps bodies above 128KiB on disk. Match the inspect
+          # limit so a 200KiB POST stays in memory on the shared proxy.
+          - SecRequestBodyInMemoryLimit 1048576
           - SecResponseBodyAccess Off
-          # Nginx writes relevant WAF events as JSON to stdout
-          # (modsecurity-configmap.yaml). @coraza.conf leaves audit off.
-          - SecAuditEngine RelevantOnly
-          - SecAuditLog /dev/stdout
-          - SecAuditLogFormat JSON
+          # Leave SecAuditEngine Off. Composer forbids SecAuditLog /dev/stdout
+          # on the same pipe as Envoy access logs. Rule matches already go
+          # through the WAF logger.
           - SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.blocking_paranoia_level=1"
           - Include @crs-setup.conf
           - Include @owasp_crs/*.conf
