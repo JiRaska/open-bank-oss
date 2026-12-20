@@ -18,7 +18,10 @@ spec:
   source:
     repoURL: https://prometheus-community.github.io/helm-charts
     chart: prometheus-blackbox-exporter
-    targetRevision: 11.19.1
+    # 12.1.1 ships blackbox-exporter v0.30.0. v0.28.0 still carries Critical
+    # CVE-2025-68121 and CVE-2026-33186. Chart 12 also applies the restricted
+    # Pod Security defaults; the probe modules and ServiceMonitor stay as set below.
+    targetRevision: 12.1.1
     helm:
       valuesObject:
         fullnameOverride: blackbox-exporter
