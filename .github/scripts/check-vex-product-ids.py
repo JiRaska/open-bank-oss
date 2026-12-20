@@ -35,6 +35,9 @@ PURL = re.compile(
     r"(?:@(?P<version>[^?#]+))?"
     r"(?:\?[^#]*)?(?:#.*)?$"
 )
+RFC3339 = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
+)
 
 
 def statement_key(statement: dict) -> str:
@@ -73,7 +76,7 @@ def parse_purl(value: str) -> tuple[str, str, str] | None:
 
 
 def rfc3339(value: object) -> bool:
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not RFC3339.fullmatch(value):
         return False
     text = value[:-1] + "+00:00" if value.endswith("Z") else value
     try:
@@ -135,6 +138,8 @@ def product_problem(purl: str, resolved: dict[str, object]) -> str | None:
         package = f"{namespace}/{name}" if namespace else name
         if package not in resolved["npm"]:
             return f"product id does not name a resolved package: {purl!r}"
+    else:
+        return f"product id does not name a resolved package: {purl!r}"
     return None
 
 
@@ -293,6 +298,10 @@ def self_test() -> int:
         ("bare pkg:", {"@id": "pkg:"}, "2026-12-19T00:00:00Z"),
         ("unrelated maven", {"@id": "pkg:maven/com.unrelated/other-lib@9.9.9"}, "2026-12-19T00:00:00Z"),
         ("yesterday", {"@id": "pkg:maven/org.example/lib@1.0.0"}, "yesterday"),
+        ("week date", {"@id": "pkg:maven/org.example/lib@1.0.0"}, "2026-W51-6T00:00:00+00:00"),
+        ("basic time", {"@id": "pkg:maven/org.example/lib@1.0.0"}, "20261219T000000Z"),
+        ("space separator", {"@id": "pkg:maven/org.example/lib@1.0.0"}, "2026-12-19 00:00:00Z"),
+        ("generic purl", {"@id": "pkg:generic/totally-unrelated/fake@1.0.0"}, "2026-12-19T00:00:00Z"),
     ):
         sample = dict(bare)
         sample["products"] = [product]
@@ -351,6 +360,23 @@ def self_test() -> int:
         _write(overlay, json.dumps({"statements": [bare, yesterday]}))
         if run_check() == 0:
             print("self-test FAIL: check() accepted timestamp yesterday")
+            return 1
+        for stamp in (
+            "2026-W51-6T00:00:00+00:00",
+            "20261219T000000Z",
+            "2026-12-19 00:00:00Z",
+        ):
+            loose = dict(named)
+            loose["timestamp"] = stamp
+            _write(overlay, json.dumps({"statements": [bare, loose]}))
+            if run_check() == 0:
+                print(f"self-test FAIL: check() accepted non-RFC3339 timestamp {stamp}")
+                return 1
+        generic = dict(named)
+        generic["products"] = [{"@id": "pkg:generic/totally-unrelated/fake@1.0.0"}]
+        _write(overlay, json.dumps({"statements": [bare, generic]}))
+        if run_check() == 0:
+            print("self-test FAIL: check() accepted an unresolved generic purl")
             return 1
         good = dict(named)
         good["products"] = [{"identifiers": {"purl": "pkg:maven/org.example/lib@1.0.0"}}]
