@@ -75,7 +75,6 @@
 1 openbank-infra/gitops/components/notifications/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/observability/cronjob-rum-attribute-audit.yaml|curlimages/curl
 1 openbank-infra/gitops/components/observability/holmes-rca.yaml|library/python
-1 openbank-infra/gitops/components/observability/ntfy.yaml|binwiederhier/ntfy
 1 openbank-infra/gitops/components/onboarding/onboarding-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/openbank-fetch-broker/fetch-broker.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/party/party-service.yaml|openpolicyagent/opa
