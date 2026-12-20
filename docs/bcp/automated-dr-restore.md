@@ -35,6 +35,27 @@ amounts, account identifiers and credentials. RPO is recorded as unmeasured.
 The workflow requests 90 days of artifact retention. The DR log needs the dated receipt
 before expiration to carry evidence across quarters.
 
+Before creating the restore namespace, the workflow requires the live Rollout image
+reference to be pinned by `@sha256:`. After the check Deployment is ready, it selects
+exactly one non-terminating Ready pod matching that Deployment's selector, confirms the
+pod is controlled by a ReplicaSet and runs the requested image, and forwards to that pod.
+The runner cannot read ReplicaSets, so this does not prove the full ReplicaSet-to-Deployment
+owner chain. It reads the same Pod again after validating the response and requires its UID,
+container ID and image digest to be unchanged. The receipt records the requested spec digest
+and repository-qualified runtime `imageID` digest separately. They may differ when the spec
+digest names an OCI index and the runtime reports a platform manifest. Nothing resolves
+the index to its platform children, so the receipt records
+`runtime_digest_equivalence: "unverified"` rather than claiming the two match. If the runtime exposes only a config hash or no repository digest, or
+the Pod changes during the check, the workflow fails without publishing a verified receipt.
+Only the digest values are retained, not registry names, image references, pod names or
+namespaces. The receipt also records the GitHub event (`schedule` or `workflow_dispatch`),
+run/attempt, source commit, verified result and a namespace-deleted value derived from the
+cleanup having actually deleted the namespace. Its elapsed value is the
+restore-start-to-trial-balance response interval, not a customer-facing RTO; an interval over
+the 1800 s target fails the job and no receipt is retained. The artifact digest GitHub reports
+for the upload is a GitHub-side property of its artifact store: it identifies the bytes GitHub
+holds for that run and attempt, and is not a signature this workflow produces or verifies.
+
 The manifests live in `openbank-infra/gitops/dr-restore-templates/`. The ledger image is
 read from the existing Rollout. The check connects directly to the generated Deployment,
 which has no Service. HTTP connection retries allow the port-forward listener to start;
