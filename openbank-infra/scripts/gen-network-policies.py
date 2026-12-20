@@ -105,6 +105,28 @@ ARC_RUNNER_CALLEES = [
     ("audit", "audit-service", 8443, "audit-anchor-attestation.yml reads anchors over mTLS"),
 ]
 
+# A caller deployed to the cluster outside this GitOps tree (no component directory, so no Deployment
+# env to derive from) is declared here: (caller_ns, caller app.kubernetes.io/name, callee_ns, workload,
+# pod port, why). It is admitted as that caller's pods on that one port. The drift
+# gate then holds the result like every derived edge. An entry is temporary: main() refuses it once
+# the caller namespace has a workload in the tree, because its env then declares the edge itself.
+# A callee listed in HAND_KEPT_CALLEES gets no generated rule; its hand-kept policy must admit the same
+# pods on the same port, which check_hand_kept_callers() holds.
+OUT_OF_TREE_CALLERS = [
+    ("factoring", "factoring-service", "iam", "keycloak", 8080, "factoring mints its client_credentials token"),
+    ("factoring", "factoring-service", "ledger", "ledger-service", 8101, "factoring posts and reads its own journals"),
+    ("factoring", "factoring-service", "payments", "transaction-service", 8102,
+     "factoring records posted journals (transaction.record)"),
+    ("factoring", "factoring-service", "temporal", "temporal-frontend", 7233,
+     "factoring runs funding and collection workflows"),
+]
+
+# Chart-deployed callees whose caller list is kept by hand:
+#   (callee_ns, service) -> (file under components/, policy name).
+HAND_KEPT_CALLEES = {
+    ("temporal", "temporal-frontend"): ("temporal/temporal-network-policies.yaml", "temporal-platform-ingress"),
+}
+
 # Container ports that speak a datastore wire protocol, not HTTP — keyed by the
 # `ports[].name` every gitops manifest already uses by convention (e.g. the
 # fleet's `redis.yaml` Deployments all name their port "redis"). A port whose
@@ -282,6 +304,46 @@ def securitypolicy_extauth_backends(doc: dict) -> list[tuple[str, str, int | Non
                 out.append((ns, ref["name"], ref.get("port")))
     return out
 
+def check_hand_kept_callers(workload_namespaces):
+    """A hand-kept caller list holds exactly: callers deployed from this tree, and declared others.
+
+    Fails when a declared out-of-tree caller is not admitted as its own pods, and when the list keeps a
+    peer whose namespace neither has a workload in the tree nor a declaration for exactly those pods. The file is read here because
+    load_docs() skips every *network-policies.yaml. A tree without the component (a self-test fixture)
+    has nothing to check; a component without the policy is an error.
+    """
+    for (callee_ns, service), (relative, policy) in HAND_KEPT_CALLEES.items():
+        path = os.path.join(COMPONENTS, relative)
+        if not os.path.isdir(os.path.dirname(path)):
+            continue
+        found = []
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as fh:
+                found = [d for d in yaml.safe_load_all(fh) if isinstance(d, dict)
+                         and d.get("kind") == "NetworkPolicy" and d["metadata"].get("name") == policy]
+        if len(found) != 1:
+            raise ValueError(f"{policy} not found in {relative}: update HAND_KEPT_CALLEES")
+        doc = found[0]
+        admitted = set()  # (namespace, pod app.kubernetes.io/name or None for the whole namespace, port)
+        for rule in doc["spec"].get("ingress") or []:
+            for peer in rule.get("from") or []:
+                selector = peer.get("namespaceSelector") or {}
+                names = {value for expr in selector.get("matchExpressions") or []
+                         if expr.get("key") == "kubernetes.io/metadata.name" and expr.get("operator") == "In"
+                         for value in expr.get("values") or []}
+                if name := (selector.get("matchLabels") or {}).get("kubernetes.io/metadata.name"):
+                    names.add(name)
+                pods = ((peer.get("podSelector") or {}).get("matchLabels") or {}).get("app.kubernetes.io/name")
+                admitted |= {(name, pods, port.get("port")) for name in names for port in rule.get("ports") or []}
+        declared = {(c[0], c[1], c[4]) for c in OUT_OF_TREE_CALLERS if (c[2], c[3]) == (callee_ns, service)}
+        for caller, pods, port in sorted(declared - admitted):
+            raise ValueError(f"{policy} does not admit declared out-of-tree caller {caller}/{pods} on {port}")
+        for caller, pods, port in sorted(admitted - declared, key=str):
+            if caller not in workload_namespaces:
+                raise ValueError(f"{policy} admits {caller}/{pods or '*'}, which has no workload in this tree and no "
+                                 f"OUT_OF_TREE_CALLERS entry for {service}:{port}")
+
+
 def self_test() -> int:
     """Falsify the dependency extractors this generator's egress rules are built from.
 
@@ -298,6 +360,8 @@ def self_test() -> int:
     ingress. The drift gate separately proves the complete rendered fleet output.
     """
     fails: list[str] = []
+    # Fixture trees do not hold the real callees; the drift gate's own run checks the live entries.
+    globals()["OUT_OF_TREE_CALLERS"] = []
 
     def urls(blob: str):
         return sorted(URL_RE.findall(blob))
@@ -732,12 +796,90 @@ spec:
         case("immutable worker is excluded from generated ingress allow-lists", names,
              ["fixture-api-ingress-allow-list"])
 
+    # Callers deployed outside the tree: admitted on their declared callee and no other, and refused
+    # when the callee port is unknown or when the caller's own manifests arrive.
+    def out_of_tree(callers, caller_manifest=""):
+        def workload(ns, name, port):
+            return ("apiVersion: apps/v1\nkind: Deployment\n"
+                    f"metadata: {{name: {name}, namespace: {ns}}}\n"
+                    f"spec: {{template: {{metadata: {{labels: {{app.kubernetes.io/name: {name}}}}}, "
+                    f"spec: {{containers: [{{name: c, ports: [{{name: http, containerPort: {port}}}]}}]}}}}}}\n")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            component = pathlib.Path(temp_dir) / "fixture"
+            component.mkdir()
+            docs = [workload("callee", "named", 8101), workload("callee", "bystander", 8102), caller_manifest]
+            (component / "workloads.yaml").write_text("---\n".join(d for d in docs if d), encoding="utf-8")
+            saved = COMPONENTS, OUT_OF_TREE_CALLERS, sys.argv
+            try:
+                globals().update(COMPONENTS=temp_dir, OUT_OF_TREE_CALLERS=callers)
+                sys.argv = [sys.argv[0]]
+                main()
+            except ValueError as exc:
+                return str(exc).split(":")[0].split(",")[0]
+            finally:
+                globals().update(COMPONENTS=saved[0], OUT_OF_TREE_CALLERS=saved[1])
+                sys.argv = saved[2]
+            rendered = yaml.safe_load_all((component / "network-policies.yaml").read_text(encoding="utf-8"))
+            return [(d["metadata"]["name"], peer.get("podSelector", {}).get("matchLabels"), rule.get("ports"))
+                    for d in rendered for rule in d["spec"].get("ingress") or [] for peer in rule.get("from") or []
+                    if "outside" in yaml.dump(peer)]
+
+    declared = [("outside", "caller", "callee", "named", 8101, "fixture")]
+    case("an out-of-tree caller is admitted as its own pods, to its declared callee and port only",
+         out_of_tree(declared),
+         [("named-ingress-allow-list", {"app.kubernetes.io/name": "caller"}, [{"protocol": "TCP", "port": 8101}])])
+    case("without the declaration the caller is not admitted", out_of_tree([]), [])
+    case("an out-of-tree edge to an unknown port is refused",
+         out_of_tree([("outside", "caller", "callee", "named", 9999, "fixture")]),
+         "OUT_OF_TREE_CALLERS names unknown workload port callee/named")
+    case("an out-of-tree caller that joined the tree is refused",
+         out_of_tree(declared, "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: x, namespace: outside}\n"
+                               "spec: {template: {spec: {containers: [{name: c}]}}}\n"),
+         "OUT_OF_TREE_CALLERS names outside")
+
+    def hand_kept(values, callers, pods="caller"):
+        doc = {"kind": "NetworkPolicy", "metadata": {"name": "temporal-platform-ingress", "namespace": "temporal"},
+               "spec": {"ingress": [{"ports": [{"port": 7233}], "from": [{"namespaceSelector": {"matchExpressions": [
+                   {"key": "kubernetes.io/metadata.name", "operator": "In",
+                    "values": [v for v in values or [] if v != "outside"]}]}}]}]}}
+        if "outside" in (values or []):
+            doc["spec"]["ingress"][0]["from"].append(
+                {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "outside"}}}
+                | ({"podSelector": {"matchLabels": {"app.kubernetes.io/name": pods}}} if pods else {}))
+        saved = COMPONENTS
+        with tempfile.TemporaryDirectory() as temp_dir:
+            (pathlib.Path(temp_dir) / "temporal").mkdir()
+            if values is not None:
+                (pathlib.Path(temp_dir) / "temporal" / "temporal-network-policies.yaml").write_text(
+                    yaml.dump(doc), encoding="utf-8")
+            globals().update(COMPONENTS=temp_dir, OUT_OF_TREE_CALLERS=callers)
+            try:
+                check_hand_kept_callers({"intree"})
+            except ValueError as exc:
+                return " ".join(str(exc).split()[1:4])
+            finally:
+                globals().update(COMPONENTS=saved, OUT_OF_TREE_CALLERS=[])
+        return "ok"
+
+    edge = [("outside", "caller", "temporal", "temporal-frontend", 7233, "fixture")]
+    case("a hand-kept list with in-tree and declared callers passes", hand_kept(["intree", "outside"], edge), "ok")
+    case("a hand-kept caller whose declaration was removed is refused", hand_kept(["intree", "outside"], []),
+         "admits outside/caller, which")
+    case("a declared caller admitted as a whole namespace is refused", hand_kept(["intree", "outside"], edge, None),
+         "does not admit")
+    case("a declared caller admitted under another pod name is refused",
+         hand_kept(["intree", "outside"], edge, "other"), "does not admit")
+    case("a component whose hand-kept policy is gone is refused", hand_kept(None, edge), "not found in")
+    case("a declared caller missing from the hand-kept list is refused", hand_kept(["intree"], edge),
+         "does not admit")
+
     if fails:
         for f in fails:
             sys.stderr.write(f"::error::self-test: {f}\n")
         sys.stderr.write(f"self-test FAILED ({len(fails)} case(s))\n")
         return 1
-    print("self-test ok: dependency extraction, atomic publication, named clients, workload and metrics port scoping")
+    print("self-test ok: dependency extraction, atomic publication, named clients, out-of-tree callers, "
+          "workload and metrics port scoping")
     return 0
 
 def main():
@@ -978,6 +1120,21 @@ def main():
         edges[(callee_ns, wl_name)].add(ARC_RUNNER_NS)
         edge_ports[(callee_ns, wl_name, ARC_RUNNER_NS)].add(port)
 
+    out_of_tree_peers = defaultdict(set)  # (callee_ns, callee workload, pod port) -> (caller_ns, caller label)
+    for caller_ns, caller, callee_ns, wl_name, port, _why in OUT_OF_TREE_CALLERS:
+        if any(ns == caller_ns for ns, _ in workloads):
+            raise ValueError(f"OUT_OF_TREE_CALLERS names {caller_ns}, which now has workloads in "
+                             f"this tree: remove the entry and declare the URL in its env")
+        if (callee_ns, wl_name) in HAND_KEPT_CALLEES:
+            continue  # no generated policy to extend; check_hand_kept_callers holds it below
+        if not any(ns == callee_ns for ns, _ in workloads):
+            continue  # a fixture tree without the namespace, as for ARC_RUNNER_CALLEES
+        callee = workloads.get((callee_ns, wl_name))
+        if callee is None or port not in callee["ports"].values():
+            raise ValueError(f"OUT_OF_TREE_CALLERS names unknown workload port {callee_ns}/{wl_name}:{port}")
+        out_of_tree_peers[(callee_ns, wl_name, port)].add((caller_ns, caller))
+    check_hand_kept_callers({ns for ns, _ in workloads})
+
     def resolve_pod_port(ns, svc_name, svc_port):
         """Service port -> containerPort on the selected workload."""
         svc = services.get((ns, svc_name))
@@ -1146,6 +1303,15 @@ def main():
                         ],
                         "ports": [{"protocol": "TCP", "port": port}],
                     })
+        for port in sorted(set(wl["ports"].values())):
+            if peers := out_of_tree_peers.get((ns, wl_name, port)):
+                rules.append({
+                    "from": [
+                        ns_peer(caller_ns) | {"podSelector": {"matchLabels": {"app.kubernetes.io/name": caller}}}
+                        for caller_ns, caller in sorted(peers)
+                    ],
+                    "ports": [{"protocol": "TCP", "port": port}],
+                })
         # Prometheus scrape: the Quarkus management port (the fleet PodMonitor's
         # `port: management`, resolved by name above) plus any extra port a dedicated
         # Pod/ServiceMonitor targets (redis_exporter 9121, keycloak management 9000,
