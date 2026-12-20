@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# nginx Ingress for posture-sandbox.open-bank.tech. DNS moved to the Envoy
+# Gateway route (httproute.yaml, 2026-12-20). The Ingress carries
+# gateway-api-cutover-pending so external-dns ignores it; it stays as the
+# rollback. The Deployment stays outside this directory, so the Argo
+# Application sets prune: false.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: posture-sso
+  namespace: sandbox-posture-poc
+  annotations:
+    # DNS moved to the Envoy Gateway route (httproute.yaml, 2026-12-20). This
+    # makes external-dns ignore the Ingress; it stays as the rollback.
+    external-dns.kubernetes.io/controller: gateway-api-cutover-pending
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: posture-sandbox.open-bank.tech
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: posture-sso
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - posture-sandbox.open-bank.tech
+      secretName: posture-sso-tls
