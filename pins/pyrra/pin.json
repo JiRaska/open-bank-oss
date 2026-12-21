@@ -1,0 +1,21 @@
+{
+  "component": "pyrra",
+  "digest": "sha256:699793f07a0b8c4694fb6983d9469a505a3a7e98a5579c6dea11d18d08491f45",
+  "image": "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pyrra",
+  "image_source_sha": "d4dd0d41b985215daf26c4c4fef66e9c5b606c0b",
+  "manifest_sha": "4a8ecd9fff1f1fcde33bd2b19875fb738b2cd7f0",
+  "platform": {
+    "generation": [
+      821,
+      1
+    ],
+    "high_water": [
+      821,
+      1
+    ],
+    "rollback_scan": null,
+    "scan_receipt_sha256": null
+  },
+  "rollback": false,
+  "tag": "v0.10.2-d4dd0d41b985-r50684977268-1"
+}
