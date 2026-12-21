@@ -4,6 +4,7 @@ package com.openbank.operationalresilience.integration
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.persistence.outbox.OutboxStatus
+import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
 import com.openbank.libs.testing.outbox.OutboxDispatchConformanceIT
 import com.openbank.operationalresilience.infrastructure.messaging.ResilienceOutboxDispatcher
 import com.openbank.operationalresilience.infrastructure.persistence.ResilienceOutboxEntity
@@ -30,6 +31,7 @@ class ResiliencePostgresResource : QuarkusTestResourceLifecycleManager {
             .withUsername("openbank")
             .withPassword("openbank")
         postgres.start()
+        TestInfrastructureEvidence.record("postgres", "postgres:18.6-alpine", "started")
         return mapOf(
             "quarkus.datasource.reactive.url" to
                 "postgresql://${postgres.host}:${postgres.firstMappedPort}/${postgres.databaseName}",
@@ -40,7 +42,10 @@ class ResiliencePostgresResource : QuarkusTestResourceLifecycleManager {
     }
 
     override fun stop() {
-        if (::postgres.isInitialized) postgres.stop()
+        if (::postgres.isInitialized) {
+            postgres.stop()
+            TestInfrastructureEvidence.record("postgres", "postgres:18.6-alpine", "stopped")
+        }
     }
 }
 
