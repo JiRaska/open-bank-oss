@@ -41,10 +41,24 @@ class OperationalResilienceAuditConsumer(
         val requiredFields = EVENT_FIELDS[type] ?: throw IllegalArgumentException("Unsupported event type")
         require(requiredFields.all { node.hasNonNull(it) }) { "Missing event details" }
         if (type.startsWith("entity-grant.")) require(requiredText(node, "grantId") == aggregateId.toString())
-        if (type.startsWith("bia.")) require(requiredText(node, "assessmentId") == aggregateId.toString())
+        if (type.startsWith("bia.")) {
+            require(requiredText(node, "assessmentId") == aggregateId.toString())
+            require(node.path("revision").isIntegralNumber && node.path("revision").longValue() > 0)
+            requiredText(node, "entityId")
+            requiredText(node, "establishmentId")
+            require(requiredText(node, "action") == type.removePrefix("bia.").uppercase())
+        }
+        if (type.startsWith("RegimeActivation")) {
+            val proposal = node.path("proposal")
+            require(proposal.isObject && proposal.path("revision").isIntegralNumber)
+            require(requiredText(proposal.path("proposal"), "id") == aggregateId.toString())
+        }
         if (type == "RegimeEvaluationRecorded") {
             require(requiredText(node, "evaluationId") == aggregateId.toString())
             require(node.path("scope").isObject)
+            requiredText(node.path("scope"), "entityId")
+            requiredText(node.path("scope"), "establishmentId")
+            requiredText(node.path("scope"), "arrangementId")
             require(requiredText(node, "resultHash").matches(Regex("[0-9a-f]{64}")))
             require(node.path("outcomeCount").isIntegralNumber && node.path("outcomeCount").longValue() >= 0)
             requiredText(node, "snapshotId")

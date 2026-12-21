@@ -55,4 +55,23 @@ class OperationalResilienceAuditConsumerTest {
         assertThatThrownBy { runBlocking { consumer.consume(message) } }.isInstanceOf(IllegalStateException::class.java)
         verify(exactly = 0) { message.ack() }
     }
+
+    @Test
+    fun `BIA event rejects approval with invalid revision and action`(): Unit = runBlocking {
+        val message = mockk<Message<String>>()
+        every {
+            message.payload
+        } returns """
+            {"schemaVersion":1,"eventId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+             "eventType":"bia.approve","aggregateId":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+             "assessmentId":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "revision":0,
+             "entityId":"entity","establishmentId":"establishment","action":"APPROVE",
+             "occurredAt":"2026-01-01T00:00:00Z","actor":"account","actorPersonId":"person"}
+        """.trimIndent()
+        assertThatThrownBy {
+            runBlocking { consumer.consume(message) }
+        }.isInstanceOf(IllegalArgumentException::class.java)
+        coVerify(exactly = 0) { repository.save(any()) }
+        verify(exactly = 0) { message.ack() }
+    }
 }
