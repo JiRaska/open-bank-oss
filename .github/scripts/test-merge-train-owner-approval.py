@@ -167,6 +167,103 @@ class OwnerApprovalTest(unittest.TestCase):
             close.assert_called_once_with("owner/repo", 7, "c" * 40)
             api.assert_called_once_with("PUT", "/repos/owner/repo/pulls/7/merge", {"merge_method": "squash", "sha": self.sha})
 
+    def platform_pr(self, **changes):
+        return {**self.pr, "head": {**self.pr["head"], "ref": "chore/platform-images-build"},
+                "user": {"login": train.BOT_LOGIN, "id": train.BOT_ID},
+                "node_id": "PR_node", "auto_merge": None, **changes}
+
+    def test_platform_promotion_requires_exact_head_app_decision(self):
+        platform = self.platform_pr()
+        view = {**self.view, "head_ref": platform["head"]["ref"], "author": train.BOT_LOGIN}
+        self.assertIsNone(self.error(pr=platform))
+        self.assertTrue(self.qualifies(pr=view))
+        self.assertFalse(self.qualifies(pr=view, app={}))
+        self.assertFalse(self.qualifies(pr={**view, "author": "owner"}))
+        self.assertIsNotNone(self.error(pr=self.platform_pr(user={"login": train.BOT_LOGIN, "id": 1})))
+        self.assertIsNotNone(self.error(pr=self.platform_pr(user={"login": "owner", "id": 42})))
+        self.assertIsNotNone(self.error(pr=platform, head="b" * 40))
+        gh = train.GitHub("owner/repo", "main", "")
+        gh.approval_chains = {self.sha: [self.sha, "b" * 40]}
+        with patch.object(gh, "pr", return_value=self.platform_pr(auto_merge={"x": 1})), \
+                patch.object(gh, "app_statuses", side_effect=lambda sha: self.approval if sha == "b" * 40 else {}):
+            self.assertFalse(train.live_source_intent(gh, 7, self.sha))
+        with patch.object(gh, "pr", return_value=self.platform_pr(auto_merge={"x": 1})), \
+                patch.object(gh, "app_statuses", return_value=self.approval), \
+                patch.object(train, "platform_owner_workflow_complete", return_value=True):
+            self.assertTrue(train.live_source_intent(gh, 7, self.sha))
+
+    def test_platform_owner_workflow_must_finish_before_merge(self):
+        gh = train.GitHub("owner/repo", "main", "")
+        url = "https://github.com/owner/repo/actions/runs/99"
+        status = {"id": 1, "context": train.OWNER_APPROVAL_CONTEXT,
+                  "creator": {"login": train.BOT_LOGIN, "id": train.BOT_ID},
+                  "state": "success", "description": "owner-approved PR #7", "target_url": url}
+        actor = {"login": "owner", "type": "User", "id": 42}
+        run = {"id": 99, "path": str(train.OWNER_APPROVAL_WORKFLOW), "event": "workflow_dispatch",
+               "head_branch": "main", "run_attempt": 1, "status": "completed", "conclusion": "success",
+               "repository": {"full_name": "owner/repo"}, "html_url": url, "actor": actor, "triggering_actor": actor}
+        with patch.object(train, "paginate", return_value=[status]), patch.object(train, "get", return_value=run):
+            self.assertTrue(train.platform_owner_workflow_complete(gh, 7, self.sha))
+        for change in ({"status": "in_progress"}, {"conclusion": "failure"}, {"run_attempt": 2}, {"event": "pull_request"}):
+            with patch.object(train, "paginate", return_value=[status]), patch.object(train, "get", return_value=run | change):
+                self.assertFalse(train.platform_owner_workflow_complete(gh, 7, self.sha))
+        revoked = status | {"id": 2, "state": "failure"}
+        with patch.object(train, "paginate", return_value=[status, revoked]), patch.object(train, "get") as get:
+            self.assertFalse(train.platform_owner_workflow_complete(gh, 7, self.sha))
+            get.assert_not_called()
+
+    def test_platform_approval_arms_only_reviewed_head_and_revocation_disarms(self):
+        gh = Mock(repo="owner/repo")
+        gh.merge_guard.return_value = None
+        gh.app_statuses.return_value = {train.STATUS_CONTEXT: ("success", "old verdict")}
+        gh.pr.return_value = self.platform_pr()
+        enabled = {"data": {"enablePullRequestAutoMerge": {"pullRequest": {
+            "number": 7, "headRefOid": self.sha, "autoMergeRequest": {"enabledAt": "now"}}}}}
+        disabled = {"data": {"disablePullRequestAutoMerge": {"pullRequest": {
+            "number": 7, "headRefOid": self.sha, "autoMergeRequest": None}}}}
+        with patch.dict(os.environ, self.env, clear=True), patch.object(train, "get", return_value=self.metadata):
+            with patch.object(train, "api", return_value=(200, enabled)) as api:
+                train.mode_owner_approval(gh, 7, self.sha, "approve")
+                self.assertEqual(gh.post_status.call_count, 2)
+                self.assertEqual(gh.post_status.call_args_list[0].args[1], "pending")
+                self.assertEqual(gh.post_status.call_args.args[1], "success")
+                self.assertEqual(gh.post_status.call_args.kwargs["context"], train.OWNER_APPROVAL_CONTEXT)
+                method, endpoint, payload = api.call_args.args
+                self.assertEqual((method, endpoint), ("POST", "/graphql"))
+                self.assertIn("enablePullRequestAutoMerge", payload["query"])
+                self.assertEqual(payload["query"].count("{"), payload["query"].count("}"))
+                self.assertEqual(payload["variables"], {"id": "PR_node"})
+            gh.post_status.reset_mock()
+            gh.pr.return_value = self.platform_pr(auto_merge={"x": 1})
+            with patch.object(train, "api", return_value=(200, disabled)) as api:
+                train.mode_owner_approval(gh, 7, self.sha, "revoke")
+                self.assertEqual(gh.post_status.call_args_list[0].args[1], "failure")
+                self.assertEqual(gh.post_status.call_args_list[1].args[1], "pending")
+                self.assertIn("disablePullRequestAutoMerge", api.call_args.args[2]["query"])
+            gh.merge.assert_not_called()
+
+    def test_platform_approval_does_not_clear_train_failure_or_arm_unprotected_or_changed_head(self):
+        gh = Mock(repo="owner/repo")
+        gh.merge_guard.return_value = "merge-train is not required"
+        gh.pr.return_value = self.platform_pr()
+        with patch.dict(os.environ, self.env, clear=True), patch.object(train, "get", return_value=self.metadata), \
+                patch.object(train, "api") as api:
+            with self.assertRaises(SystemExit):
+                train.mode_owner_approval(gh, 7, self.sha, "approve")
+            gh.post_status.assert_not_called()
+            api.assert_not_called()
+            gh.merge_guard.return_value = None
+            gh.app_statuses.return_value = {train.STATUS_CONTEXT: ("failure", "culprit")}
+            changed = self.platform_pr()
+            changed["head"]["sha"] = "b" * 40
+            gh.pr.side_effect = [self.platform_pr(), changed]
+            with self.assertRaises(SystemExit):
+                train.mode_owner_approval(gh, 7, self.sha, "approve")
+            # The old-head decision cannot clear a culprit verdict or arm the new head.
+            gh.post_status.assert_called_once_with(self.sha, "success", "owner-approved PR #7",
+                                                   context=train.OWNER_APPROVAL_CONTEXT)
+            api.assert_not_called()
+
     def test_summary_ignores_non_app_statuses_and_sanitizes(self):
         app = {"login": train.BOT_LOGIN, "id": train.BOT_ID}
         fake = {"id": 9, "context": train.OWNER_APPROVAL_CONTEXT, "state": "success",

@@ -169,7 +169,8 @@ BOT_LOGIN = "openbank-gitops-bot[bot]"          # the only creator whose statuse
 # (68c7fffab4, c96091eef2): author openbank-branch-updater[bot], committer web-flow, verified (#16947).
 BRANCH_UPDATER_LOGIN = "openbank-branch-updater[bot]"
 BOT_ID = 305_862_397                             # its numeric user id (carrier #13817); merge_train_carrier pins it too
-EXCLUDED_BRANCH_PREFIXES = ("codex/",)
+EXCLUDED_BRANCH_PREFIXES = ("codex/", "chore/platform-images-")
+PLATFORM_PROMOTION_PREFIX = "chore/platform-images-"
 OWNER_APPROVAL_CONTEXT = "merge-train/owner-approval"
 OWNER_APPROVAL_WORKFLOW = pathlib.Path(".github/workflows/merge-train-owner-approval.yml")
 CARRIER_LABEL = "merge-train"
@@ -951,7 +952,7 @@ def extra_verdict(states: list[str | None]) -> str | None:
 
 
 def owner_approval_valid(number: int, ref: str, app: dict | None) -> bool:
-    """Only the App's owner decision on this exact head can admit a codex PR.
+    """Only the App's owner decision can admit a protected PR.
 
     app_statuses() authenticates the producer and SHA. The canonical description additionally
     binds the PR number, so two PRs sharing a head cannot borrow each other's approval.
@@ -960,6 +961,41 @@ def owner_approval_valid(number: int, ref: str, app: dict | None) -> bool:
         return True
     return (type(number) is int and number > 0
             and (app or {}).get(OWNER_APPROVAL_CONTEXT) == ("success", f"owner-approved PR #{number}"))
+
+
+def platform_owner_workflow_complete(gh, number: int, head: str) -> bool:
+    """A platform approval cannot be used until its trusted writer run has completed successfully.
+
+    This also prevents a native auto-merge from racing ahead of the immutable audit evidence.
+    Re-read the latest decision, authenticating the App's numeric ID and workflow identity.
+    """
+    statuses = [status for status in paginate(f"/repos/{gh.repo}/commits/{head}/statuses")
+                if status.get("context") == OWNER_APPROVAL_CONTEXT
+                and (status.get("creator") or {}).get("login") == BOT_LOGIN
+                and (status.get("creator") or {}).get("id") == BOT_ID
+                and type(status.get("id")) is int]
+    if not statuses:
+        return False
+    decision = max(statuses, key=lambda status: status["id"])
+    if decision.get("state") != "success" or decision.get("description") != f"owner-approved PR #{number}":
+        return False
+    url = decision.get("target_url") or ""
+    match = re.fullmatch(re.escape(f"https://github.com/{gh.repo}/actions/runs/") + r"([1-9][0-9]*)", url)
+    if not match:
+        return False
+    run_id = int(match[1])
+    run = get(f"/repos/{gh.repo}/actions/runs/{run_id}/attempts/1")
+    if not isinstance(run, dict):
+        return False
+    owner = gh.repo.split("/")[0]
+    actor, triggering = run.get("actor") or {}, run.get("triggering_actor") or {}
+    return (run.get("id") == run_id and run.get("path") == str(OWNER_APPROVAL_WORKFLOW)
+            and run.get("event") == "workflow_dispatch" and run.get("head_branch") == "main"
+            and run.get("run_attempt") == 1 and run.get("status") == "completed" and run.get("conclusion") == "success"
+            and run.get("html_url") == url and (run.get("repository") or {}).get("full_name") == gh.repo
+            and actor.get("login") == owner and actor.get("type") == "User" and type(actor.get("id")) is int
+            and triggering.get("login") == owner and triggering.get("type") == "User"
+            and triggering.get("id") == actor.get("id"))
 
 
 APPROVAL_CHAIN_MAX = 16   # heads inspected for a proven train update; any other commit stops the walk
@@ -1086,7 +1122,16 @@ def live_source_intent(gh, number: int, head: str) -> bool:
         if not isinstance(ref, str) or not ref or TRAIN_BRANCH_RE.fullmatch(ref):
             return False
         app = None
-        if any(ref.startswith(pre) for pre in EXCLUDED_BRANCH_PREFIXES):
+        if ref.startswith(PLATFORM_PROMOTION_PREFIX):
+            # Every new platform digest proposal needs an owner decision on this exact head.
+            # Unlike a codex PR, approval is never carried forward through a main update.
+            author = pr.get("user") or {}
+            if author.get("login") != BOT_LOGIN or author.get("id") != BOT_ID:
+                return False
+            app = gh.app_statuses(head)
+            if not owner_approval_valid(number, ref, app) or not platform_owner_workflow_complete(gh, number, head):
+                return False
+        elif any(ref.startswith(pre) for pre in EXCLUDED_BRANCH_PREFIXES):
             # The chain was derived from git by live_candidates in this process; without it only the
             # exact head counts (fail closed). Every decision on it is re-read live here.
             chain = (gh.__dict__.get("approval_chains") or {}).get(head) or [head]
@@ -1161,8 +1206,10 @@ def qualifies(pr: dict, required: list[str], checks: dict[str, str | None],
     if not pr.get("same_repo", True):
         return False, "head is a fork"
     ref = pr.get("head_ref") or ""
+    if ref.startswith(PLATFORM_PROMOTION_PREFIX) and pr.get("author") != BOT_LOGIN:
+        return False, "platform promotion must be authored by the GitOps App"
     if not owner_approval_valid(pr.get("number"), ref, app):
-        return False, "codex PR needs owner approval on this exact head"
+        return False, "PR needs owner approval on this exact head"
     why = path_refusal(pr, untrainable)
     if why:
         return False, why
@@ -3715,7 +3762,11 @@ def owner_approval_error(repo: str, number: int, head: str, decision: str,
             or target.get("sha") != head or (target.get("repo") or {}).get("full_name") != repo
             or base.get("ref") != "main" or (base.get("repo") or {}).get("full_name") != repo
             or not any((target.get("ref") or "").startswith(pre) for pre in EXCLUDED_BRANCH_PREFIXES)):
-        return "decision requires an open, non-draft, same-repository codex PR to main at the supplied head"
+        return "decision requires a same-repository codex or platform promotion PR to main at the supplied head"
+    if target["ref"].startswith(PLATFORM_PROMOTION_PREFIX):
+        author = pr.get("user") or {}
+        if author.get("login") != BOT_LOGIN or author.get("id") != BOT_ID:
+            return "platform promotion must be authored by the GitOps App"
     return None
 
 
@@ -3732,12 +3783,60 @@ def owner_status_line(statuses: list) -> str | None:
     return f"state={re.sub(r'[^a-z_]', '', str(st.get('state')))[:20]} description={desc}"
 
 
+def platform_auto_merge(pr: dict, head: str, enable: bool) -> None:
+    """Request or withdraw native auto-merge without a merge mutation or verdict.
+
+    The App-pinned train status remains required. A concurrent head update invalidates the
+    owner decision, so even an armed new head cannot receive the train's success status.
+    """
+    if bool(pr.get("auto_merge")) == enable or pr.get("state") != "open":
+        return
+    node = pr.get("node_id")
+    if not isinstance(node, str) or not node:
+        raise SystemExit("::error::platform promotion has no GitHub node ID")
+    action = "enablePullRequestAutoMerge" if enable else "disablePullRequestAutoMerge"
+    arguments = "pullRequestId: $id, mergeMethod: SQUASH" if enable else "pullRequestId: $id"
+    query = (f"mutation($id: ID!) {{ {action}(input: {{ {arguments} }}) "
+             "{pullRequest {number headRefOid autoMergeRequest {enabledAt}}}}")
+    code, data = api("POST", "/graphql", {"query": query, "variables": {"id": node}})
+    result = ((data.get("data") or {}).get(action) or {}).get("pullRequest") if isinstance(data, dict) else None
+    if (code != 200 or not result or (data.get("errors") or []) or result.get("number") != pr["number"]
+            or result.get("headRefOid") != head or bool(result.get("autoMergeRequest")) != enable):
+        raise SystemExit("::error::platform auto-merge state could not be confirmed on the reviewed head")
+
+
+def apply_platform_owner_decision(gh, number: int, head: str, decision: str, metadata: dict) -> None:
+    """Approve and arm in one owner action; revocation withdraws approval and arming."""
+    if decision == "approve":
+        why = gh.merge_guard()
+        if why:
+            raise SystemExit(f"::error::platform promotion cannot arm: {why}")
+        # Never reuse a previous train success after a new review. Keep a failure verdict intact:
+        # only a changed head can clear a train culprit.
+        if gh.app_statuses(head).get(STATUS_CONTEXT, (None, ""))[0] == "success":
+            gh.post_status(head, "pending", "platform approval recorded; awaiting train")
+        gh.post_status(head, "success", f"owner-approved PR #{number}", context=OWNER_APPROVAL_CONTEXT)
+    else:
+        gh.post_status(head, "failure", f"owner-revoked PR #{number}", context=OWNER_APPROVAL_CONTEXT)
+        if gh.app_statuses(head).get(STATUS_CONTEXT, (None, ""))[0] == "success":
+            gh.post_status(head, "pending", "platform approval revoked")
+    live = gh.pr(number)
+    error = owner_approval_error(gh.repo, number, head, decision, os.environ, metadata, live)
+    if error:
+        raise SystemExit(f"::error::{error}")
+    platform_auto_merge(live, head, decision == "approve")
+
+
 def mode_owner_approval(gh, number: int, head: str, decision: str) -> None:
     metadata = get(f"/repos/{gh.repo}")
     pr = gh.pr(number)
     error = owner_approval_error(gh.repo, number, head, decision, os.environ, metadata, pr)
     if error:
         raise SystemExit(f"::error::{error}")
+    if pr["head"]["ref"].startswith(PLATFORM_PROMOTION_PREFIX):
+        apply_platform_owner_decision(gh, number, head, decision, metadata)
+        log(f"platform owner decision: {decision} PR #{number} at {head}")
+        return
     state = "success" if decision == "approve" else "failure"
     description = f"owner-{'approved' if decision == 'approve' else 'revoked'} PR #{number}"
     # This is a decision record, never a CI verdict or the required merge-train context.
@@ -4837,7 +4936,11 @@ def live_candidates(gh, git, repo: str, required: list[str], base: str, untraina
                 log(f"#{n:>6} skip      {pwhy}")
                 continue
         app = gh.app_statuses(fetched)
-        if any(p["head"]["ref"].startswith(pre) for pre in EXCLUDED_BRANCH_PREFIXES):
+        ref = p["head"]["ref"]
+        if ref.startswith(PLATFORM_PROMOTION_PREFIX):
+            if owner_approval_valid(n, ref, app) and not platform_owner_workflow_complete(gh, n, fetched):
+                app = {key: value for key, value in app.items() if key != OWNER_APPROVAL_CONTEXT}
+        elif any(ref.startswith(pre) for pre in EXCLUDED_BRANCH_PREFIXES):
             chain = remember_approval_chain(gh, git, base, fetched)
             if len(chain) > 1:   # an exact-head decision is already in `app`: no extra read
                 app = with_owner_decision(gh, app, chain)
