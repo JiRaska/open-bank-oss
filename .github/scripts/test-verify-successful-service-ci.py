@@ -1188,25 +1188,45 @@ class ResolveReconcileSourceTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             git("init", "-q", ".", cwd=tmp)
-            for d in ("build-logic", "gradle", "config"):
-                os.makedirs(os.path.join(tmp, d))
+            runtime_dir = "openbank-infra/docker/golden-runtime"
+            dirs = MODULE._global_input_dirs()
+            self.assertTrue({"build-logic", "gradle", "config", runtime_dir}.issubset(dirs))
+            # Seed all shared directories from the comparator's declared scope.
+            # Begin before the golden runtime existed to exercise historical commits.
+            for d in dirs:
+                if d == runtime_dir:
+                    continue
+                Path(tmp, d).mkdir(parents=True, exist_ok=True)
                 Path(tmp, d, "f").write_text("1\n")
-            git("add", "-A", cwd=tmp)
+                git("add", "--", f"{d}/f", cwd=tmp)
+            git("commit", "-qm", "before runtime", cwd=tmp)
+            before_runtime = git("rev-parse", "HEAD", cwd=tmp)
+            Path(tmp, runtime_dir).mkdir(parents=True, exist_ok=True)
+            Path(tmp, runtime_dir, "HealthProbe.java").write_text("1\n")
+            git("add", "--", f"{runtime_dir}/HealthProbe.java", cwd=tmp)
             git("commit", "-qm", "base", cwd=tmp)
             base = git("rev-parse", "HEAD", cwd=tmp)
             Path(tmp, "README.md").write_text("x\n")
-            git("add", "-A", cwd=tmp)
+            git("add", "--", "README.md", cwd=tmp)
             git("commit", "-qm", "docs", cwd=tmp)
             same = git("rev-parse", "HEAD", cwd=tmp)
             Path(tmp, "build-logic", "f").write_text("2\n")
-            git("add", "-A", cwd=tmp)
+            git("add", "--", "build-logic/f", cwd=tmp)
             git("commit", "-qm", "build-logic", cwd=tmp)
             changed = git("rev-parse", "HEAD", cwd=tmp)
+            Path(tmp, runtime_dir, "HealthProbe.java").write_text("2\n")
+            git("add", "--", f"{runtime_dir}/HealthProbe.java", cwd=tmp)
+            git("commit", "-qm", "runtime probe", cwd=tmp)
+            runtime_changed = git("rev-parse", "HEAD", cwd=tmp)
+            self.assertEqual(git("diff", "--name-only", changed, runtime_changed, cwd=tmp),
+                             f"{runtime_dir}/HealthProbe.java")
             cwd = os.getcwd()
             os.chdir(tmp)
             try:
                 self.assertTrue(MODULE._global_build_inputs_differ(base, changed))
+                self.assertTrue(MODULE._global_build_inputs_differ(changed, runtime_changed))
                 self.assertFalse(MODULE._global_build_inputs_differ(base, same))
+                self.assertFalse(MODULE._global_build_inputs_differ(before_runtime, base))
                 # Unreadable evidence is never "differs": fall back to the full proof.
                 self.assertFalse(MODULE._global_build_inputs_differ("f" * 40, changed))
             finally:
