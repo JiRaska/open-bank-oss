@@ -13,6 +13,7 @@ CREATE TABLE resilience_entity_access_grants (
     revoked_by VARCHAR(256),
     approval_ref VARCHAR(256) NOT NULL CHECK (length(btrim(approval_ref)) > 0),
     CHECK (requested_by <> approved_by),
+    CHECK (person_id <> approved_by),
     CHECK (expires_at > valid_from),
     CHECK ((revoked_at IS NULL) = (revoked_by IS NULL)),
     CHECK (revoked_by IS NULL OR length(btrim(revoked_by)) > 0)

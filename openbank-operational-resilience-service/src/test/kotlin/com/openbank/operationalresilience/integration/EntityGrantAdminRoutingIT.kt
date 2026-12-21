@@ -31,8 +31,10 @@ class EntityGrantAdminRoutingIT {
         given()
             .contentType("application/json")
             .body(
-                """{"personId":"person","entityId":"entity","validFrom":"2026-01-01T00:00:00Z",
-                   "expiresAt":"2030-01-01T00:00:00Z","reason":"test"}""".trimIndent(),
+                """
+                {"personId":"person","entityId":"entity","validFrom":"2026-01-01T00:00:00Z",
+                 "expiresAt":"2030-01-01T00:00:00Z","reason":"test"}
+                """.trimIndent(),
             )
             .post("/api/v1/entity-access-grants/proposals")
             .then()
