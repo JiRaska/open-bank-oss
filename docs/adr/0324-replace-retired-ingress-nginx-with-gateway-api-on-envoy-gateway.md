@@ -2,7 +2,7 @@
 date: 2026-09-28
 decision-status: proposed
 delivery-status: partial
-followup: "#11258 — grafana.open-bank.tech is a leftover upsert-only record, cut-over hosts still keep nginx Ingress rollback objects, and Phase 5 cannot delete the controller"
+followup: "#11258 — cut-over hosts still keep nginx Ingress rollback objects, and Phase 5 cannot delete the controller"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -57,6 +57,15 @@ HTTPRoutes to the nginx Ingresses, so external-dns publishes the hosts from the
 Gateway. The Ingresses stay as the rollback. `grafana.open-bank.tech` remains a
 leftover upsert-only record with no Ingress. ingress-nginx stays until that
 record is retired and the rollback Ingresses are removed.
+
+**Delivery audit (2026-12-20, DNS after the remaining-host cut-over).** Public
+A records for `developer`, `memory`, `registry`, `posture-sandbox`, `admin` and
+`api` now resolve to the Envoy Gateway addresses, not the ingress-nginx NLB.
+Public GET `/` returns developer 200, memory 302, registry 404, posture 302 and
+admin 307. `grafana.open-bank.tech` has no A record at 1.1.1.1 or 8.8.8.8.
+Eighteen nginx Ingresses remain, each marked `gateway-api-cutover-pending`, as
+the rollback. The ingress-nginx controller is still Running. Phase 5 cannot
+delete the controller while those rollback objects stay.
 
 ## Context
 
