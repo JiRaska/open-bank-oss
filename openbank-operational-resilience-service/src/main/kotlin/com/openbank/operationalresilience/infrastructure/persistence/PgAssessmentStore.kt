@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.operationalresilience.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.domain.error.AccessDenied
 import com.openbank.operationalresilience.application.bia.AssessmentAction
 import com.openbank.operationalresilience.application.bia.AssessmentPrincipal
 import com.openbank.operationalresilience.application.bia.AssessmentScope
@@ -21,6 +21,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import java.time.Clock
 import java.time.Duration
 import java.time.ZoneOffset
 import java.util.UUID
@@ -29,8 +30,9 @@ import java.util.UUID
 @ApplicationScoped
 class PgAssessmentStore(
     private val pool: PgPool,
-    private val mapper: ObjectMapper,
+    private val outbox: RegimeAuditOutbox,
     private val grants: EntityGrantLookup,
+    private val clock: Clock,
 ) : AssessmentStore {
     override suspend fun find(scope: AssessmentScope, id: String, revision: Long): StoredAssessment? {
         val assessmentId = UUID.fromString(id)
@@ -73,7 +75,8 @@ class PgAssessmentStore(
                 establishmentId = scope.establishmentId, revision = revision, ownerId = row.getString("owner_id"),
                 state = AssessmentState.valueOf(row.getString("state")), impactCurve = impacts, targets = targets,
                 assumptions = row.getString("assumptions") ?: "", sourceGraphVersion = row.getString("graph_version"),
-                submittedBy = row.getString("submitted_by"), approvedBy = row.getString("approved_by"),
+                submittedBy = row.getString("submitted_by"), submittedAccount = row.getString("submitted_account"),
+                approvedBy = row.getString("approved_by"), approvedAccount = row.getString("approved_account"),
                 approvedAt = row.getOffsetDateTime("approved_at")?.toInstant(),
             ),
             row.getLong("row_version"),
@@ -91,8 +94,8 @@ class PgAssessmentStore(
             before.assessment.entityId == scope.entityId && before.assessment.establishmentId == scope.establishmentId,
         )
         val expected = when (action) {
-            AssessmentAction.SUBMIT -> before.assessment.submit(actor.subject)
-            AssessmentAction.APPROVE -> before.assessment.approve(actor.subject, requireNotNull(after.approvedAt))
+            AssessmentAction.SUBMIT -> before.assessment.submit(actor)
+            AssessmentAction.APPROVE -> before.assessment.approve(actor, requireNotNull(after.approvedAt))
         }
         require(after == expected) { "Transition must match the authenticated actor and previous revision" }
         return pool.withTransaction { connection ->
@@ -110,41 +113,38 @@ class PgAssessmentStore(
         actor: AssessmentPrincipal,
         action: AssessmentAction,
     ): Boolean {
-        val grantId = grants.requireGranted(connection, actor.subject, scope.entityId)
+        val person = actor.person ?: throw AccessDenied()
+        val grantId = grants.requireGranted(connection, person, scope.entityId)
         val updated = connection.preparedQuery(
             """
             UPDATE resilience_bia_revisions
-            SET state = $1, submitted_by = $2, approved_by = $3, approved_at = $4, row_version = row_version + 1
-            WHERE entity_id = $5 AND establishment_id = $6 AND assessment_id = $7 AND revision = $8
-              AND row_version = $9 AND state = $10
+            SET state = $1, submitted_by = $2, submitted_account = $3, approved_by = $4, approved_account = $5,
+                approved_at = $6, row_version = row_version + 1
+            WHERE entity_id = $7 AND establishment_id = $8 AND assessment_id = $9 AND revision = $10
+              AND row_version = $11 AND state = $12
             """.trimIndent(),
         ).execute(
-            Tuple.tuple().addString(after.state.name).addString(after.submittedBy).addString(after.approvedBy)
+            Tuple.tuple().addString(after.state.name).addString(after.submittedBy).addString(after.submittedAccount)
+                .addString(after.approvedBy).addString(after.approvedAccount)
                 .addOffsetDateTime(after.approvedAt?.atOffset(ZoneOffset.UTC)).addString(scope.entityId)
                 .addString(scope.establishmentId).addUUID(UUID.fromString(after.id)).addLong(after.revision)
                 .addLong(before.rowVersion).addString(before.assessment.state.name),
         ).awaitSuspending().rowCount()
         if (updated != 1) return false
-        val eventId = UUID.randomUUID()
-        val payload = mapper.writeValueAsString(
+        outbox.append(
+            connection,
+            UUID.fromString(after.id),
+            "bia.${action.name.lowercase()}",
+            after.approvedAt ?: clock.instant(),
+            actor,
             mapOf(
-                "eventId" to eventId.toString(),
                 "assessmentId" to after.id,
                 "revision" to after.revision,
                 "entityId" to scope.entityId,
                 "establishmentId" to scope.establishmentId,
                 "action" to action.name,
-                "actor" to actor.subject,
             ),
         )
-        connection.preparedQuery(
-            """
-            INSERT INTO operational_resilience_outbox
-                (id, event_id, aggregate_id, event_type, payload, status, created_at, updated_at)
-            VALUES (nextval('operational_resilience_outbox_seq'), $1, $2, $3, $4, 'PENDING', now(), now())
-            """.trimIndent(),
-        ).execute(Tuple.of(eventId, UUID.fromString(after.id), "bia.${action.name.lowercase()}", payload))
-            .awaitSuspending()
         grants.requireStillGranted(connection, grantId)
         return true
     }

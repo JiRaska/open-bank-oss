@@ -17,7 +17,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.sql.SQLException
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -43,6 +45,28 @@ class PgAssessmentStoreIT {
         val assessmentId = UUID.randomUUID()
         val entity = "entity-${UUID.randomUUID()}"
         val scope = AssessmentScope(entity, "branch")
+        seedDraft(functionId, assessmentId, entity)
+        val record = requireNotNull(store.find(scope, assessmentId.toString(), 1))
+        val maker = AssessmentPrincipal("maker-account", "maker", true)
+        val next = record.assessment.submit(maker)
+        val results = List(2) {
+            async { store.transition(scope, record, next, maker, AssessmentAction.SUBMIT) }
+        }.awaitAll()
+        assertEquals(1, results.count { it })
+        assertNull(store.find(scope.copy(entityId = "other"), assessmentId.toString(), 1))
+        val submitted = requireNotNull(store.find(scope, assessmentId.toString(), 1))
+        assertEquals(record.rowVersion + 1, submitted.rowVersion)
+        val checker = AssessmentPrincipal("checker-account", "checker", true)
+        val approval = submitted.assessment.approve(checker, java.time.Instant.now())
+        assertThrows(AccessDenied::class.java) {
+            runBlocking { store.transition(scope, submitted, approval, checker, AssessmentAction.APPROVE) }
+        }
+        assertEquals(submitted.rowVersion, requireNotNull(store.find(scope, assessmentId.toString(), 1)).rowVersion)
+        assertSubmittedImmutable(assessmentId)
+        approveAndAssertEvidence(scope, assessmentId, entity, submitted, approval, checker)
+    }
+
+    private fun seedDraft(functionId: UUID, assessmentId: UUID, entity: String) {
         dataSource.connection.use { connection ->
             connection.prepareStatement(
                 """
@@ -89,22 +113,27 @@ class PgAssessmentStoreIT {
                 it.executeUpdate()
             }
         }
-        val record = requireNotNull(store.find(scope, assessmentId.toString(), 1))
-        val maker = AssessmentPrincipal("maker")
-        val next = record.assessment.submit(maker.subject)
-        val results = List(2) {
-            async { store.transition(scope, record, next, maker, AssessmentAction.SUBMIT) }
-        }.awaitAll()
-        assertEquals(1, results.count { it })
-        assertNull(store.find(scope.copy(entityId = "other"), assessmentId.toString(), 1))
-        val submitted = requireNotNull(store.find(scope, assessmentId.toString(), 1))
-        assertEquals(1, submitted.rowVersion)
-        val checker = AssessmentPrincipal("checker")
-        val approval = submitted.assessment.approve(checker.subject, java.time.Instant.now())
-        assertThrows(AccessDenied::class.java) {
-            runBlocking { store.transition(scope, submitted, approval, checker, AssessmentAction.APPROVE) }
+    }
+
+    private fun assertSubmittedImmutable(assessmentId: UUID) {
+        dataSource.connection.use { connection ->
+            assertThrows(SQLException::class.java) {
+                connection.prepareStatement(
+                    "UPDATE resilience_bia_impact_bands SET financial='rewrite' WHERE assessment_id=?",
+                ).use {
+                    it.setObject(1, assessmentId)
+                    it.executeUpdate()
+                }
+            }
+            assertThrows(SQLException::class.java) {
+                connection.prepareStatement(
+                    "UPDATE resilience_bia_revisions SET assumptions='rewrite',row_version=row_version+1 WHERE assessment_id=?",
+                ).use {
+                    it.setObject(1, assessmentId)
+                    it.executeUpdate()
+                }
+            }
         }
-        assertEquals(1, requireNotNull(store.find(scope, assessmentId.toString(), 1)).rowVersion)
         dataSource.connection.use { connection ->
             connection.prepareStatement(
                 "SELECT count(*) FROM operational_resilience_outbox WHERE aggregate_id = ?",
@@ -113,6 +142,60 @@ class PgAssessmentStoreIT {
                 it.executeQuery().use { rows ->
                     rows.next()
                     assertEquals(1, rows.getInt(1))
+                }
+            }
+        }
+    }
+
+    private suspend fun approveAndAssertEvidence(
+        scope: AssessmentScope,
+        assessmentId: UUID,
+        entity: String,
+        submitted: com.openbank.operationalresilience.application.bia.StoredAssessment,
+        approval: com.openbank.operationalresilience.domain.bia.BusinessImpactAssessment,
+        checker: AssessmentPrincipal,
+    ) {
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                INSERT INTO resilience_entity_access_grants
+                    (grant_id, person_id, entity_id, requested_by, approved_by, approved_at, valid_from, expires_at, approval_ref)
+                VALUES (?, 'checker', ?, 'requester', 'independent-approver', now(), now() - interval '1 minute',
+                        now() + interval '1 hour', 'test-approval')
+                """.trimIndent(),
+            ).use {
+                it.setObject(1, UUID.randomUUID())
+                it.setString(2, entity)
+                it.executeUpdate()
+            }
+        }
+        assertTrue(store.transition(scope, submitted, approval, checker, AssessmentAction.APPROVE))
+        val approved = requireNotNull(store.find(scope, assessmentId.toString(), 1)).assessment
+        assertEquals("maker", approved.submittedBy)
+        assertEquals("maker-account", approved.submittedAccount)
+        assertEquals("checker", approved.approvedBy)
+        assertEquals("checker-account", approved.approvedAccount)
+        dataSource.connection.use { connection ->
+            assertThrows(SQLException::class.java) {
+                connection.prepareStatement(
+                    "DELETE FROM resilience_bia_impact_bands WHERE assessment_id=?",
+                ).use {
+                    it.setObject(1, assessmentId)
+                    it.executeUpdate()
+                }
+            }
+            connection.prepareStatement(
+                "SELECT payload::json->>'occurredAt' AS occurred,payload::json->>'actorPersonId' AS person," +
+                    "payload::json->>'schemaVersion' AS version,payload::json->>'eventType' AS type " +
+                    "FROM operational_resilience_outbox WHERE aggregate_id=? AND event_type='bia.approve'",
+            ).use {
+                it.setObject(1, assessmentId)
+                it.executeQuery().use { rows ->
+                    assertTrue(rows.next())
+                    assertEquals("checker", rows.getString("person"))
+                    assertEquals("1", rows.getString("version"))
+                    assertEquals("bia.approve", rows.getString("type"))
+                    assertTrue(java.time.Instant.parse(rows.getString("occurred")).isAfter(java.time.Instant.EPOCH))
                 }
             }
         }

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.operationalresilience.domain.bia
 
+import com.openbank.libs.domain.error.AccessDenied
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.governance.StaffIdentity
 import java.time.Duration
 import java.time.Instant
 
@@ -53,7 +56,9 @@ data class BusinessImpactAssessment(
     val assumptions: String,
     val sourceGraphVersion: String?,
     val submittedBy: String? = null,
+    val submittedAccount: String? = null,
     val approvedBy: String? = null,
+    val approvedAccount: String? = null,
     val approvedAt: Instant? = null,
 ) {
     init {
@@ -61,11 +66,14 @@ data class BusinessImpactAssessment(
         require(entityId.isNotBlank() && establishmentId.isNotBlank())
         require(revision > 0)
         require(impactCurve.map { it.after }.distinct().size == impactCurve.size) { "Duplicate impact duration" }
-        require(state == AssessmentState.DRAFT || !submittedBy.isNullOrBlank())
+        require((submittedBy == null) == (submittedAccount == null))
+        require(state != AssessmentState.DRAFT || submittedBy == null)
+        require(state == AssessmentState.DRAFT || (!submittedBy.isNullOrBlank() && !submittedAccount.isNullOrBlank()))
         if (state == AssessmentState.SUBMITTED) requireReady()
         require((approvedBy == null) == (approvedAt == null))
+        require((approvedBy == null) == (approvedAccount == null))
         if (state == AssessmentState.APPROVED || state == AssessmentState.SUPERSEDED) {
-            require(!approvedBy.isNullOrBlank() && approvedAt != null)
+            require(!approvedBy.isNullOrBlank() && !approvedAccount.isNullOrBlank() && approvedAt != null)
             require(approvedBy != submittedBy) { "Maker and checker must differ" }
             requireReady()
         } else {
@@ -73,22 +81,33 @@ data class BusinessImpactAssessment(
         }
     }
 
-    fun submit(actor: String): BusinessImpactAssessment {
-        check(state == AssessmentState.DRAFT) { "Only a draft can be submitted" }
-        require(actor.isNotBlank())
+    fun submit(actor: StaffIdentity): BusinessImpactAssessment {
+        requireState(AssessmentState.DRAFT, "Only a draft can be submitted")
+        val person = actor.person ?: throw AccessDenied()
+        require(actor.account.isNotBlank())
         requireReady()
-        return copy(state = AssessmentState.SUBMITTED, submittedBy = actor)
+        return copy(state = AssessmentState.SUBMITTED, submittedBy = person, submittedAccount = actor.account)
     }
 
-    fun approve(actor: String, at: Instant): BusinessImpactAssessment {
-        check(state == AssessmentState.SUBMITTED) { "Only a submitted assessment can be approved" }
-        require(actor.isNotBlank() && actor != submittedBy) { "Maker and checker must differ" }
-        return copy(state = AssessmentState.APPROVED, approvedBy = actor, approvedAt = at)
+    fun approve(actor: StaffIdentity, at: Instant): BusinessImpactAssessment {
+        requireState(AssessmentState.SUBMITTED, "Only a submitted assessment can be approved")
+        val person = actor.person?.takeIf { actor.strongAuth && actor.account.isNotBlank() } ?: throw AccessDenied()
+        if (person == submittedBy) throw Conflict("Maker and checker must differ")
+        return copy(
+            state = AssessmentState.APPROVED,
+            approvedBy = person,
+            approvedAccount = actor.account,
+            approvedAt = at,
+        )
     }
 
     fun supersede(): BusinessImpactAssessment {
-        check(state == AssessmentState.APPROVED) { "Only an approved assessment can be superseded" }
+        requireState(AssessmentState.APPROVED, "Only an approved assessment can be superseded")
         return copy(state = AssessmentState.SUPERSEDED)
+    }
+
+    private fun requireState(expected: AssessmentState, message: String) {
+        if (state != expected) throw Conflict(message)
     }
 
     private fun requireReady() {

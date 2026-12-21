@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.operationalresilience.application.bia
 
+import com.openbank.libs.domain.error.AccessDenied
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.domain.error.NotFound
 import com.openbank.operationalresilience.domain.bia.AssessmentState
 import com.openbank.operationalresilience.domain.bia.BusinessImpactAssessment
 import com.openbank.operationalresilience.domain.bia.ImpactAtDuration
@@ -16,8 +19,8 @@ import java.time.ZoneOffset
 
 class AssessmentWorkflowTest {
     private val scope = AssessmentScope("bank", "branch")
-    private val maker = AssessmentPrincipal("maker")
-    private val checker = AssessmentPrincipal("checker")
+    private val maker = AssessmentPrincipal("maker-account", "maker-person", false)
+    private val checker = AssessmentPrincipal("checker-account", "checker-person", true)
     private val now = Instant.parse("2026-01-01T00:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
     private fun draft() = BusinessImpactAssessment(
@@ -72,10 +75,10 @@ class AssessmentWorkflowTest {
     @Test
     fun `denied and out of scope transitions never write`() = runBlocking {
         val store = MemoryStore(StoredAssessment(draft(), 0))
-        assertThrows(AssessmentForbidden::class.java) {
+        assertThrows(AccessDenied::class.java) {
             runBlocking { workflow(store, false).submit(maker, scope, "bia", 1, 0) }
         }
-        assertThrows(AssessmentNotFound::class.java) {
+        assertThrows(NotFound::class.java) {
             runBlocking { workflow(store).submit(maker, AssessmentScope("other", "branch"), "bia", 1, 0) }
         }
         assertEquals(0, store.writes)
@@ -84,11 +87,11 @@ class AssessmentWorkflowTest {
     @Test
     fun `stale versions and lost compare and swap reject the transition`() = runBlocking {
         val store = MemoryStore(StoredAssessment(draft(), 2))
-        assertThrows(AssessmentConflict::class.java) {
+        assertThrows(Conflict::class.java) {
             runBlocking { workflow(store).submit(maker, scope, "bia", 1, 1) }
         }
         store.reject = true
-        assertThrows(AssessmentConflict::class.java) {
+        assertThrows(Conflict::class.java) {
             runBlocking { workflow(store).submit(maker, scope, "bia", 1, 2) }
         }
         assertEquals(0, store.writes)
@@ -96,9 +99,11 @@ class AssessmentWorkflowTest {
 
     @Test
     fun `maker cannot approve own submission`() = runBlocking {
-        val store = MemoryStore(StoredAssessment(draft().submit("maker"), 1))
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { workflow(store).approve(maker, scope, "bia", 1, 1) }
+        val store = MemoryStore(StoredAssessment(draft().submit(maker), 1))
+        assertThrows(Conflict::class.java) {
+            runBlocking {
+                workflow(store).approve(maker.copy(account = "maker-alias", strongAuth = true), scope, "bia", 1, 1)
+            }
         }
         assertEquals(0, store.writes)
     }
