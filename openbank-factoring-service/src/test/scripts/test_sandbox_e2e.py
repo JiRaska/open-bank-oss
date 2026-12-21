@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Offline regression tests for sandbox_e2e.py; no network or cluster is used."""
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+with patch.dict(os.environ, {"MAKER_TOKEN": "local.maker.token", "CHECKER_TOKEN": "local.checker.token"}):
+    import sandbox_e2e as e2e
+
+
+CONFIG = {
+    "LEDGER_URL": "http://ledger.invalid",
+    "TRANSACTION_URL": "http://transactions.invalid",
+    "MACHINE_TOKEN": "local.machine.token",
+    **{f"OPENBANK_FACTORING_LEDGER_{name}": str(uuid.UUID(int=index)) for index, name in enumerate(
+        ("RECEIVABLE", "FEE_INCOME", "DEPOSIT_CONTROL", "SELLER_ACCOUNT", "DEBTOR_ACCOUNT"), 1)},
+}
+RECEIVABLE = str(uuid.UUID(int=10))
+ALLOCATION = str(uuid.UUID(int=11))
+
+
+def fixture(kind, aggregate_id, lines, side, amount, pocket):
+    tx_id = e2e.transaction_id(kind, aggregate_id)
+    journal = {
+        "id": str(uuid.uuid4()), "transactionId": tx_id, "status": "POSTED", "synthetic": True,
+        "origin": {"submitter": "service-account-openbank-factoring", "kind": "OTHER"},
+        "entryDate": "2026-12-20", "valueDate": "2026-12-20",
+        "lines": [{"glAccountId": gl, "side": direction, "amount": value,
+                   "baseAmount": value, "currencyCode": "CZK", "baseCurrencyCode": "CZK", "subAccountId": account}
+                  for gl, direction, value, account in lines],
+    }
+    transaction = {
+        "id": tx_id, "referenceNumber": "REC" + tx_id.replace("-", "")[:16], "status": "COMPLETED",
+        "type": side, "amount": amount, "currencyCode": "CZK", "bookingDate": "2026-12-20",
+        "valueDate": "2026-12-20", "sourceAccountId": pocket if side == "DEBIT" else None,
+        "targetAccountId": pocket if side == "CREDIT" else None,
+        "description": f"Factoring {kind.replace('_', ' ')} {aggregate_id}",
+    }
+    return journal, transaction
+
+
+def scenario():
+    receivable, fee, deposit, seller, debtor = (CONFIG[f"OPENBANK_FACTORING_LEDGER_{name}"] for name in
+                                               ("RECEIVABLE", "FEE_INCOME", "DEPOSIT_CONTROL", "SELLER_ACCOUNT", "DEBTOR_ACCOUNT"))
+    funding = fixture("funding", RECEIVABLE, [(receivable, "DEBIT", "100000.00", None),
+        (deposit, "CREDIT", "80000.00", seller), (fee, "CREDIT", "1000.00", None),
+        (deposit, "CREDIT", "19000.00", None)], "CREDIT", "80000.00", seller)
+    collection = fixture("collection", ALLOCATION, [(deposit, "DEBIT", "100000.00", debtor),
+        (receivable, "CREDIT", "100000.00", None)], "DEBIT", "100000.00", debtor)
+    reserve = fixture("reserve_release", RECEIVABLE, [(deposit, "DEBIT", "19000.00", None),
+        (deposit, "CREDIT", "19000.00", seller)], "CREDIT", "19000.00", seller)
+    return funding, collection, reserve
+
+
+class SandboxEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.postings = scenario()
+        self.journals = {journal["transactionId"]: [journal] for journal, _ in self.postings}
+        self.transactions = {transaction["id"]: transaction for _, transaction in self.postings}
+        self.search_results = {transaction["referenceNumber"]: [transaction] for _, transaction in self.postings}
+        (funding, fund_transaction), (collection, collect_transaction), (reserve, reserve_transaction) = self.postings
+        self.funding = {"id": RECEIVABLE, "fundingJournalId": funding["id"], "fundingRecordOnlyId": fund_transaction["id"]}
+        self.allocation = {"id": ALLOCATION, "amount": "100000.00", "journalId": collection["id"],
+                           "recordOnlyId": collect_transaction["id"]}
+        self.release = {"journal": reserve["id"], "recordOnly": reserve_transaction["id"]}
+
+    def remote(self, base, path, token_name="MACHINE_TOKEN"):
+        if base == CONFIG["LEDGER_URL"] and path.startswith("/api/v1/journals/transaction/"):
+            return self.journals[path.rsplit("/", 1)[-1]]
+        if base == CONFIG["TRANSACTION_URL"] and path.startswith("/api/v1/transactions/search?"):
+            query = e2e.urllib.parse.parse_qs(e2e.urllib.parse.urlsplit(path).query)
+            records = self.search_results[query["referenceNumber"][0]]
+            return {"data": records, "count": len(records)}
+        if base == CONFIG["TRANSACTION_URL"] and path.startswith("/api/v1/transactions/"):
+            return self.transactions[path.rsplit("/", 1)[-1]]
+        raise AssertionError(f"Unexpected remote read {path}")
+
+    def verify(self):
+        with patch.object(e2e, "remote_get", side_effect=self.remote) as remote:
+            e2e.verify_remote_accounting(CONFIG, self.funding, self.allocation, self.release)
+        return remote
+
+    def test_optimized_python_cannot_skip_assertions(self):
+        script = Path(e2e.__file__)
+        result = subprocess.run([sys.executable, "-O", str(script)], capture_output=True, text=True, env={
+            "MAKER_TOKEN": "local.maker.token", "CHECKER_TOKEN": "local.checker.token",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        })
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Python assertions enabled", result.stderr)
+        self.assertNotIn('"status": "PASS"', result.stdout)
+
+    def test_requires_both_accounting_services_before_first_request(self):
+        for missing in ("LEDGER_URL", "TRANSACTION_URL"):
+            with self.subTest(missing=missing), patch.dict(os.environ, CONFIG, clear=True):
+                del os.environ[missing]
+                with patch.object(e2e, "expect") as factoring, patch.object(e2e, "remote_get") as remote:
+                    with self.assertRaisesRegex(ValueError, missing):
+                        e2e.main()
+                    factoring.assert_not_called()
+                    remote.assert_not_called()
+
+    def test_unreachable_provider_aborts_before_first_factoring_request(self):
+        with patch.dict(os.environ, CONFIG, clear=True), patch.object(e2e, "expect") as factoring:
+            with patch.object(e2e, "remote_get", side_effect=OSError("unreachable")):
+                with self.assertRaises(OSError):
+                    e2e.main()
+            factoring.assert_not_called()
+
+    def test_all_three_postings_and_projections_are_read(self):
+        self.assertEqual(self.verify().call_count, 9)
+
+    def test_duplicate_journal_rejected(self):
+        journal, transaction = self.postings[0]
+        duplicate = {**journal, "id": str(uuid.uuid4())}
+        self.journals[transaction["id"]].append(duplicate)
+        with self.assertRaisesRegex(AssertionError, "exactly one journal"):
+            self.verify()
+
+    def test_duplicate_projection_reference_rejected(self):
+        _, transaction = self.postings[1]
+        self.search_results[transaction["referenceNumber"]].append({**transaction, "id": str(uuid.uuid4())})
+        with self.assertRaisesRegex(AssertionError, "projection reference is not unique"):
+            self.verify()
+
+    def test_wrong_customer_pocket_rejected(self):
+        journal, _ = self.postings[0]
+        journal["lines"][1]["subAccountId"] = str(uuid.UUID(int=999))
+        with self.assertRaisesRegex(AssertionError, "journal lines differ"):
+            self.verify()
+
+    def test_wrong_projection_amount_rejected(self):
+        _, transaction = self.postings[0]
+        transaction["amount"] = "79999.00"
+        with self.assertRaises(AssertionError):
+            self.verify()
+
+    def test_wrong_reserve_identity_rejected(self):
+        self.release["recordOnly"] = self.funding["fundingRecordOnlyId"]
+        with self.assertRaisesRegex(AssertionError, "reserve_release projection must retain"):
+            self.verify()
+
+    def test_missing_reserve_journal_rejected(self):
+        _, transaction = self.postings[2]
+        self.journals[transaction["id"]] = []
+        with self.assertRaisesRegex(AssertionError, "reserve_release expected exactly one journal"):
+            self.verify()
+
+    def test_verify_only_is_neither_a_full_pass_nor_a_write(self):
+        evidence = {"receivableId": RECEIVABLE, "receiptId": "receipt", "fundingJournalId": "journal",
+                    "fundingRecordOnlyId": "record", "status": "PASS", "mode": "synthetic-e2e"}
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "state.json"
+            state.write_text(json.dumps(evidence))
+            answer = [{"status": "SETTLED", "fundedAmount": "80000.00", "collectedAmount": "100000.00",
+                       "fundingJournalId": "journal", "fundingRecordOnlyId": "record"}, {"unallocated": "20000.00"}]
+            output = io.StringIO()
+            with patch.dict(os.environ, {"FACTORING_VERIFY_ONLY": "1"}, clear=True), patch.object(e2e, "STATE", state):
+                with patch.object(e2e, "expect", side_effect=answer) as factoring, patch.object(e2e, "remote_get") as remote:
+                    with contextlib.redirect_stdout(output):
+                        e2e.main()
+                    self.assertEqual([call.args[0] for call in factoring.call_args_list], ["GET", "GET"])
+                    remote.assert_not_called()
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["status"], "VERIFIED_EXISTING")
+            self.assertEqual(result["mode"], "verify-existing")
+            self.assertEqual(result["coverage"], "factoring-read-only")
+
+
+if __name__ == "__main__":
+    unittest.main()
