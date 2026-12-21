@@ -31,7 +31,7 @@ export const evaluationPageSchema = z.object({
     asOf: z.string().datetime({ offset: true }),
     outcomes: z.array(outcomeSchema),
   })).max(100),
-  nextCursor: z.string().uuid().nullable(),
+  nextCursor: z.string().uuid().nullish().transform(value => value ?? null),
 })
 
 export type EvaluationPage = z.infer<typeof evaluationPageSchema>

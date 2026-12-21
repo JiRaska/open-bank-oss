@@ -37,7 +37,9 @@ export default function OperationalResiliencePage() {
       })
       if (request !== requestId.current) return
       if (!response.ok) { setError(response.status === 403 ? 'forbidden' : 'unavailable'); return }
-      const parsed = evaluationPageSchema.safeParse(await response.json())
+      const body = await response.json()
+      if (request !== requestId.current) return
+      const parsed = evaluationPageSchema.safeParse(body)
       if (!parsed.success) { setError('invalid'); return }
       setPage(parsed.data)
     } catch {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import OperationalResiliencePage from '@/app/operational-resilience/page'
 
@@ -30,4 +30,20 @@ describe('operational resilience workbench', () => {
     fireEvent.change(screen.getByLabelText('Legal entity'), { target: { value: 'other' } })
     await waitFor(() => expect(screen.queryByText('Review required')).not.toBeInTheDocument())
   })
+  it('does not render a stale response whose body resolves after the scope changes', async () => {
+    let resolveBody!: (value: unknown) => void
+    const body = new Promise(resolve => { resolveBody = resolve })
+    const readBody = vi.fn(() => body)
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: readBody })))
+    render(<OperationalResiliencePage />)
+    fireEvent.change(screen.getByLabelText('Legal entity'), { target: { value: 'bank' } })
+    fireEvent.change(screen.getByLabelText('Establishment'), { target: { value: 'branch' } })
+    fireEvent.change(screen.getByLabelText('Arrangement'), { target: { value: 'contract' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }))
+    await waitFor(() => expect(readBody).toHaveBeenCalled())
+    fireEvent.change(screen.getByLabelText('Legal entity'), { target: { value: 'other' } })
+    await act(async () => { resolveBody(page); await body })
+    expect(screen.queryByText('Review required')).not.toBeInTheDocument()
+  })
+
 })
