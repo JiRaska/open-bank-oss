@@ -6,9 +6,12 @@ import com.openbank.audit.application.OperationalResilienceAuditConsumer
 import com.openbank.audit.infrastructure.persistence.AuditRepository
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.uni
+import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import jakarta.enterprise.inject.Any
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,12 +22,84 @@ import java.util.UUID
 
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
+@QuarkusTestResource(OperationalResilienceAuditIT.InMemoryChannel::class)
 class OperationalResilienceAuditIT {
+    class InMemoryChannel : QuarkusTestResourceLifecycleManager {
+        override fun start(): Map<String, String> =
+            InMemoryConnector.switchIncomingChannelsToInMemory("operational-resilience-events-in") +
+                ("mp.messaging.incoming.operational-resilience-events-in.enabled" to "true")
+
+        override fun stop() = InMemoryConnector.clear()
+    }
+
+    @Any
+    @Inject lateinit var connector: InMemoryConnector
+
     @Inject lateinit var consumer: OperationalResilienceAuditConsumer
 
     @Inject lateinit var repository: AuditRepository
 
     @Inject lateinit var mapper: ObjectMapper
+
+    @Test
+    fun `BIA and regime evaluation messages reach the audit chain through the registered channel`() {
+        val source = connector.source<String>("operational-resilience-events-in")
+        source.runOnVertxContext(true)
+        val assessmentId = UUID.randomUUID()
+        val evaluationId = UUID.randomUUID()
+        val eventIds = listOf(UUID.randomUUID(), UUID.randomUUID())
+        fun envelope(eventId: UUID, aggregateId: UUID, type: String) = mapOf(
+            "schemaVersion" to 1,
+            "eventId" to eventId.toString(),
+            "eventType" to type,
+            "aggregateId" to aggregateId.toString(),
+            "occurredAt" to "2026-01-01T00:00:00Z",
+            "actor" to "synthetic-account",
+            "actorPersonId" to "synthetic-person",
+        )
+        source.send(
+            mapper.writeValueAsString(
+                envelope(eventIds[0], assessmentId, "bia.submit") + mapOf(
+                    "assessmentId" to assessmentId.toString(),
+                    "revision" to 1,
+                    "entityId" to "entity",
+                    "establishmentId" to "establishment",
+                    "action" to "SUBMIT",
+                ),
+            ),
+        )
+        source.send(
+            mapper.writeValueAsString(
+                envelope(eventIds[1], evaluationId, "RegimeEvaluationRecorded") + mapOf(
+                    "evaluationId" to evaluationId.toString(),
+                    "scope" to
+                        mapOf(
+                            "entityId" to "entity",
+                            "establishmentId" to "establishment",
+                            "arrangementId" to "arrangement",
+                        ),
+                    "snapshotId" to "snapshot",
+                    "asOf" to "2026-01-01T00:00:00Z",
+                    "resultHash" to "a".repeat(64),
+                    "outcomeCount" to 1,
+                ),
+            ),
+        )
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20)
+        while (System.nanoTime() < deadline) {
+            if (onEventLoop { repository.findByAggregateId(evaluationId.toString()) }.isNotEmpty() &&
+                onEventLoop { repository.findByAggregateId(assessmentId.toString()) }.isNotEmpty()
+            ) {
+                break
+            }
+            Thread.sleep(100)
+        }
+        assertThat(onEventLoop { repository.findByAggregateId(assessmentId.toString()) }.map { it.id })
+            .containsExactly(eventIds[0])
+        assertThat(onEventLoop { repository.findByAggregateId(evaluationId.toString()) }.map { it.id })
+            .containsExactly(eventIds[1])
+        assertThat(onEventLoop { repository.verifyChain(fromEntryId = eventIds[0]) }.intact).isTrue()
+    }
 
     @Test
     fun `audit event replay is idempotent and conflicting replay fails`() {
