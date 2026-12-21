@@ -49,8 +49,10 @@ describe('vulnerability zones', () => {
     expect(zonesOfFinding(f.find(x => x.vulnId === 'CVE-2')!, ix)).toEqual(['unplaced'])
   })
   it('zero findings is clean only after a complete scan', () => {
-    const z = (running: number, scanned: number): ZonePosture => ({ id: 'staff', counts: { critical: 0, high: 0, medium: 0 }, kev: 0, bundled: 0, unrated: 0, running, scanned })
+    const z = (running: number, scanned: number): ZonePosture => ({ id: 'staff', counts: { critical: 0, high: 0, medium: 0 }, kev: 0, bundled: 0, unrated: 0, running, scanned, fullScanComplete: true })
     expect(zoneState({ ...z(3, 3), unrated: 4 })).toBe('unrated')
+    expect(zoneState({ ...z(3, 3), fullScanComplete: false })).toBe('unchecked')
+    expect(zoneState({ ...z(3, 3), fullScanComplete: undefined })).toBe('unchecked')
     expect([zoneState(z(3, 3)), zoneState(z(3, 2)), zoneState(z(0, 0))]).toEqual(['clean', 'unchecked', 'unchecked'])
   })
   it('counts as bundled only what every copy was measured as not loaded, and never KEV', () => {
