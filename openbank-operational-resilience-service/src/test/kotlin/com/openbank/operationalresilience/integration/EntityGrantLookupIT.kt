@@ -104,7 +104,7 @@ class EntityGrantLookupIT {
             val grant = grants.requireGranted(second, "expiry-person", "expiry-entity")
             pool.query("SELECT pg_sleep(1.1)").execute().awaitSuspending()
             val result = runCatching { grants.requireStillGranted(second, grant) }
-            assertThat(result.exceptionOrNull()).isInstanceOf(jakarta.ws.rs.ForbiddenException::class.java)
+            assertThat(result.exceptionOrNull()).isInstanceOf(com.openbank.libs.domain.error.AccessDenied::class.java)
             expiryTransaction.rollback().awaitSuspending()
         } finally {
             second.close().awaitSuspending()
