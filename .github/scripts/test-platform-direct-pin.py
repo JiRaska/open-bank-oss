@@ -22,12 +22,14 @@ OLD = 'sha256:' + 'c' * 64
 RECEIPT = 'd' * 64
 REPO = 'owner/repo'
 NOW = dt.datetime(2026, 12, 21, 12, tzinfo=dt.timezone.utc)
+ROLLBACK_SCAN = {'report_sha256': 'e' * 64, 'scanned_at': NOW.isoformat(),
+                 'db_updated_at': NOW.isoformat(), 'digest': OLD}
 
 
 def pin(number, digest=DIGEST, receipt=RECEIPT, rollback=False, high=None, attempt=1):
     tag = f'v0.10.2-{SOURCE[:12]}-r{100 + number}-{attempt}-n{number}'
     return {'component': 'pyrra', 'tag': tag, 'digest': digest, 'image_source_sha': SOURCE,
-            'rollback': rollback, 'platform': policy.metadata(tag, SOURCE, number, receipt, high)}
+            'rollback': rollback, 'platform': policy.metadata(tag, SOURCE, number, receipt, high, ROLLBACK_SCAN if rollback else None)}
 
 
 def receipt_envelope(**overrides):
@@ -35,7 +37,7 @@ def receipt_envelope(**overrides):
                'imageDigest': DIGEST, 'sourceSha': SOURCE, 'repository': REPO,
                'workflowPath': policy.WORKFLOW, 'platform': 'linux/arm64', 'event': 'workflow_dispatch',
                'runId': 112, 'runNumber': 12, 'attempt': 1, 'recordedAt': NOW.isoformat(),
-               'scanner': {'name': 'Trivy'}, 'reportSha256': 'e' * 64,
+               'scanner': {'name': 'Trivy', 'VulnerabilityDB': {'UpdatedAt': NOW.isoformat()}}, 'reportSha256': 'e' * 64,
                'gate': {'status': 'passed', 'severity': 'CRITICAL', 'ignoreUnfixed': True, 'ignoreFileSha256': None},
                'counts': {'CRITICAL': {'fixable': 0, 'unfixed': 0}}} | overrides
     raw = (json.dumps(receipt, sort_keys=True, separators=(',', ':')) + '\n').encode()
@@ -127,7 +129,15 @@ spec:
             fresh = policy.metadata(new_tag, source, 12, RECEIPT)
             new = candidate(active_main, new_tag, DIGEST, fresh)
             self.assertEqual(checker.check_commit(root, new, seed, active_main), ['pyrra'])
-            rolled_back = policy.metadata(source_tag, source, 10, None, [12, 1])
+            git('checkout', '-q', 'main')
+            config['pyrra']['enabled'] = False
+            write(policy.POLICY_PATH, json.dumps(config))
+            disabled_main = commit('disable automatic policy')
+            git('checkout', '-q', 'deploy/sandbox')
+            with self.assertRaisesRegex(checker.PinError, 'exact current reviewed main'):
+                checker.check_commit(root, new, seed, disabled_main)
+            self.assertEqual(checker.check_commit(root, new, seed, disabled_main, enforce_current=False), ['pyrra'])
+            rolled_back = policy.metadata(source_tag, source, 10, None, [12, 1], ROLLBACK_SCAN)
             rollback = candidate(active_main, source_tag, OLD, rolled_back, True)
             self.assertEqual(checker.check_commit(root, rollback, new, active_main), ['pyrra'])
             stale_tag = f'v0.10.2-{source[:12]}-r111-1-n11'
@@ -179,6 +189,7 @@ class PlatformPinTest(unittest.TestCase):
         self.assertEqual(policy.verify_receipt(envelopes, 'pyrra', SOURCE, tag, DIGEST, digest, REPO, NOW), 12)
         variants = [dict(sourceSha='f' * 40), dict(imageDigest=OLD), dict(runNumber=11), dict(repository='other/repo'),
                     dict(recordedAt=(NOW - dt.timedelta(hours=3)).isoformat()), dict(platform='linux/amd64'),
+                    dict(scanner={'name':'Trivy','VulnerabilityDB':{'UpdatedAt':(NOW - dt.timedelta(days=2)).isoformat()}}),
                     dict(counts={'CRITICAL': {'fixable': 1}}), dict(gate={'status': 'passed', 'severity': 'CRITICAL',
                          'ignoreUnfixed': True, 'ignoreFileSha256': 'f' * 64})]
         for override in variants:
@@ -188,6 +199,21 @@ class PlatformPinTest(unittest.TestCase):
         envelopes, _ = receipt_envelope()
         with self.assertRaises(ValueError):
             policy.verify_receipt(envelopes, 'pyrra', SOURCE, tag, DIGEST, 'f' * 64, REPO, NOW)
+
+    def test_rollback_fresh_scan_reports_exact_digest_and_database(self):
+        ref = 'registry.example/openbank-pyrra@' + OLD
+        report = {'ArtifactType': 'container_image', 'ArtifactName': ref, 'CreatedAt': NOW.isoformat(),
+                  'Results': [{'Vulnerabilities': []}]}
+        scanner = {'VulnerabilityDB': {'UpdatedAt': NOW.isoformat()}}
+        raw = json.dumps(report).encode()
+        receipt = policy.rollback_scan_metadata(raw, scanner, ref, NOW)
+        self.assertEqual(receipt['digest'], OLD)
+        self.assertEqual(receipt['report_sha256'], hashlib.sha256(raw).hexdigest())
+        with self.assertRaises(ValueError):
+            policy.rollback_scan_metadata(raw, scanner, ref.replace(OLD, DIGEST), NOW)
+        report['Results'][0]['Vulnerabilities'] = [{'Severity': 'CRITICAL', 'FixedVersion': '1.2.3'}]
+        with self.assertRaises(ValueError):
+            policy.rollback_scan_metadata(json.dumps(report).encode(), scanner, ref, NOW)
 
     def test_unapproved_upstream_version(self):
         new = pin(12)

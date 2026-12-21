@@ -885,9 +885,13 @@ def platform_seed_identity(root, rev, component):
 
 def platform_active(root, rev, component):
     """The reviewed dedicated App must explicitly render the active deploy lane."""
-    apps = [doc for _, doc in application_docs(root, rev) if doc.get("kind") == "Application"
-            and (doc.get("spec", {}).get("source") or {}).get("path") == f"{PINS_DIR}/{component}"]
-    if len(apps) != 1:
+    targets = {f"{PINS_DIR}/{component}", f"{COMPONENTS_DIR}/{component}"}
+    docs = application_docs(root, rev)
+    apps = [doc for _, doc in docs if doc.get("kind") == "Application"
+            and normalise_path((doc.get("spec", {}).get("source") or {}).get("path")) in targets]
+    sources = [src for _, doc in docs for src, _ in _source_dicts(doc.get("spec") or {})
+               if normalise_path(src.get("path")) in targets]
+    if len(apps) != 1 or len(sources) != 1:
         return False
     app = apps[0]
     config = platform.COMPONENTS[component]
@@ -895,21 +899,26 @@ def platform_active(root, rev, component):
     return (app.get("metadata", {}).get("name") == config["application"]
             and app["spec"].get("destination", {}).get("namespace") == config["namespace"]
             and app["spec"].get("destination", {}).get("server") == "https://kubernetes.default.svc"
+            and normalise_path(source.get("path")) == f"{PINS_DIR}/{component}"
             and source.get("targetRevision") == "deploy/sandbox"
             and normalise_repo(source.get("repoURL")) == THIS_REPO
             and isinstance(app["spec"].get("syncPolicy", {}).get("automated"), dict)
             and app["spec"]["syncPolicy"]["automated"].get("enabled", True) is True)
 
 
-def check_platform_transition(root, component, pin, old, parent, main_rev):
+def check_platform_transition(root, component, pin, old, parent, main_rev, enforce_current):
     if component not in platform.COMPONENTS:
         return
     try:
+        if enforce_current and (old is None or pin["digest"] != old["digest"]):
+            if pin["manifest_sha"] != git(root, "rev-parse", main_rev).strip():
+                raise PinError(f"{component}: a new platform image must use exact current reviewed main")
         seed = platform_seed_identity(root, pin["manifest_sha"], component) if old is None else None
         historical = bool(old and pin["rollback"] and was_pinned_before(root, parent, component, pin))
         policy = json.loads(git(root, "show", f"{pin['manifest_sha']}:{platform.POLICY_PATH}"))[component]
-        platform.transition(old, pin, seed, historical, policy.get("enabled") is True and platform_active(root, pin["manifest_sha"], component),
-                            policy["approved_version"])
+        active = bool(old and old["digest"] != pin["digest"] and policy.get("enabled") is True
+                      and platform_active(root, pin["manifest_sha"], component))
+        platform.transition(old, pin, seed, historical, active, policy["approved_version"])
         if old is not None and not pin["rollback"] and pin["digest"] != old["digest"]:
             context = policy["context"]
             if git(root, "diff", "--name-only", pin["image_source_sha"], pin["manifest_sha"], "--", context).strip():
@@ -922,7 +931,7 @@ def check_platform_transition(root, component, pin, old, parent, main_rev):
         raise PinError(f"{component}: {error}") from error
 
 
-def check_commit(root, commit, parent, main_rev):
+def check_commit(root, commit, parent, main_rev, enforce_current=True):
     """Raise PinError unless deploy-branch `commit` (child of `parent`, or None for the root
     commit) satisfies the ADR-0358 contract. Returns the components it changed."""
     if parent:
@@ -977,7 +986,7 @@ def check_commit(root, commit, parent, main_rev):
                                f"({old['image_source_sha'][:12]} -> {pin['image_source_sha'][:12]}); "
                                f"an older build may not overwrite a newer pin")
         tip_contract(root, component, pin, old, main_rev)
-        check_platform_transition(root, component, pin, old, parent, main_rev)
+        check_platform_transition(root, component, pin, old, parent, main_rev, enforce_current)
         image_changed = old is None or (old["tag"], old["digest"]) != (pin["tag"], pin["digest"])
         check_hold(component, pin, holds, image_changed)
     return components
@@ -1047,7 +1056,7 @@ def check_range(root, base, head, main_rev):
         parents = git(root, "rev-list", "--parents", "-n", "1", rev).split()[1:]
         if len(parents) > 1:
             raise PinError(f"{rev[:12]} is a merge commit; deploy/sandbox is linear")
-        components = check_commit(root, rev, parents[0] if parents else None, main_rev)
+        components = check_commit(root, rev, parents[0] if parents else None, main_rev, enforce_current=False)
         print(f"OK {rev[:12]} pins {', '.join(components) or '(nothing)'}")
     return len(revs)
 
@@ -1751,6 +1760,7 @@ def main(argv=None):
     r.add_argument("--tag", required=True)
     r.add_argument("--digest", required=True)
     r.add_argument("--rollback", action="store_true")
+    r.add_argument("--platform-metadata", type=Path, help="platform pin metadata JSON, where applicable")
     r.add_argument("--out", required=True, help="directory that becomes pins/<component>/")
     r.add_argument("--json", help="also write {path: base64} for the GraphQL commit here")
     c = sub.add_parser("check", help="verify deploy-branch commits in BASE..HEAD")
@@ -1771,7 +1781,8 @@ def main(argv=None):
     try:
         if args.cmd == "render":
             files = render(args.root, args.component, args.manifest_sha, args.image_source_sha,
-                           args.tag, args.digest, args.rollback)
+                           args.tag, args.digest, args.rollback,
+                           json.loads(args.platform_metadata.read_text()) if args.platform_metadata else None)
             out = Path(args.out)
             for path, data in files.items():
                 (out / path).parent.mkdir(parents=True, exist_ok=True)

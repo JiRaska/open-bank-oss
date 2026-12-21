@@ -65,8 +65,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          trivy image --platform linux/arm64 --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 \
-            "$REGISTRY/openbank-pyrra@$DIGEST"
+          trivy image --platform linux/arm64 --scanners vuln --format json --exit-code 0 \
+            --output "$RUNNER_TEMP/rollback-scan.json" "$REGISTRY/openbank-pyrra@$DIGEST"
+          trivy --version --format json > "$RUNNER_TEMP/rollback-scanner.json"
       - name: Mint a GitHub App installation token
         if: github.event_name != 'workflow_dispatch' || inputs.mode != 'rollback-check'
         id: app_token
@@ -93,6 +94,7 @@ jobs:
             MODE=rollback; args+=(--dry-run)
           fi
           if [ "$MODE" = rollback ]; then
-            args+=(--image-source-sha "$ROLLBACK_SOURCE" --tag "$ROLLBACK_TAG" --digest "$ROLLBACK_DIGEST")
+            args+=(--image-source-sha "$ROLLBACK_SOURCE" --tag "$ROLLBACK_TAG" --digest "$ROLLBACK_DIGEST"
+              --rollback-report "$RUNNER_TEMP/rollback-scan.json" --rollback-scanner "$RUNNER_TEMP/rollback-scanner.json")
           fi
           "$RUNNER_TEMP/deploy-pin-venv/bin/python" .github/scripts/publish-deploy-pin.py "$MODE" "${args[@]}"

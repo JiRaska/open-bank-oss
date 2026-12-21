@@ -217,10 +217,15 @@ def platform_metadata(args, current, parent, source, tag, digest, repository):
         verify_platform_image(args.component, source, tag, digest, None, repository)
         return pins.platform.metadata(tag, source, ordinal, None)
     if args.mode == "rollback":
+        if not current or not args.rollback_report or not args.rollback_scanner:
+            raise pins.PinError("rollback requires existing pin and fresh exact-digest scan evidence")
         previous = historical_platform_pin(parent, args.component, source, tag, digest)
         verify_platform_image(args.component, source, tag, digest, None, repository)
+        ref = f"{pins.REGISTRY}/{pins.platform.COMPONENTS[args.component]['image']}@{digest}"
+        scan = pins.platform.rollback_scan_metadata(args.rollback_report.read_bytes(),
+                                                    json.loads(args.rollback_scanner.read_bytes()), ref)
         return pins.platform.metadata(tag, source, previous["generation"][0], previous["scan_receipt_sha256"],
-                                      current["platform"]["high_water"])
+                                      current["platform"]["high_water"], scan)
     if not current or not args.scan_receipt_sha256:
         raise pins.PinError("direct platform deployment requires existing seed and signed scan receipt")
     ordinal = verify_platform_image(args.component, source, tag, digest, args.scan_receipt_sha256, repository)
@@ -235,6 +240,8 @@ def main():
     parser.add_argument("--tag")
     parser.add_argument("--digest")
     parser.add_argument("--scan-receipt-sha256")
+    parser.add_argument("--rollback-report", type=Path)
+    parser.add_argument("--rollback-scanner", type=Path)
     parser.add_argument("--run-url", default="")
     parser.add_argument("--writer", default="admin-ui-deploy.yml", choices=WRITERS,
                         help="workflow named in the commit body as the writer")
@@ -243,6 +250,8 @@ def main():
     is_platform = args.component in pins.platform.COMPONENTS
     if is_platform != args.writer.startswith("platform-"):
         parser.error("writer is not authorized for this component")
+    if is_platform and ((args.writer == "platform-images.yml") != (args.mode == "deploy")):
+        parser.error("platform deployment and lifecycle writers have distinct modes")
     if is_platform and os.environ.get("GITHUB_REF") != "refs/heads/main":
         parser.error("platform pin writer runs only from reviewed main")
     token = os.environ.get("DEPLOY_PIN_TOKEN", "")
@@ -294,10 +303,14 @@ def main():
             extra = None
             if is_platform:
                 if current is not None and args.mode == "deploy" and digest == current["digest"]:
+                    path = f"{pins.COMPONENTS_DIR}/{args.component}"
+                    if not git("diff", "--name-only", current["manifest_sha"], main_sha, "--", path).strip():
+                        record_outcome("unchanged", "platform image and reviewed manifests are identical")
+                        return 0
                     image_src, tag, rollback = current["image_source_sha"], current["tag"], current["rollback"]
                 extra = platform_metadata(args, current, parent, image_src, tag, digest, repo)
             files = pins.render(".", args.component, main_sha, image_src, tag, digest, rollback, extra)
-        except (pins.PinError, ValueError, subprocess.SubprocessError) as error:
+        except (pins.PinError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             print(f"::error::cannot render or verify the pin: {error}")
             return 1
         candidate, stale = candidate_commit(parent, args.component, files)
@@ -320,7 +333,9 @@ def main():
             "body": (f"image_source_sha {image_src}\nmanifest_sha {main_sha}\ndigest {digest}\n"
                      f"{args.run_url}\n\nADR-0358 deploy pin, written by {args.writer}."
                      + (f"\nplatform_generation {extra['generation']}\nscan_receipt_sha256 {extra['scan_receipt_sha256']}"
-                        if extra is not None else "")),
+                        if extra is not None else "")
+                     + (f"\nrollback_scan_sha256 {extra['rollback_scan']['report_sha256']}"
+                        if extra and extra["rollback_scan"] else "")),
         }
         prefix = f"{pins.PINS_DIR}/{args.component}/"
         variables = {"input": {
