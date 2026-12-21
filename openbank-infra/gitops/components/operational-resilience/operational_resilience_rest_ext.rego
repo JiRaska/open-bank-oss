@@ -73,3 +73,43 @@ prohibited if {
 		"operationalResilienceRegime.evaluate",
 	}
 }
+
+grant_admin_action if startswith(input.action, "operationalResilienceGrant.")
+
+prohibited if {
+	grant_admin_action
+	not input.action in {"operationalResilienceGrant.propose", "operationalResilienceGrant.approve", "operationalResilienceGrant.revoke"}
+}
+
+prohibited if {
+	grant_admin_action
+	input.principal.type != "HUMAN"
+}
+
+prohibited if {
+	grant_admin_action
+	principal_is_machine
+}
+
+prohibited if {
+	grant_admin_action
+	not "ROLE_ADMIN" in input.principal.roles
+}
+
+prohibited if {
+	grant_admin_action
+	object.get(input.attributes, "strong_auth", false) != true
+}
+
+prohibited if {
+	grant_admin_action
+	object.get(object.get(input.principal, "attributes", {}), "person_id", "") == ""
+}
+
+allowed_reasons contains "operational-resilience-grant-admin" if {
+	grant_admin_action
+	input.principal.type == "HUMAN"
+	not principal_is_machine
+	"ROLE_ADMIN" in input.principal.roles
+	object.get(input.attributes, "strong_auth", false) == true
+}

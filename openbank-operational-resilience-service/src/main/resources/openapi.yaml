@@ -2,9 +2,9 @@
 openapi: 3.1.0
 info:
   title: Operational Resilience Service API
-  version: 1.1.0
-  description: Scoped governed regulatory regime pack publication, four-eyes activation
-    and evaluation.
+  version: 1.2.0
+  description: Scoped operational resilience regime pack publication, four-eyes activation,
+    evaluation and independently reviewed entity-access administration.
 paths:
   /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-packs:
     post:
@@ -371,6 +371,67 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/EvaluationRequest'
+    get:
+      operationId: listRegimeEvaluations
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: entityId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+      - name: establishmentId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+      - name: arrangementId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: after
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: Cursor from the preceding scoped page.
+      responses:
+        '200':
+          description: Authorized operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegimeEvaluationPage'
+        '400':
+          description: Invalid request
+        '401':
+          description: Authentication required
+        '403':
+          description: Scope or role denied
+        '404':
+          description: Scoped record absent
+        '409':
+          description: Stale revision, invalid approval, signature or conflicting
+            state
+        '503':
+          description: Authorization dependency unavailable
   ? /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-evaluations/{evaluationId}
   : get:
       operationId: readRegimeEvaluation
@@ -477,6 +538,61 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SignedRegimeSnapshot'
+  /api/v1/entity-access-grants/proposals:
+    post:
+      operationId: proposeEntityGrant
+      summary: Propose an entity access grant
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntityGrantRequest'
+      responses:
+        '201':
+          description: Grant proposal created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntityGrantProposalResponse'
+        '400':
+          description: Invalid request
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+  /api/v1/entity-access-grants/proposals/{id}/approve:
+    post:
+      operationId: approveEntityGrant
+      summary: Independently approve a grant proposal
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/GrantId'
+      responses:
+        '204':
+          description: Grant approved
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+  /api/v1/entity-access-grants/{id}/revoke:
+    post:
+      operationId: revokeEntityGrant
+      summary: Revoke an entity access grant
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/GrantId'
+      responses:
+        '204':
+          description: Grant revoked
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
 components:
   securitySchemes:
     bearerAuth:
@@ -908,3 +1024,59 @@ components:
           pattern: ^[0-9a-f]{64}$
         signature:
           $ref: '#/components/schemas/ArtifactSignature'
+    RegimeEvaluationPage:
+      type: object
+      required:
+      - items
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/RecordedRegimeEvaluation'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          format: uuid
+    EntityGrantRequest:
+      type: object
+      required:
+      - personId
+      - entityId
+      - validFrom
+      - expiresAt
+      - reason
+      properties:
+        personId:
+          type: string
+          minLength: 1
+        entityId:
+          type: string
+          minLength: 1
+        validFrom:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          minLength: 1
+    EntityGrantProposalResponse:
+      type: object
+      required:
+      - id
+      properties:
+        id:
+          type: string
+          format: uuid
+  parameters:
+    GrantId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid

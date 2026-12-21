@@ -57,3 +57,6 @@ CREATE TABLE resilience_regime_evaluations (
     recorded_at      TIMESTAMPTZ NOT NULL,
     UNIQUE (entity_id, establishment_id, arrangement_id, snapshot_id)
 );
+
+CREATE INDEX resilience_regime_evaluations_scope_page_idx
+    ON resilience_regime_evaluations(entity_id, establishment_id, arrangement_id, recorded_at DESC, id DESC);

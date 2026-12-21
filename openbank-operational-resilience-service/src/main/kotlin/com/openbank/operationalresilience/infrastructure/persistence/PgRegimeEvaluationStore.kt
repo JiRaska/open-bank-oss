@@ -4,6 +4,8 @@ package com.openbank.operationalresilience.infrastructure.persistence
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.operationalresilience.application.RecordedRegimeEvaluation
+import com.openbank.operationalresilience.application.RegimeEvaluationPage
+import com.openbank.operationalresilience.application.RegimeEvaluationService
 import com.openbank.operationalresilience.application.RegimeEvaluationStore
 import com.openbank.operationalresilience.domain.EvaluationScope
 import com.openbank.operationalresilience.domain.RegimeOutcome
@@ -77,6 +79,24 @@ class PgRegimeEvaluationStore(
             """.trimIndent(),
         ).execute(Tuple.of(scope.entityId, scope.establishmentId, scope.arrangementId, snapshotId))
             .awaitSuspending().firstOrNull()?.toEvaluation()
+
+    override suspend fun list(scope: EvaluationScope, limit: Int, after: UUID?): RegimeEvaluationPage {
+        require(limit in 1..RegimeEvaluationService.MAX_PAGE_SIZE)
+        val rows = pool.preparedQuery(
+            """
+            SELECT e.* FROM resilience_regime_evaluations e
+            WHERE e.entity_id=$1 AND e.establishment_id=$2 AND e.arrangement_id=$3
+              AND ($4::uuid IS NULL OR (e.recorded_at,e.id) < (
+                  SELECT c.recorded_at,c.id FROM resilience_regime_evaluations c
+                  WHERE c.entity_id=$1 AND c.establishment_id=$2 AND c.arrangement_id=$3 AND c.id=$4
+              ))
+            ORDER BY e.recorded_at DESC,e.id DESC LIMIT $5
+            """.trimIndent(),
+        ).execute(Tuple.of(scope.entityId, scope.establishmentId, scope.arrangementId, after, limit + 1))
+            .awaitSuspending().map { it.toEvaluation() }
+        val items = rows.take(limit)
+        return RegimeEvaluationPage(items, items.lastOrNull()?.id?.takeIf { rows.size > limit })
+    }
 
     private fun Row.toEvaluation(): RecordedRegimeEvaluation {
         val snapshotId = getString("snapshot_id")

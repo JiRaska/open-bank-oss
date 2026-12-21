@@ -62,4 +62,31 @@ class PgRegimeEvaluationStoreIT {
         assertNull(store.find(scope.copy(entityId = "other"), retained.id))
         assertNull(store.findBySnapshot(scope.copy(arrangementId = "other"), snapshot))
     }
+
+    @Test
+    fun `bounded keyset pages isolate entity establishment and arrangement`(): Unit = runBlocking {
+        val scope = EvaluationScope("entity-${UUID.randomUUID()}", "establishment-1", "arrangement-1")
+        val otherScope = scope.copy(arrangementId = "other")
+        seedEntityGrant(pool, "staff-test", scope.entityId)
+        val at = Instant.parse("2030-07-01T00:00:00Z")
+        val first = store.appendOrFind(
+            RecordedRegimeEvaluation(UUID.randomUUID(), scope, "first", at, emptyList()),
+            "staff-test",
+        )
+        val second = store.appendOrFind(
+            RecordedRegimeEvaluation(UUID.randomUUID(), scope, "second", at, emptyList()),
+            "staff-test",
+        )
+        val other = store.appendOrFind(
+            RecordedRegimeEvaluation(UUID.randomUUID(), otherScope, "other", at, emptyList()),
+            "staff-test",
+        )
+        val page = store.list(scope, 1, null)
+        assertEquals(listOf(second), page.items)
+        assertEquals(second.id, page.nextCursor)
+        val last = store.list(scope, 1, page.nextCursor)
+        assertEquals(listOf(first), last.items)
+        assertNull(last.nextCursor)
+        assertEquals(emptyList<RecordedRegimeEvaluation>(), store.list(scope, 1, other.id).items)
+    }
 }

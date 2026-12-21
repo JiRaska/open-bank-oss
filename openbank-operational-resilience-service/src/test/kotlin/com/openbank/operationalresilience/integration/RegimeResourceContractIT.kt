@@ -90,6 +90,12 @@ class RegimeResourceContractIT {
         )
             .then().statusCode(200).extract().asString()
         assertTrue(OpenApiWireValidator().violations(body, "$SPEC_BASE/regime-evaluations/{evaluationId}").isEmpty())
+        val listPath = "$BASE/allowed-entity/establishments/establishment-1" +
+            "/arrangements/arrangement-1/regime-evaluations"
+        val page = given().queryParam("limit", 1).get(listPath).then().statusCode(200).extract().asString()
+        assertTrue(OpenApiWireValidator().violations(page, "$SPEC_BASE/regime-evaluations").isEmpty())
+        given().queryParam("limit", 101).get(listPath).then().statusCode(400)
+        given().get(listPath.replace("allowed-entity", "other-entity")).then().statusCode(403)
         given().get(
             "$BASE/other-entity/establishments/establishment-1/arrangements/arrangement-1/regime-evaluations/$id",
         )
@@ -104,6 +110,7 @@ class RegimeResourceContractIT {
             "$BASE/allowed-entity/establishments/establishment-1/arrangements/arrangement-1/regime-evaluations/$id",
         )
             .then().statusCode(403)
+        given().get(listPath).then().statusCode(403)
     }
 
     @Test
