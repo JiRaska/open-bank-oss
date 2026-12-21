@@ -258,7 +258,27 @@ data "aws_iam_policy_document" "vuln_findings_rescan" {
       # Only already-cached immutable bytes from the declared pull-through
       # namespaces. No repository creation, image upload or upstream import.
       [for prefix in ["quay", "docker-hub", "ghcr", "k8s", "ecr-public"] :
-      "arn:aws:ecr:${local.region}:${data.aws_caller_identity.current.account_id}:repository/${prefix}/*"]
+      "arn:aws:ecr:${local.region}:${data.aws_caller_identity.current.account_id}:repository/${prefix}/*"],
+      # Amazon publishes this EKS-managed registry account for eu-north-1:
+      # https://docs.aws.amazon.com/eks/latest/userguide/add-ons-images.html
+      # These exact add-on repository names are publisher-owned, not a grant
+      # over the account or a wildcard namespace. Other regions fail closed.
+      [for repository in [
+        "amazon-k8s-cni",
+        "amazon-k8s-cni-init",
+        "amazon/aws-network-policy-agent",
+        "eks/aws-ebs-csi-driver",
+        "eks/coredns",
+        "eks/csi-attacher",
+        "eks/csi-node-driver-registrar",
+        "eks/csi-provisioner",
+        "eks/csi-resizer",
+        "eks/csi-snapshotter",
+        "eks/eks-node-monitoring-agent",
+        "eks/eks-pod-identity-agent",
+        "eks/kube-proxy",
+        "eks/livenessprobe",
+      ] : "arn:aws:ecr:${local.region}:602401143452:repository/${repository}" if local.region == "eu-north-1"]
     )
   }
 }
