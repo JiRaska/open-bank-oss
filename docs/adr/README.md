@@ -415,7 +415,7 @@ is whether the decision stands, **Delivery** is whether it was built.
 | [0408](0408-live-vulnerability-posture.md) | Live vulnerability posture: runtime inventory, hourly exploit signal, one count in the admin top bar, advisory watcher agent | Proposed | Partial | security-ops,supply-chain,admin-ui,ai-agents | — |
 | [0409](0409-dependency-intake.md) | Dependency intake: known-malicious packages and new-version cooldown | Accepted | Shipped | supply-chain,security,ci | — |
 | [0410](0410-owned-slim-java-golden-runtime.md) | Owned slim Java 25 golden runtime | Proposed | Partial | supply-chain,security-ops,kubernetes,ci | — |
-| [0411](0411-operational-resilience-and-third-party-risk-management.md) | Operational resilience and third-party risk management | Proposed | Planned | resilience,compliance,regulatory-reporting,ai-agents | — |
+| [0411](0411-operational-resilience-and-third-party-risk-management.md) | Operational resilience and third-party risk management | Accepted | Planned | resilience,compliance,regulatory-reporting,ai-agents | — |
 
 ## By tag
 

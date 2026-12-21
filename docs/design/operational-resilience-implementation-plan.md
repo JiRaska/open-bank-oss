@@ -1,6 +1,6 @@
 # Operational resilience and third-party risk — implementation plan
 
-Decision: [ADR-0411](../adr/0411-operational-resilience-and-third-party-risk-management.md). Status: planned, awaiting ADR review. Deliver incremental vertical slices, with synthetic data until data protection, legal and operational owners approve live ingestion.
+Decision: [ADR-0411](../adr/0411-operational-resilience-and-third-party-risk-management.md). Status: accepted by owner 2026-12-21, planned delivery; PR review and CI still apply. Deliver incremental vertical slices, with synthetic data until data protection, legal and operational owners approve live ingestion.
 
 ## Baseline and ADR grill (2026-12-21)
 
@@ -33,14 +33,14 @@ No claim of independent reviewer approval is made. This is the author-side adver
 
 ## Implementation sequence
 
-Each issue has its own acceptance criteria and dependencies. Workstreams refer to the IDs in the issue tracker below. Dependencies denote prerequisites for full acceptance; API slices and test fixtures can proceed in parallel. ADR acceptance gates runtime implementation.
+Each issue has its own acceptance criteria and dependencies. Workstreams refer to the IDs in the issue tracker below. Dependencies denote prerequisites for full acceptance; API slices and test fixtures can proceed in parallel. ADR merge gates runtime implementation.
 
-- **Wave 0 — controls and foundation:** F01, F02. Deliver regulatory-source inventory, domain threat model and deployable skeleton. Decide scope and approved sensitive-model route. Do not mark coverage shipped.
+- **Wave 0 — controls and foundation:** G01, F01, F02, G02. Deliver regulatory-source inventory, domain threat model and deployable skeleton. Decide scope and approved sensitive-model route. Do not mark coverage shipped.
 - **Wave 1 — authoritative records:** F03, F04, F05, F06. Deliver onboarding/contract assessment and BIA APIs and corresponding first Admin UI screens in F13. Reconcile #15753 source evidence. Entity and approval boundaries established before ingesting real contractual data.
 - **Wave 2 — operational controls:** F07, F08, F09, F10. Deliver scenario analysis, continuity tests and exit planning, monitoring and triage. Coordinate #8347 and #15752 to prove restore/incident evidence. A failed drill creates an action.
 - **Wave 3 — regulator and workbench:** F11, F12, F13. Validate all applicable ITS templates at entity/group scope, use authority-supported delivery formats, record actual receipt and revision. Link compliance trace; no independent BFF XML generator.
-- **Wave 4 — AI:** A00 may start after wave 1 and source-monitoring contracts; each A01–A06 qualifies independently against its source domain. Shadow then operator preview, no automatic approval or filing. Deliver user feedback, per-agent liveness, model cost and pause/resume.
-- **Wave 5 — qualification:** F14. Measure capacity, latency, outage recovery, model quality, portfolio metrics and audit reconstruction; remediate critical findings. Roll out with approved profiles and operational ownership. Only then assert complete delivery.
+- **Wave 4 — AI:** A00 may start after wave 1 and source-monitoring contracts; each A01–A07 qualifies independently against its source domain. Shadow then operator preview, no automatic approval or filing. Deliver user feedback, per-agent liveness, model cost and pause/resume.
+- **Wave 5 — qualification:** G03–G09, A07, F14. Measure capacity, latency, outage recovery, model quality, portfolio metrics and audit reconstruction; remediate critical findings. Roll out with approved profiles and operational ownership. Only then assert complete delivery.
 
 ## Proposed API and persistence boundaries
 
@@ -71,13 +71,13 @@ Events use versioned backward-compatible schemas, aggregate ID/version, occurred
 | Non-ICT third-party rules / outsourcing | F01/F03–F05/F12 country/sector applicability profiles, owner-approved classifications and notices |
 | Incident classification and staged reporting | #15752 and F08/F12 linkage with Security Scanner source |
 | Legal/privacy responsibilities | F01/F02/F04/F05, restricted document/transfer/retention evidence and independently approved scope |
-| AI oversight and model risk | A00–A06, F14, six charters and evaluated evidence, exact citation and authority restrictions |
+| AI oversight and model risk | A00–A07, F14, seven charters and evaluated evidence, exact citation and authority restrictions |
 
 KRI catalogue: arrangement coverage/completeness with denominator, critical-function dependencies without verified alternative, overdue critical reviews, evidence expiry, untested exits, measured RTO/RPO misses, risk appetite breaches, high-risk overdue treatment, provider watch feed freshness and acknowledged critical signals, reporting readiness and rejection, AI precision/recall/abstention, citation integrity, cost and last success. Definitions use approved entity scope, reference date, incomplete-denominator marker and source time. Drill-down to immutable records; no personal identifiers in metric labels.
 
 ## Agent evaluation and delivery milestones
 
-A00 publishes typed tools for authorized snapshots with only read scope and an existing proposal entry point, plus versioned schemas for evidence and findings. One worker or service implementation can host separately governed agent identities. Each charter declares allowed data class, sources/tools, owners, model route, invocation cadence, budget, output schema, failure signals and human reviewer. Evaluate with a synthetic benchmark per language and task; initial target for hard guards 100% resolvable citations and zero permission/egress violations on corpus. Risk owners approve task-specific precision/recall thresholds based on critical misses and false alarms; disable if thresholds fail. No live model dependence for registry, risk scoring, scheduling, reports or approvals. For each of six agents retain benchmark hash, model/prompt/tool revisions, per-class confusion matrix and abstention, review dispositions and run freshness; no invented production metrics. F14 verifies all six separately rather than accepting one generic chatbot.
+A00 publishes typed tools for authorized snapshots with only read scope and an existing proposal entry point, plus versioned schemas for evidence and findings. One worker or service implementation can host separately governed agent identities. Each charter declares allowed data class, sources/tools, owners, model route, invocation cadence, budget, output schema, failure signals and human reviewer. Evaluate with a synthetic benchmark per language and task; initial target for hard guards 100% resolvable citations and zero permission/egress violations on corpus. Risk owners approve task-specific precision/recall thresholds based on critical misses and false alarms; disable if thresholds fail. No live model dependence for registry, risk scoring, scheduling, reports or approvals. For each of seven agents retain benchmark hash, model/prompt/tool revisions, per-class confusion matrix and abstention, review dispositions and run freshness; no invented production metrics. F14 verifies all seven separately rather than accepting one generic chatbot.
 
 ## Issue tracker and dependency graph
 
@@ -108,3 +108,48 @@ Parent tracker: [#20061](https://github.com/JiRaska/open-bank-oss/issues/20061).
 | F14 | [#20082](https://github.com/JiRaska/open-bank-oss/issues/20082) — Management reporting, evidence, operational qualification and go-live | #20069, #20070, #20073, #20074, #20076, #20077, #20078, #20079, #20080, #20081 |
 
 Related existing work: #15753 (ICT register and exit proof), #8347 (DR evidence), #15752 (ICT incident classification and staged reporting). F14 also verifies these outputs.
+
+## Global extension and second adversarial grill
+
+| Question | Evidence and verdict | Change |
+|---|---|---|
+| Q1 Overlap | ADR-0380 market/establishment facts, ADR-0394 single licensed bank, ADR-0212/0395/0405 domain packs, current `jurisdiction-pack-v1.schema.json` (two-letter jurisdiction), KYB and lending/pension registries. | Reuse identity, governance and pack versioning; operational resilience needs its own regime profile with supranational and voluntary scope. No new generic rules service. |
+| Q2 Decision | Alternatives are DORA-shaped global core, per-country forks, or common facts with composed domain packs. | Choose latter; preserve independent classifications and regulator-specific rendering. |
+| Q3 Enforcement | `.github/gates/gates.yaml`: ADR-0394 governed pack hash goldens, no tenant column, hard-coded home-country controls; existing agent, reporting and trace gates. | Extend evidence gate with schema, activation, source and dual-regime golden/negative fixtures; runtime authorization and domain pins remain authoritative. |
+| Q4 Falsifiable | ADR-0367 frozen return model and existing pack registries are building blocks; no current generic resilience service. | Qualify simultaneous EU/non-EU applicability, distinct materiality, legal conflict, shared evidence, pack rollback/history, unknown coverage and two different exports. |
+| Q5 Scope | DORA, US federal bank guidance, UK, Singapore, HK, Australia official sources below; single licensed bank per deployment remains binding. | Each pack independently reviewed and approved, jurisdiction-specific rollout and no blanket compliance claims. |
+
+Critical findings: country is insufficient for legal applicability (license, supervisor, activity and establishment); regulatory obligations can conflict, so a strictest-rule aggregator is unsafe; US guidance is not an EU filing regime; outsourcing and ICT are independent classifications; voluntary standards must not be reported as law; global group data cannot cross authorization or residency boundaries. Mitigations: D0 typed applicability, regime-qualified independent outcomes, source/authority types, signed activation, local report ports and explicit UNKNOWN; AI proposes scope questions and can never activate packs.
+
+### Initial regulatory packages and qualification
+
+These are source entry points, not comprehensive legal inventories. Regulatory owners confirm current versions, coverage, transitions, supervisory deadlines and applicable forms before activation.
+
+| Pack family | Sources and qualification focus |
+|---|---|
+| EU | DORA/ITS/RTS in ADR, EBA non-ICT guidance, national authority overlay starting ČNB; separate RoI, notice and resilience test applicability. |
+| US | [Federal banking agencies interagency third-party risk guidance](https://occ.treas.gov/news-issuances/news-releases/2023/nr-ia-2023-53.html); charter/supervisor, lifecycle and evidence, applicable notification rules; no fictitious RoI filing. |
+| UK | [PRA SS2/21](https://www.bankofengland.co.uk/prudential-regulation/publication/2021/march/outsourcing-and-third-party-risk-management-ss), PRA SS1/21 impact tolerance and FCA profile; important business services, outsourcing/materiality, reporting changes. |
+| Singapore | [MAS third-party risk](https://www.mas.gov.sg/regulation/third-party-risk-management), [operational resilience](https://www.mas.gov.sg/regulation/operational-resilience); banks versus merchant banks and non-bank scope, outsourced relevant services and BCM. |
+| Hong Kong | [HKMA SA-2 outsourcing](https://brdr.hkma.gov.hk/eng/doc-ldg/spm/current/SA-2), operational resilience OR-2; authorized institution scope, approval/notification, critical operations and testing. |
+| Australia | [APRA CPS 230](https://www.apra.gov.au/standards/cps-230), [CPG 230](https://www.apra.gov.au/practice-guides/cpg-230); critical operations, tolerance, material service providers and approved register template. |
+| Voluntary/organizational | ISO 22301, ISO 27001 and NIST CSF control references; use authorized source material and organization-defined adoption/assurance, no reproduction of licensed standards or regulatory filing claim. |
+
+Complete G01 before F01; G02 follows F02 and precedes regime-dependent implementation and reporting. F11/F12 define generic renderer and notification ports with EU DORA as reference; each non-EU pack has separate conformance tests and activation. F13 UI selects entity/regime/profile without forcing DORA labels. A00, A03 and A06 carry pack provenance and scope; A07 independently proposes applicability questions. F14 cannot claim full initial scope until the pack qualification, country-specific fixtures and all seven agents are evidenced. No claim of global coverage for undeveloped countries.
+
+### Global backlog
+
+| ID | GitHub issue | Depends on |
+|---|---|---|
+| G01 | [#20085](https://github.com/JiRaska/open-bank-oss/issues/20085) — Source inventory and applicability | ADR merge |
+| G02 | [#20086](https://github.com/JiRaska/open-bank-oss/issues/20086) — Versioned pack engine | #20085, #20063 |
+| G03 | [#20087](https://github.com/JiRaska/open-bank-oss/issues/20087) — EU/ČNB pack | #20086, #20072, #20073 |
+| G04 | [#20088](https://github.com/JiRaska/open-bank-oss/issues/20088) — US pack | #20086, #20073 |
+| G05 | [#20089](https://github.com/JiRaska/open-bank-oss/issues/20089) — UK pack | #20086, #20073 |
+| G06 | [#20090](https://github.com/JiRaska/open-bank-oss/issues/20090) — Singapore pack | #20086, #20073 |
+| G07 | [#20091](https://github.com/JiRaska/open-bank-oss/issues/20091) — Hong Kong pack | #20086, #20073 |
+| G08 | [#20092](https://github.com/JiRaska/open-bank-oss/issues/20092) — Australia pack | #20086, #20073 |
+| G09 | [#20093](https://github.com/JiRaska/open-bank-oss/issues/20093) — Voluntary/control baseline | #20086, #20066, #20067 |
+| A07 | [#20094](https://github.com/JiRaska/open-bank-oss/issues/20094) — Applicability agent | #20075, #20086 |
+
+Additional dependencies: F01 blocked by G01; F11/F12/F13/A03/A06 blocked by G02; F14 blocked by G03–G09 and A07 as well as previous prerequisites. F11/F12 deliver shared interfaces and EU reference output; G03 independently qualifies EU activation, avoiding a cycle. All native dependency links are tracked under #20061.
