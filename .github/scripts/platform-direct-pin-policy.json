@@ -17,7 +17,7 @@
     "context": "openbank-infra/docker/presidio-analyzer",
     "version_arg": "PRESIDIO_VERSION",
     "approved_version": "2.2.362",
-    "enabled": false,
+    "enabled": true,
     "application": "presidio-analyzer-runtime",
     "namespace": "ai-platform",
     "workloads": [
@@ -29,7 +29,7 @@
     "context": "openbank-infra/docker/presidio-anonymizer",
     "version_arg": "PRESIDIO_VERSION",
     "approved_version": "2.2.362",
-    "enabled": false,
+    "enabled": true,
     "application": "presidio-anonymizer-runtime",
     "namespace": "ai-platform",
     "workloads": [

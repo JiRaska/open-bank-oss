@@ -163,10 +163,18 @@ native patch delivery and verification path and its timing. It provides no evide
 of advisory removal for the tested rebuild. Issue closure still requires the separate
 exact-scope absence proof in ADR-0408 and ADR-0079.
 
-Pyrra is the currently enabled native runtime. Presidio analyzer and anonymizer are
-candidate next components because their stateless, multi-replica Deployments have
-readiness checks and disruption budgets. They remain on reviewed PR promotion until their
-separate ownership transfer, signed seed, application adoption and activation are proven.
+Pyrra, Presidio analyzer and Presidio anonymizer are the reviewed native runtime families.
+The Presidio Deployments are stateless and have multiple replicas, readiness checks and
+separate disruption budgets. Their shared TLS Certificate, Services and budgets remain
+owned by the original Application. Each dedicated Deployment has its own protected pin,
+reviewed same-version build context and monotonic generation. The retained baseline was
+seeded through [analyzer run 50809313441](https://github.com/JiRaska/open-bank-oss/actions/runs/50809313441)
+and [anonymizer run 50809319669](https://github.com/JiRaska/open-bank-oss/actions/runs/50809319669).
+The staged adoption in [PR 20111](https://github.com/JiRaska/open-bank-oss/pull/20111)
+was followed by verified unchanged Deployment identities, ready replicas at the exact seed
+digests and a successful CA-trusted HTTPS synthetic detection and anonymization check.
+This policy enables compatible rebuilds after that evidence. The first direct image refresh,
+exact runtime rescan and non-mutating rollback check establish the subsequent rollout proof.
 Apicurio and LiteLLM include database dependencies and singleton rollout constraints;
 Keycloak includes authentication availability and database dependencies; ingress-nginx
 and GlitchTip use Helm/chart or multiple-role deployment structures; the synthetic MCP
