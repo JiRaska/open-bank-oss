@@ -13,7 +13,7 @@ import java.util.UUID
 
 @Path("/agent/resilience/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}")
 @Produces(MediaType.APPLICATION_JSON)
-@RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_COMPLIANCE")
+@RolesAllowed("ROLE_COMPLIANCE", "ROLE_RISK")
 class ResilienceEvidenceResource(private val reader: ResilienceEvaluationReader) {
     @GET
     @Path("/evaluations/{evaluationId}")
