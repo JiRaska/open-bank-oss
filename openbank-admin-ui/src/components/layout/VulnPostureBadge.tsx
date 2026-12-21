@@ -83,7 +83,7 @@ export function VulnPostureBadge({ canOpenDetail }: { canOpenDetail: boolean }) 
 
   const publicZone = (view.kind === 'ok' || view.kind === 'partial')
     ? view.zones?.zones.find(z => z.id === 'internet') : undefined
-  const incomplete = !!publicZone && (publicZone.scanned < publicZone.running
+  const incomplete = !!publicZone && (publicZone.fullScanComplete !== true || publicZone.scanned < publicZone.running
     || view.kind === 'partial' || !!(view.kind === 'ok' && view.zones?.unplaced?.running))
 
   const base: React.CSSProperties = {

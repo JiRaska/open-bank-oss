@@ -2,7 +2,8 @@
 
 **Component:** in-cluster SLO controller and error-budget UI; our own digest-pinned, scanned and
 signed rebuild of upstream Pyrra v0.10.2 (`openbank-infra/docker/pyrra`).
-**Manifests:** `openbank-infra/gitops/components/observability/pyrra.yaml`, `pyrra-crd.yaml`,
+**Manifests:** `openbank-infra/gitops/components/pyrra/deployments.yaml` (workloads),
+`openbank-infra/gitops/components/observability/pyrra.yaml` (services and RBAC), `pyrra-crd.yaml`,
 `pyrra-slo-money-path.yaml`, `httproute-tools-gate.yaml`, `networkpolicy-tools-gate.yaml`,
 and the rollback Ingress in `openbank-infra/gitops/components/admin-ui/tools-gate.yaml`
 **ADRs:** ADR-0088 (SLO-as-code), ADR-0030 (threat-model discipline), ADR-0234 (identity-aware tools gate)
@@ -58,6 +59,7 @@ service.
 ## 5. Verification
 
 - Image: `platform-images.yml` rebuild, scan, sign and attest on changes under `openbank-infra/docker/pyrra`.
-- Deployed digest is the GitOps pin in `pyrra.yaml`.
+- The reviewed workload definitions and seed digest live in `pyrra/deployments.yaml`.
+  After ownership transfer, ADR-0358 governs signed deployment pins and digest promotion.
 - Independent Trivy of `sha256:d1f5468b2f8e28a573b790a1eee3520a6b16f5c47a1bccf10e070efdba9de8b9` reported Critical 0.
 - RBAC: the ClusterRole in `pyrra.yaml` is the privilege surface; widening it is a review trigger for this document.

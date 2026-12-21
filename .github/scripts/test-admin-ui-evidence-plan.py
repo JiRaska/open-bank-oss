@@ -77,6 +77,19 @@ class EvidencePlanGuardTest(unittest.TestCase):
         self.assertIsNotNone(permissions)
         self.assertEqual(set(re.findall(r'"([^"\n]+)"', permissions.group(1))), declared)
         self.assertIn('repository/${prefix}/*', pull)
+        managed = re.search(r'for repository in \[([^\]]+)\]', pull)
+        self.assertIsNotNone(managed)
+        repositories = set(re.findall(r'"([^"\n]+)"', managed.group(1)))
+        self.assertEqual(repositories, {
+            "amazon-k8s-cni", "amazon-k8s-cni-init", "amazon/aws-network-policy-agent",
+            "eks/aws-ebs-csi-driver", "eks/coredns", "eks/csi-attacher", "eks/csi-node-driver-registrar",
+            "eks/csi-provisioner", "eks/csi-resizer", "eks/csi-snapshotter", "eks/eks-node-monitoring-agent",
+            "eks/eks-pod-identity-agent", "eks/kube-proxy", "eks/livenessprobe",
+        })
+        self.assertTrue(all('*' not in repository and '?' not in repository for repository in repositories))
+        self.assertIn('602401143452:repository/${repository}', pull)
+        self.assertIn('if local.region == "eu-north-1"', pull)
+        self.assertNotIn('602401143452:repository/*', pull)
         self.assertNotIn('eks:', policy)
         assume = hcl_block(definition, 'data "aws_iam_policy_document" "vuln_findings_rescan_assume"')
         self.assertIn('runtime-digest-rescan.yml@refs/heads/main', assume)

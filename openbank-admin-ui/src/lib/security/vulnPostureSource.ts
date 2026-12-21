@@ -152,7 +152,8 @@ async function loadPosture(now: number): Promise<PostureRead> {
   const impact = counted ? await impactIndex() : null
   // The zone map is measured every few hours; the list in the impact index dates from its own run.
   const ix = impact && zix ? { ...impact, exposed: publicWorkloads(zix) } : impact
-  const zones = summariseZones({ vulnerabilityRows, runningContainers, podOwners, reportKeys, cronJobJobs }, vex, kev, zix, ix?.evidence, unratedRows)
+  const zones = summariseZones({ vulnerabilityRows, runningContainers, podOwners, reportKeys, cronJobJobs }, vex, kev, zix, ix?.evidence, unratedRows,
+    file?.digestCoverage?.complete === true && file?.exactScanCoverage?.complete === true)
   const placeRows = vulnerabilityRows ? [...vulnerabilityRows, ...unratedRows] : null
   const places = ix && placeRows ? placementsOf(placeRows) : null
   const assessed = findings.map(f => ({ ...f, title: file?.titles.get(f.vulnId) || f.title, zones: zix ? zonesOfFinding(f, zix) : [], impact: ix && places ? assessImpact(f, places.get(f.vulnId) ?? [], ix) : null }))

@@ -3,9 +3,11 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
 import VulnerabilitiesPage from '@/app/security/vulnerabilities/page'
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 vi.mock('@/lib/i18n/LanguageContext', () => ({ useLanguage: () => ({ language: 'en', t: (_: string, en: string) => en }) }))
 vi.mock('@/components/auth/AuthGuard', () => ({ AuthGuard: ({ children }: { children: React.ReactNode }) => children }))
@@ -59,7 +61,7 @@ it('renders evidenced remediation times and changes the period without fabricati
   render(<VulnerabilitiesPage />)
   const region = await screen.findByRole('region', { name: 'Remediation times' })
   const panel = within(region)
-  expect(screen.getByText('Operator digest coverage')).toBeTruthy()
+  expect(screen.getByText('Exact digest report coverage')).toBeTruthy()
   expect(screen.getByText('8/10')).toBeTruthy()
   expect(screen.getByText('Full image and Java scan coverage')).toBeTruthy()
   expect(screen.getByText('2/10')).toBeTruthy()
@@ -67,4 +69,28 @@ it('renders evidenced remediation times and changes the period without fabricati
   expect(panel.getAllByText('Not measured').length).toBeGreaterThan(0)
   fireEvent.change(panel.getByLabelText('Period'), { target: { value: '90d' } })
   expect(panel.queryByText('4 s')).toBeNull()
+})
+
+it.each([false, true])('uses full digest and platform evidence for the public and total count bounds (%s)', async complete => {
+  const observedAt = '2026-12-20T20:00:00Z'
+  const coverage = { running: 2, scanned: complete ? 2 : 1, complete, observedAt }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    summary: { state: 'ok', counts: { critical: 5, high: 0, medium: 0 }, unrated: 0, kev: { state: 'ok', count: 0 }, suppressedByVex: 0, coverage: { running: 2, scanned: 2 } },
+    findings: [], truncated: false, impactAt: null, impactCounts: null, actByZone: null,
+    zones: { measuredAt: observedAt, audiences: [], unplaced: null,
+      zones: ['internet', 'staff', 'inside', 'vault'].map(id => ({
+        id, counts: { critical: id === 'internet' ? 5 : 0, high: 0, medium: 0 },
+        kev: 0, bundled: 0, unrated: 0, running: 1, scanned: 1, fullScanComplete: complete,
+      })),
+    },
+    digestCoverage: { ...coverage, unknownDigest: 0 },
+    exactScanCoverage: { ...coverage, unknownIdentity: 0, cacheAvailable: true,
+      oldestReportAt: complete ? observedAt : null, oldestDatabaseUpdatedAt: complete ? observedAt : null,
+    },
+  }) }))
+  render(<VulnerabilitiesPage />)
+  const region = await screen.findByRole('region', { name: 'Internet exposure' })
+  expect(within(region).getByText(complete ? '5' : '≥5')).toBeTruthy()
+  expect(screen.queryByTestId('posture-scan-scope-partial') !== null).toBe(!complete)
+  expect(screen.getAllByText(complete ? '5' : '≥5').length).toBeGreaterThanOrEqual(2)
 })

@@ -105,6 +105,9 @@ class PolicyEvidenceTests(unittest.TestCase):
         self.assertEqual(observed['policyBlobSha'], github.blob_sha)
         self.assertTrue(all('/contents/' not in call for call in github.calls))
 
+    def test_reviewed_6a434c39_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('6a434c39d3a1b66314c9a374a735ae2338e51176')
+
     def test_reviewed_80dbcd7b_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('80dbcd7bd02350fec8acab30cf6c3529b7e80cdc')
 

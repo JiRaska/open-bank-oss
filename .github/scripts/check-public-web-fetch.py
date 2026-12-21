@@ -1082,10 +1082,11 @@ APP_SOURCE_KEYS = {"repoURL", "targetRevision", "path", "directory", "chart", "h
 APP_DIRECTORY_KEYS = {"recurse", "include", "exclude"}  # not `jsonnet`: it evaluates code
 JSON_PATCH_OPS = {"add", "replace", "remove", "test"}  # not copy/move: they take a value from the object
 GITOPS_DIR = "openbank-infra/gitops"
-# The one this-repo source that is not gitops/ on main: (name, path, targetRevision, namespace).
-# ADR-0358: pins/admin-ui is a verbatim copy of components/admin-ui at a main commit (judged here)
-# plus an image pin; check-deploy-pin-branch.py holds the branch to that.
-APP_SOURCE_EXCEPTIONS = {("admin-ui", "pins/admin-ui", "deploy/sandbox", "admin-ui")}
+# Exact this-repo sources outside gitops/ on main: (name, path, targetRevision, namespace).
+# ADR-0358: each pin is a verbatim copy of the corresponding reviewed component plus its
+# image override; check-deploy-pin-branch.py verifies that contract and the allowed image.
+APP_SOURCE_EXCEPTIONS = {("admin-ui", "pins/admin-ui", "deploy/sandbox", "admin-ui"),
+                         ("pyrra-runtime", "pins/pyrra", "deploy/sandbox", "observability")}
 # Non-manifests an exemption component may hold: exact paths. Argo's directory source applies only
 # yaml/yml/json/jsonnet, and the OPA bundle generator must live beside the bundle it writes.
 EXEMPTION_DIR_NON_MANIFESTS = {
@@ -1955,6 +1956,13 @@ def self_test() -> int:
         ("the admin-ui exception is bound to its namespace", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
             (lambda a: (a["metadata"].__setitem__("name", "admin-ui"), a["spec"]["source"].update(
                 {"path": "pins/admin-ui", "targetRevision": "deploy/sandbox"}), a)[2])(argo_app("x", ns="other"))]},
+         "only a plain directory under"),
+        ("Pyrra exception is exact reviewed source and namespace", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/pyrra-runtime.yaml": [
+            (lambda a: (a["metadata"].__setitem__("name", "pyrra-runtime"), a["spec"]["source"].update(
+                {"path": "pins/pyrra", "targetRevision": "deploy/sandbox"}), a)[2])(argo_app("x", ns="observability"))]}, None),
+        ("Pyrra exception does not authorize another namespace", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/pyrra-runtime.yaml": [
+            (lambda a: (a["metadata"].__setitem__("name", "pyrra-runtime"), a["spec"]["source"].update(
+                {"path": "pins/pyrra", "targetRevision": "deploy/sandbox"}), a)[2])(argo_app("x", ns="other"))]},
          "only a plain directory under"),
         ("a remote Helm chart (the stated residual) and gitops sources pass", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
             argo_app("openbank-infra/gitops/components/other", recurse=True, ns="other"),

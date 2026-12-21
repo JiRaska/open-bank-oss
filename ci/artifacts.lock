@@ -117,12 +117,12 @@
     {
       "name": "helm-chart/external-secrets",
       "kind": "helm-chart",
-      "version": "2.11.0",
+      "version": "2.12.0",
       "repo": "https://charts.external-secrets.io",
       "platforms": {
         "any": {
-          "url": "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.11.0/external-secrets-2.11.0.tgz",
-          "sha256": "8199b42fe80b871c6a86233a80bb14f599fd6e1e6462c1216d836577f845e161"
+          "url": "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.12.0/external-secrets-2.12.0.tgz",
+          "sha256": "4b584136b7311c0af8c8719d377cc5b1a7ef12c2de18f1fdb30614eab75bdeb3"
         }
       }
     },
