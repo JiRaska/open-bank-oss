@@ -3,6 +3,7 @@ package com.openbank.operationalresilience.infrastructure.rest
 
 import com.openbank.libs.domain.error.NotFound
 import com.openbank.operationalresilience.application.RecordedRegimeEvaluation
+import com.openbank.operationalresilience.application.RegimeEvaluationPage
 import com.openbank.operationalresilience.application.RegimeEvaluationService
 import com.openbank.operationalresilience.domain.ActivationProposalRecord
 import com.openbank.operationalresilience.domain.EvaluationScope
@@ -20,12 +21,14 @@ import com.openbank.operationalresilience.infrastructure.persistence.StoredRegim
 import io.quarkus.security.Authenticated
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.DefaultValue
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import java.time.Instant
 import java.util.UUID
@@ -145,6 +148,17 @@ class RegimeResource(
         request: EvaluationRequest,
     ): RecordedRegimeEvaluation =
         evaluationService.evaluate(EvaluationScope(entityId, establishmentId, arrangementId), request.snapshotId)
+
+    @GET
+    @Path("/regime-evaluations")
+    suspend fun listEvaluations(
+        @PathParam("entityId") entityId: String,
+        @PathParam("establishmentId") establishmentId: String,
+        @PathParam("arrangementId") arrangementId: String,
+        @QueryParam("limit") @DefaultValue("50") limit: Int,
+        @QueryParam("after") after: UUID?,
+    ): RegimeEvaluationPage =
+        evaluationService.list(EvaluationScope(entityId, establishmentId, arrangementId), limit, after)
 
     @GET
     @Path("/regime-evaluations/{evaluationId}")
