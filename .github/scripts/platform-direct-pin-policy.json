@@ -4,7 +4,7 @@
     "context": "openbank-infra/docker/pyrra",
     "version_arg": "PYRRA_VERSION",
     "approved_version": "v0.10.2",
-    "enabled": false,
+    "enabled": true,
     "application": "pyrra-runtime",
     "namespace": "observability",
     "workloads": [

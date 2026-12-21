@@ -69,7 +69,7 @@ Migration is per Application, admin-ui first, so a regression is bounded to one 
 Pyrra's two Deployments are the first platform runtime migration. The existing mixed,
 recursive observability Application continues to own all services, RBAC, network policies,
 CRDs and SLOs. Only the two stateless Deployments move to a dedicated plain-directory
-Application and `pins/pyrra`. The reviewed migration has three ordered checkpoints:
+Application and `pins/pyrra`. The reviewed migration has four ordered checkpoints:
 
 1. Apply `Prune=false` to both existing Deployments while the observability Application
    still owns them. Verify live resource UIDs, current image digests, readiness and the
@@ -87,13 +87,48 @@ Application and `pins/pyrra`. The reviewed migration has three ordered checkpoin
    remain enforced. The rollback path restores only a historical signed pin and retains
    current reviewed manifests.
 
+4. Review the activation policy explicitly, remove the temporary retention annotation only
+   after the new Application has synchronized with the original resource UIDs, and re-pin
+   the reviewed manifest change. No automatic image write is allowed before activation.
+
+Automatic platform promotion is limited to compatible rebuilds of the same approved
+upstream version. The platform writer independently verifies the registry tag-to-digest mapping, KMS signature,
+SBOM and SLSA provenance binding the image to its exact reviewed main source and trusted
+workflow run. A fresh, digest-bound signed Trivy receipt is required for every new image.
+The receipt must be at most two hours old, its vulnerability database at most 24 hours old,
+with zero fixable CRITICAL findings and no scan exception file. Unfixed findings remain
+visible to triage and the existing mitigation controls. Version and Docker context changes
+require a reviewed main change before promotion. The source run number and attempt form a
+monotonic generation. The high-water generation survives rollback, so a queued older build
+cannot undo a restoration. Exact pin equality does nothing. Every compare-and-swap retry
+rechecks current reviewed manifests, policy, source freshness and deployment holds.
+Rollback verifies a historical signed image, scans its exact digest against the current
+vulnerability database, and records the new scan evidence in the signed pin metadata. The
+rollback-check workflow performs these checks without writing the branch or minting its
+writer token.
+
+Measure each direct rollout from signed artifact availability through protected pin, both
+ready Deployments at the exact digest and functional checks, then the fresh runtime rescan
+covering the affected workloads. Pyrra currently uses its existing singleton terminate-first
+rollout policy, so a short service interruption may occur during an image replacement.
+Missing timestamps are reported as unknown. Other images
+continue to use the ordinary reviewed PR and rollback path until explicitly onboarded.
+
+The root Application is manually synchronized. Apply only the reviewed new Application
+resource during the ownership handoff, and verify that the old Application has no pending
+operation that could reapply the previous declarations. NetworkPolicies remain in their
+reviewed original owner, with explicit policy ownership mapping and enforced selector
+coverage. Drift and public-web-fetch readers recognize the exact reviewed pin source.
+
 Changing a platform component's upstream version, workload shape or runtime policy is a
 reviewed main change. Broader platform components keep their existing reviewed promotion
 until their individual render and workload-ownership boundaries are proven.
 The deploy-pin-sandbox environment accepts only the exact main branch and every
 writer must fail on non-main before minting the App token. Existing repository-level
 App secret references are unchanged; the environment branch restriction does not
-isolate repository-level secrets.
+isolate repository-level secrets. A dedicated environment-only writer credential and
+corresponding App ruleset scope are required for independent key isolation. Existing
+App-held credentials and branch protection remain the current trust boundary.
 
 ## Alternatives considered
 
