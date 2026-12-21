@@ -12,7 +12,8 @@ not are baselined below with a reason each.
 
 WHAT IT CHECKS (convention, fully decidable — not CNI semantics):
   * every component directory under gitops/components/ either contains
-    `network-policies.yaml` or appears in KNOWN_UNCOVERED with a reason;
+    `network-policies.yaml`, a verified shared owner coverage declaration, or appears in
+    KNOWN_UNCOVERED with a reason;
   * a KNOWN_UNCOVERED entry that has become covered FAILS until removed (paid-off debt
     must leave the baseline, same shape as the route-conformance gate).
 
@@ -27,6 +28,9 @@ Usage:  check-netpol-coverage.py [--root .] [--enforce]
 from __future__ import annotations
 
 import argparse
+import json
+import re
+import yaml
 import sys
 from pathlib import Path
 
@@ -68,18 +72,74 @@ def components(root: Path) -> list[Path]:
     return sorted(p for p in base.iterdir() if p.is_dir())
 
 
+def shared_owner_coverage(component: Path, owner: str) -> bool:
+    """A split Deployment is covered only if an actual generated ingress policy selects it.
+
+    No duplicate policy should be generated in the deployment-only component. Match every
+    workload's namespace and real pod labels against the reviewed existing owner's policy.
+    """
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", owner) or owner == component.name or (component / GENERATED).exists():
+        return False
+    try:
+        policies = [doc for doc in yaml.safe_load_all((component.parent / owner / GENERATED).read_text())
+                    if isinstance(doc, dict) and doc.get("kind") == "NetworkPolicy"
+                    and doc.get("metadata", {}).get("labels", {}).get("open-bank.tech/derived") == "gen-network-policies"]
+        workloads = [doc for path in sorted(component.iterdir()) if path.suffix in (".yaml", ".yml", ".json")
+                     for doc in yaml.safe_load_all(path.read_text()) if doc is not None]
+    except (OSError, yaml.YAMLError):
+        return False
+    if not workloads:
+        return False
+    for workload in workloads:
+        if not isinstance(workload, dict) or workload.get("kind") != "Deployment":
+            return False  # shared ownership is the deployment-only migration contract
+        namespace = workload.get("metadata", {}).get("namespace")
+        labels = workload.get("spec", {}).get("template", {}).get("metadata", {}).get("labels", {})
+        if not namespace or not isinstance(labels, dict) or not labels:
+            return False
+        covered = False
+        for policy in policies:
+            spec = policy.get("spec", {})
+            selector = spec.get("podSelector", {})
+            match = selector.get("matchLabels", {})
+            if (policy.get("metadata", {}).get("namespace") == namespace and "Ingress" in spec.get("policyTypes", [])
+                    and isinstance(match, dict) and bool(match) and not selector.get("matchExpressions")
+                    and all(labels.get(key) == value for key, value in match.items())):
+                covered = True
+                break
+        if not covered:
+            return False
+    return True
+
+
 def run(root: Path, enforce: bool) -> int:
     comps = components(root)
-    covered, uncovered = [], []
+    owner_file = root / "openbank-infra/scripts/network-policy-owners.json"
+    owners = json.loads(owner_file.read_text()) if owner_file.exists() else {}
+    covered, uncovered, bad = [], [], 0
     for c in comps:
-        (covered if (c / GENERATED).exists() else uncovered).append(c.name)
+        if c.name in owners:
+            if shared_owner_coverage(c, owners[c.name]):
+                covered.append(c.name)
+                print(f"  shared policy owner: {c.name} — {owners[c.name]}")
+            else:
+                uncovered.append(c.name)
+                print(f"::error::{c.name}: shared policy owner {owners[c.name]} does not cover every declared workload")
+                bad += 1
+        else:
+            (covered if (c / GENERATED).exists() else uncovered).append(c.name)
+    missing = set(owners) - {component.name for component in comps}
+    if missing:
+        print(f"::error::shared policy ownership names missing components: {sorted(missing)}")
+        bad += len(missing)
     gatelib.subjects(len(comps), "gitops components examined")
     pct = round(100 * len(covered) / len(comps)) if comps else 0
     print(f"netpol-coverage: {len(covered)}/{len(comps)} components carry the generated "
           f"ingress policy ({pct}%); {len(uncovered)} uncovered")
 
-    bad = 0
     for name in uncovered:
+        if name in owners:
+            continue
         if name in KNOWN_UNCOVERED:
             print(f"  baseline: {name} — {KNOWN_UNCOVERED[name]}")
         else:
@@ -119,6 +179,46 @@ def self_test() -> int:
         (base / "kyverno" / GENERATED).write_text("# generated\n")
         if run(Path(td), enforce=True) == 0:
             print("self-test FAIL: stale baseline entry not caught")
+            bad += 1
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td) / "openbank-infra/gitops/components"
+        component = base / "runtime"
+        owner = base / "shared-owner"
+        component.mkdir(parents=True)
+        owner.mkdir()
+        mapping = Path(td) / "openbank-infra/scripts/network-policy-owners.json"
+        mapping.parent.mkdir(parents=True)
+        mapping.write_text(json.dumps({"runtime": "shared-owner"}))
+        (component / "deployment.yaml").write_text("""kind: Deployment
+metadata:
+  namespace: shared
+spec:
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: runtime}
+""")
+        policy = """kind: NetworkPolicy
+metadata:
+  namespace: shared
+  labels: {open-bank.tech/derived: gen-network-policies}
+spec:
+  policyTypes: [Ingress]
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: runtime}
+"""
+        file = owner / GENERATED
+        file.write_text(policy)
+        if run(Path(td), enforce=True) == 1:
+            print("self-test FAIL: actual shared policy covering every workload rejected")
+            bad += 1
+        file.write_text(policy.replace("name: runtime", "name: other"))
+        if run(Path(td), enforce=True) == 0:
+            print("self-test FAIL: shared owner with wrong selector accepted")
+            bad += 1
+        file.write_text(policy)
+        (component / GENERATED).write_text(policy)
+        if run(Path(td), enforce=True) == 0:
+            print("self-test FAIL: duplicate generated owner accepted")
             bad += 1
     print("netpol-coverage self-test: " + ("clean" if not bad else f"{bad} failure(s)"))
     return 1 if bad else 0
