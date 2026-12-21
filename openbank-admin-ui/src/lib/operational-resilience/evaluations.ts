@@ -2,7 +2,7 @@
 import { z } from 'zod'
 
 const identifier = z.string().min(1).max(256)
-const pathIdentifier = identifier.refine(value => value !== '.' && value !== '..' && !/[\\/\u0000-\u001f\u007f]/.test(value))
+const pathIdentifier = identifier.refine(value => value.trim().length > 0 && value !== '.' && value !== '..' && !/[\\/\u0000-\u001f\u007f]/.test(value))
 export const scopeSchema = z.object({
   entityId: pathIdentifier,
   establishmentId: pathIdentifier,

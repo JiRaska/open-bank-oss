@@ -38,6 +38,9 @@ describe('operational resilience evaluations BFF', () => {
     const unsafe = new URLSearchParams({ ...scope, entityId: '..' })
     expect((await GET(new Request(`http://localhost/api/operational-resilience/evaluations?${unsafe}`))).status).toBe(400)
     expect(fetcher).not.toHaveBeenCalled()
+    const blank = new URLSearchParams({ ...scope, entityId: '  ' })
+    expect((await GET(new Request(`http://localhost/api/operational-resilience/evaluations?${blank}`))).status).toBe(400)
+    expect(fetcher).not.toHaveBeenCalled()
     expect((await GET(new Request(`http://localhost/api/operational-resilience/evaluations?${query}`))).status).toBe(502)
   })
 
