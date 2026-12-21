@@ -35,6 +35,8 @@ on:
   pull_request:
     paths:
       - "openbank-infra/gitops/components/**/*.yaml"
+      - "openbank-infra/gitops/apps/pyrra-runtime.yaml"
+      - ".github/scripts/platform-direct-pin-policy.json"
       - ".github/scripts/check-deploy-drift.py"
       - ".github/scripts/render-sandbox-watch-components.sh"
       - ".github/scripts/test-render-sandbox-watch-components.py"

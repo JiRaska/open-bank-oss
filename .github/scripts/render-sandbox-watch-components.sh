@@ -43,7 +43,7 @@ if [ -f "$policy" ]; then
     image="$(jq -er .image "$pin")"; tag="$(jq -er .tag "$pin")"; digest="$(jq -er .digest "$pin")"
     [[ "$image" == */"$repository" && "$tag" =~ ^[A-Za-z0-9._-]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
     kubectl kustomize "$tmp/pins/$component" > "$tmp/$component.yaml"
-    refs="$(sed -nE 's/^[[:space:]]*(-[[:space:]]+)?image:[[:space:]]*//p' "$tmp/$component.yaml" | grep -F "$image:")"
+    refs="$(sed -nE 's/^[[:space:]]*(-[[:space:]]+)?image:[[:space:]]*//p' "$tmp/$component.yaml" | grep -F -e "$image:" -e "$image@")"
     [ -n "$refs" ]
     if grep -Fvxq "$image:$tag@$digest" <<<"$refs"; then
       echo "::error::$component rendered image differs from the exact pinned digest" >&2
