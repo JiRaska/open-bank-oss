@@ -28,7 +28,7 @@ export interface ProtectionCoverage {
 }
 export interface ZoneIndex { generatedAt: string; zones: Record<string, ZoneId>; audience?: Record<string, Audience>; protection?: ProtectionCoverage }
 export const PROTECTION_MAX_AGE_MS = 8 * 60 * 60 * 1000
-/** What a group of workloads carries. Zero findings means clean only with running === scanned. */
+/** Findings and workload reports for a group. Full scan coverage is measured fleet-wide. */
 export interface GroupPosture {
   counts: Record<Severity, number>
   /** null = the KEV catalogue could not be read. */
@@ -39,6 +39,8 @@ export interface GroupPosture {
   unrated: number
   running: number
   scanned: number
+  /** True only when the fleet has fresh exact digest and platform scan evidence. */
+  fullScanComplete?: boolean
 }
 export type ZonePosture = GroupPosture & { id: ZoneKey }
 export type AudienceSplit = GroupPosture & { id: Audience | 'unassigned' }
@@ -97,7 +99,7 @@ function bundledOnly(f: Finding, rows: PromSample[], evidence: ImpactIndex['evid
 export function summariseZones(
   i: Pick<PostureInputs, 'vulnerabilityRows' | 'runningContainers' | 'podOwners' | 'reportKeys' | 'cronJobJobs'>,
   vex: VexIndex, kev: ReadonlySet<string> | null, ix: ZoneIndex | null,
-  evidence: ImpactIndex['evidence'] = {}, unratedRows: PromSample[] = [],
+  evidence: ImpactIndex['evidence'] = {}, unratedRows: PromSample[] = [], fullScanComplete = false,
 ): ZoneSummary | null {
   if (!ix || !i.vulnerabilityRows || !i.runningContainers || !i.podOwners || !i.reportKeys) return null
   const all = i.vulnerabilityRows
@@ -118,7 +120,7 @@ export function summariseZones(
       counts: countBySeverity(findings), kev: kev ? [...findings, ...unrated].filter(f => f.kev).length : null,
       bundled: findings.filter(f => bundledOnly(f, byId.get(f.vulnId) ?? [], evidence)).length,
       unrated: unrated.length,
-      running: own.length, scanned: own.filter(c => c.scanned).length,
+      running: own.length, scanned: own.filter(c => c.scanned).length, fullScanComplete,
     }
   }
   const present = (g: GroupPosture) => g.running + g.unrated + g.counts.critical + g.counts.high + g.counts.medium > 0

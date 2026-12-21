@@ -46,3 +46,15 @@ it('partial public coverage is a lower bound with a warning', async () => {
   expect(badge.getAttribute('title')).toContain('Incomplete coverage')
   expect(badge.querySelector('.lucide-triangle-alert')).not.toBeNull()
 })
+
+it.each([false, true, undefined])('marks the public count according to full scan evidence (%s)', async fullScanComplete => {
+  show(summary({ zones: {
+    measuredAt: '2026-12-18T00:00:00Z', audiences: [],
+    zones: ['internet', 'staff', 'inside', 'vault'].map(id => ({
+      id, ...group(id === 'internet' ? 5 : 99), fullScanComplete,
+    })), unplaced: null,
+  } }))
+  const badge = await screen.findByTestId('vuln-posture-badge')
+  expect(badge.textContent).toContain(fullScanComplete === true ? 'C 5' : 'C ≥5')
+  expect(badge.querySelector('.lucide-triangle-alert') !== null).toBe(fullScanComplete !== true)
+})

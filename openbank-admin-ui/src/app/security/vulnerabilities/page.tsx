@@ -145,9 +145,10 @@ function Vulnerabilities() {
 
   const s = data?.summary
   const counted = (s?.state === 'ok' || s?.state === 'partial') && s.counts
-  const ge = s?.state === 'partial' ? '≥' : ''
+  const fullScanComplete = data?.digestCoverage?.complete === true && data?.exactScanCoverage?.complete === true
+  const ge = s?.state === 'partial' || !fullScanComplete ? '≥' : ''
   const publicZone = zones?.zones.find(z => z.id === 'internet')
-  const publicBound = publicZone && (zones?.unplaced || publicZone.scanned < publicZone.running || s?.state === 'partial') ? '≥' : ''
+  const publicBound = publicZone && (zones?.unplaced || publicZone.scanned < publicZone.running || ge === '≥') ? '≥' : ''
   const publicCounts = publicZone && publicZone.scanned > 0 ? publicZone.counts : null
   const publicCritical = publicCounts?.critical
   const publicHigh = publicCounts?.high
@@ -156,13 +157,16 @@ function Vulnerabilities() {
       icon={<ShieldAlert size={20} />}
       title={t('Bezpečnostní stav', 'Security posture')}
       subtitle={t(
-        'Trivy Operator sbírá nálezy z běžících image. Počítá se každé CVE jednou, bez verdiktů VEX not_affected. Triage a SLA běží ve vex-triage (ADR-0030).',
-        'Trivy Operator collects findings from running images. Each CVE counts once, minus VEX not_affected verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
+        'Trivy Operator a úplné skeny image a Java sbírají nálezy z běžících image. Počítá se každé CVE jednou, bez verdiktů VEX not_affected. Triage a SLA běží ve vex-triage (ADR-0030).',
+        'Trivy Operator and full image and Java scans collect findings from running images. Each CVE counts once, minus VEX not_affected verdicts. Triage and SLA run in vex-triage (ADR-0030).')}
     />
     {failure && <DataUnavailable kind={failure} feature={t('Zranitelnosti v clusteru', 'Cluster vulnerabilities')} lang={language} />}
     {s?.state === 'partial' && s.coverage && <p role="status" data-testid="posture-partial">
       {t('Neúplné pokrytí', 'Incomplete coverage')}: {s.coverage.scanned}/{s.coverage.running}{' '}
       {t('běžících kontejnerů má report. Počty níže jsou spodní mez.', 'running containers have a report. Counts below are a lower bound.')}
+    </p>}
+    {counted && !fullScanComplete && <p role="status" data-testid="posture-scan-scope-partial">
+      {t('Úplný sken přesného digestu a platformy ještě není doložen pro všechny běžící kontejnery. Počty nálezů jsou spodní mez.', 'Full scans of the exact digest and platform are not yet evidenced for every running container. Finding counts are lower bounds.')}
     </p>}
     {s && s.state !== 'ok' && s.state !== 'partial' && <p role="alert" data-testid="posture-not-ok">
       {s.state === 'stale' ? t('Inventář není čerstvý', 'Inventory is not fresh') : t('Stav není znám', 'Posture unknown')}
@@ -176,7 +180,7 @@ function Vulnerabilities() {
         <StatCard label={t('Veřejné kritické', 'Public Critical')} tone="danger" value={publicCritical !== undefined ? `${publicBound}${publicCritical}` : t('Neznámé', 'Unknown')} />
         <StatCard label={t('Veřejné vysoké', 'Public High')} tone="warning" value={publicHigh !== undefined ? `${publicBound}${publicHigh}` : t('Neznámé', 'Unknown')} />
         <StatCard label={t('Pokrytí skenu', 'Scan coverage')} value={s.coverage ? `${s.coverage.scanned}/${s.coverage.running}` : t('Neznámé', 'Unknown')} />
-        <StatCard label={t('Pokrytí digestů operátorem', 'Operator digest coverage')} value={data?.digestCoverage ? `${data.digestCoverage.scanned}/${data.digestCoverage.running}` : t('Neznámé', 'Unknown')} tone={data?.digestCoverage?.complete ? 'success' : 'warning'} />
+        <StatCard label={t('Pokrytí reporty přesného digestu', 'Exact digest report coverage')} value={data?.digestCoverage ? `${data.digestCoverage.scanned}/${data.digestCoverage.running}` : t('Neznámé', 'Unknown')} tone={data?.digestCoverage?.complete ? 'success' : 'warning'} />
         <StatCard
           label={t('Pokrytí úplným skenem image a Java', 'Full image and Java scan coverage')}
           value={data?.exactScanCoverage?.cacheAvailable ? `${data.exactScanCoverage.scanned}/${data.exactScanCoverage.running}` : t('Neznámé', 'Unknown')}
@@ -184,7 +188,7 @@ function Vulnerabilities() {
         />
         <StatCard label={t('Medián mitigace (30 dní)', 'Median time to mitigate (30d)')} value={duration(data?.remediation?.['30d'].mitigate.medianSeconds ?? null, language)} />
       </div>
-      {data?.digestCoverage && <p>{t('Reporty odpovídající přesnému digestu kontejneru', 'Reports matching the exact running container digest')} · {t('Neznámý digest', 'Unknown digest')}: {data.digestCoverage.unknownDigest} · {t('Ověřeno', 'Observed')}: {data.digestCoverage.observedAt}</p>}
+      {data?.digestCoverage && <p>{t('Reporty operátoru a úplných skenů odpovídající přesnému digestu kontejneru', 'Operator and full-scan reports matching the exact running container digest')} · {t('Neznámý digest', 'Unknown digest')}: {data.digestCoverage.unknownDigest} · {t('Ověřeno', 'Observed')}: {data.digestCoverage.observedAt}</p>}
       {data?.exactScanCoverage?.cacheAvailable && <p>
         {t('Úplný Trivy sken image a Java odpovídající běžícímu digestu a platformě uzlu', 'Full Trivy image and Java scan matching the running digest and node platform')}
         {' · '}{t('Neznámá identita', 'Unknown identity')}: {data.exactScanCoverage.unknownIdentity}

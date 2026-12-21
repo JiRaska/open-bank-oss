@@ -73,6 +73,17 @@ for (const screen of MONEY_PATH_SCREENS) {
 
 test.describe('deployed security posture', () => {
   test.use({ storageState: OPERATOR_STATE })
+  test('rebuilt Pyrra running version has runtime evidence @sandbox-session', async ({ page }) => {
+    const response = await page.request.get('/api/infra/lifecycle')
+    expect(response.ok()).toBeTruthy()
+    const detail = await response.json()
+    const pyrra = detail.components?.find((component: { id: string }) => component.id === 'pyrra')
+    expect(pyrra?.running?.version).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(pyrra.running.source).toMatch(/^prometheus-(runtime-digest-verified-tag|workload-image)$/)
+    expect(pyrra.running.versions[0].count).toBeGreaterThanOrEqual(1)
+    expect(pyrra.running.observedAt).toBeTruthy()
+  })
+
   test('public header preserves search and detail renders measured remediation evidence @sandbox-session', async ({ page }) => {
     const { writes, serverErrors } = watchTraffic(page)
     await page.setViewportSize({ width: 1280, height: 900 })
@@ -104,6 +115,15 @@ test.describe('deployed security posture', () => {
     if (detail.summary?.state !== 'ok' && detail.summary?.state !== 'partial') {
       await expect(page.getByTestId('posture-not-ok')).toBeVisible()
     } else {
+      const exposure = page.getByRole('region', { name: /Internet exposure|Veřejná expozice/i })
+      await expect(exposure).toContainText(/Exact digest report coverage|Pokrytí reporty přesného digestu/i)
+      const fullScanComplete = detail.digestCoverage?.complete === true && detail.exactScanCoverage?.complete === true
+      await expect(page.getByTestId('posture-scan-scope-partial')).toHaveCount(fullScanComplete ? 0 : 1)
+      const publicZone = detail.zones?.zones?.find((zone: { id: string }) => zone.id === 'internet')
+      if (!fullScanComplete && publicZone?.scanned > 0) {
+        await expect(badge).toContainText('C ≥')
+      }
+
       const metrics = page.getByRole('region', { name: /Remediation times|Časy nápravy/i })
       await expect(metrics).toBeVisible()
       if (detail.remediation) {

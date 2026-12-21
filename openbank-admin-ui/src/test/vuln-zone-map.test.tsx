@@ -14,7 +14,7 @@ vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNod
 afterEach(cleanup)
 
 const group = (over: Partial<GroupPosture> = {}): GroupPosture => ({
-  counts: { critical: 0, high: 0, medium: 0 }, kev: 0, bundled: 0, unrated: 0, running: 2, scanned: 2, ...over,
+  counts: { critical: 0, high: 0, medium: 0 }, kev: 0, bundled: 0, unrated: 0, running: 2, scanned: 2, fullScanComplete: true, ...over,
 })
 const zone = (id: ZonePosture['id'], over: Partial<GroupPosture> = {}): ZonePosture => ({ id, ...group(over) })
 const summary = (zones: ZonePosture[], unplaced: ZonePosture | null = null): ZoneSummary => ({
@@ -171,4 +171,16 @@ it('names the attacker class that could exploit each boundary, without calling t
       expect(cx).toBeLessThan(Number(door.getAttribute('x')) + Number(door.getAttribute('width')))
     }
   }
+})
+
+it('does not present a clean zone or unbounded count when workload reports are complete but full scan scope is not', () => {
+  render(<LanguageProvider initialLanguage="en"><VulnZoneMap
+    summary={summary([zone('internet', { counts: { critical: 5, high: 0, medium: 0 }, fullScanComplete: false }),
+      zone('staff', { fullScanComplete: false }), zone('inside'), zone('vault')])}
+    act={null} selected="staff" onSelect={() => {}} /></LanguageProvider>)
+  const map = screen.getByTestId('vuln-zone-map')
+  expect(map.querySelector('[data-zone="internet"]')?.textContent).toContain('C ≥5')
+  expect(map.querySelector('[data-zone="staff"]')?.getAttribute('data-state')).toBe('unchecked')
+  expect(map.querySelector('[data-zone="staff"]')?.textContent).toContain('? full scan')
+  expect(map.querySelector('[data-zone="inside"]')?.getAttribute('data-state')).toBe('clean')
 })
