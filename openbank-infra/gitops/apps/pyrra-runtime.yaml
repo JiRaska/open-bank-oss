@@ -1,6 +1,6 @@
-# ADR-0358 staged handoff: the old observability Application retains these Deployments
-# via their Prune=false annotation. This new Application stays dormant until the exact
-# reviewed image is seeded on the protected branch and the retained live UIDs are verified.
+# ADR-0358: the old observability Application relinquished these retained Deployments.
+# Adopt the exact reviewed seed from the protected deploy branch, with Prune=false
+# still declared on both Deployment resources until the new tracking/health is verified.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -12,12 +12,15 @@ spec:
   project: default
   source:
     repoURL: git@github.com:JiRaska/open-bank-oss.git
-    targetRevision: main
-    path: openbank-infra/gitops/components/pyrra
+    targetRevision: deploy/sandbox
+    path: pins/pyrra
   destination:
     server: https://kubernetes.default.svc
     namespace: observability
   syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
     syncOptions:
       - CreateNamespace=false
       - ServerSideApply=true

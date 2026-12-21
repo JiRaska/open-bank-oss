@@ -35,8 +35,11 @@ on:
   pull_request:
     paths:
       - "openbank-infra/gitops/components/**/*.yaml"
+      - "openbank-infra/gitops/apps/pyrra-runtime.yaml"
+      - ".github/scripts/platform-direct-pin-policy.json"
       - ".github/scripts/check-deploy-drift.py"
       - ".github/scripts/render-sandbox-watch-components.sh"
+      - ".github/scripts/test-render-sandbox-watch-components.py"
       - ".github/workflows/deploy-drift-watch.yml"
   workflow_dispatch:
 
@@ -67,7 +70,9 @@ jobs:
       # (stale pin, unpinned tag, drift inside the grace window) before any
       # verdict below is trusted. This step failing voids the whole run.
       - name: Self-test the drift scanner
-        run: python3 .github/scripts/check-deploy-drift.py --self-test
+        run: |
+          python3 .github/scripts/check-deploy-drift.py --self-test
+          python3 .github/scripts/test-render-sandbox-watch-components.py
 
       # PR lane: declaration drift only. No git-history queries, so nothing here
       # can go red because a deployment happens to be old today.
