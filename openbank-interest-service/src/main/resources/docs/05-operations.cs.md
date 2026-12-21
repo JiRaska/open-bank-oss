@@ -13,7 +13,9 @@
 ./gradlew detekt ktlintCheck koverVerify build
 ```
 
-Build image je host-side fast-jar (`-Dquarkus.package.jar.type=fast-jar`); runtime stage COPYuje `quarkus-app/`. Generický build: `openbank-infra/scripts/build-push-service.sh interest-service`.
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
+Build image je host-side fast-jar (`-Dquarkus.package.jar.type=fast-jar`); Dockerfile.deploy COPYuje `quarkus-app/` na golden runtime. Generický build: `openbank-infra/scripts/build-push-service.sh interest-service`.
 
 ## Endpointy & porty
 
@@ -187,7 +189,7 @@ Automaticky vystaveno v `/api/v1/info` (z `libs.versions.toml`):
 |---|---|
 | Kotlin | 2.x (platformový pin) |
 | Quarkus | 3.x LTS |
-| JDK runtime | dle platformy (Temurin) |
+| JDK runtime | 25 (Temurin jlink na openbank-golden-runtime) |
 | PostgreSQL | 16 (reaktivní `pg-client` + JDBC pro Flyway) |
 | Kafka client | SmallRye Reactive Messaging |
 

@@ -16,6 +16,8 @@
 openbank-infra/scripts/build-push-service.sh sepa-payment
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 ## Endpointy
 
 | Cesta | Port | Účel |
@@ -125,7 +127,7 @@ Rozřešeno z `libs.versions.toml` při buildu, vystaveno v `/api/v1/info`:
 |---|---|
 | Kotlin | 2.x |
 | Quarkus | 3.x LTS |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | PostgreSQL | 16 |
 | Hibernate | Reactive (Panache) |
 

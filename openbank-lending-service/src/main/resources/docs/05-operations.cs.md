@@ -7,9 +7,11 @@
 ./gradlew detekt ktlintCheck koverVerify build   # lokální brána před PR
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 - Konvenční plugin `openbank.quarkus-service` (ADR-0049 D1).
 - Práh pokrytí: kover **40% LINE** (money-path baseline, ratchet-only; aspirovaný cíl 70%). REST/CDI/reflection třídy jsou z metriky vyloučeny.
-- Image: **pouze fast-jar** (`-Dquarkus.package.jar.type=fast-jar`); runtime stage kopíruje `quarkus-app/`. Build na hostiteli (`openbank-infra/scripts/build-push-service.sh openbank-lending-service`), nikdy in-Docker Gradle.
+- Image: **pouze fast-jar** (`-Dquarkus.package.jar.type=fast-jar`); Dockerfile.deploy kopíruje `quarkus-app/` na golden runtime. Build na hostiteli (`openbank-infra/scripts/build-push-service.sh openbank-lending-service`), nikdy in-Docker Gradle.
 
 ## Konfigurace (klíčové env proměnné)
 

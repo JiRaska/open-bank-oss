@@ -1,0 +1,3 @@
+root:x:0:
+nogroup:x:65534:
+openbank:x:101:
