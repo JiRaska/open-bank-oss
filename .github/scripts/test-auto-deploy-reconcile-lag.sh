@@ -334,7 +334,11 @@ fi
 # a self-built service pinned to that same commit remains current.
 mkdir -p openbank-infra/docker/golden-runtime
 echo 'v2' > openbank-infra/docker/golden-runtime/HealthProbe.java
-commit "golden runtime probe changed"
+git add -- openbank-infra/docker/golden-runtime/HealthProbe.java
+git commit -qm "golden runtime probe changed"
+RUNTIME_DIFF="$(git diff --name-only "$TIP" HEAD)"
+[ "$RUNTIME_DIFF" = 'openbank-infra/docker/golden-runtime/HealthProbe.java' ] \
+  || fail "golden runtime fixture must change exactly one build input" 'openbank-infra/docker/golden-runtime/HealthProbe.java' "$RUNTIME_DIFF"
 printf 'image: repo/openbank-current-svc:sandbox-%s\nimage: repo/openbank-py-svc:sandbox-%s\n' \
   "$TIP" "$TIP" > gitops/deploy.yaml
 GOT_RUNTIME="$(RECONCILE_SERVICES='' bash "$PROBE" "$WORK/gitops")"

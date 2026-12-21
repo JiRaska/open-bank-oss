@@ -6,6 +6,9 @@
 # The canonical fast-jar Dockerfile is copied into every Gradle service image.
 # A change to that recipe or its golden runtime inputs must rebuild consumers, including modules
 # without a per-service Dockerfile. Self-built images use their own recipe.
+# Match the entire golden runtime directory, even documentation-only changes.
+# Services CI and source equivalence use the same scope so a newly added COPY
+# input cannot bypass deployment or leave an older image incorrectly qualified.
 # Usage: auto-deploy-template-dependents.sh <all-services> <self-built-services>
 # Changed paths arrive on stdin, one per line. Output is one service per line.
 set -euo pipefail
@@ -21,7 +24,8 @@ if [[ ${1:-} == --self-test ]]; then
   all='openbank-a openbank-b openbank-self'
   self='openbank-self'
   for input in '.github/workflows/Dockerfile.deploy' '.github/scripts/build-golden-runtime.sh' \
-    'openbank-infra/docker/golden-runtime/Dockerfile' 'openbank-infra/docker/golden-runtime/HealthProbe.java'; do
+    'openbank-infra/docker/golden-runtime/Dockerfile' 'openbank-infra/docker/golden-runtime/HealthProbe.java' \
+    'openbank-infra/docker/golden-runtime/README.md'; do
     actual="$(cd "$fixture" && printf '%s\n' "$input" | bash "$script" "$all" "$self")"
     [[ "$actual" == $'openbank-a\nopenbank-b' ]] || {
       echo "self-test: $input must select both Gradle consumers, excluding self-built" >&2
