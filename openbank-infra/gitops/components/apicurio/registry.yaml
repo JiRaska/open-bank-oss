@@ -6,6 +6,8 @@ kind: Deployment
 metadata:
   name: apicurio-registry
   namespace: messaging
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     app.kubernetes.io/name: apicurio-registry
     app.kubernetes.io/part-of: messaging
