@@ -131,8 +131,6 @@ spec:
             # Sandbox PoC: only synthetic credit dossiers may use the in-cluster LiteLLM route.
             - name: CREDIT_OFFICER_ALLOW_HOSTED_MODELS
               value: "true"
-            - name: RESILIENCE_SERVICE_URL
-              value: http://openbank-operational-resilience-service.operational-resilience.svc:8175
             - name: LENDING_SERVICE_URL
               value: https://lending-service.lending.svc:8443
             # Hosted drafting is limited to authenticated synthetic traffic from the sandbox edge.
