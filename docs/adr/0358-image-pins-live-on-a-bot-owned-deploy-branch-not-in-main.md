@@ -130,6 +130,49 @@ isolate repository-level secrets. A dedicated environment-only writer credential
 corresponding App ruleset scope are required for independent key isolation. Existing
 App-held credentials and branch protection remain the current trust boundary.
 
+### Measured protected platform delivery
+
+The Pyrra pilot completed a real native runtime refresh via
+[platform-images run 50744679778](https://github.com/JiRaska/open-bank-oss/actions/runs/50744679778)
+on 2026-12-21. The workflow recorded its signed artifact at 06:43:16 UTC and the
+protected App writer completed the signed pin at 06:44:11 UTC (55 seconds). Both
+Pods reported Ready at the new exact digest by 06:45:19 UTC (67 seconds after the
+pin, 2 minutes 2 seconds after artifact availability and 5 minutes 49 seconds after
+dispatch). Both Deployment UIDs remained the same, and the UI and controller metrics
+endpoints returned HTTP 200 after replacement. The image generation advanced from
+`[821, 1]` to `[846, 1]`; the App-signed commit
+`a54ab682d59b8536a7a0af8742c150ce59d0e352` changed only Pyrra's pin metadata and
+Kustomize image override. The GitOps PR job explicitly skipped the main image PR.
+The preceding [manifest-only re-pin](https://github.com/JiRaska/open-bank-oss/actions/runs/50744450150)
+propagated the reviewed activation and retention annotation removal with the original
+image digest and generation preserved. The measurements are for this sample and do
+not establish a fleet-wide latency percentile or universal zero-downtime rollout.
+
+[Rollback check 50745568233](https://github.com/JiRaska/open-bank-oss/actions/runs/50745568233)
+then re-scanned the historical seed digest, independently verified its registry mapping
+and signature/SBOM/SLSA, and passed the historical pin and high-water contract in dry-run
+mode. The writer-token step was skipped, the live pin blob and latest Pyrra pin commit
+remained identical. This validates the restoration candidate without replacing live Pods.
+
+The [reviewed exact runtime rescan](https://github.com/JiRaska/open-bank-oss/actions/runs/50745603435)
+recorded the new artifact at 06:47:35 UTC (3 minutes 23 seconds after the protected
+pin). Both workload identities were covered by the fresh exact scan. The old and new artifacts
+were assessed against the same Trivy database. Their advisory sets and package occurrence
+counts were unchanged, with zero new and zero disappeared advisories. This sample establishes the
+native patch delivery and verification path and its timing. It provides no evidence
+of advisory removal for the tested rebuild. Issue closure still requires the separate
+exact-scope absence proof in ADR-0408 and ADR-0079.
+
+Pyrra is the currently enabled native runtime. Presidio analyzer and anonymizer are
+candidate next components because their stateless, multi-replica Deployments have
+readiness checks and disruption budgets. They remain on reviewed PR promotion until their
+separate ownership transfer, signed seed, application adoption and activation are proven.
+Apicurio and LiteLLM include database dependencies and singleton rollout constraints;
+Keycloak includes authentication availability and database dependencies; ingress-nginx
+and GlitchTip use Helm/chart or multiple-role deployment structures; the synthetic MCP
+harness uses Kustomize. Those components require component-specific review of rendering,
+ownership and rollout semantics before they may use this direct lane.
+
 ## Alternatives considered
 
 - **Multi-source Application: manifests from `main`, an `images:` overlay from
