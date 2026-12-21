@@ -1,0 +1,21 @@
+{
+  "component": "presidio-anonymizer",
+  "digest": "sha256:05f925b5cc8ed7dd94ce338348a60ef48f728473e8ef79462f5213f7f1066fa5",
+  "image": "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-presidio-anonymizer",
+  "image_source_sha": "69012d31044bba294366edce040e9ce87b47f7ac",
+  "manifest_sha": "3ef4e735ac6081755d27c37d9f73f34b70003229",
+  "platform": {
+    "generation": [
+      857,
+      1
+    ],
+    "high_water": [
+      857,
+      1
+    ],
+    "rollback_scan": null,
+    "scan_receipt_sha256": null
+  },
+  "rollback": false,
+  "tag": "2.2.362-69012d31044b-r50765469564-1-n857"
+}
