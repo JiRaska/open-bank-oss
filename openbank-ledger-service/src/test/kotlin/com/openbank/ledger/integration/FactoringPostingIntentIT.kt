@@ -222,6 +222,8 @@ class FactoringPostingIntentIT {
                 val generic = post(key, amount = "5.00", generic = true)
                 assertEquals(201, generic.statusCode)
                 assertEquals(1, journalCount(key))
+                check(!pending.isDone) { "Dedicated request finished before releasing the held intent" }
+                check(hasIntentWaiter(holderPid)) { "Dedicated request no longer waits on the held intent" }
                 pending
             }
             // A 409 here does not mean no money has moved: the old writer already committed.
