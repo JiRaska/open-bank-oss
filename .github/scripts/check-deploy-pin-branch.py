@@ -475,6 +475,9 @@ def pinnable_image(component, files):
                 identity = doc.get("metadata", {})
                 if doc.get("kind") != "Deployment" or identity.get("namespace") != config["namespace"]:
                     raise PinError(f"{component}: platform component contains an unapproved resource")
+                if not any(FLEET_REF.fullmatch(ref) and FLEET_REF.fullmatch(ref).group(1) == image
+                           for _, ref in _doc_images(doc)):
+                    raise PinError(f"{component}: reviewed Deployment has no target image")
                 identities.append(identity.get("name"))
         if sorted(identities) != sorted(config["workloads"]):
             raise PinError(f"{component}: platform workloads differ from reviewed policy")
@@ -868,9 +871,16 @@ def platform_seed_identity(root, rev, component):
     """The seed may only retain the single exact image pair in reviewed main."""
     files = component_files(root, rev, component)
     image = pinnable_image(component, files)
-    ref = re.compile(r"^[ \t-]*image:[ \t]*" + re.escape(image)
-                     + r":([A-Za-z0-9._-]+)@(sha256:[0-9a-f]{64})[ \t]*(?:#.*)?$", re.M)
-    matches = {m.groups() for data in files.values() for m in ref.finditer(data.decode())}
+    ref = re.compile(re.escape(image) + r":([A-Za-z0-9._-]+)@(sha256:[0-9a-f]{64})")
+    matches = set()
+    for name, data in files.items():
+        for declared in parse_images(name, data):
+            if not _mentions_registry(declared):
+                continue
+            match = ref.fullmatch(declared)
+            if match is None:
+                raise PinError(f"{component}: platform seed requires every target image to be digest pinned")
+            matches.add(match.groups())
     if len(matches) != 1:
         raise PinError(f"{component}: platform seed requires one exact digest pin on main")
     tag, digest = next(iter(matches))

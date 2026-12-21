@@ -111,6 +111,23 @@ spec:
     namespace: observability
 """
             write('openbank-infra/gitops/apps/pyrra-runtime.yaml', app)
+            deployment_path = f'{checker.COMPONENTS_DIR}/pyrra/deployments.yaml'
+            baseline_yaml = (root / deployment_path).read_text()
+            write(deployment_path, baseline_yaml.replace(f'image: {image}:{source_tag}@{OLD}',
+                                                         f'image: "{image}:{source_tag}@{OLD}"', 1))
+            quoted_main = commit('quoted exact seed image')
+            self.assertEqual(checker.platform_seed_identity(root, quoted_main, 'pyrra'), (source, source_tag, OLD))
+            write(deployment_path, baseline_yaml.replace(f'image: {image}:{source_tag}@{OLD}',
+                                                         f'image: {image}:{source_tag}', 1))
+            unpinned_main = commit('one unpinned target')
+            with self.assertRaisesRegex(checker.PinError, 'every target image'):
+                checker.platform_seed_identity(root, unpinned_main, 'pyrra')
+            write(deployment_path, baseline_yaml.replace(f'image: {image}:{source_tag}@{OLD}',
+                                                         'image: docker.io/library/busybox:1', 1))
+            missing_main = commit('one Deployment missing target image')
+            with self.assertRaisesRegex(checker.PinError, 'no target image'):
+                checker.platform_seed_identity(root, missing_main, 'pyrra')
+            write(deployment_path, baseline_yaml)
             seed_main = commit('reviewed dormant migration app')
             write('openbank-infra/gitops/apps/pyrra-runtime.yaml', app.replace('targetRevision: main', 'targetRevision: deploy/sandbox').replace(f'path: {checker.COMPONENTS_DIR}/pyrra', 'path: pins/pyrra') + '  syncPolicy:\n    automated: {}\n')
             active_main = commit('reviewed activation')
