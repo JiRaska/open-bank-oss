@@ -330,6 +330,22 @@ if [ "$(jq -c . <<< "$GOT2")" != "[]" ]; then
   exit 1
 fi
 
+# Golden runtime changes must reopen an otherwise current Gradle deployment, while
+# a self-built service pinned to that same commit remains current.
+mkdir -p openbank-infra/docker/golden-runtime
+echo 'v2' > openbank-infra/docker/golden-runtime/HealthProbe.java
+git add -- openbank-infra/docker/golden-runtime/HealthProbe.java
+git commit -qm "golden runtime probe changed"
+RUNTIME_DIFF="$(git diff --name-only "$TIP" HEAD)"
+[ "$RUNTIME_DIFF" = 'openbank-infra/docker/golden-runtime/HealthProbe.java' ] \
+  || fail "golden runtime fixture must change exactly one build input" 'openbank-infra/docker/golden-runtime/HealthProbe.java' "$RUNTIME_DIFF"
+printf 'image: repo/openbank-current-svc:sandbox-%s\nimage: repo/openbank-py-svc:sandbox-%s\n' \
+  "$TIP" "$TIP" > gitops/deploy.yaml
+GOT_RUNTIME="$(RECONCILE_SERVICES='' bash "$PROBE" "$WORK/gitops")"
+WANT_RUNTIME='["openbank-current-svc"]'
+[ "$(sorted "$GOT_RUNTIME")" = "$(sorted "$WANT_RUNTIME")" ] \
+  || fail "golden runtime-only change must lag Gradle but not self-built" "$WANT_RUNTIME" "$GOT_RUNTIME"
+
 echo "PASS: auto-deploy-reconcile-lag.sh — shared-lib known-positive, docs/other-service known-negative, own tests, release marker, non-Gradle, CWD, missing root, cap, fair rotation, allowlist, target-only stale selection/validation, loop-stability"
 
 python3 "${SCRIPT_DIR}/test-deploy-publication-race.py"

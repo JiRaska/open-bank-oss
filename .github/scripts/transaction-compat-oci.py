@@ -198,6 +198,9 @@ def build(control, lane, out):
             require(report_data.get('bomFormat') == 'CycloneDX' and report_data.get('components'),
                     'legacy resolved CycloneDX inventory is missing or empty')
             shutil.copyfile(inventory, out / 'legacy-resolution-inventory.json')
+        golden_oci = temporary / 'golden-oci'
+        run('bash', str(TOOLS / 'build-golden-runtime.sh'),
+            '--platform', 'linux/arm64', '--oci-dir', str(golden_oci))
         run(sys.executable, str(TOOLS / 'verify-image-native-libs.py'), str(quarkus / 'lib'), '--arch', 'arm64')
         port = subprocess.check_output([sys.executable, str(TOOLS / 'service-port.py'), str(native)], text=True).strip()
         require(port.isdecimal() and 0 < int(port) <= 65535, 'invalid worker HTTP port')
@@ -214,6 +217,7 @@ def build(control, lane, out):
         embedded = labels(plan, plan_bytes)
         options = [f'--label={key}={value}' for key, value in embedded.items()]
         run('docker', 'buildx', 'build', '--platform=linux/arm64', '--provenance=false', '--sbom=false',
+            '--build-context', f'openbank-golden-runtime:local=oci-layout://{golden_oci}/runtime',
             '--output', f'type=oci,dest={archive},compression=gzip', *options, str(context))
     manifest = verify_archive(archive, embedded)
     with archive.open('rb') as stream:

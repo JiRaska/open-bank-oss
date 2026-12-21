@@ -37,14 +37,14 @@
 #
 # WHY COMPLETE ROOT MANIFESTS (#4673)
 # A service-subtree comparison cannot see shared Gradle modules, version catalogs, build logic,
-# root build files or the canonical Dockerfile.deploy. The GitHub compare endpoint is not a safe
-# substitute: its changed-file list caps at 300 and can omit every relevant file in a large diff.
+# root build files, the canonical Dockerfile.deploy or its golden runtime inputs. The GitHub
+# compare endpoint is not a safe substitute: its changed-file list caps at 300 and can omit every relevant file in a large diff.
 # The helper reads both immutable commit trees recursively, validates paths/modes/types/object IDs,
 # reconstructs every advertised tree hash, and fails closed on malformed, truncated, missing or
 # over-budget proof. It classifies changes using the same Gradle build-input scope as the asking
 # resolver: own service, its transitive project dependencies, all openbank-libs modules, global
-# Gradle/config/build-logic/root build inputs, and Dockerfile.deploy. Known irrelevant paths follow
-# that policy; unknown paths refuse equivalence. This needs no local history and works in the
+# Gradle/config/build-logic/root build inputs, Dockerfile.deploy and golden runtime inputs.
+# Known irrelevant paths follow that policy; unknown paths refuse equivalence. This needs no local history and works in the
 # caller's fetch-depth-1 checkout.
 #
 # API work is bounded to 30 calls, 12 MiB per root tree, 50,000 entries per tree, 256 KiB per build

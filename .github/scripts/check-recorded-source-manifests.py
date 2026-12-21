@@ -233,7 +233,8 @@ def classify(path: str, svc: str, modules: set[str], all_modules: set[str], excl
     """Return relevant, irrelevant, or unknown under the existing JVM asking scope."""
     if path == svc or path.startswith(svc + "/"):
         return "irrelevant" if is_excluded(path, excludes) else "relevant"
-    if path == ".github/workflows/Dockerfile.deploy":
+    if path in {".github/workflows/Dockerfile.deploy", ".github/scripts/build-golden-runtime.sh",
+                "openbank-infra/docker/golden-runtime"} or path.startswith("openbank-infra/docker/golden-runtime/"):
         return "relevant"
     if "/" not in path:
         return "relevant" if root_file_is_relevant(path) else "irrelevant"
@@ -410,6 +411,11 @@ def self_test() -> int:
         "build logic counts": ("build-logic/build.gradle.kts", "relevant"),
         "root build counts": ("build.gradle.kts", "relevant"),
         "canonical recipe counts": (".github/workflows/Dockerfile.deploy", "relevant"),
+        "golden runtime recipe counts": ("openbank-infra/docker/golden-runtime/Dockerfile", "relevant"),
+        "golden runtime probe counts": ("openbank-infra/docker/golden-runtime/HealthProbe.java", "relevant"),
+        "golden runtime builder counts": (".github/scripts/build-golden-runtime.sh", "relevant"),
+        "other runtime directory excluded": ("openbank-infra/docker/golden-runtime-backup/Dockerfile", "irrelevant"),
+        "other script excluded": (".github/scripts/build-golden-runtime.sh.backup", "irrelevant"),
         "auto-deploy-only remains excluded": (".github/workflows/auto-deploy.yml", "irrelevant"),
         "known docs stay excluded": ("docs/README.md", "irrelevant"),
         "unknown path refuses": ("new-unknown-dir/file", "unknown"),

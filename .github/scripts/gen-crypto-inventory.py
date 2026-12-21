@@ -20,7 +20,8 @@ Rows (every one read from the artefact that configures it):
       policy REPLACES the Gateway-wide one, so it is a real gap, not a formality.
     * cert-manager-certificate — `spec.privateKey.algorithm/size` (absent = cert-manager's
       RSA-2048 default). The certificate key AUTHENTICATES the handshake; CNSA 2.0 wants ML-DSA-87.
-    * jvm-default-named-groups — every Dockerfile `FROM eclipse-temurin:<major>`: services pin no
+    * jvm-default-named-groups — every Dockerfile `FROM eclipse-temurin:<major>` and every
+      `FROM openbank-golden-runtime` (Temurin 25 jlink, ADR-0410): services pin no
       jdk.tls.namedGroups, so the JDK default decides. Measured, not assumed: Temurin 25.0.5's
       SSLContext default named groups start with X25519MLKEM768 (hybrid); JDK 20 offers none.
     * jvm-tls-override — any explicit `jdk.tls.namedGroups`, `quarkus.tls.*protocols|cipher-suites`
@@ -237,11 +238,15 @@ def _openbao_rows(rel: str, text: str) -> list[dict]:
 
 
 _FROM_TEMURIN = re.compile(r"^FROM\s+(?:--platform=\S+\s+)?eclipse-temurin:(\d+)[^\s@]*", re.M)
+_FROM_GOLDEN = re.compile(r"^FROM\s+(?:--platform=\S+\s+)?openbank-golden-runtime(?::\S+)?\s*$", re.M)
 
 
 def _dockerfile_rows(rel: str, text: str) -> list[dict]:
     rows = []
-    for major in sorted({int(m) for m in _FROM_TEMURIN.findall(text)}):
+    majors = {int(m) for m in _FROM_TEMURIN.findall(text)}
+    if _FROM_GOLDEN.search(text):
+        majors.add(25)
+    for major in sorted(majors):
         if major >= JDK_HYBRID_MIN_MAJOR:
             rows.append(_row("key-exchange", "jvm-default-named-groups", rel, f"temurin-{major}",
                              "X25519MLKEM768 first, then x25519/secp256r1/...", "interim-ok",
