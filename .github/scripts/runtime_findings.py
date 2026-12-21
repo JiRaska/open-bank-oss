@@ -3,8 +3,9 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 """Read the ADR-0408 runtime findings export that the vuln-findings CronJob writes.
 
-The file is the same gzip JSON admin-ui mounts from ConfigMap infra-vulns:
-version 1, generatedAt, workloads, delta-coded image findings, rows of
+The private export and bounded admin-UI ConfigMap projection come from the same collector.
+The full version-1 export also carries all-severity IDs and exact scan coverage:
+ generatedAt, workloads, delta-coded image findings, rows of
 (CVE, resource, severity, score, fixedVersion).
 
 A missing, unreadable, empty, future-dated or stale file is not an empty estate.
@@ -65,8 +66,14 @@ def load_snapshot(path: str | Path, now: datetime | None = None) -> tuple[dict[s
     """CVE -> worst finding. Raises FindingsError when the file is not usable."""
     now = now or datetime.now(timezone.utc)
     try:
-        raw = Path(path).read_bytes()
-        doc = json.loads(gzip.decompress(raw))
+        source = Path(path)
+        if source.stat().st_size > 10_000_000:
+            raise FindingsError("findings export exceeds compressed size limit")
+        with gzip.open(source, "rb") as stream:
+            raw = stream.read(50_000_001)
+        if len(raw) > 50_000_000:
+            raise FindingsError("findings export exceeds decompressed size limit")
+        doc = json.loads(raw)
     except (OSError, EOFError, gzip.BadGzipFile, zlib.error, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise FindingsError(f"cannot read findings export: {type(exc).__name__}") from exc
     if not isinstance(doc, dict) or doc.get("version") != 1:
@@ -126,14 +133,16 @@ def load_snapshot(path: str | Path, now: datetime | None = None) -> tuple[dict[s
     all_ids = doc.get("allFindingIds")
     all_ids_valid = (isinstance(all_ids, list) and all(valid_vulnerability_id(item) for item in all_ids)
                      and set(worst).issubset(all_ids))
-    coverage = doc.get("digestCoverage")
+    coverage = doc.get("exactScanCoverage")
     complete = (all_ids_valid and isinstance(coverage, dict) and coverage.get("complete") is True
                 and type(coverage.get("running")) is int and coverage["running"] > 0
                 and coverage.get("scanned") == coverage["running"]
-                and coverage.get("unknownDigest") == 0)
+                and coverage.get("unknownIdentity") == 0)
     try:
         verified_since = _parse_time(coverage.get("oldestReportAt")) if complete else None
-        if verified_since is not None and verified_since > generated:
+        database_since = _parse_time(coverage.get("oldestDatabaseUpdatedAt")) if complete else None
+        if verified_since is not None and (verified_since > generated or database_since > verified_since
+                                           or (now - database_since).total_seconds() > 24 * 60 * 60):
             verified_since = None
     except FindingsError:
         verified_since = None
@@ -224,13 +233,13 @@ def self_test() -> int:
         assert not complete  # legacy exports cannot prove closure
         doc = json.loads(gzip.decompress(path.read_bytes()))
         doc["allFindingIds"] = list(findings) + ["CVE-2026-9000", "GO-2026-9000"]
-        doc["digestCoverage"] = {"running": 2, "scanned": 2, "unknownDigest": 0, "complete": True, "oldestReportAt": fresh}
+        doc["exactScanCoverage"] = {"running": 2, "scanned": 2, "unknownIdentity": 0, "complete": True, "oldestReportAt": fresh, "oldestDatabaseUpdatedAt": fresh}
         path.write_bytes(gzip.compress(json.dumps(doc).encode()))
         assert load_snapshot(path, now)[1] == _parse_time(fresh)
         assert "CVE-2026-9000" in load_snapshot(path, now)[2]
         assert "GO-2026-9000" in load_snapshot(path, now)[2]
         assert not valid_vulnerability_id("invalid whitespace")
-        doc["digestCoverage"]["scanned"] = 1
+        doc["exactScanCoverage"]["scanned"] = 1
         path.write_bytes(gzip.compress(json.dumps(doc).encode()))
         assert not load_snapshot(path, now)[1]
         kev = {"CVE-2026-1002"}

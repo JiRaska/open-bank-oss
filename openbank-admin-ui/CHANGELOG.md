@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.3.5](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.4...admin-ui-v6.3.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** separate full image scan from operator coverage ([#19643](https://github.com/JiRaska/open-bank-oss/issues/19643)) ([b2de476](https://github.com/JiRaska/open-bank-oss/commit/b2de4761e46bc22fa99aa8abf3e051e93a501eea)), closes [#19611](https://github.com/JiRaska/open-bank-oss/issues/19611)
+
 ## [6.3.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.3...admin-ui-v6.3.4) (2026-12-21)
 
 

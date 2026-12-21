@@ -49,6 +49,9 @@ it('renders evidenced remediation times and changes the period without fabricati
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({
     summary: { state: 'ok', counts: { critical: 0, high: 0, medium: 0 }, unrated: 0, kev: { state: 'ok', count: 0 }, suppressedByVex: 0 },
     findings: [], truncated: false, impactAt: null, impactCounts: null, zones: null, actByZone: null,
+    digestCoverage: { running: 10, scanned: 8, unknownDigest: 1, complete: false, observedAt: '2026-12-20T20:00:00Z' },
+    exactScanCoverage: { running: 10, scanned: 2, unknownIdentity: 1, complete: false, cacheAvailable: true,
+      oldestReportAt: null, oldestDatabaseUpdatedAt: null, observedAt: '2026-12-20T20:00:00Z' },
     remediation: { observedAt: '2026-12-20T20:00:00Z',
       '30d': { ...clockWindow, verify: { sampleCount: 1, missingCount: 0, medianSeconds: 4, p95Seconds: 4, maxSeconds: 4 } },
       '90d': clockWindow },
@@ -56,6 +59,10 @@ it('renders evidenced remediation times and changes the period without fabricati
   render(<VulnerabilitiesPage />)
   const region = await screen.findByRole('region', { name: 'Remediation times' })
   const panel = within(region)
+  expect(screen.getByText('Operator digest coverage')).toBeTruthy()
+  expect(screen.getByText('8/10')).toBeTruthy()
+  expect(screen.getByText('Full image and Java scan coverage')).toBeTruthy()
+  expect(screen.getByText('2/10')).toBeTruthy()
   expect(panel.getAllByText('4 s')).toHaveLength(3)
   expect(panel.getAllByText('Not measured').length).toBeGreaterThan(0)
   fireEvent.change(panel.getByLabelText('Period'), { target: { value: '90d' } })

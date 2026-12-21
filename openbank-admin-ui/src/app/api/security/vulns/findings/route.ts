@@ -39,11 +39,11 @@ async function remediationMetrics() {
 
 export async function GET() {
   if (!hasPermission((await auth())?.user?.roles ?? [], 'vulns:detail')) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
-  const [{ summary, findings, impactAt, zones, protection, digestCoverage }, remediation] = await Promise.all([readPosture(), remediationMetrics()])
+  const [{ summary, findings, impactAt, zones, protection, digestCoverage, exactScanCoverage }, remediation] = await Promise.all([readPosture(), remediationMetrics()])
   return NextResponse.json(
     {
       summary, findings: findings.slice(0, MAX_FINDINGS), truncated: findings.length > MAX_FINDINGS,
-      impactAt, impactCounts: impactAt ? countImpact(findings) : null, zones, protection, digestCoverage, remediation,
+      impactAt, impactCounts: impactAt ? countImpact(findings) : null, zones, protection, digestCoverage, exactScanCoverage, remediation,
       actByZone: impactAt ? Object.fromEntries([...ZONE_IDS, 'unplaced' as const].map(z => [z, findings.filter(f => f.impact?.priority === 1 && f.zones.includes(z)).length])) : null,
     },
     { headers: { 'Cache-Control': 'no-store' } },
