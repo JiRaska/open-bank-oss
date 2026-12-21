@@ -18,6 +18,19 @@ variable "kubernetes_version" {
   default = "1.36"
 }
 
+# A scoped maintenance plan can preserve the live log settings while a separate
+# reviewed control-plane logging change remains pending. The default retains
+# the desired security posture and the tripwire requires audit logs.
+variable "eks_cluster_log_types" {
+  type    = list(string)
+  default = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
+
+  validation {
+    condition     = alltrue([for t in ["api", "audit", "authenticator"] : contains(var.eks_cluster_log_types, t)])
+    error_message = "EKS API, audit and authenticator logs must remain enabled."
+  }
+}
+
 # Update alongside the Kubernetes version after checking regional availability.
 # This release includes the AL2023 kernel fix for CVE-2026-98432.
 variable "node_ami_release_version" {

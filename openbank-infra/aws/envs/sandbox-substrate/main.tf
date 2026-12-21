@@ -1,7 +1,7 @@
 locals {
   # EKS control-plane logs exported to CloudWatch. `audit` must stay while the
   # ADR-0361 ServiceAccount tripwire exists (deception.tf precondition).
-  eks_cluster_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
+  eks_cluster_log_types = var.eks_cluster_log_types
 
   # One desired state for both the recorder and its repair automation.
   config_recording_enabled = false
