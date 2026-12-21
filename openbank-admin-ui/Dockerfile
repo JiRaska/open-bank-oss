@@ -348,7 +348,15 @@ ENV BUILD_VERSION=$BUILD_VERSION \
     BUILD_GIT_SHA=$BUILD_GIT_SHA \
     BUILD_DATE=$BUILD_DATE
 
-RUN addgroup -S openbank && adduser -S openbank -G openbank
+# The standalone Next.js server only needs Node. The base image's unused package
+# manager embeds tar and other installation-time libraries. Keep the build stages
+# intact and remove those tools from the final image rather than shipping them.
+RUN rm -rf /usr/local/lib/node_modules/npm /opt/yarn-* \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+ && test ! -d /usr/local/lib/node_modules/npm \
+ && ! command -v npm && ! command -v npx && ! command -v yarn \
+ && node --version \
+ && addgroup -S openbank && adduser -S openbank -G openbank
 
 COPY --from=build /app/public ./public
 COPY --from=build /app/.next/standalone ./
