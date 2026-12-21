@@ -36,6 +36,7 @@ import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
@@ -215,9 +216,9 @@ class FactoringPostingIntentIT {
         insertIntent(FactoringPostingIntent.from(intendedPosting(key)))
         val workers = Executors.newSingleThreadExecutor()
         try {
-            val dedicated = withLockedIntent(key) {
+            val dedicated = withLockedIntent(key) { holderPid ->
                 val pending = workers.submit<Response> { post(key) }
-                waitForIntentLock()
+                waitForIntentLock(holderPid, pending)
                 val generic = post(key, amount = "5.00", generic = true)
                 assertEquals(201, generic.statusCode)
                 assertEquals(1, journalCount(key))
@@ -272,11 +273,11 @@ class FactoringPostingIntentIT {
     }
 
     /** Keep the existing intent row locked until the unfenced generic writer commits. */
-    private fun <T> withLockedIntent(key: String, block: () -> T): T = db.connection.use { holder ->
+    private fun <T> withLockedIntent(key: String, block: (Int) -> T): T = db.connection.use { holder ->
         holder.autoCommit = false
         try {
             lockIntent(holder, key)
-            val result = block()
+            val result = block(backendPid(holder))
             holder.commit()
             result
         } finally {
@@ -293,20 +294,34 @@ class FactoringPostingIntentIT {
         }
     }
 
-    private fun waitForIntentLock() {
+    private fun backendPid(connection: Connection): Int = connection.createStatement().use { statement ->
+        statement.executeQuery("SELECT pg_backend_pid()").use { rows ->
+            check(rows.next())
+            rows.getInt(1)
+        }
+    }
+
+    private fun waitForIntentLock(holderPid: Int, pending: Future<Response>) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
-        while (!hasIntentWaiter()) {
-            check(System.nanoTime() < deadline) { "Dedicated request never reached the intent row lock" }
+        while (!hasIntentWaiter(holderPid)) {
+            check(!pending.isDone) {
+                "Dedicated request completed before taking the intent lock: HTTP ${pending.get().statusCode}"
+            }
+            check(System.nanoTime() < deadline) {
+                "Dedicated request never waited on the held intent (backend $holderPid)"
+            }
             Thread.sleep(100)
         }
     }
 
-    private fun hasIntentWaiter(): Boolean = db.connection.use { connection ->
-        connection.createStatement().use { statement ->
-            statement.executeQuery(
-                "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() " +
-                    "AND wait_event_type='Lock' AND query LIKE '%ledger_factoring_posting_intents%'",
-            ).use { rows ->
+    private fun hasIntentWaiter(holderPid: Int): Boolean = db.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() " +
+                "AND wait_event_type='Lock' AND query LIKE '%ledger_factoring_posting_intents%' " +
+                "AND ? = ANY(pg_blocking_pids(pid))",
+        ).use { statement ->
+            statement.setInt(1, holderPid)
+            statement.executeQuery().use { rows ->
                 check(rows.next())
                 rows.getInt(1) > 0
             }
