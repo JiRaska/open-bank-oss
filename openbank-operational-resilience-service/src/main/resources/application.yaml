@@ -26,6 +26,9 @@ quarkus:
     port: 8085
     root-path: /q
 openbank:
+  authz:
+    opa-pdp-producer:
+      enabled: true
   outbox:
     dispatch-enabled: ${OUTBOX_DISPATCH_ENABLED:true}
 mp:

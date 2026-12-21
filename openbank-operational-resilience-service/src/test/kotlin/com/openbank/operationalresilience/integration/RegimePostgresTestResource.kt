@@ -5,6 +5,8 @@ import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
+import java.security.KeyPairGenerator
+import java.util.Base64
 
 class RegimePostgresTestResource : QuarkusTestResourceLifecycleManager {
     private var postgres: PostgreSQLContainer<*>? = null
@@ -17,6 +19,8 @@ class RegimePostgresTestResource : QuarkusTestResourceLifecycleManager {
         pg.start()
         postgres = pg
         TestInfrastructureEvidence.record("postgres", POSTGRES_IMAGE, "started")
+        val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val encoder = Base64.getEncoder()
         return mapOf(
             "quarkus.datasource.reactive.url" to
                 "vertx-reactive:postgresql://${pg.host}:${pg.firstMappedPort}/resilience_test",
@@ -25,6 +29,11 @@ class RegimePostgresTestResource : QuarkusTestResourceLifecycleManager {
             "quarkus.datasource.password" to pg.password,
             "quarkus.oidc.tenant-enabled" to "false",
             "quarkus.devservices.enabled" to "false",
+            "mp.messaging.outgoing.resilience-events-out.connector" to "smallrye-in-memory",
+            "openbank.outbox.dispatch-enabled" to "false",
+            "openbank.resilience.regime-signing.trusted-public-keys" to
+                "test-key=${encoder.encodeToString(keys.public.encoded)}",
+            "test.regime-signing.private-key" to encoder.encodeToString(keys.private.encoded),
         )
     }
 
