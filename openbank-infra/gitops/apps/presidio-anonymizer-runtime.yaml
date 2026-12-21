@@ -1,4 +1,4 @@
-# ADR-0358: dormant until retained live resource and signed seed are verified.
+# ADR-0358: adopt the exact reviewed seed while retaining the live Deployment.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -10,12 +10,15 @@ spec:
   project: default
   source:
     repoURL: git@github.com:JiRaska/open-bank-oss.git
-    targetRevision: main
-    path: openbank-infra/gitops/components/presidio-anonymizer
+    targetRevision: deploy/sandbox
+    path: pins/presidio-anonymizer
   destination:
     server: https://kubernetes.default.svc
     namespace: ai-platform
   syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
     syncOptions:
       - CreateNamespace=false
       - ServerSideApply=true
