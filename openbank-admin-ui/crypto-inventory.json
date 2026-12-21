@@ -19,7 +19,7 @@
       "unknown-default": 80
     },
     "at-rest": {
-      "compliant": 99,
+      "compliant": 100,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -4263,6 +4263,17 @@
       "kind": "s3-bucket-sse",
       "file": "openbank-infra/aws/envs/sandbox-platform/test-evidence-store.tf",
       "subject": "test_evidence",
+      "algorithm": "AES256",
+      "cnsaStatus": "compliant",
+      "basis": "explicit SSE configuration",
+      "acknowledged": null
+    },
+    {
+      "id": "s3-bucket-sse:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fvuln-findings.tf:vuln_findings",
+      "category": "at-rest",
+      "kind": "s3-bucket-sse",
+      "file": "openbank-infra/aws/envs/sandbox-platform/vuln-findings.tf",
+      "subject": "vuln_findings",
       "algorithm": "AES256",
       "cnsaStatus": "compliant",
       "basis": "explicit SSE configuration",
