@@ -4,6 +4,7 @@ package com.openbank.operationalresilience.infrastructure.security
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.AccessDenied
 import com.openbank.libs.domain.error.ValidationFailure
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.governance.StaffIdentity
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -11,13 +12,14 @@ import io.vertx.mutiny.pgclient.PgPool
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
 /** Internal transaction port. Callers must authenticate and authorize administrators before invocation. */
 @ApplicationScoped
-class EntityGrantAdministration(private val pool: PgPool, private val mapper: ObjectMapper) {
+class EntityGrantAdministration(private val pool: PgPool, private val mapper: ObjectMapper, private val clock: Clock) {
     suspend fun propose(
         actor: StaffIdentity,
         subjectPersonId: String,
@@ -31,7 +33,7 @@ class EntityGrantAdministration(private val pool: PgPool, private val mapper: Ob
         if (requiredFields.any { it.isBlank() } || expiresAt <= validFrom) {
             throw ValidationFailure("Invalid grant proposal")
         }
-        val id = UUID.randomUUID()
+        val id = Ids.newId()
         pool.withTransaction { connection ->
             connection.preparedQuery(
                 """
@@ -43,7 +45,7 @@ class EntityGrantAdministration(private val pool: PgPool, private val mapper: Ob
                 Tuple.tuple().addValue(id).addValue(subjectPersonId).addValue(entityId).addValue(requester)
                     .addValue(validFrom.atOffset(ZoneOffset.UTC)).addValue(expiresAt.atOffset(ZoneOffset.UTC))
                     .addValue(reason),
-            ).flatMap { appendAudit(connection, id, "entity-grant.proposed", requester) }
+            ).flatMap { appendAudit(connection, id, "entity-grant.proposed", actor.account, requester) }
         }.awaitSuspending()
         return id
     }
@@ -55,7 +57,8 @@ class EntityGrantAdministration(private val pool: PgPool, private val mapper: Ob
             connection.preparedQuery(
                 """
                 UPDATE resilience_entity_access_proposals SET state = 'APPROVED', decided_by = $2, decided_at = now()
-                WHERE id = $1 AND state = 'PENDING' AND requested_by <> $2 AND expires_at > statement_timestamp()
+                WHERE id = $1 AND state = 'PENDING' AND requested_by <> $2 AND person_id <> $2
+                  AND expires_at > statement_timestamp()
                 RETURNING person_id, entity_id, requested_by, valid_from, expires_at
                 """.trimIndent(),
             ).execute(Tuple.of(proposalId, approver)).flatMap { rows ->
@@ -72,7 +75,7 @@ class EntityGrantAdministration(private val pool: PgPool, private val mapper: Ob
                         .addValue(row.getString("entity_id")).addValue(row.getString("requested_by"))
                         .addValue(approver).addValue(row.getOffsetDateTime("valid_from"))
                         .addValue(row.getOffsetDateTime("expires_at")).addValue(proposalId.toString()),
-                ).flatMap { appendAudit(connection, proposalId, "entity-grant.approved", approver) }
+                ).flatMap { appendAudit(connection, proposalId, "entity-grant.approved", actor.account, approver) }
             }
         }.awaitSuspending()
     }
@@ -88,19 +91,29 @@ class EntityGrantAdministration(private val pool: PgPool, private val mapper: Ob
                 """.trimIndent(),
             ).execute(Tuple.of(grantId, revoker)).flatMap { rows ->
                 if (rows.rowCount() != 1) return@flatMap Uni.createFrom().failure(AccessDenied())
-                appendAudit(connection, grantId, "entity-grant.revoked", revoker)
+                appendAudit(connection, grantId, "entity-grant.revoked", actor.account, revoker)
             }
         }.awaitSuspending()
     }
 
-    private fun appendAudit(connection: SqlConnection, aggregateId: UUID, type: String, actor: String): Uni<Int> {
-        val eventId = UUID.randomUUID()
+    private fun appendAudit(
+        connection: SqlConnection,
+        aggregateId: UUID,
+        type: String,
+        actor: String,
+        personId: String,
+    ): Uni<Int> {
+        val eventId = Ids.newId()
         val payload = mapper.writeValueAsString(
             mapOf(
+                "schemaVersion" to 1,
                 "eventId" to eventId,
-                "grantId" to aggregateId,
-                "type" to type,
+                "eventType" to type,
+                "aggregateId" to aggregateId,
+                "occurredAt" to clock.instant().toString(),
                 "actor" to actor,
+                "actorPersonId" to personId,
+                "grantId" to aggregateId,
             ),
         )
         return connection.preparedQuery(

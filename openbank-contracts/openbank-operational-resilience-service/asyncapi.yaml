@@ -1,0 +1,67 @@
+asyncapi: 3.0.0
+info:
+  title: Operational resilience events
+  version: 1.0.0
+  description: Reviewed operational resilience changes, dispatched at least once.
+channels:
+  resilienceEvents:
+    address: openbank.operational-resilience.events
+    description: >-
+      Producer is openbank-operational-resilience-service. Consumer is openbank-audit-service,
+      enabled during deployment. Records are keyed by aggregate UUID and sandbox retention is 30 days.
+      Independent audit reconciliation and durable retention are tracked in issue #20063.
+    messages:
+      resilienceEvent:
+        $ref: '#/components/messages/ResilienceEvent'
+operations:
+  publishResilienceEvent:
+    action: send
+    channel: { $ref: '#/channels/resilienceEvents' }
+    messages:
+      - $ref: '#/channels/resilienceEvents/messages/resilienceEvent'
+  ingestResilienceEvent:
+    action: receive
+    channel: { $ref: '#/channels/resilienceEvents' }
+    messages:
+      - $ref: '#/channels/resilienceEvents/messages/resilienceEvent'
+components:
+  messages:
+    ResilienceEvent:
+      name: resilienceEvent
+      contentType: application/json
+      description: Stable event identity and type also travel as Kafka headers.
+      payload:
+        type: object
+        required: [schemaVersion, eventId, eventType, aggregateId, occurredAt, actor, actorPersonId]
+        properties:
+          schemaVersion: { type: integer, const: 1 }
+          eventId: { type: string, format: uuid }
+          eventType:
+            type: string
+            enum: [entity-grant.proposed, entity-grant.approved, entity-grant.revoked, bia.submit, bia.approve, RegimeActivationProposed, RegimeActivationApproved, RegimeActivationExecuted, RegimeEvaluationRecorded]
+          aggregateId: { type: string, format: uuid }
+          occurredAt: { type: string, format: date-time }
+          actor: { type: string, minLength: 1 }
+          actorPersonId: { type: string, minLength: 1 }
+          grantId: { type: string, format: uuid }
+          assessmentId: { type: string, format: uuid }
+          revision: { type: integer, minimum: 1 }
+          entityId: { type: string, minLength: 1 }
+          establishmentId: { type: string, minLength: 1 }
+          action: { type: string }
+          proposal: { type: object }
+          evaluationId: { type: string, format: uuid }
+          scope: { type: object }
+          snapshotId: { type: string }
+          asOf: { type: string }
+          resultHash: { type: string, pattern: '^[0-9a-f]{64}$' }
+          outcomeCount: { type: integer, minimum: 0 }
+        allOf:
+          - if: { properties: { eventType: { enum: [entity-grant.proposed, entity-grant.approved, entity-grant.revoked] } } }
+            then: { required: [grantId] }
+          - if: { properties: { eventType: { enum: [bia.submit, bia.approve] } } }
+            then: { required: [assessmentId, revision, entityId, establishmentId, action] }
+          - if: { properties: { eventType: { enum: [RegimeActivationProposed, RegimeActivationApproved, RegimeActivationExecuted] } } }
+            then: { required: [proposal] }
+          - if: { properties: { eventType: { const: RegimeEvaluationRecorded } } }
+            then: { required: [evaluationId, scope, snapshotId, asOf, resultHash, outcomeCount] }

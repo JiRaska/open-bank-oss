@@ -58,3 +58,18 @@ test_grant_admin_requires_verified_human_and_strong_auth if {
 	machine := object.union(principal, {"service_account": true})
 	not rest.allow with input as object.union(request, {"principal": machine})
 }
+
+test_bia_approve_requires_scope_and_strong_auth if {
+	request := object.union(base, {"action": "operationalResilienceBia.approve"})
+	decision := rest.allow with input as request
+	decision.allow
+	no_scope := object.union(request, {"attributes": {"entity_grant_valid": false}})
+	not rest.allow with input as no_scope
+	no_mfa := object.union(request, {"attributes": {"strong_auth": false}})
+	not rest.allow with input as no_mfa
+}
+
+test_bia_unknown_action_denied if {
+	request := object.union(base, {"action": "operationalResilienceBia.delete"})
+	not rest.allow with input as request
+}

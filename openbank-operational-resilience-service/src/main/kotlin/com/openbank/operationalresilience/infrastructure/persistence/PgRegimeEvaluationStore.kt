@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.libs.domain.error.AccessDenied
 import com.openbank.libs.governance.StaffIdentity
+import com.openbank.libs.util.Hex
 import com.openbank.operationalresilience.application.RecordedRegimeEvaluation
 import com.openbank.operationalresilience.application.RegimeEvaluationPage
 import com.openbank.operationalresilience.application.RegimeEvaluationService
@@ -17,6 +18,7 @@ import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import java.security.MessageDigest
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -91,7 +93,13 @@ class PgRegimeEvaluationStore(
                 "scope" to evaluation.scope,
                 "snapshotId" to evaluation.snapshotId,
                 "asOf" to evaluation.asOf,
-                "outcomes" to evaluation.outcomes,
+                "resultHash" to
+                    Hex.lower(
+                        MessageDigest.getInstance(
+                            "SHA-256",
+                        ).digest(row.getString("result_json").toByteArray(Charsets.UTF_8)),
+                    ),
+                "outcomeCount" to evaluation.outcomes.size,
             ),
         )
     }
