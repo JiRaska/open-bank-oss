@@ -35,3 +35,9 @@ test_weak_auth_denied if {
 	denied := object.union(base, {"attributes": {"strong_auth": false}})
 	not rest.allow with input as denied with data.operational_resilience as grants
 }
+
+test_unprivileged_grantee_denied if {
+	principal := object.union(base.principal, {"roles": ["ROLE_ADMIN"]})
+	denied := object.union(base, {"principal": principal})
+	not rest.allow with input as denied with data.operational_resilience as grants
+}

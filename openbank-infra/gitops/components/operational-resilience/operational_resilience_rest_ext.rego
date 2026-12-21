@@ -52,3 +52,13 @@ allowed_reasons contains "operational-resilience-scoped-approval" if {
 	not principal_is_machine
 	"ROLE_COMPLIANCE" in input.principal.roles
 }
+
+prohibited if {
+	input.action in {"operationalResilienceRegime.publish", "operationalResilienceRegime.approve", "operationalResilienceRegime.activate"}
+	not "ROLE_COMPLIANCE" in input.principal.roles
+}
+
+prohibited if {
+	input.action in {"operationalResilienceRegime.read", "operationalResilienceRegime.evaluate", "operationalResilienceRegime.propose"}
+	count({role | role := input.principal.roles[_]; role in {"ROLE_COMPLIANCE", "ROLE_RISK"}}) == 0
+}
