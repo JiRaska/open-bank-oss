@@ -32,6 +32,8 @@ class PgAssessmentStoreIT {
             "quarkus.oidc.enabled" to "false",
             "quarkus.scheduler.enabled" to "false",
             "openbank.outbox.dispatch-enabled" to "false",
+            "quarkus.devservices.enabled" to "false",
+            "mp.messaging.outgoing.resilience-events-out.connector" to "smallrye-in-memory",
         )
     }
 
