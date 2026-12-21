@@ -17,6 +17,7 @@ import org.hamcrest.CoreMatchers.equalTo
 import org.hamcrest.CoreMatchers.hasItem
 import org.hamcrest.CoreMatchers.notNullValue
 import org.hamcrest.CoreMatchers.nullValue
+import org.hamcrest.Matchers.hasKey
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -92,7 +93,8 @@ class FactoringOverviewApiTest {
         given().get("/receivables?search=$seed&status=FUNDING_PENDING").then().statusCode(200)
             .body("items[0].accounting.status", equalTo("FAILED"))
             .body("items[0].accounting.failure", equalTo("closed day"))
-        given().get("/receivables?search=$seed&status=FUNDED").then()
+        given().get("/receivables?search=$seed&status=FUNDED").then().statusCode(200)
+            .body("items[0]", hasKey("accounting"))
             .body("items[0].accounting", nullValue())
 
         val first = given().get("/receivables?search=$seed&limit=2").then().statusCode(200)

@@ -337,7 +337,7 @@ components:
           type: array
           items:
             type: object
-            required: [receivable]
+            required: [receivable, accounting]
             properties:
               receivable: {$ref: '#/components/schemas/Receivable'}
               accounting:
