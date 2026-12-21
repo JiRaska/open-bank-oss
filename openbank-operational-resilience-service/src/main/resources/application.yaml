@@ -11,6 +11,11 @@ quarkus:
       url: ${POSTGRES_REACTIVE_URL:postgresql://localhost:5432/openbank_operational_resilience}
     jdbc:
       url: ${POSTGRES_JDBC_URL:jdbc:postgresql://localhost:5432/openbank_operational_resilience}
+  oidc:
+    auth-server-url: ${OIDC_URL:http://localhost:8080/realms/openbank}
+    client-id: openbank-services
+    credentials:
+      secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
   flyway:
     migrate-at-start: true
   hibernate-orm:
