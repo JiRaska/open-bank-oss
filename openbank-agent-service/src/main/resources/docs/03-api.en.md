@@ -213,3 +213,7 @@ Tool-free operator chat reserves up to 2,048 output tokens, including model reas
 - A claim older than 10 minutes is treated as abandoned and may be reclaimed (see Operations).
 
 `409` is also returned when the proposal is not APPROVED or is not a security-finding. The emitting principal of a finding (`POST /api/v1/redteam-findings`) is recorded as `metadata.emitted_by`; that same principal cannot approve or reject the proposal on `/api/v1/proposals/{id}/decision` (`409`, segregation of duties).
+
+### Resilience evaluation evidence
+
+`GET /agent/resilience/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/evaluations/{evaluationId}` reads a retained regime evaluation from the operational resilience service. Compliance and risk roles may call it. The downstream service authorizes the caller against the full entity, establishment and arrangement scope. The agent service rejects a response whose scope or evaluation ID differs from the request. This endpoint returns the deterministic source evaluation and does not perform inference.

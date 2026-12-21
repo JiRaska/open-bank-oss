@@ -211,3 +211,7 @@ Operátorský chat bez nástrojů má prostor nejvýše 2 048 výstupních token
 - Zámek starší než 10 minut se považuje za opuštěný a lze jej převzít (viz Provoz).
 
 `409` se vrací také tehdy, když návrh není SCHVÁLENÝ nebo není `security-finding`. Autentizovaný subjekt, který nález vložil (`POST /api/v1/redteam-findings`), se ukládá jako `metadata.emitted_by`; tentýž subjekt nemůže návrh schválit ani zamítnout na `/api/v1/proposals/{id}/decision` (`409`, oddělení povinností).
+
+### Podklady pro posouzení provozní odolnosti
+
+`GET /agent/resilience/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/evaluations/{evaluationId}` čte uložené vyhodnocení regulatorních režimů ze služby provozní odolnosti. Volání je dostupné rolím compliance a risk. Cílová služba ověřuje oprávnění volajícího pro danou entitu, pobočku a smluvní vztah. Agentní služba odmítne odpověď s jiným rozsahem nebo identifikátorem. Endpoint vrací deterministický výsledek zdrojové služby bez modelové inference.
