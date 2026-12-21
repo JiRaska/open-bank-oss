@@ -113,3 +113,43 @@ allowed_reasons contains "operational-resilience-grant-admin" if {
 	"ROLE_ADMIN" in input.principal.roles
 	object.get(input.attributes, "strong_auth", false) == true
 }
+
+bia_action if startswith(input.action, "operationalResilienceBia.")
+
+prohibited if {
+	bia_action
+	not input.action in {"operationalResilienceBia.read", "operationalResilienceBia.create", "operationalResilienceBia.submit", "operationalResilienceBia.approve"}
+}
+
+prohibited if {
+	bia_action
+	not resilience_scoped
+}
+
+prohibited if {
+	bia_action
+	input.principal.type != "HUMAN"
+}
+
+prohibited if {
+	bia_action
+	principal_is_machine
+}
+
+prohibited if {
+	bia_action
+	count({role | role := input.principal.roles[_]; role in {"ROLE_COMPLIANCE", "ROLE_RISK"}}) == 0
+}
+
+prohibited if {
+	input.action == "operationalResilienceBia.approve"
+	object.get(input.attributes, "strong_auth", false) != true
+}
+
+allowed_reasons contains "operational-resilience-scoped-bia" if {
+	bia_action
+	resilience_scoped
+	input.principal.type == "HUMAN"
+	not principal_is_machine
+	count({role | role := input.principal.roles[_]; role in {"ROLE_COMPLIANCE", "ROLE_RISK"}}) > 0
+}
