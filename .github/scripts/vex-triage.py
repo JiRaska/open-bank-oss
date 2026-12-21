@@ -63,8 +63,12 @@ CLOSURE_RESERVE = 8
 MIN_WRITE_INTERVAL_SECONDS = 1.1
 MAX_RATE_RETRIES = 3
 MAX_RATE_WAIT_SECONDS = 300
+RUN_API_DEADLINE_SECONDS = 3600
+KEV_ESCALATION_MARKER = "openbank-kev-escalated-v1"
+CLOSURE_COMMENT_MARKER = "openbank-runtime-closure-v1"
 _write_count = 0
 _last_mutation_attempt = None
+_api_deadline = None
 _deferred = Counter()
 
 # ADR-0279 #11/#13: exploitability beats CVSS for prioritization. A CVE on CISA's KEV
@@ -121,7 +125,10 @@ def rate_delay(error: urllib.error.HTTPError, attempt: int) -> float | None:
     """Retry only responses which prove GitHub rejected the request for rate limits."""
     if error.code not in (403, 429):
         return None
-    message = error.read(8192).decode("utf-8", errors="replace").lower()
+    try:
+        message = error.read(8192).decode("utf-8", errors="replace").lower()
+    finally:
+        error.close()
     headers = error.headers or {}
     retry_after = headers.get("Retry-After")
     exhausted = headers.get("X-RateLimit-Remaining") == "0"
@@ -141,7 +148,7 @@ def rate_delay(error: urllib.error.HTTPError, attempt: int) -> float | None:
     return delay
 
 
-def gh(url: str, method: str = "GET", body: dict | None = None):
+def gh(url: str, method: str = "GET", body: dict | None = None, *, retry_rate_limits: bool = True):
     global _write_count, _last_mutation_attempt
     writing = method in {"POST", "PATCH", "PUT", "DELETE"}
     if writing and _write_count >= MAX_WRITES_PER_RUN:
@@ -164,15 +171,19 @@ def gh(url: str, method: str = "GET", body: dict | None = None):
                 if delay > 0:
                     time.sleep(delay)
             _last_mutation_attempt = time.monotonic()
+        timeout = min(30, _api_deadline - time.monotonic()) if _api_deadline is not None else 30
+        if timeout <= 0:
+            raise RuntimeError("triage API deadline exhausted before request")
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 result = json.loads(r.read() or "{}")
             if writing:
                 _write_count += 1
             return result
         except urllib.error.HTTPError as error:
             delay = rate_delay(error, attempt)
-            if delay is None or attempt == MAX_RATE_RETRIES or delay > MAX_RATE_WAIT_SECONDS:
+            if (not retry_rate_limits or delay is None or attempt == MAX_RATE_RETRIES or delay > MAX_RATE_WAIT_SECONDS
+                    or (_api_deadline is not None and time.monotonic() + delay >= _api_deadline)):
                 raise
             print(f"::warning::GitHub rate limit rejected a triage request; retry in {delay:.0f}s ({attempt + 1}/{MAX_RATE_RETRIES})")
             time.sleep(delay)
@@ -261,7 +272,7 @@ def triage_queue() -> tuple[dict[str, list[str]], bool, dict]:
     """
     res = subprocess.run(
         [sys.executable, ".github/scripts/vex-inventory.py", "--json"],
-        capture_output=True, text=True,
+        capture_output=True, text=True, timeout=600,
     )
     if res.returncode != 0:
         sys.exit(f"vex-inventory failed: {res.stderr.strip()}")
@@ -360,6 +371,15 @@ def open_triage_issues() -> dict[str, dict]:
     return issues
 
 
+def bot_comments(issue: dict) -> list[dict]:
+    """Existing automation comments, newest page first, for resumable issue mutations."""
+    comments = []
+    for page in range((issue.get("comments", 0) + 99) // 100, 0, -1):
+        batch = gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments?per_page=100&page={page}")
+        comments.extend(comment for comment in batch if (comment.get("user") or {}).get("login") == "github-actions[bot]")
+    return comments
+
+
 def escalate_newly_kev(existing: dict[str, dict], kev: dict[str, str], slas: dict[str, int],
                        dry: bool) -> int:
     """Escalate open triage issues whose CVE entered the KEV catalog after the issue opened.
@@ -377,17 +397,21 @@ def escalate_newly_kev(existing: dict[str, dict], kev: dict[str, str], slas: dic
         if dry:
             print(f"[dry-run] would escalate #{issue['number']} ({cve}) — newly KEV-listed")
             continue
-        if not write_allowed("escalation", required=2):
+        recorded = any(KEV_ESCALATION_MARKER in (comment.get("body") or "") for comment in bot_comments(issue))
+        if not write_allowed("escalation", required=1 if recorded else 2):
             continue
         new_labels = sorted((label_names - {f"severity:{s}" for s in slas})
                             | {"kev-listed", "severity:critical"})
+        # Record the stable marker before relabeling. A network failure between
+        # the two writes leaves the issue eligible for a retry without a duplicate comment.
+        if not recorded:
+            gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
+                "body": ("Restricted runtime finding became KEV-listed. The critical SLA applies from the original issue creation date."
+                         if opaque_runtime(cve) else f"⚠️ `{cve}` entered the CISA KEV catalog (actively exploited; CISA due "
+                         f"{kev[cve]}). The critical SLA applies from this issue's creation date. — vex-triage.yml")
+                        + f"\n\n<!-- {KEV_ESCALATION_MARKER} -->"
+            })
         gh(f"{API}/repos/{REPO}/issues/{issue['number']}", "PATCH", {"labels": new_labels})
-        gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
-            "body": ("Restricted runtime finding became KEV-listed. Escalated to critical from the original issue creation date."
-                     if opaque_runtime(cve) else f"⚠️ `{cve}` entered the CISA KEV catalog (actively exploited; CISA due "
-                     f"{kev[cve]}). Escalated to `severity:critical` — the SLA clock now reads "
-                     f"the critical limit from this issue's creation date. — vex-triage.yml")
-        })
         print(f"escalated #{issue['number']} ({cve}) — newly KEV-listed")
         issue["labels"] = [{"name": n} for n in new_labels]
         escalated += 1
@@ -548,13 +572,7 @@ def record_release_disposition(cve: str, issue: dict, inventory: dict, now: date
     dispositions = release_disposition(cve, issue, inventory)
     if dispositions is None:
         return False
-    existing = []
-    if issue.get("comments", 0):
-        comments = max(1, (issue["comments"] + 99) // 100)
-        existing = gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments?per_page=100&page={comments}")
-    for comment in existing:
-        if (comment.get("user") or {}).get("login") != "github-actions[bot]":
-            continue
+    for comment in bot_comments(issue):
         match = re.search(r"<!-- " + RELEASE_DISPOSITION_MARK + r" (\{[^\n]*\}) -->", comment.get("body") or "")
         if match:
             try:
@@ -649,9 +667,10 @@ def verified_summary(days: int = 30) -> dict:
 
 
 def main() -> int:
-    global _write_count, _last_mutation_attempt
+    global _write_count, _last_mutation_attempt, _api_deadline
     _write_count = 0
     _last_mutation_attempt = None
+    _api_deadline = time.monotonic() + RUN_API_DEADLINE_SECONDS
     _deferred.clear()
     if not TOKEN:
         sys.exit("GH_TOKEN/GITHUB_TOKEN required")
@@ -757,17 +776,27 @@ def main() -> int:
         if dry:
             print(f"[dry-run] would close #{issue['number']} ({cve}) — no longer in triage queue")
             continue
-        if not write_allowed("closure", required=2):
+        comments = bot_comments(issue)
+        # After a prior ambiguous comment or close request, reuse only evidence
+        # that still fits the five-minute closure interval, with a minute's margin.
+        close_now = datetime.now(timezone.utc)
+        recorded = (verified_duration({**issue, "closed_at": utc_text(close_now + timedelta(minutes=1))}, comments) is not None
+                    if opaque_runtime(cve) else any(CLOSURE_COMMENT_MARKER in (comment.get("body") or "") for comment in comments))
+        if not write_allowed("closure", required=1 if recorded else 2):
             runtime_marked.add(cve)
             continue
-        gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
-            "body": "This CVE is no longer in the triage queue: it is not "
-                    "`under_investigation` in any component's latest release VEX, and the "
-                    "required runtime evidence no longer reports it with complete digest coverage. "
-                    "Closing automatically. — vex-triage.yml"
-                    + (verified_comment(now, verified_since) if verified_since is not None and opaque_runtime(cve) else "")
-        })
-        gh(f"{API}/repos/{REPO}/issues/{issue['number']}", "PATCH", {"state": "closed"})
+        if not recorded:
+            gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
+                "body": "This CVE is no longer in the triage queue: it is not "
+                        "`under_investigation` in any component's latest release VEX, and the "
+                        "required runtime evidence no longer reports it with complete digest coverage. "
+                        "Closing automatically. — vex-triage.yml"
+                        + f"\n\n<!-- {CLOSURE_COMMENT_MARKER} -->"
+                        + (verified_comment(close_now, verified_since) if verified_since is not None and opaque_runtime(cve) else "")
+            })
+        # A rate-limit rejection here must resume on the next fresh observation,
+        # rather than wait beyond the marker's evidentiary closure interval.
+        gh(f"{API}/repos/{REPO}/issues/{issue['number']}", "PATCH", {"state": "closed"}, retry_rate_limits=False)
         print(f"closed #{issue['number']} ({cve})")
 
     # 3: SLA enforcement on whatever remains open

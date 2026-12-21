@@ -5,9 +5,10 @@
 import importlib.util
 import io
 import os
+import time
 import unittest
 import urllib.error
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -73,7 +74,7 @@ class RuntimeTriageTest(unittest.TestCase):
     def test_rate_rejection_retries_with_requested_delay_and_paces_mutations(self):
         error = urllib.error.HTTPError("https://example.invalid", 429, "rate limited", {"Retry-After": "3"},
                                        io.BytesIO(b'{"message":"secondary rate limit"}'))
-        with patch.multiple(triage, _write_count=0, _last_mutation_attempt=None), \
+        with patch.multiple(triage, _write_count=0, _last_mutation_attempt=None, _api_deadline=None), \
                 patch.object(triage.urllib.request, "urlopen", side_effect=[error, io.BytesIO(b'{}'), io.BytesIO(b'{}')]) as opener, \
                 patch.object(triage.time, "monotonic", side_effect=[0, 3, 3, 3.2, 4.1]), \
                 patch.object(triage.time, "sleep") as slept:
@@ -86,18 +87,73 @@ class RuntimeTriageTest(unittest.TestCase):
 
     def test_non_rate_forbidden_is_not_retried_and_budget_blocks_mutations(self):
         error = urllib.error.HTTPError("https://example.invalid", 403, "Forbidden", {}, io.BytesIO(b'{"message":"forbidden"}'))
-        with patch.multiple(triage, _write_count=0, _last_mutation_attempt=None), \
+        with patch.multiple(triage, _write_count=0, _last_mutation_attempt=None, _api_deadline=None), \
                 patch.object(triage.urllib.request, "urlopen", side_effect=error) as opener, \
                 patch.object(triage.time, "sleep") as slept:
             with self.assertRaises(urllib.error.HTTPError):
                 triage.gh("https://example.invalid", "POST", {})
             opener.assert_called_once()
             slept.assert_not_called()
-        with patch.multiple(triage, _write_count=triage.MAX_WRITES_PER_RUN, _last_mutation_attempt=None), \
+        with patch.multiple(triage, _write_count=triage.MAX_WRITES_PER_RUN, _last_mutation_attempt=None, _api_deadline=None), \
                 patch.object(triage.urllib.request, "urlopen") as opener:
             with self.assertRaisesRegex(RuntimeError, "budget exhausted"):
                 triage.gh("https://example.invalid", "POST", {})
             opener.assert_not_called()
+
+    def test_rate_delay_cannot_overrun_run_api_deadline(self):
+        error = urllib.error.HTTPError("https://example.invalid", 429, "rate limited", {"Retry-After": "120"}, io.BytesIO(b''))
+        with patch.multiple(triage, _write_count=0, _last_mutation_attempt=None, _api_deadline=time.monotonic() + 10), \
+                patch.object(triage.urllib.request, "urlopen", side_effect=error) as opener, \
+                patch.object(triage.time, "sleep") as slept:
+            with self.assertRaises(urllib.error.HTTPError):
+                triage.gh("https://example.invalid", "POST", {})
+            opener.assert_called_once()
+            slept.assert_not_called()
+
+    def test_rate_rejected_closure_patch_does_not_wait(self):
+        error = urllib.error.HTTPError("https://example.invalid", 429, "rate limited", {"Retry-After": "120"}, io.BytesIO(b''))
+        with patch.multiple(triage, _write_count=0, _last_mutation_attempt=None, _api_deadline=None), \
+                patch.object(triage.urllib.request, "urlopen", side_effect=error) as opener, \
+                patch.object(triage.time, "sleep") as slept:
+            with self.assertRaises(urllib.error.HTTPError):
+                triage.gh("https://example.invalid", "PATCH", {"state": "closed"}, retry_rate_limits=False)
+            opener.assert_called_once()
+            slept.assert_not_called()
+
+    def test_kev_escalation_comment_precedes_label_and_is_reused_after_ambiguous_patch(self):
+        cve = "CVE-2000-0001"
+        base = {"number": 1, "labels": [{"name": "severity:high"}], "comments": 0}
+        with patch.multiple(triage, _write_count=0, _last_mutation_attempt=None, _api_deadline=None), patch.object(triage, "gh") as gh:
+            self.assertEqual(triage.escalate_newly_kev({cve: dict(base)}, {cve: "2026-01-01"}, {"critical": 7, "high": 30}, False), 1)
+            self.assertEqual([call.args[1] for call in gh.call_args_list], ["POST", "PATCH"])
+            body = gh.call_args_list[0].args[2]["body"]
+            self.assertIn(triage.KEV_ESCALATION_MARKER, body)
+        comment = {"user": {"login": "github-actions[bot]"}, "body": body}
+        with patch.multiple(triage, _write_count=0, _last_mutation_attempt=None, _api_deadline=None), \
+                patch.object(triage, "gh", side_effect=[[comment], {}]) as gh:
+            self.assertEqual(triage.escalate_newly_kev({cve: {**base, "comments": 1}}, {cve: "2026-01-01"}, {"critical": 7, "high": 30}, False), 1)
+            self.assertEqual(len(gh.call_args_list), 2)
+            self.assertEqual(gh.call_args_list[1].args[1], "PATCH")
+
+    @patch.dict(os.environ, {"RUNTIME_TRIAGE_HMAC_KEY": "synthetic-test-secret-000000000000", "RUNTIME_FINDINGS_REQUIRED": "true"})
+    def test_recent_verified_comment_is_reused_for_resumed_closure(self):
+        ticket = triage.runtime_ticket("CVE-2000-0001")
+        now = datetime.now(timezone.utc)
+        oldest = now - timedelta(minutes=5)
+        verified = now - timedelta(minutes=2)
+        issue = {"number": 1, "created_at": triage.utc_text(now - timedelta(hours=1)), "comments": 1,
+                 "body": triage.RUNTIME_MARK, "labels": [{"name": "severity:high"}]}
+        comment = {"user": {"login": "github-actions[bot]"}, "created_at": triage.utc_text(verified),
+                   "body": triage.verified_comment(verified, oldest)}
+        with patch.multiple(triage, TOKEN="test", triage_queue=lambda: ({}, True, {"with_bundle": [], "cve": {}}),
+                            open_triage_issues=lambda: {ticket: issue}, kev_catalog=lambda: {"CVE-2000-0002": "2026-01-01"},
+                            sla_days=lambda: {"critical": 7, "high": 30},
+                            load_runtime_queue=lambda *_, **__: ({}, oldest, set(), {})), \
+                patch.object(triage, "gh", side_effect=[[comment], {}]) as gh:
+            self.assertEqual(triage.main(), 0)
+            self.assertEqual(len(gh.call_args_list), 2)
+            self.assertEqual(gh.call_args_list[-1].args[1:3], ("PATCH", {"state": "closed"}))
+            self.assertFalse(gh.call_args_list[-1].kwargs["retry_rate_limits"])
 
     @patch.dict(os.environ, {"RUNTIME_TRIAGE_HMAC_KEY": "synthetic-test-secret-000000000000", "RUNTIME_FINDINGS_REQUIRED": "true"})
     def test_budget_reserves_verified_closure_and_resumes_by_opaque_identity(self):
@@ -109,7 +165,7 @@ class RuntimeTriageTest(unittest.TestCase):
         opened = []
         closed = []
 
-        def mutate(url, method="GET", body=None):
+        def mutate(url, method="GET", body=None, **_kwargs):
             triage._write_count += 1
             if method == "POST" and url.endswith("/issues"):
                 key = body["title"].split()[-1]
