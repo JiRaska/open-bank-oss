@@ -55,7 +55,8 @@ class EntityGrantAdministration(private val pool: PgPool, private val mapper: Ob
             connection.preparedQuery(
                 """
                 UPDATE resilience_entity_access_proposals SET state = 'APPROVED', decided_by = $2, decided_at = now()
-                WHERE id = $1 AND state = 'PENDING' AND requested_by <> $2 AND expires_at > statement_timestamp()
+                WHERE id = $1 AND state = 'PENDING' AND requested_by <> $2 AND person_id <> $2
+                  AND expires_at > statement_timestamp()
                 RETURNING person_id, entity_id, requested_by, valid_from, expires_at
                 """.trimIndent(),
             ).execute(Tuple.of(proposalId, approver)).flatMap { rows ->

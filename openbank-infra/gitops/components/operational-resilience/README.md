@@ -8,3 +8,10 @@ Before activation, deliver a signed and attested fast-jar image, a CNPG cluster 
 scoped workload identity and secrets, TLS, a service-specific OPA bundle, restrictive network rules,
 metrics and alerts, a Deployment and Service, and an Argo CD Application. Activate only after the
 service's authenticated API and its authorization tests are complete.
+
+Discovery activation is staged with the component: `admin-ui-discovery.yaml` creates the namespace
+RoleBinding and an optional ConfigMap in the admin-ui namespace. Once both resources are reconciled,
+roll the admin-ui Deployment so its optional `OPENBANK_OPTIONAL_NAMESPACES` environment value is
+loaded. Before the ConfigMap exists, the existing discovery scope is unchanged. Check the discovery
+snapshot is complete and the workload is visible after the rollout. When decommissioning, remove
+that ConfigMap and roll admin-ui before removing the namespace.

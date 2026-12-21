@@ -45,6 +45,9 @@ class EntityGrantAdministrationIT {
         val selfApproval = runCatching { administration.approve(maker, id) }
         assertThat(selfApproval.exceptionOrNull()).isInstanceOf(AccessDenied::class.java)
         assertThat(lookup.isGranted("subject-person", "entity-admin-test")).isFalse()
+        val subject = StaffIdentity("subject-account", "subject-person", true)
+        val subjectApproval = runCatching { administration.approve(subject, id) }
+        assertThat(subjectApproval.exceptionOrNull()).isInstanceOf(AccessDenied::class.java)
         administration.approve(checker, id)
         assertThat(lookup.isGranted("subject-person", "entity-admin-test")).isTrue()
         administration.revoke(checker, id)
