@@ -16,8 +16,8 @@ old and the new control plane before the control plane moves. The same logic app
 operator that talks to the API server (section 2).
 
 Version source of truth: `envs/sandbox-substrate/variables.tf` (`kubernetes_version`), policed by
-`aws/finops/eks-version-lifecycle.json` (ADR-0054). Managed add-ons follow automatically through
-`data.aws_eks_addon_version` keyed on the cluster version, so no add-on pin is edited.
+`aws/finops/eks-version-lifecycle.json` (ADR-0054). The same file pins the managed add-on
+versions and bootstrap node AMI release. Review and update all three together for the target version.
 
 ---
 
@@ -89,7 +89,7 @@ AWS_PROFILE=openbank tofu plan -out=eks.plan
 ```
 
 Expected change set for the version bump: `aws_eks_cluster` version, `aws_eks_node_group.bootstrap`
-version, the six `aws_eks_addon` resources (version resolved at apply time), the OIDC
+version and AMI release, the six `aws_eks_addon` resources (explicit version pins), the OIDC
 thumbprint, and output `cluster_version`. Zero creates, zero destroys. Anything else is drift
 that predates this change (the 2026-10-11 plan also showed the config-recorder lambda,
 GuardDuty runtime feature and config recorder status); apply those separately or use `-target`,
@@ -99,7 +99,8 @@ never as a side effect of the upgrade.
 
 0. **Flip the declared version — first step of the window.** In
    `envs/sandbox-substrate/variables.tf` change `kubernetes_version` from the live version to the
-   target (1.36 to 1.37 here) and update its comment. Merge it as its own PR only once the
+   target (1.36 to 1.37 here), set compatible `eks_addon_versions` and
+   `node_ami_release_version`, and update its comment. Merge it as its own PR only once the
    window is open, then run section 3's plan from that commit. If the window is abandoned,
    revert the PR before anyone else applies the substrate root.
 1. Announce a window. The control-plane update is rolling and the API stays available, but
@@ -118,8 +119,7 @@ never as a side effect of the upgrade.
 
 ## 5. Add-ons
 
-They update inside the same apply (`aws_eks_addon` with `data.aws_eks_addon_version`, which
-picks the default version for the new Kubernetes version). Verify with
+They update inside the same apply using the reviewed `eks_addon_versions` pins. Verify with
 `aws eks describe-addon --cluster-name <name> --addon-name <x> --query addon.addonVersion`
 for vpc-cni, kube-proxy, coredns, eks-pod-identity-agent, eks-node-monitoring-agent,
 aws-ebs-csi-driver, and that `kubectl -n kube-system get ds,deploy` is fully Ready.

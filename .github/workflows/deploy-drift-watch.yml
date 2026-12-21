@@ -36,6 +36,9 @@ on:
     paths:
       - "openbank-infra/gitops/components/**/*.yaml"
       - "openbank-infra/gitops/apps/pyrra-runtime.yaml"
+      - "openbank-infra/gitops/apps/presidio-analyzer-runtime.yaml"
+      - "openbank-infra/gitops/apps/presidio-anonymizer-runtime.yaml"
+      - "openbank-infra/gitops/apps/apicurio-runtime.yaml"
       - ".github/scripts/platform-direct-pin-policy.json"
       - ".github/scripts/check-deploy-drift.py"
       - ".github/scripts/render-sandbox-watch-components.sh"
