@@ -103,6 +103,7 @@ jobs:
           CID=$(docker run -d --network host \
             -e QUARKUS_OIDC_TENANT_ENABLED=false \
             product-catalog:native-ci)
+          trap 'docker logs "$CID" || true; docker stop "$CID" >/dev/null || true' EXIT
           READY=0
           for _ in $(seq 1 120); do
             if curl -sf http://localhost:8085/q/health/ready >/dev/null 2>&1; then
@@ -112,13 +113,22 @@ jobs:
             sleep 0.5
           done
           END=$(date +%s%N)
-          docker logs "$CID" || true
-          docker stop "$CID" >/dev/null || true
-
           if [ "$READY" -ne 1 ]; then
             echo "::error::native image never reported ready within the smoke-test budget"
             exit 1
           fi
+
+          curl -fsS http://localhost:8104/api/v1/info | jq -e '(.service == "openbank-product-catalog") and (.status == "UP") and (.version | type == "string")'
+          ERROR_BODY=$(mktemp)
+          STATUS=$(curl -sS -H 'Accept: application/json' -o "$ERROR_BODY" -w '%{http_code}' http://localhost:8104/api/v1/__warmup-probe)
+          test "$STATUS" = 404
+          jq -e '(.status == 404) and (.code == "NOT_FOUND") and (.traceId | type == "string") and (.timestamp | type == "string")' "$ERROR_BODY"
+          rm -f "$ERROR_BODY"
+          docker stop "$CID" >/dev/null
+          docker logs "$CID" > native-smoke.log 2>&1
+          grep -q 'shutdown quiesce: scheduler: paused' native-smoke.log
+          grep -Eq 'warm-up step json: .*[0-9]+ round-trips' native-smoke.log
+          grep -Eq 'warm-up step datasource: .*select 1 ->' native-smoke.log
 
           ELAPSED_MS=$(( (END - START) / 1000000 ))
           echo "Cold start (container start -> /q/health/ready): ${ELAPSED_MS} ms"
