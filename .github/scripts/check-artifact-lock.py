@@ -121,7 +121,7 @@ def helm_updates_only(base_text: str, head_text: str) -> bool:
         if len(base["artifacts"]) != len(head["artifacts"]):
             return False
         changed = False
-        for old, new in zip(base["artifacts"], head["artifacts"]):
+        for old, new in zip(base["artifacts"], head["artifacts"], strict=True):
             if json.dumps(old, sort_keys=True) == json.dumps(new, sort_keys=True):
                 continue
             if (set(old) != {"name", "kind", "version", "repo", "platforms"}
