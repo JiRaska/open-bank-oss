@@ -4,11 +4,11 @@ package openbank.operational_resilience_test
 import data.openbank.rest
 import rego.v1
 
-grants := {"entity_grants": {"person-1": ["entity-1"]}}
+grants := {}
 base := {
 	"principal": {"id": "sub-1", "type": "HUMAN", "service_account": false, "roles": ["ROLE_COMPLIANCE"], "attributes": {"person_id": "person-1"}},
 	"resource": {"type": "operationalResilienceEntity", "id": "entity-1"},
-	"attributes": {"strong_auth": true},
+	"attributes": {"strong_auth": true, "entity_grant_valid": true},
 	"action": "operationalResilienceRegime.activate",
 }
 
@@ -18,12 +18,13 @@ test_scoped_human_activate if {
 }
 
 test_ungranted_entity_denied if {
-	denied := object.union(base, {"resource": {"type": "operationalResilienceEntity", "id": "entity-2"}})
+	denied := object.union(base, {"attributes": {"strong_auth": true, "entity_grant_valid": false}})
 	not rest.allow with input as denied with data.operational_resilience as grants
 }
 
 test_missing_grants_denied if {
-	not rest.allow with input as base with data.operational_resilience as {}
+	denied := object.union(object.remove(base, {"attributes"}), {"attributes": {"strong_auth": true}})
+	not rest.allow with input as denied with data.operational_resilience as {}
 }
 
 test_machine_denied_even_with_role if {
