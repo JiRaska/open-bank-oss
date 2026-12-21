@@ -38,8 +38,10 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -52,6 +54,18 @@ TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
 API = "https://api.github.com"
 LABEL = "vex-triage"
 TITLE_RE = re.compile(r"^VEX triage: (\S+)$")
+
+# GitHub's documented secondary limits include 80 content-generating writes
+# per minute. Leave capacity for urgent escalations, release disposition and
+# verified closure, including when a full sweep first discovers a large queue.
+MAX_WRITES_PER_RUN = 60
+CLOSURE_RESERVE = 8
+MIN_WRITE_INTERVAL_SECONDS = 1.1
+MAX_RATE_RETRIES = 3
+MAX_RATE_WAIT_SECONDS = 300
+_write_count = 0
+_last_mutation_attempt = None
+_deferred = Counter()
 
 # ADR-0279 #11/#13: exploitability beats CVSS for prioritization. A CVE on CISA's KEV
 # catalog is actively exploited in the wild — it is triaged at the CRITICAL SLA whatever
@@ -96,7 +110,42 @@ def sla_days() -> dict[str, int]:
     return out
 
 
+def write_allowed(kind: str, required: int = 1, reserve: int = 0) -> bool:
+    if _write_count + required + reserve <= MAX_WRITES_PER_RUN:
+        return True
+    _deferred[kind] += 1
+    return False
+
+
+def rate_delay(error: urllib.error.HTTPError, attempt: int) -> float | None:
+    """Retry only responses which prove GitHub rejected the request for rate limits."""
+    if error.code not in (403, 429):
+        return None
+    message = error.read(8192).decode("utf-8", errors="replace").lower()
+    headers = error.headers or {}
+    retry_after = headers.get("Retry-After")
+    exhausted = headers.get("X-RateLimit-Remaining") == "0"
+    if not (error.code == 429 or retry_after or exhausted or "secondary rate limit" in message or "abuse detection" in message):
+        return None
+    delay = 60 * (2 ** attempt)
+    if retry_after:
+        try:
+            delay = max(1, float(retry_after))
+        except ValueError:
+            pass
+    if exhausted:
+        try:
+            delay = max(delay, float(headers.get("X-RateLimit-Reset", "0")) - time.time() + 1)
+        except ValueError:
+            pass
+    return delay
+
+
 def gh(url: str, method: str = "GET", body: dict | None = None):
+    global _write_count, _last_mutation_attempt
+    writing = method in {"POST", "PATCH", "PUT", "DELETE"}
+    if writing and _write_count >= MAX_WRITES_PER_RUN:
+        raise RuntimeError("triage write budget exhausted before mutation")
     req = urllib.request.Request(
         url,
         method=method,
@@ -108,8 +157,26 @@ def gh(url: str, method: str = "GET", body: dict | None = None):
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(req) as r:
-        return json.loads(r.read() or "{}")
+    for attempt in range(MAX_RATE_RETRIES + 1):
+        if writing:
+            if _last_mutation_attempt is not None:
+                delay = MIN_WRITE_INTERVAL_SECONDS - (time.monotonic() - _last_mutation_attempt)
+                if delay > 0:
+                    time.sleep(delay)
+            _last_mutation_attempt = time.monotonic()
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                result = json.loads(r.read() or "{}")
+            if writing:
+                _write_count += 1
+            return result
+        except urllib.error.HTTPError as error:
+            delay = rate_delay(error, attempt)
+            if delay is None or attempt == MAX_RATE_RETRIES or delay > MAX_RATE_WAIT_SECONDS:
+                raise
+            print(f"::warning::GitHub rate limit rejected a triage request; retry in {delay:.0f}s ({attempt + 1}/{MAX_RATE_RETRIES})")
+            time.sleep(delay)
+    raise RuntimeError("triage rate retry exhausted")
 
 
 def _cvss31_base_score(vector: str) -> float | None:
@@ -310,6 +377,8 @@ def escalate_newly_kev(existing: dict[str, dict], kev: dict[str, str], slas: dic
         if dry:
             print(f"[dry-run] would escalate #{issue['number']} ({cve}) — newly KEV-listed")
             continue
+        if not write_allowed("escalation", required=2):
+            continue
         new_labels = sorted((label_names - {f"severity:{s}" for s in slas})
                             | {"kev-listed", "severity:critical"})
         gh(f"{API}/repos/{REPO}/issues/{issue['number']}", "PATCH", {"labels": new_labels})
@@ -419,18 +488,20 @@ def kev_only(dry: bool) -> int:
     existing = open_triage_issues()
     runtime, _verified_since, _present, _severity = load_runtime_queue(kev, kev_only=True)
     mapped, kev_tickets = runtime_keys(runtime or {}, existing, {}, kev)
+    escalated = escalate_newly_kev(existing, kev_tickets, sla_days(), dry)
     opened = 0
     if runtime:
         for cve, images in sorted(runtime.items()):
             ticket = mapped[cve]
             if ticket in existing:
                 continue
+            if not dry and not write_allowed("creation"):
+                continue
             open_issue(cve, images, "critical", kev.get(cve), dry, runtime=True, ticket=ticket)
             opened += 1
-    escalated = escalate_newly_kev(existing, kev_tickets, sla_days(), dry)
     print(
         f"vex-triage --kev-only: kev={len(kev)} open_issues={len(existing)} "
-        f"opened={opened} escalated={escalated}"
+        f"opened={opened} escalated={escalated} writes={_write_count} deferred={sum(_deferred.values())}"
     )
     return 0
 
@@ -494,6 +565,8 @@ def record_release_disposition(cve: str, issue: dict, inventory: dict, now: date
     if dry:
         print(f"[dry-run] would record release disposition for #{issue['number']}")
         return True
+    if not write_allowed("release_disposition"):
+        return False
     payload = {"observedAt": utc_text(now), "source": "signed-release-vex", "dispositions": dispositions}
     gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
         "body": "All previously listed released components have a current signed evidence bundle and no unresolved "
@@ -576,6 +649,10 @@ def verified_summary(days: int = 30) -> dict:
 
 
 def main() -> int:
+    global _write_count, _last_mutation_attempt
+    _write_count = 0
+    _last_mutation_attempt = None
+    _deferred.clear()
     if not TOKEN:
         sys.exit("GH_TOKEN/GITHUB_TOKEN required")
     if "--verified-summary" in sys.argv:
@@ -610,6 +687,9 @@ def main() -> int:
     now = datetime.now(timezone.utc)
     failures = 0
 
+    # Existing KEV clocks have first claim on the write budget.
+    escalate_newly_kev(existing, kev_tickets, slas, dry)
+
     # 1+2: ensure an issue per queued CVE
     # First creation on the runtime path must be cheap and urgent. The scanner
     # already resolved severity; avoid hundreds of serial external lookups.
@@ -621,6 +701,8 @@ def main() -> int:
         ticket = mapped.get(cve, cve)
         if ticket in existing:
             continue
+        if not dry and not write_allowed("creation", reserve=CLOSURE_RESERVE):
+            continue
         sev = osv_severity(cve) if cve in release_queue else runtime_severity.get(cve, "high")
         if runtime_severity.get(cve) == "critical":
             sev = "critical"
@@ -631,8 +713,6 @@ def main() -> int:
             sev = "critical"
         open_issue(cve, release_queue.get(cve, comps), sev, kev_due, dry, runtime=cve not in release_queue, ticket=ticket)
 
-    # 2b: escalate issues whose CVE entered the KEV catalog AFTER the issue opened.
-    escalate_newly_kev(existing, kev_tickets, slas, dry)
 
     # Release disposition remains observable while private runtime evidence is incomplete.
     release_dispositioned = {cve for cve, issue in existing.items()
@@ -677,6 +757,9 @@ def main() -> int:
         if dry:
             print(f"[dry-run] would close #{issue['number']} ({cve}) — no longer in triage queue")
             continue
+        if not write_allowed("closure", required=2):
+            runtime_marked.add(cve)
+            continue
         gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
             "body": "This CVE is no longer in the triage queue: it is not "
                     "`under_investigation` in any component's latest release VEX, and the "
@@ -709,7 +792,10 @@ def main() -> int:
         else:
             print(f"in SLA: {cve} (severity:{sev}) {age}d/{limit}d — #{issue['number']}")
 
-    print(f"vex-triage: queue={len(queue)} open_issues={len(existing)} sla_breaches={failures}")
+    print(f"vex-triage: queue={len(queue)} open_issues={len(existing)} sla_breaches={failures} "
+          f"writes={_write_count} deferred={sum(_deferred.values())}")
+    if _deferred:
+        print(f"::notice::Bounded triage write budget deferred work; next run resumes by existing issue identity: {dict(_deferred)}")
     return 1 if failures else 0
 
 

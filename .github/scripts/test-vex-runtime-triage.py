@@ -3,8 +3,10 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 """Regression fixtures for the public lifecycle store and restricted runtime data."""
 import importlib.util
+import io
 import os
 import unittest
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -67,6 +69,74 @@ class RuntimeTriageTest(unittest.TestCase):
             self.assertIn(triage.RELEASE_DISPOSITION_MARK, gh.call_args.args[2]["body"])
             self.assertIn("remediation obligation", gh.call_args.args[2]["body"])
             self.assertEqual(gh.call_args.args[1], "POST")
+
+    def test_rate_rejection_retries_with_requested_delay_and_paces_mutations(self):
+        error = urllib.error.HTTPError("https://example.invalid", 429, "rate limited", {"Retry-After": "3"},
+                                       io.BytesIO(b'{"message":"secondary rate limit"}'))
+        with patch.multiple(triage, _write_count=0, _last_mutation_attempt=None), \
+                patch.object(triage.urllib.request, "urlopen", side_effect=[error, io.BytesIO(b'{}'), io.BytesIO(b'{}')]) as opener, \
+                patch.object(triage.time, "monotonic", side_effect=[0, 3, 3, 3.2, 4.1]), \
+                patch.object(triage.time, "sleep") as slept:
+            self.assertEqual(triage.gh("https://example.invalid", "POST", {}), {})
+            self.assertEqual(triage.gh("https://example.invalid", "PATCH", {}), {})
+            self.assertEqual(opener.call_count, 3)
+            self.assertEqual(triage._write_count, 2)
+            self.assertEqual(slept.call_args_list[0].args, (3,))
+            self.assertAlmostEqual(slept.call_args_list[1].args[0], 0.9)
+
+    def test_non_rate_forbidden_is_not_retried_and_budget_blocks_mutations(self):
+        error = urllib.error.HTTPError("https://example.invalid", 403, "Forbidden", {}, io.BytesIO(b'{"message":"forbidden"}'))
+        with patch.multiple(triage, _write_count=0, _last_mutation_attempt=None), \
+                patch.object(triage.urllib.request, "urlopen", side_effect=error) as opener, \
+                patch.object(triage.time, "sleep") as slept:
+            with self.assertRaises(urllib.error.HTTPError):
+                triage.gh("https://example.invalid", "POST", {})
+            opener.assert_called_once()
+            slept.assert_not_called()
+        with patch.multiple(triage, _write_count=triage.MAX_WRITES_PER_RUN, _last_mutation_attempt=None), \
+                patch.object(triage.urllib.request, "urlopen") as opener:
+            with self.assertRaisesRegex(RuntimeError, "budget exhausted"):
+                triage.gh("https://example.invalid", "POST", {})
+            opener.assert_not_called()
+
+    @patch.dict(os.environ, {"RUNTIME_TRIAGE_HMAC_KEY": "synthetic-test-secret-000000000000", "RUNTIME_FINDINGS_REQUIRED": "true"})
+    def test_budget_reserves_verified_closure_and_resumes_by_opaque_identity(self):
+        urgent, critical, high = ("CVE-2000-0001", "CVE-2000-0002", "CVE-2000-0003")
+        absent = triage.runtime_ticket("CVE-2000-0004")
+        findings = {cve: ["private/example"] for cve in (urgent, critical, high)}
+        now = datetime.now(timezone.utc)
+        issues = {absent: {"number": 1, "body": triage.RUNTIME_MARK, "created_at": "2026-01-01T00:00:00Z", "labels": [{"name": "severity:high"}]}}
+        opened = []
+        closed = []
+
+        def mutate(url, method="GET", body=None):
+            triage._write_count += 1
+            if method == "POST" and url.endswith("/issues"):
+                key = body["title"].split()[-1]
+                self.assertNotIn(key, issues)
+                opened.append(key)
+                issues[key] = {"number": len(issues) + 1, "body": body["body"], "created_at": triage.utc_text(now),
+                               "labels": [{"name": label} for label in body["labels"]]}
+            if method == "PATCH" and body.get("state") == "closed":
+                closed.append(absent)
+                issues.pop(absent)
+            return {}
+
+        with patch.multiple(triage, TOKEN="test", MAX_WRITES_PER_RUN=4, CLOSURE_RESERVE=2,
+                            triage_queue=lambda: ({}, True, {"with_bundle": [], "cve": {}}),
+                            open_triage_issues=lambda: dict(issues), kev_catalog=lambda: {urgent: "2026-01-01"},
+                            sla_days=lambda: {"critical": 7, "high": 30},
+                            load_runtime_queue=lambda *_, **__: (findings, now, set(findings), {urgent: "high", critical: "critical", high: "high"})), \
+                patch.object(triage, "gh", side_effect=mutate):
+            self.assertEqual(triage.main(), 0)
+            self.assertEqual(opened, [triage.runtime_ticket(urgent), triage.runtime_ticket(critical)])
+            self.assertEqual(closed, [absent])
+            self.assertEqual(triage._write_count, 4)
+            self.assertEqual(triage._deferred["creation"], 1)
+            self.assertEqual(triage.main(), 0)
+            self.assertEqual(opened, [triage.runtime_ticket(urgent), triage.runtime_ticket(critical), triage.runtime_ticket(high)])
+            self.assertEqual(triage._write_count, 1)
+            self.assertFalse(triage._deferred)
 
     @patch.dict(os.environ, {"RUNTIME_TRIAGE_HMAC_KEY": "synthetic-test-secret-000000000000", "RUNTIME_FINDINGS_REQUIRED": "true"})
     def test_runtime_queue_prioritizes_kev_then_critical_without_osv_roundtrips(self):
