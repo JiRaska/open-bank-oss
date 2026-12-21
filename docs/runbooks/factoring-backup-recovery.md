@@ -39,9 +39,12 @@ cross-prefix grant in a separate infrastructure change before creating the drill
 recovery identity writes or deletes to the source archive. If a recovery manifest is added to GitOps,
 its permitted reader must also satisfy the backup-prefix-scope gate.
 
-- Use a separate, disposable namespace and database volume with no connection to live accounting
-  workers. Verify the source archive layout before configuring `externalClusters` and set its
-  `barmanObjectStore.serverName` to the actual original Barman server, not the recovery alias.
+- Use a separate, disposable recovery Cluster and database volume in the exact namespace bound to
+  its approved, dedicated restore ServiceAccount. Independently confirm that the identity has been
+  applied before creating the Cluster. Enforce network isolation from live accounting workers, even
+  when the source and recovery Clusters share a namespace. Verify the source archive layout before
+  configuring `externalClusters`. Set `barmanObjectStore.serverName` to the original archive
+  server name.
   The recovery target must follow the completed base backup and be covered by archived WAL.
 - Record a known synthetic committed state after the base backup and an independently distinguishable
   later commit. Restore to a target between them, prove WAL was replayed, and verify that the known
@@ -58,7 +61,8 @@ its permitted reader must also satisfy the backup-prefix-scope gate.
   resolve a mismatch.
 - Record measured recovery time, recovery target, source/target reconciliation results and the
   cleanup result. Preserve evidence in the approved DR record without exporting customer data,
-  credentials or journal identifiers. Dispose only of the independently created drill resources.
+  credentials or journal identifiers. Dispose only of the independently created recovery Cluster
+  and its dedicated resources. Keep the shared namespace and source database intact.
 
 ## Offline PostgreSQL PITR rehearsal
 
