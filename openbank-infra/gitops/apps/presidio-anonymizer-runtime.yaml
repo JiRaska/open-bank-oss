@@ -1,0 +1,21 @@
+# ADR-0358: dormant until retained live resource and signed seed are verified.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: presidio-anonymizer-runtime
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:JiRaska/open-bank-oss.git
+    targetRevision: main
+    path: openbank-infra/gitops/components/presidio-anonymizer
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai-platform
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
