@@ -36,7 +36,7 @@ class ResilienceOutboxDispatcher(
     @Bulkhead(1)
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000)
     @Retry(maxRetries = 2, delay = 200, jitter = 100)
-    @Timeout(30000)
+    @Timeout(DISPATCH_TIMEOUT_MS)
     suspend fun dispatch() {
         if (dispatchEnabled) dispatchScheduledBatch()
     }
@@ -44,6 +44,11 @@ class ResilienceOutboxDispatcher(
     @Bulkhead(OutboxDispatch.SEND_CONCURRENCY)
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000)
     @Retry(maxRetries = 2, delay = 200, jitter = 100)
-    @Timeout(3000)
+    @Timeout(PUBLISH_TIMEOUT_MS)
     override suspend fun publishWithResilience(entry: OutboxEntry) = publisher.publish(entry)
+
+    private companion object {
+        const val DISPATCH_TIMEOUT_MS = 30000L
+        const val PUBLISH_TIMEOUT_MS = 3000L
+    }
 }
