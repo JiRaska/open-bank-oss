@@ -313,6 +313,68 @@ class SupplyChainTest(unittest.TestCase):
         self.assertEqual(pr.returncode, 0, pr.stderr)
         self.assertEqual(len(pr_images), len(catalog))
 
+    def test_platform_direct_selection_supports_independent_reviewed_components(self):
+        workflow = yaml.safe_load((guard.ROOT / '.github/workflows/platform-images.yml').read_text())
+        script = next(step['run'] for step in workflow['jobs']['direct-pin']['steps'] if step.get('id') == 'active')
+        policy = json.loads((guard.ROOT / '.github/scripts/platform-direct-pin-policy.json').read_text())
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            config = root / '.github/scripts/platform-direct-pin-policy.json'
+            config.parent.mkdir(parents=True)
+            apps = root / 'openbank-infra/gitops/apps'; apps.mkdir(parents=True)
+            for component, entry in policy.items():
+                entry['enabled'] = component != 'presidio-anonymizer'
+                app = apps / f"{entry['application']}.yaml"
+                path = 'wrong' if component == 'apicurio-runtime' else component
+                app.write_text(f'    targetRevision: deploy/sandbox\n    path: pins/{path}\n')
+            config.write_text(json.dumps(policy))
+            output = root / 'output'
+            matrix = [{'repo': entry['image']} for entry in policy.values()]
+            result = subprocess.run(['bash', '-c', script], cwd=root, capture_output=True, text=True,
+                                    env={**os.environ, 'BUILD_MATRIX': json.dumps(matrix), 'GITHUB_OUTPUT': str(output)})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = dict(line.split('=', 1) for line in output.read_text().splitlines())
+            self.assertEqual(lines['active'], 'true')
+            self.assertEqual(set(lines['components'].split()), {'pyrra', 'presidio-analyzer'})
+
+    def test_direct_pin_uses_build_name_and_isolates_failed_artifacts(self):
+        workflow = yaml.safe_load((guard.ROOT / '.github/workflows/platform-images.yml').read_text())
+        script = next(step['run'] for step in workflow['jobs']['direct-pin']['steps']
+                      if step.get('name') == 'Verify and write the protected platform pin')
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            config = root / '.github/scripts/platform-direct-pin-policy.json'
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps({
+                'first': {'image': 'repo-first'},
+                'second-runtime': {'image': 'repo-second'},
+                'third': {'image': 'repo-third'},
+            }))
+            artifacts = root / 'platform-direct-pin'
+            artifacts.mkdir()
+            (artifacts / 'first.json').write_text('{"repo":"unexpected"}')
+            (artifacts / 'second.json').write_text(json.dumps({
+                'repo': 'repo-second', 'tag': 'version', 'digest': 'sha256:example',
+                'scanReceiptSha256': 'receipt',
+            }))
+            writer = root / 'deploy-pin-venv/bin/python'
+            writer.parent.mkdir(parents=True)
+            writer.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "$RUNNER_TEMP/writes"\n')
+            writer.chmod(0o755)
+            matrix = [{'name': name, 'repo': f'repo-{name}'} for name in ('first', 'second', 'third')]
+            result = subprocess.run(['bash', '-c', script], cwd=root, capture_output=True, text=True,
+                                    env={**os.environ, 'RUNNER_TEMP': str(root),
+                                         'COMPONENTS': 'first second-runtime third',
+                                         'BUILD_MATRIX': json.dumps(matrix), 'GITHUB_SHA': 'source',
+                                         'GITHUB_SERVER_URL': 'https://github.com',
+                                         'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_RUN_ID': '123'})
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('invalid successful candidate artifact for first', result.stdout)
+            self.assertIn('missing successful candidate artifact for third', result.stdout)
+            writes = (root / 'writes').read_text().splitlines()
+            self.assertEqual(len(writes), 1)
+            self.assertIn('--component second-runtime', writes[0])
+
     def test_platform_image_tag_follows_scan_and_attestation(self):
         workflow = yaml.safe_load((guard.ROOT / '.github/workflows/platform-images.yml').read_text())
         gate_manifest = yaml.safe_load((guard.ROOT / '.github/gates/gates.yaml').read_text())
