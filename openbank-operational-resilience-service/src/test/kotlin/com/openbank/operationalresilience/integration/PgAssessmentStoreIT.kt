@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.operationalresilience.integration
 
+import com.openbank.libs.domain.error.AccessDenied
 import com.openbank.operationalresilience.application.bia.AssessmentAction
 import com.openbank.operationalresilience.application.bia.AssessmentPrincipal
 import com.openbank.operationalresilience.application.bia.AssessmentScope
@@ -10,7 +11,6 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import jakarta.inject.Inject
-import jakarta.ws.rs.ForbiddenException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -101,7 +101,7 @@ class PgAssessmentStoreIT {
         assertEquals(1, submitted.rowVersion)
         val checker = AssessmentPrincipal("checker")
         val approval = submitted.assessment.approve(checker.subject, java.time.Instant.now())
-        assertThrows(ForbiddenException::class.java) {
+        assertThrows(AccessDenied::class.java) {
             runBlocking { store.transition(scope, submitted, approval, checker, AssessmentAction.APPROVE) }
         }
         assertEquals(1, requireNotNull(store.find(scope, assessmentId.toString(), 1)).rowVersion)
