@@ -65,9 +65,18 @@ describe('operational resilience evaluations BFF', () => {
     expect(fetcher).not.toHaveBeenCalled()
     const invalid = JSON.stringify({ snapshotId: 'snapshot', unexpected: true })
     expect((await POST(request('same-origin', invalid))).status).toBe(400)
+    const oversized = new Request(`http://localhost/api/operational-resilience/evaluations?${query}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'content-length': '10', 'sec-fetch-site': 'same-origin' },
+      body: 'x'.repeat(5000),
+    })
+    expect((await POST(oversized)).status).toBe(400)
     const response = await POST(request('same-origin'))
     expect(response.status).toBe(200)
     expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('/regime-evaluations'), expect.objectContaining({ method: 'POST' }))
+    const noLength = new Request(`http://localhost/api/operational-resilience/evaluations?${query}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body,
+    })
+    expect((await POST(noLength)).status).toBe(200)
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ ...item, snapshotId: 'other' }), { status: 200 }))
     expect((await POST(request('same-origin'))).status).toBe(502)
   })

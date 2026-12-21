@@ -83,13 +83,24 @@ export async function POST(request: Request) {
   const scope = parseScope(request)
   const length = request.headers.get('content-length')
   if (!scope.success || !sameOrigin(request) || request.headers.get('content-type')?.split(';')[0] !== 'application/json' ||
-      !length || !/^\d{1,5}$/.test(length) || Number(length) > 4096) {
+      (length !== null && (!/^\d{1,5}$/.test(length) || Number(length) > 4096))) {
     return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
   }
   let body: z.infer<typeof requestSchema>
   try {
-    const text = await request.text()
-    if (Buffer.byteLength(text, 'utf8') > 4096) throw new Error('body too large')
+    const reader = request.body?.getReader()
+    if (!reader) throw new Error('missing body')
+    const chunks: Uint8Array[] = []
+    let total = 0
+    for (;;) {
+      const part = await reader.read()
+      if (part.done) break
+      total += part.value.byteLength
+      if (total > 4096) { await reader.cancel(); throw new Error('body too large') }
+      chunks.push(part.value)
+    }
+    if (length !== null && total !== Number(length)) throw new Error('body length mismatch')
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
     body = requestSchema.parse(JSON.parse(text))
   } catch {
     return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
