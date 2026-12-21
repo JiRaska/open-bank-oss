@@ -1,0 +1,22 @@
+quarkus:
+  application:
+    name: openbank-operational-resilience-service
+  http:
+    port: 8175
+  datasource:
+    db-kind: postgresql
+    username: ${POSTGRES_USER:openbank}
+    password: ${POSTGRES_PASSWORD:CHANGE_ME_LOCAL_DEV_ONLY}
+    reactive:
+      url: ${POSTGRES_REACTIVE_URL:postgresql://localhost:5432/openbank_operational_resilience}
+    jdbc:
+      url: ${POSTGRES_JDBC_URL:jdbc:postgresql://localhost:5432/openbank_operational_resilience}
+  flyway:
+    migrate-at-start: true
+  hibernate-orm:
+    schema-management:
+      strategy: none
+  management:
+    enabled: true
+    port: 8085
+    root-path: /q
