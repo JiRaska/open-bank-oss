@@ -73,3 +73,24 @@ test_bia_unknown_action_denied if {
 	request := object.union(base, {"action": "operationalResilienceBia.delete"})
 	not rest.allow with input as request
 }
+
+test_third_party_roles_scope_and_mfa if {
+	some action in {"approve", "activate", "terminate"}
+	request := object.union(base, {"action": concat("", ["operationalResilienceThirdParty.", action])})
+	decision := rest.allow with input as request
+	decision.allow
+	no_scope := object.union(request, {"attributes": {"entity_grant_valid": false, "strong_auth": true}})
+	not rest.allow with input as no_scope
+	no_mfa := object.union(request, {"attributes": {"entity_grant_valid": true, "strong_auth": false}})
+	not rest.allow with input as no_mfa
+}
+
+test_third_party_rejects_machine_unknown_action_and_unprivileged_role if {
+	request := object.union(base, {"action": "operationalResilienceThirdParty.read"})
+	principal := object.union(base.principal, {"service_account": true})
+	not rest.allow with input as object.union(request, {"principal": principal})
+	unknown := object.union(request, {"action": "operationalResilienceThirdParty.delete"})
+	not rest.allow with input as unknown
+	admin := object.union(base.principal, {"roles": ["ROLE_ADMIN"]})
+	not rest.allow with input as object.union(request, {"principal": admin})
+}
