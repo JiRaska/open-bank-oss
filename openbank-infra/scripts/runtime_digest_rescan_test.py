@@ -77,6 +77,8 @@ class RescanTest(unittest.TestCase):
         valid = rescan.fresh_cache(cache, candidates, now=now + timedelta(seconds=1))
         self.assertEqual(list(valid), [(first, ("linux", "arm64"))])
         self.assertEqual(valid[(first, ("linux", "arm64"))]["instances"], 2)
+        db = rescan.timestamp(seen) + timedelta(microseconds=500000)
+        self.assertEqual(rescan.fresh_cache(cache, candidates, db, now=now + timedelta(seconds=1)), valid)
         self.assertFalse(rescan.fresh_cache(cache, candidates, now + timedelta(hours=1), now=now + timedelta(hours=1)))
         with self.assertRaises(rescan.EvidenceError):
             rescan.export_candidates(findings, now + timedelta(hours=4))
@@ -127,6 +129,20 @@ class RescanTest(unittest.TestCase):
             command = [sys.executable, str(Path(__file__).with_name("runtime-digest-rescan.py")), "--check-cache", "--findings", str(export)]
             self.assertEqual(subprocess.check_output(command, text=True).strip(), "true")
             self.assertEqual(subprocess.check_output(command + ["--cache-input", str(previous)], text=True).strip(), "false")
+
+    def test_retry_rotates_recent_failures_without_losing_priority(self):
+        now = datetime.now(timezone.utc)
+        candidates = [(f"registry.invalid/repo@sha256:{index:064x}", ("linux", "arm64"), 1) for index in range(1, 5)]
+        first, second, third, fourth = candidates
+        attempts = [{"runtimeRef": first[0], "platform": "linux/arm64", "attemptedAt": now.isoformat()},
+                    {"runtimeRef": second[0], "platform": "linux/arm64", "attemptedAt": (now - timedelta(hours=2)).isoformat()},
+                    {"runtimeRef": "registry.invalid/repo@sha256:" + "a" * 64, "platform": "linux/arm64", "attemptedAt": now.isoformat()}]
+        selected, retry = rescan.retry_candidates(candidates, {}, attempts, 2, now)
+        self.assertEqual(selected, [second, third])
+        self.assertEqual(set(retry), {first[:2], second[:2]})
+        selected, retry = rescan.retry_candidates(candidates, {second[:2]: {}, third[:2]: {}, fourth[:2]: {}}, attempts, 2, now)
+        self.assertEqual(selected, [first])
+        self.assertEqual(set(retry), {first[:2]})
 
     def test_private_gzip_rejects_an_oversized_decompressed_object(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -317,6 +317,9 @@ def fresh_cache(cache, candidates, database_updated=None, now=None):
     if cache.get("version") != 1 or not isinstance(cache.get("scans"), list):
         raise EvidenceError("invalid exact scan cache")
     active = {(ref, platform): count for ref, platform, count in candidates}
+    # Cache timestamps have second precision; Trivy may report fractional seconds.
+    if database_updated is not None:
+        database_updated = database_updated.replace(microsecond=0)
     valid = {}
     for item in cache["scans"]:
         if not isinstance(item, dict):
@@ -340,6 +343,28 @@ def fresh_cache(cache, candidates, database_updated=None, now=None):
         if current is None or timestamp(current["scannedAt"]) < scanned:
             valid[(ref, platform)] = {**item, "instances": active[(ref, platform)]}
     return valid
+
+
+def retry_candidates(candidates, valid, failed_attempts, max_images, now):
+    """Keep priority while rotating failed identities out of each new batch."""
+    active = {(ref, platform) for ref, platform, _ in candidates}
+    retry = {}
+    for item in failed_attempts:
+        if not isinstance(item, dict):
+            continue
+        ref, platform = item.get("runtimeRef"), item.get("platform")
+        attempted = timestamp(item.get("attemptedAt"))
+        if not isinstance(ref, str) or not isinstance(platform, str) or not attempted:
+            continue
+        key = ref, tuple(platform.split("/"))
+        if key in active and key not in valid and timedelta(0) <= now - attempted <= MAX_SCAN_AGE:
+            retry[key] = attempted
+    pending = [candidate for candidate in candidates if candidate[:2] not in valid]
+    # Python's stable sort preserves KEV/public/critical ordering within each tier.
+    # Recently failed images retry after never-attempted work, but are eligible
+    # immediately when there is no other work to scan.
+    pending.sort(key=lambda candidate: candidate[:2] in retry and now - retry[candidate[:2]] < timedelta(hours=1))
+    return pending[:max_images], retry
 
 
 def authenticate_registries(candidates, auth_config):
@@ -369,6 +394,7 @@ def scan_batch(candidates, args, cached=None, auth_config=None):
     failures = Counter()
     updated = None
     selected = []
+    retry = {}
     with (args.cache_dir / "batch.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         database_updated = None
@@ -385,9 +411,9 @@ def scan_batch(candidates, args, cached=None, auth_config=None):
                 raise EvidenceError("vulnerability database freshness could not be established")
             database_updated = updated.strftime("%Y-%m-%dT%H:%M:%SZ")
         if cached is not None:
+            attempts = cached.get("failedAttempts") or []
             cached = fresh_cache(cached, candidates, updated if candidates else None)
-            # New digests first; old evidence remains private but cannot suppress a refresh.
-            selected = [candidate for candidate in candidates if (candidate[0], candidate[1]) not in cached][:args.max_images]
+            selected, retry = retry_candidates(candidates, cached, attempts, args.max_images, datetime.now(timezone.utc))
         else:
             selected = candidates[:args.max_images]
         if selected and workers > 1:
@@ -401,17 +427,21 @@ def scan_batch(candidates, args, cached=None, auth_config=None):
         if args.export_cache and selected:
             authenticate_registries(selected, auth_config)
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
-            futures = [executor.submit(scan, *candidate, args.cache_dir, java_preloaded) for candidate in selected]
+            futures = {executor.submit(scan, *candidate, args.cache_dir, java_preloaded): candidate[:2] for candidate in selected}
             for future in concurrent.futures.as_completed(futures):
+                key = futures[future]
                 try:
                     result = future.result()
                     result["databaseUpdatedAt"] = database_updated
                     verified.append(result)
+                    retry.pop(key, None)
                 except EvidenceError as exc:
                     failures[str(exc)] += 1
+                    retry[key] = datetime.now(timezone.utc)
                 except (subprocess.TimeoutExpired, OSError, ValueError):
                     failures["scan timed out or produced unusable evidence"] += 1
-    return verified, failures, selected, cached
+                    retry[key] = datetime.now(timezone.utc)
+    return verified, failures, selected, cached, retry
 
 
 def main():
@@ -456,10 +486,13 @@ def main():
         candidates = export_candidates(findings, datetime.now(timezone.utc), kev)
         cached = read_private_gzip(args.cache_input) if args.cache_input else {"version": 1, "scans": []}
         with tempfile.TemporaryDirectory(prefix="runtime-rescan-auth-") as auth_config:
-            verified, failures, selected, retained = scan_batch(candidates, args, cached, auth_config)
+            verified, failures, selected, retained, retry = scan_batch(candidates, args, cached, auth_config)
         retained.update({(record["runtimeRef"], tuple(record["platform"].split("/"))): record for record in verified})
         evidence = {"version": 1, "generatedAt": utc_now(), "lastDatabaseCheckAt": utc_now(), "sourceObservedAt": findings["generatedAt"],
                     "candidateDigests": len(candidates), "attempted": len(selected), "failed": sum(failures.values()),
+                    "failureReasons": dict(failures),
+                    "failedAttempts": [{"runtimeRef": ref, "platform": "/".join(platform), "attemptedAt": attempted.isoformat()}
+                                       for (ref, platform), attempted in sorted(retry.items())],
                     "scans": sorted(retained.values(), key=lambda item: (item["runtimeRef"], item["platform"]))}
         compressed = gzip.compress(json.dumps(evidence, separators=(",", ":")).encode(), 9)
         if len(compressed) > 10_000_000:
@@ -467,13 +500,15 @@ def main():
         private_output(args.output, compressed)
         print(f"private exact scan cache: {len(retained)}/{len(candidates)} current digest/platform identities verified; "
               f"{len(verified)} new scans, {sum(failures.values())} failed")
+        for reason, count in sorted(failures.items()):
+            print(f"  {count}: {reason}")
         return 1 if failures else 0
     pods = existing_json(args.pods, ["kubectl", "get", "pods", "-A", "-o", "json"])
     nodes = existing_json(args.nodes, ["kubectl", "get", "nodes", "-o", "json"])
     counts, unknown = candidate_counts(pods, nodes, findings)
     candidates = [(ref, platform, count) for (ref, platform), count in counts.most_common()
                   if not args.registry or ref.startswith(args.registry)]
-    verified, failures, selected, _ = scan_batch(candidates, args)
+    verified, failures, selected, _, _ = scan_batch(candidates, args)
     failed = sum(failures.values())
     evidence = {"version": 1, "generatedAt": utc_now(), "unknownRuntimeIdentities": unknown,
                 "candidateDigests": len(candidates), "attempted": len(selected), "failed": failed,
