@@ -51,8 +51,11 @@ on:
       - "openbank-libs/governance/regulatory-obligations.yaml"
       - "openbank-libs/governance/legal-process/*.json"
       # The fast-jar build copies this canonical recipe for every Gradle service,
-      # including services with no per-module Dockerfile.
+      # including services with no per-module Dockerfile. The golden runtime inputs
+      # rebuild the same consumer set.
       - ".github/workflows/Dockerfile.deploy"
+      - ".github/scripts/build-golden-runtime.sh"
+      - "openbank-infra/docker/golden-runtime/**"
       # openbank-libs/src/main no longer holds compiled code (ADR-0122 moved it to
       # openbank-libs-domain / openbank-libs-runtime, both already covered by the
       # openbank-*/src/main/** glob above) — only its build file and Gradle wrapper

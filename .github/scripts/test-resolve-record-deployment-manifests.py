@@ -268,6 +268,7 @@ def main() -> int:
             ("auto-deploy-only", ".github/workflows/auto-deploy.yml", "deliberate CI exclusion", False),
             ("nondependency-gradle-build", "openbank-fx-service/build.gradle.kts", "independent module", False),
             ("nondependency-gradle-main", "openbank-fx-service/src/main/Fx.kt", "independent module source", False),
+            ("other-runtime-directory", "openbank-infra/docker/golden-runtime-backup/Dockerfile", "unrelated", False),
             ("config-outside-build", "openbank-infra/gitops/another.yaml", "infra", False),
         ]
         for name, path, content, _mode in safe_specs:
@@ -292,6 +293,9 @@ def main() -> int:
             ("build-logic", "build-logic/build.gradle.kts", "build logic", False),
             ("root-build", "build.gradle.kts", "root build", False),
             ("runtime-recipe", ".github/workflows/Dockerfile.deploy", "canonical recipe", False),
+            ("golden-runtime-recipe", "openbank-infra/docker/golden-runtime/Dockerfile", "golden recipe", False),
+            ("golden-runtime-probe", "openbank-infra/docker/golden-runtime/HealthProbe.java", "golden probe", False),
+            ("golden-runtime-builder", ".github/scripts/build-golden-runtime.sh", "golden builder", False),
             ("unknown-path", "new-unknown-dir/file.txt", "unclassified top-level path", False),
             ("release-plus-shared", f"{SERVICE}/version.txt", "release metadata", False),
             ("mode-change", "openbank-libs-runtime/src/main/Runtime.kt", "mode change", True),

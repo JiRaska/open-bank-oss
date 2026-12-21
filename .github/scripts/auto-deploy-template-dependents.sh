@@ -4,7 +4,7 @@
 # See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 #
 # The canonical fast-jar Dockerfile is copied into every Gradle service image.
-# A change to that exact recipe must rebuild its consumers, including modules
+# A change to that recipe or its golden runtime inputs must rebuild consumers, including modules
 # without a per-service Dockerfile. Self-built images use their own recipe.
 # Usage: auto-deploy-template-dependents.sh <all-services> <self-built-services>
 # Changed paths arrive on stdin, one per line. Output is one service per line.
@@ -20,14 +20,17 @@ if [[ ${1:-} == --self-test ]]; then
   : > "$fixture/openbank-self/build.gradle.kts"
   all='openbank-a openbank-b openbank-self'
   self='openbank-self'
-  actual="$(cd "$fixture" && printf '%s\n' '.github/workflows/Dockerfile.deploy' \
-    | bash "$script" "$all" "$self")"
-  [[ "$actual" == $'openbank-a\nopenbank-b' ]] || {
-    echo "self-test: canonical recipe must select both Gradle consumers, excluding self-built" >&2
-    exit 1
-  }
+  for input in '.github/workflows/Dockerfile.deploy' '.github/scripts/build-golden-runtime.sh' \
+    'openbank-infra/docker/golden-runtime/Dockerfile' 'openbank-infra/docker/golden-runtime/HealthProbe.java'; do
+    actual="$(cd "$fixture" && printf '%s\n' "$input" | bash "$script" "$all" "$self")"
+    [[ "$actual" == $'openbank-a\nopenbank-b' ]] || {
+      echo "self-test: $input must select both Gradle consumers, excluding self-built" >&2
+      exit 1
+    }
+  done
   for unrelated in '.github/workflows/auto-deploy.yml' 'openbank-a/Dockerfile' \
-    '.github/workflows/Dockerfile.deploy.backup'; do
+    '.github/workflows/Dockerfile.deploy.backup' '.github/scripts/build-golden-runtime.sh.backup' \
+    'openbank-infra/docker/golden-runtime-backup/Dockerfile'; do
     actual="$(cd "$fixture" && printf '%s\n' "$unrelated" | bash "$script" "$all" "$self")"
     [[ -z "$actual" ]] || { echo "self-test: unrelated change selected template consumers" >&2; exit 1; }
   done
@@ -44,7 +47,7 @@ fi
 all_services="${1:?all-services argument required}"
 self_built="${2:?self-built-services argument required}"
 changed="$(cat)"
-if ! grep -qxF '.github/workflows/Dockerfile.deploy' <<< "$changed"; then
+if ! grep -qE '^(\.github/workflows/Dockerfile\.deploy$|\.github/scripts/build-golden-runtime\.sh$|openbank-infra/docker/golden-runtime/)' <<< "$changed"; then
   exit 0
 fi
 
