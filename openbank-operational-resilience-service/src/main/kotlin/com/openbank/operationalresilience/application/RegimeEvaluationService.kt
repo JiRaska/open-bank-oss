@@ -52,8 +52,8 @@ class RegimeEvaluationService(
 ) {
     suspend fun evaluate(scope: EvaluationScope, snapshotId: String): RecordedRegimeEvaluation {
         authorization.requireEvaluate(scope)
-        val snapshot = source.findSnapshot(scope, snapshotId) ?: throw NotFound("Snapshot not found")
-        if (snapshot.scope != scope || snapshot.id != snapshotId) throw NotFound("Snapshot not found")
+        val snapshot = source.findSnapshot(scope, snapshotId)
+            ?.takeIf { it.scope == scope && it.id == snapshotId } ?: throw NotFound("Snapshot not found")
         store.findBySnapshot(scope, snapshotId)?.let {
             if (it.scope != scope || it.snapshotId != snapshotId) throw NotFound("Evaluation not found")
             return it

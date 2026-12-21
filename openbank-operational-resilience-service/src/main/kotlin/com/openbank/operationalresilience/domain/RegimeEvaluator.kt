@@ -107,11 +107,7 @@ class RegimeEvaluator(
         activation: RegimeActivation,
     ): RegimeOutcome {
         val artifact = activation.artifact
-        if (artifact.artifactType != RegimePack.ARTIFACT_TYPE ||
-            artifact.schemaRef != RegimePack.SCHEMA_REF ||
-            artifact.payload.regimeId != regime ||
-            artifact.approvalPolicy.isNullOrBlank()
-        ) {
+        if (!matchesIdentity(artifact, regime) || artifact.approvalPolicy.isNullOrBlank()) {
             return review(regime, snapshot, ApplicabilityReason.INVALID_ARTIFACT)
         }
         val verification = GovernedArtifactVerifier.verifyNewPublication(
@@ -126,6 +122,16 @@ class RegimeEvaluator(
                 artifactRefusalCode = verification.reason.code,
             )
         }
+        return evaluateFacts(regime, snapshot, activation)
+    }
+
+    private fun matchesIdentity(artifact: GovernedArtifact<RegimePack>, regime: String): Boolean =
+        artifact.artifactType == RegimePack.ARTIFACT_TYPE &&
+            artifact.schemaRef == RegimePack.SCHEMA_REF &&
+            artifact.payload.regimeId == regime
+
+    private fun evaluateFacts(regime: String, snapshot: ScopeSnapshot, activation: RegimeActivation): RegimeOutcome {
+        val artifact = activation.artifact
         val dimensions = artifact.payload.scope.map { it.dimension }.sortedBy { it.name }
         val missing = dimensions.filter { snapshot.facts[it] == null || snapshot.facts[it] == ScopeFact.Unknown }
         val conflicts = dimensions.filter { snapshot.facts[it] == ScopeFact.Conflicting }

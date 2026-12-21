@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.openbank.operationalresilience.integration
+
+import com.openbank.operationalresilience.application.RecordedRegimeEvaluation
+import com.openbank.operationalresilience.domain.Applicability
+import com.openbank.operationalresilience.domain.ApplicabilityReason
+import com.openbank.operationalresilience.domain.EvaluationScope
+import com.openbank.operationalresilience.domain.RegimeOutcome
+import com.openbank.operationalresilience.infrastructure.persistence.PgRegimeEvaluationStore
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.junit.QuarkusTest
+import jakarta.inject.Inject
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import java.time.Instant
+import java.util.UUID
+
+@QuarkusTest
+@QuarkusTestResource(RegimePostgresTestResource::class, restrictToAnnotatedClass = true)
+class PgRegimeEvaluationStoreIT {
+    @Inject
+    lateinit var store: PgRegimeEvaluationStore
+
+    @Test
+    fun `concurrent retries retain one immutable record and reads enforce full scope`(): Unit = runBlocking {
+        val scope = EvaluationScope("entity-${UUID.randomUUID()}", "establishment-1", "arrangement-1")
+        val snapshot = "snapshot-1"
+        val asOf = Instant.parse("2030-07-01T00:00:00Z")
+        val outcome = RegimeOutcome(
+            "synthetic-regime",
+            snapshot,
+            asOf,
+            Applicability.REVIEW_REQUIRED,
+            ApplicabilityReason.NO_ACTIVATION,
+        )
+        val first = RecordedRegimeEvaluation(UUID.randomUUID(), scope, snapshot, asOf, listOf(outcome))
+        val second = first.copy(id = UUID.randomUUID())
+        val results = listOf(first, second).map { record -> async { store.appendOrFind(record) } }.awaitAll()
+        val retained = results.first()
+        assertEquals(retained, results.last())
+        assertEquals(retained, store.findBySnapshot(scope, snapshot))
+        assertEquals(retained, store.find(scope, retained.id))
+        assertNull(store.find(scope.copy(entityId = "other"), retained.id))
+        assertNull(store.findBySnapshot(scope.copy(arrangementId = "other"), snapshot))
+    }
+}
