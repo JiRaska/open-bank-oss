@@ -1186,7 +1186,11 @@ class ResolveReconcileSourceTest(unittest.TestCase):
                 cwd=cwd, check=True, capture_output=True, text=True,
             ).stdout.strip()
 
-        with tempfile.TemporaryDirectory() as tmp:
+        # run-gates supplies a private GIT_INDEX_FILE for the checkout. The fixture
+        # must neither stage into that index nor read its objects through the comparator.
+        fixture_env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        fixture_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, fixture_env, clear=True):
             git("init", "-q", ".", cwd=tmp)
             runtime_dir = "openbank-infra/docker/golden-runtime"
             dirs = MODULE._global_input_dirs()
