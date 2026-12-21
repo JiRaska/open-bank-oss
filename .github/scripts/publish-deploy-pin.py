@@ -42,7 +42,7 @@ spec.loader.exec_module(pins)
 
 BRANCH = "deploy/sandbox"
 # The workflows that legitimately write a pin; named in the commit body as the writer.
-WRITERS = ("admin-ui-deploy.yml", "admin-ui-repin.yml")
+WRITERS = ("admin-ui-deploy.yml", "admin-ui-repin.yml", "platform-images.yml", "platform-repin.yml")
 MUTATION = """
 mutation($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid signature { isValid state } } }
@@ -140,6 +140,93 @@ def seed_image(component, main_sha):
     return source, tag, digest
 
 
+def verified_envelopes(raw):
+    """Cosign v2 can emit JSON arrays or newline-delimited objects."""
+    decoder = json.JSONDecoder()
+    result = []
+    while raw.strip():
+        value, end = decoder.raw_decode(raw.lstrip())
+        raw = raw.lstrip()[end:]
+        result.extend(value if isinstance(value, list) else [value])
+    return result
+
+
+def verify_platform_image(component, source, tag, digest, receipt_hash, repository):
+    """Registry identity and independently verified signature/SBOM/SLSA plus fresh scan."""
+    image = f"{pins.REGISTRY}/{pins.platform.COMPONENTS[component]['image']}"
+    subprocess.run(["bash", str(HERE / "verify-pinned-image.sh"), image, tag, digest], check=True)
+    binary = str(Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "cosign2")
+    ref = f"{image}@{digest}"
+    def envelopes(kind):
+        raw = subprocess.check_output([binary, "verify-attestation", "--key", "awskms:///alias/openbank-cosign-signing",
+                                       "--type", kind, ref], text=True, timeout=100)
+        return verified_envelopes(raw)
+    identity = pins.platform.tag_identity(tag, source)
+    invocation = f"https://github.com/{repository}/actions/runs/{identity['run']}/attempts/{identity['attempt']}"
+    uri = f"git+https://github.com/{repository}"
+    verified = False
+    for envelope in envelopes("slsaprovenance"):
+        statement = json.loads(base64.b64decode(envelope["payload"]))
+        predicate = statement.get("predicate", {})
+        metadata = predicate.get("metadata", {})
+        config = predicate.get("invocation", {}).get("configSource", {})
+        if (statement.get("predicateType") == "https://slsa.dev/provenance/v0.2"
+                and any(subject.get("digest", {}).get("sha256") == digest.removeprefix("sha256:")
+                        for subject in statement.get("subject", []))
+                and (metadata.get("buildInvocationID") or metadata.get("buildInvocationId")) == invocation
+                and config.get("uri") == uri and config.get("entryPoint") == pins.platform.WORKFLOW
+                and config.get("digest", {}).get("sha1") == source
+                and any(material.get("uri") == uri and material.get("digest", {}).get("sha1") == source
+                        for material in predicate.get("materials", []))):
+            verified = True
+            break
+    pins.platform.require(verified, "no verified SLSA provenance binds exact platform source and build run")
+    if receipt_hash is not None:
+        return pins.platform.verify_receipt(envelopes(pins.platform.TYPE), component, source, tag, digest,
+                                            receipt_hash, repository)
+    return None
+
+
+def platform_ordinal(repository, source, tag):
+    identity = pins.platform.tag_identity(tag, source)
+    run = json.loads(subprocess.check_output(["gh", "api", f"repos/{repository}/actions/runs/{identity['run']}"],
+                                             text=True, timeout=30))
+    number = run.get("run_number")
+    pins.platform.require(run.get("id") == int(identity['run']) and run.get("path") == pins.platform.WORKFLOW
+                          and run.get("head_branch") == "main" and run.get("head_sha") == source
+                          and run.get("conclusion") == "success" and run.get("run_attempt", 0) >= int(identity['attempt'])
+                          and type(number) is int and number > 0, "seed tag does not identify a successful trusted main build")
+    return number
+
+
+def historical_platform_pin(parent, component, source, tag, digest):
+    path = f"{pins.PINS_DIR}/{component}/pin.json"
+    for revision in git("rev-list", "--first-parent", parent, "--", path).split():
+        old = pins.read_pin(".", revision, component)
+        if old and (old["image_source_sha"], old["tag"], old["digest"]) == (source, tag, digest):
+            return old["platform"]
+    raise pins.PinError("rollback target was never pinned on deploy/sandbox")
+
+
+def platform_metadata(args, current, parent, source, tag, digest, repository):
+    """Re-evaluated for every CAS retry against the current protected pin."""
+    if args.mode == "repin" or current and digest == current["digest"] and args.mode == "deploy":
+        return current["platform"]
+    if args.mode == "seed":
+        ordinal = platform_ordinal(repository, source, tag)
+        verify_platform_image(args.component, source, tag, digest, None, repository)
+        return pins.platform.metadata(tag, source, ordinal, None)
+    if args.mode == "rollback":
+        previous = historical_platform_pin(parent, args.component, source, tag, digest)
+        verify_platform_image(args.component, source, tag, digest, None, repository)
+        return pins.platform.metadata(tag, source, previous["generation"][0], previous["scan_receipt_sha256"],
+                                      current["platform"]["high_water"])
+    if not current or not args.scan_receipt_sha256:
+        raise pins.PinError("direct platform deployment requires existing seed and signed scan receipt")
+    ordinal = verify_platform_image(args.component, source, tag, digest, args.scan_receipt_sha256, repository)
+    return pins.platform.metadata(tag, source, ordinal, args.scan_receipt_sha256, current["platform"]["high_water"])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["deploy", "repin", "rollback", "seed"])
@@ -147,11 +234,17 @@ def main():
     parser.add_argument("--image-source-sha")
     parser.add_argument("--tag")
     parser.add_argument("--digest")
+    parser.add_argument("--scan-receipt-sha256")
     parser.add_argument("--run-url", default="")
     parser.add_argument("--writer", default="admin-ui-deploy.yml", choices=WRITERS,
                         help="workflow named in the commit body as the writer")
     parser.add_argument("--dry-run", action="store_true", help="check the candidate, write nothing")
     args = parser.parse_args()
+    is_platform = args.component in pins.platform.COMPONENTS
+    if is_platform != args.writer.startswith("platform-"):
+        parser.error("writer is not authorized for this component")
+    if is_platform and os.environ.get("GITHUB_REF") != "refs/heads/main":
+        parser.error("platform pin writer runs only from reviewed main")
     token = os.environ.get("DEPLOY_PIN_TOKEN", "")
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     if not args.dry_run and (not token or not repo):
@@ -165,19 +258,28 @@ def main():
         main_sha = git("rev-parse", "origin/main").strip()
         parent = git("rev-parse", f"origin/{BRANCH}").strip()
         current = pins.read_pin(".", parent, args.component)
+        if is_platform and git("diff", "--name-only", "HEAD", "origin/main", "--",
+                               ".github/scripts/platform-direct-pin.py", pins.platform.POLICY_PATH, ".github/scripts/check-deploy-pin-branch.py",
+                               ".github/scripts/publish-deploy-pin.py").strip():
+            print("::error::reviewed platform policy changed; restart this workflow from current main")
+            return 1
         if args.mode == "seed":
             if current is not None:
                 print(f"{args.component} is already pinned on {BRANCH}; seed does nothing")
                 record_outcome("unchanged", f"{args.component}: already pinned; seed wrote nothing")
                 return 0
             try:
-                image_src, tag, digest = seed_image(args.component, main_sha)
+                image_src, tag, digest = (pins.platform_seed_identity(".", main_sha, args.component) if is_platform
+                                          else seed_image(args.component, main_sha))
             except pins.PinError as error:
                 print(f"::error::cannot seed: {error}")
                 return 1
             rollback = False
         elif args.mode == "repin":
             if current is None:
+                if is_platform and not pins.platform_active(".", main_sha, args.component):
+                    record_outcome("unchanged", "platform migration has not seeded a pin yet")
+                    return 0
                 print(f"::error::no pin for {args.component} on {BRANCH} to re-pin")
                 return 1
             image_src, tag, digest, rollback = (current["image_source_sha"], current["tag"],
@@ -189,9 +291,14 @@ def main():
             image_src, tag, digest = args.image_source_sha, args.tag, args.digest
             rollback = args.mode == "rollback"
         try:
-            files = pins.render(".", args.component, main_sha, image_src, tag, digest, rollback)
-        except pins.PinError as error:
-            print(f"::error::cannot render the pin: {error}")
+            extra = None
+            if is_platform:
+                if current is not None and args.mode == "deploy" and digest == current["digest"]:
+                    image_src, tag, rollback = current["image_source_sha"], current["tag"], current["rollback"]
+                extra = platform_metadata(args, current, parent, image_src, tag, digest, repo)
+            files = pins.render(".", args.component, main_sha, image_src, tag, digest, rollback, extra)
+        except (pins.PinError, ValueError, subprocess.SubprocessError) as error:
+            print(f"::error::cannot render or verify the pin: {error}")
             return 1
         candidate, stale = candidate_commit(parent, args.component, files)
         if git("rev-parse", f"{candidate}^{{tree}}") == git("rev-parse", f"{parent}^{{tree}}"):
@@ -211,7 +318,9 @@ def main():
         message = {
             "headline": f"chore({args.component}): {subject} {tag}",
             "body": (f"image_source_sha {image_src}\nmanifest_sha {main_sha}\ndigest {digest}\n"
-                     f"{args.run_url}\n\nADR-0358 deploy pin, written by {args.writer}."),
+                     f"{args.run_url}\n\nADR-0358 deploy pin, written by {args.writer}."
+                     + (f"\nplatform_generation {extra['generation']}\nscan_receipt_sha256 {extra['scan_receipt_sha256']}"
+                        if extra is not None else "")),
         }
         prefix = f"{pins.PINS_DIR}/{args.component}/"
         variables = {"input": {
@@ -224,6 +333,9 @@ def main():
                 "deletions": [{"path": p} for p in stale],
             },
         }}
+        if is_platform and git("ls-remote", "origin", "refs/heads/main").split()[0] != main_sha:
+            print("::notice::main advanced during verification; re-read and re-check policy")
+            continue
         body = graphql(token, MUTATION, variables)
         if body.get("errors"):
             text = json.dumps(body["errors"])

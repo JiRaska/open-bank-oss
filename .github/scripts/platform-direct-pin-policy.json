@@ -1,0 +1,15 @@
+{
+  "pyrra": {
+    "image": "openbank-pyrra",
+    "context": "openbank-infra/docker/pyrra",
+    "version_arg": "PYRRA_VERSION",
+    "approved_version": "v0.10.2",
+    "enabled": false,
+    "application": "pyrra-runtime",
+    "namespace": "observability",
+    "workloads": [
+      "pyrra-api",
+      "pyrra-kubernetes"
+    ]
+  }
+}

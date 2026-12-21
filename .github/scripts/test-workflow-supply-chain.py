@@ -140,6 +140,20 @@ class SupplyChainTest(unittest.TestCase):
             with self.subTest(mutation=mutation):
                 self.assertIn(message, guard.findings(path.name, doc))
 
+    def test_platform_pin_writers_require_main_only_environment(self):
+        for file, job_name in (("platform-images.yml", "direct-pin"), ("platform-repin.yml", "repin")):
+            original = yaml.safe_load((guard.ROOT / ".github/workflows" / file).read_text())
+            self.assertFalse(guard.findings(file, original))
+            for mutation in ("environment", "guard"):
+                doc = copy.deepcopy(original)
+                job = doc["jobs"][job_name]
+                if mutation == "environment":
+                    job.pop("environment")
+                else:
+                    job["steps"].pop(0)
+                with self.subTest(file=file, mutation=mutation):
+                    self.assertTrue(guard.findings(file, doc))
+
     def test_publish_older_pin_is_a_distinct_outcome(self):
         import os
         import tempfile
