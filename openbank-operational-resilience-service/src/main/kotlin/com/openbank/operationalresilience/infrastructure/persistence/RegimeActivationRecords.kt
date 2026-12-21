@@ -20,7 +20,11 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @ApplicationScoped
-class RegimeActivationRecords(private val mapper: ObjectMapper, private val clock: Clock) {
+class RegimeActivationRecords(
+    private val mapper: ObjectMapper,
+    private val clock: Clock,
+    private val outbox: RegimeAuditOutbox,
+) {
     suspend fun validateRollback(conn: SqlConnection, intent: RegimeActivationIntent, prior: UUID) {
         val row = conn.preparedQuery(
             """
@@ -101,26 +105,14 @@ class RegimeActivationRecords(private val mapper: ObjectMapper, private val cloc
         staff: StaffIdentity,
         eventType: String,
     ) {
-        val at = now()
-        val eventId = UUID.randomUUID()
-        val payload = mapper.writeValueAsString(
-            mapOf(
-                "eventId" to eventId,
-                "occurredAt" to at,
-                "proposal" to proposal,
-                "actor" to staff.account,
-            ),
+        outbox.append(
+            conn,
+            UUID.fromString(proposal.proposal.id),
+            eventType,
+            now(),
+            staff,
+            mapOf("proposal" to proposal),
         )
-        conn.preparedQuery(
-            """
-            INSERT INTO operational_resilience_outbox
-                (id,event_id,aggregate_id,event_type,payload,status,created_at,updated_at)
-            VALUES (nextval('operational_resilience_outbox_seq'),$1,$2,$3,$4,'PENDING',$5,$5)
-            """.trimIndent(),
-        ).execute(
-            Tuple.of(eventId, UUID.fromString(proposal.proposal.id), eventType, payload, at.atOffset(ZoneOffset.UTC)),
-        )
-            .awaitSuspending()
     }
 
     fun decodeProposal(row: Row): ActivationProposalRecord =
