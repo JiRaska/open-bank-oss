@@ -36,6 +36,25 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/test-service-build-artifact.py
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.72.0
+      - name: Exercise local OCI exporter and scanner without registry credentials
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d)
+          printf 'FROM scratch\nCOPY marker /marker\n' > "$fixture/Dockerfile"
+          echo 'probe' > "$fixture/marker"
+          docker buildx build --provenance=false --sbom=false \
+            --output "type=oci,dest=$fixture/image.tar,compression=gzip" "$fixture"
+          mkdir "$fixture/layout"
+          tar -xf "$fixture/image.tar" -C "$fixture/layout"
+          test -f "$fixture/layout/index.json"
+          trivy image --input "$fixture/layout" --scanners vuln --format json --output "$fixture/scan.json"
+          test -s "$fixture/scan.json"
 
   oci:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
@@ -59,6 +78,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
       - name: Verify and repackage context fast-jar into a local OCI archive
         id: build
         env:
@@ -77,7 +99,10 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/context-runtime-repackage"
-          trivy image --input context.oci.tar --scanners vuln --format json --output scan.json
+          # Trivy consumes the extracted OCI layout; the build archive remains the bound evidence.
+          scan_layout=$(mktemp -d)
+          tar -xf context.oci.tar -C "$scan_layout"
+          trivy image --input "$scan_layout" --scanners vuln --format json --output scan.json
           python3 - <<'PY'
           import hashlib, json
           from pathlib import Path

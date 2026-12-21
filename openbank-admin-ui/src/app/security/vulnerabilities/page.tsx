@@ -24,12 +24,12 @@ import type { Finding, PostureSummary, Severity } from '@/lib/security/vulnPostu
 import { VulnZoneMap, zoneBarView } from '@/components/security/VulnZones'
 import { ZONE_IDS, type ZoneKey, type ZoneSummary, type ProtectionCoverage } from '@/lib/security/vulnZones'
 import { CLOCKS, type Clock, type Window, type RemediationMetrics } from '@/lib/security/remediationMetrics'
-import type { DigestCoverage } from '@/lib/security/vulnFindingsFile'
+import type { DigestCoverage, ExactScanCoverage } from '@/lib/security/vulnFindingsFile'
 import type { Impact, Verdict } from '@/lib/security/vulnImpact'
 
 type Row = Finding & { impact: Impact | null; zones: ZoneKey[] }
 type ImpactCounts = { act: number; plan: number; verify: number; low: number; notApplicable: number }
-type Payload = { summary: PostureSummary; findings: Row[]; truncated: boolean; impactAt: string | null; impactCounts: ImpactCounts | null; zones: ZoneSummary | null; actByZone: Record<ZoneKey, number> | null; protection?: (ProtectionCoverage & { observedAt: string }) | null; digestCoverage?: (DigestCoverage & { observedAt: string }) | null; remediation?: RemediationMetrics | null }
+type Payload = { summary: PostureSummary; findings: Row[]; truncated: boolean; impactAt: string | null; impactCounts: ImpactCounts | null; zones: ZoneSummary | null; actByZone: Record<ZoneKey, number> | null; protection?: (ProtectionCoverage & { observedAt: string }) | null; digestCoverage?: (DigestCoverage & { observedAt: string }) | null; remediation?: RemediationMetrics | null; exactScanCoverage?: (ExactScanCoverage & { observedAt: string }) | null }
 const VERDICT: Record<Verdict, { cs: string; en: string; tone: Tone }> = {
   affects: { cs: 'Týká se nás', en: 'Affects us', tone: 'danger' },
   conditional: { cs: 'Jen při zapnuté funkci', en: 'Only if a feature is on', tone: 'warning' },
@@ -176,10 +176,22 @@ function Vulnerabilities() {
         <StatCard label={t('Veřejné kritické', 'Public Critical')} tone="danger" value={publicCritical !== undefined ? `${publicBound}${publicCritical}` : t('Neznámé', 'Unknown')} />
         <StatCard label={t('Veřejné vysoké', 'Public High')} tone="warning" value={publicHigh !== undefined ? `${publicBound}${publicHigh}` : t('Neznámé', 'Unknown')} />
         <StatCard label={t('Pokrytí skenu', 'Scan coverage')} value={s.coverage ? `${s.coverage.scanned}/${s.coverage.running}` : t('Neznámé', 'Unknown')} />
-        <StatCard label={t('Pokrytí běžících digestů', 'Running digest coverage')} value={data?.digestCoverage ? `${data.digestCoverage.scanned}/${data.digestCoverage.running}` : t('Neznámé', 'Unknown')} tone={data?.digestCoverage?.complete ? 'success' : 'warning'} />
+        <StatCard label={t('Pokrytí digestů operátorem', 'Operator digest coverage')} value={data?.digestCoverage ? `${data.digestCoverage.scanned}/${data.digestCoverage.running}` : t('Neznámé', 'Unknown')} tone={data?.digestCoverage?.complete ? 'success' : 'warning'} />
+        <StatCard
+          label={t('Pokrytí úplným skenem image a Java', 'Full image and Java scan coverage')}
+          value={data?.exactScanCoverage?.cacheAvailable ? `${data.exactScanCoverage.scanned}/${data.exactScanCoverage.running}` : t('Neznámé', 'Unknown')}
+          tone={data?.exactScanCoverage?.complete ? 'success' : 'warning'}
+        />
         <StatCard label={t('Medián mitigace (30 dní)', 'Median time to mitigate (30d)')} value={duration(data?.remediation?.['30d'].mitigate.medianSeconds ?? null, language)} />
       </div>
       {data?.digestCoverage && <p>{t('Reporty odpovídající přesnému digestu kontejneru', 'Reports matching the exact running container digest')} · {t('Neznámý digest', 'Unknown digest')}: {data.digestCoverage.unknownDigest} · {t('Ověřeno', 'Observed')}: {data.digestCoverage.observedAt}</p>}
+      {data?.exactScanCoverage?.cacheAvailable && <p>
+        {t('Úplný Trivy sken image a Java odpovídající běžícímu digestu a platformě uzlu', 'Full Trivy image and Java scan matching the running digest and node platform')}
+        {' · '}{t('Neznámá identita', 'Unknown identity')}: {data.exactScanCoverage.unknownIdentity}
+        {' · '}{t('Ověřeno', 'Observed')}: {data.exactScanCoverage.observedAt}
+        {data.exactScanCoverage.complete && <> · {t('Nejstarší report', 'Oldest report')}: {data.exactScanCoverage.oldestReportAt}
+          {' · '}{t('Nejstarší databáze CVE', 'Oldest CVE database')}: {data.exactScanCoverage.oldestDatabaseUpdatedAt}</>}
+      </p>}
       <details style={{ marginTop: 16 }}>
         <summary>{t('Ochranné vrstvy a jejich ověření', 'Protection layers and evidence')}</summary>
         <p>{t('Veřejné požadavky mohou procházet vstupní proxy a WAF. Chráněná API vyžadují autentizaci a autorizaci podle daného endpointu. Interní služby podléhají síťové segmentaci.',
