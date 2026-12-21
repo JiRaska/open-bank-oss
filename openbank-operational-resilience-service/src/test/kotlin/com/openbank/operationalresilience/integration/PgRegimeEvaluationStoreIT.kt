@@ -6,6 +6,7 @@ import com.openbank.operationalresilience.domain.Applicability
 import com.openbank.operationalresilience.domain.ApplicabilityReason
 import com.openbank.operationalresilience.domain.EvaluationScope
 import com.openbank.operationalresilience.domain.RegimeOutcome
+import com.openbank.operationalresilience.domain.RequirementConflict
 import com.openbank.operationalresilience.infrastructure.persistence.PgRegimeEvaluationStore
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -34,10 +35,17 @@ class PgRegimeEvaluationStoreIT {
             "synthetic-regime",
             snapshot,
             asOf,
-            Applicability.REVIEW_REQUIRED,
-            ApplicabilityReason.NO_ACTIVATION,
+            Applicability.APPLICABLE,
+            ApplicabilityReason.MATCHED_SCOPE,
+            applicableRequirementIds = listOf("synthetic-regime.review"),
+            requirementConflicts = listOf(RequirementConflict("synthetic-regime.review", "synthetic-other.review")),
         )
-        val first = RecordedRegimeEvaluation(UUID.randomUUID(), scope, snapshot, asOf, listOf(outcome))
+        val other = outcome.copy(
+            regimeId = "synthetic-other",
+            applicableRequirementIds = listOf("synthetic-other.review"),
+            requirementConflicts = emptyList(),
+        )
+        val first = RecordedRegimeEvaluation(UUID.randomUUID(), scope, snapshot, asOf, listOf(outcome, other))
         val second = first.copy(id = UUID.randomUUID())
         val results = listOf(first, second).map { record -> async { store.appendOrFind(record) } }.awaitAll()
         val retained = results.first()

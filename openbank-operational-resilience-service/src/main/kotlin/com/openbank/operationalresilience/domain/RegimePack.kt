@@ -47,11 +47,13 @@ data class RegimeRequirement(
     val nature: ObligationNature,
     val sourceRevisionIds: Set<String>,
     val controlRefs: Set<String>,
+    val conflictsWith: Set<String> = emptySet(),
 ) {
     init {
         require(id.isNotBlank())
         require(sourceRevisionIds.isNotEmpty() && sourceRevisionIds.none(String::isBlank))
         require(controlRefs.isNotEmpty() && controlRefs.none(String::isBlank))
+        require(conflictsWith.none { it.isBlank() || it == id || '.' !in it })
     }
 
     fun canonicalValue(): Map<String, Any> = mapOf(
@@ -59,6 +61,7 @@ data class RegimeRequirement(
         "nature" to nature.name,
         "sourceRevisionIds" to sourceRevisionIds.sorted(),
         "controlRefs" to controlRefs.sorted(),
+        "conflictsWith" to conflictsWith.sorted(),
     )
 }
 
@@ -77,6 +80,7 @@ data class RegimePack(
         require(requirements.isNotEmpty() && requirements.map { it.id }.distinct().size == requirements.size)
         val sourceIds = sources.map { it.id }.toSet()
         require(requirements.all { it.id.startsWith("$regimeId.") && sourceIds.containsAll(it.sourceRevisionIds) })
+        require(requirements.none { requirement -> requirement.conflictsWith.any { it.startsWith("$regimeId.") } })
     }
 
     override fun canonicalValue(): Map<String, Any> = mapOf(

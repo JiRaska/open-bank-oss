@@ -68,6 +68,17 @@ enum class ApplicabilityReason {
 
 data class PackPin(val id: String, val version: Int, val contentHash: String, val envelopeHash: String)
 
+/** A signed requirement declares an incompatibility; both applicable requirements remain visible. */
+data class RequirementConflict(
+    val requirementId: String,
+    val conflictingRequirementId: String,
+    val status: Applicability = Applicability.REVIEW_REQUIRED,
+) {
+    init {
+        require(status == Applicability.REVIEW_REQUIRED)
+    }
+}
+
 data class RegimeOutcome(
     val regimeId: String,
     val snapshotId: String,
@@ -79,6 +90,8 @@ data class RegimeOutcome(
     val conflictingFacts: List<ScopeDimension> = emptyList(),
     val sourceRevisionIds: List<String> = emptyList(),
     val artifactRefusalCode: String? = null,
+    val applicableRequirementIds: List<String> = emptyList(),
+    val requirementConflicts: List<RequirementConflict> = emptyList(),
 )
 
 /** Pure evaluation against explicit immutable facts, activation records and a deterministic signature verifier. */
@@ -90,11 +103,28 @@ class RegimeEvaluator(
         snapshot: ScopeSnapshot,
         candidateRegimes: Set<String>,
         activations: List<RegimeActivation>,
-    ): List<RegimeOutcome> = candidateRegimes.sorted().map { regime ->
+    ): List<RegimeOutcome> {
+        val outcomes = candidateRegimes.sorted().map { regime -> evaluateRegime(regime, snapshot, activations) }
+        val applicableIds = outcomes.flatMap { it.applicableRequirementIds }.toSet()
+        return outcomes.map { outcome ->
+            outcome.copy(
+                requirementConflicts = outcome.requirementConflicts.filter {
+                    it.conflictingRequirementId in
+                        applicableIds
+                },
+            )
+        }
+    }
+
+    private fun evaluateRegime(
+        regime: String,
+        snapshot: ScopeSnapshot,
+        activations: List<RegimeActivation>,
+    ): RegimeOutcome {
         val matching = activations.filter {
             it.scope == snapshot.scope && it.artifact.id == regime && it.isEffectiveAt(snapshot.asOf)
         }
-        when (matching.size) {
+        return when (matching.size) {
             0 -> review(regime, snapshot, ApplicabilityReason.NO_ACTIVATION)
             1 -> evaluateActivation(regime, snapshot, matching.single())
             else -> review(regime, snapshot, ApplicabilityReason.OVERLAPPING_ACTIVATIONS)
@@ -149,6 +179,7 @@ class RegimeEvaluator(
             ApplicabilityReason.OUTSIDE_SCOPE -> Applicability.NOT_APPLICABLE
             else -> Applicability.REVIEW_REQUIRED
         }
+        val applicableRequirements = artifact.payload.requirements.filter { status == Applicability.APPLICABLE }
         return RegimeOutcome(
             regimeId = regime,
             snapshotId = snapshot.id,
@@ -159,6 +190,10 @@ class RegimeEvaluator(
             missingFacts = missing,
             conflictingFacts = conflicts,
             sourceRevisionIds = artifact.payload.sources.map { it.id }.sorted(),
+            applicableRequirementIds = applicableRequirements.map { it.id }.sorted(),
+            requirementConflicts = applicableRequirements.sortedBy { it.id }.flatMap { requirement ->
+                requirement.conflictsWith.sorted().map { conflict -> RequirementConflict(requirement.id, conflict) }
+            },
         )
     }
 

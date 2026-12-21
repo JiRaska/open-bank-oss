@@ -128,7 +128,8 @@
         "id",
         "nature",
         "sourceRevisionIds",
-        "controlRefs"
+        "controlRefs",
+        "conflictsWith"
       ],
       "properties": {
         "id": {
@@ -157,6 +158,16 @@
         "controlRefs": {
           "type": "array",
           "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "conflictsWith": {
+          "type": "array",
           "maxItems": 128,
           "uniqueItems": true,
           "items": {

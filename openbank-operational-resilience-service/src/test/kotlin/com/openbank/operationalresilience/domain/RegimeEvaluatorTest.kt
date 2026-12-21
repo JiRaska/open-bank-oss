@@ -44,6 +44,21 @@ class RegimeEvaluatorTest {
     }
 
     @Test
+    fun `signed incompatibility routes two applicable requirements to review independently`() {
+        val firstPayload = pack("synthetic-eu", ScopeDimension.INSTITUTION_TYPE, "bank")
+        val conflict = firstPayload.requirements.single().copy(conflictsWith = setOf("synthetic-non-eu.review"))
+        val first = activation(firstPayload.copy(requirements = listOf(conflict)))
+        val second = activation(pack("synthetic-non-eu", ScopeDimension.LICENSE_TYPE, "foreign-license"))
+        val outcomes = evaluator.evaluate(snapshot, setOf(first.artifact.id, second.artifact.id), listOf(first, second))
+        assertEquals(List(2) { Applicability.APPLICABLE }, outcomes.map { it.status })
+        assertEquals(
+            listOf(RequirementConflict("synthetic-eu.review", "synthetic-non-eu.review")),
+            outcomes.first().requirementConflicts,
+        )
+        assertEquals(Applicability.REVIEW_REQUIRED, outcomes.first().requirementConflicts.single().status)
+    }
+
+    @Test
     fun `missing and conflicting verified facts require review even when another dimension fails`() {
         val payload = pack("synthetic-eu", ScopeDimension.INSTITUTION_TYPE, "other").copy(
             scope = listOf(
