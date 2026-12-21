@@ -22,6 +22,8 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    # Exact platform promotion owner-review policy; reviewed with its introducing PR.
+    '80dbcd7bd02350fec8acab30cf6c3529b7e80cdc',
     # merge-train.py of #18982 after merging #18939, reviewed with #18982.
     '58873d38469c778b24225bf88004f29071e1bc1a',
     # merge-train.py of #18982 after merging #18938, reviewed with #18982.
@@ -265,7 +267,10 @@ def requires_exact_head(source, branch, expected_context):
                 except (ValueError, TypeError, RecursionError) as error:
                     raise ValueError('owner-prefix policy must be literal') from error
                 approved_targets.add(id(statement.targets[0]))
-    if bindings != {'EXCLUDED_BRANCH_PREFIXES': ('codex/',), 'OWNER_APPROVAL_CONTEXT': expected_context}:
+    supported_prefixes = (('codex/',), ('codex/', 'chore/platform-images-'))
+    if (bindings.get('EXCLUDED_BRANCH_PREFIXES') not in supported_prefixes
+            or bindings.get('OWNER_APPROVAL_CONTEXT') != expected_context
+            or set(bindings) != _BINDINGS):
         raise ValueError('unsupported owner-prefix policy constants')
     # Validate while walking once; retaining the whole tree for a second pass dominates large fixtures.
     nodes = [(module, None, None)]
