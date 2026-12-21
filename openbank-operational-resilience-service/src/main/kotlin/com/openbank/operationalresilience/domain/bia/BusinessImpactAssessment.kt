@@ -43,6 +43,8 @@ enum class AssessmentState { DRAFT, SUBMITTED, APPROVED, SUPERSEDED }
 data class BusinessImpactAssessment(
     val id: String,
     val functionId: String,
+    val entityId: String,
+    val establishmentId: String,
     val revision: Long,
     val ownerId: String,
     val state: AssessmentState,
@@ -56,6 +58,7 @@ data class BusinessImpactAssessment(
 ) {
     init {
         require(id.isNotBlank() && functionId.isNotBlank() && ownerId.isNotBlank())
+        require(entityId.isNotBlank() && establishmentId.isNotBlank())
         require(revision > 0)
         require(impactCurve.map { it.after }.distinct().size == impactCurve.size) { "Duplicate impact duration" }
         require(state == AssessmentState.DRAFT || !submittedBy.isNullOrBlank())

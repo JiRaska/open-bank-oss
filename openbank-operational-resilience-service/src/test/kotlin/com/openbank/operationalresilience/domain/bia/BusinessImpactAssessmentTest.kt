@@ -13,7 +13,8 @@ class BusinessImpactAssessmentTest {
     private val impact =
         ImpactAtDuration(Duration.ofHours(1), "Loss", "Delayed service", "Unknown", "Backlog", "Unknown")
     private fun draft() = BusinessImpactAssessment(
-        id = "assessment-1", functionId = "payments", revision = 1, ownerId = "owner",
+        id = "assessment-1", functionId = "payments", entityId = "bank", establishmentId = "branch",
+        revision = 1, ownerId = "owner",
         state = AssessmentState.DRAFT, impactCurve = listOf(impact), targets = targets,
         assumptions = "Working alternative channel", sourceGraphVersion = "graph-1",
     )
