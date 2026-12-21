@@ -36,6 +36,17 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/test-service-build-artifact.py
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+      - name: Exercise local OCI exporter without registry credentials
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d)
+          echo 'FROM scratch' > "$fixture/Dockerfile"
+          docker buildx build --provenance=false --sbom=false \
+            --output "type=oci,dest=$fixture/image.tar,compression=gzip" "$fixture"
+          tar -tf "$fixture/image.tar" | grep -Fx index.json
 
   oci:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
@@ -59,6 +70,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
       - name: Verify and repackage context fast-jar into a local OCI archive
         id: build
         env:
