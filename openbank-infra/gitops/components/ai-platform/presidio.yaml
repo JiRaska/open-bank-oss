@@ -59,6 +59,8 @@ kind: Deployment
 metadata:
   name: presidio-analyzer
   namespace: ai-platform
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     app.kubernetes.io/name: presidio-analyzer
     app.kubernetes.io/part-of: ai-platform
@@ -164,6 +166,8 @@ kind: Deployment
 metadata:
   name: presidio-anonymizer
   namespace: ai-platform
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     app.kubernetes.io/name: presidio-anonymizer
     app.kubernetes.io/part-of: ai-platform
