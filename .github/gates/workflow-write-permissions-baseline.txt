@@ -315,9 +315,6 @@ upstream-unblock-watch.yml|job:watch|issues
 verification-metadata-drift.yml|job:raise-issue|issues
 verify-provider.yml|job:verify|id-token
 verify-release-evidence.yml|job:verify|id-token
-vex-hotfix.yml|job:vex-hotfix|contents
-vex-hotfix.yml|job:vex-hotfix|issues
-vex-hotfix.yml|job:vex-hotfix|pull-requests
 vex-triage.yml|job:vex-triage|id-token
 vex-triage.yml|job:vex-triage|issues
 test-evidence-reconcile.yml|job:reconcile|id-token
