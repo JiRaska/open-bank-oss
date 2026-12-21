@@ -57,6 +57,7 @@ github:
       - MINI_RUNNER_SERVICES
       - PACT_BROKER_URL
       - PACT_BROKER_USERNAME
+      - VULN_FINDINGS_READER_ROLE_ARN
   environments:
     gradle-cache-writer:
       secrets:
@@ -183,11 +184,15 @@ github:
       issue: 6432
       review_by: 2027-01-15
     - kind: variable
-      names:
-        - VULN_FINDINGS_READER_ROLE_ARN
-      reason: "ADR-0408 S3b reader role; vex-triage stays on release VEX until the owner applies sandbox-platform and sets the role ARN"
-      issue: 19456
+      names: [RUNTIME_DIGEST_RESCAN_ROLE_ARN]
+      reason: "separate restricted exact-rescan role; cache remains unavailable until provisioned and enabled"
+      issue: 19611
       review_by: 2027-01-19
+    - kind: variable
+      names: [RUNTIME_DIGEST_RESCAN_MAX_IMAGES, RUNTIME_DIGEST_RESCAN_WORKERS]
+      reason: "bounded exact-rescan operational tuning; workflow defaults to eight images and two workers"
+      issue: 19611
+      review_by: 2027-02-15
     - kind: variable
       names:
         - DEPLOY_DROPPED_PIN_HOURS

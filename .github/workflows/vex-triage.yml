@@ -87,7 +87,7 @@ jobs:
         if: vars.VULN_FINDINGS_READER_ROLE_ARN != ''
         run: |
           set -euo pipefail
-          aws s3api get-object \
+          aws s3api get-object --range bytes=0-10000000 \
             --bucket openbank-sandbox-vuln-findings \
             --key runtime/vuln-findings.json.gz \
             /tmp/vuln-findings.json.gz

@@ -56,6 +56,23 @@ class EvidencePlanGuardTest(unittest.TestCase):
             with self.subTest(address=address), self.assertRaises(ValueError):
                 GUARD.validate_plan({"resource_changes": [resource(address, actions)]}, "runtime-findings")
 
+    def test_rescan_role_cannot_write_primary_inventory_or_access_cluster(self):
+        definition = (REPO_ROOT / "openbank-infra/aws/envs/sandbox-platform/vuln-findings.tf").read_text()
+        policy = hcl_block(definition, 'data "aws_iam_policy_document" "vuln_findings_rescan"')
+        primary = policy_statement(policy, "ReadRuntimeInventory")
+        self.assertIn('["s3:GetObject"]', primary)
+        self.assertIn('runtime/vuln-findings.json.gz', primary)
+        self.assertNotIn('s3:PutObject', primary)
+        cache = policy_statement(policy, "ReadWriteExactScanCache")
+        self.assertIn('runtime/exact-scans.json.gz', cache)
+        self.assertNotIn('runtime/vuln-findings.json.gz', cache)
+        pull = policy_statement(policy, "PullOnlyBankRuntimeImages")
+        self.assertIn('repository/openbank-*', pull)
+        self.assertNotIn('ecr:*', pull)
+        self.assertNotIn('eks:', policy)
+        assume = hcl_block(definition, 'data "aws_iam_policy_document" "vuln_findings_rescan_assume"')
+        self.assertIn('runtime-digest-rescan.yml@refs/heads/main', assume)
+
     def test_rejects_managed_change_outside_allowlist(self):
         plan = {"resource_changes": [resource("aws_eks_cluster.platform", ["update"])]}
         with self.assertRaisesRegex(ValueError, "outside the admin-ui-evidence allowlist"):

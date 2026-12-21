@@ -51,6 +51,8 @@ on:
       - openbank-infra/docker/presidio-anonymizer/**
       - e2e/mcp-harness/**
       - .github/workflows/platform-images.yml
+      - .github/scripts/platform-image-pin-plan.py
+      - .github/scripts/test-platform-image-pin-plan.py
   push:
     branches: [main]
     paths:
@@ -105,6 +107,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Test promotion generation planner
+        if: github.event_name == 'pull_request'
+        run: python3 .github/scripts/test-platform-image-pin-plan.py
       - name: Select images
         id: plan
         env:
@@ -140,7 +145,9 @@ jobs:
               else
                 changed="$(git diff --name-only "$base" HEAD)"
               fi
-              if grep -qx '.github/workflows/platform-images.yml' <<<"$changed"; then
+              # A workflow edit gets full PR build validation. On main it does not change any
+              # image input; an explicit dispatch can rebuild all when the operator wants that.
+              if [ "$EVENT" = pull_request ] && grep -qx '.github/workflows/platform-images.yml' <<<"$changed"; then
                 sel="$ALL"
               else
                 sel="$(jq -c --arg c "$changed" '[.[] | . as $i | select(($c | split("\n")) | any(startswith($i.context + "/")))]' <<<"$ALL")"
@@ -153,7 +160,7 @@ jobs:
           # what render-verify-keycloak-realm-import.sh reads.
           # Rebuilds can produce a new digest at the same commit, including retries.
           # An immutable tag must identify the build attempt as well as its source.
-          build="${GITHUB_SHA::12}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          build="${GITHUB_SHA::12}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-n${GITHUB_RUN_NUMBER}"
           out='[]'
           for row in $(jq -c '.[]' <<<"$sel"); do
             ctx="$(jq -r .context <<<"$row")"; arg="$(jq -r .version_arg <<<"$row")"
@@ -324,6 +331,7 @@ jobs:
     # missing App now fails the job loudly instead of producing a PR that never goes green.
     permissions:
       contents: read
+      actions: read  # Resolve ordinals for already deployed pre-ordinal platform tags.
     env:
       GITOPS_APP_ID: ${{ secrets.GITOPS_APP_ID }}
     steps:
@@ -352,6 +360,8 @@ jobs:
 
       - name: Pin the new digests in gitops manifests
         id: rewrite
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # Recompute against LIVE main, as auto-deploy does (#3194): the rewrite is
@@ -373,7 +383,18 @@ jobs:
               echo "::notice::${repo}:${tag}@${digest} pushed; no gitops manifest pins ${repo} yet — the first pin is a reviewed human PR."
               continue
             fi
-            for f in $files; do
+            mapfile -t pin_files <<<"$files"
+            disposition="$(python3 .github/scripts/platform-image-pin-plan.py \
+              --repository "$GITHUB_REPOSITORY" --host "$host" --image "$repo" \
+              --candidate-digest "$digest" --run-number "$GITHUB_RUN_NUMBER" \
+              --attempt "$GITHUB_RUN_ATTEMPT" -- "${pin_files[@]}")"
+            case "$disposition" in
+              unchanged) echo "::notice::${repo} already has the exact candidate digest"; continue ;;
+              stale) echo "::warning::${repo} already pins a newer platform build generation"; continue ;;
+              promote) ;;
+              *) echo "::error::unknown platform promotion disposition"; exit 1 ;;
+            esac
+            for f in "${pin_files[@]}"; do
               before="$(shasum "$f")"
               sed -E -i "s#${host//./\\.}(:[A-Za-z0-9._-]+(@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})#${host}:${tag}@${digest}#g" "$f"
               sed -E -i \

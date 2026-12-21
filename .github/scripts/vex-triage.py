@@ -185,7 +185,7 @@ def osv_severity(vuln_id: str) -> str:
     return "high"  # unknown severity → conservative
 
 
-def triage_queue() -> tuple[dict[str, list[str]], bool]:
+def triage_queue() -> tuple[dict[str, list[str]], bool, dict]:
     """(CVE -> [components] under_investigation, inventory_had_bundles) from vex-inventory.py.
 
     The second element guards the auto-close loop: if the inventory transiently returns nothing
@@ -204,13 +204,15 @@ def triage_queue() -> tuple[dict[str, list[str]], bool]:
         comps = [c for c, s in data["cve"].get(cve, {}).items() if s == "under_investigation"]
         out[cve] = sorted(comps)
     had_bundles = bool(data.get("with_bundle"))
-    return out, had_bundles
+    return out, had_bundles, data
 
 
 RUNTIME_MARK = "Source: runtime inventory"
+RELEASE_SCOPE_MARK = "openbank-release-vex-scope-v1"
+RELEASE_DISPOSITION_MARK = "openbank-release-vex-disposition-v1"
 
 
-def load_runtime_queue(kev: dict[str, str], kev_only: bool) -> tuple[dict[str, list[str]] | None, datetime | None, set[str]]:
+def load_runtime_queue(kev: dict[str, str], kev_only: bool) -> tuple[dict[str, list[str]] | None, datetime | None, set[str], dict[str, str]]:
     """Runtime CVEs that need a triage issue, or None when the export is not in use.
 
     RUNTIME_FINDINGS_REQUIRED=true means a missing, stale or unreadable export fails the
@@ -223,17 +225,19 @@ def load_runtime_queue(kev: dict[str, str], kev_only: bool) -> tuple[dict[str, l
         if required:
             sys.exit("runtime findings export required but OPENBANK_VULN_FINDINGS is unset")
         print("::warning::runtime findings export not configured — triage stays on release VEX only")
-        return None, None, set()
+        return None, None, set(), {}
     try:
         findings, verified_since, present = load_runtime_findings(path)
     except FindingsError as exc:
         if required:
             sys.exit(f"runtime findings export unusable: {exc}")
         print(f"::warning::runtime findings export unusable ({exc}) — continuing without it")
-        return None, None, set()
+        return None, None, set(), {}
     queue = runtime_triage_queue(findings, set(kev), kev_only=kev_only)
     print(f"runtime findings: {len(findings)} CVEs, {len(queue)} queued")
-    return queue, verified_since, present
+    severity = {cve: ("critical" if finding.severity == "Critical" or (finding.severity == "Unknown" and (finding.score or 0) >= 9)
+                      else "high") for cve, finding in findings.items() if cve in queue}
+    return queue, verified_since, present, severity
 
 
 def merge_queue(release: dict[str, list[str]], runtime: dict[str, list[str]] | None) -> dict[str, list[str]]:
@@ -359,6 +363,7 @@ def open_issue(cve: str, comps: list[str], sev: str, kev_due: str | None, dry: b
     else:
         origin = (
             f"`{cve}` is `under_investigation` in the latest release VEX of: {shown}.\n\n"
+            f"<!-- {RELEASE_SCOPE_MARK} {json.dumps({'components': sorted(comps)}, separators=(',', ':'))} -->\n\n"
         )
     if runtime:
         close_rule = (
@@ -412,7 +417,7 @@ def kev_only(dry: bool) -> int:
         print("::error::KEV catalog unavailable: no escalation was attempted this hour")
         return 2
     existing = open_triage_issues()
-    runtime, _verified_since, _present = load_runtime_queue(kev, kev_only=True)
+    runtime, _verified_since, _present, _severity = load_runtime_queue(kev, kev_only=True)
     mapped, kev_tickets = runtime_keys(runtime or {}, existing, {}, kev)
     opened = 0
     if runtime:
@@ -428,6 +433,76 @@ def kev_only(dry: bool) -> int:
         f"opened={opened} escalated={escalated}"
     )
     return 0
+
+
+def release_components(issue: dict) -> set[str] | None:
+    """The public issue's original released components, or unknown if incomplete."""
+    body = issue.get("body") or ""
+    if RUNTIME_MARK in body:
+        return None
+    marker = re.search(r"<!-- " + RELEASE_SCOPE_MARK + r" (\{[^\n]*\}) -->", body)
+    if marker:
+        try:
+            components = json.loads(marker[1])["components"]
+            if isinstance(components, list) and components and all(isinstance(item, str) and item for item in components):
+                return set(components)
+        except (ValueError, KeyError, TypeError):
+            return None
+    # Older release-VEX issues have a human-readable list. A truncated list
+    # cannot prove the disposition of every previously affected component.
+    legacy = re.search(r"latest release VEX of: (.*?)\.\n", body)
+    if not legacy or re.search(r" and \d+ more", legacy[1]):
+        return None
+    components = set(re.findall(r"`([^`]+)`", legacy[1]))
+    return components or None
+
+
+def release_disposition(cve: str, issue: dict, inventory: dict) -> dict[str, str] | None:
+    """Prove release disposition independently of the live runtime closure."""
+    components = release_components(issue)
+    bundled = set(inventory.get("with_bundle") or [])
+    if not components or not components <= bundled:
+        return None
+    statuses = inventory.get("cve", {}).get(cve, {})
+    result: dict[str, str] = {}
+    for component in components:
+        status = statuses.get(component, "absent-from-current-release-vex")
+        if status not in {"fixed", "not_affected", "affected", "absent-from-current-release-vex"}:
+            return None
+        result[component] = status
+    return result
+
+
+def record_release_disposition(cve: str, issue: dict, inventory: dict, now: datetime, dry: bool) -> bool:
+    dispositions = release_disposition(cve, issue, inventory)
+    if dispositions is None:
+        return False
+    existing = []
+    if issue.get("comments", 0):
+        comments = max(1, (issue["comments"] + 99) // 100)
+        existing = gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments?per_page=100&page={comments}")
+    for comment in existing:
+        if (comment.get("user") or {}).get("login") != "github-actions[bot]":
+            continue
+        match = re.search(r"<!-- " + RELEASE_DISPOSITION_MARK + r" (\{[^\n]*\}) -->", comment.get("body") or "")
+        if match:
+            try:
+                if json.loads(match[1]).get("dispositions") == dispositions:
+                    return True
+            except (ValueError, AttributeError):
+                pass
+    if dry:
+        print(f"[dry-run] would record release disposition for #{issue['number']}")
+        return True
+    payload = {"observedAt": utc_text(now), "source": "signed-release-vex", "dispositions": dispositions}
+    gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
+        "body": "All previously listed released components have a current signed evidence bundle and no unresolved "
+                "release VEX investigation for this issue. This records release disposition only. An affected verdict "
+                "is still a remediation obligation. Live runtime closure requires independent coverage evidence.\n\n"
+                f"<!-- {RELEASE_DISPOSITION_MARK} {json.dumps(payload, separators=(',', ':'))} -->"
+    })
+    print(f"recorded release disposition for #{issue['number']}; runtime closure evaluated separately")
+    return True
 
 
 VERIFIED_MARKER = "openbank-runtime-verified-v1"
@@ -510,7 +585,7 @@ def main() -> int:
     if "--kev-only" in sys.argv:
         return kev_only(dry)
     slas = sla_days()
-    release_queue, inventory_had_data = triage_queue()
+    release_queue, inventory_had_data, release_inventory = triage_queue()
     existing = open_triage_issues()
     kev = kev_catalog()
     # An empty catalogue is a failed read, not "nothing is exploited". Continuing
@@ -519,7 +594,7 @@ def main() -> int:
     if not kev:
         print("::error::KEV catalog unavailable: full triage was not attempted")
         return 2
-    runtime, verified_since, present = load_runtime_queue(kev, kev_only=False)
+    runtime, verified_since, present, runtime_severity = load_runtime_queue(kev, kev_only=False)
     mapped, kev_tickets = runtime_keys(runtime or {}, existing, release_queue, kev)
     # Preserve pre-existing opaque runtime clocks after findings move into release evidence.
     if any(opaque_runtime(ticket) for ticket in existing):
@@ -536,11 +611,19 @@ def main() -> int:
     failures = 0
 
     # 1+2: ensure an issue per queued CVE
-    for cve, comps in sorted(raw_queue.items()):
+    # First creation on the runtime path must be cheap and urgent. The scanner
+    # already resolved severity; avoid hundreds of serial external lookups.
+    def triage_priority(item):
+        cve = item[0]
+        return (0 if cve in kev else 1 if runtime_severity.get(cve) == "critical" else 2, cve)
+
+    for cve, comps in sorted(raw_queue.items(), key=triage_priority):
         ticket = mapped.get(cve, cve)
         if ticket in existing:
             continue
-        sev = osv_severity(cve)
+        sev = osv_severity(cve) if cve in release_queue else runtime_severity.get(cve, "high")
+        if runtime_severity.get(cve) == "critical":
+            sev = "critical"
         kev_due = kev.get(cve)
         if kev_due is not None:
             # Actively exploited in the wild: triage at the critical SLA whatever the base
@@ -550,6 +633,13 @@ def main() -> int:
 
     # 2b: escalate issues whose CVE entered the KEV catalog AFTER the issue opened.
     escalate_newly_kev(existing, kev_tickets, slas, dry)
+
+    # Release disposition remains observable while private runtime evidence is incomplete.
+    release_dispositioned = {cve for cve, issue in existing.items()
+                            if not opaque_runtime(cve) and cve not in release_queue and inventory_had_data
+                            and record_release_disposition(cve, issue, release_inventory, now, dry)}
+    release_resolved = {cve for cve in release_dispositioned
+                        if "affected" not in release_disposition(cve, existing[cve], release_inventory).values()}
 
     # 4: close issues whose CVE left the queue — but ONLY if the inventory actually returned
     # bundles. A transiently-empty inventory must not be read as "everything triaged" and
@@ -575,6 +665,10 @@ def main() -> int:
     for cve, issue in ([] if not close_ok else sorted(existing.items())):
         if cve in queue or cve in runtime_marked or cve in present_tickets:
             continue
+        if not opaque_runtime(cve) and RUNTIME_MARK not in (issue.get("body") or "") and cve not in release_resolved:
+            # Missing signed bundles, an affected verdict or unknown historical scope cannot prove closure.
+            runtime_marked.add(cve)
+            continue
         if (runtime_required or opaque_runtime(cve) or RUNTIME_MARK in (issue.get("body") or "")) and (
                 verified_since is None or verified_since < datetime.fromisoformat(issue["created_at"].replace("Z", "+00:00"))):
             print(f"runtime closure evidence not newer than issue #{issue['number']} — retaining SLA clock")
@@ -596,7 +690,12 @@ def main() -> int:
     # 3: SLA enforcement on whatever remains open
     for cve, issue in sorted(existing.items()):
         if cve not in queue and cve not in runtime_marked and cve not in present_tickets:
-            continue
+            if cve in release_dispositioned:
+                print(f"release disposition recorded for #{issue['number']}; runtime verification may remain pending")
+            elif cve not in release_queue and not opaque_runtime(cve):
+                print(f"release disposition evidence incomplete for #{issue['number']}; retaining open clock")
+            else:
+                continue
         sev = next((lbl["name"].split(":", 1)[1] for lbl in issue.get("labels", [])
                     if lbl.get("name", "").startswith("severity:")), "high")
         limit = slas.get(sev, slas["high"])

@@ -245,12 +245,31 @@ class SupplyChainTest(unittest.TestCase):
                     context.mkdir(parents=True)
                     (context / 'Dockerfile').write_text(f"ARG {entry['version_arg']}=1.2.3\n")
                 output = fixture / 'output'
+                fixture_env = {**{key: value for key, value in os.environ.items() if not key.startswith('GIT_')},
+                               'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
+                before = ''
+                if event in ('push', 'pull_request'):
+                    workflow_file = fixture / '.github/workflows/platform-images.yml'
+                    workflow_file.parent.mkdir(parents=True)
+                    workflow_file.write_text('old workflow')
+                    def git(*args):
+                        return subprocess.check_output(['git', '-C', str(fixture), '-c', 'core.hooksPath=/dev/null',
+                                                        '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
+                                                        '-c', 'commit.gpgsign=false', *args], env=fixture_env, text=True).strip()
+                    git('init', '-q')
+                    git('add', '.github/workflows/platform-images.yml')
+                    git('commit', '-qm', 'base')
+                    before = git('rev-parse', 'HEAD')
+                    workflow_file.write_text('new workflow')
+                    git('add', '.github/workflows/platform-images.yml')
+                    git('commit', '-qm', 'workflow only')
                 result = subprocess.run(['bash', '-c', plan], cwd=fixture, capture_output=True,
-                                        text=True, env={**os.environ, 'EVENT': event,
-                                                        'INPUT_IMAGE': image,
+                                        text=True, env={**fixture_env, 'EVENT': event,
+                                                        'INPUT_IMAGE': image, 'BEFORE': before, 'PR_BASE': before,
                                                         'GITHUB_SHA': 'a' * 40,
                                                         'GITHUB_RUN_ID': str(run_id),
                                                         'GITHUB_RUN_ATTEMPT': str(attempt),
+                                                        'GITHUB_RUN_NUMBER': str(run_id),
                                                         'GITHUB_OUTPUT': str(output)})
                 if result.returncode:
                     return result, []
@@ -260,7 +279,7 @@ class SupplyChainTest(unittest.TestCase):
         first, images = select('repository_dispatch', 'pyrra', 1, 1)
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertEqual([image['name'] for image in images], ['pyrra'])
-        self.assertTrue(images[0]['tag'].endswith('-aaaaaaaaaaaa-r1-1'))
+        self.assertTrue(images[0]['tag'].endswith('-aaaaaaaaaaaa-r1-1-n1'))
         retry, retry_images = select('repository_dispatch', 'pyrra', 1, 2)
         self.assertEqual(retry.returncode, 0, retry.stderr)
         self.assertNotEqual(images[0]['tag'], retry_images[0]['tag'])
@@ -273,6 +292,12 @@ class SupplyChainTest(unittest.TestCase):
         self.assertEqual(scheduled.returncode, 0, scheduled.stderr)
         self.assertTrue(scheduled_images)
         self.assertTrue(all(image['refresh'] for image in scheduled_images))
+        pushed, pushed_images = select('push', '', 5, 1)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        self.assertEqual(pushed_images, [])
+        pr, pr_images = select('pull_request', '', 6, 1)
+        self.assertEqual(pr.returncode, 0, pr.stderr)
+        self.assertEqual(len(pr_images), len(catalog))
 
     def test_platform_image_tag_follows_scan_and_attestation(self):
         workflow = yaml.safe_load((guard.ROOT / '.github/workflows/platform-images.yml').read_text())
