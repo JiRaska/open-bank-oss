@@ -3,6 +3,8 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 import copy
 import json
+import os
+import tempfile
 import subprocess
 import importlib.util
 import re
@@ -225,6 +227,52 @@ class SupplyChainTest(unittest.TestCase):
         bad_rules = copy.deepcopy(rules)
         bad_rules['autonomous_agent_prs']['agent_branch_prefixes'] = 'agent/'
         self.assertTrue(guard.steward_scope_findings(prompt, bad_rules, workflow))
+
+    def test_platform_refresh_selects_images_and_uses_immutable_attempt_tags(self):
+        workflow = yaml.safe_load((guard.ROOT / '.github/workflows/platform-images.yml').read_text())
+        events = workflow[True]
+        self.assertIn('platform-image-refresh', events['repository_dispatch']['types'])
+        self.assertEqual(events['schedule'][0]['cron'], '17 3 * * *')
+        plan = next(step['run'] for step in workflow['jobs']['plan']['steps'] if step.get('id') == 'plan')
+
+        catalog = json.loads(re.search(r"ALL='(.*?)'", plan, re.S).group(1))
+
+        def select(event, image, run_id, attempt):
+            with tempfile.TemporaryDirectory() as directory:
+                fixture = Path(directory)
+                for entry in catalog:
+                    context = fixture / entry['context']
+                    context.mkdir(parents=True)
+                    (context / 'Dockerfile').write_text(f"ARG {entry['version_arg']}=1.2.3\n")
+                output = fixture / 'output'
+                result = subprocess.run(['bash', '-c', plan], cwd=fixture, capture_output=True,
+                                        text=True, env={**os.environ, 'EVENT': event,
+                                                        'INPUT_IMAGE': image,
+                                                        'GITHUB_SHA': 'a' * 40,
+                                                        'GITHUB_RUN_ID': str(run_id),
+                                                        'GITHUB_RUN_ATTEMPT': str(attempt),
+                                                        'GITHUB_OUTPUT': str(output)})
+                if result.returncode:
+                    return result, []
+                matrix = next(line for line in output.read_text().splitlines() if line.startswith('matrix='))
+                return result, json.loads(matrix.removeprefix('matrix='))
+
+        first, images = select('repository_dispatch', 'pyrra', 1, 1)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual([image['name'] for image in images], ['pyrra'])
+        self.assertTrue(images[0]['tag'].endswith('-aaaaaaaaaaaa-r1-1'))
+        retry, retry_images = select('repository_dispatch', 'pyrra', 1, 2)
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertNotEqual(images[0]['tag'], retry_images[0]['tag'])
+        new_run, new_images = select('workflow_dispatch', 'pyrra', 2, 1)
+        self.assertEqual(new_run.returncode, 0, new_run.stderr)
+        self.assertNotEqual(images[0]['tag'], new_images[0]['tag'])
+        invalid, _ = select('repository_dispatch', 'unknown', 3, 1)
+        self.assertNotEqual(invalid.returncode, 0)
+        scheduled, scheduled_images = select('schedule', '', 4, 1)
+        self.assertEqual(scheduled.returncode, 0, scheduled.stderr)
+        self.assertTrue(scheduled_images)
+        self.assertTrue(all(image['refresh'] for image in scheduled_images))
 
     def test_platform_image_tag_follows_scan_and_attestation(self):
         workflow = yaml.safe_load((guard.ROOT / '.github/workflows/platform-images.yml').read_text())

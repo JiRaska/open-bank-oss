@@ -3,7 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import VulnerabilitiesPage from '@/app/security/vulnerabilities/page'
 
@@ -40,4 +40,24 @@ it('lists an unrated finding in the selected zone instead of opening an empty ta
   expect(await screen.findByText('CVE-U')).toBeTruthy()
   expect(screen.getAllByText('Unrated').length).toBeGreaterThan(0)
   expect(screen.queryByText('medium')).toBeNull()
+})
+
+it('renders evidenced remediation times and changes the period without fabricating missing times', async () => {
+  const { CLOCKS } = await import('@/lib/security/remediationMetrics')
+  const empty = { sampleCount: 0, missingCount: 1, medianSeconds: null, p95Seconds: null, maxSeconds: null }
+  const clockWindow = Object.fromEntries(CLOCKS.map(clock => [clock, empty]))
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    summary: { state: 'ok', counts: { critical: 0, high: 0, medium: 0 }, unrated: 0, kev: { state: 'ok', count: 0 }, suppressedByVex: 0 },
+    findings: [], truncated: false, impactAt: null, impactCounts: null, zones: null, actByZone: null,
+    remediation: { observedAt: '2026-12-20T20:00:00Z',
+      '30d': { ...clockWindow, verify: { sampleCount: 1, missingCount: 0, medianSeconds: 4, p95Seconds: 4, maxSeconds: 4 } },
+      '90d': clockWindow },
+  }) }))
+  render(<VulnerabilitiesPage />)
+  const region = await screen.findByRole('region', { name: 'Remediation times' })
+  const panel = within(region)
+  expect(panel.getAllByText('4 s')).toHaveLength(3)
+  expect(panel.getAllByText('Not measured').length).toBeGreaterThan(0)
+  fireEvent.change(panel.getByLabelText('Period'), { target: { value: '90d' } })
+  expect(panel.queryByText('4 s')).toBeNull()
 })
