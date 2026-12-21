@@ -174,28 +174,31 @@ class FactoringApiTest {
     fun `late ledger proof stays failed in the database until an explicit retry`() {
         service.approve(invoice.id, "bob", "late-proof-approve-${invoice.id}")
         service.fund(invoice.id, "bob", "late-proof-fund-${invoice.id}")
-        val operation = requireNotNull(service.accounting(invoice.id))
+        // Read each committed transition in its own transaction. The test request-scoped
+        // EntityManager would otherwise cache the initial PENDING row across writes.
+        val operation = accountingState.operation(invoice.id)
         val journalId = UUID.randomUUID().toString()
         service.failAccounting(operation.id, "operator reconciliation")
+        assertEquals(AccountingStatus.FAILED, accountingState.operation(operation.id).status)
 
         service.journalPosted(operation.id, journalId, operation.transactionId)
-        val stopped = requireNotNull(service.accounting(operation.id))
+        val stopped = accountingState.operation(operation.id)
         assertEquals(AccountingStatus.FAILED, stopped.status)
         assertEquals(journalId, stopped.journalId)
         assertEquals("operator reconciliation", stopped.failure)
         assertThrows(FactoringConflictException::class.java) {
             service.completeAccounting(operation.id, journalId, operation.transactionId)
         }
-        assertEquals(stopped, service.accounting(operation.id))
-        assertEquals(ReceivableStatus.FUNDING_PENDING, service.receivable(invoice.id).status)
+        assertEquals(stopped, accountingState.operation(operation.id))
+        assertEquals(ReceivableStatus.FUNDING_PENDING, requireNotNull(accountingState.receivable(invoice.id)).status)
 
         service.retryAccounting(operation.id, "operator", "late-proof-retry-${invoice.id}")
         service.completeAccounting(operation.id, journalId, operation.transactionId)
-        val completed = requireNotNull(service.accounting(operation.id))
+        val completed = accountingState.operation(operation.id)
         assertEquals(AccountingStatus.RECORDED, completed.status)
         assertEquals(journalId, completed.journalId)
         assertEquals(operation.transactionId, completed.recordOnlyId)
-        assertEquals(ReceivableStatus.FUNDED, service.receivable(invoice.id).status)
+        assertEquals(ReceivableStatus.FUNDED, requireNotNull(accountingState.receivable(invoice.id)).status)
     }
 
     @Test
