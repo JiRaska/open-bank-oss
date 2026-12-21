@@ -5,7 +5,7 @@ metadata:
   name: operational-resilience-opa-bundle
   namespace: operational-resilience
   annotations:
-    openbank.tech/policy-checksum: "d54a066dbad77030"
+    openbank.tech/policy-checksum: "6e12bed71d56d83a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1131,7 +1131,7 @@ data:
 
     prohibited if {
         bia_action
-        not input.action in {"operationalResilienceBia.read", "operationalResilienceBia.create", "operationalResilienceBia.submit", "operationalResilienceBia.approve", "operationalResilienceBiaGraph.submit", "operationalResilienceBiaGraph.approve"}
+        not input.action in {"operationalResilienceBia.read", "operationalResilienceBia.create", "operationalResilienceBia.submit", "operationalResilienceBia.approve", "operationalResilienceBiaGraph.read", "operationalResilienceBiaGraph.create", "operationalResilienceBiaGraph.update", "operationalResilienceBiaGraph.submit", "operationalResilienceBiaGraph.approve"}
     }
 
     prohibited if {

@@ -119,7 +119,7 @@ bia_action if startswith(input.action, "operationalResilienceBiaGraph.")
 
 prohibited if {
 	bia_action
-	not input.action in {"operationalResilienceBia.read", "operationalResilienceBia.create", "operationalResilienceBia.submit", "operationalResilienceBia.approve", "operationalResilienceBiaGraph.submit", "operationalResilienceBiaGraph.approve"}
+	not input.action in {"operationalResilienceBia.read", "operationalResilienceBia.create", "operationalResilienceBia.submit", "operationalResilienceBia.approve", "operationalResilienceBiaGraph.read", "operationalResilienceBiaGraph.create", "operationalResilienceBiaGraph.update", "operationalResilienceBiaGraph.submit", "operationalResilienceBiaGraph.approve"}
 }
 
 prohibited if {

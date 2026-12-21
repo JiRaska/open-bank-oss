@@ -104,3 +104,13 @@ test_bia_graph_approval_requires_scope_and_strong_auth if {
 	no_mfa := object.union(request, {"attributes": {"entity_grant_valid": true, "strong_auth": false}})
 	not rest.allow with input as no_mfa
 }
+
+test_bia_graph_authoring_and_read_scope if {
+	every action in {"read", "create", "update", "submit"} {
+		request := object.union(base, {"action": concat("", ["operationalResilienceBiaGraph.", action]), "attributes": {"entity_grant_valid": true, "strong_auth": false}})
+		decision := rest.allow with input as request
+		decision.allow
+		no_scope := object.union(request, {"attributes": {"entity_grant_valid": false}})
+		not rest.allow with input as no_scope
+	}
+}
