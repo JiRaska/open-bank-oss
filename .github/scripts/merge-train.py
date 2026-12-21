@@ -581,6 +581,9 @@ PRIVILEGED_GATE_CODE = FRESHNESS_GATE_CODE + (
     ".github/scripts/test-admin-ui-request-trace.py",       # admin-ui-deploy.yml
     ".github/scripts/test-agent-admission.py",              # agent-issue-worker.yml, agent-pr-steward.yml
     ".github/scripts/check-deploy-pin-monotonic.py",        # judges a carrier by its members' deploy-revert labels
+    ".github/scripts/check-deploy-pin-branch.py",           # protected deploy branch admission contract
+    ".github/scripts/platform-direct-pin.py",               # imported platform direct-pin contract
+    ".github/scripts/platform-direct-pin-policy.json",      # reviewed policy used by that contract
     ".github/scripts/check-flyway-version-commit-order.py", # judges a carrier by its members' migration order (#5628)
     # Tests gates.yaml runs by name (merge of main after #15045): part of the carrier's own verdict.
     ".github/scripts/check_authz_pdp_parity_test.py",

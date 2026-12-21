@@ -60,8 +60,11 @@ def validate(value, tag, source):
                 and isinstance(rollback_scan['report_sha256'], str) and HASH.fullmatch(rollback_scan['report_sha256'])
                 and isinstance(rollback_scan['digest'], str) and re.fullmatch(r'sha256:[0-9a-f]{64}', rollback_scan['digest']),
                 'invalid fresh rollback scan evidence')
-        dt.datetime.fromisoformat(rollback_scan['scanned_at'])
-        dt.datetime.fromisoformat(rollback_scan['db_updated_at'])
+        scanned = dt.datetime.fromisoformat(rollback_scan['scanned_at'])
+        updated = dt.datetime.fromisoformat(rollback_scan['db_updated_at'])
+        require(scanned.tzinfo is not None and updated.tzinfo is not None
+                and dt.timedelta(0) <= scanned - updated <= dt.timedelta(hours=24),
+                'rollback scan has invalid or stale DB timestamp')
 
 
 def transition(old, new, seed_identity=None, historical=False, active=False, approved_version=None):
