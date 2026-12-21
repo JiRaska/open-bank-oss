@@ -3,7 +3,7 @@
   "digest": "sha256:2584b8df1aa338df30e43deea5305773164f7ab0d39b6cde048d6938ee4dc4f7",
   "image": "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-presidio-analyzer",
   "image_source_sha": "69012d31044bba294366edce040e9ce87b47f7ac",
-  "manifest_sha": "3ef4e735ac6081755d27c37d9f73f34b70003229",
+  "manifest_sha": "53047800fe0a56b9383d9363e9808985646e2852",
   "platform": {
     "generation": [
       856,
