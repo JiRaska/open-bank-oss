@@ -94,6 +94,8 @@ ops-heartbeat.yml|job:watch|issues
 pact-verification-reconcile.yml|job:reconcile|actions
 perf-gate.yml|job:raise-issue|issues
 platform-images.yml|job:build|id-token
+platform-images.yml|job:direct-pin|id-token
+platform-repin.yml|job:repin|id-token
 platform-tofu.yml|job:apply|id-token
 platform-tofu.yml|job:infracost|pull-requests
 platform-tofu.yml|job:plan|id-token
