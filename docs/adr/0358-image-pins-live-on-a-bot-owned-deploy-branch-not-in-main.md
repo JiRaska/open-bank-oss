@@ -64,6 +64,37 @@ We will separate WHAT runs (manifests) from WHICH IMAGE runs (pins):
 
 Migration is per Application, admin-ui first, so a regression is bounded to one component.
 
+### Platform runtime migration (Pyrra)
+
+Pyrra's two Deployments are the first platform runtime migration. The existing mixed,
+recursive observability Application continues to own all services, RBAC, network policies,
+CRDs and SLOs. Only the two stateless Deployments move to a dedicated plain-directory
+Application and `pins/pyrra`. The reviewed migration has three ordered checkpoints:
+
+1. Apply `Prune=false` to both existing Deployments while the observability Application
+   still owns them. Verify live resource UIDs, current image digests, readiness and the
+   retention annotation before removing their declarations.
+2. Move the two declarations, without changing either deployment specification or image,
+   into a dedicated component and introduce its Application with automatic sync disabled.
+   Verify the old Application has removed both from desired state, and the same live
+   Deployments and ready replicas remain. Seed the protected branch from that reviewed
+   component's existing image. A seed cannot change the image.
+3. Point the new Application at the seeded pin and enable its normal sync policy.
+   Verify the same UIDs, the new tracking IDs, readiness and application health before
+   enabling unattended image promotion. Per-image direct promotion is restricted to
+   the explicitly reviewed policy, immutable digest, verified signatures, SBOM, provenance,
+   fresh signed Trivy receipt and monotonic build generation. Existing `deploy_holds`
+   remain enforced. The rollback path restores only a historical signed pin and retains
+   current reviewed manifests.
+
+Changing a platform component's upstream version, workload shape or runtime policy is a
+reviewed main change. Broader platform components keep their existing reviewed promotion
+until their individual render and workload-ownership boundaries are proven.
+The deploy-pin-sandbox environment accepts only the exact main branch and every
+writer must fail on non-main before minting the App token. Existing repository-level
+App secret references are unchanged; the environment branch restriction does not
+isolate repository-level secrets.
+
 ## Alternatives considered
 
 - **Multi-source Application: manifests from `main`, an `images:` overlay from
