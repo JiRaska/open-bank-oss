@@ -2,6 +2,7 @@
 package com.openbank.agent.infrastructure.client
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.openbank.libs.web.SyntheticTaintClientFilter
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
@@ -9,12 +10,14 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterClientHeaders
+import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.util.UUID
 
 /** The upstream service authorizes the caller against the complete scope. */
 @RegisterRestClient(configKey = "resilience-evaluation")
+@RegisterProvider(SyntheticTaintClientFilter::class)
 @RegisterClientHeaders(CallerBearerClientHeadersFactory::class)
 @Path("/api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}")
 @Produces(MediaType.APPLICATION_JSON)
