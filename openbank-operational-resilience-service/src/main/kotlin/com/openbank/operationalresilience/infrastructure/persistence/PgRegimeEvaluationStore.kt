@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.openbank.operationalresilience.infrastructure.persistence
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
+import com.openbank.operationalresilience.application.RecordedRegimeEvaluation
+import com.openbank.operationalresilience.application.RegimeEvaluationStore
+import com.openbank.operationalresilience.domain.EvaluationScope
+import com.openbank.operationalresilience.domain.RegimeOutcome
+import io.smallrye.mutiny.coroutines.awaitSuspending
+import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Row
+import io.vertx.mutiny.sqlclient.Tuple
+import jakarta.enterprise.context.ApplicationScoped
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+@ApplicationScoped
+class PgRegimeEvaluationStore(
+    private val pool: PgPool,
+    private val mapper: ObjectMapper,
+    private val transactions: RegimeGrantedTransaction,
+) : RegimeEvaluationStore {
+    override suspend fun appendOrFind(
+        evaluation: RecordedRegimeEvaluation,
+        personId: String,
+    ): RecordedRegimeEvaluation {
+        require(evaluation.asOf == evaluation.asOf.truncatedTo(ChronoUnit.MICROS)) {
+            "evaluation as-of must fit database precision"
+        }
+        val scope = evaluation.scope
+        return transactions.execute(personId, scope.entityId) { conn ->
+            val inserted = conn.preparedQuery(
+                """
+            INSERT INTO resilience_regime_evaluations
+                (id, entity_id, establishment_id, arrangement_id, snapshot_id, as_of, result_json, recorded_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+            ON CONFLICT (entity_id, establishment_id, arrangement_id, snapshot_id) DO NOTHING
+            RETURNING *
+                """.trimIndent(),
+            ).execute(
+                Tuple.tuple()
+                    .addUUID(evaluation.id)
+                    .addString(scope.entityId)
+                    .addString(scope.establishmentId)
+                    .addString(scope.arrangementId)
+                    .addString(evaluation.snapshotId)
+                    .addOffsetDateTime(evaluation.asOf.atOffset(ZoneOffset.UTC))
+                    .addString(mapper.writeValueAsString(evaluation.outcomes)),
+            ).awaitSuspending().firstOrNull()
+            inserted?.toEvaluation() ?: checkNotNull(
+                conn.preparedQuery(
+                    """
+            SELECT * FROM resilience_regime_evaluations
+            WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3 AND snapshot_id=$4
+                    """.trimIndent(),
+                ).execute(Tuple.of(scope.entityId, scope.establishmentId, scope.arrangementId, evaluation.snapshotId))
+                    .awaitSuspending().firstOrNull()?.toEvaluation(),
+            )
+        }
+    }
+
+    override suspend fun find(scope: EvaluationScope, id: UUID): RecordedRegimeEvaluation? = pool.preparedQuery(
+        """
+        SELECT * FROM resilience_regime_evaluations
+        WHERE entity_id = $1 AND establishment_id = $2 AND arrangement_id = $3 AND id = $4
+        """.trimIndent(),
+    ).execute(Tuple.of(scope.entityId, scope.establishmentId, scope.arrangementId, id))
+        .awaitSuspending().firstOrNull()?.toEvaluation()
+
+    override suspend fun findBySnapshot(scope: EvaluationScope, snapshotId: String): RecordedRegimeEvaluation? =
+        pool.preparedQuery(
+            """
+        SELECT * FROM resilience_regime_evaluations
+        WHERE entity_id = $1 AND establishment_id = $2 AND arrangement_id = $3 AND snapshot_id = $4
+            """.trimIndent(),
+        ).execute(Tuple.of(scope.entityId, scope.establishmentId, scope.arrangementId, snapshotId))
+            .awaitSuspending().firstOrNull()?.toEvaluation()
+
+    private fun Row.toEvaluation(): RecordedRegimeEvaluation {
+        val snapshotId = getString("snapshot_id")
+        val asOf = getOffsetDateTime("as_of").toInstant()
+        val outcomes = mapper.readValue<List<RegimeOutcome>>(getString("result_json"))
+        check(outcomes.all { it.snapshotId == snapshotId && it.asOf == asOf }) {
+            "stored regime outcomes do not match evaluation provenance"
+        }
+        return RecordedRegimeEvaluation(
+            getUUID("id"),
+            EvaluationScope(getString("entity_id"), getString("establishment_id"), getString("arrangement_id")),
+            snapshotId,
+            asOf,
+            outcomes,
+        )
+    }
+}
