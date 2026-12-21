@@ -105,6 +105,7 @@ class PgAssessmentStore(
         }.awaitSuspending()
     }
 
+    @Suppress("LongMethod") // One transaction keeps authorization, supersession, approval and audit together.
     private suspend fun updateAndPublish(
         connection: SqlConnection,
         scope: AssessmentScope,
@@ -115,6 +116,49 @@ class PgAssessmentStore(
     ): Boolean {
         val person = actor.person ?: throw AccessDenied()
         val grantId = grants.requireGranted(connection, person, scope.entityId)
+        // Serialize approvals for the function, including the first approval where no prior row exists.
+        if (action == AssessmentAction.APPROVE) {
+            connection.preparedQuery(
+                "SELECT id FROM resilience_business_functions WHERE id = $1 AND entity_id = $2 AND establishment_id = $3 FOR UPDATE",
+            ).execute(
+                Tuple.of(UUID.fromString(after.functionId), scope.entityId, scope.establishmentId),
+            ).awaitSuspending()
+            val candidate = connection.preparedQuery(
+                "SELECT row_version, state FROM resilience_bia_revisions WHERE assessment_id = $1 AND revision = $2 FOR UPDATE",
+            ).execute(Tuple.of(UUID.fromString(after.id), after.revision)).awaitSuspending().firstOrNull()
+            if (candidate == null ||
+                candidate.getLong("row_version") != before.rowVersion ||
+                candidate.getString("state") != before.assessment.state.name
+            ) {
+                return false
+            }
+            val previous = connection.preparedQuery(
+                """
+                UPDATE resilience_bia_revisions SET state = 'SUPERSEDED', row_version = row_version + 1
+                WHERE function_id = $1 AND entity_id = $2 AND establishment_id = $3 AND state = 'APPROVED'
+                RETURNING assessment_id, revision
+                """.trimIndent(),
+            ).execute(Tuple.of(UUID.fromString(after.functionId), scope.entityId, scope.establishmentId))
+                .awaitSuspending().firstOrNull()
+            if (previous != null) {
+                outbox.append(
+                    connection,
+                    previous.getUUID("assessment_id"),
+                    "bia.supersede",
+                    requireNotNull(after.approvedAt),
+                    actor,
+                    mapOf(
+                        "assessmentId" to previous.getUUID("assessment_id").toString(),
+                        "revision" to previous.getLong("revision"),
+                        "entityId" to scope.entityId,
+                        "establishmentId" to scope.establishmentId,
+                        "action" to "SUPERSEDE",
+                        "replacementAssessmentId" to after.id,
+                        "replacementRevision" to after.revision,
+                    ),
+                )
+            }
+        }
         val updated = connection.preparedQuery(
             """
             UPDATE resilience_bia_revisions

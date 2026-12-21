@@ -68,6 +68,129 @@ class PgAssessmentStoreIT {
         approveAndAssertEvidence(scope, assessmentId, entity, submitted, approval, checker)
     }
 
+    @Test
+    @Suppress("LongMethod") // Exercise rollback and racing approvals against the same persisted history.
+    fun `approval supersedes atomically and stale approvals cannot undo it`(): Unit = runBlocking {
+        val function = UUID.randomUUID()
+        val first = UUID.randomUUID()
+        val second = UUID.randomUUID()
+        val entity = "entity-${UUID.randomUUID()}"
+        val scope = AssessmentScope(entity, "branch")
+        val maker = AssessmentPrincipal("maker-account", "maker", true)
+        val checker = AssessmentPrincipal("checker-account", "checker", true)
+        seedDraft(function, first, entity)
+        val draft = requireNotNull(store.find(scope, first.toString(), 1))
+        assertTrue(store.transition(scope, draft, draft.assessment.submit(maker), maker, AssessmentAction.SUBMIT))
+        val submitted = requireNotNull(store.find(scope, first.toString(), 1))
+        approveAndAssertEvidence(
+            scope,
+            first,
+            entity,
+            submitted,
+            submitted.assessment.approve(checker, java.time.Instant.now()),
+            checker,
+        )
+        dataSource.connection.use { c ->
+            c.prepareStatement(
+                """
+                INSERT INTO resilience_bia_revisions
+                  (assessment_id, revision, function_id, entity_id, establishment_id, owner_id, state,
+                   max_disruption_seconds, recovery_time_seconds, minimum_service, assumptions, graph_version, created_at)
+                VALUES (?, 1, ?, ?, 'branch', 'owner', 'DRAFT', 28800, 14400, 'payments', 'staff', 'graph-1', now())
+                """.trimIndent(),
+            ).use {
+                it.setObject(1, second)
+                it.setObject(2, function)
+                it.setString(3, entity)
+                it.executeUpdate()
+            }
+            c.prepareStatement(
+                """
+                INSERT INTO resilience_bia_impact_bands
+                  (assessment_id, revision, after_seconds, financial, customer, regulatory, operational, reputational)
+                VALUES (?, 1, 3600, 'unknown', 'delay', 'unknown', 'delay', 'unknown')
+                """.trimIndent(),
+            ).use {
+                it.setObject(1, second)
+                it.executeUpdate()
+            }
+        }
+        val nextDraft = requireNotNull(store.find(scope, second.toString(), 1))
+        assertTrue(
+            store.transition(scope, nextDraft, nextDraft.assessment.submit(maker), maker, AssessmentAction.SUBMIT),
+        )
+        val nextSubmitted = requireNotNull(store.find(scope, second.toString(), 1))
+        val nextApproval = nextSubmitted.assessment.approve(checker, java.time.Instant.now())
+        // Force the replacement's approval event to fail after the previous row was superseded.
+        dataSource.connection.use { c ->
+            c.createStatement().use { statement ->
+                statement.execute(
+                    """
+                    CREATE FUNCTION test_reject_bia_approval() RETURNS trigger LANGUAGE plpgsql AS ${'$'}${'$'}
+                    BEGIN
+                        IF NEW.event_type = 'bia.approve' AND NEW.aggregate_id = '$second'::uuid THEN
+                            RAISE EXCEPTION 'injected outbox failure';
+                        END IF;
+                        RETURN NEW;
+                    END;
+                    ${'$'}${'$'}
+                    """.trimIndent(),
+                )
+                statement.execute(
+                    "CREATE TRIGGER test_reject_bia_approval BEFORE INSERT ON operational_resilience_outbox FOR EACH ROW EXECUTE FUNCTION test_reject_bia_approval()",
+                )
+            }
+        }
+        try {
+            assertThrows(Exception::class.java) {
+                runBlocking { store.transition(scope, nextSubmitted, nextApproval, checker, AssessmentAction.APPROVE) }
+            }
+        } finally {
+            dataSource.connection.use { c ->
+                c.createStatement().use { statement ->
+                    statement.execute("DROP TRIGGER test_reject_bia_approval ON operational_resilience_outbox")
+                    statement.execute("DROP FUNCTION test_reject_bia_approval()")
+                }
+            }
+        }
+        assertEquals("APPROVED", requireNotNull(store.find(scope, first.toString(), 1)).assessment.state.name)
+        assertEquals("SUBMITTED", requireNotNull(store.find(scope, second.toString(), 1)).assessment.state.name)
+        dataSource.connection.use { c ->
+            c.prepareStatement(
+                "SELECT count(*) FROM operational_resilience_outbox WHERE aggregate_id=? AND event_type='bia.supersede'",
+            ).use {
+                it.setObject(1, first)
+                it.executeQuery().use { rows ->
+                    rows.next()
+                    assertEquals(0, rows.getInt(1))
+                }
+            }
+        }
+        val stale = nextSubmitted.copy(rowVersion = nextSubmitted.rowVersion - 1)
+        assertTrue(!store.transition(scope, stale, nextApproval, checker, AssessmentAction.APPROVE))
+        assertEquals("APPROVED", requireNotNull(store.find(scope, first.toString(), 1)).assessment.state.name)
+        val attempts = List(2) {
+            async { store.transition(scope, nextSubmitted, nextApproval, checker, AssessmentAction.APPROVE) }
+        }.awaitAll()
+        assertEquals(1, attempts.count { it })
+        assertEquals("SUPERSEDED", requireNotNull(store.find(scope, first.toString(), 1)).assessment.state.name)
+        assertEquals("APPROVED", requireNotNull(store.find(scope, second.toString(), 1)).assessment.state.name)
+        dataSource.connection.use { c ->
+            c.prepareStatement(
+                "SELECT payload::json->>'eventType', payload::json->>'actorPersonId', payload::json->>'schemaVersion' FROM operational_resilience_outbox WHERE aggregate_id=? AND event_type='bia.supersede'",
+            ).use {
+                it.setObject(1, first)
+                it.executeQuery().use { rows ->
+                    assertTrue(rows.next())
+                    assertEquals("bia.supersede", rows.getString(1))
+                    assertEquals("checker", rows.getString(2))
+                    assertEquals("1", rows.getString(3))
+                    assertTrue(!rows.next())
+                }
+            }
+        }
+    }
+
     private fun seedDraft(functionId: UUID, assessmentId: UUID, entity: String) {
         dataSource.connection.use { connection ->
             connection.prepareStatement(
