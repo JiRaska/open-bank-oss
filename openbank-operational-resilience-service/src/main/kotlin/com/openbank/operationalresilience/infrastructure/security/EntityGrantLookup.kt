@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.operationalresilience.infrastructure.security
 
+import com.openbank.libs.domain.error.AccessDenied
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.pgclient.PgPool
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
-import com.openbank.libs.domain.error.AccessDenied
 import java.util.UUID
 
 /** Reads committed grants on every call; database failures propagate rather than authorize. */
