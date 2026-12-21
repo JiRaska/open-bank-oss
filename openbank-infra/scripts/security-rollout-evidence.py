@@ -117,9 +117,13 @@ def evaluate(target, deployments, replica_sets, pods, reports, promoted, observe
     return result
 
 
-def inventory(resource):
-    return json.loads(subprocess.check_output(["kubectl", "get", resource, "-A", "-o", "json",
-                                               "--request-timeout=60s"]))["items"]
+def inventory(resource, namespaces):
+    items = []
+    for namespace in sorted(namespaces):
+        data = json.loads(subprocess.check_output(["kubectl", "get", resource, "-n", namespace,
+                                                   "-o", "json", "--request-timeout=60s"]))
+        items.extend(data["items"])
+    return items
 
 
 def main():
@@ -132,7 +136,11 @@ def main():
     targets, cves = scope["targets"], set(scope["cves"])
     if not targets or not cves or any(not re.fullmatch(r"CVE-\d{4}-\d{4,}", cve) for cve in cves):
         parser.error("explicit targets and CVE IDs are required")
-    resources = [inventory(resource) for resource in
+    namespaces = {target["namespace"] for target in targets}
+    if any(not isinstance(namespace, str) or not re.fullmatch(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?", namespace)
+           for namespace in namespaces):
+        parser.error("explicit valid Kubernetes namespaces are required")
+    resources = [inventory(resource, namespaces) for resource in
                  ("deployments", "replicasets", "pods", "vulnerabilityreports")]
     observed = dt.datetime.now(dt.timezone.utc)
     results = [evaluate(target, *resources, promoted, observed, cves) for target in targets]
