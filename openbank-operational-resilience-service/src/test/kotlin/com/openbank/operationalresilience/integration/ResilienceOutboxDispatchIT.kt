@@ -31,7 +31,8 @@ class ResiliencePostgresResource : QuarkusTestResourceLifecycleManager {
             .withPassword("openbank")
         postgres.start()
         return mapOf(
-            "quarkus.datasource.reactive.url" to "postgresql://${postgres.host}:${postgres.firstMappedPort}/${postgres.databaseName}",
+            "quarkus.datasource.reactive.url" to
+                "postgresql://${postgres.host}:${postgres.firstMappedPort}/${postgres.databaseName}",
             "quarkus.datasource.jdbc.url" to postgres.jdbcUrl,
             "quarkus.datasource.username" to postgres.username,
             "quarkus.datasource.password" to postgres.password,
@@ -63,9 +64,15 @@ class ResilienceOutboxDispatchIT : OutboxDispatchConformanceIT() {
         )
     }
 
-    @Inject lateinit var dispatcher: ResilienceOutboxDispatcher
-    @Inject lateinit var repository: ResilienceOutboxRepository
-    @Inject @Connector("smallrye-in-memory") override lateinit var connector: InMemoryConnector
+    @Inject
+    lateinit var dispatcher: ResilienceOutboxDispatcher
+
+    @Inject
+    lateinit var repository: ResilienceOutboxRepository
+
+    @Inject
+    @Connector("smallrye-in-memory")
+    override lateinit var connector: InMemoryConnector
     override val channelName = "resilience-events-out"
 
     override suspend fun seed(message: OutboxMessage) {
