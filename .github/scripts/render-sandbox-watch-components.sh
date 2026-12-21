@@ -49,7 +49,7 @@ if [ -f "$policy" ]; then
       echo "::error::$component rendered image differs from the exact pinned digest" >&2
       exit 1
     fi
-    rm -r "$output/$component"
+    rm -r "${output:?}/${component:?}"
     mkdir "$output/$component"
     mv "$tmp/$component.yaml" "$output/$component/deployments.yaml"
   done <<<"$rows"
