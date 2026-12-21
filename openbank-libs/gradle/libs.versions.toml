@@ -10,7 +10,7 @@ coroutines = "1.11.0"
 # (enforcedPlatform); this floors the modules that declare Jackson directly (libs-domain)
 # on the same version, closing GHSA-hgj6-7826-r7m5 / GHSA-j3rv-43j4-c7qm /
 # GHSA-rmj7-2vxq-3g9f / etc.
-jackson = "2.23.0"
+jackson = "2.23.1"
 # WebAuthn RP verification (ADR-0066 F2, customer-edge native passkey). Pinned to 0.28.x —
 # 0.31.x switched ObjectConverter to the Jackson 3 "tools.jackson" fork, which conflicts
 # with Quarkus 3.37's Jackson 2.x (jackson-databind/jackson-core, pinned above); 0.28.5
