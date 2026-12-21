@@ -32,6 +32,10 @@ CREATE TABLE resilience_bia_revisions (
     PRIMARY KEY (assessment_id, revision),
     FOREIGN KEY (function_id, entity_id, establishment_id)
         REFERENCES resilience_business_functions (id, entity_id, establishment_id),
+    CHECK ((max_disruption_seconds IS NULL AND recovery_time_seconds IS NULL AND
+            recovery_point_seconds IS NULL AND minimum_service IS NULL) OR
+           (max_disruption_seconds IS NOT NULL AND recovery_time_seconds IS NOT NULL AND
+            NULLIF(BTRIM(minimum_service), '') IS NOT NULL)),
     CHECK (recovery_time_seconds IS NULL OR max_disruption_seconds IS NULL OR
            recovery_time_seconds <= max_disruption_seconds),
     CHECK ((approved_by IS NULL) = (approved_at IS NULL)),
