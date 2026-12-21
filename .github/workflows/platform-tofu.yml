@@ -109,7 +109,7 @@ jobs:
           printf '::add-mask::%s\n' "${BASH_REMATCH[1]}"
 
       - name: Configure AWS credentials (OIDC, read-only plan role)
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         # Preserve the pinned authentication action and runner control files.
         # Only masking commands reach stdout; action diagnostics stay private.
         env:
@@ -318,7 +318,7 @@ jobs:
           printf '::add-mask::%s\n' "${BASH_REMATCH[1]}"
 
       - name: Configure AWS credentials (OIDC, admin apply role)
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         # Preserve the pinned authentication action and runner control files.
         # Only masking commands reach stdout; action diagnostics stay private.
         env:
