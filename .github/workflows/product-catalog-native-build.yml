@@ -32,6 +32,9 @@ on:
     branches: [main]
     paths:
       - "openbank-product-catalog/**"
+      # Shutdown target linking is a shared native-image input (#19349).
+      - "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/lifecycle/**"
+      - "openbank-libs-runtime/build.gradle.kts"
       - ".github/workflows/product-catalog-native-build.yml"
 
 permissions:
