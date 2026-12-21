@@ -3,5 +3,68 @@ openapi: 3.1.0
 info:
   title: Operational Resilience Service API
   version: 1.0.0
-  description: Operational resilience bounded context. Business endpoints are planned.
-paths: {}
+  description: Reviewed administration of entity access grants.
+paths:
+  /api/v1/entity-access-grants/proposals:
+    post:
+      operationId: proposeEntityGrant
+      summary: Propose an entity access grant
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EntityGrantRequest' }
+      responses:
+        '201':
+          description: Grant proposal created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityGrantProposalResponse' }
+        '400': { description: Invalid request }
+        '401': { description: Authentication required }
+        '403': { description: Access denied }
+  /api/v1/entity-access-grants/proposals/{id}/approve:
+    post:
+      operationId: approveEntityGrant
+      summary: Independently approve a grant proposal
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/GrantId' }]
+      responses:
+        '204': { description: Grant approved }
+        '401': { description: Authentication required }
+        '403': { description: Access denied }
+  /api/v1/entity-access-grants/{id}/revoke:
+    post:
+      operationId: revokeEntityGrant
+      summary: Revoke an entity access grant
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/GrantId' }]
+      responses:
+        '204': { description: Grant revoked }
+        '401': { description: Authentication required }
+        '403': { description: Access denied }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    GrantId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    EntityGrantRequest:
+      type: object
+      required: [personId, entityId, validFrom, expiresAt, reason]
+      properties:
+        personId: { type: string, minLength: 1 }
+        entityId: { type: string, minLength: 1 }
+        validFrom: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        reason: { type: string, minLength: 1 }
+    EntityGrantProposalResponse:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
