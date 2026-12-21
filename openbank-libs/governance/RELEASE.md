@@ -129,8 +129,12 @@ release" — that conflates the two axes ADR-0048 split.
 - **Files:** [`release-please-config.json`](../../../release-please-config.json) (packages == the
   `version.txt` modules), [`.release-please-manifest.json`](../../../.release-please-manifest.json)
   (current release version per component), [`.github/workflows/release-please.yml`](../../../.github/workflows/release-please.yml).
-- **Adding a service to the release train:** give it a `version.txt`, add it to both root files. The
-  `released_unit_marker` in `rules.yaml` is `version.txt` — keep that true.
+- **Adding a JVM service to the release train:** in an isolated checkout with its service directory
+  and `build.gradle.kts` present, run `python3 .github/scripts/bootstrap-release-component.py
+  openbank-<service>`. It creates the initial `version.txt` at `0.1.0` only when absent and refuses
+  an existing marker or drift in the current registries. Review and commit the new marker with the
+  service; `derived-artefact-autoheal` registers it in the two root files after merge. Release Please
+  owns subsequent version changes. The `released_unit_marker` in `rules.yaml` remains `version.txt`.
 - **Baseline:** `last-release-sha` pins the point release-please treats as "already released", so the
   first Release PR only contains commits merged *after* Layer B landed.
 - **CI on Release PRs:** they run the FULL required-check set — 29 checks on #3069, measured

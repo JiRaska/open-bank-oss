@@ -2800,8 +2800,10 @@ gates:
     name: "release-registration consistency (rule 3, ADR-0029)"
     group: supplychain
     mode: enforced
-    selftest_inputs: ["openbank-infra/scripts/check-release-registration.py", ".release-please-manifest.json", "release-please-config.json"]
-    selftest: python3 openbank-infra/scripts/check-release-registration.py --self-test
+    selftest_inputs: ["openbank-infra/scripts/check-release-registration.py", ".release-please-manifest.json", "release-please-config.json", ".github/scripts/bootstrap-release-component.py", ".github/scripts/test-bootstrap-release-component.py", ".github/scripts/gen-release-registry.py"]
+    selftest: |
+      python3 openbank-infra/scripts/check-release-registration.py --self-test &&
+      python3 .github/scripts/test-bootstrap-release-component.py
     selftest_expect: pass
     needs_base: optional
     run: |
