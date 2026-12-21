@@ -19,8 +19,9 @@ summary: "Observability is extended with GoAlert plus ntfy for on-call, Pyrra fo
 > - **Step 0 / D1 — GoAlert + ntfy** live: `gitops/components/observability/goalert.yaml` + `ntfy.yaml`.
 >   GoAlert-DB has CNPG S3 backup from day one (IRSA, `openbank-cnpg-backup` role). Alertmanager
 >   route points at GoAlert generic-API webhook; ntfy is the contact method for paging.
-> - **D2 — Pyrra** live: `gitops/components/observability/pyrra.yaml` + `pyrra-crd.yaml`. SLO
->   operator reconciles `ServiceLevelObjective` CRs into multi-window burn-rate `PrometheusRules`.
+> - **D2 — Pyrra** live: workloads in `gitops/components/pyrra/deployments.yaml` with
+>   services, RBAC and CRD in `gitops/components/observability/pyrra.yaml` and `pyrra-crd.yaml`.
+>   The SLO operator reconciles `ServiceLevelObjective` CRs into multi-window burn-rate `PrometheusRules`.
 > - **D2 rollout (2026-07-10, issue #669 scope item 3)** — the sample fleet-wide SLO is now
 >   joined by a per-money-path-service pair (availability + latency) for all 17 services in
 >   `rules.yaml: money_path_services`: `gitops/components/observability/pyrra-slo-money-path.yaml`,
