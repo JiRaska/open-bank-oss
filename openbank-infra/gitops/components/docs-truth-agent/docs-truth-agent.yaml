@@ -38,7 +38,7 @@ spec:
         - name: docs-truth-agent
           # Pending first CI build (ADR-0166 initial PR) — build-push-service.sh publishes the
           # real sandbox-<sha> tag on merge; ArgoCD will not sync a healthy pod until then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-docs-truth-agent:sandbox-d3692f82@sha256:dbeee089ad92e0e64d3dc4f4fc47052442b7af200d188c352f9867e4426319b1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-docs-truth-agent:sandbox-d263c850@sha256:56ce939815e812eebdab2075dcfdaf6dc3245fc91469a7733743086d91a3f055
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

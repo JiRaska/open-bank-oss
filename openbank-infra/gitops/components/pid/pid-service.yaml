@@ -44,7 +44,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: pid-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pid-service:sandbox-d3692f82@sha256:3ec7082c3ed0af16e99f77503b6110bde9d2b2c20f1e81a6732ff768f66f2714
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pid-service:sandbox-d263c850@sha256:d8c906a2d085ba22536ff836918cb4c27a50be9f63f82939a10336f4351dc50f
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
