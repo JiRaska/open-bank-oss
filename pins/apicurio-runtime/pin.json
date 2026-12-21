@@ -1,0 +1,21 @@
+{
+  "component": "apicurio-runtime",
+  "digest": "sha256:ed77d5cba5de6d02848e4491daaf4bda98c4e7004ae73de1f50f837d7f14eb41",
+  "image": "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-apicurio",
+  "image_source_sha": "69012d31044bba294366edce040e9ce87b47f7ac",
+  "manifest_sha": "c62c652852275b53c6734c4dcba26d7f0d6f9016",
+  "platform": {
+    "generation": [
+      858,
+      1
+    ],
+    "high_water": [
+      858,
+      1
+    ],
+    "rollback_scan": null,
+    "scan_receipt_sha256": null
+  },
+  "rollback": false,
+  "tag": "2.6.2.Final-69012d31044b-r50765972278-1-n858"
+}
