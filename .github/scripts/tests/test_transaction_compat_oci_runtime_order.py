@@ -55,7 +55,7 @@ class RuntimeOrderTest(unittest.TestCase):
                 built = None
                 checked = False
 
-                def git(*args):
+                def git(*args, source=source, recipe=recipe):
                     if 'rev-parse' in args:
                         return source.encode()
                     if 'status' in args:
@@ -64,7 +64,7 @@ class RuntimeOrderTest(unittest.TestCase):
                         return recipe
                     self.fail(f'unexpected git command: {args}')
 
-                def run(*args, **kwargs):
+                def run(*args, out=out, **kwargs):
                     nonlocal built, checked
                     if args[0] == 'bash' and Path(args[1]).name == 'build-golden-runtime.sh':
                         built = Path(args[args.index('--oci-dir') + 1]) / 'runtime'

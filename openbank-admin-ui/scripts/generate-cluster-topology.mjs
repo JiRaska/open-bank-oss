@@ -121,21 +121,52 @@ function imageVerificationPolicy() {
   const file = path.join(GITOPS, 'components', 'kyverno', 'cel-image-validating-sbom-attestation.yaml')
   const text = read(file)
   if (!text) return { present: false, action: null, signature: false, cyclonedx: false }
-  const docs = text.split(/^---\s*$/m)
-  const doc = docs.find((part) => /^kind:\s*ImageValidatingPolicy\s*$/m.test(part) &&
-    /^metadata:\s*\n(?:[ \t]+.*\n)*?  name:\s*verify-openbank-image-sbom-attestation-cel\s*$/m.test(part))
-  if (!doc) return { present: false, action: null, signature: false, cyclonedx: false }
-  const match = doc.match(/^  validationActions:\s*\[([^\]\n]+)\]\s*(?:#.*)?$/m) ||
-    doc.match(/^  validationActions:[ \t]*\n((?:[ \t]+-[ \t]+[^\n]+\n?)+)/m)
-  const actions = (match?.[1] || '').match(/\b(?:Deny|Audit|Warn)\b/g) || []
-  return {
-    present: true,
-    action: actions.includes('Deny') ? 'Deny' : actions.includes('Audit') ? 'Audit' : actions.includes('Warn') ? 'Warn' : null,
-    signature: /verifyImageSignatures\(image,\s*\[attestors\.kms\]\)\s*>\s*0/.test(doc),
-    cyclonedx: /type:\s*https:\/\/cyclonedx\.org\/bom\s*$/m.test(doc) &&
-      /verifyAttestationSignatures\(image,\s*attestations\.cyclonedx,\s*\[attestors\.kms\]\)\s*>\s*0/.test(doc) &&
-      /predicate\.bomFormat\.orValue\(''\)\s*==\s*'CycloneDX'/.test(doc),
+  // The checked-in policy uses block mappings with two-space indentation. Walk
+  // the top-level metadata/spec fields one line at a time; nested fields and
+  // comments cannot masquerade as the policy name or validation action.
+  const docs = text.split(/^---[ \t]*\r?$/m)
+  for (const doc of docs) {
+    let section = ''
+    let kind = ''
+    let name = ''
+    const actions = []
+    let inActions = false
+    for (const rawLine of doc.split(/\r?\n/)) {
+      const line = rawLine.split('#', 1)[0].trimEnd()
+      if (!line) continue
+      if (!line.startsWith(' ')) {
+        section = line
+        inActions = false
+        if (line.startsWith('kind:')) kind = line.slice('kind:'.length).trim()
+        continue
+      }
+      if (section === 'metadata:' && line.startsWith('  name:')) {
+        name = line.slice('  name:'.length).trim()
+      }
+      if (section !== 'spec:') continue
+      if (line.startsWith('  validationActions:')) {
+        const value = line.slice('  validationActions:'.length).trim()
+        inActions = value === ''
+        if (value.startsWith('[') && value.endsWith(']')) {
+          for (const action of value.slice(1, -1).split(',')) actions.push(action.trim())
+        }
+      } else if (inActions) {
+        const item = line.trimStart()
+        if (item.startsWith('- ')) actions.push(item.slice(2).trim())
+        else inActions = false
+      }
+    }
+    if (kind !== 'ImageValidatingPolicy' || name !== 'verify-openbank-image-sbom-attestation-cel') continue
+    return {
+      present: true,
+      action: actions.includes('Deny') ? 'Deny' : actions.includes('Audit') ? 'Audit' : actions.includes('Warn') ? 'Warn' : null,
+      signature: /verifyImageSignatures\(image,\s*\[attestors\.kms\]\)\s*>\s*0/.test(doc),
+      cyclonedx: /type:\s*https:\/\/cyclonedx\.org\/bom\s*$/m.test(doc) &&
+        /verifyAttestationSignatures\(image,\s*attestations\.cyclonedx,\s*\[attestors\.kms\]\)\s*>\s*0/.test(doc) &&
+        /predicate\.bomFormat\.orValue\(''\)\s*==\s*'CycloneDX'/.test(doc),
+    }
   }
+  return { present: false, action: null, signature: false, cyclonedx: false }
 }
 
 // Every user-visible string is emitted as { cs, en } so the page can pick by language.

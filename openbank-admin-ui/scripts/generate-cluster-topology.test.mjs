@@ -59,6 +59,12 @@ test('image verification follows the specified policy, including Audit and absen
       assert.doesNotMatch(claim.en, /validationActions: Deny/)
     }
     assert.notEqual(audit.inputFingerprint, deny.inputFingerprint)
+    // CRLF YAML documents must keep metadata and spec from separate policies apart.
+    const other = policy.replace('verify-openbank-image-sbom-attestation-cel', 'unrelated-policy').replace('[Deny]', '[Audit]')
+    writeFileSync(policyFile, `${policy}---\n${other}`.replaceAll('\n', '\r\n'))
+    const crlf = run()
+    assert.equal(crlf.inputFingerprint, deny.inputFingerprint)
+
     // Same filename and kind, but a different policy must not supply the claim.
     writeFileSync(policyFile, policy.replace('verify-openbank-image-sbom-attestation-cel', 'unrelated-policy'))
     const unrelated = run()
@@ -70,6 +76,14 @@ test('image verification follows the specified policy, including Audit and absen
     }
     assert.notEqual(absent.inputFingerprint, audit.inputFingerprint)
     assert.equal(unrelated.inputFingerprint, absent.inputFingerprint)
+    // Long whitespace and many indented near-matches must not trigger regex
+    // backtracking or let a nested/incorrect name create a policy claim.
+    const hostileMetadata = Array.from({ length: 10_000 }, () => ' '.repeat(64) + 'name: verify-openbank-image-sbom-attestation-cel').join('\n')
+    writeFileSync(policyFile, policy.replace('  name: verify-openbank-image-sbom-attestation-cel', `  labels:\n${hostileMetadata}`))
+    execFileSync(process.execPath, [generator, '--repo', root, '--out', out], { timeout: 10_000 })
+    const hostile = JSON.parse(readFileSync(out, 'utf8'))
+    assert.equal(hostile.inputFingerprint, absent.inputFingerprint)
+
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

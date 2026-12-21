@@ -236,6 +236,9 @@ updates:
       docker-svc-temurin:
         patterns:
           - "eclipse-temurin"
+      docker-svc-golden-runtime:
+        patterns:
+          - "openbank-golden-runtime"
       docker-svc-distroless:
         patterns:
           - "gcr.io/distroless/cc-debian13"

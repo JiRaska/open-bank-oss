@@ -67,7 +67,14 @@ RUN set -eu; \
     for pkg in fontconfig-config fonts-dejavu-core fonts-dejavu-mono \
                libfontconfig1 libfreetype6 libpng16-16t64 libbrotli1 libbz2-1.0; do \
       dpkg-query -s "$pkg" > "/out/status/$pkg"; \
-    done
+      mkdir -p "/out/root/usr/share/doc/$pkg"; \
+      test -s "/usr/share/doc/$pkg/copyright"; \
+      cp -L "/usr/share/doc/$pkg/copyright" "/out/root/usr/share/doc/$pkg/copyright"; \
+    done; \
+    mkdir -p /out/root/usr/share/doc/libc-bin; \
+    test -s /usr/share/doc/libc-bin/copyright; \
+    cp -L /usr/share/doc/libc-bin/copyright /out/root/usr/share/doc/libc-bin/copyright; \
+    cp -a /usr/share/common-licenses /out/root/usr/share/
 
 # Upstream 2.11.0 is the current tagged release. The tarball hash is the
 # published sha256 of expat-2.11.0.tar.gz.
@@ -92,6 +99,9 @@ RUN set -eu; \
     mkdir -p "/out/root/usr/lib/$multiarch" /out/status; \
     cp -a /opt/expat/lib/libexpat.so.1.14.0 "/out/root/usr/lib/$multiarch/"; \
     ln -s libexpat.so.1.14.0 "/out/root/usr/lib/$multiarch/libexpat.so.1"; \
+    mkdir -p /out/root/usr/share/doc/libexpat1; \
+    test -s COPYING; \
+    cp COPYING /out/root/usr/share/doc/libexpat1/copyright; \
     printf '%s\n' \
       'Package: libexpat1' \
       'Status: install ok installed' \

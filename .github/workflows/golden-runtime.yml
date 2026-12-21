@@ -51,6 +51,20 @@ jobs:
             --platform "${{ matrix.platform }}" \
             --oci-dir "$RUNNER_TEMP/ob-golden-oci"
 
+      - name: Verify redistributed license notices
+        run: |
+          set -euo pipefail
+          license_dir="$(mktemp -d)"
+          container="$(docker create --platform "${{ matrix.platform }}" --entrypoint java openbank-golden-runtime:local -version)"
+          trap 'docker rm "$container" >/dev/null 2>&1 || true; rm -rf "$license_dir"' EXIT
+          docker cp "$container:/usr/share/doc" "$license_dir/doc"
+          for pkg in fontconfig-config fonts-dejavu-core fonts-dejavu-mono libfontconfig1 \
+                     libfreetype6 libpng16-16t64 libbrotli1 libbz2-1.0 libc-bin libexpat1; do
+            test -s "$license_dir/doc/$pkg/copyright" || { echo "::error::missing copyright notice for $pkg"; exit 1; }
+          done
+          docker cp "$container:/usr/share/common-licenses" "$license_dir/common-licenses"
+          test -s "$license_dir/common-licenses/GPL-2"
+
       - name: Service recipe builds on the golden runtime
         run: |
           set -euo pipefail
