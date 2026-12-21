@@ -18,6 +18,27 @@ variable "kubernetes_version" {
   default = "1.36"
 }
 
+# Update alongside the Kubernetes version after checking regional availability.
+# This release includes the AL2023 kernel fix for CVE-2026-98432.
+variable "node_ami_release_version" {
+  type    = string
+  default = "1.36.7-20261216"
+}
+
+# Explicit pins make add-on upgrades reviewable and avoid implicit changes when
+# AWS changes its default. Recheck compatibility for each Kubernetes upgrade.
+variable "eks_addon_versions" {
+  type = map(string)
+  default = {
+    "aws-ebs-csi-driver"        = "v1.69.1-eksbuild.1"
+    "coredns"                   = "v1.14.7-eksbuild.48"
+    "eks-node-monitoring-agent" = "v1.7.8-eksbuild.1"
+    "eks-pod-identity-agent"    = "v1.5.0-eksbuild.3"
+    "kube-proxy"                = "v1.36.0-eksbuild.75"
+    "vpc-cni"                   = "v1.23.4-eksbuild.3"
+  }
+}
+
 variable "domain" {
   description = "Public apex domain for the sandbox (Route53 hosted zone + ACME). Delegate NS at the registrar after apply."
   type        = string

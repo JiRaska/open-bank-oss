@@ -33,10 +33,12 @@ module "network" {
 module "eks" {
   source = "../../modules/eks"
 
-  name               = var.cluster_name
-  kubernetes_version = var.kubernetes_version
-  private_subnet_ids = module.network.private_subnet_ids
-  public_subnet_ids  = module.network.public_subnet_ids
+  name                     = var.cluster_name
+  kubernetes_version       = var.kubernetes_version
+  node_ami_release_version = var.node_ami_release_version
+  addon_versions           = var.eks_addon_versions
+  private_subnet_ids       = module.network.private_subnet_ids
+  public_subnet_ids        = module.network.public_subnet_ids
 
   admin_access_principal_arns = var.admin_access_principal_arns
   endpoint_public_access      = !var.eks_private_endpoint_only
