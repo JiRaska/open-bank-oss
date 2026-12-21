@@ -10,11 +10,13 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import jakarta.inject.Inject
+import jakarta.ws.rs.ForbiddenException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.util.UUID
 import javax.sql.DataSource
@@ -42,6 +44,18 @@ class PgAssessmentStoreIT {
         val entity = "entity-${UUID.randomUUID()}"
         val scope = AssessmentScope(entity, "branch")
         dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                INSERT INTO resilience_entity_access_grants
+                    (grant_id, person_id, entity_id, requested_by, approved_by, approved_at, valid_from, expires_at, approval_ref)
+                VALUES (?, 'maker', ?, 'requester', 'checker', now(), now() - interval '1 minute',
+                        now() + interval '1 hour', 'test-approval')
+                """.trimIndent(),
+            ).use {
+                it.setObject(1, UUID.randomUUID())
+                it.setString(2, entity)
+                it.executeUpdate()
+            }
             connection.prepareStatement(
                 "INSERT INTO resilience_business_functions " +
                     "(id, entity_id, establishment_id, name, owner_id, created_at) " +
@@ -83,6 +97,13 @@ class PgAssessmentStoreIT {
         }.awaitAll()
         assertEquals(1, results.count { it })
         assertNull(store.find(scope.copy(entityId = "other"), assessmentId.toString(), 1))
+        val submitted = requireNotNull(store.find(scope, assessmentId.toString(), 1))
+        assertEquals(1, submitted.rowVersion)
+        val checker = AssessmentPrincipal("checker")
+        val approval = submitted.assessment.approve(checker.subject, java.time.Instant.now())
+        assertThrows(ForbiddenException::class.java) {
+            runBlocking { store.transition(scope, submitted, approval, checker, AssessmentAction.APPROVE) }
+        }
         assertEquals(1, requireNotNull(store.find(scope, assessmentId.toString(), 1)).rowVersion)
         dataSource.connection.use { connection ->
             connection.prepareStatement(

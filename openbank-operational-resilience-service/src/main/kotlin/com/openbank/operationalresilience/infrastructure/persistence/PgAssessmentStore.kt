@@ -11,6 +11,7 @@ import com.openbank.operationalresilience.domain.bia.AssessmentState
 import com.openbank.operationalresilience.domain.bia.BusinessImpactAssessment
 import com.openbank.operationalresilience.domain.bia.ImpactAtDuration
 import com.openbank.operationalresilience.domain.bia.RecoveryTargets
+import com.openbank.operationalresilience.infrastructure.security.EntityGrantLookup
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
 import io.vertx.mutiny.pgclient.PgPool
@@ -26,7 +27,11 @@ import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @ApplicationScoped
-class PgAssessmentStore(private val pool: PgPool, private val mapper: ObjectMapper) : AssessmentStore {
+class PgAssessmentStore(
+    private val pool: PgPool,
+    private val mapper: ObjectMapper,
+    private val grants: EntityGrantLookup,
+) : AssessmentStore {
     override suspend fun find(scope: AssessmentScope, id: String, revision: Long): StoredAssessment? {
         val assessmentId = UUID.fromString(id)
         val rows = pool.preparedQuery(
@@ -105,6 +110,7 @@ class PgAssessmentStore(private val pool: PgPool, private val mapper: ObjectMapp
         actor: AssessmentPrincipal,
         action: AssessmentAction,
     ): Boolean {
+        val grantId = grants.requireGranted(connection, actor.subject, scope.entityId)
         val updated = connection.preparedQuery(
             """
             UPDATE resilience_bia_revisions
@@ -139,6 +145,7 @@ class PgAssessmentStore(private val pool: PgPool, private val mapper: ObjectMapp
             """.trimIndent(),
         ).execute(Tuple.of(eventId, UUID.fromString(after.id), "bia.${action.name.lowercase()}", payload))
             .awaitSuspending()
+        grants.requireStillGranted(connection, grantId)
         return true
     }
 }
