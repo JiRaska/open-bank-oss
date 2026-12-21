@@ -38,6 +38,9 @@ class RegimeEvaluationServiceTest {
         assertThrows(AccessDenied::class.java) {
             runBlocking { service.read(scope, UUID.randomUUID()) }
         }
+        assertThrows(AccessDenied::class.java) {
+            runBlocking { service.list(scope, 50, null) }
+        }
     }
 
     @Test
@@ -62,10 +65,14 @@ class RegimeEvaluationServiceTest {
 
             override suspend fun findBySnapshot(scope: EvaluationScope, snapshotId: String): RecordedRegimeEvaluation? =
                 retained
+
+            override suspend fun list(scope: EvaluationScope, limit: Int, after: UUID?): RegimeEvaluationPage =
+                RegimeEvaluationPage(listOf(retained), null)
         }
         val service = service(allow, source, store)
         assertEquals(retained, service.evaluate(scope, snapshot.id))
         assertEquals(retained, service.read(scope, id))
+        assertEquals(RegimeEvaluationPage(listOf(retained), null), service.list(scope, 50, null))
     }
 
     private fun service(
@@ -82,6 +89,9 @@ class RegimeEvaluationServiceTest {
 
             override suspend fun findBySnapshot(scope: EvaluationScope, snapshotId: String): RecordedRegimeEvaluation? =
                 error("Unexpected read")
+
+            override suspend fun list(scope: EvaluationScope, limit: Int, after: UUID?): RegimeEvaluationPage =
+                error("Unexpected list")
         },
     ) = RegimeEvaluationService(authorization, source, store, RegimeEvaluator({ _, _ -> SignatureVerdict.VALID }))
 

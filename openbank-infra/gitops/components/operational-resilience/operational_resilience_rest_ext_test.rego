@@ -47,3 +47,14 @@ test_unknown_action_denied if {
 	denied := object.union(base, {"action": "operationalResilienceRegime.delete"})
 	not rest.allow with input as denied with data.operational_resilience as grants
 }
+
+test_grant_admin_requires_verified_human_and_strong_auth if {
+	principal := object.union(base.principal, {"roles": ["ROLE_ADMIN"]})
+	request := object.union(base, {"principal": principal, "action": "operationalResilienceGrant.approve"})
+	decision := rest.allow with input as request
+	decision.allow
+	no_mfa := object.union(request, {"attributes": {"strong_auth": false}})
+	not rest.allow with input as no_mfa
+	machine := object.union(principal, {"service_account": true})
+	not rest.allow with input as object.union(request, {"principal": machine})
+}
