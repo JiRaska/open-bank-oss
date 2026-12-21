@@ -7,12 +7,19 @@ dependencies {
     implementation(libs.quarkus.jdbc.postgresql)
     implementation(libs.quarkus.flyway)
     implementation(libs.quarkus.opentelemetry)
+    implementation(libs.quarkus.smallrye.kafka)
+    implementation(libs.quarkus.scheduler)
+    implementation(libs.quarkus.smallrye.fault.tolerance)
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.coroutines.reactive)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
     implementation("com.networknt:json-schema-validator:1.5.9") {
         exclude(group = "com.fasterxml.jackson.dataformat", module = "jackson-dataformat-yaml")
     }
+    testImplementation(libs.mockk)
     testImplementation(libs.testcontainers)
     testImplementation(libs.testcontainers.postgresql)
+    testImplementation(libs.smallrye.reactive.messaging.inmemory)
     testImplementation(project(":openbank-libs-testing"))
 }
