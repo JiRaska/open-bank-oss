@@ -38,7 +38,24 @@ RUN mods="$(/tmp/temurin-jre/bin/java --list-modules | sed 's/@.*//' | paste -sd
  && mkdir -p /opt/health \
  && /opt/java/openjdk/bin/javac --release 25 -d /opt/health /tmp/HealthProbe.java
 
-FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS fonts
+# Both APT stages consume the same three archived, signature-verified package
+# indexes. The signed release hashes pin the exact archive contents; disable
+# Valid-Until only for these immutable sources so historical builds still work.
+FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS debian-build-base
+# Debian slim need not include CA certificates. Use the CA bundle already in
+# the pinned Temurin input for HTTPS before installing any packages.
+COPY --from=temurin-jre /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*
+COPY debian-snapshot.sources /etc/apt/sources.list.d/debian.sources
+COPY debian-snapshot.sha256 /tmp/debian-snapshot.sha256
+RUN printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
+      > /etc/apt/apt.conf.d/99openbank-snapshot-ca \
+ && apt-get -o APT::Update::Error-Mode=any update \
+ && cd /var/lib/apt/lists \
+ && sha256sum --check /tmp/debian-snapshot.sha256 \
+ && rm /tmp/debian-snapshot.sha256
+
+FROM debian-build-base AS fonts
 RUN set -eu; \
     arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
@@ -46,7 +63,6 @@ RUN set -eu; \
       amd64) multiarch=x86_64-linux-gnu ;; \
       *) echo "unsupported architecture $arch" >&2; exit 1 ;; \
     esac; \
-    apt-get update; \
     apt-get install -y --no-install-recommends fontconfig fonts-dejavu-core; \
     rm -rf /var/lib/apt/lists/*; \
     fc-cache -f; \
@@ -78,7 +94,7 @@ RUN set -eu; \
 
 # Upstream 2.11.0 is the current tagged release. The tarball hash is the
 # published sha256 of expat-2.11.0.tar.gz.
-FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS expat
+FROM debian-build-base AS expat
 RUN set -eu; \
     arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
@@ -86,7 +102,6 @@ RUN set -eu; \
       amd64) multiarch=x86_64-linux-gnu ;; \
       *) echo "unsupported architecture $arch" >&2; exit 1 ;; \
     esac; \
-    apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl gcc g++ libc6-dev make; \
     rm -rf /var/lib/apt/lists/*; \
     curl -fsSL -o /tmp/expat.tar.gz https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.gz; \

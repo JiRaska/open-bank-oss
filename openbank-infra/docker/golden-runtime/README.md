@@ -9,6 +9,32 @@ The first local image omitted fonts, locale data and the ZGC archive. That image
 failed Java2D text, used ASCII filename encoding, and refused `-Xshare:on` under
 ZGC. It is not the runtime this recipe builds.
 
+## Debian package inputs
+
+The font and Expat build stages share `debian-snapshot.sources` and
+`debian-snapshot.sha256`. APT verifies Debian's archive signatures and the build
+checks each signed InRelease hash against the committed lock. Historical builds
+can use the same archived indexes after their signed refresh deadline. Dependency
+resolution is repeatable; generated CDS and font caches may still vary.
+
+The golden runtime workflow scans daily. Every normal invocation of
+`build-golden-runtime.sh`, including local image publication and CI producers,
+checks the signed snapshot deadlines before starting Docker. Before the security or updates metadata expires, choose a
+new verified Debian snapshot timestamp, advance both source URLs and all three
+InRelease hashes in one reviewed PR, then require the existing arm64 and amd64
+runtime, license, native-library and vulnerability checks to pass.
+
+For explicit local archival reconstruction with expired metadata, export to a
+new directory without loading normal deployment tags:
+
+```
+bash .github/scripts/build-golden-runtime.sh --historical-rebuild --no-load --oci-dir /tmp/golden-historical
+```
+
+This mode accepts only local non-CI invocations and writes `historical-runtime`
+and `historical-debug`, separate from normal build contexts. It still checks
+snapshot identity and hashes. The ordinary producer paths reject expired metadata.
+
 Build it before any service image:
 
 ```

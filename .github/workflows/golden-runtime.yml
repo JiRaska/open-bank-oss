@@ -20,6 +20,9 @@ on:
       - ".github/scripts/build-golden-runtime.sh"
       - ".github/workflows/Dockerfile.deploy"
       - ".github/workflows/golden-runtime.yml"
+  schedule:
+    # Detect newly published advisories and expiring pinned Debian metadata every day.
+    - cron: "17 5 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -43,6 +46,11 @@ jobs:
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Test Debian snapshot safety and caller graph
+        run: |
+          python3 openbank-infra/docker/golden-runtime/check-debian-snapshot-freshness.py --self-test
+          python3 openbank-infra/docker/golden-runtime/test-build-snapshot-freshness.py
 
       - name: Build golden runtime
         run: |
@@ -98,3 +106,7 @@ jobs:
             --scanners vuln \
             --severity MEDIUM,HIGH,CRITICAL \
             --exit-code 0
+
+      - name: Verify Debian snapshot freshness
+        if: ${{ !cancelled() && matrix.platform == 'linux/amd64' }}
+        run: python3 openbank-infra/docker/golden-runtime/check-debian-snapshot-freshness.py
