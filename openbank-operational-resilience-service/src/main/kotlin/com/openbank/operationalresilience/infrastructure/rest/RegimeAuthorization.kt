@@ -22,8 +22,7 @@ class RegimeAuthorization(
     private val pdp: PolicyDecisionPoint,
     private val grants: EntityGrantLookup,
 ) : RegimeEvaluationAuthorization {
-    override suspend fun requireEvaluate(scope: EvaluationScope): String =
-        requireNotNull(requireAllowed(scope, "evaluate").person)
+    override suspend fun requireEvaluate(scope: EvaluationScope): StaffIdentity = requireAllowed(scope, "evaluate")
 
     override suspend fun requireRead(scope: EvaluationScope) {
         requireAllowed(scope, "read")

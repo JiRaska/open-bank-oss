@@ -3,6 +3,7 @@ package com.openbank.operationalresilience.integration
 
 import com.openbank.libs.authz.AuthzDecision
 import com.openbank.libs.authz.PolicyDecisionPoint
+import com.openbank.libs.governance.StaffIdentity
 import com.openbank.libs.testing.openapi.OpenApiWireValidator
 import com.openbank.operationalresilience.application.RecordedRegimeEvaluation
 import com.openbank.operationalresilience.domain.EvaluationScope
@@ -82,7 +83,7 @@ class RegimeResourceContractIT {
                     Instant.parse("2030-01-01T00:00:00Z"),
                     emptyList(),
                 ),
-                "synthetic-staff",
+                StaffIdentity("synthetic-staff", "synthetic-staff", false),
             )
         }
         val body = given().get(
