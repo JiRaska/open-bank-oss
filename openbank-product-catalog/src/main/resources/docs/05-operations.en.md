@@ -15,9 +15,9 @@
 
 ### Container image
 
-`:openbank-product-catalog:quarkusBuild` (fast-jar) runs host-side from the **full repo root context** (the root `settings.gradle.kts` `include`s every module), and `.github/workflows/Dockerfile.deploy` copies the resulting `quarkus-app/` into an `eclipse-temurin:25-jre` image (glibc, #3354). It runs as a non-root `openbank` user, `EXPOSE`s 8104, and starts with ZGC. `openbank-product-catalog/Dockerfile` builds nothing (#3016) — the pipeline reads exactly one thing from it, the `EXPOSE` line.
+`:openbank-product-catalog:quarkusBuild` (fast-jar) runs host-side from the **full repo root context** (the root `settings.gradle.kts` `include`s every module), and `.github/workflows/Dockerfile.deploy` copies the resulting `quarkus-app/` into an `openbank-golden-runtime` image (Temurin 25 jlink + CDS on distroless/cc, glibc, #3354; ADR-0410). It runs as a non-root `openbank` user (uid 100 / gid 101), `EXPOSE`s 8104, and starts with ZGC. `openbank-product-catalog/Dockerfile` builds nothing (#3016) — the pipeline reads exactly one thing from it, the `EXPOSE` line.
 
-> Platform rule: **always fast-jar, never uber-jar** — the runtime stage copies `quarkus-app/`. Build host-side, not in-Docker Gradle. Generic build helper: `openbank-infra/scripts/build-push-service.sh openbank-product-catalog`.
+> Platform rule: **always fast-jar, never uber-jar** — Dockerfile.deploy copies `quarkus-app/` onto the golden runtime. Build host-side, not in-Docker Gradle. Generic build helper: `openbank-infra/scripts/build-push-service.sh openbank-product-catalog`.
 
 ## Endpoints
 

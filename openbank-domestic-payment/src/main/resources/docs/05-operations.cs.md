@@ -10,13 +10,12 @@
 ./gradlew :openbank-domestic-payment:detekt :openbank-domestic-payment:ktlintCheck \
           :openbank-domestic-payment:koverVerify :openbank-domestic-payment:build
 
-# Docker (multi-stage; build stage JDK 20, runtime JRE 25 alpine, ZGC)
-docker build -f openbank-domestic-payment/Dockerfile -t openbank-domestic-payment .
-# nebo generický helper:
+# Image (golden runtime; Temurin 25 jlink + CDS na distroless/cc, ZGC)
+# Per-service Dockerfile je deklarativní stub; produkce používá Dockerfile.deploy.
 openbank-infra/scripts/build-push-service.sh openbank-domestic-payment
 ```
 
-> Vždy fast-jar (`-Dquarkus.package.jar.type=fast-jar`) a build na hostu — Dockerfile i build-push helper to už dělají. Runtime stage běží jako non-root uživatel `openbank`.
+> Vždy fast-jar (`-Dquarkus.package.jar.type=fast-jar`) a build na hostu — `Dockerfile.deploy` kopíruje `quarkus-app/` na `openbank-golden-runtime:local`. Image golden runtime běží jako uid 100 / gid 101 (`openbank`).
 
 ## Endpointy
 

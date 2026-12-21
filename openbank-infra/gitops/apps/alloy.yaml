@@ -39,6 +39,7 @@ spec:
           registry: public.ecr.aws/d7v4f3x6
           repository: alloy
           tag: v1.20.1
+          digest: sha256:2aa2099af76c0098d4af7a4d6e48f86cb66dc1a000222ad927a1c67c6542d13f
         # Pin the config-reloader sidecar straight at the ECR pull-through cache rather
         # than letting Kyverno's rewrite-ghcr rule do it. That policy is a mutating
         # webhook with failurePolicy: Ignore — it FAILS OPEN, so a pod admitted while
@@ -56,6 +57,7 @@ spec:
           image:
             registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
             repository: quay/prometheus-operator/prometheus-config-reloader
+            tag: v0.94.0@sha256:142a1f11df8dd165f00375b0b1826aecb9c9adeb05c39855893138d7c7575ff7
         controller:
           type: daemonset
           # Node-level log collector: run at system-node-critical so the DaemonSet

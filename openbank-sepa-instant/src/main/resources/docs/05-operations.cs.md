@@ -9,9 +9,11 @@
 
 Sestaveno přes konvenční plugin `openbank.quarkus-service` (ADR-0049 D1). Kover práh řádkového pokrytí **40 %** (money-path baseline, jen ratchet; cíl 70 %).
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 ## Image a deploy
 
-- **Vždy fast-jar, nikdy uber-jar** — Dockerfile kopíruje `quarkus-app/`; uber-jar ho nechá prázdný → crashloop (gotcha repa).
+- **Vždy fast-jar, nikdy uber-jar** — `Dockerfile.deploy` kopíruje `quarkus-app/` na golden runtime; uber-jar ho nechá prázdný → crashloop (gotcha repa).
 - Build na hostiteli, ne in-Docker Gradle: `openbank-infra/scripts/build-push-service.sh openbank-sepa-instant`.
 - Nasazeno přes GitOps/ArgoCD.
 

@@ -59,6 +59,8 @@ kind: Deployment
 metadata:
   name: presidio-analyzer
   namespace: ai-platform
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     app.kubernetes.io/name: presidio-analyzer
     app.kubernetes.io/part-of: ai-platform
@@ -90,7 +92,7 @@ spec:
               app.kubernetes.io/name: presidio-analyzer
       containers:
         - name: presidio-analyzer
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-presidio-analyzer:2.2.362-7ad423f87db1@sha256:8130db6f5a0756897125fe4ee54cacc081c6cdbd4a70538c8f7b905f9144bee9
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-presidio-analyzer:2.2.362-69012d31044b-r50765464640-1-n856@sha256:2584b8df1aa338df30e43deea5305773164f7ab0d39b6cde048d6938ee4dc4f7
           imagePullPolicy: IfNotPresent
           ports:
             - name: https
@@ -164,6 +166,8 @@ kind: Deployment
 metadata:
   name: presidio-anonymizer
   namespace: ai-platform
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     app.kubernetes.io/name: presidio-anonymizer
     app.kubernetes.io/part-of: ai-platform
@@ -194,7 +198,7 @@ spec:
               app.kubernetes.io/name: presidio-anonymizer
       containers:
         - name: presidio-anonymizer
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-presidio-anonymizer:2.2.362-7ad423f87db1@sha256:e457b39343f146a35c75df98d2869a31f152549fa393d54e9728cee3d269ae8d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-presidio-anonymizer:2.2.362-69012d31044b-r50765469564-1-n857@sha256:05f925b5cc8ed7dd94ce338348a60ef48f728473e8ef79462f5213f7f1066fa5
           imagePullPolicy: IfNotPresent
           ports:
             - name: https

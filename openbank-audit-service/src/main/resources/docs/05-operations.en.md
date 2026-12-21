@@ -12,6 +12,8 @@ Build is fast-jar (never uber-jar — see root CLAUDE.md GitOps rules). Generic 
 - **Release axis:** `version.txt` (currently `0.3.0`), owned by release-please from Conventional Commits — do not hand-edit.
 - **API axis:** `openapi.yaml: info.version` (`1.0.0`); major == `openbank.api.version` == `/api/v1` (ADR-0048).
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 ## Runtime configuration
 
 | Concern | Value | Source |

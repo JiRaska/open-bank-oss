@@ -13,7 +13,7 @@
 ./gradlew detekt ktlintCheck koverVerify build
 ```
 
-Docker image: multi-stage `Dockerfile` (Eclipse Temurin 25 JDK build → JRE-alpine runtime, non-root `openbank` user, `quarkus-app/` fast-jar layout, `-XX:+UseZGC`, `EXPOSE 8122`). Generic build helper: `openbank-infra/scripts/build-push-service.sh swift-service` (host-side `quarkusBuild`, not in-Docker Gradle).
+Docker image: assembled by `.github/workflows/Dockerfile.deploy` from a host-side fast-jar onto `openbank-golden-runtime` (Temurin 25 jlink + CDS on distroless/cc, non-root `openbank` user uid 100 / gid 101, `quarkus-app/` fast-jar layout, `-XX:+UseZGC`, `EXPOSE 8122`; ADR-0410). Generic build helper: `openbank-infra/scripts/build-push-service.sh swift-service` (host-side `quarkusBuild`, not in-Docker Gradle).
 
 ## Endpoints / ports
 
