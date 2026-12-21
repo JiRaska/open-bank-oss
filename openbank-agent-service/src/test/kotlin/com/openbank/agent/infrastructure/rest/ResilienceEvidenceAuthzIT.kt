@@ -10,6 +10,8 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import jakarta.ws.rs.ForbiddenException
@@ -24,7 +26,14 @@ import java.util.UUID
     restrictToAnnotatedClass = true,
     initArgs = [ResourceArg(name = "db", value = "openbank_agent_it")],
 )
+@TestProfile(ResilienceEvidenceAuthzIT.EnabledProfile::class)
 class ResilienceEvidenceAuthzIT {
+    class EnabledProfile : QuarkusTestProfile {
+        override fun getConfigOverrides(): Map<String, String> = mapOf(
+            "openbank.agent.resilience-evidence.enabled" to "true",
+        )
+    }
+
     private val path = "/agent/resilience/entities/e/establishments/b/arrangements/a/evaluations/" +
         "fdfe13a6-d4ca-4c48-bb2c-1d70084fb5a4"
 
