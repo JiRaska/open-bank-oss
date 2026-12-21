@@ -15,7 +15,9 @@ class RegimeEvaluatorTest {
     private val scope = EvaluationScope("entity-example", "establishment-example", "arrangement-example")
     private val evaluator = RegimeEvaluator({ _, _ -> SignatureVerdict.VALID })
     private val snapshot = ScopeSnapshot(
-        "snapshot-1", scope, now,
+        "snapshot-1",
+        scope,
+        now,
         mapOf(
             ScopeDimension.INSTITUTION_TYPE to ScopeFact.Verified("bank", "evidence-1"),
             ScopeDimension.LICENSE_TYPE to ScopeFact.Verified("foreign-license", "evidence-2"),
@@ -31,9 +33,10 @@ class RegimeEvaluatorTest {
         assertEquals(listOf("synthetic-eu", "synthetic-non-eu"), outcomes.map { it.regimeId })
         assertEquals(List(2) { Applicability.APPLICABLE }, outcomes.map { it.status })
         assertEquals(outcomes, evaluator.evaluate(snapshot, candidates, listOf(first, second)))
-        val mismatched = snapshot.copy(facts = snapshot.facts + (
-            ScopeDimension.LICENSE_TYPE to ScopeFact.Verified("domestic-license", "evidence-3")
-            ))
+        val mismatched = snapshot.copy(
+            facts =
+            snapshot.facts + (ScopeDimension.LICENSE_TYPE to ScopeFact.Verified("domestic-license", "evidence-3")),
+        )
         assertEquals(
             listOf(Applicability.APPLICABLE, Applicability.NOT_APPLICABLE),
             evaluator.evaluate(mismatched, candidates, listOf(first, second)).map { it.status },
@@ -84,9 +87,13 @@ class RegimeEvaluatorTest {
             .evaluate(snapshot, setOf("synthetic-eu"), listOf(activation)).single()
         assertEquals(Applicability.REVIEW_REQUIRED, rejected.status)
         assertEquals("governed.signature_invalid", rejected.artifactRefusalCode)
-        val tampered = activation.copy(artifact = activation.artifact.copy(payload = activation.artifact.payload.copy(
-            scope = listOf(ScopePredicate(ScopeDimension.INSTITUTION_TYPE, setOf("other"))),
-        )))
+        val tampered = activation.copy(
+            artifact = activation.artifact.copy(
+                payload = activation.artifact.payload.copy(
+                    scope = listOf(ScopePredicate(ScopeDimension.INSTITUTION_TYPE, setOf("other"))),
+                ),
+            ),
+        )
         assertEquals("governed.content_hash_mismatch", evaluate(snapshot, tampered).artifactRefusalCode)
     }
 
@@ -119,7 +126,9 @@ class RegimeEvaluatorTest {
         evaluator.evaluate(snapshot, setOf(activation.artifact.id), listOf(activation)).single()
 
     private fun pack(id: String, dimension: ScopeDimension, value: String): RegimePack = RegimePack(
-        id, "synthetic-authority", ProfileKind.NATIONAL,
+        id,
+        "synthetic-authority",
+        ProfileKind.NATIONAL,
         listOf(ScopePredicate(dimension, setOf(value))),
         listOf(SourceRevision("source-1", "synthetic-authority", "v1", "synthetic fixture")),
         listOf(RegimeRequirement("$id.review", ObligationNature.LAW, setOf("source-1"), setOf("control-1"))),

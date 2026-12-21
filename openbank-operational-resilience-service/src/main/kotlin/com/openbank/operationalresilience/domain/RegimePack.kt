@@ -5,7 +5,13 @@ import com.openbank.libs.governed.GovernedPayload
 
 /** Closed fact vocabulary; no arbitrary expressions or dynamically loaded operators. */
 enum class ScopeDimension {
-    INSTITUTION_TYPE, LICENSE_TYPE, SUPERVISOR, ESTABLISHMENT_JURISDICTION, ACTIVITY, ARRANGEMENT_KIND, MATERIALITY,
+    INSTITUTION_TYPE,
+    LICENSE_TYPE,
+    SUPERVISOR,
+    ESTABLISHMENT_JURISDICTION,
+    ACTIVITY,
+    ARRANGEMENT_KIND,
+    MATERIALITY,
 }
 
 enum class ProfileKind { SUPRANATIONAL, NATIONAL, SUBNATIONAL, VOLUNTARY }

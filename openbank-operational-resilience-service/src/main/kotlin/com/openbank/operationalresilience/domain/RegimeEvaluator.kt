@@ -58,7 +58,12 @@ data class RegimeActivation(
 enum class Applicability { APPLICABLE, NOT_APPLICABLE, REVIEW_REQUIRED }
 
 enum class ApplicabilityReason {
-    MATCHED_SCOPE, OUTSIDE_SCOPE, UNCERTAIN_FACTS, NO_ACTIVATION, OVERLAPPING_ACTIVATIONS, INVALID_ARTIFACT,
+    MATCHED_SCOPE,
+    OUTSIDE_SCOPE,
+    UNCERTAIN_FACTS,
+    NO_ACTIVATION,
+    OVERLAPPING_ACTIVATIONS,
+    INVALID_ARTIFACT,
 }
 
 data class PackPin(val id: String, val version: Int, val contentHash: String, val envelopeHash: String)
@@ -102,13 +107,19 @@ class RegimeEvaluator(
         activation: RegimeActivation,
     ): RegimeOutcome {
         val artifact = activation.artifact
-        if (artifact.artifactType != RegimePack.ARTIFACT_TYPE || artifact.schemaRef != RegimePack.SCHEMA_REF ||
-            artifact.payload.regimeId != regime || artifact.approvalPolicy.isNullOrBlank()
+        if (artifact.artifactType != RegimePack.ARTIFACT_TYPE ||
+            artifact.schemaRef != RegimePack.SCHEMA_REF ||
+            artifact.payload.regimeId != regime ||
+            artifact.approvalPolicy.isNullOrBlank()
         ) {
             return review(regime, snapshot, ApplicabilityReason.INVALID_ARTIFACT)
         }
         val verification = GovernedArtifactVerifier.verifyNewPublication(
-            artifact, registry, verifier, snapshot.asOf, activation.envelopeHash,
+            artifact,
+            registry,
+            verifier,
+            snapshot.asOf,
+            activation.envelopeHash,
         )
         if (verification is GovernedVerification.Refused) {
             return review(regime, snapshot, ApplicabilityReason.INVALID_ARTIFACT).copy(
