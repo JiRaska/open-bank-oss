@@ -2,6 +2,7 @@
 package com.openbank.operationalresilience.infrastructure.persistence
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.domain.error.AccessDenied
 import com.openbank.libs.domain.error.Conflict
 import com.openbank.libs.domain.error.NotFound
 import com.openbank.libs.governance.StaffIdentity
@@ -10,13 +11,9 @@ import com.openbank.operationalresilience.domain.EvaluationScope
 import com.openbank.operationalresilience.domain.RegimeActivationIntent
 import com.openbank.operationalresilience.infrastructure.pack.PublishedRegimePack
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.smallrye.mutiny.coroutines.uni
-import io.vertx.mutiny.pgclient.PgPool
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -25,7 +22,7 @@ import java.util.UUID
 /** Every write transaction serializes on its entity/establishment/arrangement/regime revision row. */
 @ApplicationScoped
 class PgRegimeActivationStore(
-    private val pool: PgPool,
+    private val transactions: RegimeGrantedTransaction,
     private val mapper: ObjectMapper,
     private val packs: PgRegimePackStore,
     private val records: RegimeActivationRecords,
@@ -35,42 +32,43 @@ class PgRegimeActivationStore(
         intent: RegimeActivationIntent,
         idempotencyKey: String,
         staff: StaffIdentity,
-    ): ActivationProposalRecord = transaction { conn ->
-        require(idempotencyKey.isNotBlank() && idempotencyKey.length <= MAX_IDEMPOTENCY_KEY_LENGTH)
-        val revision = records.lockScope(conn, intent.scope, intent.regimeId)
-        val existing = conn.preparedQuery(
-            """
+    ): ActivationProposalRecord =
+        transactions.execute(staff.person ?: throw AccessDenied(), intent.scope.entityId) { conn ->
+            require(idempotencyKey.isNotBlank() && idempotencyKey.length <= MAX_IDEMPOTENCY_KEY_LENGTH)
+            val revision = records.lockScope(conn, intent.scope, intent.regimeId)
+            val existing = conn.preparedQuery(
+                """
                 SELECT proposal_json FROM resilience_regime_activation_proposals
                 WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3 AND regime_id=$4 AND idempotency_key=$5
-            """.trimIndent(),
-        ).execute(
-            scopeParams(intent.scope, intent.regimeId).addString(idempotencyKey),
-        ).awaitSuspending().firstOrNull()
-        if (existing != null) {
-            val retained = records.decodeProposal(existing)
-            if (retained.proposal.action != intent || retained.proposal.proposerPersonId != staff.person) {
-                throw Conflict("Activation idempotency key already used")
+                """.trimIndent(),
+            ).execute(
+                scopeParams(intent.scope, intent.regimeId).addString(idempotencyKey),
+            ).awaitSuspending().firstOrNull()
+            if (existing != null) {
+                val retained = records.decodeProposal(existing)
+                if (retained.proposal.action != intent || retained.proposal.proposerPersonId != staff.person) {
+                    throw Conflict("Activation idempotency key already used")
+                }
+                return@execute retained
             }
-            return@transaction retained
-        }
-        checkScopeRevision(intent, revision)
-        validateIntent(conn, intent)
-        val id = UUID.randomUUID()
-        val proposal = ActivationProposalRecord.propose(id, intent, staff, now())
-        conn.preparedQuery(
-            """
+            checkScopeRevision(intent, revision)
+            validateIntent(conn, intent)
+            val id = UUID.randomUUID()
+            val proposal = ActivationProposalRecord.propose(id, intent, staff, now())
+            conn.preparedQuery(
+                """
                 INSERT INTO resilience_regime_activation_proposals
                 (id,entity_id,establishment_id,arrangement_id,regime_id,idempotency_key,revision,proposal_json)
                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-            """.trimIndent(),
-        ).execute(
-            Tuple.tuple().addUUID(id).addString(intent.scope.entityId).addString(intent.scope.establishmentId)
-                .addString(intent.scope.arrangementId).addString(intent.regimeId).addString(idempotencyKey)
-                .addInteger(proposal.revision).addString(mapper.writeValueAsString(proposal)),
-        ).awaitSuspending()
-        records.audit(conn, proposal, staff, "RegimeActivationProposed")
-        proposal
-    }
+                """.trimIndent(),
+            ).execute(
+                Tuple.tuple().addUUID(id).addString(intent.scope.entityId).addString(intent.scope.establishmentId)
+                    .addString(intent.scope.arrangementId).addString(intent.regimeId).addString(idempotencyKey)
+                    .addInteger(proposal.revision).addString(mapper.writeValueAsString(proposal)),
+            ).awaitSuspending()
+            records.audit(conn, proposal, staff, "RegimeActivationProposed")
+            proposal
+        }
 
     suspend fun approve(
         scope: EvaluationScope,
@@ -95,7 +93,7 @@ class PgRegimeActivationStore(
         expectedRevision: Int,
         staff: StaffIdentity,
         execute: Boolean,
-    ): ActivationProposalRecord = transaction { conn ->
+    ): ActivationProposalRecord = transactions.execute(staff.person ?: throw AccessDenied(), scope.entityId) { conn ->
         val actualScopeRevision = records.lockScope(conn, scope, regime)
         val current = records.loadProposal(conn, scope, regime, id)
         val intent = current.proposal.action
@@ -112,7 +110,8 @@ class PgRegimeActivationStore(
         }
         if (execute) records.appendActivation(conn, next, staff)
         conn.preparedQuery(
-            "UPDATE resilience_regime_activation_proposals SET revision=$1,proposal_json=$2 WHERE id=$3 AND revision=$4",
+            "UPDATE resilience_regime_activation_proposals SET revision=$1,proposal_json=$2 " +
+                "WHERE id=$3 AND revision=$4",
         ).execute(
             Tuple.of(next.revision, mapper.writeValueAsString(next), id, current.revision),
         ).awaitSuspending().also {
@@ -151,10 +150,6 @@ class PgRegimeActivationStore(
 
     private fun scopeParams(scope: EvaluationScope, regime: String): Tuple =
         Tuple.of(scope.entityId, scope.establishmentId, scope.arrangementId, regime)
-
-    private suspend fun <T> transaction(action: suspend (SqlConnection) -> T): T = pool.withTransaction { conn ->
-        uni<T>(CoroutineScope(Dispatchers.Unconfined)) { action(conn) }
-    }.awaitSuspending()
 }
 
 private const val MAX_IDEMPOTENCY_KEY_LENGTH = 256

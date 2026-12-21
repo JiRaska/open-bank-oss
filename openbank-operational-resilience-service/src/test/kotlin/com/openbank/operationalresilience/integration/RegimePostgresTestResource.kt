@@ -20,6 +20,7 @@ class RegimePostgresTestResource : QuarkusTestResourceLifecycleManager {
         postgres = pg
         TestInfrastructureEvidence.record("postgres", POSTGRES_IMAGE, "started")
         val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val sourceKeys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val encoder = Base64.getEncoder()
         return mapOf(
             "quarkus.datasource.reactive.url" to
@@ -34,6 +35,9 @@ class RegimePostgresTestResource : QuarkusTestResourceLifecycleManager {
             "openbank.resilience.regime-signing.trusted-public-keys" to
                 "test-key=${encoder.encodeToString(keys.public.encoded)}",
             "test.regime-signing.private-key" to encoder.encodeToString(keys.private.encoded),
+            "openbank.resilience.snapshot-signing.trusted-public-keys" to
+                "source-key=${encoder.encodeToString(sourceKeys.public.encoded)}",
+            "test.snapshot-signing.private-key" to encoder.encodeToString(sourceKeys.private.encoded),
         )
     }
 

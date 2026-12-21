@@ -424,6 +424,59 @@ paths:
             state
         '503':
           description: Authorization dependency unavailable
+  /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-fact-snapshots:
+    post:
+      operationId: publishRegimeFactSnapshot
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: entityId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+      - name: establishmentId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+      - name: arrangementId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+      responses:
+        '200':
+          description: Authorized operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredRegimeSnapshot'
+        '400':
+          description: Invalid request
+        '401':
+          description: Authentication required
+        '403':
+          description: Scope or role denied
+        '404':
+          description: Scoped record absent
+        '409':
+          description: Stale revision, invalid approval, signature or conflicting
+            state
+        '503':
+          description: Authorization dependency unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignedRegimeSnapshot'
 components:
   securitySchemes:
     bearerAuth:
@@ -794,3 +847,64 @@ components:
       - asOf
       - outcomes
       additionalProperties: false
+    StoredScopeFact:
+      type: object
+      required:
+      - state
+      additionalProperties: false
+      properties:
+        state:
+          enum:
+          - VERIFIED
+          - UNKNOWN
+          - CONFLICTING
+        value:
+          type:
+          - string
+          - 'null'
+        evidenceRef:
+          type:
+          - string
+          - 'null'
+    StoredRegimeSnapshot:
+      type: object
+      required:
+      - id
+      - scope
+      - asOf
+      - facts
+      - candidateRegimes
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        scope:
+          $ref: '#/components/schemas/Scope'
+        asOf:
+          type: string
+          format: date-time
+        facts:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/StoredScopeFact'
+        candidateRegimes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+    SignedRegimeSnapshot:
+      type: object
+      required:
+      - snapshot
+      - contentHash
+      - signature
+      additionalProperties: false
+      properties:
+        snapshot:
+          $ref: '#/components/schemas/StoredRegimeSnapshot'
+        contentHash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        signature:
+          $ref: '#/components/schemas/ArtifactSignature'

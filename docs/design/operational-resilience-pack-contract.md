@@ -27,15 +27,17 @@ A missing, inactive, expired, unverified or ambiguous active artifact gives `REV
 
 ## Proposed API operations
 
-All paths below are under `/api/v1` of the future operational resilience service. Contract review and implementation follow the service foundation. Route names may be revised in its design-first OpenAPI PR.
+All paths below are relative to `/api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}`. The implementation is published with the service OpenAPI contract.
 
 | Method and route | Contract |
 |---|---|
+| POST /regime-packs | Publish a signed immutable regime pack under the configured pack trust root. |
+| POST /regime-fact-snapshots | Publish a signed institutional fact snapshot under the separately configured source trust root. |
 | GET /regime-packs/{id}/versions/{version} | Authorized metadata and pinned content/envelope hashes, source citations and valid interval |
 | POST /regime-packs/{id}/activation-proposals | Expected current activation revision, exact artifact reference, scope, interval, rationale and idempotency key. Returns immutable proposal ID and revision. |
-| POST /regime-activation-proposals/{id}/approvals | Expected proposal revision, hash and decision. Checker must differ from maker and hold required compliance/legal entity-scoped authority. Approval does not activate. |
-| POST /regime-activation-proposals/{id}/activations | Approved proposal, expected current scope revision and hash, idempotency key. Separate strong-auth authorized activation; verify signature and attestation and commit with audit outbox. |
-| POST /regime-activations/{id}/rollback-proposals | Same approval and activation protocol. Reference retained predecessor, new effective interval and reason; no destructive historical modification. |
+| POST /regime-packs/{regimeId}/activation-proposals/{id}/approvals | Expected proposal revision, hash and decision. Checker must differ from maker and hold required compliance/legal entity-scoped authority. Approval does not activate. |
+| POST /regime-packs/{regimeId}/activation-proposals/{id}/activations | Approved proposal, expected current scope revision and hash, idempotency key. Separate strong-auth authorized activation; verify signature and attestation and commit with audit outbox. |
+| POST /regime-packs/{regimeId}/activation-proposals (rollbackOf set) | Same approval and activation protocol. Reference retained predecessor, new effective interval and reason; preserve historical records. |
 | POST /regime-evaluations | Authorized entity/establishment/arrangement references, immutable input snapshot ID and reference instant. Return persisted evaluation ID, per-regime outcomes, conflicts, snapshot and pack provenance. |
 | GET /regime-evaluations/{id} | Read immutable decision/evidence under original entity scope. |
 
@@ -47,4 +49,4 @@ See [synthetic applicability fixtures](fixtures/operational-resilience/regime-ev
 
 ## Implementation boundary in the G02 draft
 
-The first runtime slice provides the signed artifact scope evaluator, a bounded strict JSON parser against the bundled payload schema, explicit review-required conflict records for signed declarations of incompatible requirements, and append-only evaluation persistence under the full entity/establishment/arrangement key. Source facts and the candidate regime set come from a server-side snapshot port, and authorization is required before reading source data or results. The concrete policy and approved source adapter, signature trust-store integration, activation proposal/approval and transactional activation/rollback writes, and authenticated REST endpoints remain prerequisites for full G02 acceptance. The V2 registry migration provides storage for those activation records, and the evaluation adapter demonstrates scoped concurrent retries against PostgreSQL. No profile is approved or activated in this draft.
+The runtime provides signed pack publication and separate institutional fact-snapshot publication, scope evaluation, person-bound proposal/approval/activation and historical rollback, and immutable evaluation persistence. The bundled payload schema rejects arbitrary expressions and unknown fields. Separate configured trust keyrings validate pack envelopes and source snapshot signatures. Each authenticated REST route includes entity, establishment and arrangement in its path. The current entity grant is read before OPA and locked/rechecked in the transaction for writes; a missing or expired grant refuses the operation. Proposal, approval and activation events commit with the corresponding state change on the same PostgreSQL connection. An activation is a new revision; a rollback approves and appends an earlier exact signed pack as a new effective revision. Earlier decisions remain queryable. The secured OpenAPI routes reflect this scoped implementation. Production trusted keys, independently approved regulatory sources, operational grant provisioning and deployment approval remain go-live prerequisites.

@@ -12,7 +12,7 @@ import java.util.UUID
 
 /** Adapter resolves the authenticated security identity itself and applies the scoped policy. */
 interface RegimeEvaluationAuthorization {
-    suspend fun requireEvaluate(scope: EvaluationScope)
+    suspend fun requireEvaluate(scope: EvaluationScope): String
 
     suspend fun requireRead(scope: EvaluationScope)
 }
@@ -36,7 +36,7 @@ data class RecordedRegimeEvaluation(
 
 /** Append atomically and return the retained result on an identical retry. */
 interface RegimeEvaluationStore {
-    suspend fun appendOrFind(evaluation: RecordedRegimeEvaluation): RecordedRegimeEvaluation
+    suspend fun appendOrFind(evaluation: RecordedRegimeEvaluation, personId: String): RecordedRegimeEvaluation
 
     suspend fun find(scope: EvaluationScope, id: UUID): RecordedRegimeEvaluation?
 
@@ -51,7 +51,7 @@ class RegimeEvaluationService(
     private val newId: () -> UUID = UUID::randomUUID,
 ) {
     suspend fun evaluate(scope: EvaluationScope, snapshotId: String): RecordedRegimeEvaluation {
-        authorization.requireEvaluate(scope)
+        val personId = authorization.requireEvaluate(scope)
         val snapshot = source.findSnapshot(scope, snapshotId)
             ?.takeIf { it.scope == scope && it.id == snapshotId } ?: throw NotFound("Snapshot not found")
         store.findBySnapshot(scope, snapshotId)?.let {
@@ -59,7 +59,10 @@ class RegimeEvaluationService(
             return it
         }
         val outcomes = evaluator.evaluate(snapshot, source.candidateRegimes(snapshot), source.activations(snapshot))
-        return store.appendOrFind(RecordedRegimeEvaluation(newId(), scope, snapshot.id, snapshot.asOf, outcomes))
+        return store.appendOrFind(
+            RecordedRegimeEvaluation(newId(), scope, snapshot.id, snapshot.asOf, outcomes),
+            personId,
+        )
     }
 
     suspend fun read(scope: EvaluationScope, id: UUID): RecordedRegimeEvaluation? {

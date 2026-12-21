@@ -113,7 +113,8 @@ class RegimeActivationRecords(private val mapper: ObjectMapper, private val cloc
         )
         conn.preparedQuery(
             """
-            INSERT INTO operational_resilience_outbox(id,event_id,aggregate_id,event_type,payload,status,created_at,updated_at)
+            INSERT INTO operational_resilience_outbox
+                (id,event_id,aggregate_id,event_type,payload,status,created_at,updated_at)
             VALUES (nextval('operational_resilience_outbox_seq'),$1,$2,$3,$4,'PENDING',$5,$5)
             """.trimIndent(),
         ).execute(

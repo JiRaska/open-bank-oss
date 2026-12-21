@@ -14,6 +14,9 @@ import com.openbank.operationalresilience.infrastructure.persistence.PgRegimeAct
 import com.openbank.operationalresilience.infrastructure.persistence.PgRegimeEvaluationSource
 import com.openbank.operationalresilience.infrastructure.persistence.PgRegimeEvaluationStore
 import com.openbank.operationalresilience.infrastructure.persistence.PgRegimePackStore
+import com.openbank.operationalresilience.infrastructure.persistence.PgRegimeSnapshotStore
+import com.openbank.operationalresilience.infrastructure.persistence.SignedRegimeSnapshot
+import com.openbank.operationalresilience.infrastructure.persistence.StoredRegimeSnapshot
 import io.quarkus.security.Authenticated
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.Consumes
@@ -37,6 +40,7 @@ class RegimeResource(
     private val authorization: RegimeAuthorization,
     private val activations: PgRegimeActivationStore,
     private val packs: PgRegimePackStore,
+    private val snapshots: PgRegimeSnapshotStore,
     source: PgRegimeEvaluationSource,
     evaluations: PgRegimeEvaluationStore,
     verifier: RegimeSignatureVerifier,
@@ -52,8 +56,9 @@ class RegimeResource(
         @PathParam("arrangementId") arrangementId: String,
         request: PublishedRegimePack,
     ): PublishedRegimePack {
-        authorization.requireAllowed(EvaluationScope(entityId, establishmentId, arrangementId), "publish")
-        return packs.publish(request)
+        val scope = EvaluationScope(entityId, establishmentId, arrangementId)
+        val staff = authorization.requireAllowed(scope, "publish")
+        return packs.publish(request, scope, staff)
     }
 
     @GET
@@ -116,6 +121,19 @@ class RegimeResource(
         val scope = EvaluationScope(entityId, establishmentId, arrangementId)
         val staff = authorization.requireAllowed(scope, "activate")
         return activations.activate(scope, regimeId, proposalId, request.expectedRevision, staff)
+    }
+
+    @POST
+    @Path("/regime-fact-snapshots")
+    suspend fun publishSnapshot(
+        @PathParam("entityId") entityId: String,
+        @PathParam("establishmentId") establishmentId: String,
+        @PathParam("arrangementId") arrangementId: String,
+        request: SignedRegimeSnapshot,
+    ): StoredRegimeSnapshot {
+        val scope = EvaluationScope(entityId, establishmentId, arrangementId)
+        val staff = authorization.requireAllowed(scope, "publish")
+        return snapshots.publish(scope, request, staff)
     }
 
     @POST

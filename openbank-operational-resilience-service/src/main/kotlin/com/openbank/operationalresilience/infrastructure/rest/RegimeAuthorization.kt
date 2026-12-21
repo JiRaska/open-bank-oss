@@ -11,16 +11,19 @@ import com.openbank.libs.governance.StaffIdentity
 import com.openbank.libs.security.StaffIdentities
 import com.openbank.operationalresilience.application.RegimeEvaluationAuthorization
 import com.openbank.operationalresilience.domain.EvaluationScope
+import com.openbank.operationalresilience.infrastructure.security.EntityGrantLookup
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.jwt.JsonWebToken
 
 @ApplicationScoped
-class RegimeAuthorization(private val identity: SecurityIdentity, private val pdp: PolicyDecisionPoint) :
-    RegimeEvaluationAuthorization {
-    override suspend fun requireEvaluate(scope: EvaluationScope) {
-        requireAllowed(scope, "evaluate")
-    }
+class RegimeAuthorization(
+    private val identity: SecurityIdentity,
+    private val pdp: PolicyDecisionPoint,
+    private val grants: EntityGrantLookup,
+) : RegimeEvaluationAuthorization {
+    override suspend fun requireEvaluate(scope: EvaluationScope): String =
+        requireNotNull(requireAllowed(scope, "evaluate").person)
 
     override suspend fun requireRead(scope: EvaluationScope) {
         requireAllowed(scope, "read")
@@ -31,6 +34,7 @@ class RegimeAuthorization(private val identity: SecurityIdentity, private val pd
             ?.takeIf { ServiceAccountIdentity.isHumanStaff(identity) && !identity.isAnonymous }
         val staff = StaffIdentities.from(jwt)
         val person = staff.person ?: throw AccessDenied()
+        val granted = grants.isGranted(person, scope.entityId)
         val query = AuthzQuery(
             Principal(
                 requireNotNull(jwt).subject,
@@ -45,9 +49,10 @@ class RegimeAuthorization(private val identity: SecurityIdentity, private val pd
                 "establishment_id" to scope.establishmentId,
                 "arrangement_id" to scope.arrangementId,
                 "strong_auth" to staff.strongAuth,
+                "entity_grant_valid" to granted,
             ),
         )
-        if (!pdp.allow(query).allow) throw AccessDenied()
+        if (!granted || !pdp.allow(query).allow) throw AccessDenied()
         return staff
     }
 }

@@ -19,12 +19,12 @@ class RegimeEvaluationServiceTest {
     private val scope = EvaluationScope("entity-1", "establishment-1", "arrangement-1")
     private val snapshot = ScopeSnapshot("snapshot-1", scope, Instant.parse("2030-07-01T00:00:00Z"), emptyMap())
     private val allow = object : RegimeEvaluationAuthorization {
-        override suspend fun requireEvaluate(scope: EvaluationScope) = Unit
+        override suspend fun requireEvaluate(scope: EvaluationScope) = "staff-test"
 
         override suspend fun requireRead(scope: EvaluationScope) = Unit
     }
     private val deny = object : RegimeEvaluationAuthorization {
-        override suspend fun requireEvaluate(scope: EvaluationScope): Unit = throw AccessDenied()
+        override suspend fun requireEvaluate(scope: EvaluationScope): String = throw AccessDenied()
 
         override suspend fun requireRead(scope: EvaluationScope): Unit = throw AccessDenied()
     }
@@ -53,8 +53,10 @@ class RegimeEvaluationServiceTest {
         val retained = RecordedRegimeEvaluation(id, scope, snapshot.id, snapshot.asOf, emptyList())
         val source = Source(snapshot)
         val store = object : RegimeEvaluationStore {
-            override suspend fun appendOrFind(evaluation: RecordedRegimeEvaluation): RecordedRegimeEvaluation =
-                error("Historical result must not be rewritten")
+            override suspend fun appendOrFind(
+                evaluation: RecordedRegimeEvaluation,
+                personId: String,
+            ): RecordedRegimeEvaluation = error("Historical result must not be rewritten")
 
             override suspend fun find(scope: EvaluationScope, id: UUID): RecordedRegimeEvaluation? = retained
 
@@ -70,8 +72,10 @@ class RegimeEvaluationServiceTest {
         authorization: RegimeEvaluationAuthorization,
         source: Source,
         store: RegimeEvaluationStore = object : RegimeEvaluationStore {
-            override suspend fun appendOrFind(evaluation: RecordedRegimeEvaluation): RecordedRegimeEvaluation =
-                error("Unexpected write")
+            override suspend fun appendOrFind(
+                evaluation: RecordedRegimeEvaluation,
+                personId: String,
+            ): RecordedRegimeEvaluation = error("Unexpected write")
 
             override suspend fun find(scope: EvaluationScope, id: UUID): RecordedRegimeEvaluation? =
                 error("Unexpected read")

@@ -17,6 +17,23 @@ import java.util.Optional
 class RegimeSignatureVerifier(
     @ConfigProperty(name = "openbank.resilience.regime-signing.trusted-public-keys") configuredKeys: Optional<String>,
 ) : SignatureVerifier {
+    private val keyring = Ed25519Keyring(configuredKeys)
+
+    override fun verify(envelopeHash: String, signature: ArtifactSignature): SignatureVerdict =
+        keyring.verify(envelopeHash, signature)
+}
+
+@ApplicationScoped
+class RegimeSnapshotSignatureVerifier(
+    @ConfigProperty(name = "openbank.resilience.snapshot-signing.trusted-public-keys") configuredKeys: Optional<String>,
+) {
+    private val keyring = Ed25519Keyring(configuredKeys)
+
+    fun verify(contentHash: String, signature: ArtifactSignature): SignatureVerdict =
+        keyring.verify(contentHash, signature)
+}
+
+private class Ed25519Keyring(configuredKeys: Optional<String>) : SignatureVerifier {
     private val keys = configuredKeys.orElse("").split(',').filter(String::isNotBlank).associate { entry ->
         val pair = entry.split('=', limit = 2)
         require(pair.size == 2 && pair[0].isNotBlank() && pair[1].isNotBlank())

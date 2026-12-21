@@ -17,31 +17,48 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @ApplicationScoped
-class PgRegimeEvaluationStore(private val pool: PgPool, private val mapper: ObjectMapper) : RegimeEvaluationStore {
-    override suspend fun appendOrFind(evaluation: RecordedRegimeEvaluation): RecordedRegimeEvaluation {
+class PgRegimeEvaluationStore(
+    private val pool: PgPool,
+    private val mapper: ObjectMapper,
+    private val transactions: RegimeGrantedTransaction,
+) : RegimeEvaluationStore {
+    override suspend fun appendOrFind(
+        evaluation: RecordedRegimeEvaluation,
+        personId: String,
+    ): RecordedRegimeEvaluation {
         require(evaluation.asOf == evaluation.asOf.truncatedTo(ChronoUnit.MICROS)) {
             "evaluation as-of must fit database precision"
         }
         val scope = evaluation.scope
-        val inserted = pool.preparedQuery(
-            """
+        return transactions.execute(personId, scope.entityId) { conn ->
+            val inserted = conn.preparedQuery(
+                """
             INSERT INTO resilience_regime_evaluations
                 (id, entity_id, establishment_id, arrangement_id, snapshot_id, as_of, result_json, recorded_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, now())
             ON CONFLICT (entity_id, establishment_id, arrangement_id, snapshot_id) DO NOTHING
             RETURNING *
-            """.trimIndent(),
-        ).execute(
-            Tuple.tuple()
-                .addUUID(evaluation.id)
-                .addString(scope.entityId)
-                .addString(scope.establishmentId)
-                .addString(scope.arrangementId)
-                .addString(evaluation.snapshotId)
-                .addOffsetDateTime(evaluation.asOf.atOffset(ZoneOffset.UTC))
-                .addString(mapper.writeValueAsString(evaluation.outcomes)),
-        ).awaitSuspending().firstOrNull()
-        return inserted?.toEvaluation() ?: checkNotNull(findBySnapshot(scope, evaluation.snapshotId))
+                """.trimIndent(),
+            ).execute(
+                Tuple.tuple()
+                    .addUUID(evaluation.id)
+                    .addString(scope.entityId)
+                    .addString(scope.establishmentId)
+                    .addString(scope.arrangementId)
+                    .addString(evaluation.snapshotId)
+                    .addOffsetDateTime(evaluation.asOf.atOffset(ZoneOffset.UTC))
+                    .addString(mapper.writeValueAsString(evaluation.outcomes)),
+            ).awaitSuspending().firstOrNull()
+            inserted?.toEvaluation() ?: checkNotNull(
+                conn.preparedQuery(
+                    """
+            SELECT * FROM resilience_regime_evaluations
+            WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3 AND snapshot_id=$4
+                    """.trimIndent(),
+                ).execute(Tuple.of(scope.entityId, scope.establishmentId, scope.arrangementId, evaluation.snapshotId))
+                    .awaitSuspending().firstOrNull()?.toEvaluation(),
+            )
+        }
     }
 
     override suspend fun find(scope: EvaluationScope, id: UUID): RecordedRegimeEvaluation? = pool.preparedQuery(

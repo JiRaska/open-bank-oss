@@ -10,6 +10,7 @@ import com.openbank.operationalresilience.domain.RequirementConflict
 import com.openbank.operationalresilience.infrastructure.persistence.PgRegimeEvaluationStore
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
+import io.vertx.mutiny.pgclient.PgPool
 import jakarta.inject.Inject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -26,9 +27,13 @@ class PgRegimeEvaluationStoreIT {
     @Inject
     lateinit var store: PgRegimeEvaluationStore
 
+    @Inject
+    lateinit var pool: PgPool
+
     @Test
     fun `concurrent retries retain one immutable record and reads enforce full scope`(): Unit = runBlocking {
         val scope = EvaluationScope("entity-${UUID.randomUUID()}", "establishment-1", "arrangement-1")
+        seedEntityGrant(pool, "staff-test", scope.entityId)
         val snapshot = "snapshot-1"
         val asOf = Instant.parse("2030-07-01T00:00:00Z")
         val outcome = RegimeOutcome(
@@ -47,7 +52,9 @@ class PgRegimeEvaluationStoreIT {
         )
         val first = RecordedRegimeEvaluation(UUID.randomUUID(), scope, snapshot, asOf, listOf(outcome, other))
         val second = first.copy(id = UUID.randomUUID())
-        val results = listOf(first, second).map { record -> async { store.appendOrFind(record) } }.awaitAll()
+        val results = listOf(first, second).map { record ->
+            async { store.appendOrFind(record, "staff-test") }
+        }.awaitAll()
         val retained = results.first()
         assertEquals(retained, results.last())
         assertEquals(retained, store.findBySnapshot(scope, snapshot))

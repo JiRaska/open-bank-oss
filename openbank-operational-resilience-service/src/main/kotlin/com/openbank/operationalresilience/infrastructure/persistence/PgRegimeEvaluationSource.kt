@@ -23,12 +23,13 @@ class PgRegimeEvaluationSource(
     private val pool: PgPool,
     private val mapper: ObjectMapper,
     private val codec: PublishedRegimePackCodec,
+    private val snapshots: PgRegimeSnapshotStore,
 ) : RegimeEvaluationSource {
     override suspend fun findSnapshot(scope: EvaluationScope, snapshotId: String): ScopeSnapshot? =
-        read(scope, snapshotId)?.toSnapshot()
+        snapshots.find(scope, snapshotId)?.toSnapshot()
 
     override suspend fun candidateRegimes(snapshot: ScopeSnapshot): Set<String> =
-        requireNotNull(read(snapshot.scope, snapshot.id)).candidateRegimes
+        requireNotNull(snapshots.find(snapshot.scope, snapshot.id)).candidateRegimes
 
     override suspend fun activations(snapshot: ScopeSnapshot): List<RegimeActivation> {
         val scope = snapshot.scope
@@ -61,27 +62,25 @@ class PgRegimeEvaluationSource(
                 )
             }
     }
-
-    private suspend fun read(scope: EvaluationScope, snapshotId: String): StoredRegimeSnapshot? = pool.preparedQuery(
-        """
-        SELECT snapshot_json,as_of FROM resilience_regime_fact_snapshots
-        WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3 AND snapshot_id=$4
-        """.trimIndent(),
-    ).execute(Tuple.of(scope.entityId, scope.establishmentId, scope.arrangementId, snapshotId)).awaitSuspending()
-        .firstOrNull()?.let { row ->
-            val stored = mapper.readValue(row.getString("snapshot_json"), StoredRegimeSnapshot::class.java)
-            check(
-                stored.scope == scope &&
-                    stored.id == snapshotId &&
-                    stored.asOf == row.getOffsetDateTime("as_of").toInstant(),
-            )
-            stored
-        }
 }
 
 enum class StoredFactState { VERIFIED, UNKNOWN, CONFLICTING }
 
 data class StoredScopeFact(val state: StoredFactState, val value: String? = null, val evidenceRef: String? = null) {
+    init {
+        if (state == StoredFactState.VERIFIED) {
+            require(!value.isNullOrBlank() && !evidenceRef.isNullOrBlank())
+        } else {
+            require(value == null && evidenceRef == null)
+        }
+    }
+
+    fun canonicalValue(): Map<String, Any?> = mapOf(
+        "state" to state.name,
+        "value" to value,
+        "evidenceRef" to evidenceRef,
+    )
+
     fun toFact(): ScopeFact = when (state) {
         StoredFactState.VERIFIED -> ScopeFact.Verified(requireNotNull(value), requireNotNull(evidenceRef))
         StoredFactState.UNKNOWN -> ScopeFact.Unknown
@@ -96,5 +95,23 @@ data class StoredRegimeSnapshot(
     val facts: Map<ScopeDimension, StoredScopeFact>,
     val candidateRegimes: Set<String>,
 ) {
+    init {
+        require(id.isNotBlank() && candidateRegimes.isNotEmpty() && candidateRegimes.none(String::isBlank))
+    }
+
+    fun canonicalValue(): Map<String, Any> = mapOf(
+        "format" to "resilience-scope-snapshot-v1",
+        "id" to id,
+        "scope" to
+            mapOf(
+                "entityId" to scope.entityId,
+                "establishmentId" to scope.establishmentId,
+                "arrangementId" to scope.arrangementId,
+            ),
+        "asOf" to asOf.toString(),
+        "facts" to facts.entries.associate { it.key.name to it.value.canonicalValue() },
+        "candidateRegimes" to candidateRegimes.sorted(),
+    )
+
     fun toSnapshot(): ScopeSnapshot = ScopeSnapshot(id, scope, asOf, facts.mapValues { it.value.toFact() })
 }
