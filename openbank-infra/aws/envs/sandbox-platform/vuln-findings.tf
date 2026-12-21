@@ -251,9 +251,15 @@ data "aws_iam_policy_document" "vuln_findings_rescan" {
     resources = ["*"] # This action cannot be scoped to an ECR repository.
   }
   statement {
-    sid       = "PullOnlyBankRuntimeImages"
-    actions   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
-    resources = ["arn:aws:ecr:${local.region}:${data.aws_caller_identity.current.account_id}:repository/openbank-*"]
+    sid     = "PullOnlyBankRuntimeImages"
+    actions = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+    resources = concat(
+      ["arn:aws:ecr:${local.region}:${data.aws_caller_identity.current.account_id}:repository/openbank-*"],
+      # Only already-cached immutable bytes from the declared pull-through
+      # namespaces. No repository creation, image upload or upstream import.
+      [for prefix in ["quay", "docker-hub", "ghcr", "k8s", "ecr-public"] :
+      "arn:aws:ecr:${local.region}:${data.aws_caller_identity.current.account_id}:repository/${prefix}/*"]
+    )
   }
 }
 
