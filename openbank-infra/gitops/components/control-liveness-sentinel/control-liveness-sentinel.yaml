@@ -36,7 +36,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: control-liveness-sentinel
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-control-liveness-sentinel:sandbox-b51d2183@sha256:4c480ec494a75405f7cab8da590264d4dd83ed78d9caff38490b62072d457988
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-control-liveness-sentinel:sandbox-d033859b@sha256:5ca7b982a86ebb3b9cf0c684011657fedd685d4f4d0d1395db9ff36e823151a1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

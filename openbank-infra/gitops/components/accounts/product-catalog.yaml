@@ -85,7 +85,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: product-catalog
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-product-catalog:sandbox-f127efe1@sha256:66bf628e9c609ab56c114803df9b8482ad6b877e80739bda8264560e6c496480
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-product-catalog:sandbox-d033859b@sha256:579201c50a01564b8254fc43c3abbf46d63b988c691a4d297d560b8b6574d471
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
