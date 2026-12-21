@@ -15,6 +15,7 @@ dependencies {
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
     testImplementation(libs.mockk)
+    testImplementation(libs.quarkus.test.security)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.smallrye.reactive.messaging.inmemory)
     testImplementation(project(":openbank-libs-testing"))
