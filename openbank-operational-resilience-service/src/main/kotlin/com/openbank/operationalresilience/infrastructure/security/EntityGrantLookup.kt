@@ -6,7 +6,7 @@ import io.vertx.mutiny.pgclient.PgPool
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
-import jakarta.ws.rs.ForbiddenException
+import com.openbank.libs.domain.error.AccessDenied
 import java.util.UUID
 
 /** Reads committed grants on every call; database failures propagate rather than authorize. */
@@ -30,7 +30,7 @@ class EntityGrantLookup(private val pool: PgPool) {
 
     /** Call inside the mutation transaction. Revocation waits for the shared row lock. */
     suspend fun requireGranted(connection: SqlConnection, personId: String, entityId: String): UUID {
-        if (personId.isBlank() || entityId.isBlank()) throw ForbiddenException()
+        if (personId.isBlank() || entityId.isBlank()) throw AccessDenied()
         val rows = connection.preparedQuery(
             """
             SELECT grant_id FROM resilience_entity_access_grants
@@ -40,7 +40,7 @@ class EntityGrantLookup(private val pool: PgPool) {
             LIMIT 1 FOR SHARE
             """.trimIndent(),
         ).execute(Tuple.of(personId, entityId)).awaitSuspending()
-        return rows.firstOrNull()?.getUUID("grant_id") ?: throw ForbiddenException()
+        return rows.firstOrNull()?.getUUID("grant_id") ?: throw AccessDenied()
     }
 
     /** Recheck expiry immediately before completing the mutation; call on the same connection. */
@@ -54,6 +54,6 @@ class EntityGrantLookup(private val pool: PgPool) {
             ) AS allowed
             """.trimIndent(),
         ).execute(Tuple.of(grantId)).awaitSuspending()
-        if (!rows.first().getBoolean("allowed")) throw ForbiddenException()
+        if (!rows.first().getBoolean("allowed")) throw AccessDenied()
     }
 }
