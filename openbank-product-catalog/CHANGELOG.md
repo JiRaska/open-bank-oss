@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.1](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.23.0...product-catalog-v1.23.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **product-catalog:** restore native build and runtime smoke ([#20096](https://github.com/JiRaska/open-bank-oss/issues/20096)) ([d263c85](https://github.com/JiRaska/open-bank-oss/commit/d263c8504cfe141ed2248d258ddd15fe8195bee8))
+
 ## [1.23.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.22.0...product-catalog-v1.23.0) (2026-12-19)
 
 
