@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.operationalresilience.domain.bia
 
-import java.time.Duration
-import java.time.Instant
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import java.time.Duration
+import java.time.Instant
 
 class BusinessImpactAssessmentTest {
-    private val targets = RecoveryTargets(Duration.ofHours(8), Duration.ofHours(4), Duration.ofHours(1), "Priority payments")
-    private val impact = ImpactAtDuration(Duration.ofHours(1), "Loss", "Delayed service", "Unknown", "Backlog", "Unknown")
+    private val targets =
+        RecoveryTargets(Duration.ofHours(8), Duration.ofHours(4), Duration.ofHours(1), "Priority payments")
+    private val impact =
+        ImpactAtDuration(Duration.ofHours(1), "Loss", "Delayed service", "Unknown", "Backlog", "Unknown")
     private fun draft() = BusinessImpactAssessment(
         id = "assessment-1", functionId = "payments", revision = 1, ownerId = "owner",
         state = AssessmentState.DRAFT, impactCurve = listOf(impact), targets = targets,
@@ -45,7 +47,12 @@ class BusinessImpactAssessmentTest {
     fun `duplicate time bands and forged self approval are rejected`() {
         assertThrows(IllegalArgumentException::class.java) { draft().copy(impactCurve = listOf(impact, impact)) }
         assertThrows(IllegalArgumentException::class.java) {
-            draft().copy(state = AssessmentState.APPROVED, submittedBy = "maker", approvedBy = "maker", approvedAt = Instant.EPOCH)
+            draft().copy(
+                state = AssessmentState.APPROVED,
+                submittedBy = "maker",
+                approvedBy = "maker",
+                approvedAt = Instant.EPOCH,
+            )
         }
     }
 }

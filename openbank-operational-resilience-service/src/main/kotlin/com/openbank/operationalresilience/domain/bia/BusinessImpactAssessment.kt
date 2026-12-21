@@ -39,7 +39,7 @@ data class RecoveryTargets(
 
 enum class AssessmentState { DRAFT, SUBMITTED, APPROVED, SUPERSEDED }
 
-/** A revision is immutable after submission. Revisions and their approval evidence are retained. */
+/** A revision and its approval evidence. Persistence enforces revision immutability and authorization. */
 data class BusinessImpactAssessment(
     val id: String,
     val functionId: String,
