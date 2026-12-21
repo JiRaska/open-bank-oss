@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Synthetic factoring sandbox E2E; tokens and test-only account bindings come from the environment.
 
-Set LEDGER_URL, TRANSACTION_URL, MACHINE_TOKEN, and the same OPENBANK_FACTORING_LEDGER_*
+Set explicit FACTORING_URL, LEDGER_URL, TRANSACTION_URL, MACHINE_TOKEN, and the same OPENBANK_FACTORING_LEDGER_*
 account IDs as the isolated factoring deployment. TRANSACTION_READ_TOKEN can override MAKER_TOKEN
-for transaction reads and search.
+for transaction reads and search. Before enabling FACTORING_ALLOW_WRITES=1, independently verify
+that all three URLs belong to the same disposable synthetic environment, that its dependencies
+and databases are isolated, and that every configured account is a dedicated test fixture. A
+loopback address can forward to a live service. Non-loopback URLs additionally require
+FACTORING_ALLOW_REMOTE_SANDBOX=1. The preflight checks service identity and read access only.
 
 The settlement scenario requires both accounting APIs and checks all three postings.
 The ordinary transaction read API does not expose record-only producer or journal provenance. Those
@@ -12,6 +16,7 @@ Credit notes, recourse and fault recovery are outside this settlement scenario.
 """
 import concurrent.futures
 import hashlib
+import ipaddress
 import json
 import os
 import time
@@ -24,23 +29,58 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-BASE = os.environ.get("FACTORING_URL", "http://127.0.0.1:18160/api/v1/factoring").rstrip("/")
 MAKER = os.environ["MAKER_TOKEN"]
 CHECKER = os.environ["CHECKER_TOKEN"]
 RUN = uuid.uuid4().hex[:10]
 STATE = Path(os.environ.get("FACTORING_STATE_FILE", ".factoring-sandbox-state.json"))
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# A configured URL must be the actual request target, not a proxy or redirect destination.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+
+def factoring_base():
+    return os.environ.get("FACTORING_URL", "http://127.0.0.1:18160/api/v1/factoring").rstrip("/")
+
+
+def require_write_opt_in():
+    if os.environ.get("FACTORING_VERIFY_ONLY") == "1" or os.environ.get("FACTORING_ALLOW_WRITES") != "1":
+        raise ValueError("Set FACTORING_ALLOW_WRITES=1 only after independently verifying isolated synthetic fixtures")
+
+
+def validate_write_url(name, url, expected_path):
+    target = urllib.parse.urlsplit(url)
+    if (target.scheme not in {"http", "https"} or not target.hostname or target.username is not None
+            or target.password is not None or target.query or target.fragment or target.path.rstrip("/") != expected_path):
+        raise ValueError(f"Invalid base URL for {name}")
+    try:
+        loopback = ipaddress.ip_address(target.hostname).is_loopback
+    except ValueError:
+        loopback = False
+    if not loopback and os.environ.get("FACTORING_ALLOW_REMOTE_SANDBOX") != "1":
+        raise ValueError(f"{name} must use a literal loopback address unless FACTORING_ALLOW_REMOTE_SANDBOX=1")
+
+
 def call(method, path, token=None, body=None, key=None):
+    method = method.upper()
+    if method not in {"GET", "POST"}:
+        raise ValueError("Only GET and POST are supported by this scenario")
+    if method == "POST":
+        write_configuration()
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if key:
         headers["Idempotency-Key"] = key
     data = json.dumps(body or {}).encode() if method == "POST" else None
-    request = urllib.request.Request(BASE + path, method=method, headers=headers, data=data)
+    request = urllib.request.Request(factoring_base() + path, method=method, headers=headers, data=data)
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
+        with OPENER.open(request, timeout=20) as response:
             return response.status, json.load(response, parse_float=Decimal)
     except urllib.error.HTTPError as error:
         payload = error.read().decode()
@@ -64,10 +104,9 @@ def wait_for(path, predicate, description):
 
 
 def remote_get(base, path, token_name="MACHINE_TOKEN"):
-    request = urllib.request.Request(base.rstrip("/") + path, headers={
-        "Authorization": f"Bearer {os.environ[token_name]}"
-    })
-    with urllib.request.urlopen(request, timeout=20) as response:
+    headers = {"Authorization": f"Bearer {os.environ[token_name]}"} if token_name else {}
+    request = urllib.request.Request(base.rstrip("/") + path, headers=headers)
+    with OPENER.open(request, timeout=20) as response:
         assert response.status == 200
         return json.load(response, parse_float=Decimal)
 
@@ -90,6 +129,17 @@ def remote_configuration():
     return config
 
 
+def write_configuration():
+    require_write_opt_in()
+    if not os.environ.get("FACTORING_URL", "").strip():
+        raise ValueError("FACTORING_URL must be explicit for a writing run")
+    config = remote_configuration()
+    validate_write_url("FACTORING_URL", factoring_base(), "/api/v1/factoring")
+    for name in ("LEDGER_URL", "TRANSACTION_URL"):
+        validate_write_url(name, config[name], "")
+    return config
+
+
 def transaction_id(kind, aggregate_id):
     # Match Java UUID.nameUUIDFromBytes on the durable factoring operation's key.
     return str(uuid.UUID(bytes=hashlib.md5(f"factoring:{kind}:{aggregate_id}".encode()).digest(), version=3))
@@ -104,7 +154,12 @@ def search_transaction(base, reference):
 
 
 def preflight_remote_accounting(config):
-    # A missing read permission or unreachable service must be discovered before creating a fixture.
+    # These API reads identify the service and its read permissions; they cannot identify a common
+    # environment, distinguish a tunnel from a local service, or attest to synthetic account ownership.
+    for base, service in ((factoring_base().removesuffix("/api/v1/factoring"), "factoring"),
+                          (config["LEDGER_URL"], "ledger"), (config["TRANSACTION_URL"], "transaction")):
+        info = remote_get(base, "/api/v1/info", None)
+        assert info["service"] == f"openbank-{service}-service" and info["status"] == "UP", f"Unexpected {service} service"
     unused = str(uuid.uuid4())
     assert remote_get(config["LEDGER_URL"], f"/api/v1/journals/transaction/{unused}") == []
     assert search_transaction(config["TRANSACTION_URL"], "REC" + unused.replace("-", "")[:16]) == []
@@ -199,7 +254,7 @@ def main():
     if os.environ.get("FACTORING_VERIFY_ONLY") == "1":
         verify_existing()
         return
-    config = remote_configuration()
+    config = write_configuration()
     preflight_remote_accounting(config)
     expect("GET", "/reports/aging", 401, token=None)
     if os.environ.get("DENY_MACHINE_TOKEN"):
@@ -281,7 +336,8 @@ def main():
     STATE.write_text(json.dumps(evidence))
     print(json.dumps({"status": "PASS", "mode": "synthetic-settlement",
                       "coverage": "settlement-three-service-api-canonical-identities",
-                      "unverified": ["transaction-storage-provenance", "duplicates-under-unrelated-identities",
+                      "unverified": ["environment-isolation-and-fixture-ownership", "transaction-storage-provenance",
+                                     "duplicates-under-unrelated-identities",
                                      "credit-note", "recourse", "fault-recovery"],
                       **evidence, "eventCount": len(events)}))
 

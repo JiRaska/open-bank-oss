@@ -18,8 +18,10 @@ with patch.dict(os.environ, {"MAKER_TOKEN": "local.maker.token", "CHECKER_TOKEN"
 
 
 CONFIG = {
-    "LEDGER_URL": "http://ledger.invalid",
-    "TRANSACTION_URL": "http://transactions.invalid",
+    "FACTORING_ALLOW_WRITES": "1",
+    "FACTORING_URL": "http://127.0.0.1:18160/api/v1/factoring",
+    "LEDGER_URL": "http://127.0.0.1:18101",
+    "TRANSACTION_URL": "http://127.0.0.1:18102",
     "MACHINE_TOKEN": "local.machine.token",
     **{f"OPENBANK_FACTORING_LEDGER_{name}": str(uuid.UUID(int=index)) for index, name in enumerate(
         ("RECEIVABLE", "FEE_INCOME", "DEPOSIT_CONTROL", "SELLER_ACCOUNT", "DEBTOR_ACCOUNT"), 1)},
@@ -98,6 +100,59 @@ class SandboxEvidenceTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Python assertions enabled", result.stderr)
         self.assertNotIn('"status": "PASS"', result.stdout)
+
+    def test_write_opt_in_is_required_before_any_network_call(self):
+        with patch.dict(os.environ, CONFIG, clear=True):
+            del os.environ["FACTORING_ALLOW_WRITES"]
+            with patch.object(e2e.OPENER, "open") as network:
+                with self.assertRaisesRegex(ValueError, "FACTORING_ALLOW_WRITES"):
+                    e2e.main()
+                with self.assertRaisesRegex(ValueError, "FACTORING_ALLOW_WRITES"):
+                    e2e.call("post", "/facilities")
+                network.assert_not_called()
+
+    def test_no_default_factoring_target_for_writes(self):
+        with patch.dict(os.environ, CONFIG, clear=True):
+            del os.environ["FACTORING_URL"]
+            with patch.object(e2e.OPENER, "open") as network:
+                with self.assertRaisesRegex(ValueError, "FACTORING_URL must be explicit"):
+                    e2e.main()
+                network.assert_not_called()
+
+    def test_each_remote_target_requires_separate_opt_in(self):
+        remote = {"FACTORING_URL": "https://factoring.invalid/api/v1/factoring",
+                  "LEDGER_URL": "https://ledger.invalid", "TRANSACTION_URL": "https://transactions.invalid"}
+        for name, value in remote.items():
+            with self.subTest(name=name), patch.dict(os.environ, {**CONFIG, name: value}, clear=True):
+                with patch.object(e2e.OPENER, "open") as network:
+                    with self.assertRaisesRegex(ValueError, f"{name} must use a literal loopback"):
+                        e2e.main()
+                    network.assert_not_called()
+                os.environ["FACTORING_ALLOW_REMOTE_SANDBOX"] = "1"
+                self.assertEqual(e2e.write_configuration()["LEDGER_URL"], os.environ["LEDGER_URL"])
+
+    def test_named_host_and_credentials_cannot_disguise_a_loopback_target(self):
+        for value in ("http://localhost:18101", "http://127.0.0.1@ledger.invalid", "http://ledger.invalid@127.0.0.1", "http://127.0.0.1/?forward=ledger.invalid"):
+            with self.subTest(url=value), patch.dict(os.environ, {**CONFIG, "LEDGER_URL": value}, clear=True):
+                with self.assertRaises(ValueError):
+                    e2e.write_configuration()
+
+    def test_verify_only_rejects_direct_post_even_with_write_opt_in(self):
+        with patch.dict(os.environ, {**CONFIG, "FACTORING_VERIFY_ONLY": "1"}, clear=True):
+            with patch.object(e2e.OPENER, "open") as network:
+                with self.assertRaisesRegex(ValueError, "FACTORING_ALLOW_WRITES"):
+                    e2e.call("POST", "/facilities")
+                network.assert_not_called()
+
+    def test_preflight_wrong_service_name_aborts_before_writes(self):
+        with patch.dict(os.environ, CONFIG, clear=True), patch.object(e2e, "expect") as factoring:
+            with patch.object(e2e, "remote_get", return_value={"service": "openbank-ledger-service", "status": "UP"}):
+                with self.assertRaisesRegex(AssertionError, "Unexpected factoring service"):
+                    e2e.main()
+            factoring.assert_not_called()
+
+    def test_redirect_handler_does_not_create_new_request(self):
+        self.assertIsNone(e2e.NoRedirect().redirect_request(None, None, 307, "redirect", {}, "https://remote.invalid"))
 
     def test_requires_both_accounting_services_before_first_request(self):
         for missing in ("LEDGER_URL", "TRANSACTION_URL"):
