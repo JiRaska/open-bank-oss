@@ -11,6 +11,11 @@ quarkus:
       url: ${POSTGRES_REACTIVE_URL:postgresql://localhost:5432/openbank_operational_resilience}
     jdbc:
       url: ${POSTGRES_JDBC_URL:jdbc:postgresql://localhost:5432/openbank_operational_resilience}
+  oidc:
+    auth-server-url: ${OIDC_URL:http://localhost:8080/realms/openbank}
+    client-id: openbank-services
+    credentials:
+      secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
   flyway:
     migrate-at-start: true
   hibernate-orm:
@@ -20,3 +25,27 @@ quarkus:
     enabled: true
     port: 8085
     root-path: /q
+openbank:
+  authz:
+    opa-pdp-producer:
+      enabled: true
+  outbox:
+    dispatch-enabled: ${OUTBOX_DISPATCH_ENABLED:true}
+mp:
+  messaging:
+    connector:
+      smallrye-kafka:
+        bootstrap.servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+        security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+        ssl.keystore.location: ${KAFKA_SSL_KEYSTORE_LOCATION:}
+        ssl.keystore.type: ${KAFKA_SSL_KEYSTORE_TYPE:PKCS12}
+        ssl.keystore.password: ${KAFKA_SSL_KEYSTORE_PASSWORD:}
+        ssl.truststore.location: ${KAFKA_SSL_TRUSTSTORE_LOCATION:}
+        ssl.truststore.type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
+        ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+    outgoing:
+      resilience-events-out:
+        connector: smallrye-kafka
+        topic: ${RESILIENCE_EVENTS_TOPIC:openbank.operational-resilience.events}
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+package openbank.operational_resilience_test
+
+import data.openbank.rest
+import rego.v1
+
+grants := {"entity_grants": {"person-1": ["entity-1"]}}
+base := {
+	"principal": {"id": "sub-1", "type": "HUMAN", "service_account": false, "roles": ["ROLE_COMPLIANCE"], "attributes": {"person_id": "person-1"}},
+	"resource": {"type": "operationalResilienceEntity", "id": "entity-1"},
+	"attributes": {"strong_auth": true},
+	"action": "operationalResilienceRegime.activate",
+}
+
+test_scoped_human_activate if {
+	decision := rest.allow with input as base with data.operational_resilience as grants
+	decision.allow
+}
+
+test_ungranted_entity_denied if {
+	denied := object.union(base, {"resource": {"type": "operationalResilienceEntity", "id": "entity-2"}})
+	not rest.allow with input as denied with data.operational_resilience as grants
+}
+
+test_missing_grants_denied if {
+	not rest.allow with input as base with data.operational_resilience as {}
+}
+
+test_machine_denied_even_with_role if {
+	machine := object.union(base.principal, {"service_account": true})
+	not rest.allow with input as object.union(base, {"principal": machine}) with data.operational_resilience as grants
+}
+
+test_weak_auth_denied if {
+	denied := object.union(base, {"attributes": {"strong_auth": false}})
+	not rest.allow with input as denied with data.operational_resilience as grants
+}
+
+test_unprivileged_grantee_denied if {
+	principal := object.union(base.principal, {"roles": ["ROLE_ADMIN"]})
+	denied := object.union(base, {"principal": principal})
+	not rest.allow with input as denied with data.operational_resilience as grants
+}
+
+test_unknown_action_denied if {
+	denied := object.union(base, {"action": "operationalResilienceRegime.delete"})
+	not rest.allow with input as denied with data.operational_resilience as grants
+}
