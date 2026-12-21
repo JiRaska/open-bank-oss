@@ -62,7 +62,7 @@ class AssessmentWorkflowTest {
     )
 
     @Test
-    fun `submit and approve preserve maker checker and exact revision`() = runBlocking {
+    fun `submit and approve preserve maker checker and exact revision`(): Unit = runBlocking {
         val store = MemoryStore(StoredAssessment(draft(), 0))
         val workflow = workflow(store)
         assertEquals(AssessmentState.SUBMITTED, workflow.submit(maker, scope, "bia", 1, 0).state)
@@ -73,7 +73,7 @@ class AssessmentWorkflowTest {
     }
 
     @Test
-    fun `denied and out of scope transitions never write`() = runBlocking {
+    fun `denied and out of scope transitions never write`(): Unit = runBlocking {
         val store = MemoryStore(StoredAssessment(draft(), 0))
         assertThrows(AccessDenied::class.java) {
             runBlocking { workflow(store, false).submit(maker, scope, "bia", 1, 0) }
@@ -85,7 +85,7 @@ class AssessmentWorkflowTest {
     }
 
     @Test
-    fun `stale versions and lost compare and swap reject the transition`() = runBlocking {
+    fun `stale versions and lost compare and swap reject the transition`(): Unit = runBlocking {
         val store = MemoryStore(StoredAssessment(draft(), 2))
         assertThrows(Conflict::class.java) {
             runBlocking { workflow(store).submit(maker, scope, "bia", 1, 1) }
@@ -98,7 +98,7 @@ class AssessmentWorkflowTest {
     }
 
     @Test
-    fun `maker cannot approve own submission`() = runBlocking {
+    fun `maker cannot approve own submission`(): Unit = runBlocking {
         val store = MemoryStore(StoredAssessment(draft().submit(maker), 1))
         assertThrows(Conflict::class.java) {
             runBlocking {
