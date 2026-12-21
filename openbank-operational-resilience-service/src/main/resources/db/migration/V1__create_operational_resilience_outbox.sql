@@ -17,5 +17,9 @@ CREATE TABLE operational_resilience_outbox (
     CONSTRAINT operational_resilience_outbox_status CHECK (status IN ('PENDING', 'DISPATCHING', 'FAILED', 'SENT')),
     CONSTRAINT operational_resilience_outbox_attempt_count CHECK (attempt_count >= 0)
 );
-CREATE INDEX idx_operational_resilience_outbox_status_created ON operational_resilience_outbox(status, created_at);
-CREATE INDEX idx_operational_resilience_outbox_aggregate ON operational_resilience_outbox(aggregate_id, created_at);
+CREATE INDEX ix_operational_resilience_outbox_claim
+    ON operational_resilience_outbox(created_at, id)
+    WHERE status IN ('PENDING', 'FAILED', 'DISPATCHING');
+CREATE INDEX ix_operational_resilience_outbox_inflight_aggregate
+    ON operational_resilience_outbox(aggregate_id, created_at, id)
+    WHERE status IN ('PENDING', 'FAILED', 'DISPATCHING');
