@@ -49,7 +49,8 @@ class OperationalResilienceAuditIT {
         val assessmentId = UUID.randomUUID()
         val evaluationId = UUID.randomUUID()
         val proposalId = UUID.randomUUID()
-        val eventIds = listOf(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())
+        val arrangementId = UUID.randomUUID()
+        val eventIds = List(4) { UUID.randomUUID() }
         fun envelope(eventId: UUID, aggregateId: UUID, type: String) = mapOf(
             "schemaVersion" to 1,
             "eventId" to eventId.toString(),
@@ -58,6 +59,17 @@ class OperationalResilienceAuditIT {
             "occurredAt" to "2026-01-01T00:00:00Z",
             "actor" to "synthetic-account",
             "actorPersonId" to "synthetic-person",
+        )
+        source.send(
+            mapper.writeValueAsString(
+                envelope(eventIds[3], arrangementId, "arrangement.activate") + mapOf(
+                    "arrangementId" to arrangementId.toString(),
+                    "revision" to 1,
+                    "entityId" to "entity",
+                    "establishmentId" to "establishment",
+                    "action" to "ACTIVATE",
+                ),
+            ),
         )
         source.send(
             mapper.writeValueAsString(
@@ -96,9 +108,9 @@ class OperationalResilienceAuditIT {
         )
         val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20)
         while (System.nanoTime() < deadline) {
-            if (onEventLoop { repository.findByAggregateId(evaluationId.toString()) }.isNotEmpty() &&
-                onEventLoop { repository.findByAggregateId(assessmentId.toString()) }.isNotEmpty() &&
-                onEventLoop { repository.findByAggregateId(proposalId.toString()) }.isNotEmpty()
+            if (listOf(evaluationId, assessmentId, proposalId, arrangementId).all { id ->
+                    onEventLoop { repository.findByAggregateId(id.toString()) }.isNotEmpty()
+                }
             ) {
                 break
             }
@@ -110,6 +122,8 @@ class OperationalResilienceAuditIT {
             .containsExactly(eventIds[1])
         assertThat(onEventLoop { repository.findByAggregateId(proposalId.toString()) }.map { it.id })
             .containsExactly(eventIds[2])
+        assertThat(onEventLoop { repository.findByAggregateId(arrangementId.toString()) }.map { it.id })
+            .containsExactly(eventIds[3])
         assertThat(onEventLoop { repository.verifyChain(fromEntryId = eventIds[0]) }.intact).isTrue()
     }
 
