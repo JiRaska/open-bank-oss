@@ -16,7 +16,7 @@ what, and no review happened before the change.
 | Object | Purpose |
 |---|---|
 | policy `openbao-config-admin` | manage ACL policies and `auth/oidc/role/*`; **no** secret paths, no auth-method changes, no unseal/rekey/root |
-| policy `openbank-sso-writer` | create/update/read on the realm-import DR blobs, `keycloak/*`, `delegation-disclosure-service` |
+| policy `openbank-sso-writer` | create/update/read on the realm-import DR blobs, `keycloak/*`, `delegation-disclosure-service`; create/update only on the dedicated `gitops-argocd-readonly` entry |
 | oidc role `openbao-config-admin` | the operator's Keycloak SSO login; one subject; 15-minute token |
 | oidc role `openbank-sso-writer` | same subject; 15-minute token with `openbank-sso-writer` |
 
