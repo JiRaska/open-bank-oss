@@ -115,10 +115,11 @@ allowed_reasons contains "operational-resilience-grant-admin" if {
 }
 
 bia_action if startswith(input.action, "operationalResilienceBia.")
+bia_action if startswith(input.action, "operationalResilienceBiaGraph.")
 
 prohibited if {
 	bia_action
-	not input.action in {"operationalResilienceBia.read", "operationalResilienceBia.create", "operationalResilienceBia.submit", "operationalResilienceBia.approve"}
+	not input.action in {"operationalResilienceBia.read", "operationalResilienceBia.create", "operationalResilienceBia.submit", "operationalResilienceBia.approve", "operationalResilienceBiaGraph.submit", "operationalResilienceBiaGraph.approve"}
 }
 
 prohibited if {
@@ -142,7 +143,7 @@ prohibited if {
 }
 
 prohibited if {
-	input.action == "operationalResilienceBia.approve"
+	input.action in {"operationalResilienceBia.approve", "operationalResilienceBiaGraph.approve"}
 	object.get(input.attributes, "strong_auth", false) != true
 }
 

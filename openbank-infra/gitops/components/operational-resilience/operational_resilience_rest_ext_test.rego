@@ -94,3 +94,13 @@ test_third_party_rejects_machine_unknown_action_and_unprivileged_role if {
 	admin := object.union(base.principal, {"roles": ["ROLE_ADMIN"]})
 	not rest.allow with input as object.union(request, {"principal": admin})
 }
+
+test_bia_graph_approval_requires_scope_and_strong_auth if {
+	request := object.union(base, {"action": "operationalResilienceBiaGraph.approve"})
+	decision := rest.allow with input as request
+	decision.allow
+	no_scope := object.union(request, {"attributes": {"entity_grant_valid": false, "strong_auth": true}})
+	not rest.allow with input as no_scope
+	no_mfa := object.union(request, {"attributes": {"entity_grant_valid": true, "strong_auth": false}})
+	not rest.allow with input as no_mfa
+}
