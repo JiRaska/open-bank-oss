@@ -31,6 +31,7 @@ github:
       - PLATFORM_TOFU_AWS_REGION
       - PLATFORM_TOFU_PLAN_ROLE
       - RULESET_AUDIT_TOKEN
+      - RUNTIME_TRIAGE_HMAC_KEY
       - SYNTHETIC_OPERATOR_PASSWORD
       - SYNTHETIC_OPERATOR_USERNAME
     variables:
@@ -181,6 +182,12 @@ github:
       reason: "ADR-0382 reader role for alert RCA and alert-noise; noise reports UNREADABLE until the owner provisions the role and sets it"
       issue: 6432
       review_by: 2027-01-15
+    - kind: variable
+      names:
+        - VULN_FINDINGS_READER_ROLE_ARN
+      reason: "ADR-0408 S3b reader role; vex-triage stays on release VEX until the owner applies sandbox-platform and sets the role ARN"
+      issue: 19456
+      review_by: 2027-01-19
     - kind: variable
       names:
         - DEPLOY_DROPPED_PIN_HOURS

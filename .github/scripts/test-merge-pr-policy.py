@@ -91,6 +91,7 @@ class PolicyEvidenceTests(unittest.TestCase):
         source = Path(__file__).with_name('merge-train.py').read_text()
         self.assertFalse(policy.requires_exact_head(source, 'agent/test', proof.CONTEXT))
         self.assertTrue(policy.requires_exact_head(source, 'codex/test', proof.CONTEXT))
+        self.assertTrue(policy.requires_exact_head(source, 'chore/platform-images-test', proof.CONTEXT))
 
     def test_modern_agent_merge_has_separate_pr_evidence_and_real_executor(self):
         github = PolicyGitHub()
@@ -103,6 +104,9 @@ class PolicyEvidenceTests(unittest.TestCase):
         self.assertEqual(observed['policyCommitSha'], PARENT)
         self.assertEqual(observed['policyBlobSha'], github.blob_sha)
         self.assertTrue(all('/contents/' not in call for call in github.calls))
+
+    def test_reviewed_80dbcd7b_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('80dbcd7bd02350fec8acab30cf6c3529b7e80cdc')
 
     def test_reviewed_13794_first_parent_policy_preserves_pr_intent(self):
         # Public immutable source at dcca6099c35d87a57631fa9d5484e34b580d9a16,

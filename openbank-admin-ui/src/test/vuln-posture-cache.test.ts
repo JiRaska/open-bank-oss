@@ -29,6 +29,19 @@ const { readFileSync } = await vi.importActual<typeof import('fs')>('fs')
 const script = parseAllDocuments(readFileSync('../openbank-infra/gitops/components/infra-vuln-scanner/vuln-findings.yaml', 'utf8'))
   .map(d => d.toJS()).find(d => d.metadata.name === 'vuln-findings-script').data['build.py'] as string
 const build = (items: unknown[]) => execFileSync('python3', ['-c', `${script.split('if __name__')[0]}\nprint(json.dumps(build(json.load(sys.stdin), "")))`], { input: JSON.stringify(items), stdio: ['pipe', 'pipe', 'ignore'] }).toString()
+it('requires exact running image digests for complete closure evidence', () => {
+  const sha = `sha256:${'1'.repeat(64)}`
+  const differentSha = `sha256:${'2'.repeat(64)}`
+  const pod = (imageID: string) => ({ metadata: { namespace: 'a' }, status: {
+    containerStatuses: [{ state: { running: {} }, imageID }],
+  } })
+  const coverage = (pods: unknown[]) => JSON.parse(execFileSync('python3', ['-c',
+    `${script.split('if __name__')[0]}\npods, images = json.load(sys.stdin)\nprint(json.dumps(digest_coverage(pods, images)))`],
+  { input: JSON.stringify([pods, [{ image: ['r', 'i', 'same-tag', sha], reportUpdatedAt: '2026-12-18T15:00:00Z' }]]) }).toString())
+  expect(coverage([pod(`r/i@${sha}`)])).toEqual({ running: 1, scanned: 1, unknownDigest: 0, complete: true, oldestReportAt: '2026-12-18T15:00:00Z' })
+  expect(coverage([pod(`r/i@${differentSha}`), pod('r/i:same-tag')])).toEqual({ running: 2, scanned: 0, unknownDigest: 1, complete: false, oldestReportAt: null })
+  expect(coverage([]).complete).toBe(false)
+})
 const built = JSON.parse(build([report]))
 const file = (at = NOW) => gzipSync(JSON.stringify({ ...built, generatedAt: new Date(at).toISOString() }))
 
@@ -74,6 +87,9 @@ it('keeps apart images with different findings and refuses an empty or nameless 
   const json = { ...JSON.parse(build([report, report, other])), generatedAt: new Date(NOW).toISOString() }
   expect(json.images).toHaveLength(2)
   const read = parseFindingsFile(gzipSync(JSON.stringify(json)), NOW)!
+  expect(read.digestCoverage).toBeNull()
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, digestCoverage: { running: 3, scanned: 1, unknownDigest: 1, complete: false } })), NOW)?.digestCoverage).toEqual({ running: 3, scanned: 1, unknownDigest: 1, complete: false })
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, digestCoverage: { running: 3, scanned: 1, unknownDigest: 1, complete: true } })), NOW)?.digestCoverage).toBeNull()
   expect(read.rated.map(r => `${r.metric.namespace} ${r.metric.image_repository} ${r.metric.vuln_id} ${r.metric.severity}`))
     .toEqual(['a i CVE-1 High', 'a i CVE-1 High', 'b other CVE-1 High', 'b other CVE-9 Critical'])
   expect(() => build([])).toThrow()

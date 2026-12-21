@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.3.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.3...admin-ui-v6.3.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** show measured vulnerability remediation times ([#19625](https://github.com/JiRaska/open-bank-oss/issues/19625)) ([3826801](https://github.com/JiRaska/open-bank-oss/commit/3826801437d574f1f1dd9dd2073c86620c5a2923))
+
+## [6.3.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.2...admin-ui-v6.3.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **admin-ui:** prioritize public vulnerability exposure ([#19612](https://github.com/JiRaska/open-bank-oss/issues/19612)) ([d345743](https://github.com/JiRaska/open-bank-oss/commit/d345743a963aeee41a2d2439151f227b2e857c6d))
+
 ## [6.3.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.1...admin-ui-v6.3.2) (2026-12-20)
 
 

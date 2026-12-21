@@ -106,6 +106,14 @@ class BuildArtifactTest(unittest.TestCase):
         self.assertEqual(self.restore_cli(), "restored=true\n")
         self.assertEqual((self.destination / MOD.SERVICE / "build/quarkus-app/lib/main/example.jar").read_bytes(), (self.build / "quarkus-app/lib/main/example.jar").read_bytes())
 
+    def test_restore_reports_verified_artifact_identity_for_evidence_only(self):
+        evidence = {}
+        with patch.dict(os.environ, self.install_gh()):
+            self.assertTrue(MOD.restore(REPO, MOD.SERVICE, SHA, self.destination, evidence=evidence))
+        self.assertEqual(evidence, {"sourceSha": SHA, "runId": 123, "attempt": 2,
+                                    "artifactId": self.item["id"], "artifactDigest": self.item["digest"],
+                                    "recipe": MOD.RECIPE, "platform": MOD.PLATFORM})
+
     def test_manifest_identity_recipe_architecture_and_inventory(self):
         for key, value in {"sha": "b" * 40, "service": "openbank-ledger-service", "runId": 124,
                            "attempt": 1, "platform": "linux/amd64", "recipe": "other", "schemaVersion": True,
@@ -244,6 +252,70 @@ class BuildArtifactTest(unittest.TestCase):
         with patch.dict(os.environ, self.env), self.assertRaises(ValueError):
             MOD.pack(MOD.SERVICE, SHA, 123, 2, self.out, self.producer)
 
+
+
+class ContextRuntimeInputProofTest(unittest.TestCase):
+    def setUp(self):
+        source = SOURCE.with_name('context-runtime-repackage-poc.py')
+        spec = importlib.util.spec_from_file_location('context_runtime_repackage', source)
+        self.poc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.poc)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.git('init', '-q')
+        self.git('config', 'user.email', 'fixture@example.com')
+        self.git('config', 'user.name', 'Fixture')
+        self.git('config', 'commit.gpgsign', 'false')
+        self.write(self.poc.RUNTIME_RECIPE, 'FROM example/jre@sha256:' + 'a' * 64 + '\n')
+        self.write('openbank-context-service/src/main/App.kt', 'application')
+        self.write('openbank-libs-runtime/src/main/Dependency.kt', 'dependency')
+        self.write('build.gradle.kts', 'build inputs')
+        self.base = self.commit()
+
+    def git(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.root), *args], env={**os.environ,
+                                       'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}).decode().strip()
+
+    def write(self, name, content):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    def commit(self):
+        files = [str(path.relative_to(self.root)) for path in self.root.rglob('*')
+                 if path.is_file() and '.git' not in path.relative_to(self.root).parts]
+        self.git('add', '--', *files)
+        self.git('commit', '-qm', 'fixture')
+        return self.git('rev-parse', 'HEAD')
+
+    def test_runtime_recipe_and_gitops_change_preserve_application_input_hash(self):
+        self.write(self.poc.RUNTIME_RECIPE, 'FROM example/jre@sha256:' + 'b' * 64 + '\n')
+        self.write('docs/design.md', 'documentation')
+        self.write('openbank-infra/gitops/service.yaml', 'deployment')
+        target = self.commit()
+        plan = self.poc.plan(self.root, self.base, target)
+        self.assertTrue(plan['applicationInputsEquivalent'])
+        self.assertEqual(plan['candidateApplicationInputSha256'], plan['applicationInputSha256'])
+        self.assertNotEqual(self.poc.runtime_identity(self.root, self.base)[2], plan['runtimeRecipeSha256'])
+        self.assertEqual(plan['runtimeBase'], 'example/jre@sha256:' + 'b' * 64)
+        self.assertFalse(plan['deploymentPerformed'])
+        self.assertFalse(plan['published'])
+
+    def test_application_shared_or_unknown_input_change_refuses_reuse(self):
+        for path in ('openbank-context-service/src/main/App.kt', 'openbank-libs-runtime/src/main/Dependency.kt',
+                     'build.gradle.kts', '.github/workflows/auto-deploy.yml', 'future-build-input'):
+            with self.subTest(path=path):
+                self.write(path, 'changed')
+                target = self.commit()
+                self.assertFalse(self.poc.plan(self.root, self.base, target)['applicationInputsEquivalent'])
+
+    def test_invalid_or_nonancestor_sha_rejected(self):
+        self.write('future-build-input', 'changed')
+        target = self.commit()
+        for old, new in (('main', target), (target, self.base), ('f' * 40, target)):
+            with self.subTest(old=old, new=new), self.assertRaises(ValueError):
+                self.poc.plan(self.root, old, new)
 
 if __name__ == "__main__":
     unittest.main()

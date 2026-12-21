@@ -6,7 +6,7 @@
 # which doubles what one scrape may hold, while most workloads share an image.
 #
 # RBAC: read VulnerabilityReports in every namespace (a new namespace must not be missing from
-# the count) and patch that one ConfigMap. Nothing else.
+# the count), list Pods for exact running digest coverage, and patch that one ConfigMap.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -25,6 +25,9 @@ metadata:
 rules:
   - apiGroups: ["aquasecurity.github.io"]
     resources: ["vulnerabilityreports"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods"]
     verbs: ["list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -81,7 +84,7 @@ metadata:
 data:
   # Read by openbank-admin-ui/src/lib/security/vulnFindingsFile.ts; its tests run this script.
   build.py: |
-    import base64, gzip, json, subprocess, sys
+    import base64, gzip, json, re, subprocess, sys
     from datetime import datetime, timezone
     from urllib.parse import quote
 
@@ -90,11 +93,11 @@ data:
     MAX_BYTES = 600_000  # a ConfigMap holds 1 MiB and this one has other keys
 
 
-    def reports():
+    def pages(api):
         """Page by page: the whole list is over 100 MB. A failed page fails the run."""
         token = ""
         while True:
-            url = API + (f"&continue={quote(token)}" if token else "")
+            url = api + (f"&continue={quote(token)}" if token else "")
             page = json.loads(subprocess.run(["kubectl", "get", "--raw", url], check=True, capture_output=True).stdout)
             yield from page["items"]
             token = page["metadata"].get("continue")
@@ -102,13 +105,71 @@ data:
                 return
 
 
+    def reports():
+        return pages(API)
+
+
+    def digest(value):
+        match = re.search(r"(?:^|[@/])(?:sha256:)([0-9a-f]{64})$", value or "")
+        return match.group(1) if match else None
+
+
+    def scan_time(value):
+        try:
+            time = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return time.astimezone(timezone.utc) if time.tzinfo else None
+        except (AttributeError, ValueError):
+            return None
+
+
+    def digest_coverage(pods, images):
+        """Strict aggregate evidence: no tag equality and no missing runtime identity.
+
+        Include all running application containers (including init sidecars and ephemeral containers).
+        Ignore only the namespaces explicitly excluded by Trivy Operator. Missing image IDs
+        and missing report digests both prevent a verified-closure claim.
+        """
+        scanned = {digest(item["image"][3]) for item in images}
+        scanned.discard(None)
+        report_times = {}
+        for item in images:
+            identifier = digest(item["image"][3])
+            timestamp = scan_time(item.get("reportUpdatedAt"))
+            if identifier and timestamp and (identifier not in report_times or timestamp > report_times[identifier]):
+                report_times[identifier] = timestamp
+        running = covered = unknown = 0
+        times = []
+        for pod in pods:
+            if pod["metadata"].get("namespace") in {"arc-runners", "kube-node-lease"}:
+                continue
+            status = pod.get("status") or {}
+            for key in ("containerStatuses", "initContainerStatuses", "ephemeralContainerStatuses"):
+                for container in status.get(key) or []:
+                    if "running" not in (container.get("state") or {}):
+                        continue
+                    running += 1
+                    identifier = digest(container.get("imageID"))
+                    if identifier is None:
+                        unknown += 1
+                    elif identifier in scanned:
+                        covered += 1
+                        if identifier in report_times:
+                            times.append(report_times[identifier])
+        complete = running > 0 and running == covered == len(times)
+        oldest = min(times).strftime("%Y-%m-%dT%H:%M:%SZ") if complete else None
+        return {"running": running, "scanned": covered, "unknownDigest": unknown,
+                "complete": complete, "oldestReportAt": oldest}
+
+
     def build(items, now):
-        rows, images, titles, workloads = {}, {}, {}, []
+        rows, images, titles, workloads, report_times = {}, {}, {}, [], {}
+        all_ids = set()
         for item in items:
             meta, report = item["metadata"], item["report"]
             labels, artifact = meta.get("labels") or {}, report.get("artifact") or {}
             ids = set()
             for v in report.get("vulnerabilities") or []:
+                all_ids.add(v["vulnerabilityID"])
                 severity = SEVERITY.get(v["severity"])
                 if not severity:
                     continue
@@ -123,6 +184,9 @@ data:
                      artifact.get("tag") or "", artifact.get("digest") or "")
             # Findings are part of the key: two reports on one image may come from different databases.
             index = images.setdefault((image, steps), len(images))
+            timestamp = scan_time(report.get("updateTimestamp"))
+            if timestamp and (index not in report_times or timestamp > report_times[index]):
+                report_times[index] = timestamp
             name = labels.get("trivy-operator.resource.name") or (meta.get("annotations") or {}).get("trivy-operator.resource.name")
             kind = labels.get("trivy-operator.resource.kind")
             container = labels.get("trivy-operator.container.name")
@@ -133,12 +197,17 @@ data:
         if not workloads:
             raise SystemExit("no vulnerability reports: refusing to publish an empty posture")
         return {"version": 1, "generatedAt": now, "workloads": workloads, "rows": list(rows),
-                "images": [{"image": i, "findings": s} for i, s in images], "titles": titles}
+                "images": [{"image": i, "findings": s, "reportUpdatedAt": report_times[index].strftime("%Y-%m-%dT%H:%M:%SZ") if index in report_times else None}
+                           for (i, s), index in images.items()], "titles": titles, "allFindingIds": sorted(all_ids)}
 
 
     if __name__ == "__main__":
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         data = build(reports(), now)
+        # Observe running images after the report list so a newly started digest cannot
+        # be treated as covered by an earlier tag or workload report.
+        data["digestCoverage"] = digest_coverage(pages("/api/v1/pods?limit=100"), data["images"])
+        data["generatedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         blob = gzip.compress(json.dumps(data, separators=(",", ":")).encode(), 9)
         if len(blob) > MAX_BYTES:
             raise SystemExit(f"{len(blob)} bytes do not fit the ConfigMap")
@@ -191,9 +260,19 @@ spec:
                 - |
                   python3 /script/build.py /tmp/patch.json
                   kubectl -n admin-ui patch configmap infra-vulns --type merge --patch-file /tmp/patch.json
+                  # S3b hand-off. The ConfigMap is patched first so a failed upload cannot
+                  # blank the admin posture page. The job still fails: a missing export
+                  # must not look like a successful publish. CI reads this object with a
+                  # separate OIDC role and never talks to the cluster.
+                  python3 -c 'import base64,json; raw=json.load(open("/tmp/patch.json")); open("/tmp/vuln-findings.json.gz","wb").write(base64.b64decode(raw["binaryData"]["vuln-findings.json.gz"]))'
+                  aws s3api put-object --bucket "$VULN_FINDINGS_BUCKET" --key runtime/vuln-findings.json.gz --body /tmp/vuln-findings.json.gz --server-side-encryption AES256 --region "$AWS_REGION" >/dev/null
               env:
                 - name: HOME
                   value: /tmp
+                - name: AWS_REGION
+                  value: eu-north-1
+                - name: VULN_FINDINGS_BUCKET
+                  value: openbank-sandbox-vuln-findings
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
