@@ -7,13 +7,12 @@ resilience_action if startswith(input.action, "operationalResilienceRegime.")
 
 resilience_person_id := object.get(object.get(input.principal, "attributes", {}), "person_id", "")
 resilience_entity_id := object.get(object.get(input, "resource", {}), "id", "")
-resilience_grants := object.get(data.operational_resilience, "entity_grants", {})
 
 resilience_scoped if {
 	object.get(object.get(input, "resource", {}), "type", "") == "operationalResilienceEntity"
 	resilience_person_id != ""
 	resilience_entity_id != ""
-	resilience_entity_id in object.get(resilience_grants, resilience_person_id, [])
+	object.get(input.attributes, "entity_grant_valid", false) == true
 }
 
 prohibited if {
