@@ -41,3 +41,8 @@ test_unprivileged_grantee_denied if {
 	denied := object.union(base, {"principal": principal})
 	not rest.allow with input as denied with data.operational_resilience as grants
 }
+
+test_unknown_action_denied if {
+	denied := object.union(base, {"action": "operationalResilienceRegime.delete"})
+	not rest.allow with input as denied with data.operational_resilience as grants
+}

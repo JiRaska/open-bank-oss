@@ -62,3 +62,15 @@ prohibited if {
 	input.action in {"operationalResilienceRegime.read", "operationalResilienceRegime.evaluate", "operationalResilienceRegime.propose"}
 	count({role | role := input.principal.roles[_]; role in {"ROLE_COMPLIANCE", "ROLE_RISK"}}) == 0
 }
+
+prohibited if {
+	resilience_action
+	not input.action in {
+		"operationalResilienceRegime.publish",
+		"operationalResilienceRegime.propose",
+		"operationalResilienceRegime.approve",
+		"operationalResilienceRegime.activate",
+		"operationalResilienceRegime.read",
+		"operationalResilienceRegime.evaluate",
+	}
+}
