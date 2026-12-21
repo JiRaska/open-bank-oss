@@ -34,7 +34,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: registry
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-apicurio:2.6.2.Final-7ad423f87db1@sha256:54a0e6f2c569cda963dde2dda93e8859c478c329e15f9dddd63b874bf45f92e2
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-apicurio:2.6.2.Final-69012d31044b-r50765972278-1-n858@sha256:ed77d5cba5de6d02848e4491daaf4bda98c4e7004ae73de1f50f837d7f14eb41
           ports:
             - name: http
               containerPort: 8080
