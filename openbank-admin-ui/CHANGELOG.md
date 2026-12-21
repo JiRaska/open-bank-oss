@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.3.6](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.5...admin-ui-v6.3.6) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** preserve CVE bounds until full runtime scan coverage ([#19746](https://github.com/JiRaska/open-bank-oss/issues/19746)) ([5dcc6df](https://github.com/JiRaska/open-bank-oss/commit/5dcc6df5a050e4533c176dd7c0c6a2bb42043c95))
+* **admin-ui:** recognize rebuilt Pyrra runtime images ([#19742](https://github.com/JiRaska/open-bank-oss/issues/19742)) ([a3cc9fa](https://github.com/JiRaska/open-bank-oss/commit/a3cc9fa392e1ac455c9a318d1b372621d924d012))
+
 ## [6.3.5](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.4...admin-ui-v6.3.5) (2026-12-21)
 
 
