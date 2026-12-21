@@ -67,6 +67,12 @@ Eighteen nginx Ingresses remain, each marked `gateway-api-cutover-pending`, as
 the rollback. The ingress-nginx controller is still Running. Phase 5 cannot
 delete the controller while those rollback objects stay.
 
+**Standby decision (2026-12-21).** The retired controller's reviewed replica
+count is zero after Gateway cut-over. The chart, Service and rollback Ingresses
+remain in GitOps. The chart renders its standard disruption budget when the
+controller is scaled back to its reviewed operating replica count. Final
+removal remains the Phase 5 follow-up.
+
 ## Context
 
 ADR-0027 chose a cloud-agnostic, in-cluster edge and ADR-0010 listed the GitOps
