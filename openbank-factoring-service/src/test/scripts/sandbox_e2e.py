@@ -7,7 +7,8 @@ for transaction reads and search. Before enabling FACTORING_ALLOW_WRITES=1, inde
 that all three URLs belong to the same disposable synthetic environment, that its dependencies
 and databases are isolated, and that every configured account is a dedicated test fixture. A
 loopback address can forward to a live service. Non-loopback URLs additionally require
-FACTORING_ALLOW_REMOTE_SANDBOX=1. The preflight checks service identity and read access only.
+FACTORING_ALLOW_REMOTE_SANDBOX=1 for writes and HTTPS for all requests, including verify-only.
+The preflight checks service identity and read access only.
 
 The settlement scenario requires both accounting APIs and checks all three postings.
 The ordinary transaction read API does not expose record-only producer or journal provenance. Those
@@ -53,7 +54,7 @@ def require_write_opt_in():
         raise ValueError("Set FACTORING_ALLOW_WRITES=1 only after independently verifying isolated synthetic fixtures")
 
 
-def validate_write_url(name, url, expected_path):
+def validate_url(name, url, expected_path, writing=False):
     target = urllib.parse.urlsplit(url)
     if (target.scheme not in {"http", "https"} or not target.hostname or target.username is not None
             or target.password is not None or target.query or target.fragment or target.path.rstrip("/") != expected_path):
@@ -62,7 +63,9 @@ def validate_write_url(name, url, expected_path):
         loopback = ipaddress.ip_address(target.hostname).is_loopback
     except ValueError:
         loopback = False
-    if not loopback and os.environ.get("FACTORING_ALLOW_REMOTE_SANDBOX") != "1":
+    if not loopback and target.scheme != "https":
+        raise ValueError(f"{name} must use HTTPS outside literal loopback")
+    if writing and not loopback and os.environ.get("FACTORING_ALLOW_REMOTE_SANDBOX") != "1":
         raise ValueError(f"{name} must use a literal loopback address unless FACTORING_ALLOW_REMOTE_SANDBOX=1")
 
 
@@ -72,6 +75,7 @@ def call(method, path, token=None, body=None, key=None):
         raise ValueError("Only GET and POST are supported by this scenario")
     if method == "POST":
         write_configuration()
+    validate_url("FACTORING_URL", factoring_base(), "/api/v1/factoring")
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -104,6 +108,7 @@ def wait_for(path, predicate, description):
 
 
 def remote_get(base, path, token_name="MACHINE_TOKEN"):
+    validate_url("provider URL", base, "")
     headers = {"Authorization": f"Bearer {os.environ[token_name]}"} if token_name else {}
     request = urllib.request.Request(base.rstrip("/") + path, headers=headers)
     with OPENER.open(request, timeout=20) as response:
@@ -134,9 +139,9 @@ def write_configuration():
     if not os.environ.get("FACTORING_URL", "").strip():
         raise ValueError("FACTORING_URL must be explicit for a writing run")
     config = remote_configuration()
-    validate_write_url("FACTORING_URL", factoring_base(), "/api/v1/factoring")
+    validate_url("FACTORING_URL", factoring_base(), "/api/v1/factoring", writing=True)
     for name in ("LEDGER_URL", "TRANSACTION_URL"):
-        validate_write_url(name, config[name], "")
+        validate_url(name, config[name], "", writing=True)
     return config
 
 

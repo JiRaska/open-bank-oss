@@ -131,6 +131,28 @@ class SandboxEvidenceTest(unittest.TestCase):
                 os.environ["FACTORING_ALLOW_REMOTE_SANDBOX"] = "1"
                 self.assertEqual(e2e.write_configuration()["LEDGER_URL"], os.environ["LEDGER_URL"])
 
+    def test_remote_plaintext_http_fails_even_with_both_opt_ins(self):
+        for name, value in (("FACTORING_URL", "http://factoring.invalid/api/v1/factoring"),
+                            ("LEDGER_URL", "http://ledger.invalid"), ("TRANSACTION_URL", "http://transaction.invalid")):
+            with self.subTest(name=name), patch.dict(os.environ, {**CONFIG, name: value, "FACTORING_ALLOW_REMOTE_SANDBOX": "1"}, clear=True):
+                with patch.object(e2e.OPENER, "open") as network:
+                    with self.assertRaisesRegex(ValueError, "must use HTTPS"):
+                        e2e.main()
+                    network.assert_not_called()
+
+    def test_verify_only_plaintext_remote_fails_before_network(self):
+        env = {**CONFIG, "FACTORING_URL": "http://factoring.invalid/api/v1/factoring", "FACTORING_VERIFY_ONLY": "1"}
+        with patch.dict(os.environ, env, clear=True), patch.object(e2e.OPENER, "open") as network:
+            with self.assertRaisesRegex(ValueError, "must use HTTPS"):
+                e2e.call("GET", "/receivables/fixture", token="local.maker.token")
+            with self.assertRaisesRegex(ValueError, "must use HTTPS"):
+                e2e.remote_get("http://ledger.invalid", "/api/v1/info")
+            network.assert_not_called()
+
+    def test_https_remote_read_allowed_without_write_opt_in(self):
+        e2e.validate_url("FACTORING_URL", "https://factoring.invalid/api/v1/factoring", "/api/v1/factoring")
+        e2e.validate_url("provider URL", "http://[::1]:18101", "")
+
     def test_named_host_and_credentials_cannot_disguise_a_loopback_target(self):
         for value in ("http://localhost:18101", "http://127.0.0.1@ledger.invalid", "http://ledger.invalid@127.0.0.1", "http://127.0.0.1/?forward=ledger.invalid"):
             with self.subTest(url=value), patch.dict(os.environ, {**CONFIG, "LEDGER_URL": value}, clear=True):
