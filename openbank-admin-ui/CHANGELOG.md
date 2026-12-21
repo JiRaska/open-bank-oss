@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.3.7](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.6...admin-ui-v6.3.7) (2026-12-21)
+
+
+### Security
+
+* **admin-ui:** remove unused package managers from runtime ([#20103](https://github.com/JiRaska/open-bank-oss/issues/20103)) ([2ad4389](https://github.com/JiRaska/open-bank-oss/commit/2ad4389cfb5474c60604cb536f6b1fc7683eb54c))
+* **infra:** isolate Apicurio registry deployment for protected pin handoff ([#20043](https://github.com/JiRaska/open-bank-oss/issues/20043)) ([c62c652](https://github.com/JiRaska/open-bank-oss/commit/c62c652852275b53c6734c4dcba26d7f0d6f9016))
+
 ## [6.3.6](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.5...admin-ui-v6.3.6) (2026-12-21)
 
 
