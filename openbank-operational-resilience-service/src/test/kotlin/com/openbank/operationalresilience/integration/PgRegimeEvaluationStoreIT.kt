@@ -71,8 +71,11 @@ class PgRegimeEvaluationStoreIT {
         val events = pool.preparedQuery(
             "SELECT payload::json->>'actorPersonId' AS person,payload::json->>'actor' AS account," +
                 "payload::json->>'occurredAt' AS occurred,payload::json->>'schemaVersion' AS version," +
-                "payload::json->>'eventType' AS event_type,payload::json->>'aggregateId' AS aggregate " +
-                "FROM operational_resilience_outbox WHERE aggregate_id=$1",
+                "payload::json->>'eventType' AS event_type,payload::json->>'aggregateId' AS aggregate," +
+                "payload::json->>'resultHash' AS result_hash,payload::json->>'outcomeCount' AS outcome_count," +
+                "encode(sha256(convert_to(e.result_json,'UTF8')),'hex') AS expected_hash " +
+                "FROM operational_resilience_outbox o JOIN resilience_regime_evaluations e ON e.id=o.aggregate_id " +
+                "WHERE aggregate_id=$1",
         ).execute(Tuple.of(retained.id)).awaitSuspending().toList()
         assertEquals(1, events.size)
         assertEquals("staff-test", events.single().getString("person"))
@@ -80,6 +83,8 @@ class PgRegimeEvaluationStoreIT {
         assertEquals("1", events.single().getString("version"))
         assertEquals("RegimeEvaluationRecorded", events.single().getString("event_type"))
         assertEquals(retained.id.toString(), events.single().getString("aggregate"))
+        assertEquals("2", events.single().getString("outcome_count"))
+        assertEquals(events.single().getString("expected_hash"), events.single().getString("result_hash"))
         assertTrue(Instant.parse(events.single().getString("occurred")).isAfter(Instant.EPOCH))
         assertEquals(retained, store.appendOrFind(first, actor))
         assertEquals(1L, eventCount(retained.id))
