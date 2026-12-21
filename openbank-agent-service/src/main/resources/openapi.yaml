@@ -8,7 +8,7 @@ openapi: "3.1.0"
 info:
   title: OpenBank Agent Service API (MCP)
 
-  version: "1.24.0"
+  version: "1.25.0"
   description: |
     Model Context Protocol (MCP) 2.0 server exposing OpenBank domain operations as AI-callable tools.
     All requests use JSON-RPC 2.0 over HTTP POST `/mcp`.
@@ -300,6 +300,24 @@ paths:
         "503":
           description: No capability-approved review model is available
 
+  /agent/resilience/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/evaluations/{evaluationId}:
+    get:
+      summary: Read an authorized resilience regime evaluation
+      operationId: readResilienceEvaluation
+      parameters:
+        - { name: entityId, in: path, required: true, schema: { type: string } }
+        - { name: establishmentId, in: path, required: true, schema: { type: string } }
+        - { name: arrangementId, in: path, required: true, schema: { type: string } }
+        - { name: evaluationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The upstream authorized evaluation.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '401': { description: Authentication required }
+        '403': { description: Scope access denied }
+        '404': { description: Evaluation not found }
   /agent/credit-officer/capability:
     get:
       tags: [agent]
