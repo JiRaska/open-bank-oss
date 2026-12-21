@@ -186,6 +186,35 @@ describe('the invoice page', () => {
     expect(posts.at(-1)!.key).not.toBe(posts[0].key)
   })
 
+  it('refuses a credit note one cent above a large outstanding amount before confirmation', async () => {
+    operations = [booking('a', 'FUNDING', 'RECORDED')]
+    const large = { ...invoice, originalValue: '60000000000000000.00', outstandingValue: '60000000000000000.00' }
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = String(input)
+      if (init?.method === 'POST') {
+        posts.push({ path: url, key: (init.headers as Record<string, string>)['idempotency-key'] })
+        return new Response('', { status: 503 })
+      }
+      if (url.includes('/accounting-operations')) return Response.json(operations)
+      return Response.json(url.includes('/events') ? events : large)
+    }))
+    await show()
+    const summary = screen.getByText(/issued a credit note|Dodavatel vystavil dobropis/)
+    fireEvent.click(summary)
+    await settle()
+    const textbox = screen.getByRole('textbox')
+    fireEvent.change(textbox, { target: { value: '60000000000000000.01' } })
+    fireEvent.submit(textbox.closest('form')!)
+    await settle()
+    expect(screen.queryByRole('button', { name: /^(Yes|Ano)/ })).toBeNull()
+    expect(posts).toHaveLength(0)
+    fireEvent.change(textbox, { target: { value: '60000000000000000.00' } })
+    fireEvent.submit(textbox.closest('form')!)
+    await settle()
+    expect(screen.getByRole('button', { name: /^(Yes|Ano)/ })).toBeInTheDocument()
+    expect(posts).toHaveLength(0)
+  })
+
   it('sends a second credit note with a new key once the first is booked', async () => {
     operations = [booking('a', 'FUNDING', 'RECORDED')]
     await show()

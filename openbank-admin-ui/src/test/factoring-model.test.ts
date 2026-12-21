@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest'
 import { RECEIVABLE_STATUSES, receivableRowSchema, type Accounting, type Receivable } from '@/components/factoring/contracts'
-import { blockingAccounting, daysOverdue, daysText, eventFacts, eventLabel, failureText, lowerAmount, nextStep, parseAmount, refusalText, rowHint, steps, subtractAmount } from '@/components/factoring/model'
+import { amountCents, amountRatio, formatAmountPercentage, formatFactoringMoney, usageTone, blockingAccounting, daysOverdue, daysText, eventFacts, eventLabel, failureText, lowerAmount, nextStep, parseAmount, refusalText, rowHint, steps, subtractAmount } from '@/components/factoring/model'
 import { hasPermission, pathAllowedByRoles } from '@/lib/auth/roles'
 
 const en = (_cs: string, text: string) => text
@@ -35,6 +35,12 @@ describe('next step of an invoice', () => {
     const limits = { facilityHeadroom: '50.00', debtorHeadroom: '500.00', eligibleAdvance: '80.00', availableAdvance: '50.00' }
     expect(nextStep(invoice({ status: 'APPROVED' }), null, eva, en, limits)).toMatchObject({ action: undefined })
     expect(nextStep(invoice({ status: 'APPROVED' }), null, eva, en, { ...limits, availableAdvance: '80.00' }).action).toBe('fund')
+  })
+
+  it('distinguishes a one-cent shortage in large funding limits', () => {
+    const limits = { facilityHeadroom: '60000000000000000.00', debtorHeadroom: '60000000000000000.00', eligibleAdvance: '60000000000000000.01', availableAdvance: '60000000000000000.00' }
+    expect(nextStep(invoice({ status: 'APPROVED' }), null, eva, en, limits).action).toBeUndefined()
+    expect(nextStep(invoice({ status: 'APPROVED' }), null, eva, en, { ...limits, availableAdvance: limits.eligibleAdvance }).action).toBe('fund')
   })
 
   it('decides nothing about money while the free limits are unknown, and says so', () => {
@@ -106,6 +112,32 @@ describe('what the officer types and reads', () => {
   it('reads amounts the Czech and the English way without rounding', () => {
     expect(['1 234,5', '1234.50', '999999999999999,99', '007'].map(parseAmount)).toEqual(['1234.50', '1234.50', '999999999999999.99', '7.00'])
     for (const bad of ['', '0', '0,00', '-5', '1,234', '1.234,50', 'abc', '1e5']) expect(parseAmount(bad), bad).toBeNull()
+  })
+
+  it('displays large decimal amounts and accepts the full stored input range', () => {
+    expect(formatFactoringMoney('60000000000000000.01', 'cs-CZ').normalize('NFKC')).toBe('60 000 000 000 000 000,01 Kč')
+    expect(formatFactoringMoney('120000000000000000.09', 'en-GB').normalize('NFKC')).toBe('CZK 120,000,000,000,000,000.09')
+    expect(formatFactoringMoney('0.01', 'en-GB').normalize('NFKC')).toBe('CZK 0.01')
+    expect(parseAmount('99999999999999999,99')).toBe('99999999999999999.99')
+    expect(parseAmount('100000000000000000.00')).toBeNull()
+    expect(parseAmount('60000000000000000.01')).toBe('60000000000000000.01')
+    expect(parseAmount('00060000000000000000.01')).toBe('60000000000000000.01')
+  })
+
+  it('keeps exact thresholds even when displayed percentages round to the boundary', () => {
+    const limit = amountCents('60000000000000000.00')
+    expect(usageTone(amountCents('47999999999999999.99'), limit)).toBeUndefined()
+    expect(usageTone(amountCents('48000000000000000.00'), limit)).toBe('warning')
+    expect(usageTone(amountCents('59999999999999999.99'), limit)).toBe('warning')
+    expect(usageTone(limit, limit)).toBe('danger')
+    expect(amountRatio(amountCents('59999999999999999.99'), limit)).toBe(1)
+    expect(amountRatio(limit, BigInt(0))).toBe(0)
+    const huge = amountCents('60000000000000000.01')
+    const tiny = amountCents('0.01')
+    expect(amountRatio(huge, tiny)).toBe(1)
+    expect(formatAmountPercentage(huge, tiny, 'en-GB').normalize('NFKC')).toBe('600,000,000,000,000,000,100%')
+    expect(formatAmountPercentage(amountCents('1.00'), amountCents('3.00'), 'cs-CZ').normalize('NFKC')).toBe('33,33 %')
+    expect(formatAmountPercentage(limit, BigInt(0), 'en-GB')).toBe('0%')
   })
 
   it('counts days overdue only while the buyer still owes', () => {

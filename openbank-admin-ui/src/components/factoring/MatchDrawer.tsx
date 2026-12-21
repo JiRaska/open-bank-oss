@@ -10,7 +10,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { getJson } from '@/lib/services/resourceClient'
 import { factoringUrl, useCommand } from './api'
 import { accountingListSchema, allocationSchema, receiptPageSchema, receivablePageSchema, type Receipt, type Receivable } from './contracts'
-import { blockingAccounting, lowerAmount, refusalText, subtractAmount } from './model'
+import { amountCents, blockingAccounting, lowerAmount, refusalText, subtractAmount } from './model'
 import { DrawerBody, FactoringUnavailable, NoticeCard, useFactoringFormat, type Notice } from './shared'
 import { usePagedList } from './usePagedList'
 import css from './factoring.module.css'
@@ -85,8 +85,8 @@ function Choice({ name, detail, payment, invoice, busy, onTake }: { name: string
         {asking && (
           <p className={css.help}>
             {t(`Zaúčtovat ${money(take)} z platby ${payment.externalId} na fakturu ${invoice.invoiceNumber}, dodavatel ${invoice.sellerId}, odběratel IČO ${invoice.debtorIco}?`, `Book ${money(take)} from payment ${payment.externalId} to invoice ${invoice.invoiceNumber}, supplier ${invoice.sellerId}, buyer ICO ${invoice.debtorIco}?`)}{/* raw-id-ok: payment number and supplier name a person entered */}{' '}
-            {Number(left) > 0 ? t(`Na faktuře zbude zaplatit ${money(left)}.`, `${money(left)} will be left to pay on the invoice.`) : t('Faktura tím bude celá zaplacená.', 'The invoice will be fully paid.')}{' '}
-            {Number(free) > 0 && t(`Z platby zůstane volných ${money(free)}. `, `${money(free)} of the payment stays free. `)}
+            {amountCents(left) > BigInt(0) ? t(`Na faktuře zbude zaplatit ${money(left)}.`, `${money(left)} will be left to pay on the invoice.`) : t('Faktura tím bude celá zaplacená.', 'The invoice will be fully paid.')}{' '}
+            {amountCents(free) > BigInt(0) && t(`Z platby zůstane volných ${money(free)}. `, `${money(free)} of the payment stays free. `)}
             <strong>{t('Nelze vzít zpět.', 'This cannot be taken back.')}</strong>
           </p>
         )}</div>

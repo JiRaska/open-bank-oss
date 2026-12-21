@@ -17,7 +17,7 @@ import {
 import css from '@/components/factoring/factoring.module.css'
 import { MatchDrawer } from '@/components/factoring/MatchDrawer'
 import {
-  accountingLabel, accountingState, badge, blockingAccounting, eventFacts, eventLabel, failureText, isSystemActor, nextStep,
+  accountingLabel, accountingState, amountCents, badge, blockingAccounting, eventFacts, eventLabel, failureText, isSystemActor, nextStep,
   parseAmount, refusalText, steps, type Action, type Limits,
 } from '@/components/factoring/model'
 import { FactoringUnavailable, NoticeCard, useFactoringFormat, type Notice } from '@/components/factoring/shared'
@@ -243,8 +243,8 @@ function Invoice({ id }: { id: string }) {
               ? <Fact name={t('Záloha, kterou dodavatel dostane', 'Advance the supplier will get')} value={known ? money(known.eligibleAdvance) : limits === 'loading' ? t('načítám', 'loading') : t('nepodařilo se zjistit', 'could not be found out')} />
               : <Fact name={t('Záloha dodavateli', 'Advance to the supplier')} value={money(invoice.fundedAmount)} />}
             <Fact name={t('Zaplatil odběratel', 'Paid by the buyer')} value={money(invoice.collectedAmount)} />
-            {Number(invoice.creditedAmount) > 0 && <Fact name={t('Dobropisy', 'Credit notes')} value={money(invoice.creditedAmount)} />}
-            {Number(invoice.recourseAmount) > 0 && <Fact name={t('Vráceno dodavateli', 'Returned to the supplier')} value={money(invoice.recourseAmount)} />}
+            {amountCents(invoice.creditedAmount) > BigInt(0) && <Fact name={t('Dobropisy', 'Credit notes')} value={money(invoice.creditedAmount)} />}
+            {amountCents(invoice.recourseAmount) > BigInt(0) && <Fact name={t('Vráceno dodavateli', 'Returned to the supplier')} value={money(invoice.recourseAmount)} />}
             <Fact name={t('Zbývá zaplatit', 'Still to pay')} value={money(invoice.outstandingValue)} />
             {known && <Fact name={t('Volný limit dodavatele', 'Free limit of the supplier')} value={money(known.facilityHeadroom)} />}
             {known && <Fact name={t('Volný limit odběratele', 'Free limit of the buyer')} value={money(known.debtorHeadroom)} />}
@@ -345,7 +345,7 @@ function CreditNote({ outstanding, onSend, onDone }: { outstanding: string; onSe
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const amount = parseAmount(text)
-    const ok = amount !== null && Number(amount) <= Number(outstanding)
+    const ok = amount !== null && amountCents(amount) <= amountCents(outstanding)
     setInvalid(!ok)
     if (ok) setConfirming(amount)
   }

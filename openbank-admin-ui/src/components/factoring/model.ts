@@ -77,11 +77,51 @@ export function daysText(days: number, t: Translate): string {
 }
 
 // Amounts are decimal strings with two places, so cents are exact whole numbers.
-const cents = (amount: string) => BigInt(amount.replace('.', ''))
-export function lowerAmount(a: string, b: string): string { return cents(a) <= cents(b) ? a : b }
+export const amountCents = (amount: string) => BigInt(amount.replace('.', ''))
+export function lowerAmount(a: string, b: string): string { return amountCents(a) <= amountCents(b) ? a : b }
 export function subtractAmount(a: string, b: string): string {
-  const rest = String(cents(a) - cents(b)).padStart(3, '0')
+  const rest = String(amountCents(a) - amountCents(b)).padStart(3, '0')
   return `${rest.slice(0, -2)}.${rest.slice(-2)}`
+}
+
+/** Currency formatting preserves every digit of the positive CZK wire amount. */
+export function formatFactoringMoney(amount: string, locale: string): string {
+  const [whole, fraction] = amount.split('.')
+  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'CZK', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    .formatToParts(BigInt(whole))
+    .map(part => part.type === 'fraction' ? fraction : part.value)
+    .join('')
+}
+
+/** Rounded hundredths of a percent, kept as an integer even far above 100%. */
+function percentCents(numerator: bigint, denominator: bigint): bigint {
+  if (denominator === BigInt(0)) return BigInt(0)
+  return (numerator * BigInt(20_000) + denominator) / (denominator * BigInt(2))
+}
+
+/** A bounded visual bar ratio; numeric conversion happens only after clamping. */
+export function amountRatio(numerator: bigint, denominator: bigint): number {
+  return Number(percentCents(numerator > denominator ? denominator : numerator, denominator)) / 10_000
+}
+
+export function formatAmountPercentage(numerator: bigint, denominator: bigint, locale: string): string {
+  const rounded = percentCents(numerator, denominator)
+  const whole = rounded / BigInt(100)
+  const fraction = String(rounded % BigInt(100)).padStart(2, '0').replace(/0+$/, '')
+  const decimal = new Intl.NumberFormat(locale, { minimumFractionDigits: fraction.length, maximumFractionDigits: fraction.length })
+    .formatToParts(whole)
+    .map(part => part.type === 'fraction' ? fraction : part.value)
+    .join('')
+  return new Intl.NumberFormat(locale, { style: 'percent' }).formatToParts(0)
+    .map(part => part.type === 'integer' ? decimal : part.value)
+    .join('')
+}
+
+export function usageTone(used: bigint, limit: bigint): 'danger' | 'warning' | undefined {
+  if (limit === BigInt(0)) return undefined
+  if (used >= limit) return 'danger'
+  if (used * BigInt(5) >= limit * BigInt(4)) return 'warning'
+  return undefined
 }
 
 export function daysOverdue(receivable: Pick<Receivable, 'status' | 'dueDate'>, businessDate: string): number {
@@ -222,7 +262,7 @@ export function nextStep(
       }
     }
     case 'APPROVED': {
-      const short = limits && typeof limits === 'object' ? Number(limits.availableAdvance) < Number(limits.eligibleAdvance) : false
+      const short = limits && typeof limits === 'object' ? amountCents(limits.availableAdvance) < amountCents(limits.eligibleAdvance) : false
       return {
         tone: 'warning', who: operator, action: operate && !short && !limitsUnknown ? 'fund' : undefined,
         blocked: limitsUnknown && operate ? limitsUnknown : short ? t(
@@ -263,10 +303,12 @@ export function rowHint(row: ReceivableRow, t: Translate): string {
 
 /** "1 234,50" and "1234.5" both mean 1234.50. Null for anything that is not a positive amount. */
 export function parseAmount(input: string): string | null {
-  const match = /^(\d{1,15})(?:[.,](\d{1,2}))?$/.exec(input.replace(/[\s\u00a0\u202f]/g, ''))
+  const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(input.replace(/[\s\u00a0\u202f]/g, ''))
   if (!match) return null
-  const amount = `${match[1].replace(/^0+(?=\d)/, '')}.${(match[2] ?? '').padEnd(2, '0')}`
-  return Number(amount) > 0 ? amount : null
+  const whole = match[1].replace(/^0+(?=\d)/, '')
+  if (whole.length > 17) return null
+  const amount = `${whole}.${(match[2] ?? '').padEnd(2, '0')}`
+  return amountCents(amount) > BigInt(0) ? amount : null
 }
 
 /** The service explains a refusal in English; a known one is said in the officer's words. */

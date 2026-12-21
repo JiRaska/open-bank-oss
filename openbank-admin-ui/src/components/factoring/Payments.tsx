@@ -11,7 +11,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { useCommand } from './api'
 import { createdReceiptSchema, receiptPageSchema, type Receipt } from './contracts'
 import { MatchDrawer } from './MatchDrawer'
-import { parseAmount, refusalText } from './model'
+import { amountCents, parseAmount, refusalText } from './model'
 import { DrawerBody, FactoringUnavailable, NoticeCard, useFactoringFormat, type Notice } from './shared'
 import { usePagedList } from './usePagedList'
 import css from './factoring.module.css'
@@ -65,8 +65,8 @@ export function Payments({ canOperate, onChanged }: { canOperate: boolean; onCha
                 </thead>
                 <tbody>
                   {list.items.map(item => {
-                    const free = Number(item.availableAmount) > 0
-                    const booking = Number(item.reservedAmount) > 0
+                    const free = amountCents(item.availableAmount) > BigInt(0)
+                    const booking = amountCents(item.reservedAmount) > BigInt(0)
                     return (
                       <tr key={item.id}>
                         <td style={{ fontWeight: 650 }}>{item.externalId}</td>{/* raw-id-ok: payment number printed on the bank statement */}

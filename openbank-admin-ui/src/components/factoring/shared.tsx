@@ -7,15 +7,16 @@
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
-import { formatMoneyExact } from '@/lib/format/money'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { amountCents, amountRatio, formatAmountPercentage, formatFactoringMoney, usageTone } from './model'
 import css from './factoring.module.css'
 
 export function useFactoringFormat() {
   const { language } = useLanguage()
   const locale = language === 'cs' ? 'cs-CZ' : 'en-GB'
   return {
-    money: (value: string) => formatMoneyExact(Number(value), 'CZK', locale),
+    money: (value: string) => formatFactoringMoney(value, locale),
+    amountPercent: (used: bigint, limit: bigint) => formatAmountPercentage(used, limit, locale),
     percent: (value: number) => value.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 2 }),
     // A due date is a calendar day, so it must not move with the reader's time zone.
     day: (value: string) => new Date(`${value}T00:00:00Z`).toLocaleDateString(locale, { timeZone: 'UTC' }),
@@ -66,14 +67,17 @@ export function DrawerBody({ title, onClose, children }: { title: string; onClos
 
 /** How much of a limit is used, in words and as a bar. */
 export function UsageBar({ used, limit, label }: { used: string; limit: string; label: string }) {
-  const share = Number(limit) > 0 ? Number(used) / Number(limit) : 0
-  const { percent } = useFactoringFormat()
+  const usedCents = amountCents(used)
+  const limitCents = amountCents(limit)
+  const share = amountRatio(usedCents, limitCents)
+  const { amountPercent } = useFactoringFormat()
+  const shareText = amountPercent(usedCents, limitCents)
   return (
-    <div role="img" aria-label={`${label}: ${percent(share)}`} style={{ minWidth: 120 }}>
+    <div role="img" aria-label={`${label}: ${shareText}`} style={{ minWidth: 120 }}>
       <div className={css.track}>
-        <div className={css.fill} data-tone={share >= 1 ? 'danger' : share >= 0.8 ? 'warning' : undefined} style={{ width: `${Math.min(100, share * 100)}%` }} />
+        <div className={css.fill} data-tone={usageTone(usedCents, limitCents)} style={{ width: `${Math.min(100, share * 100)}%` }} />
       </div>
-      <span className={css.muted}>{percent(share)}</span>
+      <span className={css.muted}>{shareText}</span>
     </div>
   )
 }

@@ -7,7 +7,7 @@
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import type { Aging, Overview, ReceivableStatus } from './contracts'
 import { AGING_BUCKETS } from './contracts'
-import { bucketLabel, stageOf, stageWorker, statusLabel, type View } from './model'
+import { amountCents, amountRatio, bucketLabel, stageOf, stageWorker, statusLabel, type View } from './model'
 import { useFactoringFormat } from './shared'
 import css from './factoring.module.css'
 
@@ -92,7 +92,10 @@ export function AgingBars({ aging }: { aging: Aging }) {
   const { t } = useLanguage()
   const { money } = useFactoringFormat()
   const rows = AGING_BUCKETS.map(bucket => aging.find(item => item.bucket === bucket) ?? { bucket, count: 0, outstanding: '0.00' })
-  const highest = Math.max(...rows.map(row => Number(row.outstanding)), 1)
+  const highest = rows.reduce((max, row) => {
+    const outstanding = amountCents(row.outstanding)
+    return outstanding > max ? outstanding : max
+  }, BigInt(100))
   return (
     <section className={`card ${css.panel}`} aria-labelledby="factoring-aging">
       <h2 id="factoring-aging" className={css.section}>{t('Kolik zbývá zaplatit podle splatnosti', 'What is still to be paid, by due date')}</h2>
@@ -102,7 +105,7 @@ export function AgingBars({ aging }: { aging: Aging }) {
           <div key={row.bucket} className={css.bar}>
             <span>{bucketLabel(row.bucket, t)}</span>
             <div className={css.track} aria-hidden="true">
-              <div className={css.fill} data-tone={row.bucket === 'CURRENT' ? undefined : row.bucket === 'DAYS_1_30' ? 'warning' : 'danger'} style={{ width: `${(Number(row.outstanding) / highest) * 100}%` }} />
+              <div className={css.fill} data-tone={row.bucket === 'CURRENT' ? undefined : row.bucket === 'DAYS_1_30' ? 'warning' : 'danger'} style={{ width: `${amountRatio(amountCents(row.outstanding), highest) * 100}%` }} />
             </div>
             <span className={css.number}>{`${money(row.outstanding)} (${row.count})`}</span>
           </div>
