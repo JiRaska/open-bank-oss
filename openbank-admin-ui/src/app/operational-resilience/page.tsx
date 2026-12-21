@@ -13,6 +13,7 @@ export default function OperationalResiliencePage() {
   const { t, language } = useLanguage()
   const [scope, setScope] = useState<Scope>({ entityId: '', establishmentId: '', arrangementId: '' })
   const [activeScope, setActiveScope] = useState<Scope | null>(null)
+  const [snapshotId, setSnapshotId] = useState('')
   const [page, setPage] = useState<EvaluationPage | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -49,6 +50,31 @@ export default function OperationalResiliencePage() {
     }
   }
 
+  async function evaluate(event: FormEvent) {
+    event.preventDefault()
+    if (!activeScope || !snapshotId.trim()) return
+    const request = ++requestId.current
+    controller.current?.abort()
+    const currentController = new AbortController()
+    controller.current = currentController
+    setLoading(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/operational-resilience/evaluations?${new URLSearchParams(activeScope)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ snapshotId }), cache: 'no-store',
+        signal: AbortSignal.any([currentController.signal, AbortSignal.timeout(15_000)]),
+      })
+      if (request !== requestId.current) return
+      if (!response.ok) { setError(response.status === 403 ? 'forbidden' : 'unavailable'); return }
+      await load(activeScope)
+    } catch {
+      if (request === requestId.current) setError('unavailable')
+    } finally {
+      if (request === requestId.current) setLoading(false)
+    }
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault()
     const parsed = scopeSchema.safeParse(scope)
@@ -63,6 +89,7 @@ export default function OperationalResiliencePage() {
     setLoading(false)
     setPage(null)
     setActiveScope(null)
+    setSnapshotId('')
     setError(null)
     setScope(previous => ({ ...previous, [field]: value }))
   }
@@ -88,6 +115,10 @@ export default function OperationalResiliencePage() {
         <label>{t('Smluvní vztah', 'Arrangement')}<input required maxLength={256} value={scope.arrangementId} onChange={event => update('arrangementId', event.target.value)} /></label>
         <button className="btn btn-primary" type="submit" disabled={loading}>{t('Zobrazit', 'Show')}</button>
       </form>
+      {activeScope && <form className={styles.scope} onSubmit={evaluate}>
+        <label>{t('Identifikátor podkladu', 'Snapshot identifier')}<input required maxLength={256} value={snapshotId} onChange={event => setSnapshotId(event.target.value)} disabled={loading} /></label>
+        <button className="btn btn-secondary" type="submit" disabled={loading || !snapshotId.trim()}>{t('Vyhodnotit podklad', 'Evaluate snapshot')}</button>
+      </form>}
       {loading && <p role="status">{t('Načítání posouzení…', 'Loading assessments…')}</p>}
       {error && <p role="alert" className={styles.error}>{error === 'forbidden' ? t('K této entitě nemáte oprávnění.', 'You do not have access to this entity.') : error === 'scope' ? t('Vyplňte všechny údaje rozsahu.', 'Complete all scope fields.') : t('Posouzení se nepodařilo načíst. Zkuste to znovu.', 'Unable to load assessments. Try again.')}</p>}
       {page && <section aria-label={t('Výsledky posouzení', 'Assessment results')}>

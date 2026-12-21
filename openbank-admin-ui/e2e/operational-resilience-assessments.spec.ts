@@ -16,7 +16,11 @@ test('shows unresolved regulatory facts and clears them when the selected entity
     user: { name: 'Compliance reviewer', roles: ['ROLE_COMPLIANCE'], accessToken: 'test-token' },
     expires: '2099-01-01T00:00:00Z',
   } }))
-  await page.route('**/api/operational-resilience/evaluations?*', route => route.fulfill({ json: result }))
+  let evaluationRequests = 0
+  await page.route('**/api/operational-resilience/evaluations?*', route => {
+    if (route.request().method() === 'POST') evaluationRequests += 1
+    return route.fulfill({ json: route.request().method() === 'POST' ? result.items[0] : result })
+  })
   await page.goto('/operational-resilience')
   await page.getByLabel(/Právní entita|Legal entity/).fill('bank')
   await page.getByLabel(/Pobočka nebo provozovna|Establishment/).fill('branch')
@@ -24,6 +28,10 @@ test('shows unresolved regulatory facts and clears them when the selected entity
   await page.getByRole('button', { name: /Zobrazit|Show/ }).click()
   await expect(page.getByText('sample-regime')).toBeVisible()
   await expect(page.getByText(/license/)).toBeVisible()
+  await page.getByLabel(/Identifikátor podkladu|Snapshot identifier/).fill('snapshot')
+  await page.getByRole('button', { name: /Vyhodnotit podklad|Evaluate snapshot/ }).click()
+  await expect.poll(() => evaluationRequests).toBe(1)
+  await expect(page.getByText('sample-regime')).toBeVisible()
   await page.getByLabel(/Právní entita|Legal entity/).fill('other')
   await expect(page.getByText('sample-regime')).toHaveCount(0)
 })

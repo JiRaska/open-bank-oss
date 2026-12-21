@@ -46,4 +46,21 @@ describe('operational resilience workbench', () => {
     expect(screen.queryByText('Review required')).not.toBeInTheDocument()
   })
 
+  it('evaluates a selected snapshot and refreshes the scoped list', async () => {
+    const fetcher = vi.fn(async (_url: string, options?: RequestInit) =>
+      new Response(JSON.stringify(options?.method === 'POST' ? page.items[0] : page)),
+    )
+    vi.stubGlobal('fetch', fetcher)
+    render(<OperationalResiliencePage />)
+    fireEvent.change(screen.getByLabelText('Legal entity'), { target: { value: 'bank' } })
+    fireEvent.change(screen.getByLabelText('Establishment'), { target: { value: 'branch' } })
+    fireEvent.change(screen.getByLabelText('Arrangement'), { target: { value: 'contract' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }))
+    await screen.findByText('Review required')
+    fireEvent.change(screen.getByLabelText('Snapshot identifier'), { target: { value: 'snapshot' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluate snapshot' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3))
+    expect(fetcher.mock.calls[1][1]).toMatchObject({ method: 'POST', body: JSON.stringify({ snapshotId: 'snapshot' }) })
+  })
+
 })

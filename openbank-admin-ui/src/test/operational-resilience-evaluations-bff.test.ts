@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'operator-token' } })) }))
+vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'operator-token', roles: ['ROLE_COMPLIANCE'] } })) }))
 vi.mock('@/lib/discovery', () => ({
   inCluster: vi.fn(() => true),
   resolveInClusterService: vi.fn(async () => ({ state: 'found', baseUrl: 'http://resilience' })),
@@ -53,4 +53,23 @@ describe('operational resilience evaluations BFF', () => {
     expect(fetcher).not.toHaveBeenCalled()
     expect((await GET(new Request(`http://localhost/api/operational-resilience/evaluations?${query}`))).status).toBe(403)
   })
+  it('rejects cross-origin evaluation and validates the returned snapshot', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(item), { status: 200 }))
+    vi.stubGlobal('fetch', fetcher)
+    const { POST } = await import('@/app/api/operational-resilience/evaluations/route')
+    const body = JSON.stringify({ snapshotId: 'snapshot' })
+    const request = (site: string, value = body) => new Request(`http://localhost/api/operational-resilience/evaluations?${query}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(value)), 'sec-fetch-site': site }, body: value,
+    })
+    expect((await POST(request('cross-site'))).status).toBe(400)
+    expect(fetcher).not.toHaveBeenCalled()
+    const invalid = JSON.stringify({ snapshotId: 'snapshot', unexpected: true })
+    expect((await POST(request('same-origin', invalid))).status).toBe(400)
+    const response = await POST(request('same-origin'))
+    expect(response.status).toBe(200)
+    expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('/regime-evaluations'), expect.objectContaining({ method: 'POST' }))
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ ...item, snapshotId: 'other' }), { status: 200 }))
+    expect((await POST(request('same-origin'))).status).toBe(502)
+  })
+
 })

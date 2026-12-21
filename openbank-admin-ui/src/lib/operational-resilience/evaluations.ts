@@ -23,14 +23,16 @@ const outcomeSchema = z.object({
   requirementConflicts: z.array(z.object({ requirementId: identifier, conflictingRequirementId: identifier, status: z.literal('REVIEW_REQUIRED') })),
 })
 
-export const evaluationPageSchema = z.object({
-  items: z.array(z.object({
+export const evaluationSchema = z.object({
     id: z.string().uuid(),
     scope: scopeSchema,
     snapshotId: identifier,
     asOf: z.string().datetime({ offset: true }),
     outcomes: z.array(outcomeSchema),
-  })).max(100),
+})
+
+export const evaluationPageSchema = z.object({
+  items: z.array(evaluationSchema).max(100),
   nextCursor: z.string().uuid().nullish().transform(value => value ?? null),
 })
 
