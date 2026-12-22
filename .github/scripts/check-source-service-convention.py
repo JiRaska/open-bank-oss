@@ -105,6 +105,12 @@ MIN_PRODUCERS_DEFAULT = 20
 # (module, emitted value) -> why it is tolerated. Pinning the VALUE, not just the module, is what
 # keeps the entry from absorbing a future third spelling from the same producer.
 BASELINE = {
+    ("openbank-audit-service", "operational-resilience-service"): (
+        "The dedicated operational-resilience audit consumer records the producer of the "
+        "authenticated Kafka topic, not audit-service as the producer. AttributionSource.TOPIC "
+        "records why this value is trusted. The input topic is restricted to that producer's "
+        "Kafka identity; the audit writer is not the producer of the original event."
+    ),
     ("openbank-lending-service", "lending"): (
         "#5902 DECIDED: lending keeps \"lending\" and the audit_entries boundary is documented "
         "instead (openbank-lending-service/CLAUDE.md). NOT debt, and NOT a rename awaiting "

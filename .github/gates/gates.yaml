@@ -1481,6 +1481,7 @@ gates:
       - "openbank-mcp-service/"
       - "openbank-notification-service/"
       - "openbank-onboarding-service/"
+      - "openbank-operational-resilience-service/"
       - "openbank-party-service/"
       - "openbank-pension-fund-service/"
       - "openbank-pension-service/"
