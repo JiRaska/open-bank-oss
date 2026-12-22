@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.3.9](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.8...admin-ui-v6.3.9) (2026-12-22)
+
+
+### Bug Fixes
+
+* **admin-ui:** require positive vulnerability retirement evidence ([#20031](https://github.com/JiRaska/open-bank-oss/issues/20031)) ([1616bfe](https://github.com/JiRaska/open-bank-oss/commit/1616bfe78dd169096e80df4811e5ba59a0deb14a))
+
 ## [6.3.8](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.7...admin-ui-v6.3.8) (2026-12-22)
 
 
