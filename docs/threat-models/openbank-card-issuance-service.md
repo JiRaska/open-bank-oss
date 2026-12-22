@@ -326,6 +326,10 @@ calls OpenBao's TLS listener `https://openbao.vault.svc:8203` (certificate from 
 restart or SIGHUP, so a pod outliving the 90-day certificate serves an expired one; and the plaintext 8200 listener
 stays until the second #18710 change removes it. Rollback: revert; 8200 still answers until then.
 
+## 2026-12-18 — Factoring egress names the shared payments namespace
+
+The new egress policy of `factoring-service` names the `payments` namespace, but only for the
+`transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
 
 ## 2026-12-18 — OpenBao listener certificate reload and TLS on 8200 (#18710 phase 2)
 

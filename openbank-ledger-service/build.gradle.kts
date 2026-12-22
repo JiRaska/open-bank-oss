@@ -110,6 +110,27 @@ System.setProperty("pact.rootDir", "${rootProject.projectDir}/pacts")
 // (ADR-0250 Phase 2, issue #4414) — this module's copy was byte-identical in substance to the
 // fleet-standard block, so nothing service-specific remains here.
 
+// Keep the dedicated factoring profile in a separate JVM after the combined ledger suite
+// exhausted its heap in CI. The isolated test JVM uses the existing verification heap limit.
+// This verification task remains included in the aggregate Kover report and check lifecycle.
+tasks.named<Test>("test") {
+    exclude("**/FactoringPostingIntentIT.class")
+}
+
+val factoringPostingIntentIT = tasks.register<Test>("factoringPostingIntentIT") {
+    description = "Verify the factoring posting intent against the ledger database in an isolated test JVM"
+    group = "verification"
+    dependsOn(tasks.named("testClasses"))
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter.includeTestsMatching("com.openbank.ledger.integration.FactoringPostingIntentIT")
+    mustRunAfter(tasks.named("test"))
+}
+
+tasks.named("check") {
+    dependsOn(factoringPostingIntentIT)
+}
+
 tasks.withType<Test> {
     // The coverage-instrumented ledger suite runs multiple Quarkus profiles in one JVM.
     // It exhausted 2 GiB in hosted Services CI (#15643). Keep the existing cap for opt-in tests.

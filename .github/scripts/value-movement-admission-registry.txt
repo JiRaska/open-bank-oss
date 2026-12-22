@@ -31,6 +31,7 @@ openbank-sdd-service  instructed  pending-chain  # books direct-debit collection
 openbank-standing-order-service  instructed  pending-chain  # books each due execution of a customer's standing order
 openbank-lending-service  instructed  pending-chain  # credits the loan disbursement to the borrower's account (and debits the cooling-off unwind)
 openbank-customer-edge  instructed  pending-chain  # posts customer own-account and pocket transfers straight to the transactions API, outside every payment rail
+openbank-factoring-service  instructed  pending-chain  # books the advance to the seller on a staff instruction, and the collections that follow; sandbox only, #19283
 
 # --- bank-own ---------------------------------------------------------------------------------
 openbank-account-service  bank-own  # credits the account-opening welcome bonus; the bank is the payer and no customer instructs it

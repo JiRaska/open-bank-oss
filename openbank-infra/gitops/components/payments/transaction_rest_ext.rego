@@ -243,7 +243,7 @@ allowed_reasons contains "service-mcp-transaction-read" if {
 #   interest-service RecordOnlyTransactionClient (#17822) capitalization journals  transaction.record
 #   billing-service  RecordOnlyTransactionClient (#17823) fee journals             transaction.record
 #   factoring        TransactionClient      advance credits, collection debits     transaction.record
-#     (factoring has no component in this tree yet; its identity is admitted by name all the same)
+#     (openbank-factoring-service is in this tree; this slice keeps it off money_path_services)
 # settlement-service is deliberately NOT granted (deferred to #17837): its single journal carries
 # two customer pockets (payer DEBIT, payee CREDIT) under one transactionId, which record-only's
 # one-id-per-record rule cannot express until a per-leg id scheme exists.

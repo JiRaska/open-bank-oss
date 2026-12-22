@@ -88,6 +88,17 @@ isolation from transport/persistence.
   such a path pass: correct it with a reversal, or — for a one-off data repair — declare it with
   `ledger_declare_repair(reason)` so it is logged. `ledger_repair_audit` is append-only and has no
   override.
+- **Dedicated Factoring posting intents:** the verified Factoring identity may opt into the
+  `/api/v1/journals/factoring` route. The ledger reserves its deterministic transaction identity,
+  exact financial facts and posting date; the journal save transaction holds a shared lock on that
+  reservation before any journal or outbox write. Historical replay through this route requires
+  the original synthetic Factoring origin and matching journal facts. Existing generic routes
+  retain their previous contract; they do not enforce this intent fence. A generic writer can
+  commit the journal while a dedicated writer waits on its intent, then the dedicated request
+  can return a conflict despite a posted journal. Thus the fence is not a global key-ownership or
+  date-movement guarantee; a conflict requires reconciliation and does not prove absence. No date-move operation is enabled. A future
+  move mechanism requires separately reviewed client migration, retirement of unfenced generic
+  Factoring writers, and drainage of all old ledger processes and their in-flight transactions.
 - **Period lock (#869):** once a fiscal year is `ATTESTED`, no posting **or reversal** may land in it
   (`LedgerService.requireOpenPeriod`, checked on `postJournal`/`reverseJournal` by `entryDate.year`,
   derived for a reversal from the original it preserves). A late posting into a sealed year would
@@ -865,24 +876,39 @@ set) apply equally to the new `ledger.approval.decide` action.
 ### Synthetic taint request carrier (#4348, #14058, #14059)
 
 - **Required-origin posting (#7284):** `POST /api/v1/journals/synthetic` applies the existing
-  ledger.create policy and checks the trusted taint before opening a journal write. Existing
-  ledger images reject this path. The ledger binds idempotent replay to the journal's stored
-  classification, including a request that lost a concurrent duplicate race. The route requires
-  the existing authenticated workload allowlist.
+  ledger.create policy and checks the trusted taint before opening a journal write. The verified
+  `openbank-transaction` client has a method-scoped relay on this method and
+  `POST /api/v1/journals/booked` through the existing `@SyntheticTaintRelay` mechanism; this does
+  not claim that these are the only relay methods for every caller. Ordinary `/api/v1/journals`
+  remains non-relaying for this client. The synthetic route retains `ROLE_API` or `ROLE_OPERATOR`;
+  the booked route is `ROLE_API` only. Both retain OPA `ledger.create`. The booked route also checks
+  the Transaction workload identity and requires the supplied synthetic flag to match the verified
+  taint decision. The Transaction relay is disabled by default and requires an explicit configured
+  source/target pair. When enabled, it accepts exactly one debit and one credit between those two
+  accounts at 0.01 CZK in both native and base amounts. Ordinary booked journals marked real and
+  without a taint header remain unchanged. The service-wide allowlist remains unchanged. The ledger
+  binds idempotent replay to the journal's stored classification,
+  including a request that lost a concurrent duplicate race.
 - **Classification integrity:** a false synthetic flag can include canary activity in real-only
   ledger views; an unjustified true flag can exclude real activity. Fail-to-real rejects untrusted
   self-exclusion but is not a universally safe accounting fallback for a trusted canary.
-- **Trust boundary:** `SyntheticTaintRequestFilter` retains the authenticated service-account
-  check and exact trusted-principals allowlist before accepting the header. It copies the decision
-  to the JAX-RS request property and `SyntheticTaintContext`; neither is caller-authoritative.
-  Ledger RBAC and OPA authorization remain unchanged. No principal, role, grant or trust-list
-  activation is introduced by the carrier change.
+- **Trust boundary:** `SyntheticTaintRequestFilter` accepts the header only from a verified
+  service-account JWT named in the exact trusted-principals allowlist or from a verified client
+  named by `@SyntheticTaintRelay` on the matched method. The relay is endpoint-scoped; it does not
+  accept caller-supplied principal names or change `SecurityIdentity`. The filter copies the
+  decision to the JAX-RS request property and `SyntheticTaintContext`; neither is
+  caller-authoritative. Ledger RBAC and OPA authorization remain unchanged. No service-wide
+  trust-list entry or role/action grant is introduced.
 - **Request lifecycle:** the CDI request holder starts false, and accepted and declined paths both
   write it. `LedgerResource` uses OR with the legacy property, so either true value wins; an
   inactive CDI context is not an absent-holder fallback. Isolation and propagation across
   suspension are correctness obligations, not guarantees established by naming the scope.
 - **Evidence and residual risk:** `SyntheticLedgerDimensionIT` checks real HTTP, persisted flags,
-  untrusted taint and population views; `SyntheticTaintFilterTest` checks filter decisions with
+  untrusted taint and population views; `SyntheticTransferEvidenceIT` checks the Transaction relay
+  with an empty trust list, PostgreSQL persistence, the configured account/amount fence, an ordinary
+  booked real journal, the booked origin match, an unrelated API identity, and ordinary-route
+  non-relay. These tests use Quarkus test identities and advisory OPA;
+  `SyntheticTaintFilterTest` checks filter decisions with
   manually created holders. The original four HTTP tests also passed with the CDI read removed.
   The extended HTTP profile removes the request property only after the real trust decision and
   checks actual journal rows. A bounded asynchronous barrier overlaps trusted and ordinary POSTs
@@ -892,8 +918,10 @@ set) apply equally to the new `ledger.approval.decide` action.
   absent-holder fallback. Test claims and advisory OPA do not verify production token signatures
   or enforced authorization. Issue #14058 still requires separate deployed acceptance.
 - **Privacy and rollback:** the new carrier contains only the existing decision Boolean; it adds
-  no identifier, credential, log field or retention store. Reverting it restores property-only
-  reads and may restore false-real classification. Existing journal flags are not rewritten.
+  no identifier, credential, log field or retention store. Removing `@SyntheticTaintRelay` from
+  `POST /api/v1/journals/synthetic` and `POST /api/v1/journals/booked` makes Transaction's synthetic
+  requests to those two journal routes fail closed. The separate branch-payment relay remains
+  unchanged; existing journal flags are not rewritten.
   Dedicated caller provisioning and trusted-principals configuration are separate work (#14060);
   live canary seeding and deployed acceptance remain separate operational decisions.
 
@@ -1224,15 +1252,32 @@ added: the four eyes happen in legal-process before the call.
 enrolled LEGAL restriction blocks nothing at the ledger until S2b; the projection exercises the
 path and the revision fence only.
 
+## 2026-12-18 — Admit the factoring namespace on the network path
+
+The `ledger-service` ingress policy admits the `factoring` namespace on both application ports: the
+private-CA mTLS listener (8443) and plain HTTP (8101). The manifest in Git uses 8443; the running sandbox
+pods still use 8101. The caller is the sandbox factoring proof of concept `openbank-factoring-service`,
+which is in this tree and posts journals through that client.
+
+Network access grants no action. The caller must present its own Keycloak identity (`openbank-factoring`), and OPA
+decides. `ledger_rest_ext.rego` already grants that identity `ledger.create` and `ledger.read`
+(`service-factoring-ledger-write`). Other ledger actions stay refused for that identity. This slice
+keeps `openbank-factoring-service` off `rules.yaml: money_path_services`.
+
+Residual risk: the policy admits every pod in that namespace, not only `factoring-service`, and 8101 stays open to it, as
+for the other callers. Rollback is a revert.
+
 ## 2026-12-18 — Factoring and transaction identities (sandbox)
 
 **What changed.** `ledger_rest_ext.rego` gains `service-factoring-ledger-write` (`ledger.create` and
 `ledger.read` for `service-account-openbank-factoring`) and `service-transaction-record-only-ledger-read`
 (`ledger.read` for `service-account-openbank-transaction`). The factoring account joins
-`openbank.synthetic.trusted-principals`, and its pods join the ingress allow-list through
-`gen-network-policies.py: OUT_OF_TREE_CALLERS`. Factoring itself is not in this tree. The realm
+`openbank.synthetic.trusted-principals`. Factoring is in this tree as `openbank-factoring-service`,
+and `gen-network-policies.py` admits the `factoring` namespace from that in-tree workload.
+`OUT_OF_TREE_CALLERS` is empty. The realm
 template declares its client with `ROLE_API` only, and the secret's source is recorded in
-`keycloak-realm-import-secret-sources.yaml`.
+`keycloak-realm-import-secret-sources.yaml`. The workload reads that secret through
+`factoring-service-m2m-oidc` in namespace `factoring`.
 
 **Elevation.** Both rules bind the account name to the verified client (`machine_named`). Rego tests
 deny factoring every other ledger action (reverse, list, trigger, replay, approve, close,
@@ -1250,8 +1295,7 @@ exception with an end date: `check-synthetic-customer-identity.py` admits the na
 name is removed, bound or consciously renewed. The second ledger instance (pension company) sets no
 trusted principals.
 
-**Transport to Temporal.** The factoring namespace may also reach the Temporal frontend, on the same
-terms as every other admitted caller.
+**Transport to Temporal.** The Temporal frontend admits `factoring-service` pods only, on TCP 7233.
 
 **Information disclosure.** `ledger.read` carries no ownership condition, as for settlement and treasury.
 The account binding is the place to narrow it for factoring.

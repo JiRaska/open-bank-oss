@@ -16,16 +16,36 @@ recorder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(recorder)
 
 
+# The workflows that upload the evidence this job downloads, by artifact prefix.
+PRODUCERS = {
+    'quality-evidence': ('_service-ci-pr.yml', '_service-ci-build.yml', '_service-ci-push-lane.yml'),
+    'contract-junit-xml': ('_service-ci-contract.yml', '_service-ci-push-lane.yml'),
+}
+
+
+def missing_from_checkout(workflow):
+    """Files this test reads that the record-flake job does not check out."""
+    job = workflow.split('\n  record-flake:\n', 1)[1]
+    listed = job.split('sparse-checkout: |\n', 1)[1].split('sparse-checkout-cone-mode:', 1)[0].split()
+    read = {'.github/workflows/auto-retry-cancelled.yml'}
+    read |= {'.github/workflows/' + name for names in PRODUCERS.values() for name in names}
+    return sorted(read - set(listed))
+
+
 class ArtifactTest(unittest.TestCase):
+    def test_sparse_checkout_carries_every_file_this_test_reads(self):
+        # A full checkout hides a missing entry, so compare the list itself.
+        workflow = (ROOT / '.github/workflows/auto-retry-cancelled.yml').read_text()
+        self.assertEqual(missing_from_checkout(workflow), [])
+        entry = '            .github/workflows/_service-ci-pr.yml\n'
+        self.assertEqual(workflow.count(entry), 1)
+        self.assertEqual(missing_from_checkout(workflow.replace(entry, '')), ['.github/workflows/_service-ci-pr.yml'])
+
     def test_prior_attempt_artifacts(self):
         workflow = (ROOT / '.github/workflows/auto-retry-cancelled.yml').read_text()
         block = workflow.split('              artifact_dir=', 1)[1].split('\n            fi', 1)[0]
         block = textwrap.dedent('              artifact_dir=' + block)
-        producers = {
-            'quality-evidence': ('_service-ci-pr.yml', '_service-ci-build.yml', '_service-ci-push-lane.yml'),
-            'contract-junit-xml': ('_service-ci-contract.yml', '_service-ci-push-lane.yml'),
-        }
-        for prefix, producer_workflows in producers.items():
+        for prefix, producer_workflows in PRODUCERS.items():
             for producer_workflow in producer_workflows:
                 with self.subTest(producer=producer_workflow, prefix=prefix):
                     source = (ROOT / '.github/workflows' / producer_workflow).read_text()

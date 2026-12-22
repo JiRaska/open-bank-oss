@@ -8,6 +8,9 @@ import com.openbank.clearingsimulator.application.ClearingSimulatorService
 import com.openbank.clearingsimulator.application.dto.ReturnRequest
 import com.openbank.libs.iso20022.ChargeBearer
 import com.openbank.libs.iso20022.CreditTransferInstruction
+import com.openbank.libs.iso20022.Iso20022ValidationResult
+import com.openbank.libs.iso20022.Iso20022Validator
+import com.openbank.libs.iso20022.Pacs002Reader
 import com.openbank.libs.iso20022.Pacs008Builder
 import com.openbank.libs.iso20022.Pacs008Reader
 import com.openbank.libs.iso20022.PaymentTypeInformation
@@ -61,6 +64,17 @@ class ClearingSimulatorServiceTest {
         assertThat(result.creditNotificationXml!!).contains("<EndToEndId>E2E-0001</EndToEndId>")
     }
 
+    @Test
+    fun `responses correlate two transfers with the same customer reference to their own message ids`() {
+        val first = pacs008Xml("12.34")
+        val second = pacs008Xml("10.01").replace("OB-MSG-0001", "OB-MSG-0002")
+        val reports = listOf(first, second).map { Pacs002Reader().read(service.clear(it, now).statusReportXml) }
+
+        assertThat(reports.map { it.originalEndToEndId }).containsOnly("E2E-0001")
+        assertThat(reports.map { it.originalMessageId }).containsExactly("OB-MSG-0001", "OB-MSG-0002")
+        assertThat(reports.map { it.status.name }).containsExactly("ACSC", "RJCT")
+    }
+
     // #13663: sepa-payment and sepa-instant now send PmtTpInf. The simulator validates against the
     // shared XSD before it reads anything, so a schema that did not admit the block would turn every
     // SEPA payment into an FF01 reject. Both shapes must clear, and the reader must see the type.
@@ -108,6 +122,20 @@ class ClearingSimulatorServiceTest {
         assertThat(result.statusReportXml).contains("<TxSts>RJCT</TxSts>")
         assertThat(result.statusReportXml).contains("<Cd>FF01</Cd>")
         assertThat(result.creditNotificationXml).isNull()
+    }
+
+    @Test
+    fun `an XSD valid blank message id is rejected without original references`() {
+        val xml = pacs008Xml("12.34").replace("OB-MSG-0001", " \t ")
+        assertThat(Iso20022Validator.forSchema(Pacs008Builder.SCHEMA_RESOURCE).validate(xml))
+            .isEqualTo(Iso20022ValidationResult.Valid)
+
+        val result = service.clear(xml, now)
+
+        assertThat(result.settled).isFalse()
+        assertThat(result.creditNotificationXml).isNull()
+        assertThat(result.statusReportXml).contains("<TxSts>RJCT</TxSts>", "<Cd>FF01</Cd>")
+            .doesNotContain("<OrgnlGrpInf>", "<OrgnlEndToEndId>", "<OrgnlTxId>")
     }
 
     @Test
