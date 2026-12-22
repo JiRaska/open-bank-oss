@@ -59,9 +59,17 @@ def docs(path: Path) -> list[dict]:
 
 
 def watched(path: Path) -> bool:
-    """True when the manifest declares a route or a policy. A file that names none of the kinds is not parsed."""
+    """True when the manifest declares a route or a policy, also when an escape such as `HTTP\\u0052oute` hides the name."""
     text = path.read_text(encoding="utf-8")
-    return any(k in text for k in WATCHED_KINDS) and any(isinstance(d, dict) and d.get("kind") in WATCHED_KINDS for d in docs(path))
+    named = any(k in text for k in WATCHED_KINDS)
+    if not named and "\\" not in text:
+        return False
+    try:
+        return any(isinstance(d, dict) and d.get("kind") in WATCHED_KINDS for d in docs(path))
+    except SystemExit:
+        if named:
+            raise
+        return False  # an unrelated template or export that is no manifest; nothing could apply it either
 
 
 def inputs(root: Path) -> list[Path]:
@@ -276,6 +284,8 @@ def selftest() -> int:
                                ("List", ".yaml", "kind: List\nitems:\n- " + ROGUE_ROUTE.replace("\n", "\n  ")),
                                ("typed list", ".yaml", "kind: HTTPRouteList\nitems:\n- " + ROGUE_ROUTE.replace("kind: HTTPRoute\n", "").replace("\n", "\n  ")),
                                ("List in a List", ".yaml", json.dumps({"kind": "List", "items": [{"kind": "List", "items": gatelib.loads_all(ROGUE_ROUTE, pure_python=True)}]})),
+                               ("escaped kind", ".yaml", ROGUE_ROUTE.replace("HTTPRoute", '"HTTP\\u0052oute"')),
+                               ("escaped kind in JSON", ".json", json.dumps(gatelib.loads_all(ROGUE_ROUTE, pure_python=True)[0]).replace("HTTPRoute", "HTTP\\u0052oute")),
                                (".yml", ".yml", ROGUE_ROUTE),
                                (".json", ".json", json.dumps(gatelib.loads_all(ROGUE_ROUTE, pure_python=True)[0])),
                                ("beside an object without spec", ".yaml", "kind: ConfigMap\nmetadata: {name: x}\n---\n" + ROGUE_ROUTE))],
@@ -316,9 +326,9 @@ def selftest() -> int:
             if not any(want in b for b in scan(Path(tmp))[0]):
                 print(f"SELFTEST FAIL: {name} was not reported")
                 failed += 1
-    with tempfile.TemporaryDirectory() as tmp:  # a file that names no watched kind is never parsed; a broken one that does is an error
+    with tempfile.TemporaryDirectory() as tmp:  # a broken file is ignored when it names no watched kind, and an error when it does
         q = Path(tmp) / "x.yml"
-        q.write_text("a: {{ .Values.x }}\n\t- b", encoding="utf-8")
+        q.write_text("a: {{ .Values.x }}\n\t- \\b", encoding="utf-8")
         quiet = not watched(q)
         q.write_text("kind: HTTPRoute\n\t- b", encoding="utf-8")
         try:
