@@ -31,6 +31,9 @@ checks pass on that exact commit. When they fail, including on a HIGH or CRITICA
 finding without a fix, the PR stays unarmed and a person must resolve it before the
 deadline.
 
+`.trivyignore.yaml` lists the accepted findings, each with a reason and an expiry date.
+It applies only to this scan. An expired entry fails the scan again.
+
 To advance the pins by hand:
 
 ```

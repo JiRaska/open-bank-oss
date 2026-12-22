@@ -27,6 +27,9 @@ import sys
 
 BRANCH = "chore/golden-runtime-snapshot"
 AUTHOR = "openbank-gitops-bot[bot]"
+# GitHub commits and signs API commits as this user. The author field alone is free text that
+# anyone can set to the bot and then sign with their own key.
+COMMITTER = "web-flow"
 CONTEXT = "openbank-infra/docker/golden-runtime"
 PINS = [f"{CONTEXT}/debian-snapshot.sha256", f"{CONTEXT}/debian-snapshot.sources"]
 MAX_COMMITS = 100  # one API page; a refresh has one commit
@@ -57,6 +60,7 @@ def commit_refusal(commits, tested):
         return "the commit list does not end at the tested head"
     for commit in commits:
         if ((commit["author"] or {}).get("login") != AUTHOR
+                or (commit["committer"] or {}).get("login") != COMMITTER
                 or commit["commit"]["verification"]["verified"] is not True):
             return f"commit {commit['sha'][:12]} is not a verified commit of the GitOps App"
     return None
@@ -123,8 +127,9 @@ def self_test():
         return "".join(f"{'0' * 64}  snapshot.debian.org_archive_{archive}_{timestamp}_dists_{suite}_InRelease\n"
                        for suite, archive in freshness.ARCHIVES.items())
 
-    def commit(login=AUTHOR, verified=True, sha=head):
+    def commit(login=AUTHOR, verified=True, sha=head, committer=COMMITTER):
         return {"sha": sha, "author": {"login": login} if login else None,
+                "committer": {"login": committer} if committer else None,
                 "commit": {"verification": {"verified": verified}}}
     main_pins, good_pins, good_commits = (sources(old), lock(old)), (sources(new), lock(new)), [commit()]
     evil = sources(new).replace("snapshot.debian.org", "evil.example", 1)
@@ -133,6 +138,8 @@ def self_test():
         ("person's commit on top", [commit(sha="c" * 40), commit("someone")], good_pins),
         ("person's commit underneath", [commit("someone", sha="c" * 40), commit()], good_pins),
         ("unknown commit author", [commit(None)], good_pins),
+        ("bot author signed by a person", [commit(committer="someone")], good_pins),
+        ("unknown committer", [commit(committer=None)], good_pins),
         ("unverified commit", [commit(verified=False)], good_pins),
         ("commit list for another head", [commit(sha="c" * 40)], good_pins),
         ("no commits", [], good_pins),

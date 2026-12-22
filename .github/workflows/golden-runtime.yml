@@ -105,6 +105,7 @@ jobs:
           trivy image openbank-golden-runtime:local \
             --scanners vuln \
             --severity CRITICAL,HIGH \
+            --ignorefile openbank-infra/docker/golden-runtime/.trivyignore.yaml \
             --exit-code 1
           trivy image openbank-golden-runtime:local \
             --scanners vuln \
@@ -115,36 +116,12 @@ jobs:
         if: ${{ !cancelled() && matrix.platform == 'linux/amd64' }}
         run: python3 openbank-infra/docker/golden-runtime/check-debian-snapshot-freshness.py
 
-  # Auto-merge stays armed when a new head is pushed. Drop it at once, without waiting for the
-  # build, so an untested head never merges on the previous head's result.
-  snapshot-disarm:
-    name: disarm the snapshot refresh PR on a new head
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.auto_merge != null &&
-      github.event.pull_request.head.ref == 'chore/golden-runtime-snapshot' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Mint a GitHub App installation token
-        id: app_token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.GITOPS_APP_ID }}
-          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
-
-      - name: Disarm auto-merge
-        env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto
-
   # These checks are not required contexts, so auto-merge would not wait for them. Arm the
   # bot's snapshot refresh only from here, after both architectures passed on that head.
+  # golden-runtime-snapshot-disarm.yml drops the arm again on every new head.
   snapshot-auto-merge:
     name: arm the snapshot refresh PR
-    needs: [build, snapshot-disarm]
+    needs: build
     if: >-
       !cancelled() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.ref == 'chore/golden-runtime-snapshot' &&
