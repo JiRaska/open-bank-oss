@@ -88,6 +88,17 @@ isolation from transport/persistence.
   such a path pass: correct it with a reversal, or — for a one-off data repair — declare it with
   `ledger_declare_repair(reason)` so it is logged. `ledger_repair_audit` is append-only and has no
   override.
+- **Dedicated Factoring posting intents:** the verified Factoring identity may opt into the
+  `/api/v1/journals/factoring` route. The ledger reserves its deterministic transaction identity,
+  exact financial facts and posting date; the journal save transaction holds a shared lock on that
+  reservation before any journal or outbox write. Historical replay through this route requires
+  the original synthetic Factoring origin and matching journal facts. Existing generic routes
+  retain their previous contract; they do not enforce this intent fence. A generic writer can
+  commit the journal while a dedicated writer waits on its intent, then the dedicated request
+  can return a conflict despite a posted journal. Thus the fence is not a global key-ownership or
+  date-movement guarantee; a conflict requires reconciliation and does not prove absence. No date-move operation is enabled. A future
+  move mechanism requires separately reviewed client migration, retirement of unfenced generic
+  Factoring writers, and drainage of all old ledger processes and their in-flight transactions.
 - **Period lock (#869):** once a fiscal year is `ATTESTED`, no posting **or reversal** may land in it
   (`LedgerService.requireOpenPeriod`, checked on `postJournal`/`reverseJournal` by `entryDate.year`,
   derived for a reversal from the original it preserves). A late posting into a sealed year would

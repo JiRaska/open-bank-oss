@@ -143,6 +143,7 @@ class PanacheJournalRepository(
                 JournalReadWatermark.lockWriter(session).flatMap {
                     RestrictionPostingFence.check(session, entry, legalEnforcement)
                 }.flatMap { BillingFeeIntentFence.check(session, entry, idempotencyKey) }
+                    .flatMap { FactoringPostingIntentFence.check(session, entry, idempotencyKey) }
             }.flatMap { persist(entry.toEntity()) }
                 .flatMap { persistLines(entry) }
                 .flatMap {
