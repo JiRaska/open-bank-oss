@@ -1,0 +1,10 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: operational-resilience-default-deny
+  namespace: operational-resilience
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress

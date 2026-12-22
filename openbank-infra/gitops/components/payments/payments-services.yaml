@@ -42,7 +42,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-transaction-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "d3e42ac696545c74" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "2bd105fa0540fc44" # transaction-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transaction-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-8f526af3@sha256:a460ebb27e7b5c064d4f77f93a55f13b97a1538042346dd91fa429c414a31911
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-ce7150b5@sha256:550bb5397f6a439a5df5b76318cdf6031e479a0ca4452df8b48edb48ad360d3e
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -476,7 +476,7 @@ spec:
         - name: sepa-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-d3692f82@sha256:b6191d18efbde66ecc81ba96edb5d01f6d248714de8ae561b3b7aabed6fcf3bf
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-ce7150b5@sha256:40cef4a80f244db655524e87dac85b4ab75abc7264d9d6bcdc3534adea303428
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -870,7 +870,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-d3692f82@sha256:e206232d1ce35ac85c6e03113ec1ac5ff929c73a89d528f755c2b07cfa265dab
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-ce7150b5@sha256:d6c689fa3b631b49990660a2a1ff8accd95ac1e50eb309bc2b10a13cd1abbe77
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -1280,7 +1280,7 @@ spec:
         - name: sepa-instant
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-d3692f82@sha256:7b89f0ea21ae1e4f516dc41194dee571ce66451e7af0acd58b58bd2eda4bc2cb
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-ce7150b5@sha256:9c892d91c245bd5691ede7fce4e9f14735502b364d0a61cb3d89ee11af872d00
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -1622,7 +1622,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: clearing-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-service:sandbox-d3692f82@sha256:87df408417563ec2b7d433b928dd8663ecc9f2f351512fbcc0c80f6bdf2fb5dc
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-service:sandbox-ce7150b5@sha256:d20599a3c428566d3ab2c6ef726b7d9f78ba35cb795fb4737e07318396998cfb
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -1956,7 +1956,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: standing-order-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-standing-order-service:sandbox-d3692f82@sha256:48b652bea562f5c94973291b10790977b988540b623604746d98353a3ee1fc14
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-standing-order-service:sandbox-ce7150b5@sha256:15b4a9eb80b6aa22f4052a0e213ae1bb2ae7254f71826fffd23c3cf26a68002d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -2278,7 +2278,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: card-issuance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-issuance-service:sandbox-d3692f82@sha256:12f299bc0270eb0c9b9cf244ee662b1b31252dfb58b796c18b5e67809e2e4e9f
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-issuance-service:sandbox-ce7150b5@sha256:03b163d3dceb35cef9d62672949b42bcf8aa9f1cbdb1539d76d33738fb5d5268
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -2866,7 +2866,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: settlement-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-settlement-service:sandbox-d3692f82@sha256:596c79c14d3dff985d4cc1033e56449a7318d037ca64992b2fdbe8b5e69c57d4
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-settlement-service:sandbox-ce7150b5@sha256:689ac9a8564692f6db3417b41c6b814b834cfb5d6b3d01b757edc382c5d6f5cc
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -3224,7 +3224,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: clearing-simulator
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-simulator:sandbox-d3692f82@sha256:1d8345109ded1992b945446cd96bb3dba368e979647ceddbad62a5e984f28f9c
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-simulator:sandbox-7b93318b@sha256:d5c81a721f8ec55d8577bab7af9d94a1f6cc73aa790d110821f8d700c896a2a4
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -3346,7 +3346,7 @@ spec:
         - name: swift-service
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-swift-service:sandbox-d3692f82@sha256:46a106735e2bca420ee12cb70f030267a58516cf8afb1cd69dd17c7ff51ed8e9
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-swift-service:sandbox-ce7150b5@sha256:13e211d9c10a6e38780146a02bdb6353d34dcb110213935450bc398ab5ad264a
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -3690,7 +3690,7 @@ spec:
       containers:
         - name: vop-service
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-8f526af3@sha256:87452421abeed8e837de862258298c93196be03d91a922ec06a8a0346d6f4944
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-ce7150b5@sha256:0d5abfccb1834f2a905eb621601de02122f3b1b718581bb95f26930c6d8209f6
 
           imagePullPolicy: IfNotPresent
           ports:

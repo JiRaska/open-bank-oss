@@ -95,6 +95,26 @@ mp:
             serializer: org.apache.kafka.common.serialization.StringSerializer
         value:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      operational-resilience-events-in:
+        connector: smallrye-kafka
+        enabled: ${AUDIT_RESILIENCE_KAFKA_ENABLED:false}
+        topic: openbank.operational-resilience.events
+        group:
+          id: audit-service-operational-resilience
+        auto:
+          offset:
+            reset: earliest
+        failure-strategy: delayed-retry-topic
+        delayed-retry-topic:
+          topics: openbank.retry.audit.operational-resilience-events-in_retry_10000,openbank.retry.audit.operational-resilience-events-in_retry_60000,openbank.retry.audit.operational-resilience-events-in_retry_600000
+          max-retries: 25
+          timeout: 14400000
+        dead-letter-queue:
+          topic: openbank.dlq.audit.operational-resilience-events-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
       context-audit-commitments-in:
         connector: smallrye-kafka
         enabled: ${AUDIT_CONTEXT_COMMITMENT_KAFKA_ENABLED:false}
