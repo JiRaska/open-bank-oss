@@ -78,3 +78,13 @@ variable "cluster_log_types" {
     error_message = "cluster_log_types entries must be api, audit, authenticator, controllerManager or scheduler."
   }
 }
+
+variable "node_ami_release_version" {
+  description = "Reviewed EKS optimized AMI release for the bootstrap managed node group."
+  type        = string
+}
+
+variable "addon_versions" {
+  description = "Reviewed EKS add-on versions compatible with the cluster version."
+  type        = map(string)
+}

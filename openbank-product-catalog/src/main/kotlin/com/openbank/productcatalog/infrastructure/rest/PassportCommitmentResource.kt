@@ -7,7 +7,9 @@ package com.openbank.productcatalog.infrastructure.rest
 import com.openbank.libs.market.PassportMode
 import com.openbank.productcatalog.application.CatalogConflictException
 import com.openbank.productcatalog.application.CatalogForbiddenException
+import com.openbank.productcatalog.infrastructure.persistence.CountryPackRuntimeGuard
 import io.quarkus.security.identity.SecurityIdentity
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
@@ -27,6 +29,7 @@ import java.util.UUID
 @RolesAllowed("ROLE_API")
 class PassportCommitmentResource(
     private val pool: Pool,
+    private val countryPackGuard: CountryPackRuntimeGuard,
     private val identity: SecurityIdentity,
     @ConfigProperty(name = "openbank.catalog.passport-commitment.schema-id") private val schemaId: String,
 ) {
@@ -35,8 +38,22 @@ class PassportCommitmentResource(
         requireLendingClient()
         validateCommitment(request)
         val arguments = request.arguments().addString(schemaId).addString(request.mode.name)
-        val receipt = pool.preparedQuery(ADMIT).execute(arguments)
-            .awaitSuspending().first().getOffsetDateTime(0)
+        val receiptArguments = request.arguments().addString(request.mode.name)
+        val receipt = pool.withTransaction { connection ->
+            connection.preparedQuery(CONSUMED_RECEIPT).execute(receiptArguments).chain { consumed ->
+                if (consumed.first().getBoolean(0)) {
+                    connection.preparedQuery(ADMIT).execute(arguments).map { it.first().getOffsetDateTime(0) }
+                } else {
+                    countryPackGuard.verifyGrant(connection, request.grantId).chain { verified ->
+                        if (verified) {
+                            connection.preparedQuery(ADMIT).execute(arguments).map { it.first().getOffsetDateTime(0) }
+                        } else {
+                            Uni.createFrom().nullItem()
+                        }
+                    }
+                }
+            }
+        }.awaitSuspending()
         if (receipt == null) {
             val terminal = pool.preparedQuery(REFUSED)
                 .execute(

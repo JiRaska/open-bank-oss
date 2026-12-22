@@ -113,3 +113,84 @@ allowed_reasons contains "operational-resilience-grant-admin" if {
 	"ROLE_ADMIN" in input.principal.roles
 	object.get(input.attributes, "strong_auth", false) == true
 }
+
+bia_action if startswith(input.action, "operationalResilienceBia.")
+bia_action if startswith(input.action, "operationalResilienceBiaGraph.")
+
+prohibited if {
+	bia_action
+	not input.action in {"operationalResilienceBia.read", "operationalResilienceBia.create", "operationalResilienceBia.submit", "operationalResilienceBia.approve", "operationalResilienceBiaGraph.read", "operationalResilienceBiaGraph.create", "operationalResilienceBiaGraph.update", "operationalResilienceBiaGraph.submit", "operationalResilienceBiaGraph.approve"}
+}
+
+prohibited if {
+	bia_action
+	not resilience_scoped
+}
+
+prohibited if {
+	bia_action
+	input.principal.type != "HUMAN"
+}
+
+prohibited if {
+	bia_action
+	principal_is_machine
+}
+
+prohibited if {
+	bia_action
+	count({role | role := input.principal.roles[_]; role in {"ROLE_COMPLIANCE", "ROLE_RISK"}}) == 0
+}
+
+prohibited if {
+	input.action in {"operationalResilienceBia.approve", "operationalResilienceBiaGraph.approve"}
+	object.get(input.attributes, "strong_auth", false) != true
+}
+
+allowed_reasons contains "operational-resilience-scoped-bia" if {
+	bia_action
+	resilience_scoped
+	input.principal.type == "HUMAN"
+	not principal_is_machine
+	count({role | role := input.principal.roles[_]; role in {"ROLE_COMPLIANCE", "ROLE_RISK"}}) > 0
+}
+
+third_party_action if startswith(input.action, "operationalResilienceThirdParty.")
+
+prohibited if {
+	third_party_action
+	not input.action in {"operationalResilienceThirdParty.read", "operationalResilienceThirdParty.create", "operationalResilienceThirdParty.submit", "operationalResilienceThirdParty.approve", "operationalResilienceThirdParty.activate", "operationalResilienceThirdParty.terminate"}
+}
+
+prohibited if {
+	third_party_action
+	not resilience_scoped
+}
+
+prohibited if {
+	third_party_action
+	input.principal.type != "HUMAN"
+}
+
+prohibited if {
+	third_party_action
+	principal_is_machine
+}
+
+prohibited if {
+	third_party_action
+	count({role | role := input.principal.roles[_]; role in {"ROLE_COMPLIANCE", "ROLE_RISK"}}) == 0
+}
+
+prohibited if {
+	input.action in {"operationalResilienceThirdParty.approve", "operationalResilienceThirdParty.activate", "operationalResilienceThirdParty.terminate"}
+	object.get(input.attributes, "strong_auth", false) != true
+}
+
+allowed_reasons contains "operational-resilience-scoped-third-party" if {
+	third_party_action
+	resilience_scoped
+	input.principal.type == "HUMAN"
+	not principal_is_machine
+	count({role | role := input.principal.roles[_]; role in {"ROLE_COMPLIANCE", "ROLE_RISK"}}) > 0
+}

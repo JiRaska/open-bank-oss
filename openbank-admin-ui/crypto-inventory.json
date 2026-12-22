@@ -14,7 +14,7 @@
   "summary": {
     "key-exchange": {
       "compliant": 0,
-      "interim-ok": 38,
+      "interim-ok": 39,
       "gap": 94,
       "unknown-default": 80
     },
@@ -27,7 +27,7 @@
     "integrity-hash": {
       "compliant": 0,
       "interim-ok": 0,
-      "gap": 52,
+      "gap": 53,
       "unknown-default": 0
     }
   },
@@ -1794,6 +1794,17 @@
       "category": "key-exchange",
       "kind": "jvm-default-named-groups",
       "file": "openbank-notification-service/Dockerfile.runtime",
+      "subject": "temurin-25",
+      "algorithm": "X25519MLKEM768 first, then x25519/secp256r1/...",
+      "cnsaStatus": "interim-ok",
+      "basis": "JDK default named groups (measured on Temurin 25.0.5); no service pins jdk.tls.namedGroups",
+      "acknowledged": null
+    },
+    {
+      "id": "jvm-default-named-groups:openbank-operational-resilience-service%2FDockerfile:temurin-25",
+      "category": "key-exchange",
+      "kind": "jvm-default-named-groups",
+      "file": "openbank-operational-resilience-service/Dockerfile",
       "subject": "temurin-25",
       "algorithm": "X25519MLKEM768 first, then x25519/secp256r1/...",
       "cnsaStatus": "interim-ok",
@@ -4137,11 +4148,11 @@
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%40993",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%401002",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
-      "subject": "StorageClass@993",
+      "subject": "StorageClass@1002",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS CSI StorageClass parameters.encrypted",
@@ -4709,6 +4720,17 @@
       "acknowledged": null
     },
     {
+      "id": "hash-usage:openbank-operational-resilience-service:SHA-256",
+      "category": "integrity-hash",
+      "kind": "hash-usage",
+      "file": "openbank-operational-resilience-service",
+      "subject": "SHA-256",
+      "algorithm": "SHA-256 in 1 file(s)",
+      "cnsaStatus": "gap",
+      "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
+      "acknowledged": null
+    },
+    {
       "id": "hash-usage:openbank-party-service:SHA-256",
       "category": "integrity-hash",
       "kind": "hash-usage",
@@ -4758,7 +4780,7 @@
       "kind": "hash-usage",
       "file": "openbank-product-catalog",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 8 file(s)",
+      "algorithm": "SHA-256 in 9 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

@@ -529,6 +529,12 @@
       "exclude-paths": [
         "openbank-analytics-sink/src/test"
       ]
+    },
+    "openbank-operational-resilience-service": {
+      "component": "operational-resilience-service",
+      "exclude-paths": [
+        "openbank-operational-resilience-service/src/test"
+      ]
     }
   }
 }

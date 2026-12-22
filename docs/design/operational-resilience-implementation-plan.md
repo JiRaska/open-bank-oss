@@ -33,7 +33,7 @@ No claim of independent reviewer approval is made. This is the author-side adver
 
 ## Implementation sequence
 
-Each issue has its own acceptance criteria and dependencies. Workstreams refer to the IDs in the issue tracker below. Dependencies denote prerequisites for full acceptance; API slices and test fixtures can proceed in parallel. ADR merge gates runtime implementation.
+Each issue has its own acceptance criteria and dependencies. Workstreams refer to the IDs in the issue tracker below. Dependencies denote prerequisites for full acceptance; API slices and test fixtures can proceed in parallel. ADR merge gates deployment and activation. Development and review can proceed in stacked draft pull requests.
 
 - **Wave 0 — controls and foundation:** G01, F01, F02, G02. Deliver regulatory-source inventory, domain threat model and deployable skeleton. Decide scope and approved sensitive-model route. Do not mark coverage shipped.
 - **Wave 1 — authoritative records:** F03, F04, F05, F06. Deliver onboarding/contract assessment and BIA APIs and corresponding first Admin UI screens in F13. Reconcile #15753 source evidence. Entity and approval boundaries established before ingesting real contractual data.
@@ -141,7 +141,7 @@ Complete G01 before F01; G02 follows F02 and precedes regime-dependent implement
 
 | ID | GitHub issue | Depends on |
 |---|---|---|
-| G01 | [#20085](https://github.com/JiRaska/open-bank-oss/issues/20085) — Source inventory and applicability | ADR merge |
+| G01 | [#20085](https://github.com/JiRaska/open-bank-oss/issues/20085) — Source inventory and applicability | ADR review |
 | G02 | [#20086](https://github.com/JiRaska/open-bank-oss/issues/20086) — Versioned pack engine | #20085, #20063 |
 | G03 | [#20087](https://github.com/JiRaska/open-bank-oss/issues/20087) — EU/ČNB pack | #20086, #20072, #20073 |
 | G04 | [#20088](https://github.com/JiRaska/open-bank-oss/issues/20088) — US pack | #20086, #20073 |

@@ -3,6 +3,8 @@ package com.openbank.operationalresilience.application
 
 import com.openbank.libs.domain.error.NotFound
 import com.openbank.libs.domain.error.requireValid
+import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.governance.StaffIdentity
 import com.openbank.operationalresilience.domain.EvaluationScope
 import com.openbank.operationalresilience.domain.RegimeActivation
 import com.openbank.operationalresilience.domain.RegimeEvaluator
@@ -13,7 +15,7 @@ import java.util.UUID
 
 /** Adapter resolves the authenticated security identity itself and applies the scoped policy. */
 interface RegimeEvaluationAuthorization {
-    suspend fun requireEvaluate(scope: EvaluationScope): String
+    suspend fun requireEvaluate(scope: EvaluationScope): StaffIdentity
 
     suspend fun requireRead(scope: EvaluationScope)
 }
@@ -39,7 +41,7 @@ data class RegimeEvaluationPage(val items: List<RecordedRegimeEvaluation>, val n
 
 /** Append atomically and return the retained result on an identical retry. */
 interface RegimeEvaluationStore {
-    suspend fun appendOrFind(evaluation: RecordedRegimeEvaluation, personId: String): RecordedRegimeEvaluation
+    suspend fun appendOrFind(evaluation: RecordedRegimeEvaluation, actor: StaffIdentity): RecordedRegimeEvaluation
 
     suspend fun find(scope: EvaluationScope, id: UUID): RecordedRegimeEvaluation?
 
@@ -53,10 +55,10 @@ class RegimeEvaluationService(
     private val source: RegimeEvaluationSource,
     private val store: RegimeEvaluationStore,
     private val evaluator: RegimeEvaluator,
-    private val newId: () -> UUID = UUID::randomUUID,
+    private val newId: () -> UUID = { Ids.newId() },
 ) {
     suspend fun evaluate(scope: EvaluationScope, snapshotId: String): RecordedRegimeEvaluation {
-        val personId = authorization.requireEvaluate(scope)
+        val actor = authorization.requireEvaluate(scope)
         val snapshot = source.findSnapshot(scope, snapshotId)
             ?.takeIf { it.scope == scope && it.id == snapshotId } ?: throw NotFound("Snapshot not found")
         store.findBySnapshot(scope, snapshotId)?.let {
@@ -66,7 +68,7 @@ class RegimeEvaluationService(
         val outcomes = evaluator.evaluate(snapshot, source.candidateRegimes(snapshot), source.activations(snapshot))
         return store.appendOrFind(
             RecordedRegimeEvaluation(newId(), scope, snapshot.id, snapshot.asOf, outcomes),
-            personId,
+            actor,
         )
     }
 

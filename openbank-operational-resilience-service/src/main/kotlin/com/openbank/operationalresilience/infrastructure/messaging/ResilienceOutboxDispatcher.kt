@@ -7,6 +7,8 @@ import com.openbank.libs.persistence.outbox.OutboxDispatch
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxRepository
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.operationalresilience.infrastructure.persistence.ResilienceOutboxRepository
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
@@ -27,6 +29,7 @@ class ResilienceOutboxDispatcher(
     override val outboxRepository: OutboxRepository get() = repository
     override val outboxEventPublisher: OutboxEventPublisher get() = publisher
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Scheduled outbox drain uses its own batch time budget")
     @Scheduled(
         every = "\${openbank.outbox.poll-interval:5s}",
         delayed = "\${openbank.outbox.initial-delay:5s}",
@@ -41,6 +44,7 @@ class ResilienceOutboxDispatcher(
         if (dispatchEnabled) dispatchScheduledBatch()
     }
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Outbox publisher allows concurrent aggregate delivery")
     @Bulkhead(OutboxDispatch.SEND_CONCURRENCY)
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000)
     @Retry(maxRetries = 2, delay = 200, jitter = 100)

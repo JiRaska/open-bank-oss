@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.AccessDenied
 import com.openbank.libs.domain.error.Conflict
 import com.openbank.libs.domain.error.NotFound
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.governance.StaffIdentity
 import com.openbank.operationalresilience.domain.ActivationProposalRecord
 import com.openbank.operationalresilience.domain.EvaluationScope
@@ -53,7 +54,7 @@ class PgRegimeActivationStore(
             }
             checkScopeRevision(intent, revision)
             validateIntent(conn, intent)
-            val id = UUID.randomUUID()
+            val id = Ids.newId()
             val proposal = ActivationProposalRecord.propose(id, intent, staff, now())
             conn.preparedQuery(
                 """
@@ -124,9 +125,14 @@ class PgRegimeActivationStore(
     private suspend fun validateIntent(conn: SqlConnection, intent: RegimeActivationIntent) {
         checkActivationTiming(intent, now())
         val pack = conn.preparedQuery(
-            "SELECT artifact_json FROM resilience_regime_packs WHERE regime_id=$1 AND version=$2 AND envelope_hash=$3",
-        ).execute(Tuple.of(intent.regimeId, intent.version, intent.envelopeHash)).awaitSuspending().firstOrNull()
-            ?.let(packs::decodePack) ?: throw NotFound("Signed regime pack not found")
+            """
+            SELECT artifact_json FROM resilience_regime_packs
+            WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3
+              AND regime_id=$4 AND version=$5 AND envelope_hash=$6
+            """.trimIndent(),
+        ).execute(
+            scopeParams(intent.scope, intent.regimeId).addInteger(intent.version).addString(intent.envelopeHash),
+        ).awaitSuspending().firstOrNull()?.let(packs::decodePack) ?: throw NotFound("Signed regime pack not found")
         packs.verify(pack, intent.effectiveFrom)
         checkPackInterval(intent, pack)
         val latest = conn.preparedQuery(
@@ -139,6 +145,7 @@ class PgRegimeActivationStore(
         if (latest != null && intent.effectiveFrom <= latest.getOffsetDateTime("effective_from").toInstant()) {
             throw Conflict("Activation must follow previous effective start")
         }
+        records.rejectUncloseableOverlap(conn, intent)
         intent.rollbackOf?.let { records.validateRollback(conn, intent, it) }
     }
 

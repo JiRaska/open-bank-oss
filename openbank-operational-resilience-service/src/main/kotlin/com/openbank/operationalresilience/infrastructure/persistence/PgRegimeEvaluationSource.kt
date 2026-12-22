@@ -35,12 +35,15 @@ class PgRegimeEvaluationSource(
         val scope = snapshot.scope
         return pool.preparedQuery(
             """
-            SELECT DISTINCT ON (a.regime_id) a.*,p.artifact_json
+            SELECT a.*,p.artifact_json
             FROM resilience_regime_activations a JOIN resilience_regime_packs p
-                ON a.regime_id=p.regime_id AND a.version=p.version AND a.envelope_hash=p.envelope_hash
+                ON a.entity_id=p.entity_id AND a.establishment_id=p.establishment_id
+               AND a.arrangement_id=p.arrangement_id AND a.regime_id=p.regime_id
+               AND a.version=p.version AND a.envelope_hash=p.envelope_hash
             WHERE a.entity_id=$1 AND a.establishment_id=$2 AND a.arrangement_id=$3
               AND a.effective_from <= $4
-            ORDER BY a.regime_id,a.scope_revision DESC
+              AND (a.effective_until IS NULL OR a.effective_until > $4)
+            ORDER BY a.regime_id,a.scope_revision
             """.trimIndent(),
         ).execute(
             Tuple.of(

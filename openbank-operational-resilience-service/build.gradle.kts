@@ -19,6 +19,7 @@ dependencies {
     }
     testImplementation(libs.mockk)
     testImplementation(libs.testcontainers)
+    testImplementation(libs.quarkus.test.security)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.quarkus.test.security.oidc)
     testImplementation(libs.smallrye.reactive.messaging.inmemory)

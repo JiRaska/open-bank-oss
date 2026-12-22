@@ -33,27 +33,43 @@ class PgRegimePackStore(
             conn.preparedQuery(
                 """
                 INSERT INTO resilience_regime_packs
-                    (regime_id,version,content_hash,envelope_hash,artifact_json,recorded_at)
-                VALUES ($1,$2,$3,$4,$5,now()) ON CONFLICT (regime_id,version) DO NOTHING
+                    (entity_id,establishment_id,arrangement_id,regime_id,version,content_hash,envelope_hash,
+                    artifact_json,recorded_at)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
+                ON CONFLICT (entity_id, establishment_id, arrangement_id, regime_id, version) DO NOTHING
                 """.trimIndent(),
             ).execute(
-                Tuple.of(pack.id, pack.version, pack.contentHash, pack.envelopeHash, mapper.writeValueAsString(pack)),
+                Tuple.tuple().addString(scope.entityId).addString(scope.establishmentId).addString(scope.arrangementId)
+                    .addString(
+                        pack.id,
+                    ).addInteger(pack.version).addString(pack.contentHash).addString(pack.envelopeHash)
+                    .addString(mapper.writeValueAsString(pack)),
             )
                 .awaitSuspending()
             val retained =
                 conn.preparedQuery(
-                    "SELECT artifact_json FROM resilience_regime_packs WHERE regime_id=$1 AND version=$2",
+                    """
+                    SELECT artifact_json FROM resilience_regime_packs
+                    WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3 AND regime_id=$4 AND version=$5
+                    """.trimIndent(),
                 )
-                    .execute(Tuple.of(pack.id, pack.version)).awaitSuspending().firstOrNull()?.let(::decodePack)
+                    .execute(
+                        Tuple.of(scope.entityId, scope.establishmentId, scope.arrangementId, pack.id, pack.version),
+                    ).awaitSuspending().firstOrNull()?.let(::decodePack)
                     ?: error("Published regime pack absent")
             if (retained.envelopeHash != pack.envelopeHash) throw Conflict("Pack version already published")
             retained
         }
     }
 
-    suspend fun findPack(regime: String, version: Int): PublishedRegimePack? = pool.preparedQuery(
-        "SELECT artifact_json FROM resilience_regime_packs WHERE regime_id=$1 AND version=$2",
-    ).execute(Tuple.of(regime, version)).awaitSuspending().firstOrNull()?.let { decodePack(it) }
+    suspend fun findPack(scope: EvaluationScope, regime: String, version: Int): PublishedRegimePack? =
+        pool.preparedQuery(
+            """
+        SELECT artifact_json FROM resilience_regime_packs
+        WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3 AND regime_id=$4 AND version=$5
+            """.trimIndent(),
+        ).execute(Tuple.of(scope.entityId, scope.establishmentId, scope.arrangementId, regime, version))
+            .awaitSuspending().firstOrNull()?.let { decodePack(it) }
 
     fun verify(pack: PublishedRegimePack, at: Instant) {
         val result = GovernedArtifactVerifier.verifyNewPublication(

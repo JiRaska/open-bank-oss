@@ -20,7 +20,11 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @ApplicationScoped
-class RegimeActivationRecords(private val mapper: ObjectMapper, private val clock: Clock) {
+class RegimeActivationRecords(
+    private val mapper: ObjectMapper,
+    private val clock: Clock,
+    private val outbox: RegimeAuditOutbox,
+) {
     suspend fun validateRollback(conn: SqlConnection, intent: RegimeActivationIntent, prior: UUID) {
         val row = conn.preparedQuery(
             """
@@ -37,8 +41,27 @@ class RegimeActivationRecords(private val mapper: ObjectMapper, private val cloc
         }
     }
 
+    suspend fun rejectUncloseableOverlap(conn: SqlConnection, intent: RegimeActivationIntent) {
+        val overlap = conn.preparedQuery(
+            """
+            SELECT id FROM resilience_regime_activations
+            WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3 AND regime_id=$4
+              AND effective_from >= $5
+              AND ($6::timestamptz IS NULL OR effective_from < $6)
+            LIMIT 1
+            """.trimIndent(),
+        ).execute(
+            scopeParams(intent.scope, intent.regimeId)
+                .addOffsetDateTime(intent.effectiveFrom.atOffset(ZoneOffset.UTC))
+                .addOffsetDateTime(intent.effectiveUntil?.atOffset(ZoneOffset.UTC)),
+        ).awaitSuspending().firstOrNull()
+        if (overlap != null) throw Conflict("Overlapping activation interval")
+    }
+
     suspend fun appendActivation(conn: SqlConnection, proposal: ActivationProposalRecord, staff: StaffIdentity) {
         val intent = proposal.proposal.action
+        closeSupersededActivations(conn, intent)
+        rejectUncloseableOverlap(conn, intent)
         conn.preparedQuery(
             """
             INSERT INTO resilience_regime_activations (id,entity_id,establishment_id,arrangement_id,regime_id,version,
@@ -101,30 +124,33 @@ class RegimeActivationRecords(private val mapper: ObjectMapper, private val cloc
         staff: StaffIdentity,
         eventType: String,
     ) {
-        val at = now()
-        val eventId = UUID.randomUUID()
-        val payload = mapper.writeValueAsString(
-            mapOf(
-                "eventId" to eventId,
-                "occurredAt" to at,
-                "proposal" to proposal,
-                "actor" to staff.account,
-            ),
+        outbox.append(
+            conn,
+            UUID.fromString(proposal.proposal.id),
+            eventType,
+            now(),
+            staff,
+            mapOf("proposal" to proposal),
         )
-        conn.preparedQuery(
-            """
-            INSERT INTO operational_resilience_outbox
-                (id,event_id,aggregate_id,event_type,payload,status,created_at,updated_at)
-            VALUES (nextval('operational_resilience_outbox_seq'),$1,$2,$3,$4,'PENDING',$5,$5)
-            """.trimIndent(),
-        ).execute(
-            Tuple.of(eventId, UUID.fromString(proposal.proposal.id), eventType, payload, at.atOffset(ZoneOffset.UTC)),
-        )
-            .awaitSuspending()
     }
 
     fun decodeProposal(row: Row): ActivationProposalRecord =
         mapper.readValue(row.getString("proposal_json"), ActivationProposalRecord::class.java)
+
+    private suspend fun closeSupersededActivations(conn: SqlConnection, intent: RegimeActivationIntent) {
+        conn.preparedQuery(
+            """
+            UPDATE resilience_regime_activations
+            SET effective_until=$5
+            WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3 AND regime_id=$4
+              AND effective_from < $5
+              AND (effective_until IS NULL OR effective_until > $5)
+            """.trimIndent(),
+        ).execute(
+            scopeParams(intent.scope, intent.regimeId)
+                .addOffsetDateTime(intent.effectiveFrom.atOffset(ZoneOffset.UTC)),
+        ).awaitSuspending()
+    }
 
     private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
 
