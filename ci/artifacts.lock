@@ -93,24 +93,24 @@
     {
       "name": "helm-chart/gateway-crds-helm",
       "kind": "helm-chart",
-      "version": "v1.9.2",
+      "version": "v1.9.5",
       "repo": "docker.io/envoyproxy",
       "platforms": {
         "any": {
           "url": "oci://docker.io/envoyproxy/gateway-crds-helm",
-          "sha256": "8e22afc647f10b0c792ac2ee0180a66c65d9d11d3f2ac36eba8cb3c70197820f"
+          "sha256": "7bc3fb6f134e9d8094ad4b74297aafaec1d114314c998268b105032c1739f700"
         }
       }
     },
     {
       "name": "helm-chart/gateway-helm",
       "kind": "helm-chart",
-      "version": "v1.9.2",
+      "version": "v1.9.5",
       "repo": "docker.io/envoyproxy",
       "platforms": {
         "any": {
           "url": "oci://docker.io/envoyproxy/gateway-helm",
-          "sha256": "1079cad009e0885f6e10e5f712257d8e5fdaf911d2ceb3fa1b78632c8f29bbf9"
+          "sha256": "3bbfce55e8c9440554159029e763e27b209044105d33d68d6d99512cb4f087d2"
         }
       }
     },

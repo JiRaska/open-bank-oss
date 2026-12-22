@@ -15,3 +15,10 @@ roll the admin-ui Deployment so its optional `OPENBANK_OPTIONAL_NAMESPACES` envi
 loaded. Before the ConfigMap exists, the existing discovery scope is unchanged. Check the discovery
 snapshot is complete and the workload is visible after the rollout. When decommissioning, remove
 that ConfigMap and roll admin-ui before removing the namespace.
+
+Audit event topic, retry topics, DLQ, producer identity and audit-service consumer ACLs are
+declared for this component. Enable the audit consumer only after the topics, mTLS credentials,
+permissions, monitoring, replay procedure, and matching audit-service image are deployed and
+verified. The configured retry and DLQ retain failed records for operational recovery; neither
+Kafka acceptance nor an outbox SENT state confirms durable audit receipt. Independent receipt
+reconciliation remains a prerequisite for retention cleanup and production qualification.

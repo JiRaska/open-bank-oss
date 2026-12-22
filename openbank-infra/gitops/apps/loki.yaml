@@ -197,8 +197,8 @@ spec:
               client:
                 url: http://kube-prometheus-stack-prometheus.observability.svc:9090/api/v1/write
                 queue_config:
-                  # Small: the only producer is the endpoint-availability rule, one sample per
-                  # affected Service per minute. Sized to be unmistakably not a bulk pipe.
+                  # Small: the only producers are a few recording rules, a handful of samples
+                  # per minute. Sized to be unmistakably not a bulk pipe.
                   capacity: 2500
                   max_shards: 10
           # Single-binary needs the embedded query scheduler off.

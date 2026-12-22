@@ -1,4 +1,5 @@
 {
+  "apicurio-runtime": "apicurio",
   "presidio-analyzer": "ai-platform",
   "presidio-anonymizer": "ai-platform",
   "pyrra": "observability"

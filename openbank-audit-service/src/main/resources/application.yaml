@@ -104,9 +104,15 @@ mp:
         auto:
           offset:
             reset: earliest
-        failure-strategy: dead-letter-queue
+        failure-strategy: delayed-retry-topic
+        delayed-retry-topic:
+          topics: openbank.retry.audit.operational-resilience-events-in_retry_10000,openbank.retry.audit.operational-resilience-events-in_retry_60000,openbank.retry.audit.operational-resilience-events-in_retry_600000
+          max-retries: 25
+          timeout: 14400000
         dead-letter-queue:
           topic: openbank.dlq.audit.operational-resilience-events-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
         value:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
       context-audit-commitments-in:

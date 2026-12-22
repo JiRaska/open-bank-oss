@@ -38,13 +38,14 @@ components:
           eventId: { type: string, format: uuid }
           eventType:
             type: string
-            enum: [entity-grant.proposed, entity-grant.approved, entity-grant.revoked, bia.submit, bia.approve, RegimeActivationProposed, RegimeActivationApproved, RegimeActivationExecuted, RegimeEvaluationRecorded]
+            enum: [entity-grant.proposed, entity-grant.approved, entity-grant.revoked, bia.submit, bia.approve, arrangement.submit, arrangement.approve, arrangement.activate, arrangement.terminate, RegimeActivationProposed, RegimeActivationApproved, RegimeActivationExecuted, RegimeEvaluationRecorded]
           aggregateId: { type: string, format: uuid }
           occurredAt: { type: string, format: date-time }
           actor: { type: string, minLength: 1 }
           actorPersonId: { type: string, minLength: 1 }
           grantId: { type: string, format: uuid }
           assessmentId: { type: string, format: uuid }
+          arrangementId: { type: string, format: uuid }
           revision: { type: integer, minimum: 1 }
           entityId: { type: string, minLength: 1 }
           establishmentId: { type: string, minLength: 1 }
@@ -61,6 +62,8 @@ components:
             then: { required: [grantId] }
           - if: { properties: { eventType: { enum: [bia.submit, bia.approve] } } }
             then: { required: [assessmentId, revision, entityId, establishmentId, action] }
+          - if: { properties: { eventType: { enum: [arrangement.submit, arrangement.approve, arrangement.activate, arrangement.terminate] } } }
+            then: { required: [arrangementId, revision, entityId, establishmentId, action] }
           - if: { properties: { eventType: { enum: [RegimeActivationProposed, RegimeActivationApproved, RegimeActivationExecuted] } } }
             then: { required: [proposal] }
           - if: { properties: { eventType: { const: RegimeEvaluationRecorded } } }

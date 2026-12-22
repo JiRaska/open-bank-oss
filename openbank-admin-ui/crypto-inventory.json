@@ -14,7 +14,7 @@
   "summary": {
     "key-exchange": {
       "compliant": 0,
-      "interim-ok": 38,
+      "interim-ok": 39,
       "gap": 94,
       "unknown-default": 80
     },
@@ -1794,6 +1794,17 @@
       "category": "key-exchange",
       "kind": "jvm-default-named-groups",
       "file": "openbank-notification-service/Dockerfile.runtime",
+      "subject": "temurin-25",
+      "algorithm": "X25519MLKEM768 first, then x25519/secp256r1/...",
+      "cnsaStatus": "interim-ok",
+      "basis": "JDK default named groups (measured on Temurin 25.0.5); no service pins jdk.tls.namedGroups",
+      "acknowledged": null
+    },
+    {
+      "id": "jvm-default-named-groups:openbank-operational-resilience-service%2FDockerfile:temurin-25",
+      "category": "key-exchange",
+      "kind": "jvm-default-named-groups",
+      "file": "openbank-operational-resilience-service/Dockerfile",
       "subject": "temurin-25",
       "algorithm": "X25519MLKEM768 first, then x25519/secp256r1/...",
       "cnsaStatus": "interim-ok",
@@ -4137,11 +4148,11 @@
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%40993",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%401002",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
-      "subject": "StorageClass@993",
+      "subject": "StorageClass@1002",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS CSI StorageClass parameters.encrypted",
