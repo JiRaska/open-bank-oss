@@ -7,7 +7,7 @@
 // non-empty inventory may yield a zero.
 
 import { describe, it, expect } from 'vitest'
-import { summarisePosture, foldFindings, vexComponentsFor, coverageOf, findingsOnLiveWorkloads, type PostureInputs, type PromSample, type VexIndex } from '@/lib/security/vulnPosture'
+import { summarisePosture, foldFindings, vexComponentsFor, coverageOf, findingsExcludingRetiredReplicaSets, findingsOnLiveWorkloads, type PostureInputs, type PromSample, type VexIndex } from '@/lib/security/vulnPosture'
 import { badgeView } from '@/components/layout/VulnPostureBadge'
 
 const NOW = Date.parse('2026-12-17T12:00:00Z')
@@ -218,10 +218,41 @@ it('an unrated CVE stays open when VEX cleared it in another image, and counts a
 it('drops a report whose ReplicaSet no longer has a pod, and keeps a live Critical', () => {
   const stale = row('CVE-OLD', 'Critical', 'nginx', { resource_name: 'gradle-build-cache-57d69867dd' })
   const live = row('CVE-LIVE', 'Critical', 'pyrra')
-  const s = summarisePosture(inputs({ vulnerabilityRows: [stale, live], severityTotal: [{ metric: {}, value: 2 }] }))
+  const retired = [{ metric: { namespace: 'accounts', replicaset: 'gradle-build-cache-57d69867dd' }, value: 0 }]
+  const s = summarisePosture(inputs({ vulnerabilityRows: [stale, live], retiredReplicaSets: retired, severityTotal: [{ metric: {}, value: 2 }] }))
   expect(s.counts).toEqual({ critical: 1, high: 0, medium: 0 })
-  expect(findingsOnLiveWorkloads([stale, live], OWNERS, RUNNING).map(r => r.metric.vuln_id)).toEqual(['CVE-LIVE'])
-  expect(findingsOnLiveWorkloads([stale, live], []).map(r => r.metric.vuln_id)).toEqual(['CVE-OLD', 'CVE-LIVE'])
+  expect(findingsExcludingRetiredReplicaSets([stale, live], OWNERS, retired).map(r => r.metric.vuln_id)).toEqual(['CVE-LIVE'])
+  expect(findingsExcludingRetiredReplicaSets([stale, live], [], retired).map(r => r.metric.vuln_id)).toEqual(['CVE-OLD', 'CVE-LIVE'])
+  expect(summarisePosture(inputs({ vulnerabilityRows: [stale, live], severityTotal: [{ metric: {}, value: 2 }] })).counts)
+    .toEqual({ critical: 2, high: 0, medium: 0 })
+})
+
+it('vetoes zero-replica retirement when the same ReplicaSet still owns a pod', () => {
+  const contradictory = row('CVE-RETIREMENT-RACE', 'Critical', 'pyrra', { resource_name: 'pyrra-abc' })
+  const observedRetired = [{ metric: { namespace: 'accounts', replicaset: 'pyrra-abc' }, value: 0 }]
+  const matchingPod: PromSample = {
+    metric: { namespace: 'accounts', pod: 'pyrra-abc-new', owner_kind: 'ReplicaSet',
+      owner_name: 'pyrra-abc', owner_is_controller: 'true' }, value: 1,
+  }
+  expect(findingsExcludingRetiredReplicaSets([contradictory], OWNERS, observedRetired)).toEqual([])
+  expect(findingsExcludingRetiredReplicaSets([contradictory], [...OWNERS, matchingPod], observedRetired))
+    .toEqual([contradictory])
+})
+
+it('retains a standalone Pod and a ReplicaSet with incomplete owner attribution', () => {
+  const bare = row('CVE-BARE', 'Critical', 'bare', { resource_kind: 'Pod', resource_name: 'bare-pod' })
+  const unknownOwner = row('CVE-UNKNOWN-OWNER', 'Critical', 'other', { resource_name: 'other-rs' })
+  const current = row('CVE-CURRENT', 'Critical')
+  const rows = [bare, unknownOwner, current]
+  const retired = [{ metric: { namespace: 'accounts', replicaset: 'acc-abc' }, value: 0 }]
+  expect(findingsExcludingRetiredReplicaSets(rows, OWNERS, retired)).toEqual(rows)
+  expect(findingsExcludingRetiredReplicaSets(rows, OWNERS, null)).toEqual(rows)
+  const s = summarisePosture(inputs({
+    vulnerabilityRows: rows, retiredReplicaSets: retired,
+    runningContainers: [...RUNNING, { metric: { namespace: 'accounts', pod: 'bare-pod', container: 'app' }, value: 1 }],
+    reportKeys: [...REPORTS, { metric: { namespace: 'accounts', resource_kind: 'Pod', resource_name: 'bare-pod', container_name: 'app' }, value: 1 }],
+  }))
+  expect(s).toMatchObject({ state: 'ok', counts: { critical: 3 } })
 })
 
 it('keeps a Critical on a running Pod that has no controller owner series', () => {

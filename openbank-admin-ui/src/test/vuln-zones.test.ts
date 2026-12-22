@@ -37,7 +37,7 @@ describe('vulnerability zones', () => {
     expect(z.internet).toMatchObject({ counts: { critical: 1, high: 0 }, kev: 1, running: 1, scanned: 1 })
     expect(z.vault).toMatchObject({ counts: { critical: 0, high: 1 }, kev: 1, running: 1, scanned: 0 })
     expect(s.unplaced).toMatchObject({ id: 'unplaced', counts: { critical: 1 }, running: 1, scanned: 0 })
-    const stale = summariseZones({ ...inputs, vulnerabilityRows: [...inputs.vulnerabilityRows, vuln('CVE-OLD', 'ReplicaSet', 'gone-5d9f7c8b6d')] }, VEX, new Set(['CVE-1']), ix)!
+    const stale = summariseZones({ ...inputs, retiredReplicaSets: [{ metric: { namespace: 'a', replicaset: 'gone-5d9f7c8b6d' }, value: 0 }], vulnerabilityRows: [...inputs.vulnerabilityRows, vuln('CVE-OLD', 'ReplicaSet', 'gone-5d9f7c8b6d')] }, VEX, new Set(['CVE-1']), ix)!
     expect(stale.unplaced).toMatchObject({ counts: { critical: 1 } })
     expect(stale.zones.find(z => z.id === 'internet')!.counts.critical).toBe(1)
   })
