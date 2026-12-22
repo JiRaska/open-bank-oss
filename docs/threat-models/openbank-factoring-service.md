@@ -6,7 +6,7 @@ Synthetic factoring facilities, debtor limits, receivables, cash allocations and
 
 ## Trust boundaries and controls
 
-- Quarkus OIDC verifies Keycloak bearer tokens in `%prod`. Staff roles provide the coarse gate; the OPA sidecar provides per-action authorization and denies machine identities on every write. OPA errors are 503 and policy denials 403, never fail-open.
+- Quarkus OIDC verifies Keycloak bearer tokens in `%prod`. Tokens must carry audience `openbank-factoring-service` (`quarkus.oidc.token.audience`); the admin-ui client receives that audience from the staff realm mapper `factoring-audience`. Staff roles provide the coarse gate; the OPA sidecar provides per-action authorization and denies machine identities on every write. OPA errors are 503 and policy denials 403, never fail-open.
 - Verification and approval require different authenticated subjects. Database advisory locks plus optimistic locking protect concurrent funding; a database reservation binds every idempotency key to its request fingerprint.
 - Flyway owns the schema. Hibernate neither changes nor validates it at startup (`strategy: none`); the PostgreSQL tests are what catches a mismatch. Append-only events are enforced by a database trigger.
 - A durable accounting operation stores the immutable ledger identity before any remote call. A Temporal `FactoringReceivableWorkflow` receives post-commit state and accounting signals; only its activities call the ledger and Transaction services. PostgreSQL remains authoritative for business state and commands, while Temporal stores orchestration history and journal IDs. Remote calls run outside factoring database transactions; a saved journal id prevents a second journal after a record-only outage. Stable keys make exact replay safe, but the two remote services and factoring do not share an atomic transaction. A database dispatcher re-signals PENDING/POSTED operations after restarts or a lost signal, at growing intervals up to ten minutes per operation and pod, and a workflow run ends after 1,000 signals once its inbox is empty, so a long outage does not reach the number of signals Temporal accepts per run; this is recovery, not a transactional outbox. A blocking-JPA `pg_try_advisory_xact_lock` serializes dispatch across replicas and is released on commit/rollback; the reactive `PostgresClusterLock` is deliberately not used. Business-terminal state does not close the Temporal inbox and signal-with-start uses `USE_EXISTING` for a running workflow.
@@ -21,20 +21,20 @@ Synthetic factoring facilities, debtor limits, receivables, cash allocations and
 - Only a human `ROLE_OPERATOR` or `ROLE_ADMIN` may retry a deterministic `FAILED` operation. The idempotent command preserves operation, transaction, journal and idempotency identities, writes `ACCOUNTING_RETRY_REQUESTED` with the actor and emits no direct accounting HTTP call. PENDING/POSTED/RECORDED retry attempts conflict; replaying RECORDED funding/allocation emits no new Temporal signal.
 - Dedicated `openbank-factoring` client credentials are held only in a Kubernetes Secret. The caller may create/read ledger journals and record CREDIT/DEBIT projections, never reverse journals. Synthetic classification requires a verified allowlisted service-account identity, not an untrusted header alone.
 - The AI intake endpoint returns an offline abstention. It neither reads documents nor changes domain state; a future model output is untrusted input requiring provenance, malware scanning and human acceptance.
-- Kubernetes uses non-root containers, read-only root filesystems, explicit resources, health probes and a ClusterIP without public Ingress. NetworkPolicy allows only same-namespace application traffic and management scraping.
+- Kubernetes uses non-root containers, read-only root filesystems, explicit resources, health probes and a ClusterIP without public Ingress. The generated ingress NetworkPolicy admits same-namespace pods, namespace `admin-ui` on TCP 8160, namespace `observability` on TCP 8085, and namespace `security-scanner` on TCP 8085.
 
 ## STRIDE
 
 | Category | Threat | Control |
 |---|---|---|
-| Spoofing | A machine or another client acts as staff | Verified bearer token, staff roles; OPA policy denies machine identities on writes (`factoring_rest_ext.rego`) |
+| Spoofing | A machine or another client acts as staff | Verified bearer token with audience `openbank-factoring-service`, staff roles; OPA policy denies machine identities on writes (`factoring_rest_ext.rego`) |
 | Tampering | Two attempts or a changed amount alter the books | Row locks, request fingerprint per key, stable journal identity |
 | Repudiation | Someone denies an approval or recourse | Append-only events with the authenticated person |
 | Information disclosure | Receivable data leaks | Staff roles, no public ingress, synthetic data only; the manifest calls ledger and transaction-service over mTLS |
 | Denial of service | Failing postings fill the dispatcher | Final refusals leave the queue; 20 stuck retries can still delay others |
 | Elevation of privilege | One person funds their own invoice | A different person must approve than verified |
 
-Open: tokens are not yet checked for an audience, because the realm issues none for this service.
+Tokens are checked for audience `openbank-factoring-service`. `application.yaml` declares `quarkus.oidc.token.audience`, and the staff realm mapper `factoring-audience` issues that audience.
 
 ## Residual risks / non-production limits
 

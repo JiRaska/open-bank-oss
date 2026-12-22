@@ -43,6 +43,8 @@ dependencies {
     // TraceContract: assert the observable distributed shape of a real operation (Test Intelligence
     // `trace` evidence) without exporting trace ids, attribute values or payloads.
     testImplementation(project(":openbank-libs-testing"))
+    // Shared country-pack conformance fixture (ADR-0380 C5).
+    testImplementation(testFixtures(project(":openbank-libs-market")))
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.quarkus.test.security.oidc)
     testImplementation("io.quarkus:quarkus-junit5-mockito")

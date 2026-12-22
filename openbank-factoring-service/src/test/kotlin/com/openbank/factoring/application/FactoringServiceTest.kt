@@ -3,6 +3,7 @@ package com.openbank.factoring.application
 
 import com.openbank.factoring.application.port.out.CommandReservation
 import com.openbank.factoring.application.port.out.FactoringStore
+import com.openbank.factoring.domain.model.AccountingKind
 import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.DebtorLimit
@@ -130,7 +131,7 @@ class FactoringServiceTest {
         val receipt = service.receiveCash("bank-payment-1", Money.czk("30000"), "carol", "r")
         val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "a")
         assertEquals(Money.czk("30000"), allocation.amount)
-        service.completeAccounting(allocation.id, java.util.UUID.randomUUID().toString(), allocation.id)
+        service.completeFixtureAccounting(allocation.id)
         assertEquals(Money.ZERO, store.receipt(receipt.id)!!.unallocated)
         service.creditNote(invoice.id, Money.czk("10000"), "carol", "c")
         assertEquals(Money.czk("70000"), service.receivable(invoice.id).outstandingValue)
@@ -146,7 +147,7 @@ class FactoringServiceTest {
 
     private fun completePending() {
         val operation = store.pendingAccounting().single()
-        service.completeAccounting(operation.id, java.util.UUID.randomUUID().toString(), null)
+        service.completeFixtureAccounting(operation.id, hasCustomerSide = operation.kind != AccountingKind.CREDIT_NOTE)
     }
 
     private fun fundInvoice(facilityId: String, invoiceNumber: String, amount: String, prefix: String): Receivable {
@@ -162,11 +163,7 @@ class FactoringServiceTest {
         service.verify(invoice.id, "alice", "$prefix-verify")
         service.approve(invoice.id, "bob", "$prefix-approve")
         service.fund(invoice.id, "carol", "$prefix-fund")
-        service.completeAccounting(
-            invoice.id,
-            java.util.UUID.randomUUID().toString(),
-            java.util.UUID.randomUUID().toString(),
-        )
+        service.completeFixtureAccounting(invoice.id)
         return service.receivable(invoice.id)
     }
 }

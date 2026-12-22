@@ -147,3 +147,7 @@ Deklarovanými volajícími jsou pension-service a sdd-service; ani jeden nemá 
 ## Generování IBAN (#16748)
 
 Generované IBANy berou kontrolní číslice ISO 7064 ze sdíleného `IbanCheckDigits.build` v libs-domain, který výsledek znovu ověří přes `Iban`. Výstup se nemění; oprava specifikace v libs-domain se nyní projeví u každého nového účtu.
+
+## Shoda country-packu (ADR-0380 C5)
+
+`CountryPackConformanceTest` používá sdílenou testovací fixture z `openbank-libs-market` přes Gradle `java-test-fixtures`. Kanonický snapshot parsuje produkčním parserem `CountryPackSnapshots` a ověřuje typovaný manifest i governed digest obálky. Jde výhradně o testovací kontrolu shody; nepřidává žádný runtime endpoint ani aktivační cestu účtu.

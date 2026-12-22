@@ -166,7 +166,9 @@ class FactoringAccountingSafetyTest {
         val invoice = funded()
         val funding = requireNotNull(service.accounting(invoice.id))
         service.failAccounting(invoice.id, "late")
-        service.journalPosted(invoice.id, "other", funding.transactionId)
+        assertThrows<FactoringConflictException> {
+            service.journalPosted(invoice.id, UUID.randomUUID().toString(), funding.transactionId)
+        }
         assertEquals(funding, service.accounting(invoice.id))
     }
 
@@ -183,7 +185,10 @@ class FactoringAccountingSafetyTest {
         val invoice = funded()
         val receipt = service.receiveCash("pay", Money.czk("40000"), "carol", "r")
         val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "allocate")
-        assertThrows<FactoringConflictException> { service.completeAccounting(allocation.id, "journal", null) }
+        val journalId = UUID.randomUUID().toString()
+        val operation = requireNotNull(service.accounting(allocation.id))
+        service.journalPosted(allocation.id, journalId, operation.transactionId)
+        assertThrows<FactoringConflictException> { service.completeAccounting(allocation.id, journalId, null) }
         assertEquals(Money.ZERO, service.receivable(invoice.id).collectedAmount)
     }
 
@@ -192,8 +197,48 @@ class FactoringAccountingSafetyTest {
         val invoice = funded()
         val receipt = service.receiveCash("pay", Money.czk("40000"), "carol", "r")
         val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "allocate")
-        repeat(2) { service.completeAccounting(allocation.id, "journal", "record") }
+        val journalId = UUID.randomUUID().toString()
+        val operation = requireNotNull(service.accounting(allocation.id))
+        service.journalPosted(allocation.id, journalId, operation.transactionId)
+        repeat(2) { service.completeAccounting(allocation.id, journalId, operation.transactionId) }
         assertEquals(Money.czk("40000"), service.receivable(invoice.id).collectedAmount)
+        assertEquals(Money.czk("40000"), service.receipt(receipt.id).allocatedAmount)
+    }
+
+    @Test
+    fun `completion requires exact durable journal and record proofs and cannot reopen a stopped allocation`() {
+        val invoice = funded()
+        val receipt = service.receiveCash("pay", Money.czk("40000"), "carol", "r")
+        val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "allocate")
+        val operation = requireNotNull(service.accounting(allocation.id))
+        val journal = UUID.randomUUID().toString()
+
+        assertThrows<FactoringConflictException> {
+            service.completeAccounting(operation.id, journal, operation.transactionId)
+        }
+        service.journalPosted(operation.id, journal, operation.transactionId)
+        assertThrows<FactoringConflictException> {
+            service.completeAccounting(operation.id, UUID.randomUUID().toString(), operation.transactionId)
+        }
+        assertThrows<FactoringConflictException> {
+            service.completeAccounting(operation.id, journal, UUID.randomUUID().toString())
+        }
+        service.failAccounting(operation.id, "projection unknown")
+        val stopped = service.accounting(operation.id)
+        assertThrows<FactoringConflictException> {
+            service.completeAccounting(operation.id, journal, operation.transactionId)
+        }
+        assertEquals(stopped, service.accounting(operation.id))
+        assertEquals(Money.ZERO, service.receivable(invoice.id).collectedAmount)
+        assertEquals(Money.ZERO, service.receipt(receipt.id).allocatedAmount)
+
+        service.retryAccounting(operation.id, "operator", "retry-after-reconcile")
+        service.completeAccounting(operation.id, journal, operation.transactionId)
+        assertEquals(Money.czk("40000"), service.receivable(invoice.id).collectedAmount)
+        assertEquals(Money.czk("40000"), service.receipt(receipt.id).allocatedAmount)
+        assertThrows<FactoringConflictException> {
+            service.completeAccounting(operation.id, journal, UUID.randomUUID().toString())
+        }
         assertEquals(Money.czk("40000"), service.receipt(receipt.id).allocatedAmount)
     }
 
@@ -253,11 +298,12 @@ class FactoringAccountingSafetyTest {
         val operation: AccountingOperation = store.pendingAccounting().single()
         val receivable = service.receivable(operation.receivableId)
         val facility = requireNotNull(store.facility(receivable.facilityId))
-        FactoringJournalFactory.journal(operation, receivable, facility, config).lines.forEach { line ->
+        val journal = FactoringJournalFactory.journal(operation, receivable, facility, config)
+        journal.lines.forEach { line ->
             val signed = if (line.side == "CREDIT") line.amount else line.amount.negate()
             balances.merge(accountName(line), signed, BigDecimal::add)
         }
-        service.completeAccounting(operation.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeFixtureAccounting(operation.id, hasCustomerSide = journal.lines.any { it.subAccountId != null })
     }
 
     private fun accountName(line: FactoringJournalLine) = when {

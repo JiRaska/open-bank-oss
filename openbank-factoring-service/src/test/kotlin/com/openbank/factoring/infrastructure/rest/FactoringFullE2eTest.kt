@@ -2,6 +2,8 @@
 package com.openbank.factoring.infrastructure.rest
 
 import com.openbank.factoring.application.FactoringService
+import com.openbank.factoring.application.completeFixtureAccounting
+import com.openbank.factoring.domain.model.AccountingKind
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -95,7 +97,7 @@ class FactoringFullE2eTest {
             .statusCode(200).body("status", equalTo("FUNDING_PENDING")).body("fundedAmount", equalTo("80000.00"))
         postJson("/receivables/$receivableId/funding", "e2e-fund-$seed", "{}")
             .statusCode(200).body("id", equalTo(receivableId)).body("fundedAmount", equalTo("80000.00"))
-        service.completeAccounting(receivableId, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeFixtureAccounting(receivableId)
     }
 
     @Test
@@ -112,7 +114,7 @@ class FactoringFullE2eTest {
             "e2e-allocation-$seed",
             """{"receivableId":"$receivableId"}""",
         ).statusCode(200).body("amount", equalTo("30000.00")).extract().path<String>("id")
-            .let { service.completeAccounting(it, UUID.randomUUID().toString(), it) }
+            .let { service.completeFixtureAccounting(it) }
         given().get("/receipts/$receiptId").then().statusCode(200)
             .body("allocatedAmount", equalTo("30000.00")).body("unallocated", equalTo("0.00"))
     }
@@ -185,7 +187,7 @@ class FactoringFullE2eTest {
             .body("availableAdvance", equalTo("40000.00"))
         postJson("/receivables/$secondReceivableId/funding", "e2e-fund-second-$seed", "{}")
             .statusCode(200).body("status", equalTo("FUNDING_PENDING")).body("fundedAmount", equalTo("40000.00"))
-        service.completeAccounting(secondReceivableId, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeFixtureAccounting(secondReceivableId)
         val partialReceiptId = postJson(
             "/receipts",
             "e2e-partial-receipt-second-$seed",
@@ -196,7 +198,7 @@ class FactoringFullE2eTest {
             "e2e-partial-allocation-second-$seed",
             """{"receivableId":"$secondReceivableId"}""",
         ).statusCode(200).body("amount", equalTo("20000.00")).extract().path<String>("id")
-            .let { service.completeAccounting(it, UUID.randomUUID().toString(), it) }
+            .let { service.completeFixtureAccounting(it) }
         given().get("/receivables/$secondReceivableId").then().statusCode(200)
             .body("status", equalTo("FUNDED"))
             .body("outstandingValue", equalTo("30000.00"))
@@ -217,7 +219,7 @@ class FactoringFullE2eTest {
             "e2e-final-allocation-second-$seed",
             """{"receivableId":"$secondReceivableId"}""",
         ).statusCode(200).body("amount", equalTo("30000.00")).extract().path<String>("id")
-            .let { service.completeAccounting(it, UUID.randomUUID().toString(), it) }
+            .let { service.completeFixtureAccounting(it) }
         given().get("/receipts/$finalReceiptId").then().statusCode(200)
             .body("allocatedAmount", equalTo("30000.00")).body("unallocated", equalTo("10000.00"))
         given().get("/receivables/$secondReceivableId").then().statusCode(200)
@@ -248,7 +250,7 @@ class FactoringFullE2eTest {
 
     private fun completePending(receivableId: String) {
         val operation = store.pendingAccounting().single { it.receivableId == receivableId }
-        service.completeAccounting(operation.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeFixtureAccounting(operation.id, hasCustomerSide = operation.kind != AccountingKind.CREDIT_NOTE)
     }
 
     private fun postJson(path: String, key: String, body: String) = given().contentType(ContentType.JSON)

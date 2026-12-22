@@ -78,6 +78,19 @@ Residual: the dry run does not model an exact-operation replay or a retained com
 (both keyed by an operation id the dry run does not take), and it reads the revision's current
 state even for a past `evaluationTime`.
 
+## Canonical country-pack manifests
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| T14 | A grant names an arbitrary digest or a digest approved for another market scope | `approve_passport_grant` and the permit-insert fence require an approved manifest whose bank, establishment, host, mode, offering, channel, segment and digest all match exactly. | `CountryPackGrantAdmissionIT`, `CountryPackManifestIT`, V30 `approved_country_pack_scope` |
+| T15 | A maker approves their own manifest or an approved snapshot is edited | Manifest approval requires a distinct actor; the V29 trigger rejects every update or deletion after approval. | `CountryPackManifestIT`, V29 `preserve_approved_country_pack` |
+| T16 | Serialization differences, Unicode normalization or a second hash family change the approved identity | The pack-set digest is the ADR-0394 D7 `GovernedArtifact` `envelopeHash` under `governed-rfc8785-v1`; every pack reference lives in the payload (covered by `contentHash`) and names the referenced artefact's `envelopeHash`. A pack id may appear once per manifest. An independent Python/hashlib golden pins the result; Unicode is not normalized. | `CountryPackManifestTest` |
+| T18 | An expired or not-yet-effective approved pack still admits | `effective_from`/`effective_until` are columns copied from the envelope at insert, immutable under the V29 trigger, and `approved_country_pack_scope` requires the instant inside `[effective_from, effective_until)` for grant proposal, grant approval, permit insert, first consumption and the admission simulator. | `CountryPackConsumptionMigrationTest` |
+| T17 | A corrupt or historically unreadable snapshot activates a grant | Approval reads fail closed on non-canonical or altered snapshots; SQL activation requires a persisted approved exact-scope row. | `CountryPackManifestIT`, V30 permit fence |
+| T19 | An unsigned manifest, a signature made by an untrusted key, or an unknown pack reference reaches approval | Proposal and approval call `CountryPackAdmission`: real Ed25519 verification of the UTF-8 governed envelopeHash uses only the configured trusted public key, and every exact id/version/envelopeHash tuple must resolve in the domain-owned registry. Missing trust or registry configuration fails closed. V29 requires the verified signature and registry evidence at approval and SQL admission; it is not a substitute for the JCA check. | `CountryPackAdmissionTest`, `CountryPackManifestIT` |
+
+Residual: deployments must provision the publish public key and exact domain-pack registry; without either, new proposals fail closed. Pack activation remains outside this slice.
+
 ## ML-DSA-87 half of product IR revision signatures (ADR-0403 D5)
 
 `publish-ir` can add an ML-DSA-87 signature next to the classical IR revision signature

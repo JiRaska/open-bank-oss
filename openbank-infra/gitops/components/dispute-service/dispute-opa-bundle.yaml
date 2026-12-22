@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: dispute-service
     app.kubernetes.io/part-of: dispute
   annotations:
-    openbank.tech/policy-checksum: "38f566805bae6916"
+    openbank.tech/policy-checksum: "ea8d1f3923d82a47"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2226,10 +2226,6 @@ data:
       - openbank-sanctions-service             # ADR-0116: real feed screening; four-eyes wired (issue #938 follow-up) on
                                                 # sanctions.clear (deciding a screening hit) — the highest-risk action in this
                                                 # service, since a wrongly-cleared true positive is a real sanctions violation.
-      - openbank-factoring-service             # Sandbox proof of concept, synthetic data only: posts balanced journals (advance, fee,
-                                                # collection, credit note, recourse, reserve release) to the ledger. Threat model:
-                                                # docs/threat-models/openbank-factoring-service.md. Four eyes: the domain itself
-                                                # refuses an approver who also verified the receivable.
       - openbank-vop-service                   # ADR-0171: Verification of Payee (IPR Art. 5c) — sits on the pre-execution path of
                                                 # every euro credit transfer. Money-path for the same reason sca/consent/fraud are:
                                                 # it gates money movement without moving money itself.

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: transaction-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "7f67f024b00e3800"
+    openbank.tech/policy-checksum: "2bd105fa0540fc44"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1259,7 +1259,7 @@ data:
     #   interest-service RecordOnlyTransactionClient (#17822) capitalization journals  transaction.record
     #   billing-service  RecordOnlyTransactionClient (#17823) fee journals             transaction.record
     #   factoring        TransactionClient      advance credits, collection debits     transaction.record
-    #     (factoring has no component in this tree yet; its identity is admitted by name all the same)
+    #     (openbank-factoring-service is in this tree; this slice keeps it off money_path_services)
     # settlement-service is deliberately NOT granted (deferred to #17837): its single journal carries
     # two customer pockets (payer DEBIT, payee CREDIT) under one transactionId, which record-only's
     # one-id-per-record rule cannot express until a per-leg id scheme exists.
@@ -2293,10 +2293,6 @@ data:
       - openbank-sanctions-service             # ADR-0116: real feed screening; four-eyes wired (issue #938 follow-up) on
                                                 # sanctions.clear (deciding a screening hit) — the highest-risk action in this
                                                 # service, since a wrongly-cleared true positive is a real sanctions violation.
-      - openbank-factoring-service             # Sandbox proof of concept, synthetic data only: posts balanced journals (advance, fee,
-                                                # collection, credit note, recourse, reserve release) to the ledger. Threat model:
-                                                # docs/threat-models/openbank-factoring-service.md. Four eyes: the domain itself
-                                                # refuses an approver who also verified the receivable.
       - openbank-vop-service                   # ADR-0171: Verification of Payee (IPR Art. 5c) — sits on the pre-execution path of
                                                 # every euro credit transfer. Money-path for the same reason sca/consent/fraud are:
                                                 # it gates money movement without moving money itself.

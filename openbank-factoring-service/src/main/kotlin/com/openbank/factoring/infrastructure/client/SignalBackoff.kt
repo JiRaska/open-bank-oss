@@ -24,8 +24,8 @@ class SignalBackoff(private val clock: Clock = Clock.systemUTC()) {
         return pending.filter { operation -> attempts[operation.id]?.let { !it.next.isAfter(now) } ?: true }
     }
 
-    /** Called only after a signal was accepted, so a failed one is repeated at once. */
-    fun signalled(operationId: String) {
+    /** Called after any completed signal attempt, including a failed one, to leave room for other work. */
+    fun attempted(operationId: String) {
         attempts.compute(operationId) { _, previous ->
             val delay = previous?.delay?.multipliedBy(2)?.coerceAtMost(LONGEST) ?: FIRST
             Attempt(clock.instant() + delay, delay)

@@ -4108,6 +4108,25 @@ gates:
       bash .github/scripts/spot-kill-retry.sh --self-test
       python3 .github/scripts/test_retry_job_inventory.py
 
+  # Both subjects act only when something already went wrong (an ETXTBSY container start, a re-run
+  # that turned green), so nothing else on a PR would notice them breaking.
+  - id: service-build-retry-selftest
+    name: "Service build retry fits the job limit and never hides a test failure; the flake recorder checks out what it reads (enforced)"
+    group: registry
+    mode: enforced
+    selftest_exempt: >-
+      is-a-test-suite — the run: below IS the self-test. It drives the real wrapper against a stub
+      build and asserts exit code, attempt count and message for each accept and refuse case, and
+      removes the checkout entry whose absence broke the flake recorder.
+    budget_seconds: 45   # no network; ~8s observed, most of it real sleeps that measure an attempt
+    rationale: "A retry that did not fit the 45-minute job limit ended the job as cancelled, so its caller got no result; a retry after a mixed failure could turn a genuine test failure green."
+    review_after: "2027-06-19"
+    min_subjects: 18
+    run: |
+      set -e
+      bash .github/scripts/retry-testcontainers-ebusy.sh --self-test
+      python3 .github/scripts/test-rerun-flake-artifact.py
+
   - id: dast-zap-coverage-selftest
     name: "DAST coverage verdict tells a scan from a non-scan (issue #12097, enforced)"
     group: registry

@@ -29,6 +29,18 @@ obě cesty zápisu a jejich uloženou syntetickou klasifikaci a kontroluje odmí
 neověřeného požadavku na syntetický žurnál. Identita Transaction platí pouze v testovací
 fixture. Úloha nezveřejňuje výsledky ověření do Pact Brokeru.
 
+Za běhu má klient `openbank-transaction` metodou omezený relay syntetické klasifikace na
+`POST /api/v1/journals/synthetic` a `POST /api/v1/journals/booked`; běžná cesta zápisu
+žurnálu tuto klasifikaci pro tohoto klienta nepřebírá. Pro jiné volající mohou existovat další
+úzce omezené relaye. Syntetická cesta zachovává `ROLE_API` nebo `ROLE_OPERATOR` a `ledger.create`;
+cesta booked zachovává `ROLE_API`, `ledger.create` a kontrolu identity workloadu Transaction.
+Tento relay je ve výchozím stavu vypnutý. Jeho zapnutí přes
+`OPENBANK_SYNTHETIC_TRANSFER_RELAY_ENABLED` vyžaduje také přesnou dvojici
+`OPENBANK_SYNTHETIC_TRANSFER_SOURCE_ACCOUNT_ID` a `OPENBANK_SYNTHETIC_TRANSFER_TARGET_ACCOUNT_ID`.
+Syntetický žurnál smí obsahovat pouze tyto dva účty, jeden debit a jeden kredit a částku
+0,01 CZK v původní i základní měně. Běžné zaúčtování (`synthetic: false`, bez hlavičky taintu) zůstává
+beze změny.
+
 ## Endpointy
 
 | Cesta | Port | Účel |

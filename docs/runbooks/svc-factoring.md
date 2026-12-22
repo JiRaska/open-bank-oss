@@ -58,6 +58,7 @@ triaging an incident that starts on `factoring`.
 - **Mechanism (after enablement):** CNPG continuous WAL + base backups → PITR.
 - **Restore:** create a `Cluster` with `bootstrap.recovery` pointing at the backup object store; CNPG replays WAL to the target time. See runbook 0003 (PG major upgrade) for the cluster-recreate mechanics.
 - **Verify:** `kubectl cnpg status <db>-rw -n <ns>` shows the recovered cluster Healthy and the `*-app` secret regenerated.
+- **Factoring-specific recovery:** follow the [backup and recovery runbook](factoring-backup-recovery.md) for staged backup rollout, restore evidence and reconciliation before resuming the accounting worker.
 
 > RPO/RTO above are documented targets. They become **Bank-grade** (prod-readiness
 > C6=3) only once a restore/failover drill has actually been rehearsed and attested

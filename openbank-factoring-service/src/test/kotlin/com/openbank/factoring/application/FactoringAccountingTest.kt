@@ -69,6 +69,7 @@ class FactoringAccountingTest {
 
         val journalId = UUID.randomUUID().toString()
         val transactionId = store.accountingFor("FUNDING", invoice.id)!!.transactionId
+        service.journalPosted(invoice.id, journalId, transactionId)
         service.completeAccounting(invoice.id, journalId, transactionId)
         assertEquals(ReceivableStatus.FUNDED, service.receivable(invoice.id).status)
         assertEquals(journalId, service.receivable(invoice.id).fundingJournalId)
@@ -137,14 +138,16 @@ class FactoringAccountingTest {
         service.verify(invoice.id, "alice", "v")
         service.approve(invoice.id, "bob", "a")
         service.fund(invoice.id, "carol", "fund")
-        service.completeAccounting(invoice.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeFixtureAccounting(invoice.id)
         val receipt = service.receiveCash("payment", Money.czk("100000"), "carol", "r")
         val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "alloc")
         assertEquals(AccountingStatus.PENDING, store.accounting(allocation.id)?.status)
         assertEquals(Money.czk("100000"), service.receipt(receipt.id).unallocated)
 
         val journalId = UUID.randomUUID().toString()
-        service.completeAccounting(allocation.id, journalId, allocation.id)
+        val transactionId = requireNotNull(store.accounting(allocation.id)).transactionId
+        service.journalPosted(allocation.id, journalId, transactionId)
+        service.completeAccounting(allocation.id, journalId, transactionId)
         assertEquals(Money.ZERO, service.receipt(receipt.id).unallocated)
         assertEquals(ReceivableStatus.SETTLED, service.receivable(invoice.id).status)
         assertNotNull(store.accounting(allocation.id)?.journalId)

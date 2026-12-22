@@ -2,6 +2,7 @@
 package com.openbank.factoring.infrastructure.persistence
 
 import com.openbank.factoring.application.FactoringService
+import com.openbank.factoring.application.completeFixtureAccounting
 import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.infrastructure.rest.FactoringPostgresResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -53,7 +54,7 @@ class FactoringTimestampIT {
         service.approve(invoice.id, "bob", "timestamp-approve-$seed")
         service.fund(invoice.id, "bob", "timestamp-fund-$seed")
         val accountingCreatedAt = timestamp("factoring_accounting_operations", invoice.id, "created_at")
-        service.completeAccounting(invoice.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeFixtureAccounting(invoice.id)
         assertEquals(
             accountingCreatedAt,
             timestamp("factoring_accounting_operations", invoice.id, "created_at"),
@@ -68,7 +69,7 @@ class FactoringTimestampIT {
         val receivedAt = timestamp("factoring_receipts", receipt.id, "received_at")
         val allocation = service.allocateReceipt(receipt.id, invoice.id, "bank", "timestamp-allocation-$seed")
         val allocationCreatedAt = timestamp("factoring_allocations", allocation.id, "created_at")
-        service.completeAccounting(allocation.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeFixtureAccounting(allocation.id)
 
         assertEquals(receivedAt, timestamp("factoring_receipts", receipt.id, "received_at"))
         assertEquals(allocationCreatedAt, timestamp("factoring_allocations", allocation.id, "created_at"))

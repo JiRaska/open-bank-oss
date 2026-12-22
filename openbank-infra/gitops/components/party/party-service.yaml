@@ -22,7 +22,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-party-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "530f60c9b88b502c"
+        openbank.tech/policy-checksum: "b5c3a0a92cafbbeb"
       labels:
         app.kubernetes.io/name: party-service
         app.kubernetes.io/part-of: party

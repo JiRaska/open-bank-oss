@@ -211,3 +211,7 @@ Operátorský chat bez nástrojů má prostor nejvýše 2 048 výstupních token
 - Zámek starší než 10 minut se považuje za opuštěný a lze jej převzít (viz Provoz).
 
 `409` se vrací také tehdy, když návrh není SCHVÁLENÝ nebo není `security-finding`. Autentizovaný subjekt, který nález vložil (`POST /api/v1/redteam-findings`), se ukládá jako `metadata.emitted_by`; tentýž subjekt nemůže návrh schválit ani zamítnout na `/api/v1/proposals/{id}/decision` (`409`, oddělení povinností).
+
+### Podklady pro posouzení provozní odolnosti
+
+`GET /agent/resilience/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/evaluations/{evaluationId}` je ve výchozím stavu vypnutý (`openbank.agent.resilience-evidence.enabled=false`) a dokud je vypnutý, vrací `404`. Zapnutí stále závisí na službě provozní odolnosti z #20099 a #20100. Po zapnutí čte uložené vyhodnocení regulatorních režimů z této služby. Volání je dostupné rolím compliance a risk. Cílová služba ověřuje oprávnění volajícího pro danou entitu, pobočku a smluvní vztah. Agentní služba odmítne odpověď s jiným rozsahem nebo identifikátorem. Endpoint vrací deterministický výsledek zdrojové služby bez modelové inference.

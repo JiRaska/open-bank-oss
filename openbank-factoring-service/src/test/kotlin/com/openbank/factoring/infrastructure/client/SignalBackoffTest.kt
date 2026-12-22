@@ -30,7 +30,7 @@ class SignalBackoffTest {
         repeat((Duration.ofDays(1).toSeconds() / 2).toInt()) {
             backoff.due(listOf(first)).forEach {
                 signals++
-                backoff.signalled(it.id)
+                backoff.attempted(it.id)
             }
             now = now.plusSeconds(2)
         }
@@ -39,14 +39,17 @@ class SignalBackoffTest {
     }
 
     @Test
-    fun `a signal that was not accepted is due again at once`() {
+    fun `a failed signal remains retryable after its delay`() {
         assertEquals(listOf(first), backoff.due(listOf(first)))
+        backoff.attempted(first.id)
+        assertTrue(backoff.due(listOf(first)).isEmpty())
+        now = now.plusSeconds(2)
         assertEquals(listOf(first), backoff.due(listOf(first)))
     }
 
     @Test
     fun `waiting for one operation does not delay another, and a finished one starts afresh`() {
-        backoff.signalled(first.id)
+        backoff.attempted(first.id)
         val second = operation("second")
         assertEquals(listOf(second), backoff.due(listOf(first, second)))
 

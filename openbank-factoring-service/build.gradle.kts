@@ -49,6 +49,18 @@ tasks.named<Test>("test") {
     maxHeapSize = "2g"
 }
 
+// Exercise the offline safety/evidence checks without launching sandbox services or downloading images.
+val sandboxSettlementScriptTest by tasks.registering(Exec::class) {
+    description = "Verify the factoring settlement evidence script offline"
+    group = "verification"
+    workingDir(projectDir)
+    commandLine(
+        "python3", "-B", "-m", "unittest", "discover", "-s", "src/test/scripts", "-p", "test_sandbox_e2e.py", "-v",
+    )
+}
+
+tasks.check { dependsOn(sandboxSettlementScriptTest) }
+
 kover {
     reports {
         verify {

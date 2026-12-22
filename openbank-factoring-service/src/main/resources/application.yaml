@@ -28,6 +28,9 @@ quarkus:
     enabled: false
     token:
       signature-algorithm: ES256
+      # RFC 8707: only tokens issued FOR this service are accepted. The admin-ui client
+      # receives this audience from the staff realm mapper.
+      audience: openbank-factoring-service
   oidc-client:
     m2m:
       auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}

@@ -111,7 +111,7 @@ class FactoringResource @Inject constructor(
     @Path("/accounting-operations/{id}/retry")
     fun retryAccounting(@PathParam("id") id: String, @HeaderParam("Idempotency-Key") key: String?) =
         service.retryAccounting(id, actor(), requiredKey(key))
-            .also { workflow.accountingRequested(it.receivableId, it.id) }
+            .also { signalAccountingIfRecoverable(it.id) }
             .toResponse()
 
     @POST

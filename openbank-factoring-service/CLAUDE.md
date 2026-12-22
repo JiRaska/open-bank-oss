@@ -6,12 +6,13 @@ Sandbox proof of concept on synthetic data. It posts to the ledger but moves no 
 
 The manifests are in `openbank-infra/gitops/components/factoring`, but there is deliberately no file for
 them in `gitops/apps`, so Argo CD does not apply them. The running sandbox pods were deployed by hand and
-keep an older image. #19283 tracks the adoption. Before it:
+keep an older image. #19283 tracks the adoption. Temporal namespace `openbank-factoring` and the frontend
+ingress for `factoring-service` are already in Git. The factoring grants already exist: `ledger.create`
+and `ledger.read` in `ledger_rest_ext.rego`, and `transaction.record` in `transaction_rest_ext.rego`.
+This slice keeps `openbank-factoring-service` off `rules.yaml: money_path_services`. Before adoption:
 
 - Store the current Keycloak client secret under the key named in `external-secret-oidc.yaml` and compare the
   two values. Otherwise the ExternalSecret fails or replaces a working secret.
-- Register the Temporal namespace and admit the service at Temporal (separate pull request, merged first).
-- Merge the factoring grants in transaction-service and ledger.
 - Scale the database to two instances before the manifests merge. Merging makes the alert rules expect two, and
   the critical alert for a degraded database cluster fires while the sandbox runs one.
 - Configure and prove a database backup.

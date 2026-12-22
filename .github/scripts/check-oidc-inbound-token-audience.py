@@ -112,7 +112,6 @@ BASELINE: dict[str, str] = {
     "openbank-document-service": "needs-realm-mapper",
     "openbank-domestic-payment": "needs-realm-mapper",
     "openbank-engagement-service": "needs-realm-mapper",
-    "openbank-factoring-service": "needs-realm-mapper",
     "openbank-finops-agent": "needs-realm-mapper",
     "openbank-finrep-service": "needs-realm-mapper",
     "openbank-flaky-test-hunter": "needs-realm-mapper",

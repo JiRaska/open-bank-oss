@@ -82,7 +82,6 @@ const MONEY_PATH_SCOPES: ReadonlySet<string> = new Set([
   'card-processing',
   'pension',
   'pension-fund',
-  'factoring',
 ])
 
 // money_path_action_prefixes (rules.yaml): scopes whose @Authorize action prefix diverges
