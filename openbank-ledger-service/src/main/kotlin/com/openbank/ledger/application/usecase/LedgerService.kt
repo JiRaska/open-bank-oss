@@ -17,6 +17,8 @@ import com.openbank.ledger.application.port.`in`.ListJournalsQuery
 import com.openbank.ledger.application.port.`in`.PostJournalCommand
 import com.openbank.ledger.application.port.`in`.PostJournalOutcome
 import com.openbank.ledger.application.port.`in`.ReverseJournalCommand
+import com.openbank.ledger.application.port.out.FactoringPostingIntent
+import com.openbank.ledger.application.port.out.FactoringPostingIntentPort
 import com.openbank.ledger.application.port.out.GlAccountRepository
 import com.openbank.ledger.application.port.out.JournalRepository
 import com.openbank.ledger.application.port.out.YearCloseRepository
@@ -64,6 +66,9 @@ class LedgerService(
     /** Field injection keeps the established money-path constructor shape stable for direct tests. */
     @Inject
     lateinit var tracer: Tracer
+
+    @Inject
+    lateinit var factoringIntents: FactoringPostingIntentPort
     // The single constructor is the CDI entry point; tests pass a fixed Clock for deterministic
     // timestamps (ADR-0100 Layer 1).
     //
@@ -87,7 +92,8 @@ class LedgerService(
             .setSpanKind(SpanKind.INTERNAL)
             .startSpan()
         return try {
-            postJournalInternal(command).also { outcome ->
+            val canonical = if (command.factoringPosting) FactoringPostingIntent.canonicalize(command) else command
+            postJournalInternal(canonical).also { outcome ->
                 span.setAttribute("openbank.ledger.journal.status", outcome.entry.status.name)
                 span.setAttribute("openbank.ledger.journal.replayed", outcome.replayed)
             }
@@ -107,8 +113,26 @@ class LedgerService(
         // Idempotent replay: a repeated key returns the original entry, never double-posts.
         // Checked BEFORE the period lock so replaying an entry that was legitimately booked while
         // the year was still open stays idempotent even after the year is later attested.
+        val factoring = if (command.factoringPosting) {
+            FactoringPostingIntent.from(command)
+        } else {
+            null
+        }
         journalRepository.findByIdempotencyKey(command.idempotencyKey)?.let {
+            if (factoring != null) {
+                checkConflict(FactoringPostingIntent.from(command.idempotencyKey, it) == factoring) {
+                    "Existing factoring journal differs from the reserved request"
+                }
+                factoringIntents.reserve(factoring)
+            }
             return PostJournalOutcome(it.verifyReplay(command), replayed = true)
+        }
+        // The dedicated route must reject deterministic validation failures before it reserves a key.
+        // Date locks and posting-transaction restrictions remain authoritative at their normal boundaries.
+        val validatedFactoringEntry = factoring?.let {
+            val entry = prepareJournal(command, allocateNumber = false)
+            factoringIntents.reserve(it, newLineCount = command.lines.size)
+            entry
         }
 
         // Day lock (ADR-0207 D3) runs BEFORE the year check because the day is the tighter
@@ -128,9 +152,31 @@ class LedgerService(
         // silently invalidate the attested trial-balance hash. Reject before doing any work.
         requireOpenPeriod(command.entryDate.year)
 
+        val entry = validatedFactoringEntry?.copy(
+            entryNumber = journalRepository.nextEntryNumber(),
+            createdAt = clock.instant(),
+        ) ?: prepareJournal(command, allocateNumber = true)
+
+        val messages =
+            listOf(journalPostedMessage(entry, command.synthetic)) +
+                bookedChangedMessages(entry, command.synthetic) +
+                command.additionalOutboxMessages(entry)
+        val saved = try {
+            journalRepository.save(entry, command.idempotencyKey, messages)
+        } catch (e: PersistenceException) {
+            return PostJournalOutcome(recoverConcurrentReplay(e, command), replayed = true)
+        } catch (e: PgException) {
+            return PostJournalOutcome(recoverConcurrentReplay(e, command), replayed = true)
+        }
+        recordPostings(entry, POSTING, metrics)
+        recordPostingAmounts(entry, metrics)
+        return PostJournalOutcome(saved, replayed = false)
+    }
+
+    private suspend fun prepareJournal(command: PostJournalCommand, allocateNumber: Boolean): JournalEntry {
         val glAccounts = loadAndValidateGlAccounts(command.lines)
 
-        val entryNumber = journalRepository.nextEntryNumber()
+        val entryNumber = if (allocateNumber) journalRepository.nextEntryNumber() else null
         val journalId = UUID.randomUUID()
 
         val lines = command.lines.mapIndexed { index, req ->
@@ -167,6 +213,7 @@ class LedgerService(
             origin = command.origin,
             bookingAttribution = command.bookingAttribution,
             branchBookId = command.branchBookId,
+            factoringPosting = command.factoringPosting,
         ).post()
 
         // Cross-check that we actually validated every account that the entry references.
@@ -174,20 +221,7 @@ class LedgerService(
             "Unvalidated GL account referenced in journal entry"
         }
 
-        val messages =
-            listOf(journalPostedMessage(entry, command.synthetic)) +
-                bookedChangedMessages(entry, command.synthetic) +
-                command.additionalOutboxMessages(entry)
-        val saved = try {
-            journalRepository.save(entry, command.idempotencyKey, messages)
-        } catch (e: PersistenceException) {
-            return PostJournalOutcome(recoverConcurrentReplay(e, command), replayed = true)
-        } catch (e: PgException) {
-            return PostJournalOutcome(recoverConcurrentReplay(e, command), replayed = true)
-        }
-        recordPostings(entry, POSTING, metrics)
-        recordPostingAmounts(entry, metrics)
-        return PostJournalOutcome(saved, replayed = false)
+        return entry
     }
 
     /**
@@ -206,6 +240,12 @@ class LedgerService(
     }
 
     private fun JournalEntry.verifyReplay(command: PostJournalCommand): JournalEntry {
+        if (command.factoringPosting) {
+            val stored = FactoringPostingIntent.from(command.idempotencyKey, this)
+            checkConflict(stored == FactoringPostingIntent.from(command)) {
+                "Existing factoring journal differs from the reserved request"
+            }
+        }
         checkConflict(synthetic == command.synthetic) { "Idempotency key is bound to a different journal origin" }
         checkConflict(bookingAttribution == command.bookingAttribution) {
             "Idempotency key is bound to a different booking attribution"
