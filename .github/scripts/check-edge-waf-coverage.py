@@ -33,17 +33,26 @@ COMPONENTS = "openbank-infra/gitops/components"
 EDGE = COMPONENTS + "/envoy-gateway"
 EXEMPT = "open-bank.tech/waf-exempt-listeners"
 MAX_PER_SECOND = 300  # the highest limit a measured client needed; a larger one bounds nothing useful
+WATCHED_KINDS = {"HTTPRoute", "GRPCRoute", "EnvoyExtensionPolicy", "BackendTrafficPolicy"}
 
 
 def docs(path: Path) -> list[dict]:
     return [d for d in gatelib.loads_all(path.read_text(encoding="utf-8"), pure_python=True) if d]
 
 
+def watched(path: Path) -> bool:
+    """True when the parsed manifest declares a route or a policy. Quotes must not hide it."""
+    try:
+        return any(isinstance(d, dict) and d.get("kind") in WATCHED_KINDS for d in docs(path))
+    except Exception:
+        return True  # an unreadable manifest is scanned, so the later parse fails closed
+
+
 def inputs(root: Path) -> list[Path]:
     """The edge folder plus every manifest that declares a route or an extension policy."""
     out = [root / EDGE / f for f in ("gateway.yaml", "waf-baseline.yaml", "kustomization.yaml")]
     for p in sorted((root / COMPONENTS).rglob("*.yaml")):
-        if p not in out and re.search(r"^kind: (HTTPRoute|GRPCRoute|EnvoyExtensionPolicy|BackendTrafficPolicy)\s*$", p.read_text(encoding="utf-8"), re.M):
+        if p not in out and watched(p):
             out += [p] + [k for k in [p.parent / "kustomization.yaml"] if k.exists() and k not in out]
     return out
 
@@ -223,6 +232,8 @@ def selftest() -> int:
         ("limit too high", "keycloak/httproute.yaml", "requests: 100", "requests: 1000000", "https-keycloak has no per-client"),
         ("limit in shadow mode", "keycloak/httproute.yaml", "        - clientSelectors:", "        - shadowMode: true\n          clientSelectors:", "https-keycloak has no per-client"),
         ("second traffic policy", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT, "more than one BackendTrafficPolicy"),
+        ("quoted second traffic policy", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT.replace("kind: BackendTrafficPolicy", 'kind: "BackendTrafficPolicy"'), "more than one BackendTrafficPolicy"),
+        ("quoted route kind without a limit", "keycloak/httproute.yaml", ["kind: HTTPRoute\nmetadata:\n  name: keycloak\n", "  rateLimit:"], ['kind: "HTTPRoute"\nmetadata:\n  name: keycloak\n', "  notRateLimit:"], "iam/keycloak on inspected listener https-keycloak has no per-client"),
         ("policy by selector", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT.replace("targetRefs: [{kind: HTTPRoute, name: keycloak, sectionName: rule-0}]", "targetSelectors: [{kind: HTTPRoute}]"), "uses targetSelectors"),
         ("uncovered route", dp + "waf-extension.yaml", "kind: HTTPRoute\n      name: ", "kind: HTTPRoute\n      name: x", "is not covered by"),
     ]
@@ -239,12 +250,16 @@ def selftest() -> int:
                 p.unlink()
             elif old is None:
                 p.write_text(text + new, encoding="utf-8")
-            elif old not in text:
-                print(f"SELFTEST FAIL: {name}: fixture text is gone from {file}")
-                failed += 1
-                continue
             else:
-                p.write_text(text.replace(old, new, 1), encoding="utf-8")
+                pairs = list(zip(old, new)) if isinstance(old, list) else [(old, new)]
+                missing = next((a for a, _ in pairs if a not in text), None)
+                if missing is not None:
+                    print(f"SELFTEST FAIL: {name}: fixture text is gone from {file}")
+                    failed += 1
+                    continue
+                for a, b in pairs:
+                    text = text.replace(a, b, 1)
+                p.write_text(text, encoding="utf-8")
             if not any(want in b for b in scan(Path(tmp))[0]):
                 print(f"SELFTEST FAIL: {name} was not reported")
                 failed += 1
