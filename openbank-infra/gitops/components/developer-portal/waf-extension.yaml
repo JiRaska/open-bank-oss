@@ -13,14 +13,17 @@
 # Local proof on the live proxy image (distroless Envoy 1.39.1) with Composer
 # 0.17.0, GODEBUG=cgocheck=0 and this CRS 4.25 directive set
 # (`tx.blocking_paranoia_level=1`): normal GET 200, SQLi 403, XSS 403.
-# POST SQLi is 403. A 200KiB POST whose SQLi sits at the end is 403 with
-# SecRequestBodyLimit 1048576; the Composer default 128KiB rejects the same
-# body with 413 before CRS inspects it. Nginx inspects up to 1MiB.
+# POST SQLi is 403.
+#
+# INSPECTION COST IS BOUNDED. Rules run on the worker threads of the proxy every public
+# host shares, and their cost grows with input size, so each input has a cap: body 8KiB,
+# 100 arguments, URL 2KiB, one header 8KiB. The portal is a static site that needs none
+# of them larger; anything over a cap is refused. openbank-infra/tests/edge-waf/run.py
+# measures this on the pinned images and runs in CI.
 # Do not point SecAuditLog at /dev/stdout: Composer writes Coraza audit records
 # to the pipe itself, and Envoy access logs share that stream, so the two can
 # split each other's lines. Matched rules already go through the WAF logger.
-# Bodies above 128KiB spill to /tmp unless SecRequestBodyInMemoryLimit matches
-# the 1MiB inspect limit; the live proxy root is writable and /tmp is 1777.
+# Bodies above SecRequestBodyInMemoryLimit spill to /tmp, so it equals the body limit.
 # Without cgocheck=0 the same filter aborted the proxy. The Composer module is
 # loaded on the live edge; this policy is the route-scoped blocking filter.
 # The live filter is Accepted and --resolve SQLi/XSS return 403.
@@ -39,23 +42,29 @@ spec:
       filterName: coraza-waf
       config:
         crs_version: lts
+        # route_name, not the default :authority: a client chooses :authority, so that label
+        # is unbounded. Rule IDs only; no request value reaches a metric or the access log.
+        metrics:
+          authority_label: route_name
+          rule_matches: true
+        metadata:
+          matched_rules: true
         directives:
           - Include @coraza.conf
           - SecRuleEngine On
-          # @coraza.conf already turns request-body inspection on, with a 128KiB
-          # limit. Nginx inspects bodies up to 1MiB (modsecurity-configmap.yaml);
-          # pin the same limit here so a POST between those sizes is inspected
-          # rather than rejected before CRS sees it. Response bodies stay off,
-          # matching nginx.
           - SecRequestBodyAccess On
-          - SecRequestBodyLimit 1048576
-          # @coraza.conf keeps bodies above 128KiB on disk. Match the inspect
-          # limit so a 200KiB POST stays in memory on the shared proxy.
-          - SecRequestBodyInMemoryLimit 1048576
+          - SecRequestBodyLimit 8192
+          - SecRequestBodyInMemoryLimit 8192
+          - SecArgumentsLimit 100
           - SecResponseBodyAccess Off
+          # Local rules use IDs below 100000. CRS owns 900000-999999, and a duplicate ID makes
+          # Envoy reject the whole config.
+          - 'SecRule REQUEST_URI_RAW "@gt 2048" "id:10010,phase:1,t:none,t:length,log,deny,status:414,msg:''URL over the inspection limit''"'
+          - 'SecRule REQUEST_HEADERS "@gt 8192" "id:10011,phase:1,t:none,t:length,log,deny,status:431,msg:''Header over the inspection limit''"'
+          # The portal reads no cookie, and cookies are expensive to match and private.
+          - 'SecAction "id:10012,phase:1,t:none,nolog,pass,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES_NAMES"'
           # Leave SecAuditEngine Off. Composer forbids SecAuditLog /dev/stdout
-          # on the same pipe as Envoy access logs. Rule matches already go
-          # through the WAF logger.
+          # on the same pipe as Envoy access logs.
           - SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.blocking_paranoia_level=1"
           - Include @crs-setup.conf
           - Include @owasp_crs/*.conf

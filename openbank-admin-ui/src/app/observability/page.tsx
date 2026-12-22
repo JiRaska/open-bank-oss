@@ -12,6 +12,13 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { PageHeader } from '@/components/ui/PageHeader'
 
+// Envoy serves every public host (ADR-0324). Error-tracking ingest is ~95% of its requests, so it
+// is taken out of the denominator; otherwise every bank route could fail and this would read 0%.
+const EDGE_ERROR_RATE_QUERY =
+  '100 * (sum(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="https-10443",envoy_response_code_class="5"}[1h])) or vector(0))' +
+  ' / (sum(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="https-10443"}[1h]))' +
+  ' - (sum(rate(envoy_cluster_upstream_rq_xx{envoy_cluster_name=~"httproute/observability/glitchtip/.*"}[1h])) or vector(0)))'
+
 interface MetricResult {
   value: number | null
   label: string
@@ -94,17 +101,17 @@ export default function ObservabilityPage() {
       // true 0 (via `or vector(0)` on the numerator) rather than an empty result / N/A.
       // Edge error rate (edgeErrorRateVal) is computed separately from the app error
       // rate. The app ratio uses http_server_requests_seconds_count — it sees 5xx that a
-      // backend (incl. customer-edge) actually recorded, but is blind to failures nginx
+      // backend (incl. customer-edge) actually recorded, but is blind to failures the edge
       // returns for requests that never reach a pod (pod-down 503, upstream-refused 502,
-      // upstream-timeout 504). The edge ratio uses nginx_ingress_controller_requests,
-      // which is what the customer actually receives at the edge. They are deliberately
-      // NOT summed: every external request is counted by both nginx and its backend, so a
+      // upstream-timeout 504). The edge ratio uses Envoy's downstream counters,
+      // which is what the customer actually receives at the edge (EDGE_ERROR_RATE_QUERY). They are deliberately
+      // NOT summed: every external request is counted by both the edge and its backend, so a
       // sum would double-count backend-origin 5xx. Same 1h window + server-side division
       // with `or vector(0)` as the app tile (see comment above).
       const [availability, errorRateVal, edgeErrorRateVal, totalReqs, latency, failedPayments] = await Promise.all([
         queryPrometheus('avg(up) * 100', controller.signal),
         queryPrometheus('100 * (sum(rate(http_server_requests_seconds_count{status=~"5.."}[1h])) or sum(rate(http_requests_total{status=~"5.."}[1h])) or vector(0)) / (sum(rate(http_server_requests_seconds_count[1h])) or sum(rate(http_requests_total[1h])))', controller.signal),
-        queryPrometheus('100 * (sum(rate(nginx_ingress_controller_requests{status=~"5.."}[1h])) or vector(0)) / sum(rate(nginx_ingress_controller_requests[1h]))', controller.signal),
+        queryPrometheus(EDGE_ERROR_RATE_QUERY, controller.signal),
         queryPrometheus('sum(rate(http_server_requests_seconds_count[5m])) or sum(rate(http_requests_total[5m]))', controller.signal),
         queryPrometheus('histogram_quantile(0.99, sum(rate(http_server_requests_seconds_bucket[5m])) by (le)) * 1000', controller.signal),
         queryPrometheus('sum(increase(payment_failures_total[5m])) or sum(increase(payment_failed_total[5m]))', controller.signal)
