@@ -36,6 +36,12 @@ bank/digest-bound Ledger receipts cover caller loss before dispatch and lost ack
 `REVERSED` is acceptance of the durable intent, not a claim of completed settlement; the linked
 reversal's terminal event proves completion. Original synthetic origin is retained.
 
+Outside branch mode, `POST /{transactionId}/reverse` refuses a completed booking that has both a
+source and a target account (#19362). The refusal is an `IllegalStateException` before the original
+row is marked `REVERSED`, so the payer is not credited while the payee keeps the amount. A booking
+with no target account, such as a rail debit of an external payee, still reverses. Branch reversals
+keep their own path and debit the payee.
+
 `TransactionInitiated` may now include `reversalOf`, copied from the persisted reversal row.
 It is an internal transaction identifier, not a free-text reason or a claim that the reversal
 completed. The existing transactional outbox publishes it on the already protected transaction

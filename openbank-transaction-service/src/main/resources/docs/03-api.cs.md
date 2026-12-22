@@ -105,6 +105,10 @@ Chyby následují sdílené `CommonExceptionMappers` z `openbank-libs`:
 | `FxRateUnavailableException` | propagováno → 5xx | žádný FX kurz pro zúčtování v jiné měně |
 | jakákoli jiná `Exception` | `500` | korelačně uvědomělý `GenericExceptionMapper` |
 
+## Reverzace — `POST /api/v1/transactions/{transactionId}/reverse`
+
+Mimo režim pobočky reverzace připíše peníze původnímu plátci a neodepíše je příjemci. Dokončená transakce, která má zdrojový i cílový účet, se proto odmítne kódem 422 a původní transakce zůstane `COMPLETED`. Dokončená transakce bez cílového účtu, například debet railu ve prospěch příjemce mimo banku, se dál reverzuje. Pobočkové reverzace mají vlastní cestu a odepisují příjemce.
+
 Doménové invarianty, které musí vyjít jako 422, záměrně vyhazují `IllegalStateException` (`check(...)`), nikdy `IllegalArgumentException`, aby šly přes sdílený mapper bez kolize s lokálním (ADR-0049 D4).
 
 ## Verzování

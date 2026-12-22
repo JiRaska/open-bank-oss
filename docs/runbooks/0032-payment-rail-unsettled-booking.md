@@ -324,7 +324,7 @@ P4 (the limit of one attempt). Then run step 1:
 - **A `COMPLETED` row without a `target_account_id`:** the payer was debited. **Reverse** it (section 4) and
   record it on the ticket. The payment stays `REJECTED`.
 - **A `COMPLETED` row with a `target_account_id`:** the payee was paid on a payment that now reads `REJECTED`, and
-  `REJECTED` is final. A reversal would refund the payer and leave the payee's credit in place (section 4).
+  `REJECTED` is final. Outside branch mode the reverse API refuses that booking (section 4).
   **Stop and escalate** to finance and the domestic rail owner.
 
 Never book the debit by hand.
@@ -528,9 +528,10 @@ WHERE k.idempotency_key = 'ops-reverse-<transactionId>';
 SELECT status FROM transactions WHERE id = '<transactionId>';
 ```
 
-A reversal returns the money to the payer only. It debits the bank's clearing account, not the payee, unless
-both accounts are booked in branch mode. So never reverse a booking that credited a payee (`target_account_id`
-is set) without finance: the payee would keep the money.
+Outside branch mode the reverse API refuses a booking that credited a payee (`target_account_id` is set).
+A one-sided debit (no `target_account_id`) is reversed by returning the money to the payer and debiting the
+bank's clearing account. A branch reversal debits the payee. If a two-sided booking still needs a correction,
+stop and escalate to finance.
 
 **Reconcile** means recording the decision with finance against the payment id, the key and the
 transaction row from step 1: either "booked correctly (historical labels)", or "corrected by journal

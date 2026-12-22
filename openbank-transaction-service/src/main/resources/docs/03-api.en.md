@@ -143,6 +143,10 @@ Errors follow the shared `openbank-libs` `CommonExceptionMappers`:
 | `FxRateUnavailableException` | propagated → 5xx | no FX rate for cross-currency settlement |
 | any other `Exception` | `500` | correlation-aware `GenericExceptionMapper` |
 
+## Reverse — `POST /api/v1/transactions/{transactionId}/reverse`
+
+Outside branch mode a reversal credits the original payer and does not debit a payee. A completed booking that has both a source and a target account is therefore refused with 422, and the original stays `COMPLETED`. A completed booking with no target account, such as a rail debit whose payee is outside the bank, still reverses. Branch reversals keep their own path and debit the payee.
+
 Domain invariants that must surface as 422 deliberately throw `IllegalStateException` (`check(...)`), never `IllegalArgumentException`, to route through the shared mapper without colliding with a service-local one (ADR-0049 D4).
 
 ## Versioning
