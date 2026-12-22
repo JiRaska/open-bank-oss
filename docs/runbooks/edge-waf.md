@@ -6,6 +6,7 @@ The shared Envoy edge (ADR-0324) serves every public host. Coraza with the OWASP
 | Policy | Scope | Mode |
 |---|---|---|
 | `developer-portal/waf-extension.yaml` | developer portal | blocking |
+| `envoy-gateway/waf-baseline.yaml` | every other HTTPS listener, less its written exemptions | detection only |
 
 Dashboard: *OpenBank — Customer API Health (Edge)*, row *Web application firewall*.
 Before any change: `python3 openbank-infra/tests/edge-waf/run.py`. It loads the policies into the
