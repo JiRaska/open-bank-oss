@@ -7,6 +7,8 @@
 // Source: the Trivy Operator's reports, folded hourly into a file (vulnFindingsFile.ts), i.e. what RUNS, not what was released. A finding is a distinct CVE id
 // present in at least one running image, counted once at its highest severity, minus CVEs a
 // human VEX verdict (`not_affected` / `fixed`) suppresses for every image it appears in.
+// The findings file keeps every VulnerabilityReport, including ReplicaSets scaled to zero, so
+// counts, the detail list and the zone map drop only reports with positive retirement evidence.
 //
 // The badge has three states and the third one is the point of this module (ADR-0253):
 //   ok      counts are backed by a fresh inventory covering every running container;
@@ -196,6 +198,8 @@ export interface PostureInputs {
   runningContainers: PromSample[] | null
   /** `kube_pod_owner` samples (pod -> controlling owner). */
   podOwners: PromSample[] | null
+  /** ReplicaSets with zero desired and actual replicas. */
+  retiredReplicaSets?: PromSample[] | null
   /** `kube_job_owner{owner_kind="CronJob"}`: Jobs a CronJob owns (Trivy does not scan these). */
   cronJobJobs: PromSample[] | null
   vex: VexIndex
@@ -257,6 +261,25 @@ export function coverageKeys(runningContainers: PromSample[], podOwners: PromSam
   return { required: [...required], missing }
 }
 
+/** Remove only ReplicaSets positively observed as retired. Owner-map absence is not evidence. */
+export function findingsExcludingRetiredReplicaSets(
+  rows: PromSample[], podOwners: PromSample[] | null, retiredReplicaSets?: PromSample[] | null,
+): PromSample[] {
+  if (!podOwners || podOwners.length === 0 || !retiredReplicaSets?.length) return rows
+  const retired = new Set(retiredReplicaSets.filter(r => r.value === 0 && r.metric.namespace && r.metric.replicaset)
+    .map(r => `${r.metric.namespace}/${r.metric.replicaset}`))
+  for (const owner of podOwners) {
+    const m = owner.metric
+    // A pod can appear before the next ReplicaSet scrape. Any matching observation vetoes retirement.
+    if (m.owner_kind === 'ReplicaSet' && m.namespace && m.owner_name) retired.delete(`${m.namespace}/${m.owner_name}`)
+  }
+  for (const sample of retiredReplicaSets) {
+    if (sample.value !== 0) retired.delete(`${sample.metric.namespace}/${sample.metric.replicaset}`)
+  }
+  return rows.filter(r => r.metric.resource_kind !== 'ReplicaSet'
+    || !retired.has(`${r.metric.namespace}/${r.metric.resource_name}`))
+}
+
 function unknown(reason: string, kevKnown: boolean, observedAt: string | null = null): PostureSummary {
   return {
     state: 'unknown', counts: null, unrated: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
@@ -300,8 +323,8 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   }
   const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs)
   if (cov.running === 0) return unknown('no-running-inventory', kevKnown, observedAt)
-  const { rated, unrated } = rateByScore(i.unratedRows)
-  const counted = [...i.vulnerabilityRows, ...rated]
+  const { rated, unrated } = rateByScore(findingsExcludingRetiredReplicaSets(i.unratedRows, i.podOwners, i.retiredReplicaSets))
+  const counted = [...findingsExcludingRetiredReplicaSets(i.vulnerabilityRows, i.podOwners, i.retiredReplicaSets), ...rated]
   const { findings, suppressed } = foldFindings(counted, i.vex, i.kev)
   const noSeverity = openUnrated(unrated, findings, i.vex, i.kev)
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0 }

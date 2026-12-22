@@ -7,7 +7,7 @@
 // must never be added up; the distinct total stays in PostureSummary.counts.
 
 import {
-  coverageKeys, foldFindings, openUnrated,
+  coverageKeys, findingsExcludingRetiredReplicaSets, foldFindings, openUnrated,
   type Finding, type PostureInputs, type PromSample, type Severity, type VexIndex,
 } from './vulnPosture'
 import { imageKey, type ImpactIndex } from './vulnImpact'
@@ -97,12 +97,13 @@ function bundledOnly(f: Finding, rows: PromSample[], evidence: ImpactIndex['evid
 }
 
 export function summariseZones(
-  i: Pick<PostureInputs, 'vulnerabilityRows' | 'runningContainers' | 'podOwners' | 'reportKeys' | 'cronJobJobs'>,
+  i: Pick<PostureInputs, 'vulnerabilityRows' | 'runningContainers' | 'podOwners' | 'retiredReplicaSets' | 'reportKeys' | 'cronJobJobs'>,
   vex: VexIndex, kev: ReadonlySet<string> | null, ix: ZoneIndex | null,
   evidence: ImpactIndex['evidence'] = {}, unratedRows: PromSample[] = [], fullScanComplete = false,
 ): ZoneSummary | null {
   if (!ix || !i.vulnerabilityRows || !i.runningContainers || !i.podOwners || !i.reportKeys) return null
-  const all = i.vulnerabilityRows
+  const all = findingsExcludingRetiredReplicaSets(i.vulnerabilityRows, i.podOwners, i.retiredReplicaSets)
+  const liveUnrated = findingsExcludingRetiredReplicaSets(unratedRows, i.podOwners, i.retiredReplicaSets)
   const { required, missing } = coverageKeys(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs ?? [])
   const gone = new Set(missing)
   const keyOf = (m: Record<string, string>) => workloadKey(m.namespace ?? '', m.resource_kind ?? '', m.resource_name ?? '')
@@ -112,7 +113,7 @@ export function summariseZones(
   const group = (has: (workload: string) => boolean): GroupPosture => {
     const rows = all.filter(r => has(keyOf(r.metric)))
     const { findings } = foldFindings(rows, vex, kev)
-    const unrated = openUnrated(unratedRows.filter(r => has(keyOf(r.metric))), findings, vex, kev)
+    const unrated = openUnrated(liveUnrated.filter(r => has(keyOf(r.metric))), findings, vex, kev)
     const byId = new Map<string, PromSample[]>()
     for (const r of rows) byId.set(r.metric.vuln_id, [...(byId.get(r.metric.vuln_id) ?? []), r])
     const own = containers.filter(c => has(c.workload))
