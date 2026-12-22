@@ -132,6 +132,8 @@ BEGIN
     IF TG_OP <> 'INSERT' THEN
         RAISE EXCEPTION 'provider revisions are immutable';
     END IF;
+    -- Serialize revision writes for one provider so the overlap check cannot race.
+    PERFORM 1 FROM resilience_providers WHERE id = NEW.provider_id FOR UPDATE;
     IF EXISTS (
         SELECT 1
         FROM resilience_provider_revisions existing
@@ -152,6 +154,16 @@ CREATE FUNCTION resilience_guard_provider_revision_child() RETURNS trigger LANGU
 BEGIN
     IF TG_OP <> 'INSERT' THEN
         RAISE EXCEPTION 'provider revision identifiers and aliases are immutable';
+    END IF;
+    -- Children belong to the revision snapshot and may be written only with that revision.
+    IF NOT EXISTS (
+        SELECT 1
+        FROM resilience_provider_revisions revision
+        WHERE revision.provider_id = NEW.provider_id
+          AND revision.revision = NEW.revision
+          AND revision.xmin = pg_current_xact_id()::xid
+    ) THEN
+        RAISE EXCEPTION 'provider revision identifiers and aliases must be written with the revision';
     END IF;
     RETURN NEW;
 END;

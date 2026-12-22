@@ -38,9 +38,10 @@ supersession workflows remain in the F06 backlog.
 The registry stores provider identity separately from contractual arrangements. A provider
 revision records the legal name, optional Party Service link, parent provider, identifiers,
 aliases, evidence reference and a half-open validity window. Provider revisions, identifiers
-and aliases are immutable after insert. A later correction is a new revision, and validity
-windows for the same provider must not overlap. Exact identifier collisions across providers
-are review candidates, not automatic merges.
+and aliases are immutable after insert. Identifiers and aliases are written in the same
+transaction as their revision. A later correction is a new revision, and validity windows
+for the same provider must not overlap. Exact identifier collisions across providers are
+review candidates, not automatic merges.
 
 An arrangement is scoped to one entity and establishment. Its revisions move only through
 DRAFT, SUBMITTED, APPROVED, ACTIVE and TERMINATED. Submission records the maker. Approval
