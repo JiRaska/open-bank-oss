@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AuthGuard } from '@/components/auth/AuthGuard'
+import { HumanReference } from '@/components/ui/HumanReference'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
@@ -107,7 +108,7 @@ export default function OperationalResiliencePage() {
   }[reason] ?? reason)
 
   return <AuthGuard permission="operational-resilience:view">
-    <main className={styles.main}>
+    <div className={styles.main}>
       <PageHeader title={t('Provozní odolnost', 'Operational resilience')} subtitle={t('Regulatorní posouzení smluvních vztahů', 'Regulatory assessments of third-party arrangements')} />
       <form className={styles.scope} onSubmit={submit}>
         <label>{t('Právní entita', 'Legal entity')}<input required maxLength={256} value={scope.entityId} onChange={event => update('entityId', event.target.value)} /></label>
@@ -123,9 +124,22 @@ export default function OperationalResiliencePage() {
       {error && <p role="alert" className={styles.error}>{error === 'forbidden' ? t('K této entitě nemáte oprávnění.', 'You do not have access to this entity.') : error === 'scope' ? t('Vyplňte všechny údaje rozsahu.', 'Complete all scope fields.') : t('Posouzení se nepodařilo načíst. Zkuste to znovu.', 'Unable to load assessments. Try again.')}</p>}
       {page && <section aria-label={t('Výsledky posouzení', 'Assessment results')}>
         {page.items.length === 0 ? <p>{t('Pro zadaný rozsah nejsou žádná posouzení.', 'No assessments exist for this scope.')}</p> : page.items.map(item => <article key={item.id} className={styles.card}>
-          <div className={styles.cardHeader}><div><strong>{t('Posouzení', 'Assessment')} {item.id}</strong><p>{t('Podklad', 'Snapshot')} {item.snapshotId}</p></div><time dateTime={item.asOf}>{new Date(item.asOf).toLocaleString(language === 'cs' ? 'cs-CZ' : 'en-GB')}</time></div>
+          <div className={styles.cardHeader}>
+            <div>
+              <HumanReference
+                label={t('Posouzení', 'Assessment')}
+                reference={item.id}
+                copyLabel={t('Kopírovat identifikátor posouzení', 'Copy assessment identifier')}
+              />
+              <p>{t('Podklad', 'Snapshot')} {item.snapshotId}</p>
+            </div>
+            <time dateTime={item.asOf}>{new Date(item.asOf).toLocaleString(language === 'cs' ? 'cs-CZ' : 'en-GB')}</time>
+          </div>
           {item.outcomes.length === 0 ? <p>{t('Nebyly vyhodnoceny žádné režimy.', 'No regimes were evaluated.')}</p> : item.outcomes.map(outcome => <div key={outcome.regimeId} className={styles.outcome}>
-            <div className={styles.outcomeHeader}><strong>{outcome.regimeId}</strong><StatusBadge status={outcome.status} tone={outcome.status === 'REVIEW_REQUIRED' ? 'warning' : 'neutral'} label={statusLabel(outcome.status)} /></div>
+            <div className={styles.outcomeHeader}>
+              <strong>{outcome.regimeId}</strong> {/* raw-id-ok: regime code is the operator-facing regime name */}
+              <StatusBadge status={outcome.status} tone={outcome.status === 'REVIEW_REQUIRED' ? 'warning' : 'neutral'} label={statusLabel(outcome.status)} />
+            </div>
             <p>{reasonLabel(outcome.reason)}</p>
             {outcome.pack && <p>{t('Balíček', 'Pack')}: {outcome.pack.id} · v{outcome.pack.version} · {outcome.pack.contentHash}</p>}
             {outcome.missingFacts.length > 0 && <p>{t('Chybějící údaje', 'Missing facts')}: {outcome.missingFacts.join(', ')}</p>}
@@ -137,6 +151,6 @@ export default function OperationalResiliencePage() {
         </article>)}
         {page.nextCursor && activeScope && <button className="btn btn-secondary" onClick={() => void load(activeScope, page.nextCursor ?? undefined)}>{t('Další výsledky', 'Next results')}</button>}
       </section>}
-    </main>
+    </div>
   </AuthGuard>
 }

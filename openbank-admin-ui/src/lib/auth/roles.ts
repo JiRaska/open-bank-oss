@@ -323,6 +323,7 @@ export const PERMISSIONS = {
   "sanctions:screen":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:manage":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:review":     [ROLES.ADMIN, ROLES.OPERATOR],
+  // Matches operational_resilience_rest_ext.rego: read requires ROLE_COMPLIANCE or ROLE_RISK.
   "operational-resilience:view": [ROLES.COMPLIANCE, ROLES.RISK],
   "regulatory:view":          [ROLES.ADMIN, ROLES.COMPLIANCE],
   "regulatory:submit":        [ROLES.ADMIN, ROLES.COMPLIANCE],

@@ -16,13 +16,21 @@ describe('hasPermission', () => {
     // ADR-0408: private sandbox scan reports come only from the viewer role of their own Keycloak client.
     'posture-reports:view',
     // account-service account.protected.status / client-document: ADMIN denied (ADR-0397 D5).
-    'account:protected-status', 'account:protected-client-document', 'account:protected-client-document-erase'])
+    'account:protected-status', 'account:protected-client-document', 'account:protected-client-document-erase',
+    // operational-resilience read is ROLE_COMPLIANCE or ROLE_RISK; ADMIN alone is denied.
+    'operational-resilience:view'])
 
   it('returns true for admin except specialist-only treasury and pension approvals', () => {
     const admin = [ROLES.ADMIN]
     for (const perm of Object.keys(PERMISSIONS) as (keyof typeof PERMISSIONS)[]) {
       expect(hasPermission(admin, perm), perm).toBe(!ADMIN_EXCLUDED_BY_SERVICE.has(perm))
     }
+  })
+
+  it('keeps operational resilience reads with compliance and risk, without an admin shortcut', () => {
+    expect(hasPermission([ROLES.ADMIN], 'operational-resilience:view')).toBe(false)
+    expect(hasPermission([ROLES.COMPLIANCE], 'operational-resilience:view')).toBe(true)
+    expect(hasPermission([ROLES.RISK], 'operational-resilience:view')).toBe(true)
   })
 
   it('keeps pension legal and product approval with separate roles, without an admin shortcut', () => {
