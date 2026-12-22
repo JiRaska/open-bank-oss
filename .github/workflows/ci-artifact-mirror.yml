@@ -99,7 +99,7 @@ jobs:
           REGISTRY: ${{ steps.pre.outputs.registry }}
         run: python3 -I .github/scripts/mirror-ci-artifacts.py plan --lock "$LOCK" --registry "$REGISTRY" --extra "$ORAS_EXTRA"
 
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         if: steps.pre.outputs.skip == 'false'
         with:
           role-to-assume: ${{ vars.CI_ARTIFACT_MIRROR_ROLE_ARN }}

@@ -5,9 +5,7 @@
 package com.openbank.libs.lifecycle
 
 import io.quarkus.arc.Arc
-import io.quarkus.scheduler.Scheduler
 import io.smallrye.mutiny.Uni
-import io.smallrye.reactive.messaging.ChannelRegistry
 import org.jboss.logging.Logger
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
@@ -33,18 +31,25 @@ internal fun classPresent(className: String): Boolean = try {
 
 /**
  * Pauses the Quarkus scheduler: no trigger fires after this returns (`Scheduler.pause()`), while
- * executions already running continue — [InFlightWork] is what waits for those. Only linked after
- * [ENTRY_CLASS] resolved, so services without `quarkus-scheduler` never load it.
+ * executions already running continue — [InFlightWork] is what waits for those. Reflect through
+ * the public API name: native-image resolves class constants even behind a class-presence guard,
+ * so a typed reference would make the optional scheduler mandatory for native consumers.
  */
 internal object SchedulerQuiesce : QuiesceTarget {
     const val ENTRY_CLASS = "io.quarkus.scheduler.Scheduler"
 
     override fun pause(): String {
-        val handle = Arc.container().select(Scheduler::class.java)
+        val type = Class.forName(ENTRY_CLASS)
+        val handle = Arc.container().select(type)
         if (!handle.isResolvable) return "scheduler: no bean"
-        val scheduler = handle.get()
-        if (!scheduler.isStarted) return "scheduler: not started"
-        scheduler.pause()
+        return pauseScheduler(handle.get())
+    }
+
+    internal fun pauseScheduler(scheduler: Any): String {
+        // Keep class and method names constant for native-image reflection analysis.
+        val type = Class.forName(ENTRY_CLASS)
+        if (!(type.getMethod("isStarted").invoke(scheduler) as Boolean)) return "scheduler: not started"
+        type.getMethod("pause").invoke(scheduler)
         return "scheduler: paused"
     }
 }
@@ -53,9 +58,9 @@ internal object SchedulerQuiesce : QuiesceTarget {
  * Stops every incoming messaging channel from admitting new records.
  *
  * Two levers, because neither alone is sufficient:
- * - a channel declared `pausable=true` is paused at the channel ([ChannelRegistry.getPausable]):
+ * - a channel declared `pausable=true` is paused at the channel (`ChannelRegistry.getPausable`):
  *   downstream demand stops, so the Kafka source stops polling and STAYS paused;
- * - every Kafka consumer is additionally paused at the client ([KafkaClientService]), which stops
+ * - every Kafka consumer is additionally paused at the client (`KafkaClientService`), which stops
  *   the next `poll()` from fetching. This one is best-effort: SmallRye's own backpressure loop
  *   (`pause-if-no-requests`) resumes the consumer once its queue drains, so for a non-pausable
  *   channel it narrows the window rather than closing it. Records already buffered are still
@@ -67,6 +72,7 @@ internal object SchedulerQuiesce : QuiesceTarget {
  */
 internal object MessagingQuiesce : QuiesceTarget {
     const val ENTRY_CLASS = "io.smallrye.reactive.messaging.ChannelRegistry"
+    private const val PAUSABLE_CLASS = "io.smallrye.reactive.messaging.PausableChannel"
     private const val KAFKA_CLASS = "io.smallrye.reactive.messaging.kafka.KafkaClientService"
 
     /** Cap on the WHOLE Kafka pause step, however many consumers; each pause is issued concurrently. */
@@ -74,19 +80,26 @@ internal object MessagingQuiesce : QuiesceTarget {
     private val LOG: Logger = Logger.getLogger(MessagingQuiesce::class.java)
 
     override fun pause(): String {
-        val registryHandle = Arc.container().select(ChannelRegistry::class.java)
-        var pausable = 0
-        if (registryHandle.isResolvable) {
-            val registry = registryHandle.get()
-            for (name in registry.incomingNames) {
-                val channel = registry.getPausable(name) ?: continue
-                channel.pause()
-                pausable++
-            }
-        }
+        val registryHandle = Arc.container().select(Class.forName(ENTRY_CLASS))
+        val pausable = if (registryHandle.isResolvable) pauseChannels(registryHandle.get()) else 0
         val kafka = if (classPresent(KAFKA_CLASS)) pauseKafka() else KafkaPause(0, 0)
         return "messaging: $pausable pausable channel(s) paused, " +
             "kafka consumers ${kafka.paused} paused / ${kafka.failed} failed"
+    }
+
+    /** Reflect through public API types, so native consumers need no messaging extension. */
+    internal fun pauseChannels(registry: Any): Int {
+        val registryType = Class.forName(ENTRY_CLASS)
+        val getPausable = registryType.getMethod("getPausable", String::class.java)
+        val pause = Class.forName(PAUSABLE_CLASS).getMethod("pause")
+        val names = registryType.getMethod("getIncomingNames").invoke(registry) as Set<*>
+        var paused = 0
+        for (name in names) {
+            val channel = getPausable.invoke(registry, name) ?: continue
+            pause.invoke(channel)
+            paused++
+        }
+        return paused
     }
 
     internal data class KafkaPause(val paused: Int, val failed: Int)

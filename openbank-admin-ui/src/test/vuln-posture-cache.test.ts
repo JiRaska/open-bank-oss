@@ -59,6 +59,29 @@ it('shares one read for five minutes and carries the title', async () => {
   expect(promQuery.mock.calls.length).toBe(calls)
 })
 
+it('shares positive retirement evidence across counts and detailed findings while retaining a standalone pod', async () => {
+  const retiredReport = {
+    metadata: { namespace: 'a', labels: { ...report.metadata.labels,
+      'trivy-operator.resource.kind': 'ReplicaSet', 'trivy-operator.resource.name': 'retired' } },
+    report: { ...report.report, vulnerabilities: [cve('CVE-RETIRED', 'CRITICAL')] },
+  }
+  const combined = JSON.parse(build([report, retiredReport]))
+  readFile.mockImplementation(async (path: string) => {
+    if (path.endsWith('vuln-findings.json.gz')) return gzipSync(JSON.stringify({ ...combined, generatedAt: new Date(NOW).toISOString() }))
+    throw new Error('ENOENT')
+  })
+  promQuery.mockImplementation(async (query: string) => {
+    if (query.startsWith('kube_pod_owner')) return [sample({ namespace: 'a', pod: 'other-pod',
+      owner_kind: 'ReplicaSet', owner_name: 'other', owner_is_controller: 'true' })]
+    if (query.includes('kube_replicaset_status_replicas')) return [sample({ namespace: 'a', replicaset: 'retired' }, 0)]
+    return answer(query)
+  })
+  const { readPosture } = await import('@/lib/security/vulnPostureSource')
+  const observed = await readPosture(NOW)
+  expect(observed.summary).toMatchObject({ state: 'ok', counts: { critical: 1, high: 1 } })
+  expect(observed.findings.map(f => f.vulnId)).toEqual(['CVE-2', 'CVE-1', 'CVE-3'])
+})
+
 it('serves the earlier read while a new one runs, and only for a while', async () => {
   promQuery.mockImplementation(answer)
   const { readPosture } = await import('@/lib/security/vulnPostureSource')

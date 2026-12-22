@@ -9,7 +9,7 @@
 # The gap matters because of what it hides. Every rule in loki-rules-*.yaml is a LogQL query, and a
 # query over a stream that has stopped arriving returns nothing and looks exactly like a healthy
 # estate. So a dead pipeline silently disables every log-based alert at once — the runtime-security
-# rules, the silent-failure detectors, the endpoint-availability recording rule — while every
+# rules, the silent-failure detectors — while every
 # dashboard stays green. This estate has already paid for that shape twice (#5733, #6032).
 #
 # Measured live 2026-08-21 before this landed: ~445 log lines/second steady-state ingest, and ZERO
