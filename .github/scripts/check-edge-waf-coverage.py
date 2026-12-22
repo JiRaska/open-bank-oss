@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import sys
@@ -37,7 +38,15 @@ WATCHED_KINDS = {"HTTPRoute", "GRPCRoute", "EnvoyExtensionPolicy", "BackendTraff
 
 
 def docs(path: Path) -> list[dict]:
-    return [d for d in gatelib.loads_all(path.read_text(encoding="utf-8"), pure_python=True) if d]
+    """The objects of a manifest; `List` and `HTTPRouteList` wrappers are opened as kubectl opens them."""
+    out = []
+    for d in gatelib.loads_all(path.read_text(encoding="utf-8"), pure_python=True):
+        kind = str(d.get("kind") or "") if isinstance(d, dict) else ""
+        if kind.endswith("List") and isinstance(d.get("items"), list):
+            out += [{"kind": kind[:-4], **i} for i in d["items"]]
+        elif d:
+            out.append(d)
+    return out
 
 
 def watched(path: Path) -> bool:
@@ -51,8 +60,8 @@ def watched(path: Path) -> bool:
 def inputs(root: Path) -> list[Path]:
     """The edge folder plus every manifest that declares a route or an extension policy."""
     out = [root / EDGE / f for f in ("gateway.yaml", "waf-baseline.yaml", "kustomization.yaml")]
-    for p in sorted((root / COMPONENTS).rglob("*.yaml")):
-        if p not in out and watched(p):
+    for p in sorted((root / COMPONENTS).rglob("*")):
+        if p.suffix in (".yaml", ".yml", ".json") and p.is_file() and p not in out and watched(p):
             out += [p] + [k for k in [p.parent / "kustomization.yaml"] if k.exists() and k not in out]
     return out
 
@@ -99,7 +108,7 @@ def answered_by_proxy(root: Path, targets: set[str]) -> list[str]:
     out = []
     for p in inputs(root):
         for d in docs(p) if p.name != "kustomization.yaml" else []:
-            if d["kind"] == "HTTPRoute" and targets & {r.get("sectionName") for r in d["spec"].get("parentRefs") or []}:
+            if d.get("kind") == "HTTPRoute" and targets & {r.get("sectionName") for r in d["spec"].get("parentRefs") or []}:
                 out += [f"{d['metadata']['namespace']}/{d['metadata']['name']} rule {i}"
                         for i, r in enumerate(d["spec"]["rules"]) if not r.get("backendRefs")]
     return out
@@ -111,6 +120,8 @@ def scan_routes(root: Path, gateway: dict, exempt: dict[str, str], targets: set[
         if p.name == "kustomization.yaml" or p == root / EDGE / "gateway.yaml":
             continue
         for d in docs(p)[1 if p == root / EDGE / "waf-baseline.yaml" else 0:]:  # its first document is the baseline
+            if d.get("kind") not in WATCHED_KINDS:
+                continue
             key = f"{d['metadata'].get('namespace')}/{d['metadata']['name']}"
             if d["spec"].get("targetSelectors"):
                 bad.append(f"policy {key} uses targetSelectors, which this check cannot follow; name its routes in targetRefs")
@@ -204,6 +215,12 @@ spec: {targetRefs: [{kind: HTTPRoute, name: keycloak, sectionName: rule-0}]}
 """
 
 
+ROGUE_ROUTE = """kind: HTTPRoute
+metadata: {name: rogue, namespace: iam}
+spec: {parentRefs: [{name: edge, sectionName: https-keycloak}], rules: [{backendRefs: [{name: x}]}]}
+"""
+
+
 def selftest() -> int:
     if scan(REPO)[0]:
         print("SELFTEST FAIL: the committed tree is not clean, so a negative control proves nothing")
@@ -234,6 +251,13 @@ def selftest() -> int:
         ("second traffic policy", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT, "more than one BackendTrafficPolicy"),
         ("quoted second traffic policy", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT.replace("kind: BackendTrafficPolicy", 'kind: "BackendTrafficPolicy"'), "more than one BackendTrafficPolicy"),
         ("quoted route kind without a limit", "keycloak/httproute.yaml", ["kind: HTTPRoute\nmetadata:\n  name: keycloak\n", "  rateLimit:"], ['kind: "HTTPRoute"\nmetadata:\n  name: keycloak\n', "  notRateLimit:"], "iam/keycloak on inspected listener https-keycloak has no per-client"),
+        *[(f"unlimited route in a new file: {n}", "keycloak/extra" + ext, None, text, "iam/rogue on inspected listener https-keycloak has no per-client")
+          for n, ext, text in (("quoted kind", ".yaml", ROGUE_ROUTE.replace("HTTPRoute", '"HTTPRoute"')),
+                               ("List", ".yaml", "kind: List\nitems:\n- " + ROGUE_ROUTE.replace("\n", "\n  ")),
+                               ("typed list", ".yaml", "kind: HTTPRouteList\nitems:\n- " + ROGUE_ROUTE.replace("kind: HTTPRoute\n", "").replace("\n", "\n  ")),
+                               (".yml", ".yml", ROGUE_ROUTE),
+                               (".json", ".json", json.dumps(gatelib.loads_all(ROGUE_ROUTE, pure_python=True)[0])),
+                               ("beside an object without spec", ".yaml", "kind: ConfigMap\nmetadata: {name: x}\n---\n" + ROGUE_ROUTE))],
         ("policy by selector", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT.replace("targetRefs: [{kind: HTTPRoute, name: keycloak, sectionName: rule-0}]", "targetSelectors: [{kind: HTTPRoute}]"), "uses targetSelectors"),
         ("uncovered route", dp + "waf-extension.yaml", "kind: HTTPRoute\n      name: ", "kind: HTTPRoute\n      name: x", "is not covered by"),
     ]
@@ -245,7 +269,7 @@ def selftest() -> int:
                 (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(REPO / f, Path(tmp) / f)
             p = Path(tmp) / COMPONENTS / file
-            text = p.read_text(encoding="utf-8")
+            text = p.read_text(encoding="utf-8") if p.exists() else ""
             if old is None and new is None:
                 p.unlink()
             elif old is None:
