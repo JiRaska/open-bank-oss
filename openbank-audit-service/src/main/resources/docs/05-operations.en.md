@@ -180,3 +180,13 @@ new root trace in ten is exported; a request that arrives with a sampled `tracep
 stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
 which count every request regardless of sampling. Tests always record every span:
 `openbank-libs-testing` pins `always_on` for the `test` profile.
+
+Operational resilience events use a separate consumer channel. It is disabled until the
+Kafka topic, its permissions, and audit operations are provisioned. The consumer persists
+validated events before acknowledging them and rejects conflicting replays. A published
+message alone does not establish that the audit store received it; reconciliation is required.
+
+Transient operational-resilience audit ingestion errors enter delayed retry topics; malformed
+records are quarantined in the dedicated dead-letter topic. Operators must monitor retry and
+DLQ backlog, repair the cause, and replay quarantined records with their original event IDs.
+Kafka delivery or outbox SENT status does not establish a durable audit receipt.

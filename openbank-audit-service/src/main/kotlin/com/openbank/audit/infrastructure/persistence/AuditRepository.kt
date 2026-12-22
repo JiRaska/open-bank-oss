@@ -521,6 +521,19 @@ class AuditRepository : PanacheRepository<AuditEntryEntity> {
             "ADMIN_ELEVATION_AUDIT_COMMITTED",
             "CONTEXT_READ_AUDIT_COMMITTED",
             "CONTEXT_DISCLOSURE_COMMITTED",
+            "entity-grant.proposed",
+            "entity-grant.approved",
+            "entity-grant.revoked",
+            "bia.submit",
+            "bia.approve",
+            "arrangement.submit",
+            "arrangement.approve",
+            "arrangement.activate",
+            "arrangement.terminate",
+            "RegimeActivationProposed",
+            "RegimeActivationApproved",
+            "RegimeActivationExecuted",
+            "RegimeEvaluationRecorded",
         )
         private const val CHAIN_APPEND_LOCK = 913_004_212L
 
