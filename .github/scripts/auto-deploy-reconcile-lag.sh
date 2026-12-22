@@ -45,8 +45,9 @@
 # STALE = the pinned commit and HEAD are NOT the same artifact for that service. "Same
 # artifact" has exactly ONE definition in this repo, pact-version-tree-equivalent.sh (#3432):
 # the service's own directory, the compile inputs of every openbank-libs* module and every
-# `project(":…")` dependency, build-logic/, gradle/, root build config and Dockerfile.deploy,
-# compared as git tree objects, with an unrecognised path failing CLOSED (= lagging). This
+# `project(":…")` dependency, build-logic/, gradle/, root build config, Dockerfile.deploy and
+# golden runtime inputs, compared as git tree objects, with an unrecognised path failing CLOSED
+# (= lagging). This
 # probe calls it instead of keeping a second path list, because the second list is what broke
 # (#11597): it named only <svc>/src/main + a few build files, so a change that reached the
 # image ONLY through a shared library, build-logic or the version catalog was invisible here.

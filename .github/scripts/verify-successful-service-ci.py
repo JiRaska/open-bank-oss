@@ -672,9 +672,10 @@ def _global_build_inputs_differ(
 ) -> bool:
     """True only when both trees are readable and a shared Gradle build input differs.
 
-    pact-version-tree-equivalent.sh refuses any Gradle service whose build-logic, gradle
-    or config tree differs, so one cheap rev-parse per run replaces a ~1 s comparator
-    process per (run, service). Anything unreadable returns False: run the full proof.
+    pact-version-tree-equivalent.sh refuses any Gradle service whose shared build
+    input directories differ, including golden runtime inputs. One cheap rev-parse per
+    run replaces a ~1 s comparator process per (run, service). A missing directory
+    in the historical commit or any other unreadable input returns False: run the full proof.
     """
     dirs = _global_input_dirs()
     if not dirs:

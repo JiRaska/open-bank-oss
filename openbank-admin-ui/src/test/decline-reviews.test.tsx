@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import DeclineReviewsPage from '@/app/lending/decline-reviews/page'
 import { pathAllowedByRoles, ROLES } from '@/lib/auth/roles'
@@ -65,6 +65,8 @@ describe('declined credit review queue', () => {
   it('says only that the review is decided when a resend finds it decided, as Credit Risk cannot read how', async () => {
     let sent = 0
     const reads: string[] = []
+    let resolveRefresh!: (response: Response) => void
+    const refresh = new Promise<Response>(resolve => { resolveRefresh = resolve })
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
         sent += 1
@@ -74,6 +76,7 @@ describe('declined credit review queue', () => {
       reads.push(url)
       // Lending's policy denies Credit Risk the evidence trail.
       if (url.includes('/evidence')) return Response.json({ error: 'forbidden' }, { status: 403 })
+      if (sent === 1) return refresh
       return Response.json(sent > 1 ? [] : [REVIEW])
     }))
     render(<DeclineReviewsPage />)
@@ -83,6 +86,10 @@ describe('declined credit review queue', () => {
     const confirm = () => screen.getByRole('button', { name: /^Confirm decline, request 1, / })
     fireEvent.click(confirm())
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify the decision.')
+    // The failed response triggers a fresh queue read. Complete that read before resending.
+    expect(await screen.findByText('Loading reviews…')).toBeInTheDocument()
+    expect(confirm()).toBeDisabled()
+    await act(async () => { resolveRefresh(Response.json([REVIEW])) })
     await waitFor(() => expect(confirm()).toBeEnabled())
     fireEvent.click(confirm())
 

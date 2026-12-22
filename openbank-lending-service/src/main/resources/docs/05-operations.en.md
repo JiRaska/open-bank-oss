@@ -7,9 +7,11 @@
 ./gradlew detekt ktlintCheck koverVerify build   # local gate before a PR
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 - Convention plugin `openbank.quarkus-service` (ADR-0049 D1).
 - Coverage floor: kover **40% LINE** (money-path baseline, ratchet-only; aspirational target 70%). REST/CDI/reflection classes are excluded from the metric.
-- Image: **fast-jar only** (`-Dquarkus.package.jar.type=fast-jar`); the runtime stage COPYs `quarkus-app/`. Build host-side (`openbank-infra/scripts/build-push-service.sh openbank-lending-service`), never in-Docker Gradle.
+- Image: **fast-jar only** (`-Dquarkus.package.jar.type=fast-jar`); Dockerfile.deploy COPYs `quarkus-app/` onto the golden runtime. Build host-side (`openbank-infra/scripts/build-push-service.sh openbank-lending-service`), never in-Docker Gradle.
 
 ## Configuration (key env vars)
 

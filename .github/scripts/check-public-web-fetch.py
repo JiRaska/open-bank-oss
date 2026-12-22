@@ -1086,7 +1086,10 @@ GITOPS_DIR = "openbank-infra/gitops"
 # ADR-0358: each pin is a verbatim copy of the corresponding reviewed component plus its
 # image override; check-deploy-pin-branch.py verifies that contract and the allowed image.
 APP_SOURCE_EXCEPTIONS = {("admin-ui", "pins/admin-ui", "deploy/sandbox", "admin-ui"),
-                         ("pyrra-runtime", "pins/pyrra", "deploy/sandbox", "observability")}
+                         ("pyrra-runtime", "pins/pyrra", "deploy/sandbox", "observability"),
+                         ("presidio-analyzer-runtime", "pins/presidio-analyzer", "deploy/sandbox", "ai-platform"),
+                         ("presidio-anonymizer-runtime", "pins/presidio-anonymizer", "deploy/sandbox", "ai-platform"),
+                         ("apicurio-runtime", "pins/apicurio-runtime", "deploy/sandbox", "messaging")}
 # Non-manifests an exemption component may hold: exact paths. Argo's directory source applies only
 # yaml/yml/json/jsonnet, and the OPA bundle generator must live beside the bundle it writes.
 EXEMPTION_DIR_NON_MANIFESTS = {
@@ -1963,6 +1966,13 @@ def self_test() -> int:
         ("Pyrra exception does not authorize another namespace", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/pyrra-runtime.yaml": [
             (lambda a: (a["metadata"].__setitem__("name", "pyrra-runtime"), a["spec"]["source"].update(
                 {"path": "pins/pyrra", "targetRevision": "deploy/sandbox"}), a)[2])(argo_app("x", ns="other"))]},
+         "only a plain directory under"),
+        ("Presidio analyzer exception is exact reviewed source and namespace", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/presidio-analyzer-runtime.yaml": [
+            (lambda a: (a["metadata"].__setitem__("name", "presidio-analyzer-runtime"), a["spec"]["source"].update(
+                {"path": "pins/presidio-analyzer", "targetRevision": "deploy/sandbox"}), a)[2])(argo_app("x", ns="ai-platform"))]}, None),
+        ("Presidio exception does not authorize another component's image pin", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/presidio-analyzer-runtime.yaml": [
+            (lambda a: (a["metadata"].__setitem__("name", "presidio-analyzer-runtime"), a["spec"]["source"].update(
+                {"path": "pins/presidio-anonymizer", "targetRevision": "deploy/sandbox"}), a)[2])(argo_app("x", ns="ai-platform"))]},
          "only a plain directory under"),
         ("a remote Helm chart (the stated residual) and gitops sources pass", {**decl(FIX_CIDRS[:1]), "openbank-infra/gitops/apps/u.yaml": [
             argo_app("openbank-infra/gitops/components/other", recurse=True, ns="other"),

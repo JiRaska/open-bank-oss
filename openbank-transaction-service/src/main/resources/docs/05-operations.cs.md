@@ -11,8 +11,10 @@ CI je path-scoped (buildují se jen změněné služby). Doménová vrstva má *
 
 ### Image
 
-- **pouze fast-jar** — Dockerfile COPYuje `quarkus-app/`. Nikdy `uber-jar` (nechá `quarkus-app/` prázdný → crashloop).
+- **pouze fast-jar** — `Dockerfile.deploy` COPYuje `quarkus-app/` na golden runtime. Nikdy `uber-jar` (nechá `quarkus-app/` prázdný → crashloop).
 - **Build na hostu, ne in-Docker Gradle.** Generický build: `openbank-infra/scripts/build-push-service.sh transaction-service`.
+
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
 
 ## Konfigurace (klíčové env)
 
