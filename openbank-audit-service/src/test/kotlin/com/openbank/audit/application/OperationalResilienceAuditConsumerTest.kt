@@ -48,6 +48,21 @@ class OperationalResilienceAuditConsumerTest {
     }
 
     @Test
+    fun `bia supersede event is persisted`(): Unit = runBlocking {
+        val assessmentId = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+        val supersede = """
+            {"schemaVersion":1,"eventId":"dddddddd-dddd-dddd-dddd-dddddddddddd",
+             "eventType":"bia.supersede","aggregateId":"$assessmentId",
+             "assessmentId":"$assessmentId","revision":1,"entityId":"entity","establishmentId":"branch",
+             "action":"SUPERSEDE","occurredAt":"2026-01-01T00:00:00Z",
+             "actor":"account","actorPersonId":"person"}
+        """.trimIndent()
+        coEvery { repository.save(any()) } returns Unit
+        consumer.persist(supersede)
+        coVerify(exactly = 1) { repository.save(match { it.eventType == "bia.supersede" }) }
+    }
+
+    @Test
     fun `storage failure does not acknowledge the event`(): Unit = runBlocking {
         val message = mockk<Message<String>>()
         every { message.payload } returns payload

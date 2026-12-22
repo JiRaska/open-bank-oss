@@ -191,6 +191,133 @@ class PgAssessmentStoreIT {
         }
     }
 
+    @Test
+    fun `failed replacement keeps the previous approved BIA`(): Unit = runBlocking {
+        val function = UUID.randomUUID()
+        val first = UUID.randomUUID()
+        val second = UUID.randomUUID()
+        val entity = "entity-${UUID.randomUUID()}"
+        val scope = AssessmentScope(entity, "branch")
+        val maker = AssessmentPrincipal("maker-account", "maker", true)
+        val checker = AssessmentPrincipal("checker-account", "checker", true)
+        seedApproved(function, first, entity, scope, maker, checker)
+        seedSubmittedReplacement(function, second, entity, maker, scope)
+        val nextSubmitted = requireNotNull(store.find(scope, second.toString(), 1))
+        val nextApproval = nextSubmitted.assessment.approve(checker, java.time.Instant.now())
+        skipReplacementApproval(second)
+        try {
+            assertThrows(Exception::class.java) {
+                runBlocking { store.transition(scope, nextSubmitted, nextApproval, checker, AssessmentAction.APPROVE) }
+            }
+        } finally {
+            restoreReplacementApproval()
+        }
+        assertEquals("APPROVED", requireNotNull(store.find(scope, first.toString(), 1)).assessment.state.name)
+        assertEquals("SUBMITTED", requireNotNull(store.find(scope, second.toString(), 1)).assessment.state.name)
+        assertEquals(0, supersedeEvents(first))
+    }
+
+    private suspend fun seedApproved(
+        functionId: UUID,
+        assessmentId: UUID,
+        entity: String,
+        scope: AssessmentScope,
+        maker: AssessmentPrincipal,
+        checker: AssessmentPrincipal,
+    ) {
+        seedDraft(functionId, assessmentId, entity)
+        val draft = requireNotNull(store.find(scope, assessmentId.toString(), 1))
+        assertTrue(store.transition(scope, draft, draft.assessment.submit(maker), maker, AssessmentAction.SUBMIT))
+        val submitted = requireNotNull(store.find(scope, assessmentId.toString(), 1))
+        approveAndAssertEvidence(
+            scope,
+            assessmentId,
+            entity,
+            submitted,
+            submitted.assessment.approve(checker, java.time.Instant.now()),
+            checker,
+        )
+    }
+
+    private fun skipReplacementApproval(assessmentId: UUID) {
+        dataSource.connection.use { c ->
+            c.createStatement().use { statement ->
+                statement.execute(
+                    """
+                    CREATE FUNCTION test_skip_bia_replacement() RETURNS trigger LANGUAGE plpgsql AS ${'$'}${'$'}
+                    BEGIN
+                        IF NEW.assessment_id = '$assessmentId'::uuid AND NEW.state = 'APPROVED' THEN
+                            RETURN NULL;
+                        END IF;
+                        RETURN NEW;
+                    END;
+                    ${'$'}${'$'}
+                    """.trimIndent(),
+                )
+                statement.execute(
+                    "CREATE TRIGGER test_skip_bia_replacement BEFORE UPDATE ON resilience_bia_revisions FOR EACH ROW EXECUTE FUNCTION test_skip_bia_replacement()",
+                )
+            }
+        }
+    }
+
+    private fun restoreReplacementApproval() {
+        dataSource.connection.use { c ->
+            c.createStatement().use { statement ->
+                statement.execute("DROP TRIGGER test_skip_bia_replacement ON resilience_bia_revisions")
+                statement.execute("DROP FUNCTION test_skip_bia_replacement()")
+            }
+        }
+    }
+
+    private fun supersedeEvents(assessmentId: UUID): Int = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT count(*) FROM operational_resilience_outbox WHERE aggregate_id=? AND event_type='bia.supersede'",
+        ).use { statement ->
+            statement.setObject(1, assessmentId)
+            statement.executeQuery().use { rows ->
+                rows.next()
+                rows.getInt(1)
+            }
+        }
+    }
+
+    private suspend fun seedSubmittedReplacement(
+        functionId: UUID,
+        assessmentId: UUID,
+        entity: String,
+        maker: AssessmentPrincipal,
+        scope: AssessmentScope,
+    ) {
+        dataSource.connection.use { c ->
+            c.prepareStatement(
+                """
+                INSERT INTO resilience_bia_revisions
+                  (assessment_id, revision, function_id, entity_id, establishment_id, owner_id, state,
+                   max_disruption_seconds, recovery_time_seconds, minimum_service, assumptions, graph_version, created_at)
+                VALUES (?, 1, ?, ?, 'branch', 'owner', 'DRAFT', 28800, 14400, 'payments', 'staff', 'graph-1', now())
+                """.trimIndent(),
+            ).use {
+                it.setObject(1, assessmentId)
+                it.setObject(2, functionId)
+                it.setString(3, entity)
+                it.executeUpdate()
+            }
+            c.prepareStatement(
+                """
+                INSERT INTO resilience_bia_impact_bands
+                  (assessment_id, revision, after_seconds, financial, customer, regulatory, operational, reputational)
+                VALUES (?, 1, 3600, 'unknown', 'delay', 'unknown', 'delay', 'unknown')
+                """.trimIndent(),
+            ).use {
+                it.setObject(1, assessmentId)
+                it.executeUpdate()
+            }
+        }
+        val draft = requireNotNull(store.find(scope, assessmentId.toString(), 1))
+        assertTrue(store.transition(scope, draft, draft.assessment.submit(maker), maker, AssessmentAction.SUBMIT))
+    }
+
     private fun seedDraft(functionId: UUID, assessmentId: UUID, entity: String) {
         dataSource.connection.use { connection ->
             connection.prepareStatement(

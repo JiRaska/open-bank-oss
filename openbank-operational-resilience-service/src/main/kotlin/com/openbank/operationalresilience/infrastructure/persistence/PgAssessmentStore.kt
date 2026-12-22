@@ -174,7 +174,12 @@ class PgAssessmentStore(
                 .addString(scope.establishmentId).addUUID(UUID.fromString(after.id)).addLong(after.revision)
                 .addLong(before.rowVersion).addString(before.assessment.state.name),
         ).awaitSuspending().rowCount()
-        if (updated != 1) return false
+        if (updated != 1) {
+            // Approval may already have superseded the prior BIA; returning false would commit that
+            // write and leave the function with no approved successor.
+            check(action != AssessmentAction.APPROVE) { "BIA approval replacement did not persist" }
+            return false
+        }
         outbox.append(
             connection,
             UUID.fromString(after.id),

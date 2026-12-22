@@ -526,6 +526,7 @@ class AuditRepository : PanacheRepository<AuditEntryEntity> {
             "entity-grant.revoked",
             "bia.submit",
             "bia.approve",
+            "bia.supersede",
             "RegimeActivationProposed",
             "RegimeActivationApproved",
             "RegimeActivationExecuted",

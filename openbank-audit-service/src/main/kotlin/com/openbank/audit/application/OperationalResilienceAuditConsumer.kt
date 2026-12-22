@@ -86,6 +86,7 @@ class OperationalResilienceAuditConsumer(
             "entity-grant.revoked" to setOf("grantId"),
             "bia.submit" to setOf("assessmentId", "revision", "entityId", "establishmentId", "action"),
             "bia.approve" to setOf("assessmentId", "revision", "entityId", "establishmentId", "action"),
+            "bia.supersede" to setOf("assessmentId", "revision", "entityId", "establishmentId", "action"),
             "RegimeActivationProposed" to setOf("proposal"),
             "RegimeActivationApproved" to setOf("proposal"),
             "RegimeActivationExecuted" to setOf("proposal"),
