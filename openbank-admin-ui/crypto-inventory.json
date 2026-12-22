@@ -4137,11 +4137,11 @@
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%40993",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%401002",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
-      "subject": "StorageClass@993",
+      "subject": "StorageClass@1002",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS CSI StorageClass parameters.encrypted",
@@ -4758,7 +4758,7 @@
       "kind": "hash-usage",
       "file": "openbank-product-catalog",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 8 file(s)",
+      "algorithm": "SHA-256 in 9 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

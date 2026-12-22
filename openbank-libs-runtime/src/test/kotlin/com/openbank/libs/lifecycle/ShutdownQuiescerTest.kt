@@ -4,6 +4,12 @@
 
 package com.openbank.libs.lifecycle
 
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import io.quarkus.scheduler.Scheduler
+import io.smallrye.reactive.messaging.ChannelRegistry
+import io.smallrye.reactive.messaging.PausableChannel
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Duration
@@ -43,6 +49,51 @@ class ShutdownQuiescerTest {
         val nsPerEvent = (System.nanoTime() - t0).toDouble() / n
         println("ShutdownQuiescer.onEvent unrelated event: %.1f ns/event".format(nsPerEvent))
         assertThat(nsPerEvent).isLessThan(1_000.0)
+    }
+
+    @Test
+    fun `scheduler target pauses a started scheduler and leaves an inactive one alone`() {
+        val scheduler = mockk<Scheduler>(relaxed = true)
+        every { scheduler.isStarted } returnsMany listOf(false, true)
+        assertThat(SchedulerQuiesce.pauseScheduler(scheduler)).isEqualTo("scheduler: not started")
+        verify(exactly = 0) { scheduler.pause() }
+        assertThat(SchedulerQuiesce.pauseScheduler(scheduler)).isEqualTo("scheduler: paused")
+        verify(exactly = 1) { scheduler.pause() }
+    }
+
+    @Test
+    fun `messaging target pauses every pausable incoming channel only`() {
+        val registry = mockk<ChannelRegistry>()
+        val one = mockk<PausableChannel>(relaxed = true)
+        val two = mockk<PausableChannel>(relaxed = true)
+        every { registry.incomingNames } returns setOf("one", "not-pausable", "two")
+        every { registry.getPausable("one") } returns one
+        every { registry.getPausable("not-pausable") } returns null
+        every { registry.getPausable("two") } returns two
+
+        assertThat(MessagingQuiesce.pauseChannels(registry)).isEqualTo(2)
+        verify(exactly = 1) { one.pause() }
+        verify(exactly = 1) { two.pause() }
+        verify(exactly = 1) { registry.getPausable("not-pausable") }
+    }
+
+    @Test
+    fun `reachable quiesce bytecode has no static optional framework type references`() {
+        // JVM binary names in class constants and method descriptors use slashes, whereas the
+        // deliberate reflective lookups use dotted names. The old ChannelRegistry::class.java
+        // passed the JVM presence check but failed native-image's eager type linking (#19349).
+        val targets = listOf(
+            ShutdownQuiescer::class.java,
+            SchedulerQuiesce::class.java,
+            MessagingQuiesce::class.java,
+        )
+        for (target in targets) {
+            val resource = "/${target.name.replace('.', '/')}.class"
+            val bytecode = checkNotNull(target.getResourceAsStream(resource)).use { it.readBytes() }
+            assertThat(String(bytecode, Charsets.ISO_8859_1))
+                .`as`(target.name)
+                .doesNotContain("io/quarkus/scheduler/", "io/smallrye/reactive/messaging/")
+        }
     }
 
     @Test

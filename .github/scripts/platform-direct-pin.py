@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-# Explicit opt-in. The dedicated component contains only the two stateless Deployments.
+# Explicit opt-in for dedicated, reviewed platform Deployment workloads.
 POLICY_PATH = '.github/scripts/platform-direct-pin-policy.json'
 COMPONENTS = json.loads(Path(__file__).with_name('platform-direct-pin-policy.json').read_text())
 TAG = re.compile(r'(?P<version>[A-Za-z0-9._-]+)-(?P<source>[0-9a-f]{12})-r(?P<run>[1-9][0-9]*)-(?P<attempt>[1-9][0-9]*)(?:-n(?P<number>[1-9][0-9]*))?\Z')

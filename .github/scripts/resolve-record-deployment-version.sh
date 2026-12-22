@@ -92,6 +92,17 @@
 #   equivalent:<sha>   no version for the deployed sha, but complete supported manifests prove
 #                      equivalence in every recorded source; record <sha>
 #   none               neither — the caller MUST record nothing and warn. Never fabricate.
+#   nocontract         no committed pact names the service at the deployed sha AND the broker's
+#                      integrations, read now, name none: there is nothing to record (a service
+#                      that publishes no pact has no version, ever). The caller succeeds.
+#   unreadable:<why>   the broker could not be read (<why> = http-<code> or curl-<exit>) after
+#                      a bounded number of attempts. NOT an answer: never `none`, never
+#                      contract-free. The caller fails the service.
+#
+# 200 and 404 are the broker's answers. Anything else (5xx, 401, a timeout) is retried
+# BROKER_ATTEMPTS times (default 3, BROKER_RETRY_SLEEP seconds apart) and then reported as
+# `unreadable`. When `latest-version` names the deployed sha the exact version exists, so it is
+# asked for again; a second 404 is a contradiction and is `unreadable`, never `none`.
 #
 # The caller decides what `none` costs. It is deliberately not an error: a service genuinely
 # deployed from a source no lane ever published is a real state, and a gap in the environment
@@ -386,6 +397,16 @@ self_test() {
   else
     echo "  FAIL complete recorded-source manifest helper is missing"; fails=1
   fi
+  # The broker-facing half (retry/unreadable, contract-free, latest-version==deployed) is driven
+  # through a scripted fake curl by its own suite; running it here puts it behind the gate that
+  # already runs this self-test.
+  local broker_suite
+  broker_suite="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test-resolve-record-deployment-broker.py"
+  if [ -f "$broker_suite" ]; then
+    python3 "$broker_suite" >/dev/null 2>&1 || { echo "  FAIL broker-facing suite (run it directly for detail)"; fails=1; }
+  else
+    echo "  FAIL broker-facing suite is missing"; fails=1
+  fi
   # NOT TESTABLE HERE, and deliberately so: that this scope is pacticipant-only is a property of
   # main()'s ORDER, not of the comparison — the `/pacticipants/<svc>/latest-version` call above it
   # exits `none` for a service with no published version, so a non-pacticipant never reaches the
@@ -397,35 +418,106 @@ self_test() {
 }
 
 # ── resolution ───────────────────────────────────────────────────────────────────────────
+# GET <url> with bounded retries. 200 and 404 are answers; everything else is retried and then
+# left as BROKER_ERR (`http-<code>` or `curl-<exit>`). On return BROKER_CODE/BROKER_BODY hold the
+# answer; the function returns 0 for an answer and 1 for "could not be read".
+BROKER_CODE=""; BROKER_BODY=""; BROKER_ERR=""; INTEG=""
+broker_get() {
+  local url="$1" attempts="${BROKER_ATTEMPTS:-3}" n=0 response frame rc
+  BROKER_CODE=""; BROKER_BODY=""; BROKER_ERR=""
+  while [ "$n" -lt "$attempts" ]; do
+    n=$((n + 1))
+    if response="$(curl -s --max-time "${BROKER_TIMEOUT:-20}" -H 'Accept: application/hal+json' \
+        -u "${PACT_BROKER_USERNAME}:${PACT_BROKER_PASSWORD}" \
+        --write-out $'\nbroker-http-status:%{http_code}' "$url" 2>/dev/null)"; then
+      rc=0
+    else
+      rc=$?
+    fi
+    frame="${response##*$'\n'}"
+    if [ "$rc" -ne 0 ]; then
+      BROKER_ERR="curl-${rc}"
+    elif [[ "$response" == *$'\n'* ]] && [[ "$frame" =~ ^broker-http-status:[0-9]{3}$ ]]; then
+      BROKER_CODE="${frame#broker-http-status:}"
+      BROKER_BODY="${response%$'\n'*}"
+      case "$BROKER_CODE" in
+        200|404) BROKER_ERR=""; return 0 ;;
+      esac
+      BROKER_ERR="http-${BROKER_CODE}"
+    else
+      BROKER_ERR="malformed-response"
+    fi
+    echo "::notice::broker ${url##*/} attempt ${n}/${attempts}: ${BROKER_ERR}" >&2
+    [ "$n" -ge "$attempts" ] || sleep "${BROKER_RETRY_SLEEP:-2}"
+  done
+  return 1
+}
+
+# none | some | unknown: does the broker hold ANY integration naming <svc>? The same predicate as
+# broker_integrations_naming in can-i-deploy-gate.sh; test-resolve-record-deployment-broker.py runs
+# both over the same broker bodies so they cannot drift. Not shared by sourcing on purpose: the
+# gate runs from a reviewed COPY while its sibling files come from the source commit, so a sourced
+# library would be absent for every older source.
+integrations_naming() {
+  local svc="$1"
+  INTEG=unknown
+  broker_get "${PACT_BROKER_URL}/integrations" || return 0
+  [ "$BROKER_CODE" = 200 ] || return 0
+  INTEG="$(jq -r --arg svc "$svc" '
+    if (._embedded.integrations | type) != "array" then "unknown"
+    elif any(._embedded.integrations[];
+             (.consumer.name? // "") == $svc or (.provider.name? // "") == $svc) then "some"
+    else "none" end' <<< "$BROKER_BODY" 2>/dev/null)" || INTEG=unknown
+  case "$INTEG" in none|some) ;; *) INTEG=unknown ;; esac
+}
+
 main() {
   local svc="$1" deployed="$2"
   : "${PACT_BROKER_URL:?}" "${PACT_BROKER_USERNAME:?}" "${PACT_BROKER_PASSWORD:?}" "${GH_REPO:?}"
+  local here
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-  local code
-  code="$(curl -s -o /dev/null -w '%{http_code}' \
-    -u "${PACT_BROKER_USERNAME}:${PACT_BROKER_PASSWORD}" \
-    "${PACT_BROKER_URL}/pacticipants/${svc}/versions/${deployed}")"
-  if [ "$code" = "200" ]; then
+  broker_get "${PACT_BROKER_URL}/pacticipants/${svc}/versions/${deployed}" \
+    || { echo "unreadable:${BROKER_ERR}"; return 0; }
+  if [ "$BROKER_CODE" = "200" ]; then
     echo "exact:${deployed}"
     return 0
   fi
 
+  # No version for this sha. Is that because the service has no contracts at all? Only a
+  # committed-pact check at the deployed sha AND a readable broker saying `none` prove it; an
+  # unreadable broker is `unreadable`, never contract-free.
+  if python3 "${here}/verify-successful-service-ci.py" --names-no-committed-pact "$svc" "$deployed" >/dev/null 2>&1; then
+    integrations_naming "$svc"
+    case "$INTEG" in
+      none) echo "nocontract"; return 0 ;;
+      unknown) echo "unreadable:${BROKER_ERR:-malformed-integrations}"; return 0 ;;
+    esac
+  fi
+
   # Newest published version for this pacticipant. `latest` is the broker's own ordering, so we
   # inherit its definition of newest rather than inventing one.
-  # Captured, then fed via a here-string rather than `curl | python3` (OpenSSF Scorecard
-  # Pinned-Dependencies: downloadThenRun flags any curl-into-interpreter pipe, code or not —
-  # this is JSON data, not a downloaded script, but the check can't tell the two apart).
-  local latest_json published
-  latest_json="$(curl -s -u "${PACT_BROKER_USERNAME}:${PACT_BROKER_PASSWORD}" \
-    "${PACT_BROKER_URL}/pacticipants/${svc}/latest-version")"
+  broker_get "${PACT_BROKER_URL}/pacticipants/${svc}/latest-version" \
+    || { echo "unreadable:${BROKER_ERR}"; return 0; }
+  [ "$BROKER_CODE" = "200" ] || { echo "none"; return 0; }
+  local published
   published="$(python3 -c 'import json,sys;
 try: print(json.load(sys.stdin).get("number",""))
-except Exception: print("")' <<<"$latest_json" 2>/dev/null)"
+except Exception: print("")' <<<"$BROKER_BODY" 2>/dev/null)"
   case "$published" in
     [0-9a-f]*) ;;
-    *) echo "none"; return 0 ;;
+    *) echo "unreadable:malformed-latest-version"; return 0 ;;
   esac
-  [ "$published" != "$deployed" ] || { echo "none"; return 0; }
+  if [ "$published" = "$deployed" ]; then
+    # The broker names the deployed sha as its newest version, so it exists and the first
+    # request was wrong or raced a publish. Ask again; never answer `none` (#19403).
+    if broker_get "${PACT_BROKER_URL}/pacticipants/${svc}/versions/${deployed}" && [ "$BROKER_CODE" = 200 ]; then
+      echo "exact:${deployed}"
+    else
+      echo "unreadable:${BROKER_ERR:-latest-version-names-deployed-sha-but-exact-version-is-${BROKER_CODE}}"
+    fi
+    return 0
+  fi
 
   # The recorded-side policy deliberately supports the JVM asking scope only. In particular,
   # admin-ui's non-exact Pact proof has Node/generator inputs this resolver cannot establish.
@@ -438,7 +530,7 @@ except Exception: print("")' <<<"$latest_json" 2>/dev/null)"
 
   local excludes helper
   excludes="$(recorded_source_excludes_for "$svc")"
-  helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-recorded-source-manifests.py"
+  helper="${here}/check-recorded-source-manifests.py"
   [ -f "$helper" ] || { echo "none"; echo "recorded-source proof: helper is missing" >&2; return 0; }
 
   # One complete-manifest proof covers both identical-service and release-filtered cases. It
