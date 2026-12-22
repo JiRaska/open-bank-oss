@@ -25,6 +25,8 @@ on:
     paths:
       - "openbank-infra/aws/envs/sandbox-platform/**"
       - ".github/workflows/platform-tofu.yml"
+      - ".github/scripts/platform-plan-scope.py"
+      - ".github/scripts/tests/test_platform_plan_scope.py"
       - ".github/scripts/private-platform-command.py"
       - ".github/scripts/test-private-platform-output.py"
       - ".github/workflows/platform-tofu-drift.yml"
@@ -39,6 +41,8 @@ on:
     paths:
       - "openbank-infra/aws/envs/sandbox-platform/**"
       - ".github/workflows/platform-tofu.yml"
+      - ".github/scripts/platform-plan-scope.py"
+      - ".github/scripts/tests/test_platform_plan_scope.py"
       - ".github/scripts/private-platform-command.py"
       - ".github/scripts/test-private-platform-output.py"
       - ".github/workflows/platform-tofu-drift.yml"
@@ -68,20 +72,61 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AWS_REGION: ${{ secrets.PLATFORM_TOFU_AWS_REGION }}
   TOFU_VERSION: "1.12.1"
   ENV_DIR: openbank-infra/aws/envs/sandbox-platform
 
 jobs:
+  scope:
+    name: Classify platform plan inputs
+    if: github.event_name != 'workflow_dispatch'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.scope.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Classify the exact checked-out diff without cloud credentials
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          # Never execute the classifier from the untrusted PR merge tree.
+          # Bootstrap safely when the base predates the classifier or is unavailable.
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "plan=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            if ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+              echo "plan=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          trusted_helper="$RUNNER_TEMP/platform-plan-scope.py"
+          if ! git show "${BASE_SHA}:.github/scripts/platform-plan-scope.py" > "$trusted_helper" 2>/dev/null; then
+            echo "plan=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 "$trusted_helper"
+
   plan:
+    needs: scope
     permissions:
       contents: read
       id-token: write  # OIDC -> tofu plan role
     name: tofu plan (preview)
-    if: github.event_name != 'workflow_dispatch'
+    # A missing or failed classifier must never suppress a genuine infrastructure preview.
+    if: always() && !cancelled() && github.event_name != 'workflow_dispatch' && (needs.scope.result != 'success' || needs.scope.outputs.plan != 'false')
     runs-on: ubuntu-latest # hosted-first (public repo, free); OIDC plan role unchanged (ADR-0060)
     timeout-minutes: 20
     env:
+      AWS_REGION: ${{ secrets.PLATFORM_TOFU_AWS_REGION }}
       PLATFORM_ROLE: ${{ secrets.PLATFORM_TOFU_PLAN_ROLE }}
       TF_VAR_governance_gh_pat: ${{ secrets.GOVERNANCE_GH_PAT }}
     steps:
@@ -109,7 +154,7 @@ jobs:
           printf '::add-mask::%s\n' "${BASH_REMATCH[1]}"
 
       - name: Configure AWS credentials (OIDC, read-only plan role)
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         # Preserve the pinned authentication action and runner control files.
         # Only masking commands reach stdout; action diagnostics stay private.
         env:
@@ -281,6 +326,7 @@ jobs:
     # remains the job_workflow_ref pin + manual dispatch on main (ADR-0060).
     environment: platform-apply
     env:
+      AWS_REGION: ${{ secrets.PLATFORM_TOFU_AWS_REGION }}
       PLATFORM_ROLE: ${{ secrets.PLATFORM_TOFU_APPLY_ROLE }}
       TF_VAR_governance_gh_pat: ${{ secrets.GOVERNANCE_GH_PAT }}
       PLAN_SCOPE: ${{ inputs.scope || 'platform' }}
@@ -318,7 +364,7 @@ jobs:
           printf '::add-mask::%s\n' "${BASH_REMATCH[1]}"
 
       - name: Configure AWS credentials (OIDC, admin apply role)
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         # Preserve the pinned authentication action and runner control files.
         # Only masking commands reach stdout; action diagnostics stay private.
         env:
