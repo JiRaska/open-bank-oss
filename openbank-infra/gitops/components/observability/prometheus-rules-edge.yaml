@@ -93,15 +93,15 @@ spec:
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/edge-waf.md#edgeproxycpusaturated"
             absence: "not-applicable:cAdvisor series; a missing proxy pod is caught by EdgeMetricsAbsent on the proxy's own scrape"
 
+        # Regex matchers on purpose: absent() copies an equality matcher into the result, and the
+        # differing label sets would raise this alert twice.
         - alert: EdgeMetricsAbsent
           expr: |
-            max(
-              absent(envoy_listener_manager_lds_update_rejected)
-              or absent(envoy_cluster_manager_cds_update_rejected)
-              or absent(envoy_http_rds_update_rejected)
-              or absent(envoy_cluster_membership_healthy{envoy_cluster_name=~"httproute/.*"})
-              or absent(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="https-10443"})
-            )
+            absent(envoy_listener_manager_lds_update_rejected)
+            or absent(envoy_cluster_manager_cds_update_rejected)
+            or absent(envoy_http_rds_update_rejected)
+            or absent(envoy_cluster_membership_healthy{envoy_cluster_name=~"httproute/.*"})
+            or absent(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix=~"https-10443"})
           for: 10m
           labels:
             severity: warning
