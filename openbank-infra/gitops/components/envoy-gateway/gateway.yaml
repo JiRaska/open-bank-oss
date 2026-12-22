@@ -150,7 +150,9 @@ spec:
   # Coraza filter in developer-portal/waf-extension.yaml. Live --resolve returned
   # 403 for SQLi/XSS on 2026-12-20 and DNS moved to this Gateway. composer 0.17.0
   # requires Envoy >= 1.39.0; the live proxy is newer (the chart picks it). doNotClose
-  # keeps the Go runtime alive across xDS updates.
+  # keeps the Go runtime alive across xDS updates. Do not remove the entry while a policy names
+  # it: waf-baseline.yaml does so for most listeners, and Envoy Gateway answers 500 on every
+  # route whose module it cannot resolve.
   dynamicModules:
     - name: composer
       doNotClose: true

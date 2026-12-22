@@ -41,6 +41,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
+import pathlib
 import re
 import subprocess
 import sys
@@ -61,6 +63,19 @@ CLICKHOUSE_MIGRATION_RE = re.compile(r"/src/main/resources/clickhouse/V\d+__[^/]
 # `-- Rollback` / `--Rollback:` / `-- ROLLBACK -` … the marker, however it is punctuated.
 ROLLBACK_MARKER_RE = re.compile(r"^\s*--\s*rollback\b[:\s-]*(?P<inline>.*)$", re.IGNORECASE)
 COMMENT_LINE_RE = re.compile(r"^\s*--\s?(?P<body>.*)$")
+
+
+# A migration that ran before its source reached Git. Adding the note would change its Flyway checksum and
+# stop the service, so the exact content is pinned here: any other text still needs a note. The rollback
+# is in the service docs (04-data.en.md).
+APPLIED_BEFORE_GIT = {
+    "openbank-factoring-service/src/main/resources/db/migration/V1__init_factoring.sql":
+        "a4a41253e54d55c45423b3876c1bef7ec46f257aaa4fdb7386f3c03efbd07fb9",
+}
+
+
+def applied_before_git(path: str, text: str) -> bool:
+    return APPLIED_BEFORE_GIT.get(path) == hashlib.sha256(text.encode()).hexdigest()
 
 
 def git(*args: str) -> str:
@@ -297,12 +312,20 @@ def self_test() -> int:
         if got != want:
             fails.append(f"CLICKHOUSE_MIGRATION_RE({path!r}) = {got}, expected {want}")
 
+    known = next(iter(APPLIED_BEFORE_GIT))
+    if applied_before_git(known, "CREATE TABLE x();\n") or applied_before_git("other/V1__x.sql", "CREATE TABLE x();\n"):
+        fails.append("an unpinned migration text was excused from the rollback note")
+    pinned = (pathlib.Path(__file__).resolve().parents[2] / known).read_text(encoding="utf-8")
+    if not applied_before_git(known, pinned):
+        fails.append("the pinned migration text no longer matches its hash")
+    if applied_before_git("openbank-x/src/main/resources/db/migration/V1__init.sql", pinned):
+        fails.append("the pinned text was excused under another path")
     if fails:
         for f in fails:
             sys.stderr.write(f"::error::self-test: {f}\n")
         sys.stderr.write(f"self-test FAILED ({len(fails)} case(s))\n")
         return 1
-    print("self-test ok: db-migration rollback note is falsifiable (19 cases)")
+    print("self-test ok: db-migration rollback note is falsifiable (23 cases)")
     return 0
 
 
@@ -361,7 +384,7 @@ def main() -> int:
         except subprocess.CalledProcessError:
             # Added then deleted within the same range — nothing to check.
             continue
-        if not has_rollback_note(text):
+        if not has_rollback_note(text) and not applied_before_git(path, text):
             findings += 1
             print(
                 f"::{level} file={path}::New Flyway migration without a rollback note "
