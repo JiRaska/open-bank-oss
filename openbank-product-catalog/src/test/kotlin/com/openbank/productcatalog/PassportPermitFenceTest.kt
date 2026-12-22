@@ -35,6 +35,7 @@ import javax.sql.DataSource
     value = PostgresTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_products")],
 )
+@QuarkusTestResource(CountryPackSigningTestResource::class)
 class PassportPermitFenceTest {
     @Inject
     lateinit var dataSource: DataSource
@@ -177,7 +178,7 @@ class PassportPermitFenceTest {
         assertEquals(request.establishment.toString(), route.getString("establishmentId"))
         assertEquals("WEB", route.getString("channel"))
         assertEquals("RETAIL", route.getString("customerSegment"))
-        assertEquals(HASH, route.getString("packSetDigest"))
+        assertEquals(request.packSetDigest, route.getString("packSetDigest"))
         callRoute(request.copy(contentHash = "2".repeat(64))).then().statusCode(409)
         callRoute(request.copy(party = UUID.randomUUID())).then().statusCode(409)
         dataSource.connection.use { db ->
@@ -239,7 +240,7 @@ class PassportPermitFenceTest {
                 "establishmentId" to request.establishment,
                 "channel" to "WEB",
                 "customerSegment" to "RETAIL",
-                "packSetDigest" to HASH,
+                "packSetDigest" to request.packSetDigest,
             ) + explicitBranch(request),
         ).post("/api/v2/internal/passport-commitments$suffix").then().statusCode(status)
 
@@ -257,24 +258,27 @@ class PassportPermitFenceTest {
 
     private fun PermitRequest.otherLoanOperation() = if (operation == "SIGN") "DISBURSE" else "SIGN"
 
-    private fun Connection.admitLoan(request: PermitRequest): Any? = scalar(
-        "SELECT admit_passport_commitment(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        request.grant,
-        request.operation,
-        request.operationId,
-        request.party,
-        request.revision,
-        HASH,
-        request.country,
-        request.bank,
-        request.establishment,
-        "WEB",
-        "RETAIL",
-        HASH,
-        request.contentHash,
-        "org.openbank.banking.loan",
-        request.mode,
-    )
+    private fun Connection.admitLoan(request: PermitRequest): Any? {
+        verifyStoredCountryPack(this, request.packSetDigest)
+        return scalar(
+            "SELECT admit_passport_commitment(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            request.grant,
+            request.operation,
+            request.operationId,
+            request.party,
+            request.revision,
+            HASH,
+            request.country,
+            request.bank,
+            request.establishment,
+            "WEB",
+            "RETAIL",
+            request.packSetDigest,
+            request.contentHash,
+            "org.openbank.banking.loan",
+            request.mode,
+        )
+    }
 
     @Test
     fun `only a distinct staff person can activate a proposal for issuance`() {
@@ -471,15 +475,18 @@ class PassportPermitFenceTest {
         }
     }
 
-    private fun Connection.admit(request: PermitRequest): Any? = scalar(
-        "SELECT admit_passport_account(?, ?, ?, ?, ?, ?)",
-        request.grant,
-        request.operation,
-        request.operationId,
-        request.party,
-        request.revision,
-        HASH,
-    )
+    private fun Connection.admit(request: PermitRequest): Any? {
+        verifyStoredCountryPack(this, request.packSetDigest)
+        return scalar(
+            "SELECT admit_passport_account(?, ?, ?, ?, ?, ?)",
+            request.grant,
+            request.operation,
+            request.operationId,
+            request.party,
+            request.revision,
+            HASH,
+        )
+    }
 
     private fun <T> race(winner: Connection, contend: (Connection) -> T): T =
         Executors.newSingleThreadExecutor().use { executor ->
@@ -509,6 +516,7 @@ class PassportPermitFenceTest {
         }
     }
 
+    @Suppress("LongMethod") // one linear fixture: each statement seeds one row
     private fun seed(
         operation: String,
         issue: Boolean = true,
@@ -517,9 +525,24 @@ class PassportPermitFenceTest {
         marketCountry: String? = null,
     ): PermitRequest {
         require(mode in setOf("FOS", "BRANCH"))
-        val request = PermitRequest(operation, country = if (mode == "BRANCH") "AT" else "SK", mode = mode)
+        val offering = UUID.randomUUID()
+        val scope = CountryPackFixtureScope(
+            bank = UUID.randomUUID(),
+            establishment = UUID.randomUUID(),
+            country = if (mode == "BRANCH") "AT" else "SK",
+            mode = mode,
+            offering = offering,
+        )
+        val pack = canonicalCountryPack(scope)
+        val request = PermitRequest(
+            operation = operation,
+            country = scope.country,
+            mode = mode,
+            bank = scope.bank,
+            establishment = scope.establishment,
+            packSetDigest = pack.digest,
+        )
         dataSource.connection.use { db ->
-            val offering = UUID.randomUUID()
             val specification = UUID.randomUUID()
             db.seedSpecification(specification, operation in setOf("SIGN", "DISBURSE"))
             db.execute(
@@ -559,9 +582,10 @@ class PassportPermitFenceTest {
                 request.country,
                 request.mode,
                 offering,
-                HASH,
+                request.packSetDigest,
                 request.maker,
             )
+            insertApprovedCountryPack(db, request.grant, pack, request.maker)
             if (approved) {
                 assertEquals(
                     true,
@@ -584,26 +608,30 @@ class PassportPermitFenceTest {
         if (loan) "org.openbank.banking.loan" else "org.openbank.banking.legacy-product",
     )
 
-    private fun Connection.issue(request: PermitRequest): UUID? = scalar(
-        "SELECT issue_passport_account_permit(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        request.permit,
-        request.grant,
-        request.operation,
-        request.operationId,
-        request.party,
-        request.revision,
-        HASH,
-        request.bank,
-        request.establishment,
-        request.country,
-        request.mode,
-        "WEB",
-        "RETAIL",
-        HASH,
-    ) as? UUID
+    private fun Connection.issue(request: PermitRequest): UUID? {
+        verifyStoredCountryPack(this, request.packSetDigest)
+        return scalar(
+            "SELECT issue_passport_account_permit(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            request.permit,
+            request.grant,
+            request.operation,
+            request.operationId,
+            request.party,
+            request.revision,
+            HASH,
+            request.bank,
+            request.establishment,
+            request.country,
+            request.mode,
+            "WEB",
+            "RETAIL",
+            request.packSetDigest,
+        ) as? UUID
+    }
 
-    private fun Connection.consume(request: PermitRequest): OffsetDateTime? =
-        prepareStatement("SELECT consume_passport_account_permit(?, ?, ?, ?, ?, ?)").use { statement ->
+    private fun Connection.consume(request: PermitRequest): OffsetDateTime? {
+        verifyStoredCountryPack(this, request.packSetDigest)
+        return prepareStatement("SELECT consume_passport_account_permit(?, ?, ?, ?, ?, ?)").use { statement ->
             listOf(
                 request.permit,
                 request.operation,
@@ -617,6 +645,7 @@ class PassportPermitFenceTest {
                 result.getObject(1, OffsetDateTime::class.java)
             }
         }
+    }
 
     private fun Connection.revoke(grant: UUID): Boolean =
         scalar("SELECT revoke_passport_grant(?, ?, 'synthetic revoke')", grant, UUID.randomUUID()) as Boolean
@@ -647,6 +676,7 @@ class PassportPermitFenceTest {
         val country: String = "SK",
         val mode: String = "FOS",
         val maker: UUID = UUID.randomUUID(),
+        val packSetDigest: String = UUID.randomUUID().toString().replace("-", "").repeat(2),
     )
 
     private companion object {
