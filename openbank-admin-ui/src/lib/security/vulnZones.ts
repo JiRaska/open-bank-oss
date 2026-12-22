@@ -7,7 +7,7 @@
 // must never be added up; the distinct total stays in PostureSummary.counts.
 
 import {
-  coverageKeys, findingsOnLiveWorkloads, foldFindings, openUnrated,
+  coverageKeys, findingsForCountedPosture, foldFindings, openUnrated,
   type Finding, type PostureInputs, type PromSample, type Severity, type VexIndex,
 } from './vulnPosture'
 import { imageKey, type ImpactIndex } from './vulnImpact'
@@ -97,15 +97,15 @@ function bundledOnly(f: Finding, rows: PromSample[], evidence: ImpactIndex['evid
 }
 
 export function summariseZones(
-  i: Pick<PostureInputs, 'vulnerabilityRows' | 'runningContainers' | 'liveContainers' | 'podOwners' | 'reportKeys' | 'cronJobJobs'>,
+  i: Pick<PostureInputs, 'vulnerabilityRows' | 'runningContainers' | 'liveContainers' | 'podOwners' | 'retiredReplicaSets' | 'reportKeys' | 'cronJobJobs'>,
   vex: VexIndex, kev: ReadonlySet<string> | null, ix: ZoneIndex | null,
   evidence: ImpactIndex['evidence'] = {}, unratedRows: PromSample[] = [], fullScanComplete = false,
 ): ZoneSummary | null {
   if (!ix || !i.vulnerabilityRows || !i.runningContainers || !i.podOwners || !i.reportKeys) return null
   const liveContainers = i.liveContainers === undefined ? i.runningContainers : i.liveContainers
   if (liveContainers === null) return null
-  const all = findingsOnLiveWorkloads(i.vulnerabilityRows, i.podOwners, liveContainers)
-  const liveUnrated = findingsOnLiveWorkloads(unratedRows, i.podOwners, liveContainers)
+  const all = findingsForCountedPosture(i.vulnerabilityRows, i.podOwners, liveContainers, i.retiredReplicaSets)
+  const liveUnrated = findingsForCountedPosture(unratedRows, i.podOwners, liveContainers, i.retiredReplicaSets)
   const { required, missing } = coverageKeys(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs ?? [])
   const gone = new Set(missing)
   const keyOf = (m: Record<string, string>) => workloadKey(m.namespace ?? '', m.resource_kind ?? '', m.resource_name ?? '')
