@@ -67,7 +67,7 @@ data:
             "name": "rail",
             "type": "constant",
             "label": "Rail filter",
-            "query": "(openbank-account-service|openbank-balance-service|openbank-billing-service|openbank-card-issuance-service|openbank-card-processing-service|openbank-clearing-service|openbank-consent-service|openbank-delegation-service|openbank-domestic-payment|openbank-factoring-service|openbank-fraud-service|openbank-fx-service|openbank-interest-service|openbank-ledger-service|openbank-lending-service|openbank-pension-fund-service|openbank-pension-service|openbank-psd2-service|openbank-sanctions-service|openbank-sca-service|openbank-sdd-service|openbank-sepa-instant|openbank-sepa-payment|openbank-settlement-service|openbank-standing-order-service|openbank-swift-service|openbank-transaction-service|openbank-treasury-service|openbank-vop-service)",
+            "query": "(openbank-account-service|openbank-balance-service|openbank-billing-service|openbank-card-issuance-service|openbank-card-processing-service|openbank-clearing-service|openbank-consent-service|openbank-delegation-service|openbank-domestic-payment|openbank-fraud-service|openbank-fx-service|openbank-interest-service|openbank-ledger-service|openbank-lending-service|openbank-pension-fund-service|openbank-pension-service|openbank-psd2-service|openbank-sanctions-service|openbank-sca-service|openbank-sdd-service|openbank-sepa-instant|openbank-sepa-payment|openbank-settlement-service|openbank-standing-order-service|openbank-swift-service|openbank-transaction-service|openbank-treasury-service|openbank-vop-service)",
             "hide": 2
           }
         ]
@@ -730,64 +730,11 @@ data:
         },
         {
           "id": 13,
-          "title": "factoring-service",
-          "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
-          "type": "stat",
-          "gridPos": {
-            "x": 6,
-            "y": 26,
-            "w": 6,
-            "h": 5
-          },
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "percentunit",
-              "min": 0,
-              "max": 1,
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "red",
-                    "value": null
-                  },
-                  {
-                    "color": "green",
-                    "value": 0.9990000000000001
-                  }
-                ]
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ]
-            },
-            "colorMode": "background",
-            "graphMode": "none"
-          },
-          "targets": [
-            {
-              "expr": "1 - ( ( sum(increase(openbank:http_server_requests_total{service=\"openbank-factoring-service\",status=~\"5..\"}[30d])) or ( sum(increase(openbank:http_server_requests_total{service=\"openbank-factoring-service\"}[30d])) * 0 ) ) / sum(increase(openbank:http_server_requests_total{service=\"openbank-factoring-service\"}[30d])) )",
-              "legendFormat": "openbank-factoring-service",
-              "refId": "A"
-            }
-          ]
-        },
-        {
-          "id": 14,
           "title": "fraud-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 12,
+            "x": 6,
             "y": 26,
             "w": 6,
             "h": 5
@@ -835,12 +782,12 @@ data:
           ]
         },
         {
-          "id": 15,
+          "id": 14,
           "title": "fx-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 18,
+            "x": 12,
             "y": 26,
             "w": 6,
             "h": 5
@@ -888,13 +835,13 @@ data:
           ]
         },
         {
-          "id": 16,
+          "id": 15,
           "title": "interest-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 0,
-            "y": 31,
+            "x": 18,
+            "y": 26,
             "w": 6,
             "h": 5
           },
@@ -941,12 +888,12 @@ data:
           ]
         },
         {
-          "id": 17,
+          "id": 16,
           "title": "ledger-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 6,
+            "x": 0,
             "y": 31,
             "w": 6,
             "h": 5
@@ -994,12 +941,12 @@ data:
           ]
         },
         {
-          "id": 18,
+          "id": 17,
           "title": "lending-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 12,
+            "x": 6,
             "y": 31,
             "w": 6,
             "h": 5
@@ -1047,12 +994,12 @@ data:
           ]
         },
         {
-          "id": 19,
+          "id": 18,
           "title": "pension-fund-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 18,
+            "x": 12,
             "y": 31,
             "w": 6,
             "h": 5
@@ -1100,13 +1047,13 @@ data:
           ]
         },
         {
-          "id": 20,
+          "id": 19,
           "title": "pension-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 0,
-            "y": 36,
+            "x": 18,
+            "y": 31,
             "w": 6,
             "h": 5
           },
@@ -1153,12 +1100,12 @@ data:
           ]
         },
         {
-          "id": 21,
+          "id": 20,
           "title": "psd2-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 6,
+            "x": 0,
             "y": 36,
             "w": 6,
             "h": 5
@@ -1206,12 +1153,12 @@ data:
           ]
         },
         {
-          "id": 22,
+          "id": 21,
           "title": "sanctions-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 12,
+            "x": 6,
             "y": 36,
             "w": 6,
             "h": 5
@@ -1259,12 +1206,12 @@ data:
           ]
         },
         {
-          "id": 23,
+          "id": 22,
           "title": "sca-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 18,
+            "x": 12,
             "y": 36,
             "w": 6,
             "h": 5
@@ -1312,13 +1259,13 @@ data:
           ]
         },
         {
-          "id": 24,
+          "id": 23,
           "title": "sdd-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 0,
-            "y": 41,
+            "x": 18,
+            "y": 36,
             "w": 6,
             "h": 5
           },
@@ -1365,12 +1312,12 @@ data:
           ]
         },
         {
-          "id": 25,
+          "id": 24,
           "title": "sepa-instant",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 6,
+            "x": 0,
             "y": 41,
             "w": 6,
             "h": 5
@@ -1418,12 +1365,12 @@ data:
           ]
         },
         {
-          "id": 26,
+          "id": 25,
           "title": "sepa-payment",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 12,
+            "x": 6,
             "y": 41,
             "w": 6,
             "h": 5
@@ -1471,12 +1418,12 @@ data:
           ]
         },
         {
-          "id": 27,
+          "id": 26,
           "title": "settlement-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 18,
+            "x": 12,
             "y": 41,
             "w": 6,
             "h": 5
@@ -1524,13 +1471,13 @@ data:
           ]
         },
         {
-          "id": 28,
+          "id": 27,
           "title": "standing-order-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 0,
-            "y": 46,
+            "x": 18,
+            "y": 41,
             "w": 6,
             "h": 5
           },
@@ -1577,12 +1524,12 @@ data:
           ]
         },
         {
-          "id": 29,
+          "id": 28,
           "title": "swift-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 6,
+            "x": 0,
             "y": 46,
             "w": 6,
             "h": 5
@@ -1630,12 +1577,12 @@ data:
           ]
         },
         {
-          "id": 30,
+          "id": 29,
           "title": "transaction-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 12,
+            "x": 6,
             "y": 46,
             "w": 6,
             "h": 5
@@ -1683,12 +1630,12 @@ data:
           ]
         },
         {
-          "id": 31,
+          "id": 30,
           "title": "treasury-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 18,
+            "x": 12,
             "y": 46,
             "w": 6,
             "h": 5
@@ -1736,13 +1683,13 @@ data:
           ]
         },
         {
-          "id": 32,
+          "id": 31,
           "title": "vop-service",
           "description": "30d availability, customer traffic only. SLO: 99.9% availability, 99.0% under 1s.",
           "type": "stat",
           "gridPos": {
-            "x": 0,
-            "y": 51,
+            "x": 18,
+            "y": 46,
             "w": 6,
             "h": 5
           },
