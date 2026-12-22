@@ -1,0 +1,15 @@
+# Producer identity; component is not activated until its workload and TLS secret are provisioned.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: operational-resilience-service
+  namespace: messaging
+  labels: {strimzi.io/cluster: openbank-cluster}
+spec:
+  authentication: {type: tls}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: openbank.operational-resilience.events, patternType: literal}
+        operations: [Write, Describe]
+        host: "*"
