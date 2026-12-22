@@ -316,6 +316,7 @@ locals {
     keycloak      = { namespace = "iam", sa = "keycloak-db" }
     interest      = { namespace = "interest", sa = "interest-db" }
     lending       = { namespace = "lending", sa = "lending-db" }
+    factoring     = { namespace = "factoring", sa = "factoring-db" }
     apicurio      = { namespace = "messaging", sa = "apicurio-db" }
     notifications = { namespace = "notifications", sa = "notifications-db" }
     onboarding    = { namespace = "onboarding", sa = "onboarding-db" }

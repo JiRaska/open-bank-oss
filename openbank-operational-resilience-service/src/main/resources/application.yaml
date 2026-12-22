@@ -19,6 +19,8 @@ quarkus:
     client-id: openbank-services
     credentials:
       secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+    token:
+      audience: openbank-operational-resilience-service
   flyway:
     migrate-at-start: true
   hibernate-orm:

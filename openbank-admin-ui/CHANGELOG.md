@@ -1,5 +1,40 @@
 # Changelog
 
+## [6.4.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.9...admin-ui-v6.4.0) (2026-12-22)
+
+
+### Features
+
+* **infra:** alert on the live edge and bound its WAF ([#20148](https://github.com/JiRaska/open-bank-oss/issues/20148)) ([4ad1033](https://github.com/JiRaska/open-bank-oss/commit/4ad1033c0c30909e71e37d14cc010348c8529369))
+
+## [6.3.9](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.8...admin-ui-v6.3.9) (2026-12-22)
+
+
+### Bug Fixes
+
+* **admin-ui:** require positive vulnerability retirement evidence ([#20031](https://github.com/JiRaska/open-bank-oss/issues/20031)) ([1616bfe](https://github.com/JiRaska/open-bank-oss/commit/1616bfe78dd169096e80df4811e5ba59a0deb14a))
+
+## [6.3.8](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.7...admin-ui-v6.3.8) (2026-12-22)
+
+
+### Bug Fixes
+
+* **admin-ui:** drop nested parse5 CVE via hast-util-raw 9.2.2 ([#20133](https://github.com/JiRaska/open-bank-oss/issues/20133)) ([9122277](https://github.com/JiRaska/open-bank-oss/commit/9122277611f5cf8229f10f6ab88e260b506e9736))
+* **admin-ui:** drop vulnerability findings for workloads with no pod ([#19597](https://github.com/JiRaska/open-bank-oss/issues/19597)) ([72e0762](https://github.com/JiRaska/open-bank-oss/commit/72e0762f5f9b306df1031af03a81f1d2db5c6449))
+
+
+### Security
+
+* **infra:** pin Argo CD to v3.6.7 ([#19547](https://github.com/JiRaska/open-bank-oss/issues/19547)) ([749daa9](https://github.com/JiRaska/open-bank-oss/commit/749daa9ceb7c5d6d2255d6b4a79e99d7732a112c))
+
+## [6.3.7](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.6...admin-ui-v6.3.7) (2026-12-21)
+
+
+### Security
+
+* **admin-ui:** remove unused package managers from runtime ([#20103](https://github.com/JiRaska/open-bank-oss/issues/20103)) ([2ad4389](https://github.com/JiRaska/open-bank-oss/commit/2ad4389cfb5474c60604cb536f6b1fc7683eb54c))
+* **infra:** isolate Apicurio registry deployment for protected pin handoff ([#20043](https://github.com/JiRaska/open-bank-oss/issues/20043)) ([c62c652](https://github.com/JiRaska/open-bank-oss/commit/c62c652852275b53c6734c4dcba26d7f0d6f9016))
+
 ## [6.3.6](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.5...admin-ui-v6.3.6) (2026-12-21)
 
 

@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Alerts for the shared Envoy edge (ADR-0324). podmonitors.yaml has scraped these series since
+# Phase 0, but until this file no alert read one: the edge signals still described ingress-nginx,
+# which runs zero replicas since 2026-12-21, so they could no longer fire.
+#
+# Every expression reads a series that already existed; this file adds no scrape and no log query.
+#
+# There is deliberately NO alert on the number of WAF blocks. A block on a public host is the
+# control working, scanners arrive daily, and an alert that fires daily is muted. The dashboard
+# (dashboard-openbank-edge.yaml) carries that trend.
+#
+# CALIBRATION (live Prometheus, 3 days to 2026-12-22): config rejections 0; peak proxy CPU 0.04
+# of a core; peak 41 edge 5xx in a 10-minute window; 12 backends had some window with no healthy
+# endpoint, at most 12 minutes in total for one backend, i.e. rollouts.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-edge-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: openbank.edge
+      interval: 1m
+      rules:
+        # A bad WAF directive passes the Kubernetes API and the policy still reads Accepted; only
+        # Envoy compiles it. Envoy then keeps the OLD config, so nothing else looks wrong while
+        # every later edge change is silently not applied. The last clause covers a new proxy that
+        # rejects its first config: its counter starts at 1, and increase() reads that as 0.
+        # The alert clears after the window even if nobody fixed the config.
+        - alert: EdgeConfigRejected
+          expr: |
+            sum(increase(envoy_listener_manager_lds_update_rejected[15m])) > 0
+            or
+            sum(increase(envoy_cluster_manager_cds_update_rejected[15m])) > 0
+            or
+            sum(increase(envoy_http_rds_update_rejected[15m])) > 0
+            or
+            sum(
+              {__name__=~"envoy_(listener_manager_lds|cluster_manager_cds|http_rds)_update_rejected"}
+              and on (pod) (envoy_server_uptime < 3600)
+            ) > 0
+          for: 1m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            summary: "The edge proxy rejected a configuration update"
+            description: "Envoy refused a listener, cluster or route update and keeps serving the previous configuration. Read the proxy log for 'Failed to load configuration'."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/edge-waf.md#edgeconfigrejected"
+            absence: "covered-by:EdgeMetricsAbsent"
+
+        - alert: EdgeBackendNoHealthyEndpoint
+          expr: |
+            max by (envoy_cluster_name) (
+              envoy_cluster_membership_healthy{envoy_cluster_name=~"httproute/.*"}
+            ) == 0
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "No healthy backend behind {{ $labels.envoy_cluster_name }} for 15 minutes"
+            description: "Every request to this public route is answered 503 by the edge. 15 minutes is longer than any rollout window in the calibration period."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/edge-waf.md#edgebackendnohealthyendpoint"
+            absence: "covered-by:EdgeMetricsAbsent"
+
+        # Most bank routes see a few requests per minute, so a failing route never reaches the
+        # edge-wide count below. This one is per route: at least 5 errors and most requests failing.
+        # It would not have fired in the calibration period.
+        - alert: EdgeRouteFailing
+          expr: |
+            (sum by (envoy_cluster_name) (increase(envoy_cluster_upstream_rq_xx{envoy_cluster_name=~"httproute/.*",envoy_response_code_class="5"}[15m])) >= 5)
+              /
+            sum by (envoy_cluster_name) (increase(envoy_cluster_upstream_rq_xx{envoy_cluster_name=~"httproute/.*"}[15m]))
+              > 0.5
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            summary: "{{ $labels.envoy_cluster_name }} answers {{ $value | humanizePercentage }} of requests with 5xx"
+            description: "The backend is reachable and fails most requests on this public route."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/edge-waf.md#edgeroutefailing"
+            absence: "covered-by:EdgeMetricsAbsent"
+
+        # Edge-wide, including errors the proxy generates itself. A count, because error-tracking
+        # ingest is ~95% of requests and would hide a ratio.
+        - alert: EdgeServerErrors
+          expr: |
+            sum(increase(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="https-10443",envoy_response_code_class="5"}[10m])) > 30
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            summary: "The edge returned {{ $value | printf \"%.0f\" }} server errors in 10 minutes"
+            description: "Sustained 5xx as clients see them, including failures that never reached a pod. Split by route in the access log."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/edge-waf.md#edgeservererrors"
+            absence: "covered-by:EdgeMetricsAbsent"
+
+        # One proxy serves every public host, and WAF inspection runs on its worker threads.
+        - alert: EdgeProxyCpuSaturated
+          expr: |
+            max by (pod) (
+              rate(container_cpu_usage_seconds_total{namespace="envoy-gateway-system",container="envoy"}[5m])
+            ) > 0.7
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            summary: "Edge proxy {{ $labels.pod }} uses {{ $value | printf \"%.2f\" }} of its 1 CPU"
+            description: "All public hosts share this proxy. Check which route drives the load and whether WAF inspection does."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/edge-waf.md#edgeproxycpusaturated"
+            absence: "not-applicable:cAdvisor series; a missing proxy pod is caught by EdgeMetricsAbsent on the proxy's own scrape"
+
+        # Regex matchers on purpose: absent() copies an equality matcher into the result, and the
+        # differing label sets would raise this alert twice.
+        - alert: EdgeMetricsAbsent
+          expr: |
+            absent(envoy_listener_manager_lds_update_rejected)
+            or absent(envoy_cluster_manager_cds_update_rejected)
+            or absent(envoy_http_rds_update_rejected)
+            or absent(envoy_cluster_membership_healthy{envoy_cluster_name=~"httproute/.*"})
+            or absent(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix=~"https-10443"})
+            or absent(envoy_cluster_upstream_rq_xx{envoy_cluster_name=~"httproute/.*"})
+            or absent(envoy_server_uptime)
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Edge proxy metrics are missing, so the edge alerts are blind"
+            description: "No Envoy proxy series for 10 minutes: the proxies are down, the scrape broke, or a metric was renamed by an upgrade."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/edge-waf.md#edgemetricsabsent"
+
+        # The module registers this counter when a WAF filter is configured, before any request.
+        # A proxy without it inspects nothing, whatever the manifests say.
+        - alert: EdgeWafNotLoaded
+          expr: |
+            group by (pod) (envoy_server_uptime)
+              unless on (pod) group by (pod) (envoy_dynamicmodulescustom_waf_tx_total)
+          for: 15m
+          labels:
+            severity: warning
+            team: security
+          annotations:
+            absence: "covered-by:EdgeMetricsAbsent"
+            summary: "Edge proxy {{ $labels.pod }} runs without the WAF filter"
+            description: "The proxy reports no WAF transaction counter, so requests through it are not inspected."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/edge-waf.md#edgewafnotloaded"

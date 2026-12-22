@@ -40,7 +40,9 @@ import java.util.UUID
  * wedged — the stale event was consumed, acked, and had no effect.
  */
 @QuarkusTest
-@QuarkusTestResource(PostgresRedpandaTestResource::class)
+// Restricted: an unrestricted resource starts for EVERY @QuarkusTest of the module, so each of the
+// other boots would also pay for this broker and a second Postgres and Valkey that nothing uses.
+@QuarkusTestResource(PostgresRedpandaTestResource::class, restrictToAnnotatedClass = true)
 @TestProfile(DomesticPaymentOutcomeConsumerIT.ConsumerOnProfile::class)
 class DomesticPaymentOutcomeConsumerIT {
 

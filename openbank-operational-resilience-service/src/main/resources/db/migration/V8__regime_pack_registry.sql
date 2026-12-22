@@ -2,14 +2,17 @@
 -- Rollback: before adoption, drop the four new tables in reverse dependency order.
 -- After adoption, retain signed history and use a forward migration to disable activation.
 CREATE TABLE resilience_regime_packs (
-    regime_id       VARCHAR(256) NOT NULL,
-    version         INTEGER NOT NULL CHECK (version > 0),
-    content_hash    VARCHAR(64) NOT NULL CHECK (content_hash ~ '^[0-9a-f]{64}$'),
-    envelope_hash   VARCHAR(64) NOT NULL CHECK (envelope_hash ~ '^[0-9a-f]{64}$'),
-    artifact_json   TEXT NOT NULL,
-    recorded_at     TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (regime_id, version),
-    UNIQUE (regime_id, version, envelope_hash)
+    entity_id        VARCHAR(256) NOT NULL,
+    establishment_id VARCHAR(256) NOT NULL,
+    arrangement_id   VARCHAR(256) NOT NULL,
+    regime_id        VARCHAR(256) NOT NULL,
+    version          INTEGER NOT NULL CHECK (version > 0),
+    content_hash     VARCHAR(64) NOT NULL CHECK (content_hash ~ '^[0-9a-f]{64}$'),
+    envelope_hash    VARCHAR(64) NOT NULL CHECK (envelope_hash ~ '^[0-9a-f]{64}$'),
+    artifact_json    TEXT NOT NULL,
+    recorded_at      TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (entity_id, establishment_id, arrangement_id, regime_id, version),
+    UNIQUE (entity_id, establishment_id, arrangement_id, regime_id, version, envelope_hash)
 );
 
 CREATE TABLE resilience_regime_activation_scopes (
@@ -38,8 +41,11 @@ CREATE TABLE resilience_regime_activations (
     CONSTRAINT resilience_activation_interval CHECK (effective_until IS NULL OR effective_until > effective_from),
     CONSTRAINT resilience_activation_scope FOREIGN KEY (entity_id, establishment_id, arrangement_id, regime_id)
         REFERENCES resilience_regime_activation_scopes(entity_id, establishment_id, arrangement_id, regime_id),
-    CONSTRAINT resilience_activation_pack FOREIGN KEY (regime_id, version, envelope_hash)
-        REFERENCES resilience_regime_packs(regime_id, version, envelope_hash),
+    CONSTRAINT resilience_activation_pack FOREIGN KEY (
+        entity_id, establishment_id, arrangement_id, regime_id, version, envelope_hash
+    ) REFERENCES resilience_regime_packs(
+        entity_id, establishment_id, arrangement_id, regime_id, version, envelope_hash
+    ),
     UNIQUE (entity_id, establishment_id, arrangement_id, regime_id, scope_revision)
 );
 

@@ -124,3 +124,41 @@ $$;
 CREATE TRIGGER resilience_arrangement_revision_guard
     BEFORE INSERT OR UPDATE OR DELETE ON resilience_arrangement_revisions
     FOR EACH ROW EXECUTE FUNCTION resilience_guard_arrangement_revision();
+
+-- Provider revisions are historical evidence. A correction is a later revision, not an edit.
+-- Validity windows for one provider are half-open and must not overlap.
+CREATE FUNCTION resilience_guard_provider_revision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP <> 'INSERT' THEN
+        RAISE EXCEPTION 'provider revisions are immutable';
+    END IF;
+    IF EXISTS (
+        SELECT 1
+        FROM resilience_provider_revisions existing
+        WHERE existing.provider_id = NEW.provider_id
+          AND tstzrange(existing.effective_from, existing.effective_until, '[)')
+              && tstzrange(NEW.effective_from, NEW.effective_until, '[)')
+    ) THEN
+        RAISE EXCEPTION 'provider revision validity overlaps an existing revision';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER resilience_provider_revision_guard
+    BEFORE INSERT OR UPDATE OR DELETE ON resilience_provider_revisions
+    FOR EACH ROW EXECUTE FUNCTION resilience_guard_provider_revision();
+
+CREATE FUNCTION resilience_guard_provider_revision_child() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP <> 'INSERT' THEN
+        RAISE EXCEPTION 'provider revision identifiers and aliases are immutable';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER resilience_provider_identifier_guard
+    BEFORE INSERT OR UPDATE OR DELETE ON resilience_provider_identifiers
+    FOR EACH ROW EXECUTE FUNCTION resilience_guard_provider_revision_child();
+CREATE TRIGGER resilience_provider_alias_guard
+    BEFORE INSERT OR UPDATE OR DELETE ON resilience_provider_aliases
+    FOR EACH ROW EXECUTE FUNCTION resilience_guard_provider_revision_child();

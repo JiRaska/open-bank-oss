@@ -19,6 +19,12 @@
 
 > Platformní pravidlo: **vždy fast-jar, nikdy uber-jar** — Dockerfile.deploy kopíruje `quarkus-app/` na golden runtime. Builduj na hostiteli, ne in-Docker Gradle. Generický helper: `openbank-infra/scripts/build-push-service.sh openbank-product-catalog`.
 
+### Native build a smoke test (#19349)
+
+Samostatný Mandrel native build používá `Dockerfile.native` a kompatibilní UBI 9 runtime. Native executable obsahuje `catalog-packs/**`, `legal-packs/**` a `catalog-seeds/**`, včetně výchozích i sandboxových definic vkladů a penzijních nabídek čtených z classpath. Chybějící či neplatná nakonfigurovaná definice stále zabrání startu služby. `ProductReflectionRegistration` registruje pro Jackson v native režimu sdílené informace o službě, chybovou obálku a payload zahřátí při startu.
+
+Native smoke workflow spustí službu nad dočasným PostgreSQL a kontroluje readiness na portu 8085. Ověřuje též HTTP 200 s metadaty služby na `/api/v1/info`, HTTP 404 se strukturovanou obálkou `NOT_FOUND` na neexistující warm-up cestě, úspěšné JSON round-tripy a reaktivní dotaz `select 1` i pozastavení scheduleru při graceful shutdownu. OPA v tomto testu neběží, proto test nedokládá stav nasazené autorizace. Standardní nasazení nadále používá JVM fast-jar.
+
 ## Endpointy
 
 | Cesta | Port | Účel |

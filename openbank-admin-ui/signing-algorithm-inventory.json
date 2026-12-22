@@ -1142,6 +1142,28 @@
       "realm": null,
       "signer": "unknown",
       "exposure": "internal",
+      "file": "openbank-operational-resilience-service/src/main/kotlin/com/openbank/operationalresilience/infrastructure/pack/RegimeSignatureVerifier.kt",
+      "id": "code-signer:openbank-operational-resilience-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Foperationalresilience%2Finfrastructure%2Fpack%2FRegimeSignatureVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-operational-resilience-service: RegimeSignatureVerifier.kt",
+      "algorithm": "EdDSA",
+      "implicit": false,
+      "family": "EdDSA",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-06-30",
+        "reason": "EdDSA (Ed25519) verification of governed operational-resilience regime pack envelopes and institutional fact snapshots; ML-DSA dual-sign follows ADR-0403.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
       "file": "openbank-pid-service/src/main/kotlin/com/openbank/pid/infrastructure/crypto/EudiPresentationVerifierImpl.kt",
       "id": "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fcrypto%2FEudiPresentationVerifierImpl.kt",
       "kind": "code-signer",
@@ -1312,6 +1334,28 @@
         "owner": "platform-security",
         "issue": "#18533",
         "evidence": "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/signing/IrSignerProducer.kt"
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/signing/CountryPackSignatureVerifier.kt",
+      "id": "code-signer:openbank-product-catalog%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproductcatalog%2Finfrastructure%2Fsigning%2FCountryPackSignatureVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-product-catalog: CountryPackSignatureVerifier.kt",
+      "algorithm": "EdDSA",
+      "implicit": false,
+      "family": "EdDSA",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-06-30",
+        "reason": "ADR-0394 D7: verifies bank-owned country packs signed by the publish-path key; the Ed25519 verifier moves to dual signatures with the governed signing machinery's ML-DSA rollout.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -1603,12 +1647,12 @@
       "pq": null
     },
     {
-      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fapicurio%2Fregistry.yaml:Deployment%2Fapicurio-registry%20%2F%20registry:default",
+      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fapicurio-runtime%2Fdeployments.yaml:Deployment%2Fapicurio-registry%20%2F%20registry:default",
       "kind": "verifier-pin",
       "realm": null,
       "signer": "bank",
       "exposure": "internal",
-      "file": "openbank-infra/gitops/components/apicurio/registry.yaml",
+      "file": "openbank-infra/gitops/components/apicurio-runtime/deployments.yaml",
       "subject": "Deployment/apicurio-registry / registry (env)",
       "algorithm": "ES256",
       "implicit": false,

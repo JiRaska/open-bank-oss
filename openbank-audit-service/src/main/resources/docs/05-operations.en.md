@@ -181,7 +181,24 @@ stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metri
 which count every request regardless of sampling. Tests always record every span:
 `openbank-libs-testing` pins `always_on` for the `test` profile.
 
-Operational resilience events use a separate consumer channel. It is disabled until the
-Kafka topic, its permissions, and audit operations are provisioned. The consumer persists
-validated events before acknowledging them and rejects conflicting replays. A published
-message alone does not establish that the audit store received it; reconciliation is required.
+Operational resilience events use a separate consumer channel on
+`openbank.operational-resilience.events`. It is disabled until the Kafka topic, its
+permissions, and audit operations are provisioned. The consumer accepts
+`entity-grant.proposed`, `entity-grant.approved`, `entity-grant.revoked`,
+`bia.submit`, `bia.approve`, `bia.supersede`, `arrangement.submit`,
+`arrangement.approve`, `arrangement.activate`, `arrangement.terminate`,
+`RegimeActivationProposed`, `RegimeActivationApproved`, `RegimeActivationExecuted`,
+and `RegimeEvaluationRecorded`. A BIA event must include `assessmentId` equal to
+`aggregateId`, plus `revision`, `entityId`, `establishmentId` and `action`.
+`bia.supersede` records that an approved revision was replaced and carries
+`action=SUPERSEDE`. An arrangement event must include `arrangementId` equal to
+`aggregateId`, plus `revision`, `entityId`, `establishmentId` and `action`.
+The consumer persists the verbatim payload before acknowledging the record. A
+redelivery of the same event id is accepted only when the event type and payload
+match; a conflicting replay is rejected. A published message alone does not
+establish that the audit store received it; reconciliation is required.
+
+Transient operational-resilience audit ingestion errors enter delayed retry topics; malformed
+records are quarantined in the dedicated dead-letter topic. Operators must monitor retry and
+DLQ backlog, repair the cause, and replay quarantined records with their original event IDs.
+Kafka delivery or outbox SENT status does not establish a durable audit receipt.

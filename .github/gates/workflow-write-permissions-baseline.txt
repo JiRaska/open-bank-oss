@@ -55,6 +55,8 @@ dependency-submission.yml|job:raise-issue|issues
 deception-drill.yml|job:drill|id-token
 # Opens/refreshes one tracking issue on a CT/CAA finding or an unverifiable CT source (#16292).
 ct-caa-watch.yml|job:watch|issues
+# Opens or refreshes one tracking issue when a newer WAF module release exists.
+edge-waf-smoke.yml|job:module-version|issues
 # Opens/refreshes one tracking issue when a locked package is listed as malicious (ADR-0409).
 malicious-package-watch.yml|job:scan|issues
 # Opens/refreshes one tracking issue when GitHub /meta API CIDRs drift from the watcher egress allowlist (ADR-0387 D7).
@@ -185,6 +187,7 @@ services-ci.yml|job:build_other_openbank_loyalty_service|id-token
 services-ci.yml|job:build_other_openbank_mcp_service|id-token
 services-ci.yml|job:build_other_openbank_notification_service|id-token
 services-ci.yml|job:build_other_openbank_onboarding_service|id-token
+services-ci.yml|job:build_other_openbank_operational_resilience_service|id-token
 services-ci.yml|job:build_other_openbank_party_service|id-token
 services-ci.yml|job:build_other_openbank_pension_fund_service|id-token
 services-ci.yml|job:build_other_openbank_pension_service|id-token
@@ -279,6 +282,7 @@ services-ci-pr.yml|job:build_pr_openbank_loyalty_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_mcp_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_notification_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_onboarding_service|id-token
+services-ci-pr.yml|job:build_pr_openbank_operational_resilience_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_party_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_pension_fund_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_pension_service|id-token
@@ -395,6 +399,7 @@ services-ci.yml|job:contract_build_other_openbank_markets|id-token
 services-ci.yml|job:contract_build_other_openbank_mcp_service|id-token
 services-ci.yml|job:contract_build_other_openbank_notification_service|id-token
 services-ci.yml|job:contract_build_other_openbank_onboarding_service|id-token
+services-ci.yml|job:contract_build_other_openbank_operational_resilience_service|id-token
 services-ci.yml|job:contract_build_other_openbank_party_service|id-token
 services-ci.yml|job:contract_build_other_openbank_pension_fund_service|id-token
 services-ci.yml|job:contract_build_other_openbank_pension_service|id-token
@@ -489,6 +494,7 @@ services-ci.yml|job:publish_build_other_openbank_markets|id-token
 services-ci.yml|job:publish_build_other_openbank_mcp_service|id-token
 services-ci.yml|job:publish_build_other_openbank_notification_service|id-token
 services-ci.yml|job:publish_build_other_openbank_onboarding_service|id-token
+services-ci.yml|job:publish_build_other_openbank_operational_resilience_service|id-token
 services-ci.yml|job:publish_build_other_openbank_party_service|id-token
 services-ci.yml|job:publish_build_other_openbank_pension_fund_service|id-token
 services-ci.yml|job:publish_build_other_openbank_pension_service|id-token

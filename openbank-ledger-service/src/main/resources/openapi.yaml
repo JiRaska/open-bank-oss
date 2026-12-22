@@ -25,7 +25,8 @@ info:
   # 1.40.0 -> 1.41.0: additive restriction-account inspection, permit issuance and revocation.
   # 1.42.0 -> 1.43.0: additive 503 (retryable) on POST /journals and /journals/synthetic, answered only to
   # the factoring client while its accounts are not configured.
-  version: 1.43.0
+  # 1.43.0 -> 1.43.1: clarify the opt-in, fixture-scoped Transaction synthetic relay.
+  version: 1.43.1
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0
@@ -530,6 +531,11 @@ paths:
     post:
       tags: [Ledger]
       summary: Post an attributed journal from the transaction workload
+      description: >-
+        Ordinary booked journals remain unchanged when they carry no synthetic marker. Synthetic
+        Transaction requests are relayed only when the method-scoped relay is explicitly enabled
+        and the request is the configured two-account CZK 0.01 fixture transfer; the relay is
+        disabled by default.
       operationId: postBookedJournal
       parameters:
         - name: Idempotency-Key
@@ -574,7 +580,9 @@ paths:
       description: >
         Applies the normal journal checks and requires a verified, trusted workload to assert
         the synthetic origin before posting. An idempotency key can replay only within the
-        original journal's origin classification.
+        original journal's origin classification. The Transaction workload relay is disabled
+        by default; when enabled, its requests are limited to the configured two-account CZK
+        0.01 fixture transfer.
       operationId: postSyntheticJournal
       parameters:
         - name: x-openbank-synthetic
