@@ -8,7 +8,8 @@
 // present in at least one running image, counted once at its highest severity, minus CVEs a
 // human VEX verdict (`not_affected` / `fixed`) suppresses for every image it appears in.
 // The findings file keeps every VulnerabilityReport, including ReplicaSets scaled to zero, so
-// counts, the detail list and the zone map drop only reports with positive retirement evidence.
+// counts, the detail list and the zone map drop a non-ReplicaSet report whose controlling pod
+// is gone, and drop a ReplicaSet report only with positive retirement evidence.
 //
 // The badge has three states and the third one is the point of this module (ADR-0253):
 //   ok      counts are backed by a fresh inventory covering every running container;
@@ -196,6 +197,11 @@ export interface PostureInputs {
   reportKeys: PromSample[] | null
   /** Running, past-grace containers: `kube_pod_container_info` joined to running pods older than the grace. */
   runningContainers: PromSample[] | null
+  /**
+   * Running containers with no coverage grace. The live-finding filter uses this set so a just-started
+   * Pod that Trivy reports under itself keeps its CVEs. Omitted tests fall back to [runningContainers].
+   */
+  liveContainers?: PromSample[] | null
   /** `kube_pod_owner` samples (pod -> controlling owner). */
   podOwners: PromSample[] | null
   /** ReplicaSets with zero desired and actual replicas. */
@@ -280,6 +286,56 @@ export function findingsExcludingRetiredReplicaSets(
     || !retired.has(`${r.metric.namespace}/${r.metric.resource_name}`))
 }
 
+/**
+ * Workloads that still have a controlling pod. Coverage waits out [COVERAGE_GRACE_S]; this set
+ * must not, or a just-rolled Critical would disappear for an hour. An empty owner map cannot
+ * tell a retired ReplicaSet from a live one, so callers keep every row in that case.
+ * Coverage keys a running pod with no reported-kind controller as the Pod itself; those
+ * pods often have no `kube_pod_owner` series, so the running-container inventory is the
+ * live set for them.
+ */
+export function liveWorkloadKeys(podOwners: PromSample[], runningContainers: PromSample[] = []): Set<string> {
+  const live = new Set<string>()
+  const reportedController = new Set<string>()
+  for (const o of podOwners) {
+    const m = o.metric
+    if (m.owner_is_controller !== 'true' || !m.namespace || !m.pod) continue
+    if (REPORTED_OWNER_KINDS.has(m.owner_kind ?? '') && m.owner_name) {
+      live.add(`${m.namespace}/${m.owner_kind}/${m.owner_name}`)
+      reportedController.add(`${m.namespace}/${m.pod}`)
+    } else live.add(`${m.namespace}/Pod/${m.pod}`)
+  }
+  for (const c of runningContainers) {
+    const m = c.metric
+    if (!m.namespace || !m.pod || UNSCANNED_NAMESPACES.has(m.namespace)) continue
+    if (!reportedController.has(`${m.namespace}/${m.pod}`)) live.add(`${m.namespace}/Pod/${m.pod}`)
+  }
+  return live
+}
+
+/** Findings whose workload still has a pod. With no owner map the rows stay as written. */
+export function findingsOnLiveWorkloads(rows: PromSample[], podOwners: PromSample[] | null,
+  runningContainers: PromSample[] | null = null): PromSample[] {
+  if (!podOwners || podOwners.length === 0) return rows
+  const live = liveWorkloadKeys(podOwners, runningContainers ?? [])
+  return rows.filter(r => live.has(`${r.metric.namespace ?? ''}/${r.metric.resource_kind ?? ''}/${r.metric.resource_name ?? ''}`))
+}
+
+/**
+ * Counted findings: a ReplicaSet leaves only with positive retirement evidence, and any other
+ * workload leaves when it no longer has a live pod. Missing retirement evidence keeps the ReplicaSet.
+ */
+export function findingsForCountedPosture(
+  rows: PromSample[], podOwners: PromSample[] | null, liveContainers: PromSample[] | null = null,
+  retiredReplicaSets?: PromSample[] | null,
+): PromSample[] {
+  const kept = findingsExcludingRetiredReplicaSets(rows, podOwners, retiredReplicaSets)
+  if (!podOwners || podOwners.length === 0) return kept
+  const live = liveWorkloadKeys(podOwners, liveContainers ?? [])
+  return kept.filter(r => r.metric.resource_kind === 'ReplicaSet'
+    || live.has(`${r.metric.namespace ?? ''}/${r.metric.resource_kind ?? ''}/${r.metric.resource_name ?? ''}`))
+}
+
 function unknown(reason: string, kevKnown: boolean, observedAt: string | null = null): PostureSummary {
   return {
     state: 'unknown', counts: null, unrated: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
@@ -290,9 +346,10 @@ function unknown(reason: string, kevKnown: boolean, observedAt: string | null = 
 /** Decide the posture. Pure: every input is passed in, so each state is unit-testable. */
 export function summarisePosture(i: PostureInputs): PostureSummary {
   const kevKnown = i.kev !== null
+  const liveContainers = i.liveContainers === undefined ? i.runningContainers : i.liveContainers
   if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null
-    || i.severityTotal === null || i.runningContainers === null || i.podOwners === null
-    || i.cronJobJobs === null) {
+    || i.severityTotal === null || i.runningContainers === null || liveContainers === null
+    || i.podOwners === null || i.cronJobJobs === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
   if (i.vulnerabilityRows === null || i.unratedRows === null || i.reportKeys === null || i.findingsAt === null) return unknown('findings-unavailable', kevKnown)
@@ -323,8 +380,8 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   }
   const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs)
   if (cov.running === 0) return unknown('no-running-inventory', kevKnown, observedAt)
-  const { rated, unrated } = rateByScore(findingsExcludingRetiredReplicaSets(i.unratedRows, i.podOwners, i.retiredReplicaSets))
-  const counted = [...findingsExcludingRetiredReplicaSets(i.vulnerabilityRows, i.podOwners, i.retiredReplicaSets), ...rated]
+  const { rated, unrated } = rateByScore(findingsForCountedPosture(i.unratedRows, i.podOwners, liveContainers, i.retiredReplicaSets))
+  const counted = [...findingsForCountedPosture(i.vulnerabilityRows, i.podOwners, liveContainers, i.retiredReplicaSets), ...rated]
   const { findings, suppressed } = foldFindings(counted, i.vex, i.kev)
   const noSeverity = openUnrated(unrated, findings, i.vex, i.kev)
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0 }
