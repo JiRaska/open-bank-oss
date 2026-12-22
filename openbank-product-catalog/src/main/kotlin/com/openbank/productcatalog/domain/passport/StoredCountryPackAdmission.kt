@@ -68,17 +68,24 @@ class StoredCountryPackAdmission(private val admission: CountryPackAdmission) {
         }.isSuccess
 }
 
+private const val NANOS_PER_MICROSECOND = 1_000
+private const val HALF_MICROSECOND_NANOS = 500
+private const val MICROSECONDS_PER_SECOND = 1_000_000
+private const val HALF_EVEN_DIVISOR = 2
+
 /** Rounds an Instant to PostgreSQL timestamptz microsecond precision, half-to-even. */
 internal fun persistedCountryPackInstant(value: Instant): Instant {
-    val micros = value.nano / 1_000
-    val remainder = value.nano % 1_000
+    val micros = value.nano / NANOS_PER_MICROSECOND
+    val remainder = value.nano % NANOS_PER_MICROSECOND
     var roundedMicros = micros
-    if (remainder > 500 || (remainder == 500 && micros % 2 != 0)) {
+    if (remainder > HALF_MICROSECOND_NANOS ||
+        (remainder == HALF_MICROSECOND_NANOS && micros % HALF_EVEN_DIVISOR != 0)
+    ) {
         roundedMicros += 1
     }
-    return if (roundedMicros == 1_000_000) {
+    return if (roundedMicros == MICROSECONDS_PER_SECOND) {
         Instant.ofEpochSecond(value.epochSecond + 1)
     } else {
-        Instant.ofEpochSecond(value.epochSecond, roundedMicros * 1_000L)
+        Instant.ofEpochSecond(value.epochSecond, roundedMicros * NANOS_PER_MICROSECOND.toLong())
     }
 }
