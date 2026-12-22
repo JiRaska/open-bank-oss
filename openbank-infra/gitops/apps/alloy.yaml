@@ -377,6 +377,16 @@ spec:
                   }
                 }
 
+                // The edge WAF logs every rule match with the matched text and the full URL,
+                // which can be personal data or an OAuth code. The Envoy access log omits query
+                // strings for that reason and carries the matched rule IDs (`waf_rules`), so
+                // these lines add only the sensitive part. Drop them before they are stored.
+                stage.match {
+                  selector            = `{namespace="envoy-gateway-system", container="envoy"} |= "\"caller\":\"coraza/config.go" |= "] Coraza: "`
+                  action              = "drop"
+                  drop_counter_reason = "edge_waf_match_detail"
+                }
+
                 // Low-cardinality -> label.
                 stage.labels {
                   values = { level = "" }
