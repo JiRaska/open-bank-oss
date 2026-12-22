@@ -103,6 +103,8 @@ def scan_routes(root: Path, gateway: dict, exempt: dict[str, str], targets: set[
             continue
         for d in docs(p)[1 if p == root / EDGE / "waf-baseline.yaml" else 0:]:  # its first document is the baseline
             key = f"{d['metadata'].get('namespace')}/{d['metadata']['name']}"
+            if d["spec"].get("targetSelectors"):
+                bad.append(f"policy {key} uses targetSelectors, which this check cannot follow; name its routes in targetRefs")
             if d["kind"] == "EnvoyExtensionPolicy":
                 policies[key] = (d, p)
             elif d["kind"] == "BackendTrafficPolicy":
@@ -221,6 +223,7 @@ def selftest() -> int:
         ("limit too high", "keycloak/httproute.yaml", "requests: 100", "requests: 1000000", "https-keycloak has no per-client"),
         ("limit in shadow mode", "keycloak/httproute.yaml", "        - clientSelectors:", "        - shadowMode: true\n          clientSelectors:", "https-keycloak has no per-client"),
         ("second traffic policy", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT, "more than one BackendTrafficPolicy"),
+        ("policy by selector", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT.replace("targetRefs: [{kind: HTTPRoute, name: keycloak, sectionName: rule-0}]", "targetSelectors: [{kind: HTTPRoute}]"), "uses targetSelectors"),
         ("uncovered route", dp + "waf-extension.yaml", "kind: HTTPRoute\n      name: ", "kind: HTTPRoute\n      name: x", "is not covered by"),
     ]
     files = [p.relative_to(REPO) for p in inputs(REPO)]

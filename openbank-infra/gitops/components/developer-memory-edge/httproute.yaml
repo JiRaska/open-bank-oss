@@ -173,7 +173,7 @@ spec:
   timeout:
     http:
       requestTimeout: 60s
-  # Per client address and proxy replica. Layer pulls reach about 50 from one address
+  # Per client address and proxy replica. The highest from one address was 51
   # (one second, 14 days to 2026-12-22).
   rateLimit:
     local:

@@ -116,7 +116,7 @@ spec:
   timeout:
     http:
       requestTimeout: 60s
-  # Per client address and proxy replica. Parallel contract jobs reach about 145 from one address
+  # Per client address and proxy replica. The highest from one address was 145
   # (one second, 14 days to 2026-12-22).
   rateLimit:
     local:
