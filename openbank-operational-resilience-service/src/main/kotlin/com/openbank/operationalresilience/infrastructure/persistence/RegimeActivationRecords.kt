@@ -41,8 +41,27 @@ class RegimeActivationRecords(
         }
     }
 
+    suspend fun rejectUncloseableOverlap(conn: SqlConnection, intent: RegimeActivationIntent) {
+        val overlap = conn.preparedQuery(
+            """
+            SELECT id FROM resilience_regime_activations
+            WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3 AND regime_id=$4
+              AND effective_from >= $5
+              AND ($6::timestamptz IS NULL OR effective_from < $6)
+            LIMIT 1
+            """.trimIndent(),
+        ).execute(
+            scopeParams(intent.scope, intent.regimeId)
+                .addOffsetDateTime(intent.effectiveFrom.atOffset(ZoneOffset.UTC))
+                .addOffsetDateTime(intent.effectiveUntil?.atOffset(ZoneOffset.UTC)),
+        ).awaitSuspending().firstOrNull()
+        if (overlap != null) throw Conflict("Overlapping activation interval")
+    }
+
     suspend fun appendActivation(conn: SqlConnection, proposal: ActivationProposalRecord, staff: StaffIdentity) {
         val intent = proposal.proposal.action
+        closeSupersededActivations(conn, intent)
+        rejectUncloseableOverlap(conn, intent)
         conn.preparedQuery(
             """
             INSERT INTO resilience_regime_activations (id,entity_id,establishment_id,arrangement_id,regime_id,version,
@@ -117,6 +136,21 @@ class RegimeActivationRecords(
 
     fun decodeProposal(row: Row): ActivationProposalRecord =
         mapper.readValue(row.getString("proposal_json"), ActivationProposalRecord::class.java)
+
+    private suspend fun closeSupersededActivations(conn: SqlConnection, intent: RegimeActivationIntent) {
+        conn.preparedQuery(
+            """
+            UPDATE resilience_regime_activations
+            SET effective_until=$5
+            WHERE entity_id=$1 AND establishment_id=$2 AND arrangement_id=$3 AND regime_id=$4
+              AND effective_from < $5
+              AND (effective_until IS NULL OR effective_until > $5)
+            """.trimIndent(),
+        ).execute(
+            scopeParams(intent.scope, intent.regimeId)
+                .addOffsetDateTime(intent.effectiveFrom.atOffset(ZoneOffset.UTC)),
+        ).awaitSuspending()
+    }
 
     private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
 

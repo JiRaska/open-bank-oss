@@ -3,6 +3,7 @@ package com.openbank.operationalresilience.application
 
 import com.openbank.libs.domain.error.NotFound
 import com.openbank.libs.domain.error.requireValid
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.governance.StaffIdentity
 import com.openbank.operationalresilience.domain.EvaluationScope
 import com.openbank.operationalresilience.domain.RegimeActivation
@@ -54,7 +55,7 @@ class RegimeEvaluationService(
     private val source: RegimeEvaluationSource,
     private val store: RegimeEvaluationStore,
     private val evaluator: RegimeEvaluator,
-    private val newId: () -> UUID = UUID::randomUUID,
+    private val newId: () -> UUID = { Ids.newId() },
 ) {
     suspend fun evaluate(scope: EvaluationScope, snapshotId: String): RecordedRegimeEvaluation {
         val actor = authorization.requireEvaluate(scope)

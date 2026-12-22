@@ -98,7 +98,8 @@ describe('passport admission simulation explanation', () => {
     const keyword: Record<(typeof REFUSAL_REASONS)[number], RegExp> = {
       REVISION_NOT_FOUND: /does not exist/, REVISION_NOT_IN_OFFERING: /does not belong/,
       NO_MATCHING_GRANT: /No grant matches/, GRANT_NOT_APPROVED: /not been approved/,
-      GRANT_REVOKED: /revoked/, GRANT_NOT_YET_EFFECTIVE: /not yet effective/,
+      COUNTRY_PACK_NOT_APPROVED: /country pack/, GRANT_REVOKED: /revoked/,
+      GRANT_NOT_YET_EFFECTIVE: /not yet effective/,
       GRANT_EXPIRED: /expired/, HOST_COUNTRY_NOT_IN_OFFERING_MARKET: /host country/,
       REVISION_NOT_PUBLISHED: /not published/, REVISION_NOT_EFFECTIVE: /revision is not effective/,
       BRANCH_ACCOUNT_NOT_LAUNCHED: /branch/,

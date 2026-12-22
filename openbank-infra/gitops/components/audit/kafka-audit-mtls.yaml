@@ -42,6 +42,21 @@ spec:
   authorization:
     type: simple
     acls:
+      - resource: { type: topic, name: openbank.operational-resilience.events, patternType: literal }
+        operations: [Read, Describe]
+        host: "*"
+      - resource: { type: group, name: audit-service-operational-resilience, patternType: literal }
+        operations: [Read]
+        host: "*"
+      - resource: { type: topic, name: openbank.dlq.audit.operational-resilience-events-in, patternType: literal }
+        operations: [Write, Describe]
+        host: "*"
+      - resource: { type: topic, name: openbank.retry.audit.operational-resilience-events-in_retry_, patternType: prefix }
+        operations: [Read, Write, Describe]
+        host: "*"
+      - resource: { type: group, name: kafka-delayed-retry-topic-audit-service-operational-resilience, patternType: prefix }
+        operations: [Read]
+        host: "*"
       - resource: { type: topic, name: openbank.settlement.events, patternType: literal }
         operations: [Read, Describe]
         host: "*"

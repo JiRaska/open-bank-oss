@@ -10,8 +10,11 @@ import com.openbank.audit.infrastructure.persistence.AuditRepository
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
+import org.hibernate.JDBCException
+import java.net.ConnectException
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -24,8 +27,16 @@ class OperationalResilienceAuditConsumer(
     private val clock: Clock,
 ) {
     @Incoming("operational-resilience-events-in")
+    @Suppress("TooGenericExceptionCaught")
     suspend fun consume(message: Message<String>) {
-        persist(message.payload)
+        try {
+            persist(message.payload)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            nackRouted(message, retryableConnectionFailure(failure), RESILIENCE_AUDIT_DLQ_TOPIC)
+            return
+        }
         Uni.createFrom().completionStage(message.ack()).awaitSuspending()
     }
 
@@ -41,10 +52,25 @@ class OperationalResilienceAuditConsumer(
         val requiredFields = EVENT_FIELDS[type] ?: throw IllegalArgumentException("Unsupported event type")
         require(requiredFields.all { node.hasNonNull(it) }) { "Missing event details" }
         if (type.startsWith("entity-grant.")) require(requiredText(node, "grantId") == aggregateId.toString())
-        if (type.startsWith("bia.")) require(requiredText(node, "assessmentId") == aggregateId.toString())
+        if (type.startsWith("bia.") || type.startsWith("arrangement.")) {
+            val idField = if (type.startsWith("bia.")) "assessmentId" else "arrangementId"
+            require(requiredText(node, idField) == aggregateId.toString())
+            require(node.path("revision").isIntegralNumber && node.path("revision").longValue() > 0)
+            requiredText(node, "entityId")
+            requiredText(node, "establishmentId")
+            require(requiredText(node, "action") == type.substringAfter('.').uppercase())
+        }
+        if (type.startsWith("RegimeActivation")) {
+            val proposal = node.path("proposal")
+            require(proposal.isObject && proposal.path("revision").isIntegralNumber)
+            require(requiredText(proposal.path("proposal"), "id") == aggregateId.toString())
+        }
         if (type == "RegimeEvaluationRecorded") {
             require(requiredText(node, "evaluationId") == aggregateId.toString())
             require(node.path("scope").isObject)
+            requiredText(node.path("scope"), "entityId")
+            requiredText(node.path("scope"), "establishmentId")
+            requiredText(node.path("scope"), "arrangementId")
             require(requiredText(node, "resultHash").matches(Regex("[0-9a-f]{64}")))
             require(node.path("outcomeCount").isIntegralNumber && node.path("outcomeCount").longValue() >= 0)
             requiredText(node, "snapshotId")
@@ -87,6 +113,10 @@ class OperationalResilienceAuditConsumer(
             "bia.submit" to setOf("assessmentId", "revision", "entityId", "establishmentId", "action"),
             "bia.approve" to setOf("assessmentId", "revision", "entityId", "establishmentId", "action"),
             "bia.supersede" to setOf("assessmentId", "revision", "entityId", "establishmentId", "action"),
+            "arrangement.submit" to setOf("arrangementId", "revision", "entityId", "establishmentId", "action"),
+            "arrangement.approve" to setOf("arrangementId", "revision", "entityId", "establishmentId", "action"),
+            "arrangement.activate" to setOf("arrangementId", "revision", "entityId", "establishmentId", "action"),
+            "arrangement.terminate" to setOf("arrangementId", "revision", "entityId", "establishmentId", "action"),
             "RegimeActivationProposed" to setOf("proposal"),
             "RegimeActivationApproved" to setOf("proposal"),
             "RegimeActivationExecuted" to setOf("proposal"),
@@ -95,3 +125,21 @@ class OperationalResilienceAuditConsumer(
         )
     }
 }
+
+internal const val RESILIENCE_AUDIT_DLQ_TOPIC = "openbank.dlq.audit.operational-resilience-events-in"
+
+/** Hibernate can wrap the driver SQLSTATE in JDBCException without retaining the PgException. */
+private fun retryableConnectionFailure(failure: Exception): Exception {
+    var current: Throwable? = failure
+    val visited = mutableSetOf<Throwable>()
+    while (current != null && visited.add(current) && visited.size <= MAX_FAILURE_DEPTH) {
+        if (current is JDBCException && current.sqlState in TRANSIENT_CONNECTION_STATES) {
+            return ConnectException("Transient audit database connection failure").apply { initCause(failure) }
+        }
+        current = current.cause
+    }
+    return failure
+}
+
+private val TRANSIENT_CONNECTION_STATES = setOf("57P01", "57P02", "57P03", "08000", "08001", "08003", "08004", "08006")
+private const val MAX_FAILURE_DEPTH = 16
