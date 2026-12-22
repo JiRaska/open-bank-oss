@@ -25,18 +25,6 @@ can hold personal data. Keep that drop stage in place when you change either sid
 
 Do not raise the anomaly threshold or remove a whole rule family for one route.
 
-## Promote a host to blocking
-
-Only when, over at least 7 days that include normal use of the host:
-
-- rule `949110` (threshold reached) matched no legitimate request on its route;
-- every exclusion it needed is in git and in the test.
-
-Then add a route-scoped `EnvoyExtensionPolicy` like the developer portal's, with
-`SecRuleEngine On`. It replaces the baseline for that route. Promote one host at a time, static
-and low-traffic hosts first and payment routes last. Body inspection costs far more than URL and
-header inspection, so turn it on only with the caps the portal policy uses.
-
 ## Virtual patch
 
 To block one known exploit while the service fix ships, add a rule for the exact path and
@@ -57,7 +45,7 @@ The `Edge WAF smoke` workflow opens an issue when a newer release exists.
 1. Check that the release supports the proxy's Envoy version.
 2. Change the tag and digest in `gateway.yaml` and run the test.
 3. Merge. The proxies roll one at a time under their disruption budget.
-4. Check that `EdgeConfigRejected` and `EdgeWafNotLoaded` stay quiet and that rule matches on the
+4. After the proxies rolled, wait 15 minutes, then check that `EdgeConfigRejected` and `EdgeWafNotLoaded` stay quiet and that rule matches on the
    dashboard look as before.
 
 When the Envoy Gateway chart moves, the test fails until its `CHART` and `ENVOY` lines name the new
@@ -69,12 +57,17 @@ default proxy image.
 
 Envoy refused an update and still serves the old configuration, so every later edge change is
 ignored too. Search the proxy log for `Failed to load configuration`; a duplicate or misspelled WAF
-rule is the usual cause. Revert it.
+rule is the usual cause. Revert it. The alert clears by itself after a while, and that does not mean
+the config was applied; the fix is done when a new update no longer adds to the counter.
 
 ### EdgeBackendNoHealthyEndpoint
 
 The label names the route: `httproute/<namespace>/<route>/rule/<n>`. Look at the pods and the
 Service endpoints in that namespace. The edge itself is fine.
+
+### EdgeRouteFailing
+
+The backend of the named route answers most requests with 5xx. Start with that service's logs.
 
 ### EdgeServerErrors
 
@@ -94,5 +87,5 @@ After an Envoy upgrade, check whether a metric was renamed.
 
 ### EdgeWafNotLoaded
 
-No proxy runs the module. Check that the WAF policies are `Accepted`, that the module image volume is
+The alert names each affected proxy pod. Check that the WAF policies are `Accepted`, that the module image volume is
 mounted, and that `EnvoyProxy.spec.dynamicModules` still lists `composer`.

@@ -5,7 +5,8 @@
 The Composer image carries both the WAF engine and the rule set, and it is mounted as an image
 volume, a field no dependency bot reads. Without this the rules would age silently.
 
-Exit codes: 0 current, 1 newer release exists, 2 the registry could not be read.
+Exit codes: 0 current, 10 newer release exists, anything else means it could not be established
+(10 and not 1, because Python exits 1 when it crashes).
 """
 import json
 import re
@@ -54,7 +55,7 @@ def main() -> int:
         print(f"could not read the registry: {e}")
         return 2
     print(f"pinned {pinned[1]}, newer: {', '.join(found) or 'none'}")
-    return 1 if found else 0
+    return 10 if found else 0
 
 
 if __name__ == "__main__":
