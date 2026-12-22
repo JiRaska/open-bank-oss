@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.49.0...account-service-v0.50.0) (2026-12-22)
+
+
+### Features
+
+* **product-catalog:** approve governed country-pack manifests behind passport grants ([#18626](https://github.com/JiRaska/open-bank-oss/issues/18626)) ([ce7150b](https://github.com/JiRaska/open-bank-oss/commit/ce7150b514e9f5b5d64625a9d78b838e85712eb5))
+
 ## [0.49.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.48.0...account-service-v0.49.0) (2026-12-19)
 
 

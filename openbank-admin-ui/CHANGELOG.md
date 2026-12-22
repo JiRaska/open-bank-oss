@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.6.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.5.0...admin-ui-v6.6.0) (2026-12-22)
+
+
+### Features
+
+* **ledger:** add dedicated factoring posting intents ([#19637](https://github.com/JiRaska/open-bank-oss/issues/19637)) ([a563efa](https://github.com/JiRaska/open-bank-oss/commit/a563efa3029ec0e09cee26c329a8f5bbdb3a46f7))
+
+## [6.5.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.4.0...admin-ui-v6.5.0) (2026-12-22)
+
+
+### Features
+
+* **product-catalog:** approve governed country-pack manifests behind passport grants ([#18626](https://github.com/JiRaska/open-bank-oss/issues/18626)) ([ce7150b](https://github.com/JiRaska/open-bank-oss/commit/ce7150b514e9f5b5d64625a9d78b838e85712eb5))
+
 ## [6.4.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.9...admin-ui-v6.4.0) (2026-12-22)
 
 

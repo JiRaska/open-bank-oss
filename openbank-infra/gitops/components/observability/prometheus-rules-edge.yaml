@@ -72,7 +72,8 @@ spec:
 
         # Most bank routes see a few requests per minute, so a failing route never reaches the
         # edge-wide count below. This one is per route: at least 5 errors and most requests failing.
-        # It would not have fired in the calibration period.
+        # No bank route matched in the calibration period. Limit: a route with fewer than 5 requests
+        # in 15 minutes stays silent here; synthetic checks have to cover those.
         - alert: EdgeRouteFailing
           expr: |
             (sum by (envoy_cluster_name) (increase(envoy_cluster_upstream_rq_xx{envoy_cluster_name=~"httproute/.*",envoy_response_code_class="5"}[15m])) >= 5)
@@ -86,7 +87,7 @@ spec:
           annotations:
             subject_period: continuous
             summary: "{{ $labels.envoy_cluster_name }} answers {{ $value | humanizePercentage }} of requests with 5xx"
-            description: "The backend is reachable and fails most requests on this public route."
+            description: "The service behind this public route fails or cannot be reached."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/edge-waf.md#edgeroutefailing"
             absence: "covered-by:EdgeMetricsAbsent"
 

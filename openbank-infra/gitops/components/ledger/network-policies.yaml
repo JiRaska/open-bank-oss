@@ -50,6 +50,9 @@ spec:
               kubernetes.io/metadata.name: billing
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: factoring
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: finrep
         - namespaceSelector:
             matchLabels:
@@ -83,16 +86,6 @@ spec:
           port: 8101
         - protocol: TCP
           port: 8443
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: factoring
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: factoring-service
-      ports:
-        - protocol: TCP
-          port: 8101
     - from:
         - namespaceSelector:
             matchLabels:

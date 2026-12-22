@@ -8,6 +8,8 @@ The committed `src/main/resources/openapi.yaml` defines the API contract. Read `
 
 The filing API lists monthly periods, their remittances, and overdue returns. An operator assembles a period before a different operator records it as filed. The export-capability endpoint reports whether EPO XML rendering is available; when it is unavailable, assembling a return does not submit it. Filing still requires an external submission and a recorded reference.
 
+In JSON, `totalTaxAmount` of a filing and of an observed remittance is a number. The values of a CRS/FATCA return line (`fields` in the `/lines` response) are strings, amounts included, so that they keep the scale stored with the line.
+
 ## Access and operations
 
 Bearer tokens are validated against the identity provider. Reads and state changes also require the corresponding OPA decisions; assembling and recording a filing require a human operator. A service account with an operator role cannot perform those state changes. Reading filings, overdue periods, remittance trails and the export capability is authorised as `tax.filing.inspect`, a non-read verb, so the fleet-wide read grants for operator and compliance roles do not admit it: only human staff reach these per-taxpayer returns, never a service account. The application uses a PostgreSQL datasource and applies its Flyway migrations at startup. Its management port serves health and metrics separately from the filing API.
