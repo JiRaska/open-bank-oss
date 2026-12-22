@@ -579,6 +579,11 @@ Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker an
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
 
+## 2026-12-18 — Factoring egress names the shared payments namespace
+
+The new egress policy of `factoring-service` names the `payments` namespace, but only for the
+`transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
 ## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
 
 - **Denial of service / tampering:** after a balance or ledger answer that completed on another thread, a

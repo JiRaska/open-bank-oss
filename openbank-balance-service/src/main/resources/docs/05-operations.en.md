@@ -10,6 +10,8 @@ docker compose -f openbank-infra/docker-compose.yml build balance-service
 docker compose -f openbank-infra/docker-compose.yml up -d balance-service
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 ## Endpoints
 
 | Path | Port | Purpose |

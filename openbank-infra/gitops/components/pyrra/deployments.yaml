@@ -1,0 +1,141 @@
+# ADR-0358: deployment-only component; RBAC, services, CRD and SLOs remain in observability.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pyrra-kubernetes
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: pyrra
+    app.kubernetes.io/component: kubernetes
+spec:
+  replicas: 1
+  # Terminate-first, deliberately (#3545): with one replica the default maxSurge 1 /
+  # maxUnavailable 0 needs room for two pods, and the old pod holds exactly those
+  # resources - on a full cluster the rollout never completes while reporting 1/1 READY.
+  # No HA to lose: this workload is already unavailable for the moment its pod is replaced.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pyrra
+      app.kubernetes.io/component: kubernetes
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pyrra
+        app.kubernetes.io/component: kubernetes
+    spec:
+      serviceAccountName: pyrra-kubernetes
+      nodeSelector:
+        kubernetes.io/os: linux
+        workload: observability
+      tolerations:
+        - key: workload
+          operator: Equal
+          value: observability
+          effect: NoSchedule
+      containers:
+        - name: pyrra
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pyrra:v0.10.2-d4dd0d41b985-r50684977268-1@sha256:699793f07a0b8c4694fb6983d9469a505a3a7e98a5579c6dea11d18d08491f45
+          args: ["kubernetes"]
+          ports:
+            - name: http
+              containerPort: 9444
+            - name: webhooks
+              containerPort: 9443
+            - name: metrics
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pyrra-api
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: pyrra
+    app.kubernetes.io/component: api
+spec:
+  replicas: 1
+  # Terminate-first, deliberately (#3545): with one replica the default maxSurge 1 /
+  # maxUnavailable 0 needs room for two pods, and the old pod holds exactly those
+  # resources - on a full cluster the rollout never completes while reporting 1/1 READY.
+  # No HA to lose: this workload is already unavailable for the moment its pod is replaced.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pyrra
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pyrra
+        app.kubernetes.io/component: api
+    spec:
+      serviceAccountName: pyrra-api
+      nodeSelector:
+        kubernetes.io/os: linux
+        workload: observability
+      tolerations:
+        - key: workload
+          operator: Equal
+          value: observability
+          effect: NoSchedule
+      containers:
+        - name: pyrra
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pyrra:v0.10.2-d4dd0d41b985-r50684977268-1@sha256:699793f07a0b8c4694fb6983d9469a505a3a7e98a5579c6dea11d18d08491f45
+          args:
+            - api
+            - --api-url=http://pyrra-kubernetes.observability.svc:9444
+            - --prometheus-url=http://kube-prometheus-stack-prometheus.observability.svc:9090
+            # Served as a sub-path of the console behind the identity-aware edge
+            # gate (ADR-0234); Pyrra keeps no Ingress of its own. --route-prefix
+            # is Pyrra's own flag for exactly this (`pyrra api --help`), so the
+            # edge passes the prefix through unrewritten and Pyrra builds its
+            # asset and API URLs from it.
+            #
+            # --api-url and --prometheus-url are IN-CLUSTER and must stay that
+            # way: they are the server-side legs, and pointing either at the
+            # public host would send them through the gate, which has no session
+            # to present. Only the browser leg goes via admin.open-bank.tech.
+            - --route-prefix=/tools/pyrra
+            # Browser query links use the existing identity-gated Grafana Explore
+            # route. The Prometheus datasource remains server-side (access: proxy).
+            # Pyrra appends /explore, so this base must not have a trailing slash.
+            - --grafana-external-url=https://admin.open-bank.tech/tools/grafana
+            - --grafana-external-datasource-id=prometheus
+            - --grafana-external-org-id=1
+          ports:
+            - name: http
+              containerPort: 9099
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi

@@ -38,7 +38,7 @@ spec:
         - name: governance-auditor
           # Pending first CI build (ADR-0164 initial PR) — build-push-service.sh publishes the
           # real sandbox-<sha> tag on merge; ArgoCD will not sync a healthy pod until then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-governance-auditor:sandbox-66c3e6ac@sha256:e37df09d95b1e24900287519b2d351016b168e74ec07cf608f692fa8125895fc
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-governance-auditor:sandbox-ce7150b5@sha256:fc445be0a2169c93ea79f7f4aaa6abfb232df6c39def7063030ea1c1cb31e754
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -15,9 +15,15 @@
 
 ### Container image
 
-`:openbank-product-catalog:quarkusBuild` (fast-jar) runs host-side from the **full repo root context** (the root `settings.gradle.kts` `include`s every module), and `.github/workflows/Dockerfile.deploy` copies the resulting `quarkus-app/` into an `eclipse-temurin:25-jre` image (glibc, #3354). It runs as a non-root `openbank` user, `EXPOSE`s 8104, and starts with ZGC. `openbank-product-catalog/Dockerfile` builds nothing (#3016) — the pipeline reads exactly one thing from it, the `EXPOSE` line.
+`:openbank-product-catalog:quarkusBuild` (fast-jar) runs host-side from the **full repo root context** (the root `settings.gradle.kts` `include`s every module), and `.github/workflows/Dockerfile.deploy` copies the resulting `quarkus-app/` into an `openbank-golden-runtime` image (Temurin 25 jlink + CDS on distroless/cc, glibc, #3354; ADR-0410). It runs as a non-root `openbank` user (uid 100 / gid 101), `EXPOSE`s 8104, and starts with ZGC. `openbank-product-catalog/Dockerfile` builds nothing (#3016) — the pipeline reads exactly one thing from it, the `EXPOSE` line.
 
-> Platform rule: **always fast-jar, never uber-jar** — the runtime stage copies `quarkus-app/`. Build host-side, not in-Docker Gradle. Generic build helper: `openbank-infra/scripts/build-push-service.sh openbank-product-catalog`.
+> Platform rule: **always fast-jar, never uber-jar** — Dockerfile.deploy copies `quarkus-app/` onto the golden runtime. Build host-side, not in-Docker Gradle. Generic build helper: `openbank-infra/scripts/build-push-service.sh openbank-product-catalog`.
+
+### Native build and smoke (#19349)
+
+The separate Mandrel native build uses `Dockerfile.native` and a compatible UBI 9 runtime. Its native executable embeds `catalog-packs/**`, `legal-packs/**` and `catalog-seeds/**`, including the default and sandbox deposit definitions and retirement offerings that are read from the classpath. Seed validation still fails startup when a configured definition is missing or invalid. `ProductReflectionRegistration` registers the shared service information, error envelope and startup warm-up payload for Jackson in native mode.
+
+The native smoke workflow boots against disposable PostgreSQL and checks readiness on port 8085. It also checks `/api/v1/info` returns HTTP 200 with service metadata, the non-existent warm-up probe returns HTTP 404 with the structured `NOT_FOUND` envelope, JSON round-trips and the reactive `select 1` succeed, and the scheduler pauses during graceful shutdown. OPA is not provisioned in this fixture; the smoke does not establish deployed authorization health. The normal deployment continues to use the JVM fast-jar.
 
 ## Endpoints
 

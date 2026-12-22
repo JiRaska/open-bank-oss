@@ -7,6 +7,8 @@
 ./gradlew :openbank-vop-service:test :openbank-vop-service:ktlintCheck :openbank-vop-service:detekt
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 Tests need Docker (Testcontainers Postgres). **Building several services in parallel locally yields a false `QuarkusBindException`** — every service shares management port 8086, so two `@QuarkusTest` boots collide. Build them sequentially; CI gives each service its own job and never sees this.
 
 ## Deploy

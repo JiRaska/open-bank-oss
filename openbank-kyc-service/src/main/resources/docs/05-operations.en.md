@@ -13,7 +13,7 @@
 openbank-infra/scripts/build-push-service.sh kyc-service
 ```
 
-The **fast-jar** (`-Dquarkus.package.jar.type=fast-jar`) is built host-side; the image is assembled by `.github/workflows/Dockerfile.deploy`, which copies `quarkus-app/`. Runtime image: `eclipse-temurin:25-jre` (glibc, #3354), non-root `openbank` user, ZGC. Never use uber-jar (empty `quarkus-app/` → crashloop). `openbank-kyc-service/Dockerfile` builds nothing (#3016) — the pipeline reads only its `EXPOSE`.
+The **fast-jar** (`-Dquarkus.package.jar.type=fast-jar`) is built host-side; the image is assembled by `.github/workflows/Dockerfile.deploy`, which copies `quarkus-app/`. Runtime image: `openbank-golden-runtime` (Temurin 25 jlink + CDS on distroless/cc, glibc, #3354; ADR-0410), non-root `openbank` user (uid 100 / gid 101), ZGC. Never use uber-jar (empty `quarkus-app/` → crashloop). `openbank-kyc-service/Dockerfile` builds nothing (#3016) — the pipeline reads only its `EXPOSE`.
 
 ## Endpoints
 

@@ -31,6 +31,7 @@ github:
       - PLATFORM_TOFU_AWS_REGION
       - PLATFORM_TOFU_PLAN_ROLE
       - RULESET_AUDIT_TOKEN
+      - RUNTIME_TRIAGE_HMAC_KEY
       - SYNTHETIC_OPERATOR_PASSWORD
       - SYNTHETIC_OPERATOR_USERNAME
     variables:
@@ -56,6 +57,8 @@ github:
       - MINI_RUNNER_SERVICES
       - PACT_BROKER_URL
       - PACT_BROKER_USERNAME
+      - RUNTIME_DIGEST_RESCAN_ROLE_ARN
+      - VULN_FINDINGS_READER_ROLE_ARN
   environments:
     gradle-cache-writer:
       secrets:
@@ -181,6 +184,11 @@ github:
       reason: "ADR-0382 reader role for alert RCA and alert-noise; noise reports UNREADABLE until the owner provisions the role and sets it"
       issue: 6432
       review_by: 2027-01-15
+    - kind: variable
+      names: [RUNTIME_DIGEST_RESCAN_MAX_IMAGES, RUNTIME_DIGEST_RESCAN_WORKERS, RUNTIME_DIGEST_RESCAN_MAX_BATCHES]
+      reason: "bounded exact-rescan operational tuning; workflow defaults to eight images, two workers, and eight batches"
+      issue: 19611
+      review_by: 2027-02-15
     - kind: variable
       names:
         - DEPLOY_DROPPED_PIN_HOURS
@@ -379,6 +387,11 @@ openbao:
     - pricing-service
     - temporal/db
   unprovisioned:
+    - kind: openbao
+      names: [keycloak/factoring-service]
+      reason: "factoring manifests are in Git but not deployed by Argo CD; the current client secret is stored here before that directory is adopted"
+      issue: 19283
+      review_by: 2027-02-15
     - kind: openbao
       names: [synthetic-transfer/service-binding]
       reason: "sandbox fixture identity is owner-provisioned separately from journey credentials; optional Customer Edge, Ledger and Account bindings stay absent until the exact owned party and account pair are approved"

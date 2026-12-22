@@ -190,7 +190,7 @@ def download(repo, artifact_id, target):
                 process.wait()
 
 
-def restore(repo, service, sha, destination):
+def restore(repo, service, sha, destination, evidence=None):
     identity(service, sha)
     require(bool(REPO.fullmatch(repo)), "invalid repository")
     parent = destination.resolve() / service
@@ -244,6 +244,10 @@ def restore(repo, service, sha, destination):
         finally:
             if staging.exists():
                 shutil.rmtree(staging)
+        if evidence is not None:
+            evidence.update({"sourceSha": sha, "runId": run["id"], "attempt": run["run_attempt"],
+                             "artifactId": item["id"], "artifactDigest": digest,
+                             "recipe": RECIPE, "platform": PLATFORM})
         return True
     return False
 

@@ -50,6 +50,7 @@ export function zoneBarView(raw: unknown): ZoneSummary | null {
   const wellFormed = (z: GroupPosture | null | undefined) => !!z?.counts
     && [z.counts.critical, z.counts.high, z.counts.medium, z.running, z.scanned, z.bundled, z.unrated].every(isCount)
     && (z.kev === null || isCount(z.kev)) && z.scanned <= z.running
+    && (z.fullScanComplete === undefined || typeof z.fullScanComplete === 'boolean')
   const ok = s.zones.every((z, i) => z?.id === ZONE_IDS[i] && wellFormed(z))
     && (s.unplaced === null || wellFormed(s.unplaced))
     && Array.isArray(s.audiences) && s.audiences.every(a => a.id in AUDIENCE_TEXT && wellFormed(a))
@@ -62,8 +63,12 @@ const total = (z: GroupPosture) => z.counts.critical + z.counts.high + z.counts.
 /** Zero findings is only good news when every container of the zone was scanned. */
 export const zoneState = (z: GroupPosture): 'findings' | 'unrated' | 'clean' | 'unchecked' =>
   total(z) > 0 ? 'findings' : z.unrated > 0 ? 'unrated'
-    : z.running > 0 && z.scanned === z.running ? 'clean' : 'unchecked'
-const bound = (z: GroupPosture) => (z.scanned < z.running ? '≥' : '')
+    : z.fullScanComplete === true && z.running > 0 && z.scanned === z.running ? 'clean' : 'unchecked'
+const bound = (z: GroupPosture) => (z.fullScanComplete !== true || z.scanned < z.running ? '≥' : '')
+const uncheckedLabel = (z: GroupPosture, language: Language) =>
+  z.fullScanComplete !== true && z.running > 0 && z.scanned === z.running
+    ? (language === 'cs' ? '? úplný sken' : '? full scan')
+    : (language === 'cs' ? `? ${z.scanned} z ${z.running}` : `? ${z.scanned} of ${z.running}`)
 
 function Numbers({ z, language }: { z: GroupPosture; language: Language }) {
   const state = zoneState(z)
@@ -72,7 +77,7 @@ function Numbers({ z, language }: { z: GroupPosture; language: Language }) {
     <span className={styles.muted}>{language === 'cs' ? `${bound(z)}${z.unrated} bez závažnosti` : `${bound(z)}${z.unrated} unrated`}</span>
     {z.kev !== null && z.kev > 0 && <>{' '}<span className={styles.k}>KEV&nbsp;{bound(z)}{z.kev}</span></>}
   </>
-  if (state === 'unchecked') return <span className={styles.muted}>{language === 'cs' ? `? ${z.scanned} z ${z.running}` : `? ${z.scanned} of ${z.running}`}</span>
+  if (state === 'unchecked') return <span className={styles.muted}>{uncheckedLabel(z, language)}</span>
   const ge = bound(z)
   return <>
     <span className={styles.c}>C&nbsp;{ge}{z.counts.critical}</span>{' '}
@@ -88,9 +93,10 @@ function describe(z: ZonePosture, language: Language): string {
   const extra = language === 'cs'
     ? `\nJen přibalené (předběžně): ${ge}${z.bundled} · Bez závažnosti: ${ge}${z.unrated}`
     : `\nOnly bundled (preliminary): ${ge}${z.bundled} · Unrated: ${ge}${z.unrated}`
+  const scope = z.fullScanComplete === true ? '' : (language === 'cs' ? '\nÚplné pokrytí clusteru nedoloženo' : '\nFull cluster scan coverage not evidenced')
   return `${x.name[i]}: ${x.who[i]}\n` + ((language === 'cs'
     ? `${ge}${z.counts.critical} kritických, ${ge}${z.counts.high} vysokých, ${ge}${z.counts.medium} středních, KEV ${z.kev === null ? 'neznámé' : `${ge}${z.kev}`} (opravit přednostně)\nZkontrolováno ${z.scanned} z ${z.running} kontejnerů`
-    : `${ge}${z.counts.critical} critical, ${ge}${z.counts.high} high, ${ge}${z.counts.medium} medium, KEV ${z.kev === null ? 'unknown' : `${ge}${z.kev}`} (fix first)\nChecked ${z.scanned} of ${z.running} containers`) + extra)
+    : `${ge}${z.counts.critical} critical, ${ge}${z.counts.high} high, ${ge}${z.counts.medium} medium, KEV ${z.kev === null ? 'unknown' : `${ge}${z.kev}`} (fix first)\nChecked ${z.scanned} of ${z.running} containers`) + extra + scope)
 }
 
 export function VulnZoneBar({ summary, canOpenDetail, observedAt }: { summary: ZoneSummary; canOpenDetail: boolean; observedAt: string | null }) {
@@ -193,7 +199,7 @@ function RoomCounts({ z, x, y, language, compact }: { z: GroupPosture; x: number
   const state = sceneState(z)
   const ge = bound(z)
   if (state === 'clean') return <text x={x} y={y} textAnchor="middle" className={styles.countClean}>{language === 'cs' ? 'bez nálezu' : 'no findings'}</text>
-  if (state === 'unchecked') return <text x={x} y={y} textAnchor="middle" className={styles.countMuted}>{language === 'cs' ? `? ${z.scanned} z ${z.running}` : `? ${z.scanned} of ${z.running}`}</text>
+  if (state === 'unchecked') return <text x={x} y={y} textAnchor="middle" className={styles.countMuted}>{uncheckedLabel(z, language)}</text>
   if (state === 'unrated') return <>
     <text x={x} y={y} textAnchor="middle" className={styles.countMuted}>{language === 'cs' ? `${ge}${z.unrated} bez závažnosti` : `${ge}${z.unrated} unrated`}</text>
     {z.kev !== null && z.kev > 0 && <text x={x} y={y + 14} textAnchor="middle" className={styles.countK}>KEV {ge}{z.kev}</text>}

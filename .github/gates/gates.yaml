@@ -576,6 +576,18 @@ gates:
       python3 .github/scripts/standing-critical-digest.py --self-test
       python3 openbank-infra/scripts/alert_digest_readonly_test.py
 
+  - id: runtime-digest-rescan-evidence
+    selftest_exempt: "is-a-test-suite — the run executes the exact registry digest and coverage regression suite"
+    name: "exact running image rescan resolves verified OCI manifests and preserves coverage evidence"
+    group: lint
+    mode: enforced
+    budget_seconds: 15
+    min_subjects: 6
+    rationale: "An artifact digest or a verified OCI index child is the immutable image identity. A tag or workload key cannot establish scan coverage, and an ambiguous platform or failed scan must leave closure unverified."
+    review_after: "2027-03-20"
+    run: |
+      python3 openbank-infra/scripts/runtime_digest_rescan_test.py
+
   - id: yamllint
     selftest_exempt: "third-party — yamllint's own test suite is not ours to run"
     name: "yamllint"
@@ -858,7 +870,7 @@ gates:
     review_after: "2027-04-30"
     selftest: python3 .github/scripts/check-deploy-pin-branch.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-deploy-pin-branch.py", "openbank-infra/gitops/components/admin-ui/", "openbank-infra/gitops/components/aml/", "openbank-infra/gitops/components/ledger/", "openbank-infra/gitops/components/pension-fund/", ".github/scripts/check-deploy-holds.py", "openbank-libs/governance/rules.yaml"]
+    selftest_inputs: [".github/scripts/check-deploy-pin-branch.py", ".github/scripts/platform-direct-pin.py", ".github/scripts/platform-direct-pin-policy.json", "openbank-infra/gitops/components/admin-ui/", "openbank-infra/gitops/components/aml/", "openbank-infra/gitops/components/ledger/", "openbank-infra/gitops/components/pension-fund/", ".github/scripts/check-deploy-holds.py", "openbank-libs/governance/rules.yaml"]
     run: bash .github/scripts/check-deploy-pin-branch-live.sh
 
   # Issue #3345 / ADR-0237: every domain @Scheduled job registers the ADR-0160
@@ -1307,7 +1319,7 @@ gates:
     group: gitops
     mode: enforced
     budget_seconds: 30   # 7.6s in CI
-    selftest_inputs: ["openbank-infra/scripts/gen-network-policies.py"]
+    selftest_inputs: ["openbank-infra/scripts/gen-network-policies.py", "openbank-infra/scripts/network-policy-owners.json"]
     selftest: python3 openbank-infra/scripts/gen-network-policies.py --self-test
     selftest_expect: pass
     run: |
@@ -1345,7 +1357,7 @@ gates:
     review_after: "2027-03-04"
     selftest: python3 .github/scripts/check-netpol-coverage.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-netpol-coverage.py"]
+    selftest_inputs: [".github/scripts/check-netpol-coverage.py", "openbank-infra/scripts/network-policy-owners.json"]
     run: |
       python3 .github/scripts/check-netpol-coverage.py --root . --enforce
 
@@ -1446,6 +1458,7 @@ gates:
       - "openbank-document-service/"
       - "openbank-domestic-payment/"
       - "openbank-engagement-service/"
+      - "openbank-factoring-service/"
       - "openbank-fetch-broker/"
       - "openbank-finops-agent/"
       - "openbank-finrep-service/"
@@ -1468,6 +1481,7 @@ gates:
       - "openbank-mcp-service/"
       - "openbank-notification-service/"
       - "openbank-onboarding-service/"
+      - "openbank-operational-resilience-service/"
       - "openbank-party-service/"
       - "openbank-pension-fund-service/"
       - "openbank-pension-service/"
@@ -1933,6 +1947,30 @@ gates:
       python3 .github/scripts/check-loki-rule-self-match.py --selftest
     run: |
       python3 .github/scripts/check-loki-rule-self-match.py
+
+  # ADR-0324: a public host without a WAF policy looks the same as one that was exempted. ENFORCED.
+  - id: edge-waf-coverage
+    name: "every HTTPS edge listener has a WAF policy or a written exemption (ADR-0324, enforced)"
+    group: gitops
+    mode: enforced
+    budget_seconds: 20  # parses the edge manifests, routes and extension policies
+    rationale: >-
+      Measured 2026-12-22: one of sixteen public hosts had a WAF policy and no check, alert or
+      document said so. The listeners in gateway.yaml and the targets plus exemptions in
+      waf-baseline.yaml are compared both ways, so a new host cannot be added unprotected and
+      a removed one cannot leave a stale entry. Route policies replace the baseline, so their
+      existence and mode are checked too, and the baseline may not block (ADR-0412).
+      Each inspected route with a backend needs a per-client rate limit, since the input caps bound only the cost
+      of one request.
+    review_after: "2027-06-22"
+    min_subjects: 16   # listeners at authoring time
+    selftest_inputs:
+      - ".github/scripts/check-edge-waf-coverage.py"
+      - "openbank-infra/gitops/components/"
+    selftest: |
+      python3 .github/scripts/check-edge-waf-coverage.py --selftest
+    run: |
+      python3 .github/scripts/check-edge-waf-coverage.py
 
   # ADR-0357: a decoy nobody reads is the ADR-0279 outcome again (HoneyEndpointHit over a
   # filter no service configured, 0 hits in 7 days and unable to fire). Route and rule live
@@ -2788,8 +2826,10 @@ gates:
     name: "release-registration consistency (rule 3, ADR-0029)"
     group: supplychain
     mode: enforced
-    selftest_inputs: ["openbank-infra/scripts/check-release-registration.py", ".release-please-manifest.json", "release-please-config.json"]
-    selftest: python3 openbank-infra/scripts/check-release-registration.py --self-test
+    selftest_inputs: ["openbank-infra/scripts/check-release-registration.py", ".release-please-manifest.json", "release-please-config.json", ".github/scripts/bootstrap-release-component.py", ".github/scripts/test-bootstrap-release-component.py", ".github/scripts/gen-release-registry.py"]
+    selftest: |
+      python3 openbank-infra/scripts/check-release-registration.py --self-test &&
+      python3 .github/scripts/test-bootstrap-release-component.py
     selftest_expect: pass
     needs_base: optional
     run: |
@@ -4094,6 +4134,25 @@ gates:
       set -e
       bash .github/scripts/spot-kill-retry.sh --self-test
       python3 .github/scripts/test_retry_job_inventory.py
+
+  # Both subjects act only when something already went wrong (an ETXTBSY container start, a re-run
+  # that turned green), so nothing else on a PR would notice them breaking.
+  - id: service-build-retry-selftest
+    name: "Service build retry fits the job limit and never hides a test failure; the flake recorder checks out what it reads (enforced)"
+    group: registry
+    mode: enforced
+    selftest_exempt: >-
+      is-a-test-suite — the run: below IS the self-test. It drives the real wrapper against a stub
+      build and asserts exit code, attempt count and message for each accept and refuse case, and
+      removes the checkout entry whose absence broke the flake recorder.
+    budget_seconds: 45   # no network; ~8s observed, most of it real sleeps that measure an attempt
+    rationale: "A retry that did not fit the 45-minute job limit ended the job as cancelled, so its caller got no result; a retry after a mixed failure could turn a genuine test failure green."
+    review_after: "2027-06-19"
+    min_subjects: 18
+    run: |
+      set -e
+      bash .github/scripts/retry-testcontainers-ebusy.sh --self-test
+      python3 .github/scripts/test-rerun-flake-artifact.py
 
   - id: dast-zap-coverage-selftest
     name: "DAST coverage verdict tells a scan from a non-scan (issue #12097, enforced)"
@@ -6989,7 +7048,7 @@ gates:
     verified: "2026-08-16 — producer self-test and enforced PR-diff mode pass"
     when: pull_request
     needs_base: required
-    selftest_inputs: ["openbank-infra/scripts/check-db-migration.py"]
+    selftest_inputs: ["openbank-infra/scripts/check-db-migration.py", openbank-factoring-service/src/main/resources/db/migration/V1__init_factoring.sql]
     selftest: python3 openbank-infra/scripts/check-db-migration.py --self-test
     selftest_expect: pass
     run: |
@@ -8979,6 +9038,41 @@ gates:
     run: |
       python3 .github/scripts/check-vex-resolved-version.py
 
+  - id: vex-product-ids
+    name: "a new or edited VEX statement names its product purl and timestamp (#12175, enforced)"
+    group: supplychain
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    rationale: >-
+      Most overlays omit products, and Trivy ignores a VEX statement that does not name
+      the scanned product. Historical statements stay as they are. A statement this PR
+      adds or changes must carry a resolved product purl and an RFC 3339 timestamp, so a
+      new verdict cannot be invisible to the scanner.
+    review_after: "2027-03-19"
+    # No min_subjects: most pull requests change no overlay. The gate prints SUBJECTS=.
+    selftest: python3 .github/scripts/check-vex-product-ids.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-vex-product-ids.py"]
+    budget_seconds: 20  # git diff of the overlay directory plus JSON compare
+    run: |
+      python3 .github/scripts/check-vex-product-ids.py --base "${PR_DIFF_BASE}"
+
+  - id: runtime-findings-parser
+    selftest_exempt: "is-a-test-suite — the run is the parser self-test; a second invocation is the same signal"
+    name: "the runtime findings export parser rejects a stale, empty or unreadable file (ADR-0408 S3b, enforced)"
+    group: supplychain
+    mode: enforced
+    rationale: >-
+      vex-triage opens SLA issues from the runtime inventory. A parser that accepts a
+      stale or empty export would close those issues or report a silent zero. The
+      self-test feeds both the usable file and the cases the parser must reject.
+    review_after: "2027-03-19"
+    budget_seconds: 15  # self-test only; a few gzip fixtures
+    run: |
+      python3 .github/scripts/runtime_findings.py --self-test
+      python3 .github/scripts/test-vex-runtime-triage.py
+
   # ADR-0254. incluster-hostname-resolution shipped advisory with a "these six findings are
   # all benign" note; three were live (settlement-service and onboarding-service dialling
   # hostnames that resolve in no namespace). The note was never re-checked. Every mode:
@@ -9323,7 +9417,11 @@ gates:
       - ".github/scripts/shard-verification-modules.py"
       - ".github/workflows/admin-ui-deploy.yml"
       - ".github/workflows/admin-ui-repin.yml"
+      - ".github/workflows/platform-repin.yml"
       - ".github/scripts/publish-deploy-pin.py"
+      - ".github/scripts/check-deploy-pin-branch.py"
+      - ".github/scripts/platform-direct-pin.py"
+      - ".github/scripts/platform-direct-pin-policy.json"
       - ".github/workflows/auto-deploy.yml"
       - ".github/workflows/platform-images.yml"
     selftest: |

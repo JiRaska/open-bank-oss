@@ -440,6 +440,12 @@
         "openbank-transaction-service/src/test"
       ]
     },
+    "openbank-factoring-service": {
+      "component": "factoring-service",
+      "exclude-paths": [
+        "openbank-factoring-service/src/test"
+      ]
+    },
     "openbank-vop-service": {
       "component": "vop-service",
       "exclude-paths": [
@@ -528,6 +534,12 @@
       "component": "analytics-sink",
       "exclude-paths": [
         "openbank-analytics-sink/src/test"
+      ]
+    },
+    "openbank-operational-resilience-service": {
+      "component": "operational-resilience-service",
+      "exclude-paths": [
+        "openbank-operational-resilience-service/src/test"
       ]
     }
   }

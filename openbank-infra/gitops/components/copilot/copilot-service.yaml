@@ -50,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: copilot-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-copilot-service:sandbox-d2bfe628@sha256:d1c62e4c2bc925940cc1e450288e6b7518495ea6c3fcdb6dcef94a6a3d46c143
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-copilot-service:sandbox-ce7150b5@sha256:0f3b89d30ae9659eb9679217d4640c0459d8d9ff7c1dff7a12b774816c2871c1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

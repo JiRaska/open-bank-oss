@@ -75,7 +75,7 @@ cases += [('owner-export-billing-sql', [ox+'billing-assessed-receipt.sql'],
 cases += [('libs-runtime-main-src', ['openbank-libs-runtime/src/main/kotlin/com/openbank/libs/lifecycle/ShutdownQuiescer.kt'], 'full'),
           ('libs-runtime-main-resources', ['openbank-libs-runtime/src/main/resources/META-INF/beans.xml'], 'full'),
           ('libs-domain-main-src', ['openbank-libs-domain/src/main/kotlin/com/openbank/libs/Sample.kt'], 'full')]
-cases += [('canonical-runtime-image', ['.github/workflows/Dockerfile.deploy'], 'full'), ('shared-benchmark-build', ['openbank-libs-benchmarks/build.gradle.kts'], 'full'), ('shared-detekt-source', ['openbank-libs-detekt-rules/src/main/kotlin/Sample.kt'], 'full')]
+cases += [('canonical-runtime-image', ['.github/workflows/Dockerfile.deploy'], 'full'), ('golden-runtime-image', ['openbank-infra/docker/golden-runtime/Dockerfile'], 'full'), ('shared-benchmark-build', ['openbank-libs-benchmarks/build.gradle.kts'], 'full'), ('shared-detekt-source', ['openbank-libs-detekt-rules/src/main/kotlin/Sample.kt'], 'full')]
 # #11560: a shared library's own src/test edit (exact #12298 path) builds only its owner alone;
 # mixed with a docs page it adds only that page's own readers, never the fleet or another library.
 lend='openbank-libs-lending/src/test/kotlin/com/openbank/libs/lending/AmortizationSmallPrincipalTest.kt'

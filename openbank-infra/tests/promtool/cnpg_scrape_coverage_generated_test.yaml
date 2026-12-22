@@ -106,6 +106,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="engagement",pod="engagement-db-2",job="engagement-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-1",job="factoring-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-2",job="factoring-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="finops-agent",pod="finops-db-1",job="finops-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="finops-agent",pod="finops-db-2",job="finops-db"}'
@@ -381,6 +385,8 @@ tests:
       - series: 'kube_namespace_created{namespace="documents"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="engagement"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="factoring"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="finops-agent"}'
         values: "1600000000+0x40"
@@ -592,6 +598,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="engagement",pod="engagement-db-2",job="engagement-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-1",job="factoring-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-2",job="factoring-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="finops-agent",pod="finops-db-1",job="finops-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="finops-agent",pod="finops-db-2",job="finops-db"}'
@@ -868,6 +878,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="engagement"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="factoring"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="finops-agent"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="finrep"}'
@@ -1054,6 +1066,10 @@ tests:
       - series: 'up{container="postgres",namespace="engagement",pod="engagement-db-1",job="engagement-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="engagement",pod="engagement-db-2",job="engagement-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-1",job="factoring-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-2",job="factoring-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="finops-agent",pod="finops-db-1",job="finops-db"}'
         values: "1+0x40"
@@ -1333,6 +1349,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="engagement"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="factoring"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="finops-agent"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="finrep"}'
@@ -1523,6 +1541,10 @@ tests:
       - series: 'up{container="postgres",namespace="engagement",pod="engagement-db-1",job="engagement-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="engagement",pod="engagement-db-2",job="engagement-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-1",job="factoring-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-2",job="factoring-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="finops-agent",pod="finops-db-1",job="finops-db"}'
         values: "1+0x40"
@@ -1799,6 +1821,8 @@ tests:
       - series: 'kube_namespace_created{namespace="documents"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="engagement"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="factoring"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="finops-agent"}'
         values: "1600000000+0x40"
@@ -1996,6 +2020,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="engagement",pod="engagement-db-2",job="engagement-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-1",job="factoring-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-2",job="factoring-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="finops-agent",pod="finops-db-1",job="finops-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="finops-agent",pod="finops-db-2",job="finops-db"}'
@@ -2269,6 +2297,8 @@ tests:
       - series: 'kube_namespace_created{namespace="documents"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="engagement"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="factoring"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="finops-agent"}'
         values: "1600000000+0x40"
@@ -2459,6 +2489,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="engagement",pod="engagement-db-2",job="engagement-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-1",job="factoring-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="factoring",pod="factoring-db-2",job="factoring-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="finops-agent",pod="finops-db-1",job="finops-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="finops-agent",pod="finops-db-2",job="finops-db"}'
@@ -2732,6 +2766,8 @@ tests:
       - series: 'kube_namespace_created{namespace="documents"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="engagement"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="factoring"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="finops-agent"}'
         values: "1600000000+0x40"

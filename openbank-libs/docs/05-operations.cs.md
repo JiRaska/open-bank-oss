@@ -29,6 +29,8 @@ Každá služba postavená na `openbank-libs-runtime` před hlášením připrav
 
 Proč: v sandboxu byl každý pomalý požadavek za 48 h první požadavek po startu podu (1–2 s proti 17–60 ms). Naměřený medián prvního požadavku se zahřátím 967 ms, bez něj 2622 ms.
 
+Zahřátí reaktivního poolu vyhledává `Pool.query` a `Query.execute` podle konstantních jmen veřejného API. To umožňuje analýzu reflexe v native image a zachovává volitelný SQL klient u služeb bez reaktivního poolu.
+
 Konfigurace: `openbank.warmup.enabled` (výchozí true, v `%test` vypnuto), `openbank.warmup.max-duration`, `openbank.warmup.json-iterations`, `openbank.warmup.http-iterations`, `openbank.warmup.protected-path`. Každý krok loguje `warm-up step <name>: <ms>`; selhání kroku se zaloguje a ostatní kroky pokračují.
 
 ## Bezpečné XML a TLS odchozích požadavků

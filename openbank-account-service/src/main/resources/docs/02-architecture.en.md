@@ -249,3 +249,7 @@ receipts and outbox evidence. The shared type is framework-free; SQL immutabilit
 ## IBAN generation (#16748)
 
 Generated IBANs take their ISO 7064 check digits from the shared libs-domain `IbanCheckDigits.build`, which also re-validates the result through `Iban`. Output is unchanged; a spec fix in libs-domain now reaches every account opened.
+
+## Country-pack conformance (ADR-0380 C5)
+
+`CountryPackConformanceTest` consumes the shared `openbank-libs-market` test fixture through Gradle `java-test-fixtures`. It parses the canonical snapshot with the production `CountryPackSnapshots` parser and verifies both the typed manifest and its governed envelope digest. This is test-only conformance coverage; it adds no account runtime endpoint or activation path.

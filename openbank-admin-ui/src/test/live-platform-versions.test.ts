@@ -72,6 +72,8 @@ describe('parsers', () => {
     expect(parseImageVersion('postgres', 'ghcr.io/cloudnative-pg/postgresql:77.3-minimal-bookworm')).toBe('77.3')
     expect(parseImageVersion('valkey', 'docker.io/valkey/valkey:7.7.7-alpine')).toBe('7.7.7')
     expect(parseImageVersion('apicurio', 'docker.io/apicurio/apicurio-registry-sql:5.5.5.Final')).toBe('5.5.5')
+    expect(parseImageVersion('apicurio', 'registry.example/openbank-apicurio:2.6.2.Final-deadbeef')).toBe('2.6.2')
+    expect(parseImageVersion('schema-registry', 'registry.example/openbank-apicurio:2.6.2.Final-deadbeef@sha256:' + 'a'.repeat(64))).toBe('2.6.2')
     expect(parseImageVersion('loki', 'docker.io/grafana/loki:6.6.6')).toBe('6.6.6')
     expect(parseImageVersion('keycloak', 'quay.io/keycloak/keycloak:44.4.4')).toBe('44.4.4')
     expect(parseImageVersion('grafana', 'docker.io/grafana/grafana:33.3.3')).toBe('33.3.3')
@@ -102,6 +104,13 @@ describe('parsers', () => {
     for (const [component, [image, version]] of Object.entries(samples)) {
       expect(parseImageVersion(component, image), component).toBe(version)
     }
+  })
+
+  it('recognizes the rebuilt Pyrra runtime repository with version and digest-only identities', () => {
+    const digest = 'a'.repeat(64)
+    expect(parseImageVersion('pyrra', 'registry.example/openbank-pyrra:v0.10.2-deadbeef-r123-1@sha256:' + digest)).toBe('0.10.2')
+    expect(parseImageVersion('pyrra', 'registry.example/openbank-pyrra@sha256:' + digest)).toBe('sha256:' + digest)
+    expect(parseImageVersion('pyrra', 'registry.example/other-openbank-pyrra:v0.10.2@sha256:' + digest)).toBeNull()
   })
 
   it('preserves the full digest identity when a known component image has no parseable version tag', () => {

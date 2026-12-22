@@ -1,0 +1,143 @@
+name: Runtime digest rescan
+
+# The collector exports current immutable references and platforms. This workflow
+# never receives cluster credentials and cannot overwrite the primary inventory.
+on:
+  schedule:
+    - cron: "5,20,35,50 * * * *"
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Platform images", "Auto deploy"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-digest-rescan
+  cancel-in-progress: false
+
+jobs:
+  exact-rescan:
+    if: github.ref == 'refs/heads/main' && vars.RUNTIME_DIGEST_RESCAN_ROLE_ARN != '' && (github.event_name != 'schedule' || vars.SCHEDULES_PAUSED != 'true') && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: eu-north-1
+      VULN_FINDINGS_BUCKET: openbank-sandbox-vuln-findings
+      MAX_IMAGES: ${{ vars.RUNTIME_DIGEST_RESCAN_MAX_IMAGES || '8' }}
+      WORKERS: ${{ vars.RUNTIME_DIGEST_RESCAN_WORKERS || '2' }}
+      MAX_BATCHES: ${{ vars.RUNTIME_DIGEST_RESCAN_MAX_BATCHES || '8' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Assume restricted exact rescan role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.RUNTIME_DIGEST_RESCAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+          unset-current-credentials: true
+          mask-aws-account-id: true
+
+      - name: Download restricted evidence
+        id: download
+        run: |
+          set -euo pipefail
+          umask 077
+          if ! aws s3api get-object --range bytes=0-10000000 --bucket "$VULN_FINDINGS_BUCKET" --key runtime/vuln-findings.json.gz "$RUNNER_TEMP/runtime-findings.gz" >/dev/null 2>"$RUNNER_TEMP/runtime-rescan-private.log"; then
+            echo "::error::Restricted runtime inventory unavailable."
+            exit 1
+          fi
+          if ! count="$(aws s3api list-objects-v2 --bucket "$VULN_FINDINGS_BUCKET" --prefix runtime/exact-scans.json.gz --max-keys 1 --no-paginate --query KeyCount --output text 2>"$RUNNER_TEMP/runtime-rescan-private.log")"; then
+            echo "::error::Restricted exact scan cache inaccessible."
+            exit 1
+          fi
+          if [ "$count" -gt 0 ]; then
+            if ! aws s3api get-object --range bytes=0-10000000 --bucket "$VULN_FINDINGS_BUCKET" --key runtime/exact-scans.json.gz "$RUNNER_TEMP/exact-scan-cache.gz" >/dev/null 2>"$RUNNER_TEMP/runtime-rescan-private.log"; then
+              echo "::error::Existing exact scan cache unavailable."
+              exit 1
+            fi
+          fi
+
+
+      - name: Check whether fresh exact rescan evidence is missing
+        id: plan
+        run: |
+          set -euo pipefail
+          args=(--check-cache --findings "$RUNNER_TEMP/runtime-findings.gz")
+          if [ -f "$RUNNER_TEMP/exact-scan-cache.gz" ]; then args+=(--cache-input "$RUNNER_TEMP/exact-scan-cache.gz"); fi
+          needed="$(python3 openbank-infra/scripts/runtime-digest-rescan.py "${args[@]}")"
+          case "$needed" in true|false) ;; *) echo "::error::Invalid rescan plan"; exit 1 ;; esac
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          if [ "$needed" = false ]; then echo "Exact scan cache is fresh for current immutable digests."; fi
+
+      - name: Set up Trivy
+        if: steps.plan.outputs.needed == 'true'
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+
+      - name: Set up exact OCI manifest inspection
+        if: steps.plan.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          # Versioned Go module, verified by the Go checksum database.
+          GOBIN="$RUNNER_TEMP/runtime-rescan-tools" go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
+          echo "$RUNNER_TEMP/runtime-rescan-tools" >> "$GITHUB_PATH"
+          install -d -m 700 "$RUNNER_TEMP/runtime-trivy-cache"
+          echo "TRIVY_CACHE_DAY=$(date -u +%F)" >> "$GITHUB_ENV"
+
+      # Only the Java index is cached. The vulnerability database is downloaded by
+      # every run: a cached copy is reused until it is 24 hours old, and the evidence
+      # produced with it then expires at once.
+      - name: Restore only the public Trivy Java index
+        if: steps.plan.outputs.needed == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/runtime-trivy-cache/java-db
+          key: runtime-trivy-java-db-v0.77.0-${{ runner.os }}-${{ env.TRIVY_CACHE_DAY }}
+          restore-keys: runtime-trivy-java-db-v0.77.0-${{ runner.os }}-
+
+      - name: Scan and publish bounded current image digest batches
+        if: steps.plan.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          chmod 700 "$RUNNER_TEMP/runtime-trivy-cache"
+          if ! curl --silent --show-error --fail --max-time 30 --output "$RUNNER_TEMP/kev.json" https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json; then
+            echo "::warning::KEV priority feed unavailable; public/critical priority retained"
+          fi
+          cache="$RUNNER_TEMP/exact-scan-cache.gz"
+          next="$RUNNER_TEMP/exact-scan-next.gz"
+          failed=0
+          # Each batch is published before the next one starts, so a cancelled run keeps
+          # its progress. No new batch starts after 40 minutes of the 90-minute job.
+          for ((batch = 1; batch <= MAX_BATCHES && SECONDS < 2400; batch++)); do
+            args=(--findings "$RUNNER_TEMP/runtime-findings.gz")
+            if [ -f "$cache" ]; then args+=(--cache-input "$cache"); fi
+            if [ "$batch" -gt 1 ]; then
+              needed="$(python3 openbank-infra/scripts/runtime-digest-rescan.py --check-cache "${args[@]}")"
+              if [ "$needed" = false ]; then break; fi
+            fi
+            if [ -f "$RUNNER_TEMP/kev.json" ]; then args+=(--kev-catalogue "$RUNNER_TEMP/kev.json"); fi
+            rm -f "$next"
+            python3 openbank-infra/scripts/runtime-digest-rescan.py --export-cache --output "$next" --cache-dir "$RUNNER_TEMP/runtime-trivy-cache" --max-images "$MAX_IMAGES" --workers "$WORKERS" "${args[@]}" || failed=1
+            # No evidence file means the scanner stopped before it could prove anything.
+            if [ ! -s "$next" ]; then echo "::error::Exact rescan produced no evidence."; exit 1; fi
+            if ! aws s3api put-object --bucket "$VULN_FINDINGS_BUCKET" --key runtime/exact-scans.json.gz --body "$next" --server-side-encryption AES256 >/dev/null 2>"$RUNNER_TEMP/runtime-rescan-private.log"; then
+              echo "::error::Exact scan cache publication failed."
+              exit 1
+            fi
+            mv "$next" "$cache"
+            # A batch without a single new scan cannot make progress by repeating.
+            scanned="$(python3 -c 'import gzip, json, sys; e = json.load(gzip.open(sys.argv[1])); print(e["attempted"] - e["failed"])' "$cache")"
+            if [ "$scanned" -eq 0 ]; then break; fi
+          done
+          # Keep partial scan failures visible after their evidence is published.
+          exit "$failed"

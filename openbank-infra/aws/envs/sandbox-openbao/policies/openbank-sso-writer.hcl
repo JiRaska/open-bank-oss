@@ -3,7 +3,8 @@
 # Exactly the KV entries an operator provisions by hand:
 #   - the two realm-import DR artifacts (runbook 0009),
 #   - per-service Keycloak M2M client secrets (runbook 0009 batches): keycloak/<service>,
-#   - the delegation disclosure client secret (#9237): delegation-disclosure-service.
+#   - the delegation disclosure client secret (#9237): delegation-disclosure-service,
+#   - the dedicated read-only GitOps client credential: gitops-argocd-readonly (write only).
 # No delete, no destroy, no metadata write, no sys/*, no auth/*, no policy edits.
 
 # `patch`: the realm JSON is one property of the entry; `bao kv patch` replaces only that property
@@ -52,4 +53,11 @@ path "openbank/data/developer-memory" {
 # LiteLLM provider keys: patch a single field, never rewrite the whole entry.
 path "openbank/data/litellm" {
   capabilities = ["read", "patch"]
+}
+
+# Dedicated GitOps repository credential. Provision or rotate the complete KV entry
+# without granting the operator read, patch, delete or sibling-path access. External
+# secret delivery uses a separately scoped reader; this writer does not inherit it.
+path "openbank/data/gitops-argocd-readonly" {
+  capabilities = ["create", "update"]
 }

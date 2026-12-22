@@ -1,5 +1,98 @@
 # Changelog
 
+## [6.7.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.6.0...admin-ui-v6.7.0) (2026-12-22)
+
+
+### Features
+
+* **factoring:** bring the sandbox proof of concept into Git with complete accounting ([#19292](https://github.com/JiRaska/open-bank-oss/issues/19292)) ([a3272ad](https://github.com/JiRaska/open-bank-oss/commit/a3272adb56462432a87e5456a52185e3cc81bab3))
+* **operational-resilience:** scaffold service foundation ([#20099](https://github.com/JiRaska/open-bank-oss/issues/20099)) ([d0ea79b](https://github.com/JiRaska/open-bank-oss/commit/d0ea79b8d0bcbd76ffe7a34fcc5c32601ec72e11))
+
+## [6.6.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.5.0...admin-ui-v6.6.0) (2026-12-22)
+
+
+### Features
+
+* **ledger:** add dedicated factoring posting intents ([#19637](https://github.com/JiRaska/open-bank-oss/issues/19637)) ([a563efa](https://github.com/JiRaska/open-bank-oss/commit/a563efa3029ec0e09cee26c329a8f5bbdb3a46f7))
+
+## [6.5.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.4.0...admin-ui-v6.5.0) (2026-12-22)
+
+
+### Features
+
+* **product-catalog:** approve governed country-pack manifests behind passport grants ([#18626](https://github.com/JiRaska/open-bank-oss/issues/18626)) ([ce7150b](https://github.com/JiRaska/open-bank-oss/commit/ce7150b514e9f5b5d64625a9d78b838e85712eb5))
+
+## [6.4.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.9...admin-ui-v6.4.0) (2026-12-22)
+
+
+### Features
+
+* **infra:** alert on the live edge and bound its WAF ([#20148](https://github.com/JiRaska/open-bank-oss/issues/20148)) ([4ad1033](https://github.com/JiRaska/open-bank-oss/commit/4ad1033c0c30909e71e37d14cc010348c8529369))
+
+## [6.3.9](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.8...admin-ui-v6.3.9) (2026-12-22)
+
+
+### Bug Fixes
+
+* **admin-ui:** require positive vulnerability retirement evidence ([#20031](https://github.com/JiRaska/open-bank-oss/issues/20031)) ([1616bfe](https://github.com/JiRaska/open-bank-oss/commit/1616bfe78dd169096e80df4811e5ba59a0deb14a))
+
+## [6.3.8](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.7...admin-ui-v6.3.8) (2026-12-22)
+
+
+### Bug Fixes
+
+* **admin-ui:** drop nested parse5 CVE via hast-util-raw 9.2.2 ([#20133](https://github.com/JiRaska/open-bank-oss/issues/20133)) ([9122277](https://github.com/JiRaska/open-bank-oss/commit/9122277611f5cf8229f10f6ab88e260b506e9736))
+* **admin-ui:** drop vulnerability findings for workloads with no pod ([#19597](https://github.com/JiRaska/open-bank-oss/issues/19597)) ([72e0762](https://github.com/JiRaska/open-bank-oss/commit/72e0762f5f9b306df1031af03a81f1d2db5c6449))
+
+
+### Security
+
+* **infra:** pin Argo CD to v3.6.7 ([#19547](https://github.com/JiRaska/open-bank-oss/issues/19547)) ([749daa9](https://github.com/JiRaska/open-bank-oss/commit/749daa9ceb7c5d6d2255d6b4a79e99d7732a112c))
+
+## [6.3.7](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.6...admin-ui-v6.3.7) (2026-12-21)
+
+
+### Security
+
+* **admin-ui:** remove unused package managers from runtime ([#20103](https://github.com/JiRaska/open-bank-oss/issues/20103)) ([2ad4389](https://github.com/JiRaska/open-bank-oss/commit/2ad4389cfb5474c60604cb536f6b1fc7683eb54c))
+* **infra:** isolate Apicurio registry deployment for protected pin handoff ([#20043](https://github.com/JiRaska/open-bank-oss/issues/20043)) ([c62c652](https://github.com/JiRaska/open-bank-oss/commit/c62c652852275b53c6734c4dcba26d7f0d6f9016))
+
+## [6.3.6](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.5...admin-ui-v6.3.6) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** preserve CVE bounds until full runtime scan coverage ([#19746](https://github.com/JiRaska/open-bank-oss/issues/19746)) ([5dcc6df](https://github.com/JiRaska/open-bank-oss/commit/5dcc6df5a050e4533c176dd7c0c6a2bb42043c95))
+* **admin-ui:** recognize rebuilt Pyrra runtime images ([#19742](https://github.com/JiRaska/open-bank-oss/issues/19742)) ([a3cc9fa](https://github.com/JiRaska/open-bank-oss/commit/a3cc9fa392e1ac455c9a318d1b372621d924d012))
+
+## [6.3.5](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.4...admin-ui-v6.3.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** separate full image scan from operator coverage ([#19643](https://github.com/JiRaska/open-bank-oss/issues/19643)) ([b2de476](https://github.com/JiRaska/open-bank-oss/commit/b2de4761e46bc22fa99aa8abf3e051e93a501eea)), closes [#19611](https://github.com/JiRaska/open-bank-oss/issues/19611)
+
+## [6.3.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.3...admin-ui-v6.3.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** show measured vulnerability remediation times ([#19625](https://github.com/JiRaska/open-bank-oss/issues/19625)) ([3826801](https://github.com/JiRaska/open-bank-oss/commit/3826801437d574f1f1dd9dd2073c86620c5a2923))
+
+## [6.3.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.2...admin-ui-v6.3.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **admin-ui:** prioritize public vulnerability exposure ([#19612](https://github.com/JiRaska/open-bank-oss/issues/19612)) ([d345743](https://github.com/JiRaska/open-bank-oss/commit/d345743a963aeee41a2d2439151f227b2e857c6d))
+
+## [6.3.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.1...admin-ui-v6.3.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **admin-ui:** read rebuilt Apicurio pins and every PostgreSQL version ([#19603](https://github.com/JiRaska/open-bank-oss/issues/19603)) ([f8a03da](https://github.com/JiRaska/open-bank-oss/commit/f8a03da7e0d08f9f9d47a64bfafd8453ac78bd02))
+
 ## [6.3.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.0...admin-ui-v6.3.1) (2026-12-20)
 
 
