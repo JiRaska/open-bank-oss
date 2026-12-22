@@ -139,8 +139,8 @@ class PassportGrantResource(
             INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
                 channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, effective_from, effective_until,
                 home_country, distribution_arrangement)
-            SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DIRECT'
-            WHERE approved_country_pack_scope($2, $3, $4, $5, $6, $7, $8, $9, GREATEST(clock_timestamp(), $12))
+            SELECT $1, $2, $3, $4::char(2), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DIRECT'
+            WHERE approved_country_pack_scope($2, $3, $4::text, $5, $6, $7, $8, $9, GREATEST(clock_timestamp(), $12))
         """.trimIndent()
     }
 }

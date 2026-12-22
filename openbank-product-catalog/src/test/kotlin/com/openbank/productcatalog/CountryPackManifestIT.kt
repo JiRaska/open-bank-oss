@@ -22,6 +22,8 @@ import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
 import java.sql.Connection
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -316,11 +318,159 @@ class CountryPackManifestIT {
                         pack.manifest.signature!!.value
                     },
                 )
+                // SQL admission trusts stored columns. Kotlin verification is what refuses a forged pack
+                // and withholds the V30 capability; a raw INSERT without that capability returns 0 even
+                // for a valid pack, so the control test covers the positive path.
+                assertEquals(false, verifyStoredCountryPack(db, forgedDigest), "$kind must fail stored-pack verification")
                 assertForgedPermitInsertRefused(db, grant, operation, party, kind)
             }
             assertForgedAccountAdmissionRefused(grant, operation, party, kind)
         }
     }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-account", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-account"),
+            Claim(key = "preferred_username", value = "service-account-openbank-account"),
+        ],
+    )
+    fun `a verified approved pack can insert a permit once the V30 capability is set`() {
+        val controlOffering = seedOffering()
+        val controlScope = CountryPackFixtureScope(UUID.randomUUID(), UUID.randomUUID(), offering = controlOffering)
+        val controlPack = canonicalCountryPack(controlScope)
+        val grant = UUID.randomUUID()
+        val party = UUID.randomUUID()
+        val operation = UUID.randomUUID()
+        dataSource.connection.use { db ->
+            db.execute(
+                """
+                INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
+                    channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, approved_by, approved_at,
+                    approval_reason, effective_from, effective_until)
+                VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, 'verified-pack-proof', ?, ?,
+                    CURRENT_TIMESTAMP, 'verified pack approval', CURRENT_TIMESTAMP - interval '1 minute',
+                    CURRENT_TIMESTAMP + interval '1 day')
+                """.trimIndent(),
+                grant,
+                controlScope.bank,
+                controlScope.establishment,
+                controlOffering,
+                controlPack.digest,
+                staff(MAKER),
+                staff(CHECKER),
+            )
+            insertApprovedCountryPack(db, UUID.randomUUID(), controlPack, staff(MAKER), checker = staff(CHECKER))
+            val withoutCapability = db.prepareStatement(
+                "SELECT set_config('openbank.catalog.verified_country_pack', '', false)",
+            ).use { statement ->
+                statement.executeQuery().use { result ->
+                    check(result.next())
+                    insertPermit(db, grant, operation, party)
+                }
+            }
+            assertEquals(0, withoutCapability, "V30 must refuse a permit INSERT without the verified-pack capability")
+            assertTrue(verifyStoredCountryPack(db, controlPack.digest))
+            assertEquals(1, insertPermit(db, grant, UUID.randomUUID(), party), "a verified approved pack admits the permit")
+        }
+    }
+
+    @Test
+    fun `nanosecond envelope timestamps still admit after timestamptz rounding`() {
+        val nanosOffering = seedOffering()
+        val nanosScope = CountryPackFixtureScope(UUID.randomUUID(), UUID.randomUUID(), offering = nanosOffering)
+        val from = Instant.parse("2026-06-01T12:00:00.123456789Z")
+        val until = Instant.parse("2026-06-02T12:00:00.123457500Z")
+        val nanosPack = canonicalCountryPack(nanosScope, effectiveFrom = from, effectiveUntil = until)
+        dataSource.connection.use { db ->
+            insertApprovedCountryPack(db, UUID.randomUUID(), nanosPack, staff(MAKER), checker = staff(CHECKER))
+            assertTrue(verifyStoredCountryPack(db, nanosPack.digest))
+            assertEquals(
+                Instant.parse("2026-06-01T12:00:00.123457Z"),
+                (db.scalar("SELECT effective_from FROM country_pack_manifests WHERE digest = ?", nanosPack.digest) as java.sql.Timestamp)
+                    .toInstant(),
+            )
+            assertEquals(
+                Instant.parse("2026-06-02T12:00:00.123458Z"),
+                (db.scalar("SELECT effective_until FROM country_pack_manifests WHERE digest = ?", nanosPack.digest) as java.sql.Timestamp)
+                    .toInstant(),
+            )
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "country-pack-maker", roles = ["CATALOG_SCOPE_AUTHOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "person_id", value = MAKER), Claim(key = "amr", value = "mfa"),
+            Claim(key = "scope", value = "catalog:author"),
+        ],
+    )
+    @Order(10)
+    fun `grant proposal REST requires an approved exact-scope pack`() {
+        val grantOffering = seedOffering()
+        val grantScope = CountryPackFixtureScope(UUID.randomUUID(), UUID.randomUUID(), offering = grantOffering)
+        val grantPack = canonicalCountryPack(grantScope)
+        dataSource.connection.use { db ->
+            insertApprovedCountryPack(db, UUID.randomUUID(), grantPack, staff(MAKER), checker = staff(CHECKER))
+        }
+        given().contentType("application/json").body(grantBody(grantScope, "f".repeat(64)))
+            .post("/api/v2/passport-grants").then().statusCode(409)
+        val created = given().contentType("application/json").body(grantBody(grantScope, grantPack.digest))
+            .post("/api/v2/passport-grants").then().statusCode(201).extract().jsonPath()
+        proposedGrant = UUID.fromString(created.getString("grantId"))
+    }
+
+    @Test
+    @TestSecurity(user = "country-pack-checker", roles = ["CATALOG_SCOPE_PUBLISH"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "person_id", value = CHECKER), Claim(key = "amr", value = "mfa"),
+            Claim(key = "scope", value = "catalog:publish"),
+        ],
+    )
+    @Order(11)
+    fun `grant approval REST accepts the proposed grant for the approved pack`() {
+        val grant = requireNotNull(proposedGrant) { "grant proposal REST test must run first" }
+        given().contentType("application/json").body(mapOf("reason" to "independent grant approval"))
+            .post("/api/v2/passport-grants/$grant/approve").then().statusCode(204)
+        dataSource.connection.use { db ->
+            assertEquals(
+                staff(CHECKER),
+                db.scalar("SELECT approved_by FROM passport_grants WHERE id = ?", grant),
+            )
+        }
+    }
+
+    private fun insertPermit(db: Connection, grant: UUID, operation: UUID, party: UUID): Int =
+        db.prepareStatement(
+            """
+            INSERT INTO passport_account_permits (id, grant_id, operation, operation_id, party_id,
+                product_revision_id, binding_digest, expires_at)
+            VALUES (?, ?, 'OPEN', ?, ?, ?, ?, CURRENT_TIMESTAMP + interval '1 hour')
+            """.trimIndent(),
+        ).use { statement ->
+            listOf(UUID.randomUUID(), grant, operation, party, revision, "a".repeat(64))
+                .forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+            statement.executeUpdate()
+        }
+
+    private fun grantBody(scope: CountryPackFixtureScope, digest: String) = mapOf(
+        "bankId" to scope.bank,
+        "establishmentId" to scope.establishment,
+        "hostCountry" to scope.country,
+        "mode" to scope.mode,
+        "offeringId" to scope.offering,
+        "channel" to scope.channel,
+        "customerSegment" to scope.segment,
+        "packSetDigest" to digest,
+        "evidenceRef" to "grant-rest-proof",
+        "effectiveFrom" to Instant.now().minusSeconds(60).toString(),
+        "effectiveUntil" to Instant.now().plusSeconds(86_400).toString(),
+    )
 
     private fun assertForgedPermitInsertRefused(
         db: Connection,
@@ -499,6 +649,7 @@ class CountryPackManifestIT {
         var revision: UUID = UUID.randomUUID()
         var manifestId: UUID = UUID.randomUUID()
         var unknownProposal: UUID = UUID.randomUUID()
+        var proposedGrant: UUID? = null
 
         fun staff(person: String): UUID = UUID.nameUUIDFromBytes("passport-staff:$person".toByteArray(Charsets.UTF_8))
     }

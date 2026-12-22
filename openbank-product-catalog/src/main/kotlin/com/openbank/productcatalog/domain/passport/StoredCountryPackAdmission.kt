@@ -53,8 +53,12 @@ class StoredCountryPackAdmission(private val admission: CountryPackAdmission) {
             val manifest = CountryPackSnapshots.parse(record.snapshot)
             require(String(CanonicalPackHash.canonicalBytes(manifest), Charsets.UTF_8) == record.snapshot)
             require(manifest.market == expectedMarket && manifest.digest() == expectedDigest)
-            require(manifest.envelope.effectiveFrom == record.effectiveFrom)
-            require(manifest.envelope.effectiveUntil == record.effectiveUntil)
+            // Snapshot bytes keep Instant nanoseconds. effective_from/until are timestamptz, which
+            // PostgreSQL rounds to microseconds with half-to-even before JDBC reads them back.
+            require(persistedCountryPackInstant(manifest.envelope.effectiveFrom) == record.effectiveFrom)
+            require(
+                manifest.envelope.effectiveUntil?.let(::persistedCountryPackInstant) == record.effectiveUntil,
+            )
             val signature = requireNotNull(manifest.signature)
             require(signature.keyId == record.signatureKeyId)
             require(signature.algorithm == record.signatureAlgorithm)
@@ -62,4 +66,19 @@ class StoredCountryPackAdmission(private val admission: CountryPackAdmission) {
             require(signature.signingInputProfile == record.signingInputProfile)
             admission.verify(manifest, expectedDigest, at)
         }.isSuccess
+}
+
+/** Rounds an Instant to PostgreSQL timestamptz microsecond precision, half-to-even. */
+internal fun persistedCountryPackInstant(value: Instant): Instant {
+    val micros = value.nano / 1_000
+    val remainder = value.nano % 1_000
+    var roundedMicros = micros
+    if (remainder > 500 || (remainder == 500 && micros % 2 != 0)) {
+        roundedMicros += 1
+    }
+    return if (roundedMicros == 1_000_000) {
+        Instant.ofEpochSecond(value.epochSecond + 1)
+    } else {
+        Instant.ofEpochSecond(value.epochSecond, roundedMicros * 1_000L)
+    }
 }

@@ -32,14 +32,14 @@ class CountryPackConsumptionMigrationTest {
     lateinit var dataSource: DataSource
 
     @Test
-    fun `V23 to V29 preserves exact replay but fences first consumption`() {
+    fun `V23 to V30 preserves exact replay but fences first consumption`() {
         val schema = "v23_replay_${UUID.randomUUID().toString().replace("-", "")}"
         migrate(schema, "23")
         val fixture = HistoricalPermits()
         inSchema(schema) { db ->
             seedHistoricalPermits(db, fixture)
         }
-        migrate(schema, "29")
+        migrate(schema, "30")
         inSchema(schema) { db ->
             assertEquals(fixture.consumedAt.toInstant(), db.consume(fixture.consumed, fixture.revision)?.toInstant())
             val pendingReceipt = db.consume(fixture.pending, fixture.revision)
@@ -86,6 +86,15 @@ class CountryPackConsumptionMigrationTest {
             db.insertApprovedPack(fixture)
             assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP - interval '2 days'"), "before effectiveFrom")
             assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP + interval '2 days'"), "after effectiveUntil")
+            db.createStatement().use {
+                it.execute("SELECT set_config('openbank.catalog.verified_country_pack', '', false)")
+            }
+            assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP"), "V30 refuses scope without the verified-pack capability")
+            assertNull(db.consume(fixture.pending, fixture.revision), "V30 refuses first consumption without the capability")
+            db.prepareStatement("SELECT set_config('openbank.catalog.verified_country_pack', ?, false)").use {
+                it.setObject(1, fixture.pack.digest)
+                it.executeQuery().use { result -> check(result.next()) }
+            }
             assertEquals(true, db.scopeAt(fixture, "CURRENT_TIMESTAMP"), "inside the window")
             assertNotNull(db.consume(fixture.pending, fixture.revision), "control: an effective pack admits")
             val tamper = runCatching {
@@ -120,7 +129,7 @@ class CountryPackConsumptionMigrationTest {
         migrate(schema, "23")
         val fixture = HistoricalPermits(effectiveFrom = effectiveFrom, effectiveUntil = effectiveUntil)
         inSchema(schema) { db -> seedHistoricalPermits(db, fixture) }
-        migrate(schema, "29")
+        migrate(schema, "30")
         return fixture
     }
 
