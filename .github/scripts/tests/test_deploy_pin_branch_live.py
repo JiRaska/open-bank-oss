@@ -49,7 +49,7 @@ class LiveFetchTest(unittest.TestCase):
         git(self.work, "push", "-q", "origin", "deploy/sandbox")
         scripts = self.work / ".github/scripts"
         scripts.mkdir(parents=True)
-        for name in ("check-deploy-pin-branch.py", "check-deploy-holds.py"):
+        for name in ("check-deploy-pin-branch.py", "check-deploy-holds.py", "platform-direct-pin.py", "platform-direct-pin-policy.json"):
             shutil.copy(SCRIPTS / name, scripts / name)
         self.stub = self.tmp / "fetch-stub.sh"
         self.counter = self.tmp / "count"

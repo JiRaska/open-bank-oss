@@ -263,22 +263,34 @@ export function coverageKeys(runningContainers: PromSample[], podOwners: PromSam
  * Workloads that still have a controlling pod. Coverage waits out [COVERAGE_GRACE_S]; this set
  * must not, or a just-rolled Critical would disappear for an hour. An empty owner map cannot
  * tell a retired ReplicaSet from a live one, so callers keep every row in that case.
+ * Coverage keys a running pod with no reported-kind controller as the Pod itself; those
+ * pods often have no `kube_pod_owner` series, so the running-container inventory is the
+ * live set for them.
  */
-export function liveWorkloadKeys(podOwners: PromSample[]): Set<string> {
+export function liveWorkloadKeys(podOwners: PromSample[], runningContainers: PromSample[] = []): Set<string> {
   const live = new Set<string>()
+  const reportedController = new Set<string>()
   for (const o of podOwners) {
     const m = o.metric
     if (m.owner_is_controller !== 'true' || !m.namespace || !m.pod) continue
-    if (REPORTED_OWNER_KINDS.has(m.owner_kind ?? '') && m.owner_name) live.add(`${m.namespace}/${m.owner_kind}/${m.owner_name}`)
-    else live.add(`${m.namespace}/Pod/${m.pod}`)
+    if (REPORTED_OWNER_KINDS.has(m.owner_kind ?? '') && m.owner_name) {
+      live.add(`${m.namespace}/${m.owner_kind}/${m.owner_name}`)
+      reportedController.add(`${m.namespace}/${m.pod}`)
+    } else live.add(`${m.namespace}/Pod/${m.pod}`)
+  }
+  for (const c of runningContainers) {
+    const m = c.metric
+    if (!m.namespace || !m.pod || UNSCANNED_NAMESPACES.has(m.namespace)) continue
+    if (!reportedController.has(`${m.namespace}/${m.pod}`)) live.add(`${m.namespace}/Pod/${m.pod}`)
   }
   return live
 }
 
 /** Findings whose workload still has a pod. With no owner map the rows stay as written. */
-export function findingsOnLiveWorkloads(rows: PromSample[], podOwners: PromSample[] | null): PromSample[] {
+export function findingsOnLiveWorkloads(rows: PromSample[], podOwners: PromSample[] | null,
+  runningContainers: PromSample[] | null = null): PromSample[] {
   if (!podOwners || podOwners.length === 0) return rows
-  const live = liveWorkloadKeys(podOwners)
+  const live = liveWorkloadKeys(podOwners, runningContainers ?? [])
   return rows.filter(r => live.has(`${r.metric.namespace ?? ''}/${r.metric.resource_kind ?? ''}/${r.metric.resource_name ?? ''}`))
 }
 
@@ -325,8 +337,8 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   }
   const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs)
   if (cov.running === 0) return unknown('no-running-inventory', kevKnown, observedAt)
-  const { rated, unrated } = rateByScore(findingsOnLiveWorkloads(i.unratedRows, i.podOwners))
-  const counted = [...findingsOnLiveWorkloads(i.vulnerabilityRows, i.podOwners), ...rated]
+  const { rated, unrated } = rateByScore(findingsOnLiveWorkloads(i.unratedRows, i.podOwners, i.runningContainers))
+  const counted = [...findingsOnLiveWorkloads(i.vulnerabilityRows, i.podOwners, i.runningContainers), ...rated]
   const { findings, suppressed } = foldFindings(counted, i.vex, i.kev)
   const noSeverity = openUnrated(unrated, findings, i.vex, i.kev)
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0 }

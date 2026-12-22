@@ -19,12 +19,12 @@ spec:
         controller:
           # Upstream v1.15.1 rebuilt with current Alpine packages
           # (openbank-infra/docker/ingress-nginx); platform-images.yml rewrites this reference.
-          # 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ingress-nginx:v1.15.1-20261218@sha256:49939ff3472510a9c8ef23c06faa070b2e10c542930560cbc1b117e81d214f4f
+          # 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ingress-nginx:v1.15.1-1bc3672fae9b-r50758890710-1-n853@sha256:b2811e07035778e8cbdd0c64384401133117abebfc9b192b726c0d727cd59af3
           image:
             registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
             image: openbank-ingress-nginx
-            tag: "v1.15.1-20261218" # pin:openbank-ingress-nginx:tag
-            digest: "sha256:49939ff3472510a9c8ef23c06faa070b2e10c542930560cbc1b117e81d214f4f" # pin:openbank-ingress-nginx:digest
+            tag: "v1.15.1-1bc3672fae9b-r50758890710-1-n853" # pin:openbank-ingress-nginx:tag
+            digest: "sha256:b2811e07035778e8cbdd0c64384401133117abebfc9b192b726c0d727cd59af3" # pin:openbank-ingress-nginx:digest
           config:
             # Larger header buffer for OIDC: next-auth's /api/auth/callback sets a
             # large Set-Cookie (session JWT), which overflows the default 4k/8k
@@ -110,7 +110,10 @@ spec:
           # loss only removes one AZ instead of opening a hole. Karpenter provisions
           # into the AZ the constraint asks for. The PDB keeps two serving through
           # voluntary disruption (drift, consolidation, drains).
-          replicaCount: 3
+          # ADR-0324 standby after verified Gateway cut-over. Keep the chart,
+          # Service and rollback Ingresses; restoring replicaCount: 3 also
+          # restores the chart-managed disruption budget.
+          replicaCount: 0
           minAvailable: 2
           topologySpreadConstraints:
             - maxSkew: 1

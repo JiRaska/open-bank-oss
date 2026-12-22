@@ -21,8 +21,14 @@ export const ZONE_INDEX_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 export const AUDIENCES = ['customer', 'tool', 'edge'] as const
 /** Who a public workload serves: customers, our own staff, or everyone as the shared front door. */
 export type Audience = (typeof AUDIENCES)[number]
-export interface ZoneIndex { generatedAt: string; zones: Record<string, ZoneId>; audience?: Record<string, Audience> }
-/** What a group of workloads carries. Zero findings means clean only with running === scanned. */
+export interface ProtectionCoverage {
+  acceptedHttpRoutes: number
+  blockingCorazaTargets: number
+  failClosedExtAuthTargets: number
+}
+export interface ZoneIndex { generatedAt: string; zones: Record<string, ZoneId>; audience?: Record<string, Audience>; protection?: ProtectionCoverage }
+export const PROTECTION_MAX_AGE_MS = 8 * 60 * 60 * 1000
+/** Findings and workload reports for a group. Full scan coverage is measured fleet-wide. */
 export interface GroupPosture {
   counts: Record<Severity, number>
   /** null = the KEV catalogue could not be read. */
@@ -33,6 +39,8 @@ export interface GroupPosture {
   unrated: number
   running: number
   scanned: number
+  /** True only when the fleet has fresh exact digest and platform scan evidence. */
+  fullScanComplete?: boolean
 }
 export type ZonePosture = GroupPosture & { id: ZoneKey }
 export type AudienceSplit = GroupPosture & { id: Audience | 'unassigned' }
@@ -60,7 +68,10 @@ export function parseZoneIndex(raw: string, now = Date.now()): ZoneIndex | null 
     const entries = Object.entries(j.zones)
     if (entries.length === 0 || entries.some(([, z]) => !ZONE_IDS.includes(z))) return null
     const audience = Object.fromEntries(Object.entries(j.audience ?? {}).filter(([, a]) => AUDIENCES.includes(a)))
-    return { generatedAt: j.generatedAt, zones: j.zones, audience }
+    const p = j.protection
+    const protection = age <= PROTECTION_MAX_AGE_MS && p && [p.acceptedHttpRoutes, p.blockingCorazaTargets, p.failClosedExtAuthTargets].every(n => Number.isSafeInteger(n) && n >= 0)
+      && p.blockingCorazaTargets <= p.acceptedHttpRoutes && p.failClosedExtAuthTargets <= p.acceptedHttpRoutes ? p : undefined
+    return { generatedAt: j.generatedAt, zones: j.zones, audience, ...(protection ? { protection: { acceptedHttpRoutes: protection.acceptedHttpRoutes, blockingCorazaTargets: protection.blockingCorazaTargets, failClosedExtAuthTargets: protection.failClosedExtAuthTargets } } : {}) }
   } catch { return null }
 }
 
@@ -88,11 +99,11 @@ function bundledOnly(f: Finding, rows: PromSample[], evidence: ImpactIndex['evid
 export function summariseZones(
   i: Pick<PostureInputs, 'vulnerabilityRows' | 'runningContainers' | 'podOwners' | 'reportKeys' | 'cronJobJobs'>,
   vex: VexIndex, kev: ReadonlySet<string> | null, ix: ZoneIndex | null,
-  evidence: ImpactIndex['evidence'] = {}, unratedRows: PromSample[] = [],
+  evidence: ImpactIndex['evidence'] = {}, unratedRows: PromSample[] = [], fullScanComplete = false,
 ): ZoneSummary | null {
   if (!ix || !i.vulnerabilityRows || !i.runningContainers || !i.podOwners || !i.reportKeys) return null
-  const all = findingsOnLiveWorkloads(i.vulnerabilityRows, i.podOwners)
-  const liveUnrated = findingsOnLiveWorkloads(unratedRows, i.podOwners)
+  const all = findingsOnLiveWorkloads(i.vulnerabilityRows, i.podOwners, i.runningContainers)
+  const liveUnrated = findingsOnLiveWorkloads(unratedRows, i.podOwners, i.runningContainers)
   const { required, missing } = coverageKeys(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs ?? [])
   const gone = new Set(missing)
   const keyOf = (m: Record<string, string>) => workloadKey(m.namespace ?? '', m.resource_kind ?? '', m.resource_name ?? '')
@@ -110,7 +121,7 @@ export function summariseZones(
       counts: countBySeverity(findings), kev: kev ? [...findings, ...unrated].filter(f => f.kev).length : null,
       bundled: findings.filter(f => bundledOnly(f, byId.get(f.vulnId) ?? [], evidence)).length,
       unrated: unrated.length,
-      running: own.length, scanned: own.filter(c => c.scanned).length,
+      running: own.length, scanned: own.filter(c => c.scanned).length, fullScanComplete,
     }
   }
   const present = (g: GroupPosture) => g.running + g.unrated + g.counts.critical + g.counts.high + g.counts.medium > 0

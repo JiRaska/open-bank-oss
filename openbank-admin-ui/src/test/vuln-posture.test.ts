@@ -220,8 +220,30 @@ it('drops a report whose ReplicaSet no longer has a pod, and keeps a live Critic
   const live = row('CVE-LIVE', 'Critical', 'pyrra')
   const s = summarisePosture(inputs({ vulnerabilityRows: [stale, live], severityTotal: [{ metric: {}, value: 2 }] }))
   expect(s.counts).toEqual({ critical: 1, high: 0, medium: 0 })
-  expect(findingsOnLiveWorkloads([stale, live], OWNERS).map(r => r.metric.vuln_id)).toEqual(['CVE-LIVE'])
+  expect(findingsOnLiveWorkloads([stale, live], OWNERS, RUNNING).map(r => r.metric.vuln_id)).toEqual(['CVE-LIVE'])
   expect(findingsOnLiveWorkloads([stale, live], []).map(r => r.metric.vuln_id)).toEqual(['CVE-OLD', 'CVE-LIVE'])
+})
+
+it('keeps a Critical on a running Pod that has no controller owner series', () => {
+  const podFinding = row('CVE-POD', 'Critical', 'ledger-db', {
+    namespace: 'ledger', resource_kind: 'Pod', resource_name: 'ledger-db-1',
+  })
+  const running: PromSample[] = [
+    ...RUNNING,
+    { metric: { namespace: 'ledger', pod: 'ledger-db-1', container: 'postgres' }, value: 1 },
+  ]
+  const reports: PromSample[] = [
+    ...REPORTS,
+    { metric: { namespace: 'ledger', resource_kind: 'Pod', resource_name: 'ledger-db-1', container_name: 'postgres' }, value: 1 },
+  ]
+  const s = summarisePosture(inputs({
+    vulnerabilityRows: [podFinding],
+    severityTotal: [{ metric: {}, value: 1 }],
+    runningContainers: running,
+    reportKeys: reports,
+  }))
+  expect(s.counts).toEqual({ critical: 1, high: 0, medium: 0 })
+  expect(findingsOnLiveWorkloads([podFinding], OWNERS, running).map(r => r.metric.vuln_id)).toEqual(['CVE-POD'])
 })
 
 it('says the age of the older of scan health and findings', () => {

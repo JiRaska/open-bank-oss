@@ -19,6 +19,15 @@ class ProducerIsolationTests(unittest.TestCase):
         cls.workflow = yaml.safe_load((ROOT / '.github/workflows/auto-deploy.yml').read_text())
         cls.steps = cls.workflow['jobs']['gitops-pr']['steps']
 
+    def test_push_triggers_include_the_shared_golden_runtime_inputs(self):
+        # PyYAML 1.1 treats the unquoted workflow key "on" as True.
+        triggers = self.workflow.get("on", self.workflow.get(True))
+        paths = triggers["push"]["paths"]
+        for path in (".github/workflows/Dockerfile.deploy", ".github/scripts/build-golden-runtime.sh",
+                     "openbank-infra/docker/golden-runtime/**"):
+            with self.subTest(path=path):
+                self.assertIn(path, paths)
+
     def test_reconcile_source_evidence_reads_actions_with_job_token(self):
         job = self.workflow['jobs']['can-i-deploy']
         self.assertEqual(job['permissions'].get('actions'), 'read')

@@ -13,7 +13,7 @@
 openbank-infra/scripts/build-push-service.sh customer-edge
 ```
 
-Image staví `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na hostu — runtime base `eclipse-temurin:25-jre` (glibc, #3354), non-root uživatel `openbank`, `-XX:+UseZGC`, port 8128. `openbank-customer-edge/Dockerfile` nic nestaví (#3016); pipeline z něj čte jedinou věc, řádek `EXPOSE`.
+Image staví `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na hostu — runtime base `openbank-golden-runtime` (Temurin 25 jlink + CDS na distroless/cc, glibc, #3354; ADR-0410), non-root uživatel `openbank` (uid 100 / gid 101), `-XX:+UseZGC`, port 8128. `openbank-customer-edge/Dockerfile` nic nestaví (#3016); pipeline z něj čte jedinou věc, řádek `EXPOSE`.
 
 ## Endpointy
 
@@ -119,7 +119,7 @@ Události onboardingového trychtýře, zpětné vazby a úvěrového trychtýř
 |---|---|
 | Kotlin | dle `libs.versions.toml` (fleet-wide) |
 | Quarkus | 3.x (RESTEasy Reactive, OIDC, SmallRye Health/OpenAPI, config-yaml) |
-| JDK runtime | 25 (Eclipse Temurin, ZGC) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime, ZGC) |
 | HTTP klient (odchozí) | JDK `java.net.http.HttpClient` (HTTP/1.1) |
 
 Přesně připnuté verze jsou za běhu v payloadu `/api/v1/info`.

@@ -56,6 +56,7 @@ on:
         options:
           - platform
           - admin-ui-evidence
+          - runtime-findings
         default: platform
         required: true
 
@@ -403,17 +404,14 @@ jobs:
           set -o pipefail
           umask 077
           targets=()
-          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ]; then
-            targets=(
-              "-target=aws_iam_role.admin_ui_evidence"
-              "-target=aws_iam_role_policy.admin_ui_evidence"
-              "-target=aws_s3_bucket_policy.test_evidence"
-            )
+          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ] || [ "$PLAN_SCOPE" = "runtime-findings" ]; then
+            target_list="$(python3 "$GITHUB_WORKSPACE/.github/scripts/check-admin-ui-evidence-plan.py" --targets "$PLAN_SCOPE")"
+            while IFS= read -r target; do targets+=("$target"); done <<< "$target_list"
           elif [ "$PLAN_SCOPE" != "platform" ]; then
             echo "::error::Unsupported apply scope."
             exit 1
           fi
-          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ]; then
+          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ] || [ "$PLAN_SCOPE" = "runtime-findings" ]; then
             # The official plan UI stream includes each planned action and its final
             # summary without decoding unrelated legacy provider state (tofu show
             # -json can fail on such state after a targeted plan succeeds).
@@ -424,7 +422,7 @@ jobs:
             tofu plan -input=false -lock-timeout=300s -json -out=tfplan "${targets[@]}" > "$plan_json" 2> "$plan_error"
             sha256sum tfplan > tfplan.sha256
             python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage evidence-guard -- \
-              python3 "$GITHUB_WORKSPACE/.github/scripts/check-admin-ui-evidence-plan.py" --ui-stream "$plan_json"
+              python3 "$GITHUB_WORKSPACE/.github/scripts/check-admin-ui-evidence-plan.py" --ui-stream "$plan_json" --scope "$PLAN_SCOPE"
           else
             python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage plan -- \
               tofu plan -input=false -lock-timeout=300s -no-color -out=tfplan "${targets[@]}"
@@ -433,7 +431,7 @@ jobs:
       - name: tofu apply (saved plan)
         working-directory: ${{ env.ENV_DIR }}
         run: |
-          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ]; then
+          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ] || [ "$PLAN_SCOPE" = "runtime-findings" ]; then
             sha256sum --check tfplan.sha256
           fi
           python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage apply -- \

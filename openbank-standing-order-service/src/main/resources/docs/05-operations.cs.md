@@ -13,7 +13,9 @@
 openbank-infra/scripts/build-push-service.sh standing-order-service
 ```
 
-Dockerfile používá `-Dquarkus.package.jar.type=fast-jar` a runtime fáze kopíruje `quarkus-app/` (pravidlo repa — uber-jar ho nechá prázdný a pod crashloopuje).
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
+Build na hostu používá `-Dquarkus.package.jar.type=fast-jar` a `Dockerfile.deploy` kopíruje `quarkus-app/` na golden runtime (pravidlo repa — uber-jar ho nechá prázdný a pod crashloopuje).
 
 ## Endpointy & porty
 
@@ -107,7 +109,7 @@ Verze se řeší ze sdíleného `libs.versions.toml` / konvenčního pluginu `op
 |---|---|
 | Kotlin | 2.x (sdílený katalog) |
 | Quarkus | 3.x LTS (sdílený katalog) |
-| JDK runtime | 21+ (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | PostgreSQL | 16 |
 | Kafka client | 3.x |
 

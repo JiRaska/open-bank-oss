@@ -53,12 +53,12 @@ spec:
         image:
           registry: public.ecr.aws/d7v4f3x6
           repository: falco
-          tag: "0.45.2"
+          tag: "0.45.2@sha256:1562a643953f938e02f47319b5214d93a235f11f646d60e9b8a516fd5a64698e"
         falcoctl:
           image:
             registry: public.ecr.aws/d7v4f3x6
             repository: falcoctl
-            tag: "0.14.3"
+            tag: "0.14.3@sha256:2230fb4802aafe09455b58d38f8f1faedd8f09f042e9a18fffd397e63488c023"
 
         driver:
           kind: modern_ebpf

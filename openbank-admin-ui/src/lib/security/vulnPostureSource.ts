@@ -12,8 +12,8 @@ import {
   summarisePosture, foldFindings, findingsOnLiveWorkloads, openUnrated, rateByScore, COVERAGE_GRACE_S,
   type PromSample, type VexIndex, type PostureSummary, type Finding,
 } from './vulnPosture'
-import { parseZoneIndex, publicWorkloads, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary } from './vulnZones'
-import { parseFindingsFile, type FindingsRead } from './vulnFindingsFile'
+import { parseZoneIndex, publicWorkloads, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary, type ProtectionCoverage } from './vulnZones'
+import { parseFindingsFile, type FindingsRead, type DigestCoverage, type ExactScanCoverage } from './vulnFindingsFile'
 import { assessImpact, parseImpactIndex, placementsOf, type Impact, type ImpactIndex } from './vulnImpact'
 
 export const KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
@@ -94,7 +94,7 @@ export async function zoneIndex(): Promise<ZoneIndex | null> {
 
 export type AssessedFinding = Finding & { impact: Impact | null; zones: ZoneKey[] }
 
-export interface PostureRead { summary: PostureSummary; findings: AssessedFinding[]; impactAt: string | null; zones: ZoneSummary | null }
+export interface PostureRead { summary: PostureSummary; findings: AssessedFinding[]; impactAt: string | null; zones: ZoneSummary | null; protection: (ProtectionCoverage & { observedAt: string }) | null; digestCoverage: (DigestCoverage & { observedAt: string }) | null; exactScanCoverage: (ExactScanCoverage & { observedAt: string }) | null }
 
 /** Reports change at most daily per image and the badge refreshes every 5 minutes. */
 const READ_TTL_MS = 5 * 60_000
@@ -132,8 +132,8 @@ async function loadPosture(now: number): Promise<PostureRead> {
     settle(QUERIES.runningContainers), settle(QUERIES.podOwners), settle(QUERIES.cronJobJobs), vexIndex(), kevCatalogue(now),
   ])
   const ratedRows = file?.rated ?? null, noSeverityRows = file?.noSeverity ?? null, reportKeys = file?.reportKeys ?? null
-  const liveRated = ratedRows && findingsOnLiveWorkloads(ratedRows, podOwners)
-  const liveNoSeverity = noSeverityRows && findingsOnLiveWorkloads(noSeverityRows, podOwners)
+  const liveRated = ratedRows && findingsOnLiveWorkloads(ratedRows, podOwners, runningContainers)
+  const liveNoSeverity = noSeverityRows && findingsOnLiveWorkloads(noSeverityRows, podOwners, runningContainers)
   const { rated, unrated: unratedRows } = rateByScore(liveNoSeverity ?? [])
   const vulnerabilityRows = liveRated && [...liveRated, ...rated]
   const summary = summarisePosture({
@@ -154,11 +154,17 @@ async function loadPosture(now: number): Promise<PostureRead> {
   const impact = counted ? await impactIndex() : null
   // The zone map is measured every few hours; the list in the impact index dates from its own run.
   const ix = impact && zix ? { ...impact, exposed: publicWorkloads(zix) } : impact
-  const zones = summariseZones({ vulnerabilityRows, runningContainers, podOwners, reportKeys, cronJobJobs }, vex, kev, zix, ix?.evidence, unratedRows)
+  const zones = summariseZones({ vulnerabilityRows, runningContainers, podOwners, reportKeys, cronJobJobs }, vex, kev, zix, ix?.evidence, unratedRows,
+    file?.digestCoverage?.complete === true && file?.exactScanCoverage?.complete === true)
   const placeRows = vulnerabilityRows ? [...vulnerabilityRows, ...unratedRows] : null
   const places = ix && placeRows ? placementsOf(placeRows) : null
   const assessed = findings.map(f => ({ ...f, title: file?.titles.get(f.vulnId) || f.title, zones: zix ? zonesOfFinding(f, zix) : [], impact: ix && places ? assessImpact(f, places.get(f.vulnId) ?? [], ix) : null }))
   // Only an assessed run reorders: act-now first, then the severity order foldFindings produced.
   if (ix) assessed.sort((a, b) => (a.impact?.priority ?? 9) - (b.impact?.priority ?? 9))
-  return { summary, findings: assessed, impactAt: ix?.generatedAt ?? null, zones }
+  return {
+    summary, findings: assessed, impactAt: ix?.generatedAt ?? null, zones,
+    protection: zix?.protection ? { ...zix.protection, observedAt: zix.generatedAt } : null,
+    digestCoverage: counted && file?.digestCoverage ? { ...file.digestCoverage, observedAt: file.generatedAt } : null,
+    exactScanCoverage: counted && file?.exactScanCoverage ? { ...file.exactScanCoverage, observedAt: file.generatedAt } : null,
+  }
 }
