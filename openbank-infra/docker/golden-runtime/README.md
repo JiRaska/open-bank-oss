@@ -25,9 +25,11 @@ stops the build.
 `golden-runtime-snapshot.yml` runs daily. When the earliest deadline is three days
 away or less, it opens a PR that advances both source URLs and all three InRelease
 hashes. It keeps an open refresh PR unchanged while that PR's own pins are fresh.
-The PR is not armed for auto-merge: merging it rebuilds and deploys every service on
-this runtime. Merge it before the deadline, once the arm64 and amd64 runtime,
-license, native-library and vulnerability checks pass.
+Merging it rebuilds and deploys every service on this runtime. The Golden runtime
+workflow arms auto-merge once its arm64 and amd64 runtime, license and vulnerability
+checks pass on that exact commit. When they fail, including on a HIGH or CRITICAL
+finding without a fix, the PR stays unarmed and a person must resolve it before the
+deadline.
 
 To advance the pins by hand:
 

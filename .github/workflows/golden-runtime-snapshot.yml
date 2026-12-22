@@ -3,9 +3,9 @@
 # build-golden-runtime.sh refuses expired snapshot metadata, and Debian signs it for about a
 # week. Pins that nobody advances therefore stop every service image build.
 #
-# The PR is NOT armed for auto-merge. Merging it rebuilds and deploys every service on the
-# golden runtime, so a person decides when. The Golden runtime workflow goes red daily once the
-# pins have expired.
+# The Golden runtime workflow arms the PR for auto-merge after both architectures pass, and
+# disarms it otherwise. Merging it rebuilds and deploys every service on the golden runtime.
+# A red scan leaves the PR open for a person, who must act before the pins expire.
 name: Golden runtime snapshot refresh
 
 on:
@@ -101,10 +101,9 @@ jobs:
             deadline `build-golden-runtime.sh` refuses to build, which stops every service
             image build. This PR moves both source URLs and all three InRelease hashes together.
 
-            **Merging rebuilds and deploys every service on the golden runtime.** It is not armed
-            for auto-merge for that reason.
-
-            Require the Golden runtime checks on both architectures: APT verifies the Debian
-            archive signature there, and the image is scanned.
+            **Merging rebuilds and deploys every service on the golden runtime.** The Golden
+            runtime workflow arms auto-merge once both architectures pass: APT verifies the
+            Debian archive signature there, and the image is scanned. If that workflow is red,
+            this PR stays unarmed and needs a person before the deadline.
 
             Refs #19611.
