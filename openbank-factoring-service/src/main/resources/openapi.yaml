@@ -1,0 +1,296 @@
+openapi: 3.1.0
+info:
+  title: OpenBank Factoring PoC API
+  version: 0.2.0
+  description: |-
+    Recourse factoring proof of concept. Monetary values are decimal CZK strings.
+    Local PoC authentication is disabled; deployed endpoints require a Keycloak bearer token,
+    staff role and OPA allow decision. Funding and collections create durable accounting operations;
+    FUNDED is reached only after a POSTED ledger journal and Transaction record-only projection.
+    The remote boundary is recoverable and idempotent, not a distributed atomic transaction.
+    Product/document integrations remain deferred. AI returns an offline abstention and cannot change domain state.
+security: [{bearerAuth: []}]
+paths:
+  /api/v1/factoring/facilities:
+    post:
+      operationId: createFacility
+      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FacilityRequest'}}}}
+      responses:
+        '200': {$ref: '#/components/responses/Facility'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/debtor-limits:
+    post:
+      operationId: setGlobalDebtorLimit
+      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DebtorLimitRequest'}}}}
+      responses:
+        '200': {$ref: '#/components/responses/DebtorLimit'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/receivables:
+    post:
+      operationId: submitReceivable
+      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReceivableRequest'}}}}
+      responses:
+        '200': {$ref: '#/components/responses/Receivable'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/receivables/{id}:
+    get:
+      operationId: getReceivable
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/Receivable'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/factoring/receivables/{id}/events:
+    get:
+      operationId: getReceivableEvents
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Chronological append-only business evidence, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/FactoringEvent'}}}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/factoring/receivables/{id}/verification:
+    post:
+      operationId: verifyReceivable
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses:
+        '200': {$ref: '#/components/responses/Receivable'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/receivables/{id}/approval:
+    post:
+      operationId: approveReceivable
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses:
+        '200': {$ref: '#/components/responses/Receivable'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/receivables/{id}/funding:
+    post:
+      operationId: fundReceivable
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses:
+        '200': {$ref: '#/components/responses/Receivable'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/receivables/{id}/credit-notes:
+    post:
+      operationId: applyCreditNote
+      description: >-
+        Accepts the credit note; the amounts change once the ledger has the journal. It is paid from the
+        remaining reserve. 409 when it exceeds the reserve or another accounting operation is unfinished.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AmountRequest'}}}}
+      responses:
+        '200': {$ref: '#/components/responses/Receivable'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/receivables/{id}/recourse:
+    post:
+      operationId: recourseReceivable
+      description: >-
+        Starts handing the unpaid part back to the seller (RECOURSE_PENDING). RECOURSED once the ledger has the journal.
+        409 while recourse accounting is not enabled in this environment.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses:
+        '200': {$ref: '#/components/responses/Receivable'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/receipts:
+    post:
+      operationId: receiveCash
+      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReceiptRequest'}}}}
+      responses:
+        '200': {$ref: '#/components/responses/Receipt'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/receipts/{id}:
+    get:
+      operationId: getReceipt
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/Receipt'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/factoring/receipts/{id}/allocations:
+    post:
+      operationId: allocateCash
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AllocationRequest'}}}}
+      responses:
+        '200': {$ref: '#/components/responses/Allocation'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/facilities/{id}/availability:
+    get:
+      operationId: getAvailability
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: debtorIco, in: query, required: true, schema: {$ref: '#/components/schemas/Ico'}}
+        - {name: invoiceValue, in: query, required: true, schema: {$ref: '#/components/schemas/Money'}}
+      responses:
+        '200': {description: Deterministic borrowing base, content: {application/json: {schema: {type: object}}}}
+        '400': {$ref: '#/components/responses/Validation'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/factoring/reports/aging:
+    get:
+      operationId: getAging
+      parameters:
+        - {name: asOf, in: query, schema: {type: string, format: date}}
+        - {name: facilityId, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Open receivable aging buckets, content: {application/json: {schema: {type: array, items: {type: object}}}}}
+        '400': {$ref: '#/components/responses/Validation'}
+  /api/v1/factoring/facilities/{id}/dilution:
+    get:
+      operationId: getDilution
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Credit notes divided by original financed value, content: {application/json: {schema: {type: object}}}}
+  /api/v1/factoring/accounting-operations/{id}/retry:
+    post:
+      operationId: retryAccountingOperation
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses:
+        '200': {description: Existing operation returned to PENDING without changing its accounting identity, content: {application/json: {schema: {$ref: '#/components/schemas/AccountingOperation'}}}}
+        '400': {$ref: '#/components/responses/Validation'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/ai/intake-proposals:
+    post:
+      operationId: proposeInvoiceIntake
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [documentReference], properties: {documentReference: {type: string}}}}}}
+      responses:
+        '200': {description: Proposal or explicit abstention; never approval, content: {application/json: {schema: {type: object}}}}
+        '400': {$ref: '#/components/responses/Validation'}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 256}}
+  schemas:
+    Money: {type: string, pattern: '^[0-9]+\.[0-9]{2}$', example: '100000.00'}
+    Ico: {type: string, pattern: '^[0-9]{8}$', example: '12345678'}
+    FacilityRequest:
+      type: object
+      required: [sellerId, creditLimit, advanceRate, feeRate]
+      properties:
+        sellerId: {type: string}
+        creditLimit: {$ref: '#/components/schemas/Money'}
+        advanceRate: {type: number, exclusiveMinimum: 0, maximum: 1}
+        feeRate: {type: number, minimum: 0, exclusiveMaximum: 1}
+    DebtorLimitRequest:
+      type: object
+      required: [debtorIco, creditLimit]
+      properties: {debtorIco: {$ref: '#/components/schemas/Ico'}, creditLimit: {$ref: '#/components/schemas/Money'}}
+    ReceivableRequest:
+      type: object
+      required: [facilityId, debtorIco, invoiceNumber, amount, dueDate]
+      properties:
+        facilityId: {type: string, format: uuid}
+        debtorIco: {$ref: '#/components/schemas/Ico'}
+        invoiceNumber: {type: string}
+        amount: {$ref: '#/components/schemas/Money'}
+        dueDate: {type: string, format: date}
+    AmountRequest:
+      type: object
+      required: [amount]
+      properties: {amount: {$ref: '#/components/schemas/Money'}}
+    ReceiptRequest:
+      type: object
+      required: [externalId, amount]
+      properties: {externalId: {type: string}, amount: {$ref: '#/components/schemas/Money'}}
+    AllocationRequest:
+      type: object
+      required: [receivableId]
+      properties: {receivableId: {type: string, format: uuid}}
+    Facility:
+      type: object
+      properties: {id: {type: string}, sellerId: {type: string}, creditLimit: {$ref: '#/components/schemas/Money'}, advanceRate: {type: number}, feeRate: {type: number}}
+    DebtorLimit:
+      type: object
+      properties: {debtorIco: {$ref: '#/components/schemas/Ico'}, creditLimit: {$ref: '#/components/schemas/Money'}}
+    Receivable:
+      type: object
+      properties:
+        id: {type: string}
+        facilityId: {type: string}
+        sellerId: {type: string}
+        debtorIco: {$ref: '#/components/schemas/Ico'}
+        invoiceNumber: {type: string}
+        originalValue: {$ref: '#/components/schemas/Money'}
+        outstandingValue: {$ref: '#/components/schemas/Money'}
+        fundedAmount: {$ref: '#/components/schemas/Money'}
+        collectedAmount: {$ref: '#/components/schemas/Money'}
+        creditedAmount: {$ref: '#/components/schemas/Money'}
+        recourseAmount: {$ref: '#/components/schemas/Money'}
+        dueDate: {type: string, format: date}
+        status: {type: string, enum: [SUBMITTED, VERIFIED, APPROVED, FUNDING_PENDING, FUNDED, RECOURSE_PENDING, RECOURSED, SETTLED]}
+        verifiedBy: {type: string, nullable: true}
+        approvedBy: {type: string, nullable: true}
+        fundingJournalId: {type: string, format: uuid, nullable: true}
+        fundingRecordOnlyId: {type: string, format: uuid, nullable: true}
+    Receipt:
+      type: object
+      properties: {id: {type: string}, externalId: {type: string}, amount: {$ref: '#/components/schemas/Money'}, allocatedAmount: {$ref: '#/components/schemas/Money'}, unallocated: {$ref: '#/components/schemas/Money'}}
+    Allocation:
+      type: object
+      properties:
+        id: {type: string}
+        receiptId: {type: string}
+        receivableId: {type: string}
+        amount: {$ref: '#/components/schemas/Money'}
+        journalId: {type: string, format: uuid, nullable: true}
+        recordOnlyId: {type: string, format: uuid, nullable: true}
+        accountingStatus: {type: string, enum: [PENDING, POSTED, RECORDED, FAILED]}
+    AccountingOperation:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [FUNDING, COLLECTION, CREDIT_NOTE, RECOURSE, RESERVE_RELEASE]}
+        aggregateId: {type: string, format: uuid}
+        receivableId: {type: string, format: uuid}
+        amount: {$ref: '#/components/schemas/Money'}
+        actor: {type: string}
+        entryDate: {type: string, format: date}
+        transactionId: {type: string, format: uuid}
+        idempotencyKey: {type: string}
+        status: {type: string, enum: [PENDING, POSTED, RECORDED, FAILED]}
+        journalId: {type: string, format: uuid, nullable: true}
+        recordOnlyId: {type: string, format: uuid, nullable: true}
+        failure: {type: string, nullable: true}
+    FactoringEvent:
+      type: object
+      properties:
+        id: {type: string}
+        aggregateId: {type: string}
+        type: {type: string}
+        actor: {type: string}
+        details: {type: string}
+        occurredAt: {type: string, format: date-time}
+    Error:
+      type: object
+      properties: {code: {type: string}, message: {type: string}}
+  responses:
+    Facility: {description: Facility, content: {application/json: {schema: {$ref: '#/components/schemas/Facility'}}}}
+    DebtorLimit: {description: Global debtor limit, content: {application/json: {schema: {$ref: '#/components/schemas/DebtorLimit'}}}}
+    Receivable: {description: Receivable, content: {application/json: {schema: {$ref: '#/components/schemas/Receivable'}}}}
+    Receipt: {description: Receipt, content: {application/json: {schema: {$ref: '#/components/schemas/Receipt'}}}}
+    Allocation: {description: Cash allocation, content: {application/json: {schema: {$ref: '#/components/schemas/Allocation'}}}}
+    Validation: {description: Invalid input, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    NotFound: {description: Resource not found, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Conflict: {description: State, identity or limit conflict, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}

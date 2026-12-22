@@ -43,6 +43,10 @@ RETENTION_EXEMPT_OVERRIDE = re.compile(
 
 # Each entry: why that outbox's SENT rows must not be purged yet. Measured 2026-10-03 (#11896).
 EXEMPT: dict[str, str] = {
+    "openbank-operational-resilience-service": (
+        "Preserve sent grant and resilience evidence until independent durable audit consumption "
+        "and reconciliation are implemented and verified in #20063"
+    ),
     "openbank-billing-service": (
         "Annual fee-summary reruns still use SENT billing_outbox rows as the issuance guard; "
         "keep retention off until the durable account/year key in #12311 is merged and deployed (#12187)"

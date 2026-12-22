@@ -1252,15 +1252,32 @@ added: the four eyes happen in legal-process before the call.
 enrolled LEGAL restriction blocks nothing at the ledger until S2b; the projection exercises the
 path and the revision fence only.
 
+## 2026-12-18 — Admit the factoring namespace on the network path
+
+The `ledger-service` ingress policy admits the `factoring` namespace on both application ports: the
+private-CA mTLS listener (8443) and plain HTTP (8101). The manifest in Git uses 8443; the running sandbox
+pods still use 8101. The caller is the sandbox factoring proof of concept `openbank-factoring-service`,
+which is in this tree and posts journals through that client.
+
+Network access grants no action. The caller must present its own Keycloak identity (`openbank-factoring`), and OPA
+decides. `ledger_rest_ext.rego` already grants that identity `ledger.create` and `ledger.read`
+(`service-factoring-ledger-write`). Other ledger actions stay refused for that identity. This slice
+keeps `openbank-factoring-service` off `rules.yaml: money_path_services`.
+
+Residual risk: the policy admits every pod in that namespace, not only `factoring-service`, and 8101 stays open to it, as
+for the other callers. Rollback is a revert.
+
 ## 2026-12-18 — Factoring and transaction identities (sandbox)
 
 **What changed.** `ledger_rest_ext.rego` gains `service-factoring-ledger-write` (`ledger.create` and
 `ledger.read` for `service-account-openbank-factoring`) and `service-transaction-record-only-ledger-read`
 (`ledger.read` for `service-account-openbank-transaction`). The factoring account joins
-`openbank.synthetic.trusted-principals`, and its pods join the ingress allow-list through
-`gen-network-policies.py: OUT_OF_TREE_CALLERS`. Factoring itself is not in this tree. The realm
+`openbank.synthetic.trusted-principals`. Factoring is in this tree as `openbank-factoring-service`,
+and `gen-network-policies.py` admits the `factoring` namespace from that in-tree workload.
+`OUT_OF_TREE_CALLERS` is empty. The realm
 template declares its client with `ROLE_API` only, and the secret's source is recorded in
-`keycloak-realm-import-secret-sources.yaml`.
+`keycloak-realm-import-secret-sources.yaml`. The workload reads that secret through
+`factoring-service-m2m-oidc` in namespace `factoring`.
 
 **Elevation.** Both rules bind the account name to the verified client (`machine_named`). Rego tests
 deny factoring every other ledger action (reverse, list, trigger, replay, approve, close,
@@ -1278,8 +1295,7 @@ exception with an end date: `check-synthetic-customer-identity.py` admits the na
 name is removed, bound or consciously renewed. The second ledger instance (pension company) sets no
 trusted principals.
 
-**Transport to Temporal.** The factoring namespace may also reach the Temporal frontend, on the same
-terms as every other admitted caller.
+**Transport to Temporal.** The Temporal frontend admits `factoring-service` pods only, on TCP 7233.
 
 **Information disclosure.** `ledger.read` carries no ownership condition, as for settlement and treasury.
 The account binding is the place to narrow it for factoring.

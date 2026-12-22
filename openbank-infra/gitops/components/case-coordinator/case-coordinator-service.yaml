@@ -50,7 +50,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: case-coordinator-agent
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-case-coordinator-agent:sandbox-d3692f82@sha256:ba14651650439dca1d1ae51f6aae2ec0acd694432dbcaf5c6e56e036ead3da25
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-case-coordinator-agent:sandbox-ce7150b5@sha256:9c28f351b8f42a625ed21a1d7d4bd53255e0975b3c0a6abf49c3aa7b8560bace
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -1,11 +1,11 @@
 {
   "openbank-account-service": "0.50.0",
-  "openbank-admin-ui": "6.6.0",
+  "openbank-admin-ui": "6.7.0",
   "openbank-agent-service": "1.38.0",
   "openbank-aml-service": "0.23.0",
   "openbank-anacredit-service": "0.11.3",
   "openbank-ap2-service": "0.4.3",
-  "openbank-audit-service": "0.36.1",
+  "openbank-audit-service": "0.37.0",
   "openbank-authz-policy-auditor": "0.6.6",
   "openbank-balance-service": "1.27.1",
   "openbank-billing-service": "0.22.0",
@@ -76,5 +76,7 @@
   "openbank-regulatory-obligations-watcher": "0.2.0",
   "openbank-vuln-intel-watcher": "0.2.0",
   "openbank-document-renderer": "0.1.1",
-  "openbank-analytics-sink": "0.2.2"
+  "openbank-analytics-sink": "0.2.2",
+  "openbank-factoring-service": "0.2.0",
+  "openbank-operational-resilience-service": "0.2.0"
 }

@@ -31,6 +31,7 @@ jobs:
       VULN_FINDINGS_BUCKET: openbank-sandbox-vuln-findings
       MAX_IMAGES: ${{ vars.RUNTIME_DIGEST_RESCAN_MAX_IMAGES || '8' }}
       WORKERS: ${{ vars.RUNTIME_DIGEST_RESCAN_WORKERS || '2' }}
+      MAX_BATCHES: ${{ vars.RUNTIME_DIGEST_RESCAN_MAX_BATCHES || '8' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -92,41 +93,51 @@ jobs:
           install -d -m 700 "$RUNNER_TEMP/runtime-trivy-cache"
           echo "TRIVY_CACHE_DAY=$(date -u +%F)" >> "$GITHUB_ENV"
 
-      - name: Restore only the public Trivy vulnerability databases
+      # Only the Java index is cached. The vulnerability database is downloaded by
+      # every run: a cached copy is reused until it is 24 hours old, and the evidence
+      # produced with it then expires at once.
+      - name: Restore only the public Trivy Java index
         if: steps.plan.outputs.needed == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ${{ runner.temp }}/runtime-trivy-cache/db
-            ${{ runner.temp }}/runtime-trivy-cache/java-db
-          key: runtime-trivy-db-v0.77.0-${{ runner.os }}-${{ env.TRIVY_CACHE_DAY }}
-          restore-keys: runtime-trivy-db-v0.77.0-${{ runner.os }}-
+          path: ${{ runner.temp }}/runtime-trivy-cache/java-db
+          key: runtime-trivy-java-db-v0.77.0-${{ runner.os }}-${{ env.TRIVY_CACHE_DAY }}
+          restore-keys: runtime-trivy-java-db-v0.77.0-${{ runner.os }}-
 
-      - name: Scan bounded current image digest batch
-        id: scan
+      - name: Scan and publish bounded current image digest batches
         if: steps.plan.outputs.needed == 'true'
-        continue-on-error: true
         run: |
           set -euo pipefail
+          umask 077
           chmod 700 "$RUNNER_TEMP/runtime-trivy-cache"
           if ! curl --silent --show-error --fail --max-time 30 --output "$RUNNER_TEMP/kev.json" https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json; then
             echo "::warning::KEV priority feed unavailable; public/critical priority retained"
           fi
-          args=(--export-cache --findings "$RUNNER_TEMP/runtime-findings.gz" --output "$RUNNER_TEMP/exact-scan-next.gz" --cache-dir "$RUNNER_TEMP/runtime-trivy-cache" --max-images "$MAX_IMAGES" --workers "$WORKERS")
-          if [ -f "$RUNNER_TEMP/exact-scan-cache.gz" ]; then args+=(--cache-input "$RUNNER_TEMP/exact-scan-cache.gz"); fi
-          if [ -f "$RUNNER_TEMP/kev.json" ]; then args+=(--kev-catalogue "$RUNNER_TEMP/kev.json"); fi
-          python3 openbank-infra/scripts/runtime-digest-rescan.py "${args[@]}"
-
-      - name: Publish restricted successful exact scan evidence
-        if: always() && steps.plan.outputs.needed == 'true' && steps.scan.outcome != 'skipped'
-        run: |
-          set -euo pipefail
-          test -s "$RUNNER_TEMP/exact-scan-next.gz"
-          if ! aws s3api put-object --bucket "$VULN_FINDINGS_BUCKET" --key runtime/exact-scans.json.gz --body "$RUNNER_TEMP/exact-scan-next.gz" --server-side-encryption AES256 >/dev/null 2>"$RUNNER_TEMP/runtime-rescan-private.log"; then
-            echo "::error::Exact scan cache publication failed."
-            exit 1
-          fi
-
-      - name: Keep partial scan failures visible
-        if: always() && steps.scan.outcome == 'failure'
-        run: exit 1
+          cache="$RUNNER_TEMP/exact-scan-cache.gz"
+          next="$RUNNER_TEMP/exact-scan-next.gz"
+          failed=0
+          # Each batch is published before the next one starts, so a cancelled run keeps
+          # its progress. No new batch starts after 40 minutes of the 90-minute job.
+          for ((batch = 1; batch <= MAX_BATCHES && SECONDS < 2400; batch++)); do
+            args=(--findings "$RUNNER_TEMP/runtime-findings.gz")
+            if [ -f "$cache" ]; then args+=(--cache-input "$cache"); fi
+            if [ "$batch" -gt 1 ]; then
+              needed="$(python3 openbank-infra/scripts/runtime-digest-rescan.py --check-cache "${args[@]}")"
+              if [ "$needed" = false ]; then break; fi
+            fi
+            if [ -f "$RUNNER_TEMP/kev.json" ]; then args+=(--kev-catalogue "$RUNNER_TEMP/kev.json"); fi
+            rm -f "$next"
+            python3 openbank-infra/scripts/runtime-digest-rescan.py --export-cache --output "$next" --cache-dir "$RUNNER_TEMP/runtime-trivy-cache" --max-images "$MAX_IMAGES" --workers "$WORKERS" "${args[@]}" || failed=1
+            # No evidence file means the scanner stopped before it could prove anything.
+            if [ ! -s "$next" ]; then echo "::error::Exact rescan produced no evidence."; exit 1; fi
+            if ! aws s3api put-object --bucket "$VULN_FINDINGS_BUCKET" --key runtime/exact-scans.json.gz --body "$next" --server-side-encryption AES256 >/dev/null 2>"$RUNNER_TEMP/runtime-rescan-private.log"; then
+              echo "::error::Exact scan cache publication failed."
+              exit 1
+            fi
+            mv "$next" "$cache"
+            # A batch without a single new scan cannot make progress by repeating.
+            scanned="$(python3 -c 'import gzip, json, sys; e = json.load(gzip.open(sys.argv[1])); print(e["attempted"] - e["failed"])' "$cache")"
+            if [ "$scanned" -eq 0 ]; then break; fi
+          done
+          # Keep partial scan failures visible after their evidence is published.
+          exit "$failed"
