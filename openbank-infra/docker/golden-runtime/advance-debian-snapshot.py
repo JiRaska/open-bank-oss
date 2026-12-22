@@ -7,8 +7,9 @@ The build helper refuses expired metadata, so pins nobody advances stop every se
 image build. This moves the two source URLs and three InRelease hashes together.
 
 Merging new pins rebuilds and deploys every service on the golden runtime. The pins
-therefore move only when the earliest deadline is near, not on every run, and a pending
-refresh that is still fresh is kept so its review and checks are not reset daily.
+therefore move only when the earliest deadline is near, not on every run. A pending refresh
+that is still fresh is kept, so that an armed PR is not reset. The caller passes the pending
+lock only for an armed PR: any other leftover gets a new snapshot, and so a new attempt, daily.
 
 This script checks identity, dates and hashes. It does not verify the archive signature:
 APT does that against the Debian keyring when the refresh PR builds the image.
@@ -28,6 +29,8 @@ SOURCES = HERE / "debian-snapshot.sources"
 REFRESH_BEFORE = timedelta(days=3)
 # A snapshot import can finish after its nominal time. Never pin one that recent.
 SETTLE = timedelta(hours=3)
+# By now a refresh should have merged. Less time than this left on main needs a person.
+ALERT_BEFORE = timedelta(hours=48)
 URI_RE = re.compile(
     r"^(URIs: https://snapshot\.debian\.org/archive/(debian(?:-security)?)/)(\d{8}T\d{6}Z)/$", re.MULTILINE
 )
@@ -95,11 +98,24 @@ def plan(sources, lock, pending, now, fetch, force=False):
                       f"(expires {new_deadline.isoformat()})"), new_sources, new_lock
 
 
+def status(lock, now, fetch):
+    """Return (state, message) for the pins on main."""
+    deadline = earliest_deadline(lock, now, fetch)
+    hours = int((deadline - now).total_seconds() // 3600)
+    state = "ok" if deadline - now >= ALERT_BEFORE else "urgent"
+    return state, f"{pinned_timestamp(lock)} expires {deadline.isoformat()} ({hours} hours left)"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pending-lock", type=Path, help="checksum lock from an already open refresh branch")
     parser.add_argument("--force", action="store_true", help="refresh even when the current pins are not near expiry")
+    parser.add_argument("--status", action="store_true", help="only report how close the pins are to expiry")
     args = parser.parse_args()
+    if args.status:
+        state, message = status(freshness.LOCK.read_text(), datetime.now(timezone.utc), freshness.fetch)
+        print(f"state={state}\nmessage={message}")
+        return
     pending = args.pending_lock.read_text() if args.pending_lock else None
     action, message, sources, lock = plan(
         SOURCES.read_text(), freshness.LOCK.read_text(), pending,

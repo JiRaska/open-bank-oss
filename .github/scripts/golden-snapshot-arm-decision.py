@@ -30,6 +30,8 @@ AUTHOR = "openbank-gitops-bot[bot]"
 # GitHub commits and signs API commits as this user. The author field alone is free text that
 # anyone can set to the bot and then sign with their own key.
 COMMITTER = "web-flow"
+# The merge train updates a stale branch as this App, which adds a merge commit from main.
+UPDATER = "openbank-branch-updater[bot]"
 CONTEXT = "openbank-infra/docker/golden-runtime"
 PINS = [f"{CONTEXT}/debian-snapshot.sha256", f"{CONTEXT}/debian-snapshot.sources"]
 MAX_COMMITS = 100  # one API page; a refresh has one commit
@@ -59,10 +61,12 @@ def commit_refusal(commits, tested):
     if not commits or len(commits) >= MAX_COMMITS or commits[-1]["sha"] != tested:
         return "the commit list does not end at the tested head"
     for commit in commits:
-        if ((commit["author"] or {}).get("login") != AUTHOR
+        author = (commit["author"] or {}).get("login")
+        update = author == UPDATER and len(commit["parents"]) == 2
+        if ((author != AUTHOR and not update)
                 or (commit["committer"] or {}).get("login") != COMMITTER
                 or commit["commit"]["verification"]["verified"] is not True):
-            return f"commit {commit['sha'][:12]} is not a verified commit of the GitOps App"
+            return f"commit {commit['sha'][:12]} is not a verified commit of the GitOps App or a branch update"
     return None
 
 
@@ -127,14 +131,20 @@ def self_test():
         return "".join(f"{'0' * 64}  snapshot.debian.org_archive_{archive}_{timestamp}_dists_{suite}_InRelease\n"
                        for suite, archive in freshness.ARCHIVES.items())
 
-    def commit(login=AUTHOR, verified=True, sha=head, committer=COMMITTER):
-        return {"sha": sha, "author": {"login": login} if login else None,
+    def commit(login=AUTHOR, verified=True, sha=head, committer=COMMITTER, parents=1):
+        return {"sha": sha, "parents": [{}] * parents, "author": {"login": login} if login else None,
                 "committer": {"login": committer} if committer else None,
                 "commit": {"verification": {"verified": verified}}}
     main_pins, good_pins, good_commits = (sources(old), lock(old)), (sources(new), lock(new)), [commit()]
     evil = sources(new).replace("snapshot.debian.org", "evil.example", 1)
     unsigned = sources(new).replace("Signed-By: keyring", "Trusted: yes", 1)
+    refresh = commit(sha="c" * 40)
+    thrice = f"# /{old}/\n"
     content_cases = (
+        ("merge by a person", [refresh, commit("someone", parents=2)], good_pins),
+        ("branch update that is not a merge", [refresh, commit(UPDATER)], good_pins),
+        ("branch update signed by a person", [refresh, commit(UPDATER, committer="x", parents=2)], good_pins),
+        ("lock without a final newline", good_commits, (sources(new), lock(new).rstrip("\n"))),
         ("person's commit on top", [commit(sha="c" * 40), commit("someone")], good_pins),
         ("person's commit underneath", [commit("someone", sha="c" * 40), commit()], good_pins),
         ("unknown commit author", [commit(None)], good_pins),
@@ -157,6 +167,14 @@ def self_test():
         if got != "none":
             failed += 1
             print(f"FAIL {name}: expected none, got {got}", file=sys.stderr)
+    armable = (("branch update by the merge train", [refresh, commit(UPDATER, parents=2)], main_pins, "arm"),
+               ("main names the snapshot in a third place", good_commits, (sources(old) + thrice, lock(old)), "none"))
+    for name, commits, on_main, expected in armable:
+        at_head = (on_main[0].replace(old, new), lock(new))
+        got = decide(base_pr, pins, commits, on_main, at_head, head, "success", repo)[0]
+        if got != expected:
+            failed += 1
+            print(f"FAIL {name}: expected {expected}, got {got}", file=sys.stderr)
     for name, edit, files, result, expected in cases:
         pr = copy.deepcopy(base_pr)
         for key, value in edit.items():
@@ -168,7 +186,7 @@ def self_test():
         if got != expected:
             failed += 1
             print(f"FAIL {name}: expected {expected}, got {got}", file=sys.stderr)
-    total = len(cases) + len(content_cases)
+    total = len(cases) + len(content_cases) + len(armable)
     print(f"self-test: {total - failed}/{total} cases behave")
     return 1 if failed else 0
 

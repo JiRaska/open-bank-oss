@@ -84,6 +84,26 @@ class AdvanceSnapshot(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "too soon"):
             self.plan(at(24), fetch=stale)
 
+    def test_new_deadline_inside_the_refresh_window_is_an_error(self):
+        def short(suite, archive, timestamp):
+            return release(suite, archive, timestamp, valid_days=7 if timestamp == OLD else 3.5)
+        with self.assertRaisesRegex(ValueError, "too soon"):
+            self.plan(at(24), fetch=short)
+
+    def test_new_deadline_before_the_current_one_is_an_error(self):
+        def shorter(suite, archive, timestamp):
+            return release(suite, archive, timestamp, valid_days=7 if timestamp == OLD else 5)
+        with self.assertRaisesRegex(ValueError, "too soon"):
+            self.plan(at(21), fetch=shorter, force=True)
+
+    def test_without_a_usable_pending_refresh_every_day_is_a_new_attempt(self):
+        timestamps = [advance.pinned_timestamp(self.plan(at(day))[3]) for day in (24, 25, 26)]
+        self.assertEqual(timestamps, ["20261224T000000Z", "20261225T000000Z", "20261226T000000Z"])
+
+    def test_status_turns_urgent_48_hours_before_expiry(self):
+        states = [advance.status(lock_for(OLD), now, release)[0] for now in (at(24, 18), at(24, 19), at(30))]
+        self.assertEqual(states, ["ok", "urgent", "urgent"])
+
     def test_wrong_suite_is_an_error(self):
         def wrong(suite, archive, timestamp):
             return release(suite, archive, timestamp, codename=None if timestamp == OLD else "sid")

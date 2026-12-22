@@ -24,12 +24,13 @@ stops the build.
 
 `golden-runtime-snapshot.yml` runs daily. When the earliest deadline is three days
 away or less, it opens a PR that advances both source URLs and all three InRelease
-hashes. It keeps an open refresh PR unchanged while that PR's own pins are fresh.
+hashes. It keeps an armed refresh PR unchanged while that PR's own pins are fresh, and
+replaces any other leftover on the next run, which retries it.
 Merging it rebuilds and deploys every service on this runtime. The Golden runtime
 workflow arms auto-merge once its arm64 and amd64 runtime, license and vulnerability
 checks pass on that exact commit. When they fail, including on a HIGH or CRITICAL
-finding without a fix, the PR stays unarmed and a person must resolve it before the
-deadline.
+finding without a fix, the PR stays unarmed and the next daily run tries again. While a
+refresh fails, or main has under 48 hours left, the workflow keeps one issue open.
 
 `.trivyignore.yaml` lists the accepted findings, each with a reason and an expiry date.
 It applies only to this scan. An expired entry fails the scan again.

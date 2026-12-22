@@ -5,7 +5,8 @@
 #
 # The Golden runtime workflow arms the PR for auto-merge after both architectures pass, and
 # disarms it otherwise. Merging it rebuilds and deploys every service on the golden runtime.
-# A red scan leaves the PR open for a person, who must act before the pins expire.
+# A refresh that is not armed gets a new snapshot, and so a new attempt, on the next day. The
+# `alert` job keeps one issue open while a refresh fails or main has under 48 hours left.
 name: Golden runtime snapshot refresh
 
 on:
@@ -35,6 +36,9 @@ jobs:
     name: advance the Debian snapshot pins
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,15 +51,23 @@ jobs:
         id: advance
         env:
           FORCE: ${{ inputs.force }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           args=()
           exists=false
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
             exists=true
-            git fetch --quiet --depth=1 origin "$BRANCH"
-            git show "FETCH_HEAD:$CONTEXT/debian-snapshot.sha256" > "$RUNNER_TEMP/pending.sha256"
-            args+=(--pending-lock "$RUNNER_TEMP/pending.sha256")
+            # Keep a pending refresh only while its PR is open and armed. A leftover branch, a
+            # failed build or a failed arm step gets a new snapshot instead, which retries it.
+            armed="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
+              --json autoMergeRequest,isCrossRepository \
+              --jq '[.[] | select((.isCrossRepository | not) and .autoMergeRequest != null)] | length')"
+            if [ "$armed" -gt 0 ]; then
+              git fetch --quiet --depth=1 origin "$BRANCH"
+              git show "FETCH_HEAD:$CONTEXT/debian-snapshot.sha256" > "$RUNNER_TEMP/pending.sha256"
+              args+=(--pending-lock "$RUNNER_TEMP/pending.sha256")
+            fi
           else
             rc=$?
             # --exit-code answers 2 for "no such ref"; anything else is a failed probe.
@@ -104,6 +116,59 @@ jobs:
             **Merging rebuilds and deploys every service on the golden runtime.** The Golden
             runtime workflow arms auto-merge once both architectures pass: APT verifies the
             Debian archive signature there, and the image is scanned. If that workflow is red,
-            this PR stays unarmed and needs a person before the deadline.
+            this PR stays unarmed and the next daily run replaces its snapshot.
 
             Refs #19611.
+
+  # main-red-watch only reads push runs, so a scheduled failure here would reach nobody.
+  alert:
+    name: report pins at risk of expiry
+    needs: refresh
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "Golden runtime snapshot pins need attention"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Open, refresh or close the tracking issue
+        env:
+          REFRESH: ${{ needs.refresh.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # An unreadable archive is itself a reason to alert: the builds read the same files.
+          if python3 "$CONTEXT/advance-debian-snapshot.py" --status > "$RUNNER_TEMP/status"; then
+            state="$(sed -n 's/^state=//p' "$RUNNER_TEMP/status")"
+            message="$(sed -n 's/^message=//p' "$RUNNER_TEMP/status")"
+          else
+            state=unknown
+            message="the pinned snapshot metadata could not be read"
+          fi
+          number="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title,author \
+            --jq '[.[] | select(.title == env.TITLE and .author.login == "app/github-actions")][0].number // empty')"
+          {
+            echo "Refresh job: \`$REFRESH\`. Pins on main: $message."
+            echo
+            echo "After that deadline every service image build is refused. Check the open PR from"
+            echo "\`$BRANCH\`, or advance the pins by hand as described in \`$CONTEXT/README.md\`."
+            echo
+            echo "Run: $RUN_URL"
+          } > "$RUNNER_TEMP/body.md"
+          if [ "$REFRESH" = success ] && [ "$state" = ok ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "The refresh succeeded. Pins on main: $message."
+            fi
+          elif [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh issue create --title "$TITLE" --label bug --body-file "$RUNNER_TEMP/body.md"
+          fi
