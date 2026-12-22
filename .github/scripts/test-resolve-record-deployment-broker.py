@@ -66,11 +66,17 @@ class Resolver(unittest.TestCase):
         (cls.repo / "pacts").mkdir(parents=True)
         (cls.repo / "pacts/pact.json").write_text(json.dumps(
             {"consumer": {"name": PACTED}, "provider": {"name": HOLDER}}))
+        # run-gates.py hands each gate a private GIT_INDEX_FILE for the real checkout.
+        # git -C still honours that index, so the fixture commit must drop it.
+        git_env = os.environ.copy()
+        for var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+                    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+            git_env.pop(var, None)
         for args in (["init", "-q"], ["config", "user.email", "t@example.invalid"], ["config", "user.name", "t"],
                      ["config", "commit.gpgsign", "false"], ["add", "pacts/pact.json"], ["commit", "-qm", "base"]):
-            subprocess.run(["git", "-C", str(cls.repo), *args], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(cls.repo), *args], check=True, capture_output=True, env=git_env)
         cls.sha = subprocess.run(["git", "-C", str(cls.repo), "rev-parse", "HEAD"], check=True,
-                                 capture_output=True, text=True).stdout.strip()
+                                 capture_output=True, text=True, env=git_env).stdout.strip()
         cls.tmp = tmp
 
     @classmethod
@@ -85,7 +91,8 @@ class Resolver(unittest.TestCase):
         env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", FAKE_SCRIPT=str(script_file),
                    FAKE_STATE=str(state_file), PACT_BROKER_URL="https://broker.invalid", PACT_BROKER_USERNAME="u",
                    PACT_BROKER_PASSWORD="p", GH_REPO="x/y", BROKER_RETRY_SLEEP="0", BROKER_ATTEMPTS="3")
-        for var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        for var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+                    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
             env.pop(var, None)
         result = subprocess.run(["bash", str(RESOLVER), svc, self.sha], cwd=self.repo, env=env,
                                 capture_output=True, text=True, timeout=60, check=False)
