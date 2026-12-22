@@ -81,6 +81,10 @@ SETUP_JAVA = "actions/setup-java"
 # OS+architecture on Linux-X64, which today is fleet-lint. Everything else restores.
 # ---------------------------------------------------------------------------
 DECLARED: dict[str, tuple[str, str]] = {
+    "context-runtime-repackage-poc.yml::oci": (
+        "read-only",
+        "Manual context runtime evidence restores dependencies for a fresh-build fallback without writing cache entries.",
+    ),
     "communication-image-only.yml::build-push": (
         "read-only",
         "Manual communication evidence build restores existing dependencies without adding a cache writer.",

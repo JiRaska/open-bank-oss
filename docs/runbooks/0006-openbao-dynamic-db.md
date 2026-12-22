@@ -48,7 +48,7 @@ material lives in AWS Secrets Manager (`openbank/openbao/break-glass`, keys
 export AWS_PROFILE=openbank AWS_REGION=eu-north-1
 RT=$(aws secretsmanager get-secret-value --secret-id openbank/openbao/break-glass \
        --query SecretString --output text | python3 -c 'import sys,json;print(json.load(sys.stdin)["root_token"])')
-bao() { kubectl exec -i -n vault openbao-0 -- sh -c "BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN='$RT' $*"; }
+bao() { kubectl exec -i -n vault openbao-0 -- sh -c "BAO_ADDR=https://127.0.0.1:8200 BAO_TOKEN='$RT' $*"; }
 ```
 
 Note the KV v2 mount is **`openbank/`** (not `secret/`), and the database engine

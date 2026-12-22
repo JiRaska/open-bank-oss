@@ -178,11 +178,12 @@ data class TransitionDomesticPaymentStatusRequest(
     val rejectReason: String? = null,
     val rejectDetail: String? = null,
 ) {
-    fun toCommand(paymentId: UUID) = TransitionDomesticPaymentStatusCommand(
+    fun toCommand(paymentId: UUID, consumedApprovalId: UUID? = null) = TransitionDomesticPaymentStatusCommand(
         paymentId = paymentId,
         targetStatus = DomesticPaymentStatus.valueOf(targetStatus),
         rejectReason = rejectReason?.let(DomesticRejectReason::valueOf),
         rejectDetail = rejectDetail,
+        consumedApprovalId = consumedApprovalId,
     )
 }
 

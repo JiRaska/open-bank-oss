@@ -6,7 +6,10 @@ info:
   # 1.2.0: additive (#12495) — corporate register routes feeding ČNB PSP 32-04, 50-04 and 40-01.
   # 1.3.0: additive (ADR-0340) — GET /api/v1/statutory-returns/{id}/lines exposes the line-level
   # artefact of a line-based return (CRS/FATCA); the catalogue itself is data, not API surface.
-  version: 1.5.0
+  # 1.6.0: additive — the reporting officer's register: GET /api/v1/statutory-returns/history
+  # (filtered, cursor-paged), /{id}/revisions (correction chain), /{id}/timeline (audit trail) and
+  # /{id}/artefact (the attested canonical content, SHA-256 == contentHash).
+  version: 1.7.0
   description: >
     §38d Vyúčtování daně vybírané srážkou podle zvláštní sazby daně — the platform's system of
     record for the monthly withholding-tax return (ADR-0180). Consumes
@@ -138,14 +141,49 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /api/v1/tax/filings/{period}/approve:
+    post:
+      tags: [TaxFiling]
+      summary: Approve the assembled figures, attesting their content hash (ASSEMBLED → APPROVED)
+      description: >
+        Maker-checker. The approver must differ from the assembler — a self-approval is refused
+        with 403 — and an assembly with no recorded author can never be approved. Approval records
+        the approver, the time and the SHA-256 content hash of the figures approved
+        (`approvedHash`); filing later re-checks the figures against it. 409 if the period is not
+        ASSEMBLED.
+      operationId: approveTaxFiling
+      parameters:
+        - $ref: '#/components/parameters/PeriodPath'
+      responses:
+        '200':
+          description: Approved filing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaxFilingResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: >
+            Not permitted — including a self-approval (the caller assembled this period;
+            segregation of duties).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
   /api/v1/tax/filings/{period}/filed:
     post:
       tags: [TaxFiling]
-      summary: Record that the assembled return was submitted (ASSEMBLED → FILED)
+      summary: Record that the approved return was submitted (APPROVED → FILED)
       description: >
-        Four-eyes — the actor who assembled the period may not also record it as filed, and an
-        assembly with no recorded author can never be filed. The reference is mandatory: a filing
-        recorded without one cannot be evidenced later.
+        Only an APPROVED filing can be recorded as filed. **Behaviour change (1.7.0):** filing an
+        ASSEMBLED period, which previously succeeded, is now refused with 409 and
+        `code: NOT_APPROVED` — approve it first via POST /{period}/approve. A 409 with
+        `code: ATTESTATION_MISMATCH` means the figures no longer hash to what was approved. The
+        actor who assembled the period may still not record it as filed. The reference is
+        mandatory: a filing recorded without one cannot be evidenced later.
       operationId: markTaxFilingFiled
       parameters:
         - $ref: '#/components/parameters/PeriodPath'
@@ -170,7 +208,12 @@ paths:
   /api/v1/statutory-returns:
     get:
       tags: [StatutoryReturn]
-      summary: List return revisions, newest period first
+      summary: List return revisions, newest period first (deprecated — use /history)
+      description: >
+        Deprecated: unpaged, so it grows without bound. Use GET /api/v1/statutory-returns/history,
+        which pages by keyset and filters. Returns revision headers (the response never carried
+        line-level content); the shape is unchanged.
+      deprecated: true
       operationId: listStatutoryReturns
       responses:
         '200':
@@ -270,6 +313,104 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StatutoryReturnLinesResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/statutory-returns/history:
+    get:
+      tags: [StatutoryReturn]
+      summary: Filterable, cursor-paged register of return revisions, newest assembly first
+      operationId: listStatutoryReturnHistory
+      parameters:
+        - { name: catalogueId, in: query, schema: { type: string } }
+        - { name: returnCode, in: query, schema: { type: string } }
+        - { name: entityId, in: query, schema: { type: string } }
+        - name: status
+          in: query
+          description: Repeatable or comma-separated lifecycle statuses
+          schema:
+            type: array
+            items: { type: string, enum: [ASSEMBLED, APPROVED, SUBMITTED, ACKNOWLEDGED, REJECTED] }
+        - { name: periodFrom, in: query, description: Inclusive lower bound on the period end date, schema: { type: string, format: date } }
+        - { name: periodTo, in: query, description: Inclusive upper bound on the period end date, schema: { type: string, format: date } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, description: The nextCursor of the previous page, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatutoryReturnHistoryPage'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/statutory-returns/{id}/revisions:
+    get:
+      tags: [StatutoryReturn]
+      summary: Every revision of the same return, entity and period (the correction chain), oldest first
+      operationId: listStatutoryReturnRevisions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/StatutoryReturnResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/statutory-returns/{id}/timeline:
+    get:
+      tags: [StatutoryReturn]
+      summary: Audit trail of one revision (assembled, approved, submitted, acknowledged or rejected)
+      operationId: getStatutoryReturnTimeline
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ReturnEventResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/statutory-returns/{id}/artefact:
+    get:
+      tags: [StatutoryReturn]
+      summary: The attested canonical content of a revision; its SHA-256 equals contentHash
+      operationId: getStatutoryReturnArtefact
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The canonical content as attested at approval
+          headers:
+            X-Content-SHA256:
+              description: SHA-256 of the body, equal to the revision's contentHash
+              schema: { type: string }
+          content:
+            text/plain:
+              schema: { type: string }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -683,6 +824,28 @@ components:
         statutoryReturn: { $ref: '#/components/schemas/StatutoryReturnResponse' }
         fileName: { type: string, description: Name of the encrypted archive }
         encryptedPackage: { type: string, format: byte, description: Base64 of the binary OpenPGP message over the ZIP }
+    StatutoryReturnHistoryPage:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/StatutoryReturnResponse' }
+        pagination:
+          type: object
+          required: [limit, hasNextPage]
+          properties:
+            limit: { type: integer }
+            hasNextPage: { type: boolean }
+            nextCursor: { type: string }
+    ReturnEventResponse:
+      type: object
+      required: [kind, actor, at]
+      properties:
+        kind: { type: string, enum: [ASSEMBLED, APPROVED, SUBMITTED, ACKNOWLEDGED, REJECTED] }
+        actor: { type: string }
+        at: { type: string, format: date-time }
+        detail: { type: string, nullable: true }
     StatutoryReturnLinesResponse:
       type: object
       required: [lines]
@@ -697,6 +860,12 @@ components:
       type: object
       properties:
         error: { type: string }
+        code:
+          type: string
+          description: >
+            Stable machine-readable reason where a client is expected to branch on it, e.g.
+            NOT_APPROVED or ATTESTATION_MISMATCH on a 409 from the §38d filing lifecycle.
+        message: { type: string }
 
     MarkFiledRequest:
       type: object
@@ -719,7 +888,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         period: { type: string, description: 'YYYY-MM' }
-        status: { type: string, enum: [OPEN, ASSEMBLED, FILED] }
+        status: { type: string, enum: [OPEN, ASSEMBLED, APPROVED, FILED] }
         currency: { type: string }
         totalTaxAmount: { type: string }
         remittanceCount: { type: integer }
@@ -727,6 +896,12 @@ components:
         dueDate: { type: string, format: date, description: '§38d odst. 3 deadline.' }
         assembledAt: { type: string, format: date-time, nullable: true }
         assembledBy: { type: string, nullable: true }
+        approvedAt: { type: string, format: date-time, nullable: true }
+        approvedBy: { type: string, nullable: true, description: 'Never equal to assembledBy.' }
+        approvedHash:
+          type: string
+          nullable: true
+          description: SHA-256 (hex) of the canonical figures the approver attested.
         filedAt: { type: string, format: date-time, nullable: true }
         filedBy: { type: string, nullable: true }
         filingReference: { type: string, nullable: true }

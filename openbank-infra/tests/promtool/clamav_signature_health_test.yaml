@@ -38,7 +38,7 @@ tests:
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0043-clamav-signatures.md
               absence: covered-by:ClamAVSignatureMetricsAbsent
               summary: "ClamAV cannot provide fresh signatures"
-              description: "Clamd is unavailable, its database is more than 48 hours old, or its build time is implausibly in the future. Check freshclam, the PVC and docs/runbooks/0043-clamav-signatures.md."
+              description: "Clamd is unavailable, its database is more than 48 hours old, or its build time is implausibly in the future. Check the clamav-mirror freshclam, the mirror PVC and docs/runbooks/0043-clamav-signatures.md."
   - interval: 1m
     name: "other namespace only -> party absence still fires"
     input_series:

@@ -9,27 +9,18 @@ metadata:
     app.kubernetes.io/name: clamav
     app.kubernetes.io/part-of: party
 data:
+  # Start clamd and freshclam without the image entrypoint. /init always chowns the
+  # signature directory and passes --user=clamav, and a non-root container cannot do either.
   scanner-start.sh: |
     #!/bin/sh
     set -eu
-    pause_pid=
-    stop() {
-      if [ -n "$pause_pid" ]; then
-        kill "$pause_pid" 2>/dev/null || true
-        wait "$pause_pid" 2>/dev/null || true
-      fi
-      exit 0
-    }
-    trap stop TERM INT
-    # FreshClam publishes its standard database filenames after downloading.
-    # Clamd loads and validates the real database before it opens its listening socket.
-    until [ -s /var/lib/clamav/main.cvd ] || [ -s /var/lib/clamav/main.cld ]; do
-      sleep 2 &
-      pause_pid=$!
-      wait "$pause_pid"
-      pause_pid=
-    done
-    exec clamd --foreground
+    conf=/etc/clamav/freshclam.conf
+    if [ ! -f /var/lib/clamav/main.cvd ] && [ ! -f /var/lib/clamav/main.cld ]; then
+      freshclam --foreground --stdout --config-file="$conf"
+    fi
+    freshclam --checks=12 --daemon --foreground --stdout --config-file="$conf" &
+    clamd --foreground &
+    wait
   signature-health.sh: |
     #!/bin/sh
     set -eu

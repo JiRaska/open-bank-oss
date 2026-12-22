@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.3](https://github.com/JiRaska/open-bank-oss/compare/anacredit-service-v0.11.2...anacredit-service-v0.11.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **lending:** emit loan.stage_changed eventType and close trace and Pact evidence gaps ([#19034](https://github.com/JiRaska/open-bank-oss/issues/19034)) ([ca08969](https://github.com/JiRaska/open-bank-oss/commit/ca089694441c62b57a52c89030dfcd420dfa50be))
+
 ## [0.11.2](https://github.com/JiRaska/open-bank-oss/compare/anacredit-service-v0.11.1...anacredit-service-v0.11.2) (2026-12-15)
 
 

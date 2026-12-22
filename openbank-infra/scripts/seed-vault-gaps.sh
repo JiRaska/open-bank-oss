@@ -38,7 +38,7 @@ REALM_JSON="$REPO_ROOT/openbank-infra/gitops/components/keycloak/customers-realm
 [[ -f "$REALM_JSON" ]] || { echo "ERROR: $REALM_JSON not found" >&2; exit 1; }
 
 vault_kv_put() { # key prop=value... (values passed on stdin-safe argv)
-  kubectl -n vault exec -i openbao-0 -- env VAULT_TOKEN="$VAULT_TOKEN" VAULT_ADDR=http://127.0.0.1:8200 \
+  kubectl -n vault exec -i openbao-0 -- env VAULT_TOKEN="$VAULT_TOKEN" VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/openbao/tls/ca.crt \
     vault kv put "$@" >/dev/null
 }
 
@@ -49,7 +49,7 @@ echo "      which is exactly the duplication the convention removed — writing 
 echo "      recreate an entry no ExternalSecret reads, for the next rotation to miss."
 
 echo "[2/5] openbank/keycloak-customers-realm-import (realm template JSON)"
-kubectl -n vault exec -i openbao-0 -- env VAULT_TOKEN="$VAULT_TOKEN" VAULT_ADDR=http://127.0.0.1:8200 \
+kubectl -n vault exec -i openbao-0 -- env VAULT_TOKEN="$VAULT_TOKEN" VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/openbao/tls/ca.crt \
   vault kv put openbank/keycloak-customers-realm-import openbank-customers-realm.json=- < "$REALM_JSON" >/dev/null
 
 echo "[3/5] openbank/glitchtip (SECRET_KEY + fresh Grafana API token)"
@@ -80,7 +80,7 @@ echo "[5/5] openbank/pact-broker (broker basic-auth: write + read-only creds)"
 # Idempotent: generate once and reuse. Re-running this script must NOT rotate the
 # creds out from under CI, which presents the write creds to the broker as GitHub
 # Actions secrets/vars (set in PR3). Only seed when the path is empty.
-PB_EXISTING="$(kubectl -n vault exec -i openbao-0 -- env VAULT_TOKEN="$VAULT_TOKEN" VAULT_ADDR=http://127.0.0.1:8200 \
+PB_EXISTING="$(kubectl -n vault exec -i openbao-0 -- env VAULT_TOKEN="$VAULT_TOKEN" VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/openbao/tls/ca.crt \
   vault kv get -field=password openbank/pact-broker 2>/dev/null || true)"
 if [[ -n "$PB_EXISTING" ]]; then
   echo "    already seeded — leaving creds unchanged"

@@ -18,7 +18,10 @@ spec:
   source:
     repoURL: https://prometheus-community.github.io/helm-charts
     chart: prometheus-blackbox-exporter
-    targetRevision: 11.19.1
+    # 12.1.1 ships blackbox-exporter v0.30.0. v0.28.0 still carries Critical
+    # CVE-2025-68121 and CVE-2026-33186. Chart 12 also applies the restricted
+    # Pod Security defaults; the probe modules and ServiceMonitor stay as set below.
+    targetRevision: 12.1.1
     helm:
       valuesObject:
         fullnameOverride: blackbox-exporter
@@ -126,6 +129,25 @@ spec:
                 valid_status_codes: [200, 301, 302, 401, 403, 404]
                 follow_redirects: true
                 preferred_ip_protocol: ip4
+            # #18710: the OpenBao listener cert as SERVED (8200 + 8203). OpenBao reads it only at
+            # start/SIGHUP, so the cert-manager Secret's expiry says nothing about what clients
+            # are handed. The probe exists to read probe_ssl_earliest_cert_expiry off the live
+            # handshake, not to judge trust: the observability namespace holds no openbank-ca
+            # bundle (no trust-manager), so verification is skipped and the expiry is read from
+            # the peer certificate. /v1/sys/health answers 429/472/473/501/503 for standby, DR,
+            # perf-standby, uninitialised and sealed: all still prove the TLS leg is up.
+            https_openbao_cert:
+              prober: http
+              timeout: 10s
+              http:
+                method: GET
+                valid_status_codes: [200, 429, 472, 473, 501, 503]
+                follow_redirects: false
+                fail_if_not_ssl: true
+                preferred_ip_protocol: ip4
+                tls_config:
+                  insecure_skip_verify: true
+                  min_version: TLS13
             # STRICT OIDC-discovery module. `http_app` above accepts 404, so probing
             # Keycloak's apex with it proves only "nginx answered" — it stayed GREEN
             # through a total Keycloak outage that broke all admin-ui login, because a

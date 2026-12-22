@@ -89,13 +89,6 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-      ports:
-        - protocol: TCP
-          port: 8103
-    - from:
-        - namespaceSelector:
-            matchLabels:
               kubernetes.io/metadata.name: envoy-gateway-system
       ports:
         - protocol: TCP

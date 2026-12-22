@@ -5,6 +5,8 @@
 package com.openbank.finrep.application.port.out
 
 import com.openbank.finrep.domain.model.SubmissionAttempt
+import com.openbank.finrep.domain.model.SubmissionHistoryCursor
+import com.openbank.finrep.domain.model.SubmissionHistoryFilter
 import com.openbank.finrep.domain.model.SubmissionKey
 import com.openbank.finrep.domain.model.SubmissionState
 import com.openbank.finrep.domain.model.SupervisorySubmission
@@ -19,6 +21,8 @@ data class SupervisoryReturnPackage(
     val reportingFrameworkVersion: String,
     val taxonomyVersion: String,
     val packageHash: String,
+    /** The frozen figures the approver attested — what a live transport renders and sends. */
+    val content: String,
 )
 
 data class TransportResult(val outcome: TransportOutcome, val reference: String? = null, val detail: String? = null)
@@ -35,12 +39,30 @@ interface SupervisoryReturnTransport {
     suspend fun transmit(pkg: SupervisoryReturnPackage): TransportResult
 }
 
+/** Read side of the register: kept apart from the write repository, which owns the lifecycle. */
+interface SupervisorySubmissionHistoryRepository {
+    /** Newest-created first, strictly after [after] when given. */
+    suspend fun history(
+        filter: SubmissionHistoryFilter,
+        after: SubmissionHistoryCursor?,
+        limit: Int,
+    ): List<SupervisorySubmission>
+}
+
 interface SupervisorySubmissionRepository {
     suspend fun findById(id: UUID): SupervisorySubmission?
 
     suspend fun findByKey(key: SubmissionKey): SupervisorySubmission?
 
     suspend fun list(templateId: String?): List<SupervisorySubmission>
+
+    /**
+     * Conditional state change: writes [next] only while the stored row still has [from]'s state,
+     * package hash and last validation failure (row locked FOR UPDATE). False when a concurrent
+     * request moved it first, so a stale read can never overwrite a newer package, approval or
+     * validation record.
+     */
+    suspend fun transition(from: SupervisorySubmission, next: SupervisorySubmission): Boolean
 
     /** Upsert of the submission row (application-assigned id). */
     suspend fun save(submission: SupervisorySubmission): SupervisorySubmission

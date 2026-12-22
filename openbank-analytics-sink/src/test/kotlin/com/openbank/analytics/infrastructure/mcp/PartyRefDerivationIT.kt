@@ -40,7 +40,7 @@ import java.util.UUID
  * Sabotage this test must catch: drop the tombstone read in VaultPartyRefDeriver (step 5 would
  * re-create a key); make `deriveExisting` create keys (step 0 would leave one behind).
  *
- * Image: `OB_IT_OPENBAO_IMAGE`, default `quay.io/openbao/openbao:2.7.1` (the gitops pin).
+ * Image: `OB_IT_OPENBAO_IMAGE`, default `quay.io/openbao/openbao:2.7.3` (the gitops pin).
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -53,7 +53,7 @@ class PartyRefDerivationIT {
         @Container
         @JvmStatic
         private val bao: KGenericContainer =
-            KGenericContainer(System.getenv("OB_IT_OPENBAO_IMAGE") ?: "quay.io/openbao/openbao:2.7.1")
+            KGenericContainer(System.getenv("OB_IT_OPENBAO_IMAGE") ?: "quay.io/openbao/openbao:2.7.3")
                 .withCreateContainerCmdModifier { it.withEntrypoint("bao") }
                 .withCommand("server", "-dev", "-dev-root-token-id=$ROOT", "-dev-listen-address=0.0.0.0:8200")
                 .withExposedPorts(8200)

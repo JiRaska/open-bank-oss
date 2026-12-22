@@ -39,13 +39,11 @@ loaded — and 53 files went on declaring the musl base. Nothing broke, which is
 problem: a wrong FROM here is exactly the "reads as authoritative while being
 fiction" failure #3016 exists to prevent.
 
-Deleting the FROM instead would be worse, and that is not obvious. These files are
-NOT read only by the deploy pipeline: `openbank-admin-ui/scripts/generate-cluster-topology.mjs`
-parses `openbank-ledger-service/Dockerfile` for `imageFacts()` and renders the base
-image into the /docs/cluster dossier (ADR-0081). With no FROM to parse it falls back
-to a HARDCODED `eclipse-temurin:25-jre-alpine` literal — i.e. removing the second
-copy would resurrect the fiction in the UI rather than retire it. So: keep the FROM,
-and make it impossible for it to disagree.
+Deleting the FROM instead would be worse, and that is not obvious. These files
+are declaration-only, so a wrong FROM here is fiction that nothing builds. The
+/docs/cluster dossier now derives the runtime base from `Dockerfile.deploy`
+(`openbank-admin-ui/scripts/generate-cluster-topology.mjs`), not from these
+stubs. Keep the FROM, and make it impossible for it to disagree.
 
 Rules 1 and 2 assume the file describes a Quarkus service deployed by that pipeline.
 Three `openbank-*/` directories are not that, and for them a build stage is the
@@ -170,7 +168,7 @@ def check_fleet_bases(root: pathlib.Path) -> list[str]:
                 f"{path.relative_to(root)}: FROM {found[0]} does not match "
                 f"{DEPLOY_RECIPE}, which declares FROM {expected}. Nothing builds this "
                 f"file, so a stale base breaks nothing and says the wrong thing forever "
-                f"(#3354) — and admin-ui's cluster dossier renders it. Copy the line.")
+                f"(#3354). Copy the line.")
     return problems
 
 

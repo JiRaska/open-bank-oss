@@ -1,0 +1,319 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-openbank-production-dora
+  namespace: observability
+  labels:
+    grafana_dashboard: '1'
+    app.kubernetes.io/part-of: observability
+data:
+  openbank-production-dora.json: |
+    {
+      "id": null,
+      "uid": "openbank-production-dora",
+      "title": "OpenBank — Production DORA",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "5m",
+      "tags": [
+        "openbank",
+        "dora",
+        "production"
+      ],
+      "time": {
+        "from": "now-14d",
+        "to": "now"
+      },
+      "timepicker": {},
+      "timezone": "browser",
+      "templating": {
+        "list": [
+          {
+            "current": {
+              "selected": false,
+              "text": "clickhouse",
+              "value": "clickhouse"
+            },
+            "hide": 0,
+            "includeAll": false,
+            "multi": false,
+            "name": "ds_clickhouse",
+            "options": [],
+            "query": "grafana-clickhouse-datasource",
+            "refresh": 1,
+            "type": "datasource",
+            "label": "ClickHouse"
+          }
+        ]
+      },
+      "annotations": {
+        "list": []
+      },
+      "panels": [
+        {
+          "id": 1,
+          "type": "text",
+          "title": "From production evidence to decisions",
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 24,
+            "h": 6
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "### How fast do we deliver, and how safely?\nRead deployment frequency and lead time together, then check whether failures or rework are rising. Compare a service with its own baseline as delivery practices change.\n\n**Evidence required:** a customer-facing production rollout with a stable deployment ID and artifact digest. A blank chart means the required observations are unavailable. A missing day is not an observed zero. [Trace earlier delivery stages](/tools/grafana/d/openbank-cid) · [DORA metric definitions](https://dora.dev/guides/dora-metrics/)."
+          }
+        },
+        {
+          "id": 2,
+          "type": "timeseries",
+          "title": "Production deployment frequency",
+          "gridPos": {
+            "x": 0,
+            "y": 6,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "refId": "A",
+              "editorType": "sql",
+              "format": 1,
+              "rawSql": "SELECT toStartOfDay(exposed_at) AS time, service, count() AS value FROM openbank_analytics.production_delivery_evidence FINAL WHERE $__timeFilter(exposed_at) AND artifact_digest != '' AND rollout_evidence_ref != '' GROUP BY time, service ORDER BY time, service"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              },
+              "unit": "none"
+            },
+            "overrides": []
+          },
+          "description": "Customer-facing production deployments per day, by service."
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "Change lead time (p50)",
+          "gridPos": {
+            "x": 12,
+            "y": 6,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "refId": "A",
+              "editorType": "sql",
+              "format": 1,
+              "rawSql": "SELECT toStartOfDay(first_healthy) AS time, service, quantile(0.5)(dateDiff('second', committed, first_healthy)) AS value FROM (SELECT service, change.1 AS commit_sha, min(change.2) AS committed, min(healthy_at) AS first_healthy FROM openbank_analytics.production_delivery_evidence FINAL ARRAY JOIN change_timestamps AS change WHERE changes_complete AND healthy_at >= exposed_at AND change.2 <= healthy_at AND change.1 != '' AND artifact_digest != '' AND rollout_evidence_ref != '' GROUP BY service, commit_sha) WHERE $__timeFilter(first_healthy) GROUP BY time, service ORDER BY time, service"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              },
+              "unit": "s"
+            },
+            "overrides": []
+          },
+          "description": "Commit to first healthy production rollout. Counts each attributed commit once per service."
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "Change failure rate",
+          "gridPos": {
+            "x": 0,
+            "y": 14,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "refId": "A",
+              "editorType": "sql",
+              "format": 1,
+              "rawSql": "SELECT toStartOfDay(exposed_at) AS time, service, if(countIf(isNull(failed)) = 0, countIf(failed = true) / count(), NULL) AS value FROM openbank_analytics.production_delivery_evidence FINAL WHERE $__timeFilter(exposed_at) AND artifact_digest != '' AND rollout_evidence_ref != '' GROUP BY time, service ORDER BY time, service"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              },
+              "unit": "percentunit"
+            },
+            "overrides": []
+          },
+          "description": "Share of deployments that caused impairment and required intervention. Requires classified outcomes for the whole service/day."
+        },
+        {
+          "id": 5,
+          "type": "timeseries",
+          "title": "Failed deployment recovery time (p50)",
+          "gridPos": {
+            "x": 12,
+            "y": 14,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "refId": "A",
+              "editorType": "sql",
+              "format": 1,
+              "rawSql": "SELECT toStartOfDay(exposed_at) AS time, service, quantileOrNullIf(0.5)(dateDiff('second', impaired_at, recovered_at), failed = true AND incident_evidence_ref != '' AND impaired_at >= exposed_at AND recovered_at >= impaired_at) AS value FROM openbank_analytics.production_delivery_evidence FINAL WHERE $__timeFilter(exposed_at) AND artifact_digest != '' AND rollout_evidence_ref != '' GROUP BY time, service ORDER BY time, service"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              },
+              "unit": "s"
+            },
+            "overrides": []
+          },
+          "description": "Time from linked customer impairment to confirmed recovery. Open or unlinked incidents are excluded and visible in Evidence coverage."
+        },
+        {
+          "id": 6,
+          "type": "timeseries",
+          "title": "Deployment rework rate",
+          "gridPos": {
+            "x": 0,
+            "y": 22,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "refId": "A",
+              "editorType": "sql",
+              "format": 1,
+              "rawSql": "SELECT toStartOfDay(exposed_at) AS time, service, if(countIf(isNull(rework)) = 0, countIf(rework = true) / count(), NULL) AS value FROM openbank_analytics.production_delivery_evidence FINAL WHERE $__timeFilter(exposed_at) AND artifact_digest != '' AND rollout_evidence_ref != '' GROUP BY time, service ORDER BY time, service"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              },
+              "unit": "percentunit"
+            },
+            "overrides": []
+          },
+          "description": "Share of unplanned production deployments done to remediate a customer-facing incident. Requires classified outcomes for the whole service/day."
+        },
+        {
+          "id": 7,
+          "type": "table",
+          "title": "Evidence coverage",
+          "gridPos": {
+            "x": 12,
+            "y": 22,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "refId": "A",
+              "editorType": "sql",
+              "format": 2,
+              "rawSql": "SELECT service, count() AS deployments, countIf(changes_complete AND healthy_at >= exposed_at) AS attributed, countIf(isNotNull(failed)) AS failure_classified, countIf(isNotNull(rework)) AS rework_classified, countIf(failed = true) AS failed_deployments, countIf(failed = true AND incident_evidence_ref != '' AND impaired_at >= exposed_at AND recovered_at >= impaired_at) AS recovery_linked FROM openbank_analytics.production_delivery_evidence FINAL WHERE $__timeFilter(exposed_at) AND artifact_digest != '' AND rollout_evidence_ref != '' GROUP BY service ORDER BY service"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "noValue": "No events recorded"
+            },
+            "overrides": []
+          },
+          "description": "Counts by service for the selected window. Compare classified and linked rows with deployments before interpreting the charts."
+        }
+      ],
+      "description": "Service-level delivery outcomes from reconciled production evidence."
+    }

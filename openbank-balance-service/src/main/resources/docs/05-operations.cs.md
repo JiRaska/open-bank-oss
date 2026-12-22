@@ -10,6 +10,8 @@ docker compose -f openbank-infra/docker-compose.yml build balance-service
 docker compose -f openbank-infra/docker-compose.yml up -d balance-service
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 ## Endpointy
 
 | Path | Port | Účel |
@@ -62,6 +64,21 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
    - dva karty terminals zároveň → expected, klient retry
    - bot fraud testing → kontaktuj fraud-detection
 3. Mitigace: rozšiř retry s exponential backoff v transaction-service consumeru
+
+### Souběžné zakládání rezervací
+
+Nové rezervace pro stejný účet a měnu čekají na zámek stejného řádku zůstatku
+v PostgreSQL. Po získání zámku služba znovu ověří referenci rezervace a posoudí
+krytí podle aktuálního zůstatku k datu valuty. Opakování požadavku se stejným
+účtem, měnou a referencí vrátí původní ID rezervace bez další blokace prostředků.
+Nová rezervace a událost `HOLD_PLACED` v outboxu se zapisují v jedné transakci.
+Požadavky s různými referencemi nadále vyžadují dostatečné krytí.
+
+Při nárůstu latence zakládání rezervací porovnejte čekání na zámky v PostgreSQL
+s latencí rezervací za stejné období. Pokud klientovi vyprší čas před doručením
+ID rezervace, zopakujte požadavek s původní referencí. Návrat k předchozímu
+obrazu služby nevyžaduje migraci schématu. Stávající rezervace a záznamy
+v outboxu zůstávají uložené.
 
 ### Booked vs ledger divergence
 

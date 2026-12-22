@@ -16,7 +16,7 @@ what, and no review happened before the change.
 | Object | Purpose |
 |---|---|
 | policy `openbao-config-admin` | manage ACL policies and `auth/oidc/role/*`; **no** secret paths, no auth-method changes, no unseal/rekey/root |
-| policy `openbank-sso-writer` | create/update/read on the realm-import DR blobs, `keycloak/*`, `delegation-disclosure-service` |
+| policy `openbank-sso-writer` | create/update/read on the realm-import DR blobs, `keycloak/*`, `delegation-disclosure-service`; create/update only on the dedicated `gitops-argocd-readonly` entry |
 | oidc role `openbao-config-admin` | the operator's Keycloak SSO login; one subject; 15-minute token |
 | oidc role `openbank-sso-writer` | same subject; 15-minute token with `openbank-sso-writer` |
 
@@ -34,7 +34,8 @@ can write policies and OIDC roles:
 ```sh
 cd openbank-infra/aws/envs/sandbox-openbao
 kubectl -n vault port-forward svc/openbao-active 8200:8200 &
-export BAO_ADDR=http://127.0.0.1:8200 VAULT_ADDR=$BAO_ADDR AWS_PROFILE=openbank
+kubectl -n vault get secret openbao-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/openbao-ca.crt
+export BAO_ADDR=https://127.0.0.1:8200 VAULT_ADDR=$BAO_ADDR BAO_CACERT=/tmp/openbao-ca.crt VAULT_CACERT=/tmp/openbao-ca.crt AWS_PROFILE=openbank
 export TF_VAR_operator_subject=<your Keycloak user id>   # the `sub` claim, a UUID
 bao login                                                # privileged identity; bao prompts
 VAULT_TOKEN="$(bao print token)" tofu init
@@ -48,7 +49,8 @@ Do not revoke the root token: it is the fallback when the SSO break-glass role i
 ```sh
 cd openbank-infra/aws/envs/sandbox-openbao
 kubectl -n vault port-forward svc/openbao-active 8200:8200 &
-export BAO_ADDR=http://127.0.0.1:8200 VAULT_ADDR=$BAO_ADDR AWS_PROFILE=openbank TF_VAR_operator_subject=<uuid>
+kubectl -n vault get secret openbao-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/openbao-ca.crt
+export BAO_ADDR=https://127.0.0.1:8200 VAULT_ADDR=$BAO_ADDR BAO_CACERT=/tmp/openbao-ca.crt VAULT_CACERT=/tmp/openbao-ca.crt AWS_PROFILE=openbank TF_VAR_operator_subject=<uuid>
 bao login -method=oidc role=openbao-config-admin         # browser SSO, 15-minute token
 VAULT_TOKEN="$(bao print token)" tofu plan
 VAULT_TOKEN="$(bao print token)" tofu apply
@@ -90,16 +92,66 @@ by hand. Reconcile it here, not there.
 The StatefulSet uses `updateStrategy: OnDelete`. An ArgoCD sync changes the spec, but the pod keeps
 running the old binary until someone deletes it. That deletion is the controlled step.
 
-1. **Snapshot first.** Log in with your own SSO identity and take a snapshot:
-   `bao operator raft snapshot save openbao-$(date -u +%Y%m%dT%H%M%SZ).snap`.
-   If that returns 403, use the privileged identity from Bootstrap. Keep the file off the cluster.
-   It is encrypted by the barrier, and only the same KMS key can unseal it.
+1. **Snapshot first**, and check it: see *Take and check a snapshot* below.
 2. **Merge, let ArgoCD sync, then roll:** `kubectl -n vault delete pod openbao-0`. KMS auto-unseal
    brings the new pod up unsealed. Expect a short outage for the single replica.
 3. **Verify:** `bao status` must show the new `Version`, `Sealed false`, `Seal Type awskms`.
    Then run the checks under *Verify by effect* and `tofu plan` (no changes).
-4. **Rollback:** revert the PR, sync, and delete the pod again. If the old binary cannot read the
-   data, run `bao operator raft snapshot restore -force <file>`.
+4. **If it goes wrong, roll forward.** Fix the configuration or move to a newer patch release. Do
+   not swap the old binary back as a quick fix: see *Going back to an older version*.
+
+### Take and check a snapshot
+
+Use the TLS listener on **8203**. It answers before and after the restart that turns 8200 into TLS;
+`https://127.0.0.1:8200` fails against a pod that still serves 8200 in plaintext.
+
+```sh
+umask 077
+SNAPDIR="$(mktemp -d)"    # private directory, outside any git checkout
+kubectl -n vault get secret openbao-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/openbao-ca.crt
+kubectl -n vault port-forward svc/openbao 8203:8203 & PF=$!
+sleep 3
+export BAO_ADDR=https://127.0.0.1:8203 BAO_CACERT=/tmp/openbao-ca.crt
+bao login -method=oidc role=openbao-config-admin
+bao operator raft snapshot save "$SNAPDIR/openbao.snap" && echo saved
+kill "$PF"
+```
+
+If the save returns 403, use the privileged identity from *Bootstrap*. Then check the file. `bao` has
+no `inspect` command, but the snapshot is a gzipped tar that carries its own checksums:
+
+```sh
+test -s "$SNAPDIR/openbao.snap" && ls -l "$SNAPDIR/openbao.snap"   # not empty, mode -rw-------
+mkdir "$SNAPDIR/check" && tar -xzf "$SNAPDIR/openbao.snap" -C "$SNAPDIR/check"
+(cd "$SNAPDIR/check" && shasum -a 256 -c SHA256SUMS)               # state.bin: OK, meta.json: OK
+rm -rf "$SNAPDIR/check"
+```
+
+Stop if any line fails. This proves the file is complete, not that a restore works; only a restore
+into a separate test server proves that.
+
+**Treat the snapshot as secret material.** It holds every secret, encrypted by the barrier, and only
+the same KMS key can open it. Keep it in the private directory, off the cluster and out of any
+repository, ticket or chat. When the rollout is verified and you no longer need a way back, remove
+it: `rm -rf "$SNAPDIR"`.
+
+### Going back to an older version
+
+Upstream gives no backward-compatibility guarantee for the data store. Replacing the new binary with
+the old one "will not cleanly downgrade OpenBao"; the data store has to be rolled back as well
+([Upgrading OpenBao](https://openbao.org/docs/guides/upgrade/)). So reverting the version PR and
+deleting the pod is not a safe rollback, even when the old binary happens to start.
+
+`bao operator raft snapshot restore` needs a running, initialised, unsealed server
+([raft commands](https://openbao.org/docs/commands/operator/raft/)). If the old binary cannot start
+on the newer data, there is no server to restore into. A way back would then need a new, empty data
+volume and a newly initialised server on the old version before the snapshot could be restored.
+Upstream does not document that sequence for a single node with KMS auto-unseal, and it has not been
+tested here. Everything written after the snapshot would be lost, including rotated credentials.
+
+**Roll forward is therefore the default.** Treat a downgrade as a separate recovery operation: rehearse
+it on a separate test server first, keep the existing data volume untouched, and get the owner's
+decision before starting.
 
 **Since 2.7 the `awskms` seal is not built in.** It is the `plugin "kms" "awskms"` stanza in
 `gitops/apps/openbao.yaml`. Without that stanza the server exits at startup with
@@ -132,7 +184,8 @@ TLS-only listener on **8203** (`gitops/apps/openbao.yaml`). Its certificate is
 `openbank-ca`. Each service trusts only that CA for this leg
 (`*_OPENBAO_CA_FILE` → a mounted `ca.crt`). Since #18710 every in-cluster client — ESO's two
 ClusterSecretStores, the rotation and PKI CronJobs, document-service, card-issuance and admin-ui —
-uses 8203 as well; the plaintext 8200 listener is retired in the follow-up change once they are deployed. The StatefulSet is `OnDelete`: the new listener exists only after the
+uses 8203 as well, and since #18710 phase 2 the 8200 listener is TLS too (see *TLS listeners*
+below). The StatefulSet is `OnDelete`: a listener change exists only after the
 controlled pod restart (see *Upgrading the server*). Confirm the certificate is issued first:
 `kubectl -n vault get certificate openbao-tls` must be `Ready=True`. Otherwise the restarted pod
 waits in `ContainerCreating` for the Secret.
@@ -165,6 +218,94 @@ the Account role before promoting the Account rollout. Account uses the `openban
 already mounted for its internal TLS listener. The opening decision stays in shadow while
 `openbank_product_shadow_compared_total{consumer="account"}` and the corresponding divergence
 and non-comparable counters establish evidence for ADR-0352 §9.
+
+## TLS listeners (#18710 phase 2)
+
+Both API listeners are TLS: **8200** (the chart's default port, also `BAO_ADDR` inside the pod)
+and **8203**. They serve the same certificate, Secret `vault/openbao-tls` (90 days, renewed 30
+days before expiry), with `tls_min_version = "tls13"` and
+`tls_key_exchange_preferences = ["X25519MLKEM768", "X25519", "CurveP256"]`. Every client is Go,
+Java 25 or Node 22, so TLS 1.3 costs no client. `global.tlsDisable: false` moves
+`BAO_ADDR`/`BAO_API_ADDR` and the Service port names (`https`, `https-rep`) to TLS. The readiness
+probe follows `BAO_ADDR`; it runs `bao status -tls-skip-verify`, so it does not check the
+certificate. No liveness probe is configured. The cluster port 8201 always was TLS and is unchanged; so are raft storage and KMS unseal.
+Inside the pod `BAO_CACERT=/openbao/tls/ca.crt` is set, so `kubectl exec openbao-0 -- bao status`
+verifies the listener against its issuer (the cert carries `localhost` and `127.0.0.1` SANs).
+
+The local `docker-compose` dev server stays `http://127.0.0.1:8200`: it is `-dev` mode on the
+developer's machine, never crosses a network, and holds no real secret (the `openbao-tls-only`
+gate scopes localhost out on purpose).
+
+**Certificate reload.** OpenBao reads the listener cert only at start and on `SIGHUP`. The
+`tls-reloader` sidecar in `openbao-0` hashes the mounted cert every 60 s and sends `SIGHUP` to
+`bao` when cert-manager renews it, so no restart is needed for a renewal. It logs every reload
+(`kubectl -n vault logs openbao-0 -c tls-reloader`). The served cert is measured independently:
+the `openbao-served-cert` blackbox Probe reads `probe_ssl_earliest_cert_expiry` from both
+listeners, and `prometheus-rules-openbao-tls.yaml` alerts when it is inside 21 days
+(`OpenBaoServedCertExpiring`), inside 7 days (`...Critical`), older than the Secret's cert
+(`OpenBaoServedCertStale`), unreachable, or absent.
+
+**Manual reload** (when an alert fires and the sidecar did not act):
+
+```sh
+kubectl -n vault exec openbao-0 -c openbao -- pkill -HUP -o -x bao
+kubectl -n vault logs openbao-0 -c openbao --since=2m | grep -i -E 'reload|certificate'
+```
+
+**One restart can apply two changes.** OpenBao 2.7.3 (#19196) merged before this change, and the
+StatefulSet is `OnDelete`. If `openbao-0` has not been restarted since #19196 synced, the single
+restart below applies both the 2.7.1 → 2.7.3 upgrade and TLS on 8200. Check what runs now with
+`kubectl -n vault exec openbao-0 -c openbao -- bao version`. If you want to tell a version problem
+from a TLS problem, restart once on 2.7.3 before merging phase 2.
+
+The upstream 2.7.2 and 2.7.3 release notes list no raft storage format change, no migration step
+and no change to the `awskms` seal or its plugin, which stays at its pinned digest. Two entries are
+worth knowing: auth mounts *created* on 2.7.3 get case-sensitive aliases by default, and raft
+snapshot save/restore no longer fails silently when redirected to the active node.
+
+**Rollout of phase 2** (one controlled restart; the StatefulSet is `OnDelete`):
+
+1. Before merging: `kubectl -n vault get certificate openbao-tls` is `Ready=True`, and no
+   workload addresses `:8200` (`kubectl get pods,cronjobs -A -o yaml | grep -c 'vault.svc:8200'`
+   is 0; phase 1 already moved them to 8203).
+2. Take a raft snapshot and check it (*Take and check a snapshot* above). It goes through 8203, so it
+   works while 8200 is still plaintext. After ArgoCD syncs `openbao` (the pod spec changes, the
+   running pod does not), restart it: `kubectl -n vault delete pod openbao-0`. KMS auto-unseal
+   brings it back unsealed; ESO and the services retry through the short gap.
+3. Verify, with a new port-forward:
+
+```sh
+kubectl -n vault get secret openbao-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/openbao-ca.crt
+kubectl -n vault get pod openbao-0                       # 2/2 Running, Ready
+kubectl -n vault exec openbao-0 -c openbao -- bao status  # Version 2.7.3, Sealed false, over https with CA verify
+kubectl -n vault logs openbao-0 -c tls-reloader | head -1  # "tls-reloader: watching ..."
+kubectl -n vault port-forward svc/openbao 8200:8200 8203:8203 &
+for p in 8200 8203; do
+  openssl s_client -connect 127.0.0.1:$p -CAfile /tmp/openbao-ca.crt -tls1_3 </dev/null 2>/dev/null \
+    | grep -E 'Verify return code|Protocol|Negotiated|group'
+  curl -sS --cacert /tmp/openbao-ca.crt https://127.0.0.1:$p/v1/sys/health
+done
+curl -sS http://127.0.0.1:8200/v1/sys/health   # must FAIL: plaintext is gone (client sent HTTP to an HTTPS server)
+openssl s_client -connect 127.0.0.1:8200 -tls1_2 </dev/null   # must FAIL: TLS 1.2 refused
+kubectl get clustersecretstore                           # all Ready
+```
+
+   Within one probe interval (5 min) `probe_ssl_earliest_cert_expiry{job="openbao-served-cert"}`
+   has two series, one per listener.
+4. Reload drill (optional, proves the sidecar by effect): `cmctl renew -n vault openbao-tls`,
+   wait for the Secret to change, then within ~2 minutes (kubelet Secret sync + 60 s poll) the
+   sidecar logs `sent SIGHUP` and the served `notAfter` (the `openssl s_client` above with
+   `| openssl x509 -noout -enddate`) matches the Secret's.
+
+**Rollback.** Revert the phase 2 PR; ArgoCD restores the plaintext 8200 listener and removes the
+`tls-reloader` sidecar; then `kubectl -n vault delete pod openbao-0`. **The version does not roll
+back:** the server image comes from #19196, so the pod comes back on 2.7.3. That is intended: the TLS
+rollback changes configuration only and leaves the data alone. Do not revert #19196 with it; see
+*Going back to an older version*. Without the sidecar a renewed certificate again needs a manual
+reload, and 8203 keeps serving it. No in-cluster client uses 8200 since phase 1, so the TLS rollback
+affects only operator port-forwards (use `http://` again). The gate `openbao-tls-only` fails on the
+reverted listener; a rollback that must stay is new declared debt in `KNOWN_PLAINTEXT_LISTENERS`,
+not a silent change.
 
 ## Break-glass and root-token rotation
 

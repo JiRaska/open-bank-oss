@@ -97,6 +97,22 @@ test_other_service_account_may_not_read if {
 		with data.rules as rules_mock
 }
 
+# The bank-ledger file this bundle reuses grants factoring ledger.create and ledger.read. The bank
+# grant FIRES here (asserted, so the denial cannot pass for lack of a reason) and the veto beats it.
+test_factoring_bank_grant_is_vetoed_on_the_company_books if {
+	p := {"type": "HUMAN", "id": "service-account-openbank-factoring", "roles": ["ROLE_API"], "service_account": true, "client_id": "openbank-factoring"}
+	every action in {"ledger.create", "ledger.read"} {
+		"service-factoring-ledger-write" in rest.allowed_reasons with input as {"principal": p, "action": action}
+			with data.rules as rules_mock
+		not rest.allow.allow with input as {"principal": p, "action": action}
+			with data.rules as rules_mock
+	}
+
+	# Control: the caller this instance does admit still passes.
+	rest.allow.allow with input as {"principal": tax_reporting, "action": "ledger.close.inspect"}
+		with data.rules as rules_mock
+}
+
 test_anonymous_denied if {
 	not rest.allow.allow with input as {"principal": {"type": "ANONYMOUS", "roles": []}, "action": "ledger.read"}
 		with data.rules as rules_mock
@@ -258,4 +274,16 @@ test_participation_requires_the_typed_ledger_resource if {
 		not rest.allow.allow with input as {"principal": pension_fund_client, "action": "ledger.close.participate", "resource": resource}
 			with data.rules as rules_mock
 	}
+}
+
+test_verified_billing_cannot_use_the_pension_book if {
+	billing_machine := {
+		"type": "HUMAN",
+		"id": "service-account-openbank-billing",
+		"service_account": true,
+		"client_id": "openbank-billing",
+		"roles": ["ROLE_API"],
+	}
+	not rest.allow.allow with input as {"principal": billing_machine, "action": "ledger.billing.fee"}
+		with data.rules as rules_mock
 }

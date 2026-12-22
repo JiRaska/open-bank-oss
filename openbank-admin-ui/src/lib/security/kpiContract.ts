@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
+const SEVERITIES = ['critical', 'high'] as const
+const OWNERSHIP = ['assigned', 'unassigned', 'unknown'] as const
+type DependabotQueue = { domain: string; severity: typeof SEVERITIES[number]; ownerState: typeof OWNERSHIP[number]; open: number; overdue: number }[]
+
 type Unavailable = { available: false; reason: string }
 export type SecurityKpis = {
   generatedAt: string
@@ -8,7 +12,7 @@ export type SecurityKpis = {
   credentials: Unavailable | { available: true; totalSecrets: number; staticSecrets: number; withDeadline: number; overdue: number; undeclared: number; overdueFound: boolean }
   fuzz: Unavailable | { available: true; inScope: number; tested: number; coveragePct: number; totalExercised: number; excludedCount: number; runDate: string; totalNotRun: number | null; authBlockedServices: number | null }
   threatModels: Unavailable | { available: true; moneyPathTotal: number; withModel: number; staleCount: number; oldestDays: number }
-  mttr: Unavailable | { available: true; fixedCount: number; medianFixDays: number | null; openCount: number; oldestOpenDays: number }
+  mttr: Unavailable | { available: true; fixedCount: number; medianFixDays: number | null; openCount: number; oldestOpenDays: number; queue?: DependabotQueue }
 }
 
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
@@ -22,6 +26,25 @@ function integer(value: unknown, max = Number.MAX_SAFE_INTEGER): number {
   if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > max) throw new Error('Invalid count')
   return value as number
 }
+function parseDependabotQueue(value: unknown): DependabotQueue {
+  if (!Array.isArray(value) || value.length > 256) throw new Error('Invalid Dependabot queue')
+  const seen = new Set<string>()
+  return value.map(value => {
+    const row = object(value)
+    const domain = row.domain
+    const severity = SEVERITIES.find(candidate => candidate === row.severity)
+    const ownerState = OWNERSHIP.find(candidate => candidate === row.ownerState)
+    if (typeof domain !== 'string' || !/^[a-z0-9-]{1,32}$/.test(domain) || !severity || !ownerState) {
+      throw new Error('Invalid Dependabot queue group')
+    }
+    const group = `${domain}/${severity}/${ownerState}`
+    if (seen.has(group)) throw new Error('Duplicate Dependabot queue group')
+    seen.add(group)
+    const open = integer(row.open)
+    return { domain, severity, ownerState, open, overdue: integer(row.overdue, open) }
+  })
+}
+
 function percent(value: unknown): number { return integer(value, 100) }
 function bool(value: unknown): boolean {
   if (typeof value !== 'boolean') throw new Error('Invalid boolean')
@@ -91,7 +114,8 @@ export function parseSecurityKpis(value: unknown): SecurityKpis {
     if (mttrRaw.available !== true) throw new Error('Invalid MTTR availability')
     const median = mttrRaw.medianFixDays
     if (median !== null && (typeof median !== 'number' || !Number.isFinite(median) || median < 0)) throw new Error('Invalid median fix time')
-    return { available: true as const, fixedCount: integer(mttrRaw.fixedCount), medianFixDays: median as number | null, openCount: integer(mttrRaw.openCount), oldestOpenDays: integer(mttrRaw.oldestOpenDays) }
+    const queue = mttrRaw.queue === undefined ? undefined : parseDependabotQueue(mttrRaw.queue)
+    return { queue, available: true as const, fixedCount: integer(mttrRaw.fixedCount), medianFixDays: median as number | null, openCount: integer(mttrRaw.openCount), oldestOpenDays: integer(mttrRaw.oldestOpenDays) }
   })()
 
   return { generatedAt: raw.generatedAt, netpol, freshness, credentials, fuzz, threatModels, mttr }

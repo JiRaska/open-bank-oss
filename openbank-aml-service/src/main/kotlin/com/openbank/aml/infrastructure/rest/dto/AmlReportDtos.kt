@@ -76,7 +76,12 @@ data class DraftReportRequest(
     val movements: List<ReportedMovementDto>?,
 )
 
-data class RecordFilingRequest(val filingReference: String?, val filedAt: Instant?, val outcomeCode: String?)
+data class RecordFilingRequest(
+    val filingReference: String?,
+    val filedAt: Instant?,
+    val outcomeCode: String?,
+    val receiptSha256: String? = null,
+)
 
 data class WithdrawReportRequest(val outcomeCode: String?)
 
@@ -95,6 +100,7 @@ data class ReportResponse(
     val filedAt: Instant?,
     val filingRecordedBy: String?,
     val filingRecordedAt: Instant?,
+    val filingReceiptSha256: String?,
     val withdrawnBy: String?,
     val withdrawnAt: Instant?,
     val outcome: OutcomeResponse?,
@@ -116,6 +122,7 @@ fun SuspiciousTransactionReport.toResponse() = ReportResponse(
     filedAt = filedAt,
     filingRecordedBy = filingRecordedBy,
     filingRecordedAt = filingRecordedAt,
+    filingReceiptSha256 = filingReceiptSha256,
     withdrawnBy = withdrawnBy,
     withdrawnAt = withdrawnAt,
     outcome = outcome?.toResponse(),

@@ -47,10 +47,8 @@ spec:
   # ecr-pull-through-rewrite policy: the operator reconciles the running pod's image against
   # spec.imageName, so a mutating webhook would make the pod permanently drift and get
   # recreated every ~10s. Setting the ref HERE avoids that — no mutation, nothing to drift
-  # from. Same tag (18.1) as before, only the registry changes; verified this ref resolves
-  # via the pull-through cache before this PR (previously only 16.14 had ever been pulled
-  # through). Non-money-path, single-instance, low-traffic DB — safe rollout candidate.
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.6
+  # from. Digest-pinned Debian 13 PostgreSQL 18.7 (issue #19442).
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-202612140810-system-trixie@sha256:aa612272d7842711011a266d763111ff0ada3a61b7c040d1e6905654fdd5b0f5
   storage:
     storageClass: gp3
     size: 1Gi

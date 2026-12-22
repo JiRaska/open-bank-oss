@@ -7,7 +7,7 @@
 # that forces the real load path.
 #
 # ONE leg runs: the image the fleet actually ships, built from Dockerfile.deploy with no
-# override. The base is pinned there (#3618/#3629 settled it on eclipse-temurin:25-jre) and
+# override. The base is named there (ADR-0410: openbank-golden-runtime:local) and
 # `verify-image-native-libs.py` refuses a second copy of it, so this workflow must not carry one.
 #
 # WHERE THE NEGATIVE CONTROL WENT. An earlier revision built a second leg on the old alpine base
@@ -18,7 +18,8 @@
 #     "proved" a failure while testing the passing image. A negative control that cannot fail is
 #     worse than none.
 #   - the regression it guarded (going back to musl) is now caught on every push by
-#     verify-image-native-libs.py, which runs `ldd` over the bundled .so INSIDE the pinned base.
+#     verify-image-native-libs.py, which resolves the bundled .so with the ELF loader
+#     INSIDE the deploy image.
 # So this gate answers the narrower question that script cannot: does the serving path actually
 # WORK in the shipped image — native library, model, and ADR-0141 card, through the same
 # companion functions the bean uses.
@@ -32,6 +33,8 @@ on:
     paths:
       - "openbank-fraud-service/**"
       - ".github/workflows/Dockerfile.deploy"
+      - ".github/scripts/build-golden-runtime.sh"
+      - "openbank-infra/docker/golden-runtime/**"
       - ".github/workflows/onnx-serving-smoke.yml"
   workflow_dispatch: {}
 
@@ -83,14 +86,14 @@ jobs:
             -Dquarkus.package.jar.type=fast-jar \
             --console=plain --configure-on-demand
 
-      # Pre-pull the base Dockerfile.deploy pins, so a build error is attributable to the image
-      # rather than to a registry timeout. Read from the file — never hardcoded here.
-      - name: Pull the pinned runtime base
+      # Build the golden runtime Dockerfile.deploy FROMs. The tag is unpublished, so a
+      # docker pull of it would fail; the named context is what the service build consumes.
+      - name: Build the pinned runtime base
         run: |
           set -euo pipefail
           base="$(grep -m1 '^FROM ' .github/workflows/Dockerfile.deploy | awk '{print $2}')"
           echo "runtime base (from Dockerfile.deploy): $base"
-          docker pull "$base"
+          bash .github/scripts/build-golden-runtime.sh --platform linux/amd64 --oci-dir "$RUNNER_TEMP/ob-golden-oci"
 
       # The shipped image, built exactly as the deploy pipeline builds it — no --build-arg,
       # no override. If this fails, the ONNX serving path does not work in what we deploy.
@@ -98,6 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           docker build \
+            --build-context "openbank-golden-runtime:local=oci-layout://${RUNNER_TEMP}/ob-golden-oci/runtime" \
             -f .github/workflows/Dockerfile.deploy \
             -t fraud-smoke \
             "${{ env.SERVICE }}/build"

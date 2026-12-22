@@ -15,6 +15,7 @@ runner has no way to also mint and inspect a token, which is exactly the gap run
 about ("an import that succeeds with a dropped role block prints nothing useful").
 """
 
+import json
 import os
 import pathlib
 import subprocess
@@ -108,6 +109,51 @@ class SuccessfulRender(unittest.TestCase):
                     leftovers, [],
                     f"render-verify script left temp file(s) behind: {leftovers}",
                 )
+
+
+def _fill(node, placeholders: set, value: str):
+    """Substitute placeholders in parsed JSON, where no escaping is involved."""
+    if isinstance(node, dict):
+        return {k: _fill(v, placeholders, value) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_fill(v, placeholders, value) for v in node]
+    if isinstance(node, str):
+        for ph in placeholders:
+            node = node.replace(ph, value)
+    return node
+
+
+class JsonValueIsEscaped(unittest.TestCase):
+    """A placeholder value can itself be JSON (the developer-memory namespaces claim). Raw
+    substitution put its quotes straight into the document and broke it. A fake `docker` captures
+    the render, so this checks the value survives intact, not only that the JSON parses.
+    """
+
+    def test_values_with_quotes_backslashes_and_newlines_survive(self):
+        value = '["a\\b", "c"]\n'
+        for realm, template in REALMS.items():
+            with self.subTest(realm=realm), tempfile.TemporaryDirectory() as tmp_home:
+                captured = pathlib.Path(tmp_home, "captured.json")
+                fake = pathlib.Path(tmp_home, "docker")
+                fake.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "import glob, shutil, sys\n"
+                    "if 'run' in sys.argv:\n"
+                    f"    shutil.copy(glob.glob({tmp_home!r} + '/ob-realm-render.*')[0], {str(captured)!r})\n"
+                    "sys.exit(1)\n"
+                )
+                fake.chmod(0o755)
+                env = dict(os.environ, TMPDIR=tmp_home, KEYCLOAK_TEST_IMAGE="unused",
+                           PATH=f"{tmp_home}{os.pathsep}{os.environ['PATH']}")
+                env.pop("SKIP_IMPORT_TEST", None)
+                env.update({p.strip("_"): value for p in _placeholders(template)})
+                result = subprocess.run([str(SCRIPT), realm], cwd=str(REPO), env=env,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertNotEqual(result.returncode, 0, "a failed boot must never pass")
+                self.assertTrue(captured.exists(), result.stdout + result.stderr)
+
+                self.assertEqual(json.loads(captured.read_text()),
+                                 _fill(json.loads(template.read_text()), _placeholders(template), value))
 
 
 class UnknownRealmRejected(unittest.TestCase):

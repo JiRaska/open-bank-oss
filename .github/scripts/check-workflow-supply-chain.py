@@ -70,7 +70,7 @@ REPIN_ENVIRONMENT = 'deploy-pin-sandbox'
 MAIN_ONLY_GUARD = "github.ref != 'refs/heads/main'"
 
 
-def repin_findings(jobs):
+def repin_findings(jobs, workflow="admin-ui-repin.yml"):
     errors = []
     for job in jobs.values():
         steps = job.get('steps', [])
@@ -83,7 +83,7 @@ def repin_findings(jobs):
         guarded = (MAIN_ONLY_GUARD in str(first.get('if', ''))
                    and re.search(r'(^|\n)\s*exit 1\s*$', first.get('run', ''), re.M) is not None)
         if environment != REPIN_ENVIRONMENT or not guarded:
-            errors.append(f'admin-ui-repin.yml: a job that mints the GitHub App token must declare the '
+            errors.append(f'{workflow}: a job that mints the GitHub App token must declare the '
                           f'{REPIN_ENVIRONMENT} environment and fail first on any ref but main')
     return errors
 
@@ -110,8 +110,14 @@ def findings(name, doc):
             errors.append('workflow_run must reject non-main branches at the trigger')
     if name == 'admin-ui-deploy.yml' and 'build-push' not in jobs:
         errors.append('admin-ui-deploy.yml must keep its build-push job (the deploy pin check is keyed on it)')
-    if name == 'admin-ui-repin.yml':
-        errors.extend(repin_findings(jobs))
+    if name in ('admin-ui-repin.yml', 'platform-repin.yml'):
+        errors.extend(repin_findings(jobs, name))
+    if name == 'platform-images.yml':
+        direct = jobs.get('direct-pin', {})
+        if not direct or not any('publish-deploy-pin.py deploy' in step.get('run', '')
+                                 for step in direct.get('steps', [])):
+            errors.append('platform-images.yml must promote opted-in runtime through the protected pin writer')
+        errors.extend(repin_findings({'direct-pin': direct}, name))
     if name == 'admin-ui-deploy.yml' and 'build-push' in jobs:
         steps = [step for job in jobs.values() for step in job.get('steps', [])]
         # ADR-0358: the pin is written to deploy/sandbox only as a signed App commit; the

@@ -29,3 +29,18 @@ prohibited if {
 	input.action in {"customer.mcp-native-proposals.read", "customer.mcp-native-proposals.decide"}
 	not mcp_native_app_session
 }
+
+# The debtor's own protected-account status (o.s.r. par. 304c) reveals that a person is in
+# enforcement: only the first-party app's own session may read it, never another client or an
+# exchanged/delegated token. The route checks the same, plus the audience and X-Acting-For.
+prohibited if {
+	startswith(input.action, "customer.protectedAccount.")
+	not mcp_native_app_session
+}
+
+# The general customer allowance does not look at the role, so staff and service accounts are
+# refused here too, not only by the route's @RolesAllowed.
+prohibited if {
+	startswith(input.action, "customer.protectedAccount.")
+	not "ROLE_CUSTOMER" in input.principal.roles
+}

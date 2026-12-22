@@ -13,6 +13,8 @@ import com.openbank.flakytest.domain.model.TestCountSample
 import com.openbank.flakytest.domain.model.TestScanSnapshot
 import com.openbank.flakytest.infrastructure.config.FlakyTestHunterConfig
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jboss.logging.Logger
 import java.nio.file.Files
 import java.nio.file.Path
@@ -38,7 +40,8 @@ class TestScanAdapter(private val config: FlakyTestHunterConfig) : TestScanPort 
 
     private val log = Logger.getLogger(TestScanAdapter::class.java)
 
-    override suspend fun scan(): TestScanSnapshot {
+    // Activities resume on a Vert.x event loop; walking and reading the checkout blocks.
+    override suspend fun scan(): TestScanSnapshot = withContext(Dispatchers.IO) {
         val root = Path.of(config.repoRoot())
         log.infof("Scanning fleet-wide Kotlin test sources under %s", root.toAbsolutePath())
 
@@ -50,7 +53,7 @@ class TestScanAdapter(private val config: FlakyTestHunterConfig) : TestScanPort 
         val pactProviderDeclarations = testFiles.flatMap { TestTextScanner.pactProviderDeclarations(root, it) }
         val testCountSamples = TestCountScanner.sample(root, modules, testFiles)
 
-        return TestScanSnapshot(
+        TestScanSnapshot(
             testFilesScanned = testFiles.size,
             runBlockingViolations = runBlockingViolations,
             pactGatedClasses = pactGatedClasses,

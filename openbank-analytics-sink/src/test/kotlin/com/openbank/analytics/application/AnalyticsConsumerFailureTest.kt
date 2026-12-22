@@ -8,8 +8,12 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.AnalyticsSink
 import com.openbank.analytics.application.port.out.DeadLetterRecord
 import com.openbank.analytics.application.port.out.DeadLetterSink
+import com.openbank.analytics.application.port.out.SchemaCatalogSource
 import com.openbank.libs.analytics.AnalyticsEnvelope
+import com.openbank.libs.analytics.SchemaCatalog
+import com.openbank.libs.analytics.SchemaKey
 import com.openbank.libs.messaging.EventRetry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
@@ -144,5 +148,71 @@ class AnalyticsConsumerFailureTest {
         assertThat(sink.written).hasSize(1)
         assertThat(dlq.records).isEmpty()
         assertThat(outcome.acked).isTrue()
+    }
+
+    /**
+     * Every quarantine-and-ack path feeds the dead-letter gauge that `AnalyticsSinkQuarantinedRecords`
+     * alerts on, because none of them reaches the Kafka DLQ. The unknown-schema path used to be missed.
+     */
+    private fun freshnessGauge() = IngestFreshness().also {
+        it.registry = SimpleMeterRegistry()
+        it.clock = Clock.systemUTC()
+        it.bindGauges()
+    }
+
+    @Test
+    fun `an unparseable payload is counted as quarantined`(): Unit = runBlocking {
+        val f = freshnessGauge()
+        val c = consumerWith(FailingSink(0), CapturingDlq()).also { it.freshness = f }
+
+        c.consume(Outcome("{ not json").message)
+
+        assertThat(f.deadLetters()).isEqualTo(1)
+    }
+
+    @Test
+    fun `an unknown schema is quarantined and counted`(): Unit = runBlocking {
+        val f = freshnessGauge()
+        val dlq = CapturingDlq()
+        val governance = SchemaGovernance().apply {
+            catalogSource = object : SchemaCatalogSource {
+                override fun load() = SchemaCatalog(setOf(SchemaKey("other.event", 1)))
+            }
+            strict = true
+            init()
+        }
+        val c = consumerWith(FailingSink(0), dlq).also {
+            it.freshness = f
+            it.schemaGovernance = governance
+        }
+
+        c.consume(Outcome(goodPayload).message)
+
+        assertThat(dlq.records).hasSize(1)
+        assertThat(f.deadLetters()).isEqualTo(1)
+    }
+
+    @Test
+    fun `a party-bearing event without a party is quarantined and counted`(): Unit = runBlocking {
+        val f = freshnessGauge()
+        val dlq = CapturingDlq()
+        val sink = FailingSink(0)
+        val c = consumerWith(sink, dlq).also { it.freshness = f }
+
+        c.consume(Outcome("""{"eventType":"AccountCreated","aggregateId":"a-1","payload":{"status":"OPEN"}}""").message)
+
+        assertThat(dlq.records).hasSize(1)
+        assertThat(f.deadLetters()).isEqualTo(1)
+        assertThat(sink.attempts).isZero()
+    }
+
+    @Test
+    fun `a healthy event is not counted as quarantined`(): Unit = runBlocking {
+        val f = freshnessGauge()
+        val c = consumerWith(FailingSink(0), CapturingDlq()).also { it.freshness = f }
+
+        c.consume(Outcome(goodPayload).message)
+
+        assertThat(f.deadLetters()).isZero()
     }
 }

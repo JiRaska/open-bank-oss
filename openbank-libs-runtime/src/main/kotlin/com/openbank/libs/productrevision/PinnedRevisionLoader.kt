@@ -16,7 +16,21 @@ import java.util.concurrent.ConcurrentHashMap
  * A signed, published revision as a consumer keeps it locally: the IR JSON, the identity the
  * publish path signed (as the catalog reported it) and the detached signature over that identity.
  */
-data class SignedRevisionCopy(val irJson: String, val identity: RevisionIdentity, val signature: IrSignature)
+data class SignedRevisionCopy(val irJson: String, val identity: RevisionIdentity, val signature: IrSignature) {
+    /**
+     * ADR-0403 D5: the optional ML-DSA-87 half, checked when the verifier is a [ConsumerIrSignatureVerifier].
+     * Outside the primary constructor so the published ABI stays additive; consequently `copy()` does not
+     * carry it: under a dual-required key the result reads as half-missing and is refused, but under a
+     * classical-only key a BAD half would go unseen. Build a new instance instead of copying a dual copy.
+     */
+    var mlDsa: MlDsaIrSignature? = null
+        private set
+
+    constructor(irJson: String, identity: RevisionIdentity, signature: IrSignature, mlDsa: MlDsaIrSignature?) :
+        this(irJson, identity, signature) {
+        this.mlDsa = mlDsa
+    }
+}
 
 /**
  * Where a consumer keeps its local copies (ADR-0352 §6: product-catalog is a publication authority,
@@ -90,8 +104,8 @@ class PinnedRevisionUnavailableException(
  * instead of as an anonymous signature failure.
  *
  * - The cache is keyed by the full identity and immutable: an identity names exactly one canonical
- *   document, so an entry can never go stale and is never evicted or replaced. Only a verified
- *   revision enters it.
+ *   document, so an entry can never go stale and is never evicted. It is only ever replaced by another
+ *   VERIFIED copy of the same identity ([load] with a copy). Only a verified revision enters it.
  *   Its size is bounded by the number of distinct revisions the consumer's contracts pin (a handful
  *   per product, each a few KB), not by traffic: a request cannot add an entry the source does
  *   not already hold under a valid signature.
@@ -105,15 +119,44 @@ class PinnedRevisionLoader(
     private val verifier: IrSignatureVerifierPort,
     private val registry: MeterRegistry? = null,
 ) {
-    private val cache = ConcurrentHashMap<RevisionIdentity, ProductRevisionIr>()
+    private class Verified(val copy: SignedRevisionCopy, val revision: ProductRevisionIr) {
+        /** Byte-for-byte the copy that was verified; `equals` alone does not see the ML-DSA half. */
+        fun isOf(other: SignedRevisionCopy) = copy == other && copy.mlDsa == other.mlDsa
+    }
+
+    private val cache = ConcurrentHashMap<RevisionIdentity, Verified>()
 
     /** The verified revision for [pin], or throws [PinnedRevisionUnavailableException]. */
     fun load(pin: RevisionIdentity): ProductRevisionIr {
         cache[pin]?.let {
             count(RevisionLoadOutcome.CACHE_HIT)
-            return it
+            return it.revision
         }
         val copy = source.fetch(pin) ?: refuse(RevisionLoadOutcome.MISSING, pin)
+        val revision = verified(pin, copy)
+        // putIfAbsent: two racing loaders of one pin verified the same document; either copy is the one.
+        val cached = cache.putIfAbsent(pin, Verified(copy, revision))?.revision ?: revision
+        count(RevisionLoadOutcome.LOADED)
+        return cached
+    }
+
+    /**
+     * The revision of exactly this [copy], verified against [pin]; the configured source is not asked. A cached
+     * revision is served only when the cache entry was verified from an identical copy, so a caller that
+     * persists [copy] afterwards always persists what was verified, never another answer for the same pin.
+     */
+    fun load(pin: RevisionIdentity, copy: SignedRevisionCopy): ProductRevisionIr {
+        cache[pin]?.takeIf { it.isOf(copy) }?.let {
+            count(RevisionLoadOutcome.CACHE_HIT)
+            return it.revision
+        }
+        val revision = verified(pin, copy)
+        cache[pin] = Verified(copy, revision)
+        count(RevisionLoadOutcome.LOADED)
+        return revision
+    }
+
+    private fun verified(pin: RevisionIdentity, copy: SignedRevisionCopy): ProductRevisionIr {
         if (copy.identity != pin) refuse(RevisionLoadOutcome.IDENTITY_MISMATCH, pin)
         val revision = try {
             ProductIrParser.parse(copy.irJson)
@@ -131,15 +174,16 @@ class PinnedRevisionLoader(
         }
         // Verified against the PIN, never against what the copy claims: the binding holds by construction.
         val valid = try {
-            verifier.verify(pin, copy.signature)
+            if (verifier is ConsumerIrSignatureVerifier) {
+                verifier.verdict(pin, copy.signature, copy.mlDsa).valid
+            } else {
+                verifier.verify(pin, copy.signature)
+            }
         } catch (e: IrSigningException) {
             refuse(RevisionLoadOutcome.VERIFIER_UNAVAILABLE, pin, e)
         }
         if (!valid) refuse(RevisionLoadOutcome.SIGNATURE_INVALID, pin)
-        // putIfAbsent: two racing loaders of one pin verified the same bytes; either copy is the one.
-        val cached = cache.putIfAbsent(pin, revision) ?: revision
-        count(RevisionLoadOutcome.LOADED)
-        return cached
+        return revision
     }
 
     /** Pins currently held; a consumer's health or debug surface, never a decision input. */

@@ -1,0 +1,14 @@
+# ADR-0406 D4: one partition because the producer uses a constant stream key and the consumer
+# requires exact sequential links. Thirty-day retention outlasts a consumer outage.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.legal.admin-elevation.audit-chain
+  namespace: messaging
+  labels: {strimzi.io/cluster: openbank-cluster}
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete

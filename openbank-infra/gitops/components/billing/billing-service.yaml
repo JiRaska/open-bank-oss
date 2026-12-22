@@ -36,7 +36,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-billing-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "2825e7dab1d5eb0a"
+        openbank.tech/policy-checksum: "1f04e8a2488d3e40"
     spec:
       # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
       # workload, not to every pod running as `default` in the namespace.
@@ -50,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: billing-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-billing-service:sandbox-53fdd5d2@sha256:b4f1939e812302b8ac6516d451c5833c792c90eb04d5c5293723f1e44c3fe793
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-billing-service:sandbox-1a6938bd@sha256:eaafd69d20379e8013174cc9e2637be6599faa417f62ee8f620372287f9936e7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -68,8 +68,8 @@ spec:
             # `verify`. Declared here so gen-network-policies.py derives the billing -> vault:8203 edge.
             # MODE=openbao verifies through billing's verify-only role (runbook 0027); the application
             # default `disabled` compares nothing and counts verification_disabled.
-            # OpenBao's TLS listener (8203, private CA openbank-ca); 8200 stays plaintext for
-            # ESO and the in-namespace jobs. The CA comes from billing-openbao-client-tls.
+            # OpenBao's TLS listener (8203, private CA openbank-ca); since #18710 phase 2 8200 is TLS
+            # too. The CA comes from billing-openbao-client-tls.
             - name: BILLING_PRODUCT_SHADOW_VERIFICATION_MODE
               value: openbao
             - name: BILLING_PRODUCT_SHADOW_VERIFICATION_OPENBAO_ADDRESS
@@ -111,6 +111,8 @@ spec:
             # real-environment e2e verification (issue #548 follow-up).
             - name: LEDGER_SERVICE_URL
               value: http://ledger-service.ledger.svc:8101
+            - name: TRANSACTION_SERVICE_URL
+              value: https://transaction-service.payments.svc:8443
             # Datasource: single billing-db (billing-db.yaml). Reactive URL for the app
             # (Panache); JDBC URL for Flyway. Both username/password variants set, matching
             # the already-working fraud-service pattern (fraud-service.yaml).
@@ -198,6 +200,9 @@ spec:
             - name: kafka-truststore
               mountPath: /mnt/kafka/truststore
               readOnly: true
+            - name: transaction-tls
+              mountPath: /mnt/transaction-tls
+              readOnly: true
             - name: openbao-tls
               mountPath: /mnt/openbao-tls
               readOnly: true
@@ -212,7 +217,7 @@ spec:
         # all @Authorize-annotated endpoints in billing-service (billing.*).
         # Bundle mounted from billing-opa-bundle ConfigMap (gen-billing-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -296,6 +301,11 @@ spec:
         - name: kafka-truststore
           secret:
             secretName: kafka-cluster-ca-truststore
+        - name: transaction-tls
+          secret:
+            secretName: billing-transaction-client-tls
+            # The transport profile stays off until the client leaf is issued and staged.
+            optional: true
         - name: openbao-tls
           secret:
             secretName: billing-openbao-client-tls

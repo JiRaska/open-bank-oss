@@ -233,6 +233,42 @@ class CatalogScopeAuthorizationTest {
     }
 
     @Test
+    @TestSecurity(
+        user = "service-account-openbank-interest",
+        roles = ["ROLE_API"],
+        augmentors = [CatalogScopeIdentityAugmentor::class],
+    )
+    @OidcSecurity(
+        claims = [
+            Claim(key = "scope", value = "openid profile catalog:read"),
+            Claim(key = "azp", value = "openbank-interest"),
+            Claim(key = "sub", value = "interest-test-subject"),
+            Claim(key = "preferred_username", value = "service-account-openbank-interest"),
+        ],
+    )
+    fun interestM2mWithCatalogReadScopeCanReadTheEventCursor() {
+        given().queryParam("limit", 1).get("/api/v2/events").then().statusCode(200)
+    }
+
+    @Test
+    @TestSecurity(
+        user = "service-account-openbank-interest",
+        roles = ["ROLE_API"],
+        augmentors = [CatalogScopeIdentityAugmentor::class],
+    )
+    @OidcSecurity(
+        claims = [
+            Claim(key = "scope", value = "openid profile"),
+            Claim(key = "azp", value = "openbank-interest"),
+            Claim(key = "sub", value = "interest-test-subject"),
+            Claim(key = "preferred_username", value = "service-account-openbank-interest"),
+        ],
+    )
+    fun interestM2mWithoutCatalogReadScopeCannotReadTheEventCursor() {
+        given().queryParam("limit", 1).get("/api/v2/events").then().statusCode(403)
+    }
+
+    @Test
     @TestSecurity(user = "external-catalog-author", augmentors = [CatalogScopeIdentityAugmentor::class])
     @OidcSecurity(claims = [Claim(key = "scope", value = "catalog:read catalog:author")])
     fun authorizesProviderNeutralOidcScopesWithoutOpenBankRoles() {

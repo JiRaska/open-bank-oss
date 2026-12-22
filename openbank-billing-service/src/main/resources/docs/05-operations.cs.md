@@ -1,5 +1,9 @@
 # 05 — Provoz
 
+## Kontejnerový image
+
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 ## Varování při vyhodnocení poplatků
 
 Varování o nedostupných podmínkách revize, selhání úložiště pinů, vyhledání v katalogu a
@@ -131,3 +135,18 @@ do posouzení celého živého měsíce a provozní ceny širšího čtení.
 
 
 Pozorované povinnosti úloh se ukládají odděleně od dokladů skutečných běhů. Vypnutí nebo přesun scheduleru po odmítnutí chybějící práce povinnost neodstraní, ani po restartu. Vyřeší ji skutečně dokončený běh nebo doložená výjimka v ledgeru. Pozorování nevyrábí dokončené běhy ani zpětně neodvozuje nikdy nepozorované plány. Rollback zachová tabulku povinností i běhů.
+
+### Směrování poplatků do ledgeru
+
+Nové požadavky na zaúčtování poplatku používají vyhrazené rozhraní pouze při zapnutém
+`OPENBANK_BILLING_RECORD_ONLY_ENABLED`. Přepínač zapněte až ve chvíli, kdy tuto trasu
+podporují všechny instance dispatcheru. Trasa se uloží při vložení požadavku do outboxu.
+Stávající požadavky zachovávají původní trasu i při opakování po ztrátě odpovědi. Potvrzení
+z vyhrazené trasy a příkaz record-only se ukládají v jedné transakci. Storno využívá původní
+trasu a ID účetního zápisu i po vypnutí nových požadavků na zaúčtování přes vyhrazené rozhraní.
+Dispatcher při každém HTTP volání ledgeru i rozhraní record-only obnoví příznak syntetického
+provozu z uložené položky outboxu. Běžné položky příznak předchozí položky nepřebírají.
+Storno přes vyhrazené rozhraní převezme příznak z potvrzeného zaúčtování i po odstranění původní
+položky z outboxu.
+
+Před povolením nových typovaných příkazů nasaďte vyhrazenou cestu Ledgeru a ověřte dostupnost pro ověřenou identitu služby Billing. Nasazení Billingu deklaruje mTLS rozhraní Transaction Service, klientský certifikát privátní CA, obnovovanou konfiguraci důvěry i vygenerovanou síťovou cestu. Po vydání certifikátu aktivujte v nasazení Billingu `QUARKUS_PROFILE=prod,billing-record-only-transport` se stále vypnutým příznakem funkce. Ověřte, že `transaction.record` povoluje zamýšlenou ověřenou identitu Billingu. Před změnou `OPENBANK_BILLING_RECORD_ONLY_ENABLED` ověřte v sandboxu zaúčtování, storno a opakování požadavků. Nasazení kódu a migrací ponechává příznak vypnutý.

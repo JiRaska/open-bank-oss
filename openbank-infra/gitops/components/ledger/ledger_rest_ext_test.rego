@@ -378,8 +378,22 @@ test_billing_may_not_report_for_another_participant if {
 	}
 }
 
-# Billing's own identity must not post, reverse or read journals: the participation map is its
-# whole ledger grant. Add billing to any journal rule and this goes red.
+test_billing_fee_action_requires_current_verified_billing_machine if {
+	rest.allow.allow with input as {"principal": billing_m2m, "action": "ledger.billing.fee"}
+		with data.rules as rules_mock
+	every principal in {
+		operator,
+		services_m2m,
+		object.union(billing_m2m, {"client_id": "openbank-other"}),
+		object.remove(billing_m2m, ["service_account", "client_id"]),
+		object.union(billing_m2m, {"roles": ["ROLE_VIEWER"]}),
+	} {
+		not rest.allow.allow with input as {"principal": principal, "action": "ledger.billing.fee"}
+			with data.rules as rules_mock
+	}
+}
+
+# Billing's dedicated actions confer no access to the generic journal API.
 test_billing_has_no_journal_grant if {
 	every action in {"ledger.create", "ledger.reverse", "ledger.read", "ledger.list", "ledger.approve", "ledger.trigger", "ledger.replay", "ledger.close.draft"} {
 		not rest.allow.allow with input as {"principal": billing_m2m, "action": action, "resource": "billing"}
@@ -416,7 +430,7 @@ test_settlement_may_create_and_read_via_its_identity_rule if {
 }
 
 test_batch2_identities_denied_every_other_ledger_action if {
-	every action in {"ledger.read", "ledger.list", "ledger.trigger", "ledger.replay", "ledger.approve", "ledger.close.draft"} {
+	every action in {"ledger.list", "ledger.trigger", "ledger.replay", "ledger.approve", "ledger.close.draft"} {
 		rest.allow == false with input as {"principal": transaction_m2m, "action": action}
 			with data.rules as rules_mock
 	}
@@ -436,6 +450,19 @@ test_other_role_api_sa_may_not_reverse_or_create if {
 	}
 	rest.allow == false with input as {"principal": other_role_api_sa, "action": "ledger.create"}
 		with data.rules as rules_mock
+	rest.allow == false with input as {"principal": other_role_api_sa, "action": "ledger.read"}
+		with data.rules as rules_mock
+}
+
+test_transaction_may_read_journal_for_record_only_verification if {
+	rest.allow with input as {"principal": transaction_m2m, "action": "ledger.read"}
+		with data.rules as rules_mock
+	"service-transaction-record-only-ledger-read" in rest.allowed_reasons with input as {"principal": transaction_m2m, "action": "ledger.read"}
+		with data.rules as rules_mock
+	every action in {"ledger.list", "ledger.trigger", "ledger.replay", "ledger.approve", "ledger.close.draft"} {
+		rest.allow == false with input as {"principal": transaction_m2m, "action": action}
+			with data.rules as rules_mock
+	}
 	rest.allow == false with input as {"principal": other_role_api_sa, "action": "ledger.read"}
 		with data.rules as rules_mock
 }
@@ -688,4 +715,44 @@ test_balance_revoke_is_exempt_from_four_eyes if {
 test_revoke_stays_four_eyes_for_any_other_caller if {
 	rest.four_eyes_required with input as restriction_call(services_m2m, "ledger.restriction.revoke")
 		with data.rules as four_eyes_mock
+}
+
+# --- factoring (sandbox): its own identity, ledger.create + ledger.read and nothing else ---
+
+factoring_m2m := {"service_account": true, "client_id": "openbank-factoring", "type": "HUMAN", "id": "service-account-openbank-factoring", "roles": ["ROLE_API"]}
+
+test_factoring_may_create_and_read_via_its_identity_rule if {
+	every action in {"ledger.create", "ledger.read"} {
+		decision := rest.allow with input as {"principal": factoring_m2m, "action": action}
+			with data.rules as rules_mock
+		decision.allow == true
+		rest.allowed_reasons == {"service-factoring-ledger-write"} with input as {"principal": factoring_m2m, "action": action}
+			with data.rules as rules_mock
+	}
+}
+
+test_factoring_may_not_perform_any_other_ledger_action if {
+	every action in {
+		"ledger.reverse", "ledger.list", "ledger.trigger", "ledger.replay", "ledger.approve",
+		"ledger.close.draft", "ledger.close.participate", "ledger.close.inspect",
+		"ledger.restriction.apply", "ledger.restriction.permit", "ledger.restriction.inspect", "ledger.restriction.revoke",
+		"ledger.synthetic-transfer.prove",
+	} {
+		rest.allow == false with input as {"principal": factoring_m2m, "action": action}
+			with data.rules as rules_mock
+	}
+}
+
+# The grant binds the verified client to the account name: neither half is enough alone.
+test_factoring_grant_needs_both_name_and_client if {
+	every p in [
+		object.union(factoring_m2m, {"client_id": "openbank-services"}),
+		object.union(factoring_m2m, {"id": "service-account-openbank-other"}),
+		{"service_account": false, "type": "HUMAN", "id": "service-account-openbank-factoring", "roles": ["ROLE_API"]},
+	] {
+		every action in {"ledger.create", "ledger.read"} {
+			rest.allow == false with input as {"principal": p, "action": action}
+				with data.rules as rules_mock
+		}
+	}
 }
