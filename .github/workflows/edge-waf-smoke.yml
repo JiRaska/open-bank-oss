@@ -64,7 +64,7 @@ jobs:
           if [ "$code" = 0 ]; then
             python3 .github/scripts/watch_outcome.py CLEAN "$(cat "$RUNNER_TEMP/version.txt")"
             exit 0
-          elif [ "$code" != 1 ]; then
+          elif [ "$code" != 10 ]; then
             python3 .github/scripts/watch_outcome.py UNREADABLE "$(cat "$RUNNER_TEMP/version.txt")"
             exit 1
           fi

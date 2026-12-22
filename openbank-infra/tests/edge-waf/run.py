@@ -105,6 +105,9 @@ BODY_ATTACK = {
     "SQL injection in JSON": ("POST", "/x", J, json.dumps({"q": f"1' UNION SELECT password FROM users--{CANARY}"})),
     "script in JSON": ("POST", "/x", J, json.dumps({"q": f"<script>alert(1)</script>{CANARY}"})),
 }
+# What a blocking policy answers to input over a cap. Anything not listed is within the caps.
+OVER_CAP = {"1 MB body": 413, "700 JSON fields": 413, "30 KB URL": 414, "30 KB cookie": 431, "30 KB header": 431,
+            "300 query arguments": 400, "300 form arguments": 400}
 COST = {
     "1 MB body": ("POST", "/x", J, '{"a":"' + "x" * 1_000_000 + '"}'),
     "body at the cap": ("POST", "/x", J, '{"a":"' + "x" * 8000 + '"}'),
@@ -113,10 +116,16 @@ COST = {
     "30 KB cookie": ("GET", "/x", {**H, "cookie": "a=" + "Ab3" * 10_000}, None),
     "30 KB header": ("GET", "/x", {**H, "x-a": "Ab3" * 10_000}, None),
     "300 query arguments": ("GET", "/x?" + "&".join(f"a{i}=1" for i in range(300)), H, None),
+    "300 form arguments": ("POST", "/x", {**H, "content-type": "application/x-www-form-urlencoded"},
+                           "&".join(f"a{i}=1" for i in range(300))),
 }
 
 
+SENT = [0]
+
+
 def send(port, method, path, headers, body):
+    SENT[0] += 1
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
     t = time.monotonic()
     try:
@@ -132,11 +141,15 @@ def send(port, method, path, headers, body):
     return code, (time.monotonic() - t) * 1000
 
 
-def counters(admin):
+def stats(admin):
     c = http.client.HTTPConnection("127.0.0.1", admin, timeout=5)
     c.request("GET", "/stats/prometheus")
+    return c.getresponse().read().decode()
+
+
+def counters(admin):
     out = {}
-    for line in c.getresponse().read().decode().splitlines():
+    for line in stats(admin).splitlines():
         m = re.match(r'envoy_dynamicmodulescustom_waf_rule_matched\{(.*)\} (\d+)', line)
         if m:
             lab = dict(re.findall(r'(\w+)="([^"]*)"', m[1]))
@@ -164,6 +177,8 @@ def main():
     docs = list(yaml.safe_load_all((GITOPS / "components/envoy-gateway/gateway.yaml").read_text()))
     proxy = [d for d in docs if d and d["kind"] == "EnvoyProxy"][0]["spec"]
     fmt = proxy["telemetry"]["accessLog"]["settings"][0]["format"]["json"]
+    order = {"name": "envoy.filters.http.dynamic_modules", "after": "envoy.filters.http.local_ratelimit"}
+    check(order in proxy.get("filterOrder", []), "gateway.yaml puts rate limiting before the WAF")
     dep = proxy["provider"]["kubernetes"]["envoyDeployment"]
     lim = dep["container"]["resources"]["limits"]
     env = [x for e in dep["container"]["env"] for x in ("-e", f"{e['name']}={e['value']}")]
@@ -191,7 +206,8 @@ def main():
     try:
         docker("run", "-d", "--name", tag, "--memory", mem, "--cpus", str(lim["cpu"]), *env, *ports,
                "-v", f"{tmp}/envoy.json:/e.json:ro", "-v", f"{module}:/m/libcomposer.so:ro",
-               ENVOY, "-c", "/e.json", "--concurrency", "2")
+               ENVOY, "-c", "/e.json", "--concurrency", "2",
+               "--file-flush-interval-msec", "200")
         run(tag, pols, pathlib.Path(GITOPS / "apps/alloy.yaml").read_text())
     finally:
         docker("rm", "-f", tag, ok=False)
@@ -213,6 +229,9 @@ def run(tag, pols, alloy):
     host = lambda p: int(docker("port", tag, str(p)).stdout.split()[0].rsplit(":", 1)[1])
     admin = host(19000)
     port = {n: host(10000 + i) for i, (n, _) in enumerate(pols)}
+
+    # EdgeWafNotLoaded reads this series, so it has to exist on a proxy that has served nothing.
+    check("envoy_dynamicmodulescustom_waf_tx_total" in stats(admin), "the WAF counter exists before the first request")
 
     for name, cfg in pols:
         mode = engine(cfg)
@@ -237,14 +256,15 @@ def run(tag, pols, alloy):
             ms = sorted(t for _, t in res)[2]
             codes = {c for c, _ in res}
             check(ms < BUDGET_MS, f"{name}: {k} costs {ms:.0f} ms, budget {BUDGET_MS}")
-            if mode == "DetectionOnly":
-                check(codes == {200}, f"{name}: {k} is not refused ({codes})")
+            want = OVER_CAP.get(k, 200) if mode == "On" else 200
+            check(codes == {want}, f"{name}: {k} answers {want} ({codes})")
         got = counters(admin).get(name, {})
         check(got.get("10010", 0) and got.get("10011", 0), f"{name}: oversized URL and header are recorded")
 
     time.sleep(1)
     lines = logs().splitlines()
     access = [l for l in lines if l.startswith("{") and '"response_code"' in l]
+    check(len(access) == SENT[0], f"every request has an access-log line ({len(access)} of {SENT[0]})")
     ids = [l for l in access if re.search(r'"waf_rules":"[\d,]*942100', l)]
     check(bool(ids), "the access log names the matched rule IDs")
     check(not [l for l in access if CANARY in l], f"no access-log line carries a request value ({len(access)} lines)")

@@ -13,11 +13,11 @@ import { AuthGuard } from '@/components/auth/AuthGuard'
 import { PageHeader } from '@/components/ui/PageHeader'
 
 // Envoy serves every public host (ADR-0324). Error-tracking ingest is ~95% of its requests, so it
-// is taken out of the denominator; otherwise every bank route could fail and this would read 0%.
-const EDGE_ERROR_RATE_QUERY =
-  '100 * (sum(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="https-10443",envoy_response_code_class="5"}[1h])) or vector(0))' +
-  ' / (sum(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="https-10443"}[1h]))' +
-  ' - (sum(rate(envoy_cluster_upstream_rq_xx{envoy_cluster_name=~"httproute/observability/glitchtip/.*"}[1h])) or vector(0)))'
+// is taken out of both sides; otherwise every bank route could fail and this would read 0%.
+const EDGE_RESPONSES = (extra: string) =>
+  `clamp_min((sum(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="https-10443"${extra}}[1h])) or vector(0))` +
+  ` - (sum(rate(envoy_cluster_upstream_rq_xx{envoy_cluster_name=~"httproute/observability/glitchtip/.*"${extra}}[1h])) or vector(0)), 0)`
+const EDGE_ERROR_RATE_QUERY = `100 * ${EDGE_RESPONSES(',envoy_response_code_class="5"')} / ${EDGE_RESPONSES('')}`
 
 interface MetricResult {
   value: number | null
