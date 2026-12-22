@@ -157,6 +157,12 @@ spec:
         - record: openbank:cnpg_cluster_expected
           expr: vector(1)
           labels:
+            namespace: factoring
+            cluster: factoring-db
+            origin: manifest
+        - record: openbank:cnpg_cluster_expected
+          expr: vector(1)
+          labels:
             namespace: finops-agent
             cluster: finops-db
             origin: manifest
@@ -616,6 +622,11 @@ spec:
           labels:
             namespace: engagement
             cluster: engagement-db
+        - record: openbank:cnpg_cluster_instances_declared
+          expr: vector(2)
+          labels:
+            namespace: factoring
+            cluster: factoring-db
         - record: openbank:cnpg_cluster_instances_declared
           expr: vector(2)
           labels:
