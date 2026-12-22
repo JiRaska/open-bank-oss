@@ -9,7 +9,8 @@ A policy on a route replaces the baseline there, so those are read too: an exemp
 policy needs that policy to exist, be applied, cover every route of the listener and run in the
 stated mode. The baseline itself must stay detection-only, because it reaches every host at once.
 Every route on an inspected listener also needs a per-client rate limit, because the caps bound the
-cost of one request and not their number.
+cost of one request and not their number. Envoy Gateway does not apply rate limits to a route rule
+that the proxy answers itself (no backend), so those are listed and not failed.
 Whether the policies WORK is a different question, answered by openbank-infra/tests/edge-waf.
 
 Usage:
@@ -31,6 +32,7 @@ REPO = Path(__file__).resolve().parents[2]
 COMPONENTS = "openbank-infra/gitops/components"
 EDGE = COMPONENTS + "/envoy-gateway"
 EXEMPT = "open-bank.tech/waf-exempt-listeners"
+MAX_PER_SECOND = 300  # the highest limit a measured client needed; a larger one bounds nothing useful
 
 
 def docs(path: Path) -> list[dict]:
@@ -70,15 +72,32 @@ def route_targets(policy: dict) -> set[str]:
 
 
 def per_client(policy: dict) -> bool:
-    """A rule that counts each client address apart and matches every IPv4 client."""
+    """A rule that counts each client address apart, matches every IPv4 client and refuses the excess."""
     rules = ((policy["spec"].get("rateLimit") or {}).get("local") or {}).get("rules") or []
-    return any(set(c) == {"sourceCIDR"} and c["sourceCIDR"].get("type") == "Distinct" and c["sourceCIDR"]["value"] == "0.0.0.0/0"
-               and not c["sourceCIDR"].get("invert") for r in rules for c in r.get("clientSelectors") or []
-               if len(r["clientSelectors"]) == 1)
+    for r in rules:
+        sel, limit = r.get("clientSelectors") or [], r["limit"]
+        if len(sel) != 1 or set(sel[0]) != {"sourceCIDR"} or r.get("shadowMode"):
+            continue
+        cidr = sel[0]["sourceCIDR"]
+        if (cidr.get("type"), cidr["value"], bool(cidr.get("invert"))) == ("Distinct", "0.0.0.0/0", False) \
+                and limit["unit"] == "Second" and limit["requests"] <= MAX_PER_SECOND:
+            return True
+    return False
+
+
+def answered_by_proxy(root: Path, targets: set[str]) -> list[str]:
+    """Route rules on inspected listeners that have no backend and so cannot be rate limited."""
+    out = []
+    for p in inputs(root):
+        for d in docs(p) if p.name != "kustomization.yaml" else []:
+            if d["kind"] == "HTTPRoute" and targets & {r.get("sectionName") for r in d["spec"].get("parentRefs") or []}:
+                out += [f"{d['metadata']['namespace']}/{d['metadata']['name']} rule {i}"
+                        for i, r in enumerate(d["spec"]["rules"]) if not r.get("backendRefs")]
+    return out
 
 
 def scan_routes(root: Path, gateway: dict, exempt: dict[str, str], targets: set[str]) -> list[str]:
-    bad, policies, routes, limited = [], {}, {}, set()
+    bad, policies, routes, limited, traffic, proxied = [], {}, {}, set(), {}, set()
     for p in inputs(root):
         if p.name == "kustomization.yaml" or p == root / EDGE / "gateway.yaml":
             continue
@@ -86,9 +105,14 @@ def scan_routes(root: Path, gateway: dict, exempt: dict[str, str], targets: set[
             key = f"{d['metadata'].get('namespace')}/{d['metadata']['name']}"
             if d["kind"] == "EnvoyExtensionPolicy":
                 policies[key] = (d, p)
-            elif d["kind"] == "BackendTrafficPolicy" and per_client(d) and applied(p):
-                limited |= route_targets(d)
+            elif d["kind"] == "BackendTrafficPolicy":
+                if per_client(d) and applied(p):
+                    limited |= route_targets(d)
+                for t in d["spec"].get("targetRefs") or [d["spec"].get("targetRef") or {"name": ""}]:
+                    traffic.setdefault(f"{d['metadata']['namespace']}/{t['name']}", []).append(key)
             elif d["kind"] in ("HTTPRoute", "GRPCRoute"):
+                if not any(r.get("backendRefs") for r in d["spec"].get("rules") or []):
+                    proxied.add(key)
                 for r in d["spec"].get("parentRefs") or []:
                     if r["name"] != gateway["metadata"]["name"]:
                         continue
@@ -117,8 +141,11 @@ def scan_routes(root: Path, gateway: dict, exempt: dict[str, str], targets: set[
         for r in sorted(routes.get(listener, set()) - route_targets(d)):
             bad.append(f"route {r} on exempt listener {listener} is not covered by {m[2]}")
     for listener in sorted(targets):
-        for r in sorted(routes.get(listener, set()) - limited):
-            bad.append(f"route {r} on inspected listener {listener} has no per-client rate limit in a BackendTrafficPolicy")
+        for r in sorted(routes.get(listener, set())):
+            if len(traffic.get(r, [])) > 1:
+                bad.append(f"route {r} has more than one BackendTrafficPolicy ({', '.join(traffic[r])}); one can switch off the other's rate limit")
+        for r in sorted(routes.get(listener, set()) - limited - proxied):
+            bad.append(f"route {r} on inspected listener {listener} has no per-client rate limit of at most {MAX_PER_SECOND}/s in a BackendTrafficPolicy")
     return bad
 
 
@@ -159,6 +186,13 @@ spec:
 """
 
 
+ROGUE_LIMIT = """apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata: {name: rogue, namespace: iam}
+spec: {targetRefs: [{kind: HTTPRoute, name: keycloak, sectionName: rule-0}]}
+"""
+
+
 def selftest() -> int:
     if scan(REPO)[0]:
         print("SELFTEST FAIL: the committed tree is not clean, so a negative control proves nothing")
@@ -184,6 +218,9 @@ def selftest() -> int:
         ("second Gateway policy", dp + "waf-extension.yaml", None, "\n---\n" + ROGUE.format(kind="Gateway", mode="On"), "targets a Gateway"),
         ("limit removed", "keycloak/httproute.yaml", "  rateLimit:", "  notRateLimit:", "iam/keycloak on inspected listener https-keycloak has no per-client"),
         ("limit shared by all clients", "keycloak/httproute.yaml", "type: Distinct", "type: Exact", "iam/keycloak on inspected listener https-keycloak has no per-client"),
+        ("limit too high", "keycloak/httproute.yaml", "requests: 100", "requests: 1000000", "https-keycloak has no per-client"),
+        ("limit in shadow mode", "keycloak/httproute.yaml", "        - clientSelectors:", "        - shadowMode: true\n          clientSelectors:", "https-keycloak has no per-client"),
+        ("second traffic policy", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT, "more than one BackendTrafficPolicy"),
         ("uncovered route", dp + "waf-extension.yaml", "kind: HTTPRoute\n      name: ", "kind: HTTPRoute\n      name: x", "is not covered by"),
     ]
     files = [p.relative_to(REPO) for p in inputs(REPO)]
@@ -222,6 +259,9 @@ def main() -> int:
     bad, n = scan(a.root)
     for b in bad:
         print(f"::error file={EDGE}/waf-baseline.yaml::{b}")
+    policy = docs(a.root / EDGE / "waf-baseline.yaml")[0]
+    for r in answered_by_proxy(a.root, {t.get("sectionName") for t in policy["spec"]["targetRefs"]}):
+        print(f"note: {r} is answered by the proxy, so it is inspected without a rate limit")
     print(f"SUBJECTS={n}  # HTTPS listeners on the edge Gateway")
     print(f"edge-waf-coverage: {n} HTTPS listeners, {len(bad)} problems")
     return 1 if bad else 0

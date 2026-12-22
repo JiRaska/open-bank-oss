@@ -78,7 +78,8 @@ spec:
   timeout:
     http:
       requestTimeout: 60s
-  # Per client address and proxy replica. Measured peak of one client over 1 s (2026-12-22): about 100, a page load with its chunks.
+  # Per client address and proxy replica. A page load with its chunks reaches about 100 from one client
+  # (one second, 14 days to 2026-12-22).
   rateLimit:
     local:
       rules:

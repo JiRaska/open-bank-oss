@@ -264,7 +264,8 @@ spec:
   timeout:
     http:
       requestTimeout: 60s
-  # Per client address and proxy replica. Dashboards fire many queries at once.
+  # Per client address and proxy replica. The highest from one client was 72
+  # (one second, 14 days to 2026-12-22).
   rateLimit:
     local:
       rules:

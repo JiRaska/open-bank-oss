@@ -30,8 +30,8 @@ We will attach one detection-only Coraza policy to every HTTPS listener of the e
 - **Exemptions are written down.** A listener is targeted, or it is listed with a reason. The gate
   `edge-waf-coverage` compares both lists with the Gateway.
 - **Inspection is bounded.** The baseline reads the URL and headers, not bodies or cookies, and skips
-  oversized input after recording it. Every inspected route has a per-client rate limit, which runs
-  before the WAF; the same gate requires it.
+  oversized input after recording it. Every inspected route with a backend has a per-client rate
+  limit, which runs before the WAF; the same gate requires it.
 - **Request values stay out of Loki.** The access log carries rule IDs, and log collection drops the
   module's lines with matched text. Those lines remain in the proxy's container log on the node until
   it rotates, readable by whoever may read pod logs in that namespace.
@@ -67,6 +67,8 @@ route and matched rule. The added log volume is one field per access-log line.
 - Detection can be evaded: input over the caps is recorded as such and not inspected further.
 - Rate limits count per client address and proxy replica, so many addresses together can still cost
   CPU. `EdgeProxyCpuSaturated` reports it.
+- Envoy Gateway applies no rate limit to paths the proxy answers itself (decoys, refused paths), and
+  the WAF still inspects them. The gate lists those rules.
 - The module holds a request's headers until its first body byte. A client that waits for a response
   before it sends any body, such as a bidirectional stream, would stall. No current route does this.
 - A fault in the module now affects more hosts, because they share the proxy.

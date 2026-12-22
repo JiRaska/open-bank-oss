@@ -115,7 +115,8 @@ spec:
   timeout:
     http:
       requestTimeout: 60s
-  # Per client address and proxy replica. Measured peak of one client over 1 s (2026-12-22): about 10.
+  # Per client address and proxy replica. A first page load fetches
+  # 64 or more static files at once; the highest was 125 (one second, 14 days to 2026-12-22).
   rateLimit:
     local:
       rules:
@@ -124,5 +125,5 @@ spec:
                 type: Distinct
                 value: 0.0.0.0/0
           limit:
-            requests: 60
+            requests: 300
             unit: Second
