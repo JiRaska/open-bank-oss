@@ -61,15 +61,9 @@ def docs(path: Path) -> list[dict]:
 def watched(path: Path) -> bool:
     """True when the manifest declares a route or a policy, also when an escape such as `HTTP\\u0052oute` hides the name."""
     text = path.read_text(encoding="utf-8")
-    named = any(k in text for k in WATCHED_KINDS)
-    if not named and "\\" not in text:
+    if "\\" not in text and not any(k in text for k in WATCHED_KINDS):
         return False
-    try:
-        return any(isinstance(d, dict) and d.get("kind") in WATCHED_KINDS for d in docs(path))
-    except SystemExit:
-        if named:
-            raise
-        return False  # an unrelated template or export that is no manifest; nothing could apply it either
+    return any(isinstance(d, dict) and d.get("kind") in WATCHED_KINDS for d in docs(path))
 
 
 def inputs(root: Path) -> list[Path]:
@@ -326,17 +320,17 @@ def selftest() -> int:
             if not any(want in b for b in scan(Path(tmp))[0]):
                 print(f"SELFTEST FAIL: {name} was not reported")
                 failed += 1
-    with tempfile.TemporaryDirectory() as tmp:  # a broken file is ignored when it names no watched kind, and an error when it does
+    with tempfile.TemporaryDirectory() as tmp:  # a broken file is an error when it names a watched kind or has an escape that could hide one
         q = Path(tmp) / "x.yml"
-        q.write_text("a: {{ .Values.x }}\n\t- \\b", encoding="utf-8")
-        quiet = not watched(q)
-        q.write_text("kind: HTTPRoute\n\t- b", encoding="utf-8")
-        try:
-            watched(q)
-            loud = False
-        except SystemExit as e:
-            loud = str(q) in str(e)
-        if not (quiet and loud):
+        q.write_text("a: {{ .Values.x }}\n\t- b", encoding="utf-8")
+        quiet, loud = not watched(q), 0
+        for text in ("kind: HTTPRoute\n\t- b", 'kind: "HTTP\\u0052oute"\nvalue: =\n'):
+            q.write_text(text, encoding="utf-8")
+            try:
+                watched(q)
+            except SystemExit as e:
+                loud += str(q) in str(e)
+        if not quiet or loud != 2:
             print(f"SELFTEST FAIL: unreadable files: unrelated ignored={quiet}, relevant reported={loud}")
             failed += 1
     print(f"selftest: {len(cases) - failed}/{len(cases)} negative cases reported")
