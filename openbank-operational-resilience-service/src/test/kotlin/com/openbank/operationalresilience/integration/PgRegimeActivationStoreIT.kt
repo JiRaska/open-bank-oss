@@ -119,6 +119,13 @@ class PgRegimeActivationStoreIT {
             "SELECT version FROM resilience_regime_activations WHERE regime_id=$1 ORDER BY scope_revision",
         ).execute(Tuple.of(regime)).awaitSuspending().map { it.getInteger("version") }
         assertEquals(listOf(1, 2, 1), rows)
+        val closed = pool.preparedQuery(
+            """
+            SELECT effective_until FROM resilience_regime_activations
+            WHERE regime_id=$1 ORDER BY scope_revision
+            """.trimIndent(),
+        ).execute(Tuple.of(regime)).awaitSuspending().map { it.getOffsetDateTime("effective_until")?.toInstant() }
+        assertEquals(listOf(start.plusSeconds(60), start.plusSeconds(120), null), closed)
         assertHistoricalReplay(scope, regime, start)
         pool.preparedQuery(
             "UPDATE resilience_entity_access_grants SET revoked_at=now(),revoked_by='synthetic-revoker' " +

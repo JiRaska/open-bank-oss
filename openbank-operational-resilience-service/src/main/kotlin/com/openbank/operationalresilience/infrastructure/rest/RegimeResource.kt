@@ -72,8 +72,9 @@ class RegimeResource(
         @PathParam("regimeId") regimeId: String,
         @PathParam("version") version: Int,
     ): PublishedRegimePack {
-        authorization.requireAllowed(EvaluationScope(entityId, establishmentId, arrangementId), "read")
-        return packs.findPack(regimeId, version) ?: throw NotFound("Regime pack not found")
+        val scope = EvaluationScope(entityId, establishmentId, arrangementId)
+        authorization.requireAllowed(scope, "read")
+        return packs.findPack(scope, regimeId, version) ?: throw NotFound("Regime pack not found")
     }
 
     @POST

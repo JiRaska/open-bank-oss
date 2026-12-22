@@ -12,7 +12,10 @@ import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.Optional
 
-/** Trust is configured by deployment, never by the artifact or request. No configured key means no activation. */
+/**
+ * EdDSA (Ed25519) verification of governed regime pack envelopes.
+ * Trust is configured by deployment, never by the artifact or request. No configured key means no activation.
+ */
 @ApplicationScoped
 class RegimeSignatureVerifier(
     @ConfigProperty(name = "openbank.resilience.regime-signing.trusted-public-keys") configuredKeys: Optional<String>,
@@ -23,6 +26,7 @@ class RegimeSignatureVerifier(
         keyring.verify(envelopeHash, signature)
 }
 
+/** EdDSA (Ed25519) verification of institutional fact snapshots under a separate source trust root. */
 @ApplicationScoped
 class RegimeSnapshotSignatureVerifier(
     @ConfigProperty(name = "openbank.resilience.snapshot-signing.trusted-public-keys") configuredKeys: Optional<String>,

@@ -3,6 +3,7 @@ package com.openbank.operationalresilience.infrastructure.persistence
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.AccessDenied
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.governance.StaffIdentity
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.sqlclient.SqlConnection
@@ -25,7 +26,7 @@ class RegimeAuditOutbox(private val mapper: ObjectMapper) {
     ) {
         val personId = actor.person ?: throw AccessDenied()
         require(actor.account.isNotBlank())
-        val eventId = UUID.randomUUID()
+        val eventId = Ids.newId()
         val payload = mapper.writeValueAsString(
             evidence + mapOf(
                 "schemaVersion" to 1,

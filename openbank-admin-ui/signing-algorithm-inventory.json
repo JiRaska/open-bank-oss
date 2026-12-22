@@ -1142,6 +1142,28 @@
       "realm": null,
       "signer": "unknown",
       "exposure": "internal",
+      "file": "openbank-operational-resilience-service/src/main/kotlin/com/openbank/operationalresilience/infrastructure/pack/RegimeSignatureVerifier.kt",
+      "id": "code-signer:openbank-operational-resilience-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Foperationalresilience%2Finfrastructure%2Fpack%2FRegimeSignatureVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-operational-resilience-service: RegimeSignatureVerifier.kt",
+      "algorithm": "EdDSA",
+      "implicit": false,
+      "family": "EdDSA",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-06-30",
+        "reason": "EdDSA (Ed25519) verification of governed operational-resilience regime pack envelopes and institutional fact snapshots; ML-DSA dual-sign follows ADR-0403.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
       "file": "openbank-pid-service/src/main/kotlin/com/openbank/pid/infrastructure/crypto/EudiPresentationVerifierImpl.kt",
       "id": "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fcrypto%2FEudiPresentationVerifierImpl.kt",
       "kind": "code-signer",
