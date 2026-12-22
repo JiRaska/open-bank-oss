@@ -55,6 +55,8 @@ dependency-submission.yml|job:raise-issue|issues
 deception-drill.yml|job:drill|id-token
 # Opens/refreshes one tracking issue on a CT/CAA finding or an unverifiable CT source (#16292).
 ct-caa-watch.yml|job:watch|issues
+# Opens or refreshes one tracking issue when a newer WAF module release exists.
+edge-waf-smoke.yml|job:module-version|issues
 # Opens/refreshes one tracking issue when a locked package is listed as malicious (ADR-0409).
 malicious-package-watch.yml|job:scan|issues
 # Opens/refreshes one tracking issue when GitHub /meta API CIDRs drift from the watcher egress allowlist (ADR-0387 D7).

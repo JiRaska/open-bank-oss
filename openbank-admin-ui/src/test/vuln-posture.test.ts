@@ -7,7 +7,7 @@
 // non-empty inventory may yield a zero.
 
 import { describe, it, expect } from 'vitest'
-import { summarisePosture, foldFindings, vexComponentsFor, coverageOf, type PostureInputs, type PromSample, type VexIndex } from '@/lib/security/vulnPosture'
+import { summarisePosture, foldFindings, vexComponentsFor, coverageOf, findingsExcludingRetiredReplicaSets, findingsOnLiveWorkloads, type PostureInputs, type PromSample, type VexIndex } from '@/lib/security/vulnPosture'
 import { badgeView } from '@/components/layout/VulnPostureBadge'
 
 const NOW = Date.parse('2026-12-17T12:00:00Z')
@@ -18,7 +18,7 @@ function row(vuln: string, severity: string, repo = 'openbank-account-service', 
   return {
     metric: {
       vuln_id: vuln, severity, image_repository: repo, image_registry: 'reg', image_tag: '1',
-      namespace: 'accounts', resource_kind: 'ReplicaSet', resource_name: `${repo}-abc`, ...extra,
+      namespace: 'accounts', resource_kind: 'ReplicaSet', resource_name: 'acc-abc', ...extra,
     },
     value: 1,
   }
@@ -104,7 +104,9 @@ describe('no silent zero (vuln-posture-no-silent-zero)', () => {
 
 describe('counting', () => {
   it('counts a CVE once, at its highest severity, across images and workloads', () => {
-    const s = summarisePosture(inputs({ vulnerabilityRows: [
+    const s = summarisePosture(inputs({
+      podOwners: [...OWNERS, { metric: { namespace: 'accounts', pod: 'other-1', owner_kind: 'ReplicaSet', owner_name: 'other', owner_is_controller: 'true' }, value: 1 }],
+      vulnerabilityRows: [
       row('CVE-1', 'Medium', 'openbank-a'), row('CVE-1', 'High', 'openbank-b'),
       row('CVE-1', 'High', 'openbank-b', { resource_name: 'other' }),
       row('CVE-2', 'Critical'), row('CVE-3', 'Low'), row('CVE-4', 'Unknown'),
@@ -211,6 +213,86 @@ it('an unrated CVE stays open when VEX cleared it in another image, and counts a
     vex: { fleet: {}, components: { 'x-service': { 'CVE-5': 'not_affected' } } }, kev: new Set(['CVE-5']),
   }))
   expect(s).toMatchObject({ counts: { high: 0 }, unrated: 1, kev: { count: 1 }, suppressedByVex: 1 })
+})
+
+it('drops a report whose ReplicaSet no longer has a pod, and keeps a live Critical', () => {
+  const stale = row('CVE-OLD', 'Critical', 'nginx', { resource_name: 'gradle-build-cache-57d69867dd' })
+  const live = row('CVE-LIVE', 'Critical', 'pyrra')
+  const retired = [{ metric: { namespace: 'accounts', replicaset: 'gradle-build-cache-57d69867dd' }, value: 0 }]
+  const s = summarisePosture(inputs({ vulnerabilityRows: [stale, live], retiredReplicaSets: retired, severityTotal: [{ metric: {}, value: 2 }] }))
+  expect(s.counts).toEqual({ critical: 1, high: 0, medium: 0 })
+  expect(findingsExcludingRetiredReplicaSets([stale, live], OWNERS, retired).map(r => r.metric.vuln_id)).toEqual(['CVE-LIVE'])
+  expect(findingsExcludingRetiredReplicaSets([stale, live], [], retired).map(r => r.metric.vuln_id)).toEqual(['CVE-OLD', 'CVE-LIVE'])
+  expect(summarisePosture(inputs({ vulnerabilityRows: [stale, live], severityTotal: [{ metric: {}, value: 2 }] })).counts)
+    .toEqual({ critical: 2, high: 0, medium: 0 })
+})
+
+it('vetoes zero-replica retirement when the same ReplicaSet still owns a pod', () => {
+  const contradictory = row('CVE-RETIREMENT-RACE', 'Critical', 'pyrra', { resource_name: 'pyrra-abc' })
+  const observedRetired = [{ metric: { namespace: 'accounts', replicaset: 'pyrra-abc' }, value: 0 }]
+  const matchingPod: PromSample = {
+    metric: { namespace: 'accounts', pod: 'pyrra-abc-new', owner_kind: 'ReplicaSet',
+      owner_name: 'pyrra-abc', owner_is_controller: 'true' }, value: 1,
+  }
+  expect(findingsExcludingRetiredReplicaSets([contradictory], OWNERS, observedRetired)).toEqual([])
+  expect(findingsExcludingRetiredReplicaSets([contradictory], [...OWNERS, matchingPod], observedRetired))
+    .toEqual([contradictory])
+})
+
+it('retains a standalone Pod and a ReplicaSet with incomplete owner attribution', () => {
+  const bare = row('CVE-BARE', 'Critical', 'bare', { resource_kind: 'Pod', resource_name: 'bare-pod' })
+  const unknownOwner = row('CVE-UNKNOWN-OWNER', 'Critical', 'other', { resource_name: 'other-rs' })
+  const current = row('CVE-CURRENT', 'Critical')
+  const rows = [bare, unknownOwner, current]
+  const retired = [{ metric: { namespace: 'accounts', replicaset: 'acc-abc' }, value: 0 }]
+  expect(findingsExcludingRetiredReplicaSets(rows, OWNERS, retired)).toEqual(rows)
+  expect(findingsExcludingRetiredReplicaSets(rows, OWNERS, null)).toEqual(rows)
+  const s = summarisePosture(inputs({
+    vulnerabilityRows: rows, retiredReplicaSets: retired,
+    runningContainers: [...RUNNING, { metric: { namespace: 'accounts', pod: 'bare-pod', container: 'app' }, value: 1 }],
+    reportKeys: [...REPORTS, { metric: { namespace: 'accounts', resource_kind: 'Pod', resource_name: 'bare-pod', container_name: 'app' }, value: 1 }],
+  }))
+  expect(s).toMatchObject({ state: 'ok', counts: { critical: 3 } })
+})
+
+it('keeps a Critical on a running Pod that has no controller owner series', () => {
+  const podFinding = row('CVE-POD', 'Critical', 'ledger-db', {
+    namespace: 'ledger', resource_kind: 'Pod', resource_name: 'ledger-db-1',
+  })
+  const running: PromSample[] = [
+    ...RUNNING,
+    { metric: { namespace: 'ledger', pod: 'ledger-db-1', container: 'postgres' }, value: 1 },
+  ]
+  const reports: PromSample[] = [
+    ...REPORTS,
+    { metric: { namespace: 'ledger', resource_kind: 'Pod', resource_name: 'ledger-db-1', container_name: 'postgres' }, value: 1 },
+  ]
+  const s = summarisePosture(inputs({
+    vulnerabilityRows: [podFinding],
+    severityTotal: [{ metric: {}, value: 1 }],
+    runningContainers: running,
+    reportKeys: reports,
+  }))
+  expect(s.counts).toEqual({ critical: 1, high: 0, medium: 0 })
+  expect(findingsOnLiveWorkloads([podFinding], OWNERS, running).map(r => r.metric.vuln_id)).toEqual(['CVE-POD'])
+})
+
+it('keeps a Critical on a young ownerless Pod that coverage still ignores', () => {
+  const young: PromSample = { metric: { namespace: 'ledger', pod: 'ledger-db-1', container: 'postgres' }, value: 1 }
+  const podFinding = row('CVE-YOUNG', 'Critical', 'ledger-db', {
+    namespace: 'ledger', resource_kind: 'Pod', resource_name: 'ledger-db-1',
+  })
+  const s = summarisePosture(inputs({
+    vulnerabilityRows: [podFinding],
+    severityTotal: [{ metric: {}, value: 1 }],
+    runningContainers: RUNNING,
+    liveContainers: [...RUNNING, young],
+    reportKeys: REPORTS,
+  }))
+  expect(s.counts).toEqual({ critical: 1, high: 0, medium: 0 })
+  expect(s.coverage).toEqual({ running: 1, scanned: 1 })
+  expect(findingsOnLiveWorkloads([podFinding], OWNERS, RUNNING).map(r => r.metric.vuln_id)).toEqual([])
+  expect(findingsOnLiveWorkloads([podFinding], OWNERS, [...RUNNING, young]).map(r => r.metric.vuln_id)).toEqual(['CVE-YOUNG'])
 })
 
 it('says the age of the older of scan health and findings', () => {

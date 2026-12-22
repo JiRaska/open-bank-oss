@@ -33,9 +33,9 @@
 # (a failing test fails the image build). The provider must be in /opt/keycloak/providers BEFORE
 # `kc.sh build`, which is why it is copied into the builder below.
 
-ARG KEYCLOAK_VERSION=26.8.3
+ARG KEYCLOAK_VERSION=26.8.4
 
-FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222 AS keycloak-libs
+FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}@sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504 AS keycloak-libs
 
 # The repo's pinned JDK (also standalone-service.Dockerfile). Bytecode is architecture-neutral, so
 # this stage runs on the build host's platform; --release 21 matches the image's Java 21 runtime.
@@ -62,7 +62,7 @@ RUN set -eu; cd /src; \
 FROM scratch AS extension-jar
 COPY --from=extension /out/openbank-keycloak-mcp.jar /
 
-FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222 AS builder
+FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}@sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504 AS builder
 COPY --from=extension /out/openbank-keycloak-mcp.jar /opt/keycloak/providers/openbank-keycloak-mcp.jar
 ENV KC_DB=postgres
 ENV KC_HEALTH_ENABLED=true
@@ -73,7 +73,7 @@ ENV KC_FEATURES=token-exchange,admin-fine-grained-authz:v1
 ENV KC_HTTPS_CLIENT_AUTH=required
 RUN /opt/keycloak/bin/kc.sh build
 
-FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}@sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504
 # The augmented server (and its baked persisted-config) is the whole /opt/keycloak
 # tree — copy it wholesale, the approach Keycloak's own optimized-image docs use.
 COPY --from=builder /opt/keycloak/ /opt/keycloak/
