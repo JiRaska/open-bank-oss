@@ -1319,6 +1319,11 @@ The public API host is now served only through the shared Envoy Gateway HTTPRout
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
 
+## 2026-12-18 — Factoring egress names the shared payments namespace
+
+The new egress policy of `factoring-service` names the `payments` namespace, but only for the
+`transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
 ## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
 
 - **Denial of service / tampering:** after a timeout or a late answer from another service, an

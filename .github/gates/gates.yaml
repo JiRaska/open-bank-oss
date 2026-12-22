@@ -1458,6 +1458,7 @@ gates:
       - "openbank-document-service/"
       - "openbank-domestic-payment/"
       - "openbank-engagement-service/"
+      - "openbank-factoring-service/"
       - "openbank-fetch-broker/"
       - "openbank-finops-agent/"
       - "openbank-finrep-service/"
@@ -1946,6 +1947,28 @@ gates:
       python3 .github/scripts/check-loki-rule-self-match.py --selftest
     run: |
       python3 .github/scripts/check-loki-rule-self-match.py
+
+  # ADR-0324: a public host without a WAF policy looks the same as one that was exempted. ENFORCED.
+  - id: edge-waf-coverage
+    name: "every HTTPS edge listener has a WAF policy or a written exemption (ADR-0324, enforced)"
+    group: gitops
+    mode: enforced
+    budget_seconds: 20  # parses the edge manifests, routes and extension policies
+    rationale: >-
+      Measured 2026-12-22: one of sixteen public hosts had a WAF policy and no check, alert or
+      document said so. The listeners in gateway.yaml and the targets plus exemptions in
+      waf-baseline.yaml are compared both ways, so a new host cannot be added unprotected and
+      a removed one cannot leave a stale entry. Route policies replace the baseline, so their
+      existence and mode are checked too, and the baseline may not block (ADR-0412).
+    review_after: "2027-06-22"
+    min_subjects: 16   # listeners at authoring time
+    selftest_inputs:
+      - ".github/scripts/check-edge-waf-coverage.py"
+      - "openbank-infra/gitops/components/"
+    selftest: |
+      python3 .github/scripts/check-edge-waf-coverage.py --selftest
+    run: |
+      python3 .github/scripts/check-edge-waf-coverage.py
 
   # ADR-0357: a decoy nobody reads is the ADR-0279 outcome again (HoneyEndpointHit over a
   # filter no service configured, 0 hits in 7 days and unable to fire). Route and rule live
@@ -2801,8 +2824,10 @@ gates:
     name: "release-registration consistency (rule 3, ADR-0029)"
     group: supplychain
     mode: enforced
-    selftest_inputs: ["openbank-infra/scripts/check-release-registration.py", ".release-please-manifest.json", "release-please-config.json"]
-    selftest: python3 openbank-infra/scripts/check-release-registration.py --self-test
+    selftest_inputs: ["openbank-infra/scripts/check-release-registration.py", ".release-please-manifest.json", "release-please-config.json", ".github/scripts/bootstrap-release-component.py", ".github/scripts/test-bootstrap-release-component.py", ".github/scripts/gen-release-registry.py"]
+    selftest: |
+      python3 openbank-infra/scripts/check-release-registration.py --self-test &&
+      python3 .github/scripts/test-bootstrap-release-component.py
     selftest_expect: pass
     needs_base: optional
     run: |
@@ -7021,7 +7046,7 @@ gates:
     verified: "2026-08-16 — producer self-test and enforced PR-diff mode pass"
     when: pull_request
     needs_base: required
-    selftest_inputs: ["openbank-infra/scripts/check-db-migration.py"]
+    selftest_inputs: ["openbank-infra/scripts/check-db-migration.py", openbank-factoring-service/src/main/resources/db/migration/V1__init_factoring.sql]
     selftest: python3 openbank-infra/scripts/check-db-migration.py --self-test
     selftest_expect: pass
     run: |

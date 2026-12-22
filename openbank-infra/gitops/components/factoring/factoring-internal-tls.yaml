@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Client certificate for the mTLS calls to ledger-service and transaction-service.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: factoring-internal-tls
+  namespace: factoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: factoring-internal-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  commonName: factoring-service.factoring.svc
+  dnsNames:
+    - factoring-service.factoring.svc
+    - factoring-service.factoring.svc.cluster.local
+  usages:
+    - client auth
+    - digital signature
+  issuerRef:
+    name: openbank-ca
+    kind: ClusterIssuer
+    group: cert-manager.io
