@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.4.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.9...admin-ui-v6.4.0) (2026-12-22)
+
+
+### Features
+
+* **infra:** alert on the live edge and bound its WAF ([#20148](https://github.com/JiRaska/open-bank-oss/issues/20148)) ([4ad1033](https://github.com/JiRaska/open-bank-oss/commit/4ad1033c0c30909e71e37d14cc010348c8529369))
+
 ## [6.3.9](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.8...admin-ui-v6.3.9) (2026-12-22)
 
 
