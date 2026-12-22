@@ -113,14 +113,7 @@ ARC_RUNNER_CALLEES = [
 # the caller namespace has a workload in the tree, because its env then declares the edge itself.
 # A callee listed in HAND_KEPT_CALLEES gets no generated rule; its hand-kept policy must admit the same
 # pods on the same port, which check_hand_kept_callers() holds.
-OUT_OF_TREE_CALLERS = [
-    ("factoring", "factoring-service", "iam", "keycloak", 8080, "factoring mints its client_credentials token"),
-    ("factoring", "factoring-service", "ledger", "ledger-service", 8101, "factoring posts and reads its own journals"),
-    ("factoring", "factoring-service", "payments", "transaction-service", 8102,
-     "factoring records posted journals (transaction.record)"),
-    ("factoring", "factoring-service", "temporal", "temporal-frontend", 7233,
-     "factoring runs funding and collection workflows"),
-]
+OUT_OF_TREE_CALLERS = []
 
 # Chart-deployed callees whose caller list is kept by hand:
 #   (callee_ns, service) -> (file under components/, policy name).

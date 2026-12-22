@@ -26,7 +26,8 @@ info:
   # 1.42.0 -> 1.43.0: additive 503 (retryable) on POST /journals and /journals/synthetic, answered only to
   # the factoring client while its accounts are not configured.
   # 1.43.0 -> 1.43.1: clarify the opt-in, fixture-scoped Transaction synthetic relay.
-  version: 1.43.1
+  # Additive: dedicated Factoring posting intent route, with the generic journal contract unchanged.
+  version: 1.44.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0
@@ -633,6 +634,78 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+
+  /api/v1/journals/factoring:
+    post:
+      tags: [Ledger]
+      summary: Post a journal through the dedicated Factoring intent
+      description: >-
+        Available only to the verified Factoring client with a trusted synthetic marker. The ledger
+        owns the intent: the factoring-prefixed key, its deterministic transaction UUID (Java
+        UUID.nameUUIDFromBytes of the UTF-8 key), exact financial facts and posting date are fixed.
+        Entry date and value date must agree. The key and description must be valid UTF-8 Unicode;
+        currency codes must be canonical uppercase ISO 4217.
+        Positive amounts and FX rates must fit the ledger's decimal precision without rounding;
+        validation of deterministic journal facts precedes reservation. An exact historical journal
+        may be adopted only if its authenticated Factoring origin and all journal facts agree. The
+        reserved date does not move, including after accounting-day closure. The generic journal
+        routes are unchanged. A conflict with an existing journal does not prove that no posting occurred.
+      operationId: postFactoringJournal
+      parameters:
+        - name: x-openbank-synthetic
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: ['true']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PostJournalRequest'
+                - type: object
+                  properties:
+                    idempotencyKey:
+                      type: string
+                      pattern: '^factoring:.+$'
+                      maxLength: 255
+                    description:
+                      maxLength: 500
+      responses:
+        '201':
+          description: Journal posted, or existing matching journal returned on exact replay
+          headers:
+            Location:
+              schema: {type: string}
+            Idempotent-Replayed:
+              schema: {type: boolean}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntryResponse'
+        '400':
+          description: Malformed journal request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Factoring identity, synthetic origin or configured account binding was refused
+        '409':
+          description: >-
+            Intent or historical journal differs from the request, or the accounting day is closed.
+            A historical mismatch may refer to a journal already posted; reconcile the original transaction.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '422':
+          description: Journal failed accounting validation
+        '503':
+          description: Factoring account bindings unavailable, retry using the same key
+          headers:
+            Retry-After:
+              schema: {type: integer}
 
   /api/v1/journals/synthetic/transactions/{transactionId}:
     get:

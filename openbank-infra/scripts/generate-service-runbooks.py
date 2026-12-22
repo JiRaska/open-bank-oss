@@ -457,6 +457,14 @@ def dr_for(datastore: str, has_backup: bool, owns_no_db: bool = None) -> str:
             "- **Verify:** health endpoint green + a domain spot check against last known-good.")
 
 
+def dr_supplement(short: str) -> str:
+    if short == "factoring":
+        return ("\n- **Factoring-specific recovery:** follow the [backup and recovery runbook]"
+                "(factoring-backup-recovery.md) for staged backup rollout, restore evidence and "
+                "reconciliation before resuming the accounting worker.")
+    return ""
+
+
 REGWATCHER_ACTIVATION = """## Activation with partial provisioning
 
 The Deployment sets `OPENBANK_REGULATORY_WATCHER_ENABLED: "false"`; keep that GitOps value until
@@ -696,7 +704,7 @@ def render(short: str) -> str:
         upstream=up,
         downstream=down,
         rpo=rpo,
-        dr=dr_for(datastore, has_backup, owns_none),
+        dr=dr_for(datastore, has_backup, owns_none) + dr_supplement(short),
         runtime_sections=runtime,
     )
 
@@ -810,6 +818,10 @@ def self_test() -> int:
          says(watcher_runbook, "## Activation with partial provisioning", "last activation step"))
     case("watcher activation guidance is not copied into unrelated runbooks",
          "## Activation with partial provisioning" not in render("ledger"))
+
+    case("factoring DR links the independently maintained recovery instructions",
+         says(dr_supplement("factoring"), "factoring-backup-recovery.md", "reconciliation"))
+    case("factoring DR guidance remains service-scoped", dr_supplement("ledger") == "")
 
     # STATELESS: no datastore at all. Recovery is a redeploy, and the text must say so without
     # ever mentioning a backup.

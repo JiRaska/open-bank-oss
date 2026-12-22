@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/JiRaska/open-bank-oss/compare/clearing-simulator-v0.7.0...clearing-simulator-v0.7.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **clearing-simulator:** correlate credit transfer responses ([#19634](https://github.com/JiRaska/open-bank-oss/issues/19634)) ([b87ba47](https://github.com/JiRaska/open-bank-oss/commit/b87ba47ed5f917dd222eb04bdc05c2fb4532d0f9))
+
 ## [0.7.0](https://github.com/JiRaska/open-bank-oss/compare/clearing-simulator-v0.6.3...clearing-simulator-v0.7.0) (2026-10-26)
 
 
