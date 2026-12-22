@@ -34,27 +34,34 @@ COMPONENTS = "openbank-infra/gitops/components"
 EDGE = COMPONENTS + "/envoy-gateway"
 EXEMPT = "open-bank.tech/waf-exempt-listeners"
 MAX_PER_SECOND = 300  # the highest limit a measured client needed; a larger one bounds nothing useful
-WATCHED_KINDS = {"HTTPRoute", "GRPCRoute", "EnvoyExtensionPolicy", "BackendTrafficPolicy", "ClientTrafficPolicy"}
+WATCHED_KINDS = {"HTTPRoute", "GRPCRoute", "EnvoyExtensionPolicy", "BackendTrafficPolicy", "ClientTrafficPolicy", "EnvoyPatchPolicy"}
+CLIENT_ADDRESS = {"clientIPDetection", "proxyProtocol", "enableProxyProtocol"}
 
 
 def docs(path: Path) -> list[dict]:
     """The objects of a manifest; `List` and `HTTPRouteList` wrappers are opened as kubectl opens them."""
+    text = path.read_text(encoding="utf-8")
+    try:
+        found = [json.loads(text)] if path.suffix == ".json" else list(gatelib.loads_all(text, pure_python=True))
+    except Exception as e:
+        raise SystemExit(f"::error file={path}::cannot be parsed, so its routes and policies cannot be checked: {e}") from e
     out = []
-    for d in gatelib.loads_all(path.read_text(encoding="utf-8"), pure_python=True):
+    while found:
+        d = found.pop(0)
         kind = str(d.get("kind") or "") if isinstance(d, dict) else ""
-        if kind.endswith("List") and isinstance(d.get("items"), list):
-            out += [{"kind": kind[:-4], **i} for i in d["items"]]
+        if isinstance(d, list):
+            found = d + found
+        elif kind.endswith("List") and isinstance(d.get("items"), list):
+            found = [{"kind": kind[:-4], **i} for i in d["items"]] + found
         elif d:
             out.append(d)
     return out
 
 
 def watched(path: Path) -> bool:
-    """True when the parsed manifest declares a route or a policy. Quotes must not hide it."""
-    try:
-        return any(isinstance(d, dict) and d.get("kind") in WATCHED_KINDS for d in docs(path))
-    except Exception:
-        return True  # an unreadable manifest is scanned, so the later parse fails closed
+    """True when the manifest declares a route or a policy. A file that names none of the kinds is not parsed."""
+    text = path.read_text(encoding="utf-8")
+    return any(k in text for k in WATCHED_KINDS) and any(isinstance(d, dict) and d.get("kind") in WATCHED_KINDS for d in docs(path))
 
 
 def inputs(root: Path) -> list[Path]:
@@ -117,7 +124,7 @@ def answered_by_proxy(root: Path, targets: set[str]) -> list[str]:
 def scan_routes(root: Path, gateway: dict, exempt: dict[str, str], targets: set[str]) -> list[str]:
     bad, policies, routes, limited, traffic, proxied = [], {}, {}, set(), {}, set()
     for p in inputs(root):
-        if p.name == "kustomization.yaml" or p == root / EDGE / "gateway.yaml":
+        if p.name == "kustomization.yaml":
             continue
         for d in docs(p)[1 if p == root / EDGE / "waf-baseline.yaml" else 0:]:  # its first document is the baseline
             if d.get("kind") not in WATCHED_KINDS:
@@ -196,8 +203,11 @@ def scan(root: Path) -> tuple[list[str], int]:
     bad += scan_routes(root, gateway, exempt, targets)
     for p in inputs(root):
         for d in docs(p) if p.name != "kustomization.yaml" else []:
-            if d.get("kind") == "ClientTrafficPolicy" and "clientIPDetection" in d["spec"]:
-                bad.append(f"client policy {d['metadata']['name']} sets clientIPDetection; the per-client limits count the TCP peer, so leave it out")
+            if d.get("kind") == "ClientTrafficPolicy":
+                bad += [f"client policy {d['metadata']['name']} sets {f}; the per-client limits count the TCP peer, so leave it out"
+                        for f in sorted(CLIENT_ADDRESS & d["spec"].keys())]
+            if d.get("kind") == "EnvoyPatchPolicy":
+                bad.append(f"patch policy {d['metadata']['name']} rewrites the proxy config, which this check cannot follow")
     if "waf-baseline.yaml" not in docs(edge / "kustomization.yaml")[0]["resources"]:
         bad.append("waf-baseline.yaml is not in kustomization.yaml, so it is never applied")
     return bad, len(listeners)
@@ -227,7 +237,7 @@ spec: {parentRefs: [{name: edge, sectionName: https-keycloak}], rules: [{backend
 
 ROGUE_CLIENT = """kind: ClientTrafficPolicy
 metadata: {name: rogue, namespace: envoy-gateway-system}
-spec: {clientIPDetection: {xForwardedFor: {numTrustedHops: 0}}}
+spec: {clientIPDetection: {}}
 """
 
 
@@ -265,12 +275,18 @@ def selftest() -> int:
           for n, ext, text in (("quoted kind", ".yaml", ROGUE_ROUTE.replace("HTTPRoute", '"HTTPRoute"')),
                                ("List", ".yaml", "kind: List\nitems:\n- " + ROGUE_ROUTE.replace("\n", "\n  ")),
                                ("typed list", ".yaml", "kind: HTTPRouteList\nitems:\n- " + ROGUE_ROUTE.replace("kind: HTTPRoute\n", "").replace("\n", "\n  ")),
+                               ("List in a List", ".yaml", json.dumps({"kind": "List", "items": [{"kind": "List", "items": gatelib.loads_all(ROGUE_ROUTE, pure_python=True)}]})),
                                (".yml", ".yml", ROGUE_ROUTE),
                                (".json", ".json", json.dumps(gatelib.loads_all(ROGUE_ROUTE, pure_python=True)[0])),
                                ("beside an object without spec", ".yaml", "kind: ConfigMap\nmetadata: {name: x}\n---\n" + ROGUE_ROUTE))],
-        *[(f"client address from a header: {n}", f, old, new, "sets clientIPDetection") for n, f, old, new in (
-            ("gateway folder", e + "gateway.yaml", None, "\n---\n" + ROGUE_CLIENT),
-            ("new file", "keycloak/extra.yaml", None, ROGUE_CLIENT))],
+        *[(f"client address setting: {n}", f, None, text, want) for n, f, text, want in (
+            ("gateway folder", e + "gateway.yaml", "\n---\n" + ROGUE_CLIENT, "sets clientIPDetection"),
+            ("new file", "keycloak/extra.yaml", ROGUE_CLIENT, "sets clientIPDetection"),
+            ("PROXY protocol", "keycloak/extra.yaml", ROGUE_CLIENT.replace("clientIPDetection", "proxyProtocol"), "sets proxyProtocol"),
+            ("old PROXY protocol field", "keycloak/extra.yaml", ROGUE_CLIENT.replace("clientIPDetection: {}", "enableProxyProtocol: true"), "sets enableProxyProtocol"),
+            ("patch policy", "keycloak/extra.yaml", "kind: EnvoyPatchPolicy\nmetadata: {name: rogue}\nspec: {}\n", "rewrites the proxy config"))],
+        ("route in gateway.yaml", e + "gateway.yaml", None, "\n---\n" + ROGUE_ROUTE, "iam/rogue on inspected listener https-keycloak has no per-client"),
+        ("policy in gateway.yaml", e + "gateway.yaml", None, "\n---\n" + ROGUE.format(kind="HTTPRoute", mode="Off"), "its SecRuleEngine is ['Off']"),
         ("policy by selector", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT.replace("targetRefs: [{kind: HTTPRoute, name: keycloak, sectionName: rule-0}]", "targetSelectors: [{kind: HTTPRoute}]"), "uses targetSelectors"),
         ("uncovered route", dp + "waf-extension.yaml", "kind: HTTPRoute\n      name: ", "kind: HTTPRoute\n      name: x", "is not covered by"),
     ]
@@ -300,6 +316,19 @@ def selftest() -> int:
             if not any(want in b for b in scan(Path(tmp))[0]):
                 print(f"SELFTEST FAIL: {name} was not reported")
                 failed += 1
+    with tempfile.TemporaryDirectory() as tmp:  # a file that names no watched kind is never parsed; a broken one that does is an error
+        q = Path(tmp) / "x.yml"
+        q.write_text("a: {{ .Values.x }}\n\t- b", encoding="utf-8")
+        quiet = not watched(q)
+        q.write_text("kind: HTTPRoute\n\t- b", encoding="utf-8")
+        try:
+            watched(q)
+            loud = False
+        except SystemExit as e:
+            loud = str(q) in str(e)
+        if not (quiet and loud):
+            print(f"SELFTEST FAIL: unreadable files: unrelated ignored={quiet}, relevant reported={loud}")
+            failed += 1
     print(f"selftest: {len(cases) - failed}/{len(cases)} negative cases reported")
     return 1 if failed else 0
 
