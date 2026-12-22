@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.5.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.4.0...admin-ui-v6.5.0) (2026-12-22)
+
+
+### Features
+
+* **product-catalog:** approve governed country-pack manifests behind passport grants ([#18626](https://github.com/JiRaska/open-bank-oss/issues/18626)) ([ce7150b](https://github.com/JiRaska/open-bank-oss/commit/ce7150b514e9f5b5d64625a9d78b838e85712eb5))
+
+## [6.4.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.9...admin-ui-v6.4.0) (2026-12-22)
+
+
+### Features
+
+* **infra:** alert on the live edge and bound its WAF ([#20148](https://github.com/JiRaska/open-bank-oss/issues/20148)) ([4ad1033](https://github.com/JiRaska/open-bank-oss/commit/4ad1033c0c30909e71e37d14cc010348c8529369))
+
 ## [6.3.9](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.8...admin-ui-v6.3.9) (2026-12-22)
 
 

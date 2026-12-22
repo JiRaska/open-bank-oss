@@ -67,6 +67,11 @@ class LedgerResourceFactoringBindingsTest {
             it.inject("callerIdentity", caller)
             it.inject("factoringBindings", bindings)
             it.inject("taintContext", SyntheticTaintContext())
+            // Production default: Transaction relay stays off until the fixture pair is enabled.
+            it.inject(
+                "syntheticTransferJournalScope",
+                SyntheticTransferJournalScope(false, Optional.empty(), Optional.empty()),
+            )
         }
     }
 
@@ -218,6 +223,28 @@ class LedgerResourceFactoringBindingsTest {
         val request = BookedJournalRequest(journal, booking, synthetic = false)
         val resource = resource("openbank-transaction", unconfigured)
         assertReached { resource.postBookedJournal(request, journal.idempotencyKey, context(false)) }
+    }
+
+    @Test
+    fun `only the dedicated route marks the journal for a factoring intent`() {
+        val resource = resource("openbank-factoring", configured)
+        val key = "factoring:funding:${UUID.randomUUID()}"
+        val request = journal(null, seller).copy(
+            idempotencyKey = key,
+            transactionId = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)),
+        )
+        assertReached { resource.postJournal(request, context(true)) }
+        assertThat(posted.last().factoringPosting).isFalse()
+        assertReached { resource.postFactoringJournal(request, context(true)) }
+        assertThat(posted.last().factoringPosting).isTrue()
+        assertThat(posted.last().origin?.authenticatedSubmitter).isEqualTo("service-account-openbank-factoring")
+    }
+
+    @Test
+    fun `dedicated factoring intent rejects any other verified client and missing taint`() {
+        val request = journal(null, seller).copy(idempotencyKey = "factoring:funding:${UUID.randomUUID()}")
+        assertRefused { resource("openbank-interest", configured).postFactoringJournal(request, context(true)) }
+        assertRefused { resource("openbank-factoring", configured).postFactoringJournal(request, context(false)) }
     }
 
     private companion object {

@@ -6060,6 +6060,12 @@ signing_algorithm_exceptions:
       pq_status: dual
       evidence: "openbank-libs-fincrime/src/main/kotlin/com/openbank/libs/fincrime/pack/CountShadowEpochLedger.kt"
       issue: "#18533"
+    - id: "code-signer:openbank-product-catalog%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproductcatalog%2Finfrastructure%2Fsigning%2FCountryPackSignatureVerifier.kt"
+      pq_status: pending-dual
+      review_date: "2027-06-30"
+      reason: "ADR-0394 D7: verifies bank-owned country packs signed by the publish-path key; the Ed25519 verifier moves to dual signatures with the governed signing machinery's ML-DSA rollout."
+      owner: platform-security
+      issue: "#18533"
     - id: "code-signer:openbank-product-catalog%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproductcatalog%2Finfrastructure%2Fpersistence%2FCatalogEntities.kt"
       pq_status: dual
       evidence: "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/signing/IrSignerProducer.kt"
