@@ -34,7 +34,7 @@ COMPONENTS = "openbank-infra/gitops/components"
 EDGE = COMPONENTS + "/envoy-gateway"
 EXEMPT = "open-bank.tech/waf-exempt-listeners"
 MAX_PER_SECOND = 300  # the highest limit a measured client needed; a larger one bounds nothing useful
-WATCHED_KINDS = {"HTTPRoute", "GRPCRoute", "EnvoyExtensionPolicy", "BackendTrafficPolicy"}
+WATCHED_KINDS = {"HTTPRoute", "GRPCRoute", "EnvoyExtensionPolicy", "BackendTrafficPolicy", "ClientTrafficPolicy"}
 
 
 def docs(path: Path) -> list[dict]:
@@ -194,6 +194,10 @@ def scan(root: Path) -> tuple[list[str], int]:
     if re.search(r"ctl:\s*ruleEngine\s*=\s*On\b", seclang(policy), re.I):
         bad.append("waf-baseline.yaml has a rule that sets ctl:ruleEngine=On, which would make it block")
     bad += scan_routes(root, gateway, exempt, targets)
+    for p in inputs(root):
+        for d in docs(p) if p.name != "kustomization.yaml" else []:
+            if d.get("kind") == "ClientTrafficPolicy" and "clientIPDetection" in d["spec"]:
+                bad.append(f"client policy {d['metadata']['name']} sets clientIPDetection; the per-client limits count the TCP peer, so leave it out")
     if "waf-baseline.yaml" not in docs(edge / "kustomization.yaml")[0]["resources"]:
         bad.append("waf-baseline.yaml is not in kustomization.yaml, so it is never applied")
     return bad, len(listeners)
@@ -218,6 +222,12 @@ spec: {targetRefs: [{kind: HTTPRoute, name: keycloak, sectionName: rule-0}]}
 ROGUE_ROUTE = """kind: HTTPRoute
 metadata: {name: rogue, namespace: iam}
 spec: {parentRefs: [{name: edge, sectionName: https-keycloak}], rules: [{backendRefs: [{name: x}]}]}
+"""
+
+
+ROGUE_CLIENT = """kind: ClientTrafficPolicy
+metadata: {name: rogue, namespace: envoy-gateway-system}
+spec: {clientIPDetection: {xForwardedFor: {numTrustedHops: 0}}}
 """
 
 
@@ -258,6 +268,9 @@ def selftest() -> int:
                                (".yml", ".yml", ROGUE_ROUTE),
                                (".json", ".json", json.dumps(gatelib.loads_all(ROGUE_ROUTE, pure_python=True)[0])),
                                ("beside an object without spec", ".yaml", "kind: ConfigMap\nmetadata: {name: x}\n---\n" + ROGUE_ROUTE))],
+        *[(f"client address from a header: {n}", f, old, new, "sets clientIPDetection") for n, f, old, new in (
+            ("gateway folder", e + "gateway.yaml", None, "\n---\n" + ROGUE_CLIENT),
+            ("new file", "keycloak/extra.yaml", None, ROGUE_CLIENT))],
         ("policy by selector", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT.replace("targetRefs: [{kind: HTTPRoute, name: keycloak, sectionName: rule-0}]", "targetSelectors: [{kind: HTTPRoute}]"), "uses targetSelectors"),
         ("uncovered route", dp + "waf-extension.yaml", "kind: HTTPRoute\n      name: ", "kind: HTTPRoute\n      name: x", "is not covered by"),
     ]
