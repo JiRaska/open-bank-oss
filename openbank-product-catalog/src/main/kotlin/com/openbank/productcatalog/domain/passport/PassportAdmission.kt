@@ -103,6 +103,7 @@ enum class PassportRefusalReason(val message: String) {
     REVISION_NOT_IN_OFFERING("The product revision belongs to a different offering."),
     NO_MATCHING_GRANT("No grant matches this bank, establishment, host country, mode, offering, channel and segment."),
     GRANT_NOT_APPROVED("The matching grant has not been approved by a second person."),
+    COUNTRY_PACK_NOT_APPROVED("The matching grant has no approved country-pack snapshot for its exact scope."),
     GRANT_REVOKED("The matching grant has been revoked."),
     GRANT_NOT_YET_EFFECTIVE("The matching grant is not yet effective at the evaluation time."),
     GRANT_EXPIRED("The matching grant's effective window has ended."),
@@ -114,6 +115,7 @@ enum class PassportRefusalReason(val message: String) {
 
 enum class PassportCheck(val refusal: PassportRefusalReason?) {
     GRANT_APPROVED(PassportRefusalReason.GRANT_NOT_APPROVED),
+    COUNTRY_PACK_APPROVED(PassportRefusalReason.COUNTRY_PACK_NOT_APPROVED),
     GRANT_NOT_REVOKED(PassportRefusalReason.GRANT_REVOKED),
     GRANT_EFFECTIVE_FROM(PassportRefusalReason.GRANT_NOT_YET_EFFECTIVE),
     GRANT_NOT_EXPIRED(PassportRefusalReason.GRANT_EXPIRED),
@@ -161,7 +163,11 @@ data class PassportAdmissionSimulation(
 }
 
 /** Everything admission reads for one candidate grant, captured once. */
-data class CandidateFacts(val grant: PassportGrantView, val offeringMarketCountries: Set<String>)
+data class CandidateFacts(
+    val grant: PassportGrantView,
+    val offeringMarketCountries: Set<String>,
+    val countryPackApproved: Boolean,
+)
 
 object PassportAdmissionSimulator {
     /**
@@ -234,6 +240,8 @@ object PassportAdmissionSimulator {
         val checks = listOf(
             // issue_passport_account_permit: grant_row.approved_by IS NULL
             result(PassportCheck.GRANT_APPROVED, grant.approvedAt != null && !grant.approvedAt.isAfter(at)),
+            // consume_passport_account_permit: approved pack in the exact grant scope before first UPDATE
+            result(PassportCheck.COUNTRY_PACK_APPROVED, facts.countryPackApproved),
             // ... OR grant_row.revoked_at IS NOT NULL
             result(PassportCheck.GRANT_NOT_REVOKED, grant.revokedAt == null || grant.revokedAt.isAfter(at)),
             // ... OR at_time < grant_row.effective_from

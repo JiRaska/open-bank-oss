@@ -114,6 +114,10 @@ quarkus:
       url: http://localhost:8104
       connect-timeout: 2000
       read-timeout: 5000
+    resilience-evaluation:
+      url: ${RESILIENCE_SERVICE_URL:https://resilience-evidence.invalid}
+      connect-timeout: 2000
+      read-timeout: 10000
     lending-officer:
       url: ${LENDING_SERVICE_URL:http://localhost:8123}
       connect-timeout: 2000

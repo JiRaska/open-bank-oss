@@ -8,6 +8,7 @@ plugins {
     id("openbank.static-analysis")
     id("openbank.dependency-vulnerability-pins")
     `java-library`
+    `java-test-fixtures`
 }
 
 group = "com.openbank"
@@ -19,6 +20,7 @@ repositories {
 }
 
 dependencies {
+    api(project(":openbank-libs-domain"))
     testImplementation(enforcedPlatform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
