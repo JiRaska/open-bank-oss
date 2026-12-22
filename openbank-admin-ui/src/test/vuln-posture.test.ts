@@ -246,6 +246,24 @@ it('keeps a Critical on a running Pod that has no controller owner series', () =
   expect(findingsOnLiveWorkloads([podFinding], OWNERS, running).map(r => r.metric.vuln_id)).toEqual(['CVE-POD'])
 })
 
+it('keeps a Critical on a young ownerless Pod that coverage still ignores', () => {
+  const young: PromSample = { metric: { namespace: 'ledger', pod: 'ledger-db-1', container: 'postgres' }, value: 1 }
+  const podFinding = row('CVE-YOUNG', 'Critical', 'ledger-db', {
+    namespace: 'ledger', resource_kind: 'Pod', resource_name: 'ledger-db-1',
+  })
+  const s = summarisePosture(inputs({
+    vulnerabilityRows: [podFinding],
+    severityTotal: [{ metric: {}, value: 1 }],
+    runningContainers: RUNNING,
+    liveContainers: [...RUNNING, young],
+    reportKeys: REPORTS,
+  }))
+  expect(s.counts).toEqual({ critical: 1, high: 0, medium: 0 })
+  expect(s.coverage).toEqual({ running: 1, scanned: 1 })
+  expect(findingsOnLiveWorkloads([podFinding], OWNERS, RUNNING).map(r => r.metric.vuln_id)).toEqual([])
+  expect(findingsOnLiveWorkloads([podFinding], OWNERS, [...RUNNING, young]).map(r => r.metric.vuln_id)).toEqual(['CVE-YOUNG'])
+})
+
 it('says the age of the older of scan health and findings', () => {
   const findingsAt = new Date(NOW - 90 * 60_000).toISOString()
   expect(summarisePosture(inputs({ findingsAt }))).toMatchObject({ state: 'ok', observedAt: findingsAt })

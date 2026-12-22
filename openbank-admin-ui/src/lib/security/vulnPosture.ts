@@ -196,6 +196,11 @@ export interface PostureInputs {
   reportKeys: PromSample[] | null
   /** Running, past-grace containers: `kube_pod_container_info` joined to running pods older than the grace. */
   runningContainers: PromSample[] | null
+  /**
+   * Running containers with no coverage grace. The live-finding filter uses this set so a just-started
+   * Pod that Trivy reports under itself keeps its CVEs. Omitted tests fall back to [runningContainers].
+   */
+  liveContainers?: PromSample[] | null
   /** `kube_pod_owner` samples (pod -> controlling owner). */
   podOwners: PromSample[] | null
   /** `kube_job_owner{owner_kind="CronJob"}`: Jobs a CronJob owns (Trivy does not scan these). */
@@ -304,9 +309,10 @@ function unknown(reason: string, kevKnown: boolean, observedAt: string | null = 
 /** Decide the posture. Pure: every input is passed in, so each state is unit-testable. */
 export function summarisePosture(i: PostureInputs): PostureSummary {
   const kevKnown = i.kev !== null
+  const liveContainers = i.liveContainers === undefined ? i.runningContainers : i.liveContainers
   if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null
-    || i.severityTotal === null || i.runningContainers === null || i.podOwners === null
-    || i.cronJobJobs === null) {
+    || i.severityTotal === null || i.runningContainers === null || liveContainers === null
+    || i.podOwners === null || i.cronJobJobs === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
   if (i.vulnerabilityRows === null || i.unratedRows === null || i.reportKeys === null || i.findingsAt === null) return unknown('findings-unavailable', kevKnown)
@@ -337,8 +343,8 @@ export function summarisePosture(i: PostureInputs): PostureSummary {
   }
   const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs)
   if (cov.running === 0) return unknown('no-running-inventory', kevKnown, observedAt)
-  const { rated, unrated } = rateByScore(findingsOnLiveWorkloads(i.unratedRows, i.podOwners, i.runningContainers))
-  const counted = [...findingsOnLiveWorkloads(i.vulnerabilityRows, i.podOwners, i.runningContainers), ...rated]
+  const { rated, unrated } = rateByScore(findingsOnLiveWorkloads(i.unratedRows, i.podOwners, liveContainers))
+  const counted = [...findingsOnLiveWorkloads(i.vulnerabilityRows, i.podOwners, liveContainers), ...rated]
   const { findings, suppressed } = foldFindings(counted, i.vex, i.kev)
   const noSeverity = openUnrated(unrated, findings, i.vex, i.kev)
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0 }

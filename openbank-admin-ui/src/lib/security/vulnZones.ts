@@ -97,13 +97,15 @@ function bundledOnly(f: Finding, rows: PromSample[], evidence: ImpactIndex['evid
 }
 
 export function summariseZones(
-  i: Pick<PostureInputs, 'vulnerabilityRows' | 'runningContainers' | 'podOwners' | 'reportKeys' | 'cronJobJobs'>,
+  i: Pick<PostureInputs, 'vulnerabilityRows' | 'runningContainers' | 'liveContainers' | 'podOwners' | 'reportKeys' | 'cronJobJobs'>,
   vex: VexIndex, kev: ReadonlySet<string> | null, ix: ZoneIndex | null,
   evidence: ImpactIndex['evidence'] = {}, unratedRows: PromSample[] = [], fullScanComplete = false,
 ): ZoneSummary | null {
   if (!ix || !i.vulnerabilityRows || !i.runningContainers || !i.podOwners || !i.reportKeys) return null
-  const all = findingsOnLiveWorkloads(i.vulnerabilityRows, i.podOwners, i.runningContainers)
-  const liveUnrated = findingsOnLiveWorkloads(unratedRows, i.podOwners, i.runningContainers)
+  const liveContainers = i.liveContainers === undefined ? i.runningContainers : i.liveContainers
+  if (liveContainers === null) return null
+  const all = findingsOnLiveWorkloads(i.vulnerabilityRows, i.podOwners, liveContainers)
+  const liveUnrated = findingsOnLiveWorkloads(unratedRows, i.podOwners, liveContainers)
   const { required, missing } = coverageKeys(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs ?? [])
   const gone = new Set(missing)
   const keyOf = (m: Record<string, string>) => workloadKey(m.namespace ?? '', m.resource_kind ?? '', m.resource_name ?? '')
