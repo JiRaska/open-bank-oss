@@ -179,7 +179,8 @@ resource "aws_eks_node_group" "bootstrap" {
   # version it was created with, so a control-plane bump leaves nodes behind.
   # Reading it off the cluster (not the variable) orders the node rolling
   # update after the control-plane upgrade within one apply.
-  version = aws_eks_cluster.this.version
+  version         = aws_eks_cluster.this.version
+  release_version = var.node_ami_release_version
 
   scaling_config {
     desired_size = var.node_desired_size
@@ -227,16 +228,10 @@ resource "aws_eks_node_group" "bootstrap" {
 # coredns and the pod-identity agent need running nodes, so they depend on the
 # node group.
 # ---------------------------------------------------------------------------
-data "aws_eks_addon_version" "this" {
-  for_each           = toset(["vpc-cni", "kube-proxy", "coredns", "eks-pod-identity-agent", "aws-ebs-csi-driver", "eks-node-monitoring-agent"])
-  addon_name         = each.value
-  kubernetes_version = aws_eks_cluster.this.version
-}
-
 resource "aws_eks_addon" "vpc_cni" {
   cluster_name                = aws_eks_cluster.this.name
   addon_name                  = "vpc-cni"
-  addon_version               = data.aws_eks_addon_version.this["vpc-cni"].version
+  addon_version               = var.addon_versions["vpc-cni"]
   resolve_conflicts_on_update = "OVERWRITE"
   tags                        = var.tags
 
@@ -299,7 +294,7 @@ resource "aws_eks_addon" "vpc_cni" {
 resource "aws_eks_addon" "kube_proxy" {
   cluster_name                = aws_eks_cluster.this.name
   addon_name                  = "kube-proxy"
-  addon_version               = data.aws_eks_addon_version.this["kube-proxy"].version
+  addon_version               = var.addon_versions["kube-proxy"]
   resolve_conflicts_on_update = "OVERWRITE"
   tags                        = var.tags
 }
@@ -307,7 +302,7 @@ resource "aws_eks_addon" "kube_proxy" {
 resource "aws_eks_addon" "coredns" {
   cluster_name                = aws_eks_cluster.this.name
   addon_name                  = "coredns"
-  addon_version               = data.aws_eks_addon_version.this["coredns"].version
+  addon_version               = var.addon_versions["coredns"]
   resolve_conflicts_on_update = "OVERWRITE"
   tags                        = var.tags
   depends_on                  = [aws_eks_node_group.bootstrap]
@@ -316,7 +311,7 @@ resource "aws_eks_addon" "coredns" {
 resource "aws_eks_addon" "pod_identity" {
   cluster_name                = aws_eks_cluster.this.name
   addon_name                  = "eks-pod-identity-agent"
-  addon_version               = data.aws_eks_addon_version.this["eks-pod-identity-agent"].version
+  addon_version               = var.addon_versions["eks-pod-identity-agent"]
   resolve_conflicts_on_update = "OVERWRITE"
   tags                        = var.tags
   depends_on                  = [aws_eks_node_group.bootstrap]
@@ -372,7 +367,7 @@ resource "aws_eks_addon" "pod_identity" {
 resource "aws_eks_addon" "node_monitoring_agent" {
   cluster_name                = aws_eks_cluster.this.name
   addon_name                  = "eks-node-monitoring-agent"
-  addon_version               = data.aws_eks_addon_version.this["eks-node-monitoring-agent"].version
+  addon_version               = var.addon_versions["eks-node-monitoring-agent"]
   resolve_conflicts_on_update = "OVERWRITE"
   tags                        = var.tags
   depends_on                  = [aws_eks_node_group.bootstrap]
@@ -409,7 +404,7 @@ resource "aws_iam_role_policy_attachment" "ebs_csi" {
 resource "aws_eks_addon" "ebs_csi" {
   cluster_name                = aws_eks_cluster.this.name
   addon_name                  = "aws-ebs-csi-driver"
-  addon_version               = data.aws_eks_addon_version.this["aws-ebs-csi-driver"].version
+  addon_version               = var.addon_versions["aws-ebs-csi-driver"]
   resolve_conflicts_on_update = "OVERWRITE"
   tags                        = var.tags
 

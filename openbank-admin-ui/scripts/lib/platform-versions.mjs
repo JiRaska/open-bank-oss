@@ -309,7 +309,7 @@ export function derivePlatformVersions(repoRoot) {
   const components = {
     postgres: collectImagePins(repoRoot, /ghcr\.io\/cloudnative-pg\/postgresql:(\d+\.\d+)\b/g),
     valkey: collectImagePins(repoRoot, /valkey\/valkey:(\d+\.\d+\.\d+)/g),
-    apicurio: collectImagePins(repoRoot, /apicurio\/apicurio-registry[a-z-]*:(\d+\.\d+\.\d+)/g),
+    apicurio: collectImagePins(repoRoot, /(?:apicurio\/apicurio-registry[a-z-]*|(?:^|\/)openbank-apicurio):(\d+\.\d+\.\d+)/g),
     kafka: kafkaVersion ? { version: kafkaVersion, source: SOURCES.kafka } : null,
     strimziOperator: strimziVersion ? { version: strimziVersion, source: SOURCES.strimzi } : null,
   }

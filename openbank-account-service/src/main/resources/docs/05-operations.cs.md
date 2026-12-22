@@ -14,6 +14,8 @@ docker compose build account-service
 docker compose up -d account-service
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 ## Endpointy
 
 | Path | Port | Účel |
@@ -164,7 +166,7 @@ Auto-generated z `libs.versions.toml` při buildu, dostupné v `/api/v1/info` pa
 |---|---|
 | Kotlin | 2.3.20 |
 | Quarkus | 3.33.2 LTS |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | Gradle | 9.5.1 |
 | PostgreSQL driver | 42.7.x |
 | Kafka client | 3.7.x |

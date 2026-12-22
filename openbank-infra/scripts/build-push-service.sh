@@ -84,8 +84,16 @@ if [ -f "$BOM" ]; then
 fi
 echo "EXPOSE ${PORT}" >> "${CTX}/Dockerfile"
 
-# ldd every bundled linux .so inside that base before pushing — a musl/glibc mismatch is invisible
-# to the build, to the health probes and to every test that runs on a glibc host (#3354).
+# Build the owned golden runtime before the native-lib check and the image build.
+# The docker-container builder cannot FROM a daemon-local tag, so the service build
+# consumes the OCI layout as a named context.
+GOLDEN_OCI="${CTX}/golden-oci"
+bash "${REPO_ROOT}/.github/scripts/build-golden-runtime.sh" \
+  --platform "$PLATFORM" --oci-dir "$GOLDEN_OCI"
+
+# Resolve every bundled linux .so with the ELF loader inside the golden runtime —
+# a musl/glibc mismatch is invisible to the build, to the health probes and to
+# every test that runs on a glibc host (#3354).
 python3 "${REPO_ROOT}/.github/scripts/verify-image-native-libs.py" \
   "${CTX}/quarkus-app/lib" --arch "${PLATFORM#linux/}"
 
@@ -99,6 +107,7 @@ AWS_REGION="$AWS_REGION" bash "${REPO_ROOT}/.github/scripts/ensure-ecr-repositor
 # A docker-container builder otherwise attaches a provenance attestation and pushes an index,
 # which the Kyverno SBOM policy resolves as linux/amd64 and denies. cosign-attest.sh refuses it.
 docker buildx build --platform "$PLATFORM" --provenance=false --sbom=false \
+  --build-context "openbank-golden-runtime:local=oci-layout://${GOLDEN_OCI}/runtime" \
   --metadata-file "${CTX}/push-metadata.json" -t "$IMAGE" --push "$CTX"
 digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "${CTX}/push-metadata.json")"
 image_subject="${ECR_REGISTRY}/${ECR_REPO}@${digest}"

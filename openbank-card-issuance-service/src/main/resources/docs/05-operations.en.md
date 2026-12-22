@@ -13,7 +13,9 @@
 openbank-infra/scripts/build-push-service.sh card-issuance-service
 ```
 
-The service uses the shared `openbank.quarkus-service` Gradle convention; the Dockerfile builds a **fast-jar** (`quarkus-app/`), per the repo-wide rule.
+The service uses the shared `openbank.quarkus-service` Gradle convention; the host-side build produces a **fast-jar** (`quarkus-app/`), and `Dockerfile.deploy` copies that layout onto the golden runtime.
+
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
 
 ## Endpoints & ports
 

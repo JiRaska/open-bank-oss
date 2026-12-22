@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: Apache-2.0
+# Context-service runtime refresh experiment. The OCI archive remains an Actions artifact.
+name: Context runtime repackage PoC
+on:
+  workflow_dispatch:
+    inputs:
+      application_source:
+        description: Full SHA of an earlier successful main application build (empty uses runtime commit)
+        type: string
+        required: false
+      runtime_commit:
+        description: Reviewed main ancestor containing the desired runtime Dockerfile (empty uses current main)
+        type: string
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/context-runtime-repackage-poc.yml
+      - .github/scripts/context-runtime-repackage-poc.py
+      - .github/scripts/service-build-artifact.py
+      - .github/scripts/test-service-build-artifact.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: context-runtime-repackage-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/test-service-build-artifact.py
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.72.0
+      - name: Exercise local OCI exporter and scanner without registry credentials
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d)
+          printf 'FROM scratch\nCOPY marker /marker\n' > "$fixture/Dockerfile"
+          echo 'probe' > "$fixture/marker"
+          docker buildx build --provenance=false --sbom=false \
+            --output "type=oci,dest=$fixture/image.tar,compression=gzip" "$fixture"
+          mkdir "$fixture/layout"
+          tar -xf "$fixture/image.tar" -C "$fixture/layout"
+          test -f "$fixture/layout/index.json"
+          trivy image --input "$fixture/layout" --scanners vuln --format json --output "$fixture/scan.json"
+          test -s "$fixture/scan.json"
+
+  oci:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+      - name: Verify and repackage context fast-jar into a local OCI archive
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_APPLICATION: ${{ inputs.application_source }}
+          TARGET_RUNTIME: ${{ inputs.runtime_commit }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/context-runtime-repackage-poc.py \
+            --repo "$GITHUB_REPOSITORY" --source "$CANDIDATE_APPLICATION" --target "$TARGET_RUNTIME" \
+            --out "$RUNNER_TEMP/context-runtime-repackage"
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.72.0
+      - name: Scan the exact local OCI archive
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/context-runtime-repackage"
+          # Trivy consumes the extracted OCI layout; the build archive remains the bound evidence.
+          scan_layout=$(mktemp -d)
+          tar -xf context.oci.tar -C "$scan_layout"
+          trivy image --input "$scan_layout" --scanners vuln --format json --output scan.json
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          identity = Path('identity.json')
+          evidence = json.loads(identity.read_text())
+          with Path('context.oci.tar').open('rb') as archive:
+              if hashlib.file_digest(archive, 'sha256').hexdigest() != evidence['ociArchiveSha256']:
+                  raise SystemExit('Scanned OCI archive does not match the candidate identity')
+          report = Path('scan.json').read_bytes()
+          vulnerabilities = [v for result in json.loads(report)['Results'] for v in result.get('Vulnerabilities') or []]
+          evidence['scanSha256'] = hashlib.sha256(report).hexdigest()
+          evidence['fixableCritical'] = sum(v.get('Severity') == 'CRITICAL' and bool(v.get('FixedVersion')) for v in vulnerabilities)
+          identity.write_text(json.dumps(evidence, sort_keys=True) + '\n')
+          print(f"Artifact reused: {evidence['artifactReused']}; fixable CRITICAL: {evidence['fixableCritical']}")
+          if evidence['fixableCritical']:
+              raise SystemExit('PoC image would fail the fixable CRITICAL gate')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.build.outcome != 'skipped'
+        with:
+          name: context-runtime-repackage-poc-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/context-runtime-repackage/
+          retention-days: 2
+          compression-level: 0

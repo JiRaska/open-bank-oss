@@ -8,11 +8,13 @@
 ./gradlew detekt ktlintCheck koverVerify build     # lokální gate před PR
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 - **Tech:** Kotlin / Quarkus 3 LTS / JDK 25 (`jvmToolchain(25)`). Závislosti: SmallRye Reactive Messaging (Kafka), SmallRye Health, Micrometer/Prometheus, OpenTelemetry, OIDC, Scheduler, Fault Tolerance, kotlinx-coroutines.
 - Výchozí task `test` je **pouze unit a bez infry** (zachovává příslib offline-buildovatelnosti); adaptérové ITy s `@Tag("integration")` (ClickHouse / Vault / Apicurio / S3) se samy přeskočí bez Dockeru a běží jen s `-PwithDocker`.
 - **SBOM:** CycloneDX (`cyclonedxBom`, schéma 1.5, runtime classpath).
 
-> **Poznámka k Dockerfile:** aktuální `Dockerfile` builduje s `-Dquarkus.package.type=uber-jar`, přičemž runtime stage COPYuje fast-jar layout `quarkus-app/`. Podle zpevněného build-pravidla repa musí service image používat **fast-jar** (`-Dquarkus.package.jar.type=fast-jar`); uber-jar flag nechá `quarkus-app/` prázdné a pod crashloopuje. **Toto je známý nesoulad k opravě** (sladit build flag Dockerfile s COPYovaným layoutem, nebo použít `openbank-infra/scripts/build-push-service.sh analytics-sink`). Označeno jako follow-up.
+> **Poznámka k Dockerfile:** `openbank-analytics-sink/Dockerfile` je deklarativní stub. Stub službu nestaví; pipeline z něj čte řádek `EXPOSE`.
 
 ## Konfigurace (env)
 
@@ -131,7 +133,7 @@ Plán nemaže tabulky ani obchodní řádky.
 
 - Zatím žádný verzovaný `openapi.yaml` + contract test (viz [03 — API](./03-api.md)).
 - Žádný `version.txt` — služba **zatím není release component** (není v `release-please-config.json`); `build.gradle.kts` fixuje `0.1.0-SNAPSHOT`.
-- Nesoulad fast-jar vs uber-jar v Dockerfile (výše).
+- Per-service `Dockerfile` zůstává deklarativní stub; runtime image skládá `Dockerfile.deploy`.
 
 ## Důkazy k vydání
 

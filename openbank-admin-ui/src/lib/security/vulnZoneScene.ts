@@ -20,7 +20,7 @@ const total = (z: GroupPosture) => z.counts.critical + z.counts.high + z.counts.
 /** Same honesty rule as the zone cards: zero is clean only after a complete scan. */
 export const sceneState = (z: GroupPosture): ZoneState =>
   total(z) > 0 ? 'findings' : z.unrated > 0 ? 'unrated'
-    : z.running > 0 && z.scanned === z.running ? 'clean' : 'unchecked'
+    : z.fullScanComplete === true && z.running > 0 && z.scanned === z.running ? 'clean' : 'unchecked'
 
 /** Attacker class that could exploit a finding on this boundary. The figure stays outside; this is not an incident. */
 export const ZONE_ATTACKER: Record<ZoneKey, { src: string; name: Bilingual; short: Bilingual; try: Bilingual; blocked: Bilingual }> = {

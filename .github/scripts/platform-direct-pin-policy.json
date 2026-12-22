@@ -1,0 +1,51 @@
+{
+  "pyrra": {
+    "image": "openbank-pyrra",
+    "context": "openbank-infra/docker/pyrra",
+    "version_arg": "PYRRA_VERSION",
+    "approved_version": "v0.10.2",
+    "enabled": true,
+    "application": "pyrra-runtime",
+    "namespace": "observability",
+    "workloads": [
+      "pyrra-api",
+      "pyrra-kubernetes"
+    ]
+  },
+  "presidio-analyzer": {
+    "image": "openbank-presidio-analyzer",
+    "context": "openbank-infra/docker/presidio-analyzer",
+    "version_arg": "PRESIDIO_VERSION",
+    "approved_version": "2.2.362",
+    "enabled": true,
+    "application": "presidio-analyzer-runtime",
+    "namespace": "ai-platform",
+    "workloads": [
+      "presidio-analyzer"
+    ]
+  },
+  "presidio-anonymizer": {
+    "image": "openbank-presidio-anonymizer",
+    "context": "openbank-infra/docker/presidio-anonymizer",
+    "version_arg": "PRESIDIO_VERSION",
+    "approved_version": "2.2.362",
+    "enabled": true,
+    "application": "presidio-anonymizer-runtime",
+    "namespace": "ai-platform",
+    "workloads": [
+      "presidio-anonymizer"
+    ]
+  },
+  "apicurio-runtime": {
+    "image": "openbank-apicurio",
+    "context": "openbank-infra/docker/apicurio",
+    "version_arg": "APICURIO_VERSION",
+    "approved_version": "2.6.2.Final",
+    "enabled": false,
+    "application": "apicurio-runtime",
+    "namespace": "messaging",
+    "workloads": [
+      "apicurio-registry"
+    ]
+  }
+}

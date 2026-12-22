@@ -12,8 +12,8 @@
 # downstream response by class (envoy_http_downstream_rq_xx{envoy_response_code_class="5"})
 # and every upstream failure per cluster (envoy_cluster_upstream_rq_xx, _rq_timeout,
 # _cx_connect_fail), including the 502/503/504 that never reach a backend pod and so never
-# appear in any service's http_server_requests_seconds_count. The edge-5xx alerts still
-# read nginx_ingress_controller_requests; they are retargeted when hosts move, not here.
+# appear in any service's http_server_requests_seconds_count. The alerts are in
+# observability/prometheus-rules-edge.yaml.
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor

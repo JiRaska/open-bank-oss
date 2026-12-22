@@ -293,7 +293,7 @@ describe('ADR-0234 wiring — the halves of the boundary agree', () => {
   })
 
   it('Pyrra browser query links use the existing protected Grafana root and provisioned proxy datasource', () => {
-    const pyrra = parseAllDocuments(readFileSync('../openbank-infra/gitops/components/observability/pyrra.yaml', 'utf8'))
+    const pyrra = parseAllDocuments(readFileSync('../openbank-infra/gitops/components/pyrra/deployments.yaml', 'utf8'))
       .map(document => document.toJS())
       .find(document => document?.kind === 'Deployment' && document.metadata.name === 'pyrra-api')
     const args = pyrra.spec.template.spec.containers.find((container: { name: string }) => container.name === 'pyrra').args as string[]

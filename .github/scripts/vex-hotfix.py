@@ -1,43 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
-"""KEV-listed CVE -> automatic hotfix PR against the Gradle version catalog.
+"""Open reviewed, signed direct Gradle dependency fix PRs for actionable triage.
 
-WHY (ADR-0279 WS3 #13). vex-triage.py already escalates a KEV CVE to a
-severity:critical issue with the `kev-listed` label (#8620). Escalation without a
-remediation path is an alarm, not a fix — the loop closed here: when OSV knows a fixed
-version AND the vulnerable module is pinned directly in
-`openbank-libs/gradle/libs.versions.toml`, this script opens the bump PR itself.
-A human still reviews and merges — the bot writes the diff, never presses merge.
-
-SCOPE, deliberately narrow:
-  * only issues labelled `kev-listed` (actively exploited — the whole point of the
-    lane; the general dependency wave stays with Dependabot);
-  * only Maven-ecosystem entries whose package name is an exact `group:artifact`
-    of a `[libraries]` entry with a `version.ref` or inline `version` — a BOM-managed
-    or transitive dependency has no line to bump and gets an issue COMMENT saying so
-    (actionable: the fix is a BOM/platform bump, a human decision);
-  * one PR per CVE, idempotent — an existing open PR on the same branch is reused,
-    never duplicated.
-
-FAILURE POSTURE: degrade-don't-die. An OSV outage or an unreadable issue skips that
-CVE with a ::warning; the run still reports what it did. A catalog parse failure is
-fatal (that would mean the file the PR would edit is not what we think).
-
-Usage:  vex-hotfix.py [--dry-run]
-        vex-hotfix.py --self-test      # offline, no network, no repo
-Env:    GH_TOKEN (issues/PR API), GITHUB_REPOSITORY (owner/name)
+KEV, Critical and High issues enter priority order; runtime-only opaque issues and
+transitive/BOM dependencies require separate review. Check the exact current and candidate
+versions through OSV, and use the GitHub App commit mutation for signature evidence.
+The workflow never arms a PR or changes main. Offline matching tests: --self-test.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -46,9 +26,10 @@ API = "https://api.github.com"
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN", "")
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
 KEV_LABEL = "kev-listed"
-TITLE_RE = re.compile(r"VEX triage:\s*(CVE-\d{4}-\d+)")
+TITLE_RE = re.compile(r"^VEX triage:\s*(CVE-\d{4}-\d+)$")
 CATALOG = Path("openbank-libs/gradle/libs.versions.toml")
-BRANCH_PREFIX = "security/kev-hotfix"
+BRANCH_PREFIX = "security/vex-hotfix"
+ACTIONABLE_LABELS = {KEV_LABEL, "severity:critical", "severity:high"}
 
 
 # ── pure, offline-testable halves ────────────────────────────────────────────
@@ -135,6 +116,12 @@ def self_test() -> int:
     fixed = osv_fixed_versions(doc)
     if fixed != {"ch.qos.logback:logback-classic": "1.5.13"}:
         print("self-test FAIL: fixed-version extraction"); bad += 1
+    if fixed_candidate(doc, "CVE-2026-1234", "ch.qos.logback:logback-classic", "1.5.6",
+                       lambda module, version, ids: version == "1.5.6") != "1.5.13":
+        print("self-test FAIL: exact OSV confirmation"); bad += 1
+    if fixed_candidate(doc, "CVE-2026-1234", "ch.qos.logback:logback-classic", "1.5.6",
+                       lambda module, version, ids: None) is not None:
+        print("self-test FAIL: missing OSV evidence accepted"); bad += 1
     if not is_upgrade("1.5.6", "1.5.13") or is_upgrade("1.5.13", "1.5.6"):
         print("self-test FAIL: version comparison"); bad += 1
     bumped = bump_catalog(cat, "logback-classic", "1.5.13")
@@ -157,7 +144,7 @@ def gh(url: str, method: str = "GET", body: dict | None = None):
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Authorization": f"Bearer {TOKEN}", "Accept": "application/vnd.github+json",
                  "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req) as r:
+    with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read() or "{}")
 
 
@@ -170,57 +157,118 @@ def osv_doc(cve: str) -> dict | None:
         return None
 
 
-def kev_issues() -> list[dict]:
+def label_names(issue: dict) -> set[str]:
+    return {entry.get("name", "") for entry in issue.get("labels", [])}
+
+
+def actionable_issues() -> list[dict]:
     out: list[dict] = []
     page = 1
     while True:
-        batch = gh(f"{API}/repos/{REPO}/issues?state=open&labels={KEV_LABEL}&per_page=100&page={page}")
+        batch = gh(f"{API}/repos/{REPO}/issues?state=open&labels=vex-triage&per_page=100&page={page}")
         if not batch:
-            return out
-        out.extend(it for it in batch if TITLE_RE.match(it.get("title", "")))
+            break
+        out.extend(it for it in batch if TITLE_RE.fullmatch(it.get("title", ""))
+                   and label_names(it) & ACTIONABLE_LABELS and "pull_request" not in it)
         page += 1
+    return sorted(out, key=lambda it: (0 if KEV_LABEL in label_names(it) else
+                                     1 if "severity:critical" in label_names(it) else 2,
+                                     it.get("created_at", ""), it["number"]))
 
 
-def run_git(*args: str) -> None:
-    subprocess.run(["git", *args], check=True, capture_output=True, text=True)
+def affected(module: str, version: str, identifiers: set[str]) -> bool | None:
+    """Ask OSV about this exact installed/candidate version. Unknown fails closed."""
+    req = urllib.request.Request("https://api.osv.dev/v1/query", method="POST",
+                                 data=json.dumps({"package": {"ecosystem": "Maven", "name": module},
+                                                  "version": version}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as response:
+            data = json.loads(response.read())
+        if not isinstance(data, dict) or not isinstance(data.get("vulns", []), list):
+            return None
+        return any(identifiers & ({v.get("id")} | set(v.get("aliases", []))) for v in data.get("vulns", []))
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError, TypeError):
+        return None
+
+
+def fixed_candidate(doc: dict, cve: str, module: str, current: str, check=affected) -> str | None:
+    """Select an upstream fixed version confirmed by both exact-version queries."""
+    identifiers = {cve, doc.get("id")} | set(doc.get("aliases", []))
+    if check(module, current, identifiers) is not True:
+        return None
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", current):
+        return None
+    candidates = {event["fixed"] for entry in doc.get("affected", [])
+                  if entry.get("package", {}).get("ecosystem") == "Maven"
+                  and entry.get("package", {}).get("name") == module
+                  for range_ in entry.get("ranges", []) for event in range_.get("events", [])
+                  if isinstance(event.get("fixed"), str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", event["fixed"])
+                  and is_upgrade(current, event["fixed"])}
+    for candidate in sorted(candidates, key=version_key):
+        if check(module, candidate, identifiers) is False:
+            return candidate
+    return None
 
 
 def open_hotfix_pr(cve: str, issue: dict, module: str, alias: str, pinned: str, fixed: str,
                    dry: bool) -> None:
-    branch = f"{BRANCH_PREFIX}-{cve.lower()}"
-    body = (
-        f"## What\n\nBump `{module}` **{pinned} → {fixed}** — fixes {cve}, which is on the "
-        f"CISA Known Exploited Vulnerabilities catalog.\n\n"
-        f"Opened automatically by `vex-hotfix.yml` (ADR-0279 #13). A human reviews and merges; "
-        f"the bot writes the diff, never presses merge.\n\n"
-        f"Refs #{issue['number']}\n\n"
-        f"Links: [OSV](https://osv.dev/vulnerability/{cve}) · "
-        f"[CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)\n")
+    suffix = hashlib.sha256(module.encode()).hexdigest()[:10]
+    branch = f"{BRANCH_PREFIX}-{cve.lower()}-{suffix}"
+    title = f"fix(security): bump {module.split(':')[1]} to {fixed} for {cve}"
+    body = (f"## Summary\n\nUpdate the direct Gradle pin for {module} from {pinned} to {fixed}. "
+            f"OSV confirms the current version is affected and the proposed version no longer "
+            f"matches this advisory. Required CI and human review apply.\n\nRefs #{issue['number']}\n")
     if dry:
-        print(f"[dry-run] would open PR {branch}: {module} {pinned} -> {fixed} (issue #{issue['number']})")
+        print(f"[dry-run] would open reviewed PR for {cve} (issue #{issue['number']})")
         return
-    existing = gh(f"{API}/repos/{REPO}/pulls?state=open&head={REPO.split('/')[0]}:{branch}")
-    if existing:
-        print(f"PR already open for {cve} (#{existing[0]['number']}) — skipping")
+    owner = REPO.split('/')[0]
+    for previous in (branch, f"security/kev-hotfix-{cve.lower()}"):
+        if gh(f"{API}/repos/{REPO}/pulls?state=open&head={owner}:{previous}"):
+            print(f"PR already open for {cve} — skipping")
+            return
+    base = gh(f"{API}/repos/{REPO}/git/ref/heads/main")["object"]["sha"]
+    # Re-read the catalog at the exact base being changed, avoiding a stale checkout.
+    content = gh(f"{API}/repos/{REPO}/contents/{CATALOG}?ref={base}")
+    text = base64.b64decode(content["content"]).decode()
+    if parse_catalog(text).get(module) != (alias, pinned):
+        print(f"{cve}: catalog pin changed; retry next run")
         return
-    run_git("checkout", "-b", branch, "origin/main")
-    text = CATALOG.read_text()
-    CATALOG.write_text(bump_catalog(text, alias, fixed))
-    run_git("add", str(CATALOG))
-    run_git("-c", "user.name=github-actions[bot]",
-            "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-            "commit", "-s", "-m",
-            f"fix(security): bump {module} to {fixed} — {cve} (KEV)\n\nRefs #{issue['number']}")
-    run_git("push", "-u", "origin", branch)
-    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as bf:
-        bf.write(body)
-        path = bf.name
-    subprocess.run(["gh", "pr", "create", "--title",
-                    f"fix(security): bump {module.split(':')[1]} to {fixed} — {cve} (KEV)",
-                    "--body-file", path, "--base", "main",
-                    "--label", "security", "--label", KEV_LABEL],
-                   check=True)
-    print(f"opened hotfix PR for {cve}: {module} {pinned} -> {fixed}")
+    bumped = bump_catalog(text, alias, fixed)
+    try:
+        ref = gh(f"{API}/repos/{REPO}/git/ref/heads/{branch}")
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        ref = gh(f"{API}/repos/{REPO}/git/refs", "POST", {"ref": f"refs/heads/{branch}", "sha": base})
+    branch_head = ref["object"]["sha"]
+    mutation = """mutation($input: CreateCommitOnBranchInput!) {
+      createCommitOnBranch(input: $input) { commit { oid signature { isValid state } } }
+    }"""
+    if branch_head == base:
+        commit = gh(f"{API}/graphql", "POST", {"query": mutation, "variables": {"input": {
+        "branch": {"repositoryNameWithOwner": REPO, "branchName": branch}, "expectedHeadOid": base,
+        "message": {"headline": title, "body": f"Refs #{issue['number']}"},
+        "fileChanges": {"additions": [{"path": str(CATALOG),
+                                        "contents": base64.b64encode(bumped.encode()).decode()}]},
+        }}})
+        signature = (commit.get("data", {}).get("createCommitOnBranch", {}).get("commit", {}).get("signature") or {})
+        if commit.get("errors") or not signature.get("isValid"):
+            raise ValueError("GitHub App commit signature verification failed")
+    else:
+        # Recover an interrupted PR creation only if exactly the intended signed commit exists.
+        previous = gh(f"{API}/repos/{REPO}/commits/{branch_head}")
+        changed = previous.get("files", [])
+        prior_content = gh(f"{API}/repos/{REPO}/contents/{CATALOG}?ref={branch_head}")
+        if (not previous.get("commit", {}).get("verification", {}).get("verified")
+                or [parent["sha"] for parent in previous.get("parents", [])] != [base]
+                or [file["filename"] for file in changed] != [str(CATALOG)]
+                or base64.b64decode(prior_content["content"]).decode() != bumped):
+            raise ValueError("existing branch does not match intended signed hotfix")
+    pr = gh(f"{API}/repos/{REPO}/pulls", "POST", {"title": title, "body": body, "head": branch, "base": "main"})
+    labels = ["security"] + ([KEV_LABEL] if KEV_LABEL in label_names(issue) else [])
+    gh(f"{API}/repos/{REPO}/issues/{pr['number']}/labels", "POST", {"labels": labels})
+    print(f"opened reviewed hotfix PR #{pr['number']} for {cve}")
 
 
 def main() -> int:
@@ -235,31 +283,35 @@ def main() -> int:
 
     pins = parse_catalog(CATALOG.read_text())
     acted = 0
-    for issue in kev_issues():
+    for issue in actionable_issues():
         cve = TITLE_RE.match(issue["title"]).group(1)
         doc = osv_doc(cve)
         if doc is None:
             continue
         fixed_map = osv_fixed_versions(doc)
-        hits = [(m, fixed_map[m]) for m in fixed_map if m in pins and is_upgrade(pins[m][1], fixed_map[m])]
+        hits = [(m, candidate) for m in fixed_map if m in pins
+                if (candidate := fixed_candidate(doc, cve, m, pins[m][1])) is not None]
         unpinned = [m for m in fixed_map if m not in pins]
         if not hits:
             note = "no fixed version in OSV yet" if not fixed_map else (
                 f"fix exists ({', '.join(f'{m} → {v}' for m, v in fixed_map.items())}) but the "
                 f"module is BOM-managed/transitive — no catalog line to bump; needs a human "
-                f"platform decision" if unpinned else "no fixed version in OSV yet")
+                f"platform decision" if unpinned else "no confirmed exact-version candidate for the current pin")
             print(f"{cve} (#{issue['number']}): {note}")
             if fixed_map and unpinned and not args.dry_run:
-                gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
-                    "body": f"vex-hotfix: {note}. No automatic PR opened. — ADR-0279 #13"})
+                marker = "<!-- vex-hotfix:manual-platform-review -->"
+                comments = gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments?per_page=100")
+                if not any(marker in c.get("body", "") for c in comments):
+                    gh(f"{API}/repos/{REPO}/issues/{issue['number']}/comments", "POST", {
+                        "body": f"{marker}\nA possible upstream fix requires manual platform/dependency review. No automatic PR opened."})
             continue
         for module, fixed in hits:
             alias, pinned = pins[module]
             try:
                 open_hotfix_pr(cve, issue, module, alias, pinned, fixed, args.dry_run)
                 acted += 1
-            except (subprocess.CalledProcessError, ValueError) as e:
-                print(f"::warning::{cve}: hotfix PR failed ({e}) — issue stays open for a human")
+            except (urllib.error.URLError, KeyError, ValueError) as e:
+                print(f"::warning::{cve}: hotfix PR failed ({type(e).__name__}) — issue stays open for a human")
     print(f"vex-hotfix: {acted} hotfix PR(s) opened/reused")
     return 0
 
