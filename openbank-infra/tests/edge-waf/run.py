@@ -17,7 +17,7 @@ unchanged, into the same Envoy and Composer images the cluster runs, and asserts
 
 Usage: run.py [--module libcomposer.so]    Needs docker, PyYAML. Takes under a minute.
 """
-import argparse, glob, http.client, json, pathlib, re, subprocess, sys, tempfile, time, uuid
+import argparse, glob, http.client, json, pathlib, re, socket, subprocess, sys, tempfile, time, uuid
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -141,6 +141,25 @@ def send(port, method, path, headers, body):
     return code, (time.monotonic() - t) * 1000
 
 
+def first_byte(port):
+    """Send headers, hold the body back, then send its first byte. Returns (answered early, answered)."""
+    SENT[0] += 1
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as c:
+        c.sendall(b"POST /x HTTP/1.1\r\nhost: api.open-bank.tech\r\nuser-agent: a\r\naccept: */*\r\n"
+                  b"content-type: application/json\r\ncontent-length: 2\r\n\r\n")
+        c.settimeout(0.5)
+        try:
+            return True, bool(c.recv(64))
+        except socket.timeout:
+            pass
+        c.settimeout(5)
+        c.sendall(b"{")
+        try:
+            return False, c.recv(64).startswith(b"HTTP/1.1 200")
+        except socket.timeout:
+            return False, False
+
+
 def stats(admin):
     c = http.client.HTTPConnection("127.0.0.1", admin, timeout=5)
     c.request("GET", "/stats/prometheus")
@@ -251,6 +270,9 @@ def run(tag, pols, alloy):
         check(scored == (0 if mode == "Off" else n), f"{name}: {scored} of {n} attacks recorded over the threshold, engine {mode}")
         if mode == "Off":
             continue
+        if not body:
+            early, answered = first_byte(port[name])
+            check(answered, f"{name}: a streaming request goes through at its first body byte (headers alone: {'sent' if early else 'held'})")
         for k, r in COST.items():
             res = [send(port[name], *r) for _ in range(5)]
             ms = sorted(t for _, t in res)[2]

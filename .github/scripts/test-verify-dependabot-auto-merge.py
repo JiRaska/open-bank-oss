@@ -1,6 +1,8 @@
 """Offline trust-boundary tests for verify-dependabot-auto-merge.py."""
 
 import copy
+import contextlib
+import io
 import importlib.util
 import json
 import os
@@ -8,6 +10,7 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("verify-dependabot-auto-merge.py")
@@ -194,6 +197,7 @@ def pr():
 
 class FakeApi:
     def __init__(self, jobs=None, prs=None, files=None):
+        self.calls = []
         self.jobs = copy.deepcopy(job() if jobs is None else jobs)
         self.prs = copy.deepcopy([pr()] if prs is None else prs)
         self.files = copy.deepcopy(
@@ -203,6 +207,7 @@ class FakeApi:
         )
 
     def __call__(self, *args):
+        self.calls.append(args)
         if "attempts/1/jobs" in args[0]:
             return self.jobs
         if args[0] == "--method":
@@ -212,16 +217,104 @@ class FakeApi:
         raise AssertionError(f"unexpected API call: {args}")
 
 
+def run_verifier_main(source, api):
+    with tempfile.TemporaryDirectory() as td:
+        event_file = Path(td) / "event.json"
+        output = Path(td) / "output"
+        event_file.write_text(json.dumps(source), encoding="utf-8")
+        env = {"GITHUB_EVENT_PATH": str(event_file), "GITHUB_OUTPUT": str(output), "GH_REPO": REPO}
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                verifier.main(api)
+            except SystemExit as error:
+                status = error.code
+            else:
+                status = 0
+        return status, output.read_text(encoding="utf-8") if output.exists() else ""
+
+
 class AdmissionTests(unittest.TestCase):
-    def test_classifier_covers_npm_rebases(self):
-        workflow = (
-            Path(__file__).parents[1] / "workflows/dependabot-auto-merge.yml"
-        ).read_text()
-        # fetch-metadata v3.1.0 emits the Dependabot branch ecosystem name.
+    def test_classifier_covers_only_configured_branch_ecosystem_pairs(self):
+        workflow = (WORKFLOWS / "dependabot-auto-merge.yml").read_text()
+        arm = (WORKFLOWS / "dependabot-auto-merge-arm.yml").read_text()
         self.assertIn("types: [opened, reopened, synchronize]", workflow)
-        self.assertIn("package-ecosystem == 'npm_and_yarn'", workflow)
-        self.assertIn("package-ecosystem != 'npm_and_yarn'", workflow)
-        self.assertNotIn("package-ecosystem == 'npm'", workflow)
+        self.assertIn("github.event.pull_request.base.ref == 'main' &&", workflow)
+        self.assertIn(
+            "(startsWith(github.event.pull_request.head.ref, 'dependabot/gradle/') ||\n"
+            "       startsWith(github.event.pull_request.head.ref, 'dependabot/npm_and_yarn/openbank-admin-ui/'))",
+            workflow,
+        )
+        eligible = workflow_block("dependabot-auto-merge.yml", verifier.ELIGIBLE_STEP, "if")
+        pair = (
+            "((startsWith(github.event.pull_request.head.ref, 'dependabot/gradle/') && "
+            "steps.metadata.outputs.package-ecosystem == 'gradle') || "
+            "(startsWith(github.event.pull_request.head.ref, 'dependabot/npm_and_yarn/openbank-admin-ui/') && "
+            "steps.metadata.outputs.package-ecosystem == 'npm_and_yarn'))"
+        )
+        self.assertEqual(" ".join(eligible.split()),
+                         "steps.metadata.outputs.update-type == 'version-update:semver-patch' && " + pair)
+        skipped = workflow_block("dependabot-auto-merge.yml", "Skip — requires human review", "if")
+        self.assertEqual(" ".join(skipped.split()),
+                         "steps.metadata.outputs.update-type != 'version-update:semver-patch' || !" + pair)
+        self.assertIn('    branches:\n      - "dependabot/gradle/**"\n'
+                      '      - "dependabot/npm_and_yarn/openbank-admin-ui/**"\n', arm)
+        self.assertNotIn('"dependabot/**"', arm)
+        self.assertIn(
+            "(startsWith(github.event.workflow_run.head_branch, 'dependabot/gradle/') ||\n"
+            "       startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/openbank-admin-ui/'))",
+            arm,
+        )
+        for step in ("Mint repository-scoped GitHub App token", ARMING_BLOCKS[1][1]):
+            self.assertIn(f"- name: {step}\n        if: steps.verify.outputs.eligible == 'true'\n", arm)
+
+    def test_unsupported_source_branch_rejected_before_api(self):
+        for branch in (
+            "dependabot/docker/runtime-patch", "dependabot/github_actions/action-patch",
+            "dependabot/pip/example-patch", "dependabot/terraform/example-patch",
+            "dependabot/npm_and_yarn/e2e/mcp-harness/example-patch",
+            "dependabot/npm_and_yarn/openbank-admin-ui-other/example-patch",
+            "dependabot/gradle/", "dependabot/npm_and_yarn/openbank-admin-ui/",
+            "Dependabot/gradle/example-patch", "codex/gradle/example-patch",
+        ):
+            with self.subTest(branch=branch):
+                source = event()
+                source["workflow_run"]["head_branch"] = branch
+                api = FakeApi()
+                self.assertEqual(run_verifier_main(source, api), (1, ""))
+                self.assertEqual(api.calls, [])
+
+    def test_skipped_eligibility_is_successful_no_arm_at_cli(self):
+        api = FakeApi(jobs=job("skipped"))
+        self.assertEqual(run_verifier_main(event(), api), (0, "eligible=false\n"))
+        self.assertEqual(len(api.calls), 1)
+        self.assertIn("/jobs?", api.calls[0][0])
+        api = FakeApi()
+        self.assertEqual(run_verifier_main(event(), api), (0, "eligible=true\npr_number=55\n"))
+        self.assertGreater(len(api.calls), 1)
+
+    def test_malformed_classifier_steps_do_not_become_benign_skips(self):
+        malformed = []
+        for status in ("failure", "cancelled", None):
+            malformed.append(job(status))
+        for marker in (verifier.METADATA_STEP, verifier.ELIGIBLE_STEP):
+            duplicate = job("skipped")
+            duplicate["jobs"][0]["steps"].append({"name": marker, "conclusion": "success"})
+            malformed.append(duplicate)
+        missing = job("skipped")
+        missing["jobs"][0]["steps"].pop()
+        malformed.append(missing)
+        failed_metadata = job("skipped")
+        failed_metadata["jobs"][0]["steps"][0]["conclusion"] = "failure"
+        malformed.append(failed_metadata)
+        duplicate_job = job("skipped")
+        duplicate_job["jobs"].append({"name": verifier.CLASSIFIER_JOB, "conclusion": "failure"})
+        duplicate_job["total_count"] = 2
+        malformed.append(duplicate_job)
+        for jobs in malformed:
+            with self.subTest(jobs=jobs):
+                api = FakeApi(jobs=jobs)
+                self.assertEqual(run_verifier_main(event(), api), (1, ""))
+                self.assertEqual(len(api.calls), 1)
 
     def test_eligible_patch_with_empty_workflow_run_pr_list(self):
         self.assertEqual(verifier.verify(event(), REPO, FakeApi()), 55)

@@ -6,14 +6,15 @@ The shared Envoy edge (ADR-0324) serves every public host. Coraza with the OWASP
 | Policy | Scope | Mode |
 |---|---|---|
 | `developer-portal/waf-extension.yaml` | developer portal | blocking |
+| `envoy-gateway/waf-baseline.yaml` | every other HTTPS listener, less its written exemptions | detection only |
 
 Dashboard: *OpenBank — Customer API Health (Edge)*, row *Web application firewall*.
 Before any change: `python3 openbank-infra/tests/edge-waf/run.py`. It loads the policies into the
 proxy image the cluster runs; Kubernetes accepts rules that do not compile.
 
 The access log records the IDs of matched rules (`waf_rules`), never the matched text. The module
-also logs the matched text itself, and Alloy drops those lines before they are stored because they
-can hold personal data. Keep that drop stage in place when you change either side.
+also logs the matched text itself, which can hold personal data. Alloy drops those lines before Loki;
+they stay in the proxy's container log on the node until it rotates, so do not copy them elsewhere. Keep that drop stage in place when you change either side.
 
 ## Tune out a false positive
 
@@ -24,6 +25,22 @@ can hold personal data. Keep that drop stage in place when you change either sid
 4. Add the request to `LEGIT` in the test, so the exclusion cannot be lost.
 
 Do not raise the anomaly threshold or remove a whole rule family for one route.
+
+## Promote a host to blocking
+
+Only when, over at least 7 days that include normal use of the host:
+
+- rule `949110` (threshold reached) matched no legitimate request on its route;
+- rules `10010` and `10011` (input over a cap) matched no legitimate request either: such requests are
+  not inspected, so `949110` says nothing about them, and a blocking policy refuses them;
+- the route has a rate limit;
+- every exclusion it needed is in git and in the test.
+
+Then add a route-scoped `EnvoyExtensionPolicy` like the developer portal's, with
+`SecRuleEngine On`. It replaces the baseline for that route. Promote one host at a time, static
+and low-traffic hosts first and payment routes last. If the policy covers the whole listener, move
+the listener from `targetRefs` in `waf-baseline.yaml` to its exemptions, naming the policy. Body inspection costs far more than URL and
+header inspection, so turn it on only with the caps the portal policy uses.
 
 ## Virtual patch
 
@@ -36,7 +53,13 @@ remedy, and the rule goes away with it.
 ## Roll back
 
 Revert the commit that changed the policy; ArgoCD applies it within minutes. Setting
-`SecRuleEngine DetectionOnly` stops all blocking and keeps the signal.
+`SecRuleEngine DetectionOnly` stops all blocking and keeps the signal; change `blocking policy` to
+`detection policy` in the listener's exemption as well, or the coverage gate fails.
+
+## Streaming routes
+
+The module holds request headers until the first body byte arrives. Before exposing a gRPC or other
+bidirectional stream whose client waits for the server first, exempt its listener or test it.
 
 ## Upgrade the module
 
@@ -67,7 +90,7 @@ Service endpoints in that namespace. The edge itself is fine.
 
 ### EdgeRouteFailing
 
-The backend of the named route answers most requests with 5xx. Start with that service's logs.
+The service behind the named route fails or cannot be reached. Check its pods first, then its logs.
 
 ### EdgeServerErrors
 
