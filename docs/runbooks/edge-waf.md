@@ -26,6 +26,18 @@ can hold personal data. Keep that drop stage in place when you change either sid
 
 Do not raise the anomaly threshold or remove a whole rule family for one route.
 
+## Promote a host to blocking
+
+Only when, over at least 7 days that include normal use of the host:
+
+- rule `949110` (threshold reached) matched no legitimate request on its route;
+- every exclusion it needed is in git and in the test.
+
+Then add a route-scoped `EnvoyExtensionPolicy` like the developer portal's, with
+`SecRuleEngine On`. It replaces the baseline for that route. Promote one host at a time, static
+and low-traffic hosts first and payment routes last. Body inspection costs far more than URL and
+header inspection, so turn it on only with the caps the portal policy uses.
+
 ## Virtual patch
 
 To block one known exploit while the service fix ships, add a rule for the exact path and
@@ -68,7 +80,7 @@ Service endpoints in that namespace. The edge itself is fine.
 
 ### EdgeRouteFailing
 
-The backend of the named route answers most requests with 5xx. Start with that service's logs.
+The service behind the named route fails or cannot be reached. Check its pods first, then its logs.
 
 ### EdgeServerErrors
 
