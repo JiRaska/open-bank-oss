@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.operationalresilience.domain
 
-import com.fasterxml.jackson.annotation.JsonInclude
 import java.util.UUID
 
-/** Wire payload for `openbank.operational-resilience.events`. Field names match the AsyncAPI contract. */
-@JsonInclude(JsonInclude.Include.NON_NULL)
+/** Event payload for `openbank.operational-resilience.events`. Field names match the AsyncAPI contract. */
 data class ResilienceEvent(
     val schemaVersion: Int,
     val eventId: UUID,

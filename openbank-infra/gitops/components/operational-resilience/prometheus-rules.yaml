@@ -13,12 +13,18 @@ spec:
           for: 0m
           labels: {severity: critical, service: operational-resilience-service}
           annotations:
+            subject_period: continuous
+            absence: "covered-by:KafkaExporterSeriesAbsent"
+            for_zero_reason: "each increase is a dead-lettered audit event that will not retry; a for: would only delay a page about a lost audit receipt"
             summary: An operational resilience audit event was dead-lettered
             description: Repair and replay the event with its original identity; publication is not proof of audit receipt.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-operational-resilience.md"
         - alert: OperationalResilienceAuditConsumerLag
           expr: max(kafka_consumergroup_lag{consumergroup="audit-service-operational-resilience",topic="openbank.operational-resilience.events"}) > 0
           for: 15m
           labels: {severity: critical, service: operational-resilience-service}
           annotations:
+            absence: "covered-by:KafkaExporterSeriesAbsent"
             summary: Operational resilience audit events are delayed
             description: Check audit storage, retry queues and Kafka authorization; reconcile individual events.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-operational-resilience.md"

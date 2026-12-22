@@ -187,6 +187,7 @@ services-ci.yml|job:build_other_openbank_loyalty_service|id-token
 services-ci.yml|job:build_other_openbank_mcp_service|id-token
 services-ci.yml|job:build_other_openbank_notification_service|id-token
 services-ci.yml|job:build_other_openbank_onboarding_service|id-token
+services-ci.yml|job:build_other_openbank_operational_resilience_service|id-token
 services-ci.yml|job:build_other_openbank_party_service|id-token
 services-ci.yml|job:build_other_openbank_pension_fund_service|id-token
 services-ci.yml|job:build_other_openbank_pension_service|id-token
@@ -281,6 +282,7 @@ services-ci-pr.yml|job:build_pr_openbank_loyalty_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_mcp_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_notification_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_onboarding_service|id-token
+services-ci-pr.yml|job:build_pr_openbank_operational_resilience_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_party_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_pension_fund_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_pension_service|id-token
@@ -397,6 +399,7 @@ services-ci.yml|job:contract_build_other_openbank_markets|id-token
 services-ci.yml|job:contract_build_other_openbank_mcp_service|id-token
 services-ci.yml|job:contract_build_other_openbank_notification_service|id-token
 services-ci.yml|job:contract_build_other_openbank_onboarding_service|id-token
+services-ci.yml|job:contract_build_other_openbank_operational_resilience_service|id-token
 services-ci.yml|job:contract_build_other_openbank_party_service|id-token
 services-ci.yml|job:contract_build_other_openbank_pension_fund_service|id-token
 services-ci.yml|job:contract_build_other_openbank_pension_service|id-token
@@ -491,6 +494,7 @@ services-ci.yml|job:publish_build_other_openbank_markets|id-token
 services-ci.yml|job:publish_build_other_openbank_mcp_service|id-token
 services-ci.yml|job:publish_build_other_openbank_notification_service|id-token
 services-ci.yml|job:publish_build_other_openbank_onboarding_service|id-token
+services-ci.yml|job:publish_build_other_openbank_operational_resilience_service|id-token
 services-ci.yml|job:publish_build_other_openbank_party_service|id-token
 services-ci.yml|job:publish_build_other_openbank_pension_fund_service|id-token
 services-ci.yml|job:publish_build_other_openbank_pension_service|id-token
