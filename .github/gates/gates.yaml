@@ -1458,6 +1458,7 @@ gates:
       - "openbank-document-service/"
       - "openbank-domestic-payment/"
       - "openbank-engagement-service/"
+      - "openbank-factoring-service/"
       - "openbank-fetch-broker/"
       - "openbank-finops-agent/"
       - "openbank-finrep-service/"
@@ -7044,7 +7045,7 @@ gates:
     verified: "2026-08-16 — producer self-test and enforced PR-diff mode pass"
     when: pull_request
     needs_base: required
-    selftest_inputs: ["openbank-infra/scripts/check-db-migration.py"]
+    selftest_inputs: ["openbank-infra/scripts/check-db-migration.py", openbank-factoring-service/src/main/resources/db/migration/V1__init_factoring.sql]
     selftest: python3 openbank-infra/scripts/check-db-migration.py --self-test
     selftest_expect: pass
     run: |
