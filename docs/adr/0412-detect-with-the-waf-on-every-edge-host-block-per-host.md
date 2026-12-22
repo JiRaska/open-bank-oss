@@ -30,7 +30,8 @@ We will attach one detection-only Coraza policy to every HTTPS listener of the e
 - **Exemptions are written down.** A listener is targeted, or it is listed with a reason. The gate
   `edge-waf-coverage` compares both lists with the Gateway.
 - **Inspection is bounded.** The baseline reads the URL and headers, not bodies or cookies, and skips
-  oversized input after recording it. A route's rate limit, where it has one, runs before the WAF.
+  oversized input after recording it. Every inspected route has a per-client rate limit, which runs
+  before the WAF; the same gate requires it.
 - **Request values stay out of Loki.** The access log carries rule IDs, and log collection drops the
   module's lines with matched text. Those lines remain in the proxy's container log on the node until
   it rotates, readable by whoever may read pod logs in that namespace.
@@ -64,8 +65,8 @@ route and matched rule. The added log volume is one field per access-log line.
 - Detection stops nothing. Until a host is promoted, its protection is what its service does itself.
 - Attacks in request bodies are not seen on detection-only hosts.
 - Detection can be evaded: input over the caps is recorded as such and not inspected further.
-- Not every route has a rate limit. Without one, the input caps bound the cost of a request but not
-  their number; `EdgeProxyCpuSaturated` reports it. Per-client limits are tracked in #20146.
+- Rate limits count per client address and proxy replica, so many addresses together can still cost
+  CPU. `EdgeProxyCpuSaturated` reports it.
 - The module holds a request's headers until its first body byte. A client that waits for a response
   before it sends any body, such as a bidirectional stream, would stall. No current route does this.
 - A fault in the module now affects more hosts, because they share the proxy.

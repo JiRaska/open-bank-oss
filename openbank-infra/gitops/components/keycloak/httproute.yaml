@@ -160,3 +160,14 @@ spec:
   timeout:
     http:
       requestTimeout: 60s
+  # Per client address and proxy replica. Measured peak of one client over 1 s (2026-12-22): about 20.
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 100
+            unit: Second

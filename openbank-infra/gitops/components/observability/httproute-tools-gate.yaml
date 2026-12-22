@@ -264,3 +264,14 @@ spec:
   timeout:
     http:
       requestTimeout: 60s
+  # Per client address and proxy replica. Dashboards fire many queries at once.
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 100
+            unit: Second
