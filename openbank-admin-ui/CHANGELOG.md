@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.6.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.5.0...admin-ui-v6.6.0) (2026-12-22)
+
+
+### Features
+
+* **ledger:** add dedicated factoring posting intents ([#19637](https://github.com/JiRaska/open-bank-oss/issues/19637)) ([a563efa](https://github.com/JiRaska/open-bank-oss/commit/a563efa3029ec0e09cee26c329a8f5bbdb3a46f7))
+
 ## [6.5.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.4.0...admin-ui-v6.5.0) (2026-12-22)
 
 
