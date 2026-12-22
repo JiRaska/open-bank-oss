@@ -23,7 +23,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
 import java.sql.Connection
 import java.time.Instant
-import java.time.OffsetDateTime
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -321,7 +320,11 @@ class CountryPackManifestIT {
                 // SQL admission trusts stored columns. Kotlin verification is what refuses a forged pack
                 // and withholds the V30 capability; a raw INSERT without that capability returns 0 even
                 // for a valid pack, so the control test covers the positive path.
-                assertEquals(false, verifyStoredCountryPack(db, forgedDigest), "$kind must fail stored-pack verification")
+                assertEquals(
+                    false,
+                    verifyStoredCountryPack(db, forgedDigest),
+                    "$kind must fail stored-pack verification",
+                )
                 assertForgedPermitInsertRefused(db, grant, operation, party, kind)
             }
             assertForgedAccountAdmissionRefused(grant, operation, party, kind)
@@ -372,7 +375,11 @@ class CountryPackManifestIT {
             }
             assertEquals(0, withoutCapability, "V30 must refuse a permit INSERT without the verified-pack capability")
             assertTrue(verifyStoredCountryPack(db, controlPack.digest))
-            assertEquals(1, insertPermit(db, grant, UUID.randomUUID(), party), "a verified approved pack admits the permit")
+            assertEquals(
+                1,
+                insertPermit(db, grant, UUID.randomUUID(), party),
+                "a verified approved pack admits the permit",
+            )
         }
     }
 
@@ -388,13 +395,21 @@ class CountryPackManifestIT {
             assertTrue(verifyStoredCountryPack(db, nanosPack.digest))
             assertEquals(
                 Instant.parse("2026-06-01T12:00:00.123457Z"),
-                (db.scalar("SELECT effective_from FROM country_pack_manifests WHERE digest = ?", nanosPack.digest) as java.sql.Timestamp)
-                    .toInstant(),
+                (
+                    db.scalar(
+                        "SELECT effective_from FROM country_pack_manifests WHERE digest = ?",
+                        nanosPack.digest,
+                    ) as java.sql.Timestamp
+                    ).toInstant(),
             )
             assertEquals(
                 Instant.parse("2026-06-02T12:00:00.123458Z"),
-                (db.scalar("SELECT effective_until FROM country_pack_manifests WHERE digest = ?", nanosPack.digest) as java.sql.Timestamp)
-                    .toInstant(),
+                (
+                    db.scalar(
+                        "SELECT effective_until FROM country_pack_manifests WHERE digest = ?",
+                        nanosPack.digest,
+                    ) as java.sql.Timestamp
+                    ).toInstant(),
             )
         }
     }
@@ -445,18 +460,17 @@ class CountryPackManifestIT {
         }
     }
 
-    private fun insertPermit(db: Connection, grant: UUID, operation: UUID, party: UUID): Int =
-        db.prepareStatement(
-            """
-            INSERT INTO passport_account_permits (id, grant_id, operation, operation_id, party_id,
-                product_revision_id, binding_digest, expires_at)
-            VALUES (?, ?, 'OPEN', ?, ?, ?, ?, CURRENT_TIMESTAMP + interval '1 hour')
-            """.trimIndent(),
-        ).use { statement ->
-            listOf(UUID.randomUUID(), grant, operation, party, revision, "a".repeat(64))
-                .forEachIndexed { index, value -> statement.setObject(index + 1, value) }
-            statement.executeUpdate()
-        }
+    private fun insertPermit(db: Connection, grant: UUID, operation: UUID, party: UUID): Int = db.prepareStatement(
+        """
+        INSERT INTO passport_account_permits (id, grant_id, operation, operation_id, party_id,
+            product_revision_id, binding_digest, expires_at)
+        VALUES (?, ?, 'OPEN', ?, ?, ?, ?, CURRENT_TIMESTAMP + interval '1 hour')
+        """.trimIndent(),
+    ).use { statement ->
+        listOf(UUID.randomUUID(), grant, operation, party, revision, "a".repeat(64))
+            .forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+        statement.executeUpdate()
+    }
 
     private fun grantBody(scope: CountryPackFixtureScope, digest: String) = mapOf(
         "bankId" to scope.bank,

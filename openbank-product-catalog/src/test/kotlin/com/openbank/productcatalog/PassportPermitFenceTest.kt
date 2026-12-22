@@ -35,6 +35,7 @@ import javax.sql.DataSource
     value = PostgresTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_products")],
 )
+@QuarkusTestResource(CountryPackSigningTestResource::class)
 class PassportPermitFenceTest {
     @Inject
     lateinit var dataSource: DataSource

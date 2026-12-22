@@ -89,8 +89,15 @@ class CountryPackConsumptionMigrationTest {
             db.createStatement().use {
                 it.execute("SELECT set_config('openbank.catalog.verified_country_pack', '', false)")
             }
-            assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP"), "V30 refuses scope without the verified-pack capability")
-            assertNull(db.consume(fixture.pending, fixture.revision), "V30 refuses first consumption without the capability")
+            assertEquals(
+                false,
+                db.scopeAt(fixture, "CURRENT_TIMESTAMP"),
+                "V30 refuses scope without the verified-pack capability",
+            )
+            assertNull(
+                db.consume(fixture.pending, fixture.revision),
+                "V30 refuses first consumption without the capability",
+            )
             db.prepareStatement("SELECT set_config('openbank.catalog.verified_country_pack', ?, false)").use {
                 it.setObject(1, fixture.pack.digest)
                 it.executeQuery().use { result -> check(result.next()) }

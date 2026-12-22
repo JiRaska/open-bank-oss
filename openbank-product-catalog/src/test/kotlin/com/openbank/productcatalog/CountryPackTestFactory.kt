@@ -14,6 +14,7 @@ import com.openbank.libs.market.PassportMode
 import com.openbank.productcatalog.domain.passport.CountryPackAdmission
 import com.openbank.productcatalog.domain.passport.StoredCountryPack
 import com.openbank.productcatalog.domain.passport.StoredCountryPackAdmission
+import com.openbank.productcatalog.domain.passport.persistedCountryPackInstant
 import com.openbank.productcatalog.infrastructure.signing.JcaCountryPackSignatureVerifier
 import java.sql.Connection
 import java.time.Instant
@@ -100,8 +101,8 @@ fun insertApprovedCountryPack(
             market.channel, market.customerSegment, digest, snapshot, maker, if (approved) checker else null,
             approved, approved,
             // Hash the bytes actually stored, including altered bytes in forged-admission fixtures.
-            snapshot, fixture.manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC),
-            fixture.manifest.envelope.effectiveUntil?.atOffset(ZoneOffset.UTC),
+            snapshot, persistedCountryPackInstant(fixture.manifest.envelope.effectiveFrom).atOffset(ZoneOffset.UTC),
+            fixture.manifest.envelope.effectiveUntil?.let(::persistedCountryPackInstant)?.atOffset(ZoneOffset.UTC),
             fixture.manifest.signature!!.keyId, fixture.manifest.signature!!.algorithm,
             signatureValue, fixture.manifest.signature!!.signingInputProfile,
         ).forEachIndexed { index, value -> statement.setObject(index + 1, value) }

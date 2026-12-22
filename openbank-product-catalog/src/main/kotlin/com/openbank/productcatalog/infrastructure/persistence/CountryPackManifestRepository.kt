@@ -8,6 +8,7 @@ import com.openbank.libs.market.CanonicalPackHash
 import com.openbank.libs.market.CountryPackManifest
 import com.openbank.libs.market.CountryPackSnapshots
 import com.openbank.productcatalog.domain.passport.CountryPackAdmission
+import com.openbank.productcatalog.domain.passport.persistedCountryPackInstant
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
@@ -32,8 +33,14 @@ class CountryPackManifestRepository(private val pool: Pool, private val admissio
                 .addUUID(manifest.market.offeringId).addString(manifest.market.channel)
                 .addString(manifest.market.customerSegment).addString(manifest.digest())
                 .addString(String(CanonicalPackHash.canonicalBytes(manifest), Charsets.UTF_8)).addUUID(maker)
-                .addOffsetDateTime(manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC))
-                .addOffsetDateTime(manifest.envelope.effectiveUntil?.atOffset(ZoneOffset.UTC))
+                // Vert.x encodes timestamptz by truncating to microseconds. Round half-to-even
+                // first so the stored window matches PostgreSQL and StoredCountryPackAdmission.
+                .addOffsetDateTime(
+                    persistedCountryPackInstant(manifest.envelope.effectiveFrom).atOffset(ZoneOffset.UTC),
+                )
+                .addOffsetDateTime(
+                    manifest.envelope.effectiveUntil?.let(::persistedCountryPackInstant)?.atOffset(ZoneOffset.UTC),
+                )
                 .addString(signature.keyId).addString(signature.algorithm).addString(signature.value)
                 .addString(signature.signingInputProfile).addBoolean(true),
         ).awaitSuspending().rowCount() == 1

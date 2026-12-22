@@ -53,8 +53,8 @@ class StoredCountryPackAdmission(private val admission: CountryPackAdmission) {
             val manifest = CountryPackSnapshots.parse(record.snapshot)
             require(String(CanonicalPackHash.canonicalBytes(manifest), Charsets.UTF_8) == record.snapshot)
             require(manifest.market == expectedMarket && manifest.digest() == expectedDigest)
-            // Snapshot bytes keep Instant nanoseconds. effective_from/until are timestamptz, which
-            // PostgreSQL rounds to microseconds with half-to-even before JDBC reads them back.
+            // Snapshot bytes keep Instant nanoseconds. Stored windows are timestamptz microseconds:
+            // the repository rounds half-to-even before Vert.x writes, and PostgreSQL rounds JDBC inserts.
             require(persistedCountryPackInstant(manifest.envelope.effectiveFrom) == record.effectiveFrom)
             require(
                 manifest.envelope.effectiveUntil?.let(::persistedCountryPackInstant) == record.effectiveUntil,
