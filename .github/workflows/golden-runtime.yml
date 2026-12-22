@@ -115,11 +115,36 @@ jobs:
         if: ${{ !cancelled() && matrix.platform == 'linux/amd64' }}
         run: python3 openbank-infra/docker/golden-runtime/check-debian-snapshot-freshness.py
 
+  # Auto-merge stays armed when a new head is pushed. Drop it at once, without waiting for the
+  # build, so an untested head never merges on the previous head's result.
+  snapshot-disarm:
+    name: disarm the snapshot refresh PR on a new head
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.auto_merge != null &&
+      github.event.pull_request.head.ref == 'chore/golden-runtime-snapshot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mint a GitHub App installation token
+        id: app_token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+
+      - name: Disarm auto-merge
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto
+
   # These checks are not required contexts, so auto-merge would not wait for them. Arm the
   # bot's snapshot refresh only from here, after both architectures passed on that head.
   snapshot-auto-merge:
     name: arm the snapshot refresh PR
-    needs: build
+    needs: [build, snapshot-disarm]
     if: >-
       !cancelled() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.ref == 'chore/golden-runtime-snapshot' &&
@@ -148,10 +173,18 @@ jobs:
           RESULT: ${{ needs.build.result }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" > "$RUNNER_TEMP/files.json"
-          python3 .github/scripts/golden-snapshot-arm-decision.py "$RUNNER_TEMP/pr.json" \
-            "$RUNNER_TEMP/files.json" "$HEAD_SHA" "$RESULT" "$GITHUB_REPOSITORY" >> "$GITHUB_OUTPUT"
+          in="$RUNNER_TEMP/decision"
+          mkdir "$in"
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/pulls/$PR" > "$in/pr.json"
+          gh api "$api/pulls/$PR/files?per_page=100" > "$in/files.json"
+          gh api "$api/pulls/$PR/commits?per_page=100" > "$in/commits.json"
+          for f in debian-snapshot.sources debian-snapshot.sha256; do
+            gh api -H "Accept: application/vnd.github.raw+json" \
+              "$api/contents/openbank-infra/docker/golden-runtime/$f?ref=$HEAD_SHA" > "$in/$f"
+          done
+          python3 .github/scripts/golden-snapshot-arm-decision.py \
+            "$in" "$HEAD_SHA" "$RESULT" "$GITHUB_REPOSITORY" >> "$GITHUB_OUTPUT"
 
       - name: Arm auto-merge on the tested head
         if: steps.decide.outputs.decision == 'arm'
