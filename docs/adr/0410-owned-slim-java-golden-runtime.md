@@ -8,7 +8,7 @@ superseded-by: []
 delivery-repos: []
 tags: [supply-chain, security-ops, kubernetes, ci]
 summary: "Own the composition and rebuild of a slim Java 25 runtime on distroless/cc, shared by Quarkus service images."
-followup: "none — fleet compatibility, supply-chain verification and GitOps reconciliation remain incomplete"
+followup: "#20195 — lending and card-processing remain on deploy holds and live apply stays an owner GitOps action while auto-sync is paused"
 ---
 
 # ADR-0410 — Owned slim Java 25 golden runtime
@@ -25,7 +25,7 @@ Use `openbank-golden-runtime:local` as the sole base in the shared deployment re
 
 The runtime consists of the Temurin 25 JRE module set linked by jlink, with CDS archives for the default collector and ZGC, on pinned `gcr.io/distroless/cc-debian13`. The OS layer provides glibc, `libstdc++`, CA certificates and timezone data. Add the `C.UTF-8` locale, fontconfig, DejaVu fonts and a pinned source build of Expat. Preserve `JAVA_HOME=/opt/java/openjdk`, uid 100 / gid 101 and the Quarkus fast-jar layout. The deploy image contains no shell or package manager. The optional debug sibling is a CI tool with the same Java, locale and font composition.
 
-The input images and source tarballs are pinned by digest or checksum in the recipe. APT package versions are not pinned to a snapshot, so these pins do not make the build byte-reproducible. Rebuild and scan the runtime when inputs change. A daily rebuild schedule and freshness enforcement remain delivery requirements; the current workflow has no scheduled trigger. Sign and attest deployable images and keep a rollback digest. The package inventory must include added native libraries so scanning covers them.
+The input images and source tarballs are pinned by digest or checksum in the recipe. APT package versions are not pinned to a snapshot, so these pins do not make the build byte-reproducible. Rebuild and scan the runtime when inputs change. `.github/workflows/golden-runtime.yml` rebuilds daily so a quiet recipe still gets a fresh scan. Sign and attest deployable images and keep a rollback digest. The package inventory must include added native libraries so scanning covers them.
 
 The native-library gate `.github/scripts/verify-image-native-libs.py` invokes the ELF loader inside the actual deploy image, checks the image operating system and architecture, and requires resolution of dependencies bundled by each service. The gate does not require shell access.
 
@@ -71,7 +71,7 @@ The runtime has fewer packages, a smaller size and no shell. Service producers s
 
 The compatibility contract includes the JRE module set, native libraries, locale, font rendering and CDS behavior. New requirements outside this contract must be tested before expanding it. The fallback is a pinned full JRE tree on the same minimal base. A debug sibling remains available for diagnostics.
 
-Delivery remains partial until the required fleet checks and normal GitOps reconciliation complete.
+Delivery remains partial until the required fleet checks and normal GitOps reconciliation complete. Billing, anacredit, customer-edge and pricing GitOps pins now name signed golden images. Lending and card-processing stay on their current approved holds, so those two declared pins cannot move in the same change. Temporal worker identities stay out of this reconciliation.
 
 ## Compliance impact
 

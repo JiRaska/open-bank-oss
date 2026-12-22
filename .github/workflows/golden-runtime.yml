@@ -20,6 +20,8 @@ on:
       - ".github/scripts/build-golden-runtime.sh"
       - ".github/workflows/Dockerfile.deploy"
       - ".github/workflows/golden-runtime.yml"
+  schedule:
+    - cron: "17 4 * * *"   # daily rebuild: ADR-0410 freshness; path filters never fire on a quiet day
   workflow_dispatch: {}
 
 permissions:
@@ -32,6 +34,7 @@ concurrency:
 jobs:
   build:
     name: golden runtime (${{ matrix.platform }})
+    if: github.event_name != 'schedule' || (vars.GOLDEN_RUNTIME_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
