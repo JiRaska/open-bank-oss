@@ -64,7 +64,9 @@ spec:
 # FinOps (ADR-0324): this is a SECOND NLB for the length of the migration, about
 # 0.025 USD/h (~$18/month) plus LCUs, on top of the ingress-nginx NLB. Steady state is
 # one NLB again (delta $0) once Phase 5 deletes ingress-nginx; the proxy requests
-# 50m / 64Mi, below the ingress-nginx controller it replaces.
+# 50m / 128Mi. The memory request rises from 64Mi for the Composer Coraza module:
+# live idle without it was ~44–47Mi, local Coraza idle ~62–66Mi and a load-test peak
+# 82.75MiB, so 64Mi would sit under the working set.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata:
@@ -84,9 +86,18 @@ spec:
         # Three replicas with REQUIRED hostname and zone spread, mirroring the ingress-nginx
         # controller (apps/ingress-nginx.yaml) field for field: Local traffic policy needs a
         # proxy behind every NLB AZ address, and one node or pod loss must remove one AZ, not
-        # the edge. FinOps: +2 x 50m / 64Mi requests over the Phase-0 single replica.
+        # the edge. FinOps: +2 x 50m / 128Mi requests over the Phase-0 single replica.
         replicas: 3
         pod:
+          # Composer ships libcomposer.so at the image root. The EnvoyProxy CR owns the
+          # module allow-list; the .so has to be on the proxy filesystem first. Kyverno's
+          # pull-through rewrite mutates container and initContainer images only, not
+          # volume image.reference, so this pin uses the ECR ghcr path and a digest.
+          volumes:
+            - name: composer-dynamic-module
+              image:
+                reference: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/tetratelabs/built-on-envoy/composer:0.17.0@sha256:9d28441157d1776517936f5434146b2964521953e5cf29edf2745592f76ba8b6
+                pullPolicy: IfNotPresent
           topologySpreadConstraints:
             - maxSkew: 1
               topologyKey: kubernetes.io/hostname
@@ -112,19 +123,41 @@ spec:
                   app.kubernetes.io/managed-by: envoy-gateway
                   gateway.envoyproxy.io/owning-gateway-name: edge
         container:
-          # Envoy Gateway's default proxy request is 100m / 512Mi; an idle sandbox edge
-          # needs a fraction of that. Limits match the ingress-nginx controller's.
+          # Composer is a Go module. Without this the proxy aborted on cgo pointer
+          # checks when the Coraza filter was configured (local Envoy 1.39.1, exit 134).
+          env:
+            - name: GODEBUG
+              value: cgocheck=0
+          # Envoy Gateway's default proxy request is 100m / 512Mi. Idle without Coraza
+          # was ~44–47Mi; with the module the request is 128Mi. Limit stays 256Mi.
           resources:
             requests:
               cpu: 50m
-              memory: 64Mi
+              memory: 128Mi
             limits:
               cpu: "1"
               memory: 256Mi
+          volumeMounts:
+            - name: composer-dynamic-module
+              mountPath: /etc/envoy/dynamic-modules
+              readOnly: true
       # Two of three keep serving through voluntary disruption (drift, consolidation,
       # drains), as the ingress-nginx controller's PDB.
       envoyPDB:
         minAvailable: 2
+  # Allow-list for EnvoyExtensionPolicy dynamic modules. Loading the library is inert
+  # until a policy names it. The developer-portal HTTPRoute attaches the blocking
+  # Coraza filter in developer-portal/waf-extension.yaml. Live --resolve returned
+  # 403 for SQLi/XSS on 2026-12-20 and DNS moved to this Gateway. composer 0.17.0
+  # requires Envoy >= 1.39.0; the live proxy is distroless-v1.39.1. doNotClose
+  # keeps the Go runtime alive across xDS updates.
+  dynamicModules:
+    - name: composer
+      doNotClose: true
+      source:
+        type: Local
+        local:
+          path: /etc/envoy/dynamic-modules/libcomposer.so
   # The client certificate presented to every BackendTLSPolicy-targeted backend
   # (edge-backend-client-tls.yaml). Inert until a BackendTLSPolicy exists; the first is the customer
   # MCP route (#16847), whose backend pins this certificate's SAN.
@@ -405,6 +438,28 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: iam
+    # developer.open-bank.tech (ADR-0324). The ReferenceGrant, HTTPRoute, Coraza
+    # filter and this listener are live. DNS moved to the Gateway on 2026-12-20
+    # after --resolve returned GET 200 and SQLi/XSS 403. The nginx Ingress keeps
+    # external-dns.kubernetes.io/controller: gateway-api-cutover-pending as the
+    # rollback. The certificate is developer-portal-edge-tls, admitted by the grant
+    # in developer-portal/httproute.yaml.
+    - name: https-developer-portal
+      protocol: HTTPS
+      port: 443
+      hostname: developer.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: developer-portal-edge-tls
+            namespace: developer-portal
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: developer-portal
     # api.open-bank.tech (ADR-0324 Phase 4). ONE host, FOUR namespaces: the accounts, balances,
     # payments and sanctions routes each live beside their Services, as the four nginx Ingresses
     # did. One certificate, `api-edge-tls`, declared in this namespace (api-edge-tls.yaml, landed
@@ -428,6 +483,59 @@ spec:
               - key: kubernetes.io/metadata.name
                 operator: In
                 values: [accounts, balances, payments, sanctions]
+    # memory, registry and posture-sandbox (ADR-0324). Listeners attached after
+    # the grants (#19566). Live --resolve against every Envoy NLB address
+    # matched nginx. DNS moved to the Gateway on 2026-12-20. Each nginx Ingress
+    # keeps external-dns.kubernetes.io/controller: gateway-api-cutover-pending
+    # as the rollback.
+    - name: https-memory
+      protocol: HTTPS
+      port: 443
+      hostname: memory.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: developer-memory-edge-tls
+            namespace: developer-memory
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: developer-memory
+    - name: https-registry
+      protocol: HTTPS
+      port: 443
+      hostname: registry.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: developer-memory-registry-edge-tls
+            namespace: developer-memory
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: developer-memory
+    - name: https-posture-sandbox
+      protocol: HTTPS
+      port: 443
+      hostname: posture-sandbox.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: posture-sso-edge-tls
+            namespace: sandbox-posture-poc
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-posture-poc
 ---
 # Listener-wide connection ceiling for api.open-bank.tech (ADR-0324 Phase 4 amendment). nginx
 # capped concurrent connections PER CLIENT IP at 10 (`limit-connections`); Envoy Gateway has no

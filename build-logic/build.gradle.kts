@@ -89,8 +89,8 @@ configurations.all {
         // path traversal (GHSA-27j2-h3m2-8237, fixed in 2.3.35). Build-time classpath only.
         force("org.freemarker:freemarker:2.3.35")
         force("org.codehaus.plexus:plexus-utils:4.3.0")
-        force("com.fasterxml.jackson.core:jackson-databind:2.23.0")
-        force("com.fasterxml.jackson.core:jackson-core:2.23.0")
+        force("com.fasterxml.jackson.core:jackson-databind:2.23.1")
+        force("com.fasterxml.jackson.core:jackson-core:2.23.1")
         // Match the platform and runtime security floor across the complete Netty family.
         force("io.netty:netty-buffer:4.2.22.Final")
         force("io.netty:netty-codec-dns:4.2.22.Final")

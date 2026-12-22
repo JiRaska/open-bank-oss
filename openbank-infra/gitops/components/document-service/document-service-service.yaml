@@ -65,7 +65,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: document-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-76c9ac4c@sha256:fc0a3145848a0eb3e3e5ccf11ed5343c302f05e61d0119c1d04d86bd6d6f77b3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-d3692f82@sha256:1cc96030deb9ccd077f042712c1864f6dcbe92f5dfca26dea5f4a1d1f859e150
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -317,7 +317,7 @@ spec:
         # document-service-opa-bundle ConfigMap (gen-document-service-opa-bundle.sh) —
         # rest.rego plus document_rest_ext.rego.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

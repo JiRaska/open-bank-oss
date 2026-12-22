@@ -31,6 +31,7 @@ github:
       - PLATFORM_TOFU_AWS_REGION
       - PLATFORM_TOFU_PLAN_ROLE
       - RULESET_AUDIT_TOKEN
+      - RUNTIME_TRIAGE_HMAC_KEY
       - SYNTHETIC_OPERATOR_PASSWORD
       - SYNTHETIC_OPERATOR_USERNAME
     variables:
@@ -56,6 +57,8 @@ github:
       - MINI_RUNNER_SERVICES
       - PACT_BROKER_URL
       - PACT_BROKER_USERNAME
+      - RUNTIME_DIGEST_RESCAN_ROLE_ARN
+      - VULN_FINDINGS_READER_ROLE_ARN
   environments:
     gradle-cache-writer:
       secrets:
@@ -182,6 +185,11 @@ github:
       issue: 6432
       review_by: 2027-01-15
     - kind: variable
+      names: [RUNTIME_DIGEST_RESCAN_MAX_IMAGES, RUNTIME_DIGEST_RESCAN_WORKERS]
+      reason: "bounded exact-rescan operational tuning; workflow defaults to eight images and two workers"
+      issue: 19611
+      review_by: 2027-02-15
+    - kind: variable
       names:
         - DEPLOY_DROPPED_PIN_HOURS
       reason: "tuning knob for the dropped-pin watch; the workflow falls back to 6 hours, so unset is the intended default"
@@ -267,6 +275,7 @@ github:
         - INCIDENT_GATE_COVERAGE_SCHEDULE_PAUSED
         - ISSUE_KIND_SCHEDULE_PAUSED
         - MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED
+        - PLATFORM_IMAGES_SCHEDULE_PAUSED
         - PLATFORM_TOFU_DRIFT_SCHEDULE_PAUSED
         - SCHEDULES_PAUSED
         - UPSTREAM_UNBLOCK_WATCH_SCHEDULE_PAUSED

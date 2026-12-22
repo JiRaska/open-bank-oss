@@ -423,6 +423,70 @@ cosign_attest_slsa_provenance() {
   return 0
 }
 
+# cosign_attest_platform_scan <digest-ref> <receipt-json> [cosign-bin]
+#
+# Sign the compact vulnerability-gate receipt with the existing image-signing key. The
+# receipt deliberately carries a full report hash and counts, not private registry URLs or
+# raw vulnerability inventory that could reach a public transparency log. The image remains
+# untagged until the exact newly signed predicate is independently discoverable by verification.
+cosign_attest_platform_scan() {
+  local image="$1" receipt="$2" bin="${3:-}"
+  local type="https://open-bank.tech/attestations/vulnerability-scan/v1"
+  local digest envelopes attempt verify_err
+
+  if [[ ! "$image" =~ @sha256:([0-9a-f]{64})$ ]]; then
+    echo "ERROR: platform scan attestation requires an exact image digest." >&2
+    return 1
+  fi
+  digest="${BASH_REMATCH[1]}"
+  if ! jq -e --arg digest "sha256:${digest}" --arg type "$type" '
+       .schemaVersion == 1 and .predicateType == $type and .imageDigest == $digest and
+       .gate.status == "passed" and .gate.severity == "CRITICAL" and .gate.ignoreUnfixed == true and
+       (.reportSha256 | type == "string" and test("^[0-9a-f]{64}$")) and
+       (.sourceSha | type == "string" and test("^[0-9a-f]{40}$")) and
+       (.runId | type == "number" and . > 0) and (.runNumber | type == "number" and . > 0) and
+       (.attempt | type == "number" and . > 0)' "$receipt" >/dev/null; then
+    echo "ERROR: invalid or mismatched platform vulnerability scan receipt." >&2
+    return 1
+  fi
+  if [ -z "$bin" ]; then
+    bin="$(resolve_cosign_v2 || true)"
+  fi
+  if [ -z "$bin" ]; then
+    echo "ERROR: cosign v2 unavailable — cannot attest platform scan receipt." >&2
+    return 1
+  fi
+  assert_single_image_manifest "$image" || return 1
+
+  if ! COSIGN_YES=true "$bin" attest --key "$COSIGN_KEY" --type "$type" \
+       --predicate "$receipt" "$image"; then
+    echo "ERROR: cosign platform scan attestation failed." >&2
+    return 1
+  fi
+
+  verify_err="$(mktemp "${TMPDIR:-/tmp}/cosign-platform-scan-verify.XXXXXX")"
+  for attempt in 1 2 3; do
+    if envelopes="$(COSIGN_YES=true "$bin" verify-attestation --key "$COSIGN_KEY" \
+         --type "$type" "$image" 2>"$verify_err")" &&
+       printf '%s\n' "$envelopes" | jq -e -s --slurpfile intended "$receipt" --arg digest "$digest" --arg type "$type" '
+          any(.[] | if type == "array" then .[] else . end;
+            (try (.payload | @base64d | fromjson | (.predicate == $intended[0] and
+              .predicateType == $type and any(.subject[]?; .digest.sha256 == $digest))) catch false))
+       ' >/dev/null 2>&1; then
+      rm -f "$verify_err"
+      echo "    attested + verified exact platform vulnerability scan receipt"
+      return 0
+    fi
+    if [ "$attempt" -lt 3 ]; then
+      sleep "${COSIGN_VERIFY_RETRY_SECONDS:-5}"
+    fi
+  done
+  echo "ERROR: cosign verified no envelope matching this run's exact platform scan receipt and subject." >&2
+  sed 's/^/       /' "$verify_err" >&2
+  rm -f "$verify_err"
+  return 1
+}
+
 # cosign_sign_and_attest <image-ref> <platform>
 #
 # The full provenance pass a producer needs: sign the image, then attest its SBOM.

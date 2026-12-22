@@ -121,8 +121,9 @@ is_inert_service_path() {
       # This Terraform environment has its own Platform OpenTofu workflow.
       # GitOps manifests remain relevant: JVM tests read some ConfigMaps and policies.
       return 0 ;;
-    .github/workflows/Dockerfile.deploy)
-      # The copied runtime Dockerfile is a build input for every Gradle image.
+    .github/workflows/Dockerfile.deploy|.github/scripts/build-golden-runtime.sh|openbank-infra/docker/golden-runtime/*)
+      # The copied runtime Dockerfile and the golden runtime it FROMs are build
+      # inputs for every Gradle image.
       return 1 ;;
     .github/*)
       # Measured 2026-11-04 (string-literal inventory in derive-fleet-scanning-test-modules.py):
@@ -169,7 +170,9 @@ global_service_build_input_changed() {
     build_inputs="${build_inputs}${build_inputs:+$'\n'}${path}"
   done <<< "$changed"
   grep -qE '^(openbank-libs[^/]*/|gradle/|settings\.gradle\.kts|build\.gradle\.kts|gradle\.properties|build-logic/)' <<< "$build_inputs" \
-    || grep -Fxq '.github/workflows/Dockerfile.deploy' <<< "$changed"
+    || grep -Fxq '.github/workflows/Dockerfile.deploy' <<< "$changed" \
+    || grep -Fxq '.github/scripts/build-golden-runtime.sh' <<< "$changed" \
+    || grep -qE '^openbank-infra/docker/golden-runtime/' <<< "$changed"
 }
 
 pact_build_modules() {
@@ -306,8 +309,12 @@ pact_build_modules_self_test() {
     || { echo "selector self-test: generated PR service CI recipe must remain relevant" >&2; return 1; }
   ! is_inert_service_path ".github/workflows/Dockerfile.deploy" \
     || { echo "selector self-test: canonical image recipe must remain relevant" >&2; return 1; }
+  ! is_inert_service_path "openbank-infra/docker/golden-runtime/Dockerfile" \
+    || { echo "selector self-test: golden runtime recipe must remain relevant" >&2; return 1; }
   global_service_build_input_changed ".github/workflows/Dockerfile.deploy" \
     || { echo "selector self-test: canonical recipe must select the full Gradle fleet" >&2; return 1; }
+  global_service_build_input_changed "openbank-infra/docker/golden-runtime/Dockerfile" \
+    || { echo "selector self-test: golden runtime must select the full Gradle fleet" >&2; return 1; }
   ! global_service_build_input_changed ".github/workflows/Dockerfile.deploy.backup" \
     || { echo "selector self-test: backup recipe must not fan out" >&2; return 1; }
   ! global_service_build_input_changed ".github/workflows/auto-deploy.yml" \

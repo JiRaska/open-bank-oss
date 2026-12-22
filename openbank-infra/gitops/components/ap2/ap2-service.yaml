@@ -50,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ap2-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ap2-service:sandbox-d27bab90@sha256:95a1cf505814261343c6983a5187ad6f240a91000d042b83ad62ae7103259796
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ap2-service:sandbox-d3692f82@sha256:808f53e37f62b6fd36968b8f323a63295857a8136e6cc2852f6d8e73ae9914da
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -148,7 +148,7 @@ spec:
         # httpGet probes reach /health (the image is scratch — no shell for an exec probe);
         # reachability is fenced by the pod network, and OPA serves only policy decisions.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

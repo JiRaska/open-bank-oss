@@ -3,7 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, promises as fs } from 'node:fs'
 import { PERMISSIONS, ROLES, hasPermission, pathAllowedByRoles } from '@/lib/auth/roles'
 
 const auth = vi.hoisted(() => vi.fn())
@@ -39,4 +39,23 @@ describe('vulns:detail', () => {
     expect((await (await import('@/app/api/security/vulns/findings/route')).GET()).status).toBe(200)
     expect(hasPermission([ROLES.OPERATOR], 'vulns:detail') && pathAllowedByRoles('/security/vulnerabilities', [ROLES.OPERATOR])).toBe(true)
   })
+})
+
+it('reads sanitized remediation aggregates only after detail authorization', async () => {
+  const { CLOCKS } = await import('@/lib/security/remediationMetrics')
+  const empty = { sampleCount: 0, missingCount: 1, medianSeconds: null, p95Seconds: null, maxSeconds: null }
+  const clockWindow = Object.fromEntries(CLOCKS.map(clock => [clock, empty]))
+  const readFile = vi.spyOn(fs, 'readFile').mockResolvedValue(JSON.stringify({ observedAt: new Date().toISOString(),
+    '30d': clockWindow, '90d': clockWindow, scope: ['private'] }))
+  try {
+    const { GET } = await import('@/app/api/security/vulns/findings/route')
+    as(ROLES.DEMO)
+    expect((await GET()).status).toBe(403)
+    expect(readFile).not.toHaveBeenCalled()
+    as(ROLES.OPERATOR)
+    const result = await (await GET()).json()
+    expect(result.remediation['30d'].mitigate).toEqual(empty)
+    expect(result.remediation.scope).toBeUndefined()
+    expect(readFile).toHaveBeenCalledWith('/config/infra-vulns/remediation-metrics.json', 'utf8')
+  } finally { readFile.mockRestore() }
 })

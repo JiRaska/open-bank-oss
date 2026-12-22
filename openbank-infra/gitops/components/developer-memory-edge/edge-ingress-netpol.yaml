@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Adopt the live zot-ingress policy and admit the Envoy proxy on TCP 5000.
+# DNS moved to Envoy. The ingress-nginx peer stays for the rollback Ingress.
+# The file is not named
+# network-policies.yaml: that name is the generator-owned coverage marker, and
+# this policy is hand-adopted from the cluster.
+#
+# developer-memory-ingress is unchanged. The memory HTTPRoute sends
+# memory.open-bank.tech to the KEDA interceptor, and that live policy already
+# admits the keda namespace on TCP 8765. The keda namespace has no
+# NetworkPolicy today, so the interceptor stays reachable from Envoy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zot-ingress
+  namespace: developer-memory
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: zot
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+      ports:
+        - protocol: TCP
+          port: 5000

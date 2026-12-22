@@ -44,7 +44,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: finrep-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finrep-service:sandbox-c28c627b@sha256:356f47ebeecc1d13fb051a61e03f8412ebfdfc60fc2fa154ec9f6bbf970049b0
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finrep-service:sandbox-d3692f82@sha256:ff87056535f6053c084da9909deee10155207e0d4407d5797d1625292da2cb0e
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -128,7 +128,7 @@ spec:
               readOnly: true
         # OPA sidecar for the advisory regulatory report decisions (ADR-0034).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

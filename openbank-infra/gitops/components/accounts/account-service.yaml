@@ -50,7 +50,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-eb2607c9@sha256:a6560427f55d36f25abe0fefb5b017c06d6d2ae5ef9deeb2d7028f71adf59c9d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-8f526af3@sha256:8e9c359b0d85b258ff7e2d6ebbc71fce6ffbf5c738e4bdbe8b5e3a28d09fc251
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -287,7 +287,7 @@ spec:
         # account-service (account.create/read/list/search/update/close/freeze/
         # unfreeze/authorize). Bundle mounted from account-opa-bundle ConfigMap.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

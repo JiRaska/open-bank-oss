@@ -88,7 +88,7 @@ spec:
           # the PVCs need no migration) and proxies docker.io, quay.io and ghcr.io
           # as uid 1000. Like 2.8.3, it exits at startup if the upstream is
           # unreachable (auth-challenge ping); kubelet restarts it with backoff.
-          image: docker.io/library/registry:3.1.2
+          image: docker.io/library/registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
           ports:
             - containerPort: 5000
           env:
@@ -216,7 +216,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: registry
-          image: docker.io/library/registry:3.1.2
+          image: docker.io/library/registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
           ports:
             - containerPort: 5001
           env:
@@ -319,7 +319,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: registry
-          image: docker.io/library/registry:3.1.2
+          image: docker.io/library/registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
           ports:
             - containerPort: 5002
           env:

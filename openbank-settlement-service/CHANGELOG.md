@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.2](https://github.com/JiRaska/open-bank-oss/compare/settlement-service-v0.13.1...settlement-service-v0.13.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **settlement:** keep activity continuations on the safe Vert.x context ([#19434](https://github.com/JiRaska/open-bank-oss/issues/19434)) ([92908c8](https://github.com/JiRaska/open-bank-oss/commit/92908c817d13c46ae30a0052da748b592453dde9))
+
 ## [0.13.1](https://github.com/JiRaska/open-bank-oss/compare/settlement-service-v0.13.0...settlement-service-v0.13.1) (2026-11-12)
 
 

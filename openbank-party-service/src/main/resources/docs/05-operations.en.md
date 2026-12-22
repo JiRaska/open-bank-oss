@@ -14,6 +14,8 @@
           :openbank-party-service:koverVerify :openbank-party-service:build
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 Integration tests (`PartyApiIT`) run against a per-JVM PostgreSQL + Redpanda (Kafka API) via Testcontainers (CI infra pilot) rather than the shared compose stack — see `build.gradle.kts`. They inherit the runner's `DOCKER_HOST`, falling back to the unix socket.
 
 ## Ports & endpoints
@@ -61,7 +63,6 @@ Flyway `connect-retries: 10` / interval `2S` covers DB-not-ready-at-boot.
 ## SLO (targets)
 
 _These are design-target SLOs for a production-shaped deployment — they are not measured, guaranteed, or met in the single-node sandbox._
-
 
 | Metric | Target | Measurement |
 |---|---|---|

@@ -318,8 +318,8 @@ Numbered 4h: #8874 took §4d, self-hosted merchant logos took §4e, and main has
 ## 4i. Record-only transactions (ADR-0392, #17821) — STRIDE supplement
 
 `POST /api/v1/transactions/record-only` (`transaction.record`) creates a COMPLETED transaction for
-a customer-pocket journal that interest-service or billing-service has **already posted** to the
-ledger. It is a new write path into the statement source of record (ADR-0035), so the property
+a customer-pocket journal that interest-service, billing-service or the sandbox factoring
+producer has **already posted** to the ledger. It is a new write path into the statement source of record (ADR-0035), so the property
 that matters is that it can never create a transaction for money that did not move, and never
 move money itself.
 
@@ -330,14 +330,14 @@ both synthetic and ordinary journals.
 
 | Threat | Scenario | Mitigation |
 |---|---|---|
-| **S**poofing | Another service (or the customer edge) records a transaction under a producer's name | Two independent gates. OPA grants `transaction.record` only to `service-account-openbank-interest` and `-billing` via `machine_named` (settlement deferred to #17837: one journal, two customer pockets under one transactionId; policy and code both refuse it) (which also binds `client_id`); policy tests deny the shared `openbank-services`/`openbank-edge` identities, every other per-service identity and human operators/admins. In code, always (OPA shadow mode included): the producer is derived from the verified client id and any other client is 403 before anything is read; the body carries no producer field. |
+| **S**poofing | Another service (or the customer edge) records a transaction under a producer's name | Two independent gates. OPA grants `transaction.record` only to `service-account-openbank-interest`, `-billing` and `-factoring` via `machine_named` (settlement deferred to #17837: one journal, two customer pockets under one transactionId; policy and code both refuse it) (which also binds `client_id`); policy tests deny the shared `openbank-services`/`openbank-edge` identities, every other per-service identity and human operators/admins. In code, always (OPA shadow mode included): the producer is derived from the verified client id and any other client is 403 before anything is read; the body carries no producer field. |
 | **T**ampering | A producer records an amount, pocket, currency or direction the ledger did not book | The journal is read back by id (`GET /api/v1/journals/{journalId}`, transaction-service's own `ledger.read` identity). It must be `POSTED`, carry the same entry-level `transactionId`, and contain a line with the request's `subAccountId`, `side` and `amount` in `currencyCode` (never `baseAmount`). Any difference is a terminal 422 and nothing is written. Booking and value date come from the journal, not the caller. |
 | **T**ampering | Re-attribution of a recorded row to another producer or journal | `record_only_producer` and `ledger_journal_id` are `updatable = false` and guarded by the V26 `BEFORE UPDATE` trigger; a CHECK keeps them both-or-neither and the producer within the closed set. |
 | **R**epudiation | A producer denies having asserted a posting | The producer and journal id are stored on the row; the identity is the verified client id, not a body field. |
 | **I**nformation disclosure | The 4xx/5xx body leaks journal content | Refusals are the shared typed error (ADR-0326): a fixed title per closed `RECORD_ONLY_*` code and `retryable`; the internal detail is logged, never returned; no amounts or account ids. |
 | **D**enial of service | A producer double-books by replaying | Idempotent on the composite (producer from the authenticated identity, `transactionId`): global key `record-only:<producer>:<id>` in the V22 registry. An identical replay returns the existing row without touching the ledger. The same id from another producer is 409 `producer_conflict` and never overwrites: V26 `record_only_transaction_ids` claims the id across producers and partitions, so a concurrent cross-producer race loses at the database too. A `producer` body field is ignored. |
-| **S**poofing | A producer records a journal another producer posted (billing recording an interest journal) | The ledger's `origin.submitter` (stamped from the authenticated poster, ledger API 1.36.0) must equal `service-account-openbank-<producer>`; any other submitter is a terminal 422 `journal_not_owned`, always. A journal with no origin is accepted and counted (`journal_origin_missing`, warning alert) until `require-journal-origin` is flipped after every producer sends origin; residual until then: a producer could record an origin-less journal it did not post, if the pocket line also matches. |
-| **T**ampering | A producer books its posting as a misleading type (interest recorded as a fee, a fee reversal as interest) | Each producer is bound to its own types in code (`RecordOnlyProducer.allowedTypes`): interest `INTEREST`; billing `FEE`, `REVERSAL` (fee reversal). Anything else is a terminal 422 `type_not_allowed`, checked before the ledger is read, and counted. DEBIT, CREDIT, TRANSFER and ADJUSTMENT are recordable by nobody. |
+| **S**poofing | A producer records a journal another producer posted (billing recording an interest journal) | The ledger's `origin.submitter` (stamped from the authenticated poster, ledger API 1.36.0) must equal `service-account-openbank-<producer>`; any other submitter is a terminal 422 `journal_not_owned`, always. For interest and billing a journal with no origin is accepted and counted (`journal_origin_missing`, warning alert) until `require-journal-origin` is flipped after every producer sends origin; residual until then: a producer could record an origin-less journal it did not post, if the pocket line also matches. |
+| **T**ampering | A producer books its posting as a misleading type (interest recorded as a fee, a fee reversal as interest) | Each producer is bound to its own types in code (`RecordOnlyProducer.allowedTypes`): interest `INTEREST`; billing `FEE`, `REVERSAL` (fee reversal); factoring `CREDIT`, `DEBIT`. Anything else is a terminal 422 `type_not_allowed`, checked before the ledger is read, and counted. TRANSFER and ADJUSTMENT are recordable by nobody. |
 | **E**oP | The operation becomes a back door to post or to start a payment | `RecordOnlyTransactionService` depends on a read-only `LedgerJournalPort` and no posting client, guard or Temporal client (asserted by reflection in `LedgerJournalAdapterTest`, which also asserts zero journal POSTs). It emits `transaction.completed` only, never `transaction.initiated`, so fraud velocity and AML do not see interest or fees as customer initiations. |
 
 ### Billing transport and rollout
@@ -358,9 +358,11 @@ its own handshake evidence. To roll back, stop creating typed intents first. Kee
 verification available to drain the existing typed fee and reversal intents before retiring the
 ingress grant or the client certificate.
 
-Failure semantics (ADR-0392 3a): ledger 404, PENDING journal and ledger 5xx/timeout are 503 with
-`Retry-After` (the producer's outbox retries with capped backoff); mismatch is 422 and
-producer conflict / fact mismatch 409 (terminal, dead-lettered by the producer). Every refusal increments
+Failure semantics (ADR-0392 3a): ledger 404, PENDING journal, ledger 5xx/timeout and a
+missing or malformed producer configuration are 503 with `Retry-After` (the outbox of interest and billing retries with
+capped attempts, factoring's workflow without a limit); mismatch is 422 and
+producer conflict / fact mismatch 409 (terminal: interest and billing dead-letter the command, factoring marks
+the operation as failed). Every refusal increments
 `openbank_record_only_failures_total{producer,reason}` (closed labels, all series registered at
 0 at boot); `RecordOnlyTransactionTerminalFailure` pages on any terminal increase and
 `RecordOnlyTransactionRetrying` warns when retryable refusals persist 30 minutes.
@@ -881,3 +883,25 @@ A confirmed `422 INSUFFICIENT_FUNDS` from Balance terminates branch payment cove
 The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `transaction-service`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-18 — Factoring joins the record-only producers (sandbox)
+
+**What changed.** `RecordOnlyProducer.FACTORING` (client `openbank-factoring`, types `CREDIT` and
+`DEBIT`), the V30 CHECK that admits it, the OPA producer set, and an ingress peer for the caller's
+pods. Transaction's own identity gains `ledger.read` at the Ledger, because the journal
+read-back is made with it. Factoring has no component in this tree: its ingress peer is declared in
+`gen-network-policies.py: OUT_OF_TREE_CALLERS`, and the realm template declares its client (`ROLE_API`
+only, no interactive login).
+
+| Threat | Scenario | Mitigation / residual |
+|---|---|---|
+| **S**poofing | Another caller records as factoring | Same two gates as the other producers: `machine_named` in OPA and the verified client id in code. The realm template states the intended client. Its workload is not in this tree, so how that workload receives the secret is not reviewable here. |
+| **T**ampering | Factoring records a posting of another producer | The journal's `origin.submitter` must be `service-account-openbank-factoring`; a journal without origin is refused always, unlike interest and billing, whatever `require-journal-origin` says (`RecordOnlyProducer.syntheticOnly`). |
+| **T**ampering | Factoring records a real posting | The Ledger must mark the journal synthetic; otherwise a terminal 422 `ledger_mismatch` and nothing is written. |
+| **T**ampering | Factoring records against an account outside its use | `openbank.transaction.record-only.factoring-bindings` is a closed set of (account, type) pairs, checked before the ledger is read: `CREDIT` on the synthetic seller account, `DEBIT` on the synthetic debtor account. Without a pair, or with one malformed pair, every new factoring record gets a retryable 503 (`producer_not_configured`), nothing is written, and the other producers go on; with valid pairs any other pair is a terminal 422 `type_not_allowed`. The pairs are configuration in `payments-services.yaml`, reviewed in Git (`RecordOnlyTransactionJournalOriginTest`). |
+| **T**ampering | A pair is removed from the bindings after records were made with it | The bindings decide about new records only. An identical replay by factoring still returns the existing record and writes nothing, also with a missing or malformed setting; different facts under the same id are 409. A journal that was posted before the change and is not recorded yet is a terminal 422, so a pair is removed or changed only while no factoring accounting work is pending (Operations page). |
+| **T**ampering | The label contradicts the direction (`CREDIT` on a debit line) | For factoring `type` must equal `side`, else a terminal 422 `type_not_allowed`; `side` is then verified against the journal line. |
+| **T**ampering | The other lines of the journal | Out of scope here. This service checks the customer-pocket line only: a real journal also has general-ledger lines, which the Ledger owns. Rules for them belong to the account binding that follows in ledger-service. |
+| **R**epudiation | Factoring facts pass for real customer money movements | The row and its event take the synthetic marker from the Ledger, never from the request, and a factoring row is always synthetic. |
+| **E**oP | The network peer opens more than it needs | The peer is the factoring workload's pods, on the plain API port only. Authorization stays per operation. |
+| **D**enial of service | A binary that predates `FACTORING` reads such a row | It refuses the unknown producer (`strictPersisted`), so reads that include the row fail. Every transaction-service pod must run this change wherever such rows can exist; do not roll back to an image without it. V30 is final; its rollback comment does not cover this case. |

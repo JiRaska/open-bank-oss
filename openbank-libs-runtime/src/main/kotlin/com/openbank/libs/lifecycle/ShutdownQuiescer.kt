@@ -34,8 +34,9 @@ import java.time.Duration
  *    to finish ([InFlightWork], fed by [onEvent]).
  * The pools are still open throughout, so in-flight work completes normally instead of failing.
  *
- * Optional extensions stay optional: scheduler and messaging types are only touched after a
- * class-presence probe, and the execution events are matched by class NAME in [onEvent]. A typed
+ * Optional extensions stay optional: scheduler and messaging targets use reflective public API
+ * names after a class-presence probe, keeping their static types off native-image's reachable
+ * class graph. Execution events are matched by class NAME in [onEvent]. A typed
  * observer is NOT an option in a library: ArC never removes a bean that declares observers, and its
  * generated observer class loads the event type, so a service without `quarkus-scheduler` fails to
  * BOOT with `ClassNotFoundException: io.quarkus.scheduler.SuccessfulExecution` (reproduced on

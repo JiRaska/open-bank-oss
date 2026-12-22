@@ -46,7 +46,7 @@ rules:
     resources: ["httproutes", "grpcroutes", "tcproutes", "tlsroutes"]
     verbs: ["list"]
   - apiGroups: ["gateway.envoyproxy.io"]
-    resources: ["securitypolicies"]
+    resources: ["securitypolicies", "envoyextensionpolicies"]
     verbs: ["list"]
   - apiGroups: ["http.keda.sh"]
     resources: ["httpscaledobjects"]
@@ -155,6 +155,7 @@ data:
         "httproutes": GATEWAY + "httproutes", "grpcroutes": GATEWAY + "grpcroutes",
         "tcproutes": GATEWAY + "tcproutes", "tlsroutes": GATEWAY + "tlsroutes",
         "policies": "/apis/gateway.envoyproxy.io/v1alpha1/securitypolicies",
+        "extensions": "/apis/gateway.envoyproxy.io/v1alpha1/envoyextensionpolicies",
         "scaled": "/apis/http.keda.sh/v1alpha1/httpscaledobjects",
     }
     RANK = ["internet", "staff", "inside", "vault"]
@@ -331,6 +332,40 @@ data:
         return zones
 
 
+    def protection(c):
+        """Aggregate observed route and policy status, not effective internet or CVE coverage."""
+        def accepted(obj, entries):
+            generation = obj["metadata"].get("generation")
+            return bool(generation is not None and any(
+                cond.get("type") == "Accepted" and cond.get("status") == "True"
+                and cond.get("observedGeneration") == generation
+                for entry in entries for cond in entry.get("conditions", [])))
+
+        routes = {(r["metadata"]["namespace"], r["metadata"]["name"])
+                  for r in c["httproutes"] if accepted(r, r.get("status", {}).get("parents", []))}
+        def direct_targets(p):
+            spec, ns = p["spec"], p["metadata"]["namespace"]
+            return {(ns, t["name"]) for t in (spec.get("targetRefs") or []) + [spec.get("targetRef") or {}]
+                    if t.get("kind") == "HTTPRoute" and not t.get("sectionName")}
+
+        def accepted_policy(p):
+            ancestors = p.get("status", {}).get("ancestors", [])
+            return bool(ancestors and all(accepted(p, [a]) for a in ancestors))
+
+        waf, ext_auth = set(), set()
+        for p in c.get("extensions", []):
+            if accepted_policy(p) and any(
+                m.get("filterName") == "coraza-waf"
+                and "SecRuleEngine On" in m.get("config", {}).get("directives", [])
+                for m in p["spec"].get("dynamicModule", [])):
+                waf.update(direct_targets(p))
+        for p in c["policies"]:
+            auth = p["spec"].get("extAuth")
+            if accepted_policy(p) and auth is not None and not auth.get("failOpen"):
+                ext_auth.update(direct_targets(p))
+        return {"acceptedHttpRoutes": len(routes), "blockingCorazaTargets": len(routes & waf),
+                "failClosedExtAuthTargets": len(routes & ext_auth)}
+
     def build(c, audience, now):
         zones = place(c)
         if "internet" not in zones.values():
@@ -339,7 +374,7 @@ data:
         # A public workload nobody has assigned stays out, and the page shows it as unassigned.
         who = {k: audience[w] for k, z in named.items() if z == "internet"
                and (w := "/".join(k.split("/")[::2])) in audience}
-        return {"generatedAt": now, "audience": who, "zones": named}
+        return {"generatedAt": now, "audience": who, "zones": named, "protection": protection(c)}
 
 
     if __name__ == "__main__":
@@ -391,7 +426,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: publish
-              image: docker.io/alpine/k8s:1.34.12@sha256:d50424976a0a888d2531f13035dce45c004ec2b6f877f233005ba35c0d61be5d
+              image: docker.io/alpine/k8s:1.34.13@sha256:4011c68d73de6803987509ad1ab9520124a27e31484e3f0e45f95a74ecac7a45
               command: ["/bin/sh", "-ec"]
               args:
                 - |
