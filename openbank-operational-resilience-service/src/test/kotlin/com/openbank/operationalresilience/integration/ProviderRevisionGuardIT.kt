@@ -24,68 +24,74 @@ class ProviderRevisionGuardIT {
     @Inject lateinit var dataSource: DataSource
 
     @Test
-    fun `provider revisions stay immutable and validity windows do not overlap`() {
+    fun `provider revisions and their children stay immutable`() {
+        val provider = seedCommittedRevision()
         dataSource.connection.use { connection ->
-            val provider = UUID.randomUUID()
-            val start = Instant.parse("2026-01-01T00:00:00Z")
-            val mid = Instant.parse("2026-06-01T00:00:00Z")
             connection.autoCommit = false
             connection.createStatement().use { sql ->
-                sql.executeUpdate("INSERT INTO resilience_providers (id, created_at) VALUES ('$provider', now())")
-                sql.executeUpdate(revisionInsert(provider, 1, start, mid))
-                sql.executeUpdate(
-                    "INSERT INTO resilience_provider_aliases (provider_id, revision, alias) VALUES ('$provider', 1, 'alias')",
+                assertRejected(
+                    connection,
+                    sql,
+                    "UPDATE resilience_provider_revisions SET legal_name = 'changed' " +
+                        "WHERE provider_id = '$provider'",
                 )
-                sql.executeUpdate(
+                assertRejected(
+                    connection,
+                    sql,
+                    "DELETE FROM resilience_provider_revisions WHERE provider_id = '$provider'",
+                )
+                assertRejected(
+                    connection,
+                    sql,
+                    "UPDATE resilience_provider_aliases SET alias = 'changed' WHERE provider_id = '$provider'",
+                )
+                assertRejected(
+                    connection,
+                    sql,
+                    "UPDATE resilience_provider_identifiers SET value = '456' WHERE provider_id = '$provider'",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `provider revision children cannot be added after the revision commits`() {
+        val provider = seedCommittedRevision()
+        dataSource.connection.use { connection ->
+            connection.autoCommit = false
+            connection.createStatement().use { sql ->
+                assertRejected(
+                    connection,
+                    sql,
+                    "INSERT INTO resilience_provider_aliases (provider_id, revision, alias) " +
+                        "VALUES ('$provider', 1, 'later')",
+                )
+                assertRejected(
+                    connection,
+                    sql,
                     """
                     INSERT INTO resilience_provider_identifiers
                     (provider_id, revision, jurisdiction, scheme, value)
-                    VALUES ('$provider', 1, 'CZ', 'ICO', '123')
+                    VALUES ('$provider', 1, 'CZ', 'ICO', '999')
                     """.trimIndent(),
                 )
-                connection.commit()
-                assertThrows(SQLException::class.java) {
-                    sql.executeUpdate(
-                        "UPDATE resilience_provider_revisions SET legal_name = 'changed' WHERE provider_id = '$provider'",
-                    )
-                }
-                connection.rollback()
-                assertThrows(SQLException::class.java) {
-                    sql.executeUpdate("DELETE FROM resilience_provider_revisions WHERE provider_id = '$provider'")
-                }
-                connection.rollback()
-                assertThrows(SQLException::class.java) {
-                    sql.executeUpdate(
-                        "UPDATE resilience_provider_aliases SET alias = 'changed' WHERE provider_id = '$provider'",
-                    )
-                }
-                connection.rollback()
-                assertThrows(SQLException::class.java) {
-                    sql.executeUpdate(
-                        "UPDATE resilience_provider_identifiers SET value = '456' WHERE provider_id = '$provider'",
-                    )
-                }
-                connection.rollback()
-                assertThrows(SQLException::class.java) {
-                    sql.executeUpdate(
-                        "INSERT INTO resilience_provider_aliases (provider_id, revision, alias) VALUES ('$provider', 1, 'later')",
-                    )
-                }
-                connection.rollback()
-                assertThrows(SQLException::class.java) {
-                    sql.executeUpdate(
-                        """
-                        INSERT INTO resilience_provider_identifiers
-                        (provider_id, revision, jurisdiction, scheme, value)
-                        VALUES ('$provider', 1, 'CZ', 'ICO', '999')
-                        """.trimIndent(),
-                    )
-                }
-                connection.rollback()
-                assertThrows(SQLException::class.java) {
-                    sql.executeUpdate(revisionInsert(provider, 2, start.plusSeconds(1), null))
-                }
-                connection.rollback()
+            }
+        }
+    }
+
+    @Test
+    fun `provider validity windows do not overlap`() {
+        val provider = seedCommittedRevision()
+        val start = Instant.parse("2026-01-01T00:00:00Z")
+        val mid = Instant.parse("2026-06-01T00:00:00Z")
+        dataSource.connection.use { connection ->
+            connection.autoCommit = false
+            connection.createStatement().use { sql ->
+                assertRejected(
+                    connection,
+                    sql,
+                    revisionInsert(provider, 2, start.plusSeconds(1), null),
+                )
                 sql.executeUpdate(revisionInsert(provider, 2, mid, null))
                 connection.commit()
             }
@@ -137,6 +143,37 @@ class ProviderRevisionGuardIT {
                 }
             }
         }
+    }
+
+    private fun seedCommittedRevision(): UUID {
+        val provider = UUID.randomUUID()
+        val start = Instant.parse("2026-01-01T00:00:00Z")
+        val mid = Instant.parse("2026-06-01T00:00:00Z")
+        dataSource.connection.use { connection ->
+            connection.autoCommit = false
+            connection.createStatement().use { sql ->
+                sql.executeUpdate("INSERT INTO resilience_providers (id, created_at) VALUES ('$provider', now())")
+                sql.executeUpdate(revisionInsert(provider, 1, start, mid))
+                sql.executeUpdate(
+                    "INSERT INTO resilience_provider_aliases (provider_id, revision, alias) " +
+                        "VALUES ('$provider', 1, 'alias')",
+                )
+                sql.executeUpdate(
+                    """
+                    INSERT INTO resilience_provider_identifiers
+                    (provider_id, revision, jurisdiction, scheme, value)
+                    VALUES ('$provider', 1, 'CZ', 'ICO', '123')
+                    """.trimIndent(),
+                )
+            }
+            connection.commit()
+        }
+        return provider
+    }
+
+    private fun assertRejected(connection: java.sql.Connection, sql: java.sql.Statement, statement: String) {
+        assertThrows(SQLException::class.java) { sql.executeUpdate(statement) }
+        connection.rollback()
     }
 
     private fun revisionInsert(provider: UUID, revision: Int, from: Instant, until: Instant?): String {
