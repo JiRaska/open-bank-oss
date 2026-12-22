@@ -16,7 +16,6 @@ import com.openbank.operationalresilience.infrastructure.persistence.PgRegimeEva
 import com.openbank.operationalresilience.infrastructure.persistence.PgRegimeEvaluationStore
 import com.openbank.operationalresilience.infrastructure.persistence.PgRegimePackStore
 import com.openbank.operationalresilience.infrastructure.persistence.PgRegimeSnapshotStore
-import com.openbank.operationalresilience.infrastructure.persistence.SignedRegimeSnapshot
 import com.openbank.operationalresilience.infrastructure.persistence.StoredRegimeSnapshot
 import io.quarkus.security.Authenticated
 import jakarta.enterprise.context.ApplicationScoped
@@ -57,11 +56,11 @@ class RegimeResource(
         @PathParam("entityId") entityId: String,
         @PathParam("establishmentId") establishmentId: String,
         @PathParam("arrangementId") arrangementId: String,
-        request: PublishedRegimePack,
+        request: PublishRegimePackRequest,
     ): PublishedRegimePack {
         val scope = EvaluationScope(entityId, establishmentId, arrangementId)
         val staff = authorization.requireAllowed(scope, "publish")
-        return packs.publish(request, scope, staff)
+        return packs.publish(request.toPack(), scope, staff)
     }
 
     @GET
@@ -132,11 +131,11 @@ class RegimeResource(
         @PathParam("entityId") entityId: String,
         @PathParam("establishmentId") establishmentId: String,
         @PathParam("arrangementId") arrangementId: String,
-        request: SignedRegimeSnapshot,
+        request: PublishSnapshotRequest,
     ): StoredRegimeSnapshot {
         val scope = EvaluationScope(entityId, establishmentId, arrangementId)
         val staff = authorization.requireAllowed(scope, "publish")
-        return snapshots.publish(scope, request, staff)
+        return snapshots.publish(scope, request.toSignedSnapshot(), staff)
     }
 
     @POST

@@ -46,7 +46,7 @@ class RegimeResourceContractIT {
                 allow = query.principal.attributes["person_id"] == "synthetic-staff" &&
                     query.resource?.type == "operationalResilienceEntity" &&
                     query.resource?.id == "allowed-entity" &&
-                    query.action == "operationalResilienceRegime.read",
+                    query.action in setOf("operationalResilienceRegime.read", "operationalResilienceRegime.publish"),
             )
         }
         QuarkusMock.installMockForType(pdp, PolicyDecisionPoint::class.java)
@@ -112,6 +112,44 @@ class RegimeResourceContractIT {
         )
             .then().statusCode(403)
         given().get(listPath).then().statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = "synthetic-staff", roles = ["ROLE_COMPLIANCE"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "synthetic-subject"),
+            Claim(
+                key = "preferred_username",
+                value = "synthetic-staff",
+            ), Claim(key = "person_id", value = "synthetic-staff"),
+        ],
+    )
+    fun `null collection members are rejected through HTTP`() {
+        runBlocking { seedEntityGrant(pool, "synthetic-staff", "allowed-entity") }
+        val root = "$BASE/allowed-entity/establishments/establishment-1/arrangements/arrangement-1"
+        val pack = """{"id":"p","version":1,"effectiveFrom":"2030-01-01T00:00:00Z", "effectiveUntil":null,
+            "payload":{},"contentHash":"x","envelopeHash":"x", "approval":
+            {"policyRef":"p","maker":"a","checker":"b","decidedAt":"2030-01-01T00:00:00Z"},
+            "approvalPolicy":"p","signature":{"keyId":"k","algorithm":"a","value":"v"},
+            "legalSources":[null],"owner":"o"}
+        """.trimIndent()
+        given().contentType("application/json").body(pack).post("$root/regime-packs").then().statusCode(400)
+        val snapshot = """{"snapshot":{"id":"s","scope":{"entityId":"allowed-entity",
+            "establishmentId":"establishment-1","arrangementId":"arrangement-1"},
+            "asOf":"2030-01-01T00:00:00Z","facts":{"ACTIVITY":null},"candidateRegimes":["test"]},
+            "contentHash":"x","signature":{"keyId":"k","algorithm":"a","value":"v"}}
+        """.trimIndent()
+        given().contentType(
+            "application/json",
+        ).body(snapshot).post("$root/regime-fact-snapshots").then().statusCode(400)
+        val nullCandidate = snapshot.replace(
+            "\"facts\":{\"ACTIVITY\":null},\"candidateRegimes\":[\"test\"]",
+            "\"facts\":{},\"candidateRegimes\":[null]",
+        )
+        given().contentType(
+            "application/json",
+        ).body(nullCandidate).post("$root/regime-fact-snapshots").then().statusCode(400)
     }
 
     @Test
