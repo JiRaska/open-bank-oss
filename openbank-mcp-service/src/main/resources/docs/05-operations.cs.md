@@ -1,5 +1,9 @@
 # openbank-mcp-service — provoz
 
+## Kontejnerový image
+
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 ## Sdílené build závislosti
 
 `build.gradle.kts` této služby neuvádí závislosti, které sdílí každá Quarkus služba: Quarkus BOM, quarkus-kotlin, RESTEasy Reactive s Jacksonem, SmallRye Health a OpenAPI, OIDC, Micrometer Prometheus registry a config-yaml, plus testovací knihovny quarkus-junit5, AssertJ a REST Assured. Deklaruje je konvenční plugin `openbank.quarkus-service` v `build-logic`. Výsledný classpath se nemění. `build.gradle.kts` uvádí pouze to, co tato služba přidává.
@@ -7,6 +11,8 @@
 ## Klient account-service
 
 Čtecí porty volají account-service přes klienta generovaného z jejího `openapi.yaml` (`openbank-client-account`, ADR-0319, #13169) místo ručně psaného REST klienta. `AccountDirectory` čte obě vyhledávání (`GET /api/v1/accounts/iban/{iban}` a `GET /api/v1/accounts/{accountId}`, obě downstream s `@Authorize(account.read)`) přes sdílenou fasádu `AccountClient`. Odpověď 404 stále vyvolá `NotFoundException`, takže volání nástroje je zamítnuto a nikdy se neodpoví prázdným účtem; jakýkoli jiný status nebo neúspěšné volání se propaguje beze změny. Čtení zůstávají blokující, stejně jako u předchozího klienta. Odpověď o účtu bez `id` (vyhledání podle IBAN) nebo bez `accountNumber` (vyhledání plátce pro domácí platbu) se považuje za poškozenou a volání selže.
+
+`get_payment_confirmation` dostává id platby bez údaje o platebním schématu. Nejprve se ptá sepa-payment a na domestic-payment přejde jen tehdy, když první odpoví HTTP 404. Platba se hlásí jako nenalezená pouze tehdy, když 404 odpoví obě služby. Jakýkoli jiný status nebo neúspěšné volání ukončí volání nástroje chybou a nikdy se nevykládá jako „nenalezeno“. Volající v obou případech dostane obecné `tool error`; rozdíl je vidět v logu služby.
 
 ## Konfigurace testovacího profilu
 

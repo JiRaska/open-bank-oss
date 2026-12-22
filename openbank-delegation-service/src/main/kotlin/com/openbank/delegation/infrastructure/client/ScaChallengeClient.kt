@@ -12,9 +12,11 @@ import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.faulttolerance.Retry
 import org.eclipse.microprofile.faulttolerance.Timeout
@@ -67,8 +69,11 @@ class ResilientScaChallengeClient @Inject constructor(@RestClient private val cl
     @Timeout(2000)
     @Retry(maxRetries = 2, delay = 200, jitter = 100, retryOn = [Exception::class])
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
-    override suspend fun getChallenge(challengeId: UUID): ScaChallengeSnapshot =
+    override suspend fun getChallenge(challengeId: UUID): ScaChallengeSnapshot = try {
         client.getChallenge(challengeId).toSnapshot()
+    } catch (e: WebApplicationException) {
+        throw if (e.isDownstreamNotFound()) NotFoundException("no SCA challenge $challengeId", e) else e
+    }
 
     // No @Retry: consume is a state change, not a query. sca-service answers 409
     // (ScaChallengeAlreadyConsumedException) on a second attempt, so a retried consume that

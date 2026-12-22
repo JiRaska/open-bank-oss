@@ -6,14 +6,19 @@ package com.openbank.domestic.integration
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.domestic.application.admission.DomesticAdmissionChain
+import com.openbank.domestic.application.port.out.AccountBalancePort
 import com.openbank.domestic.application.port.out.AccountStandingLookup
 import com.openbank.domestic.application.port.out.AccountStandingPort
 import com.openbank.domestic.application.port.out.AmlCasePort
+import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
+import com.openbank.domestic.application.port.out.FraudEnforcementMetricsPort
 import com.openbank.domestic.application.port.out.FraudScoreCommand
 import com.openbank.domestic.application.port.out.FraudScoreOutcome
 import com.openbank.domestic.application.port.out.FraudScoringPort
 import com.openbank.domestic.application.port.out.OpenAmlCaseCommand
+import com.openbank.domestic.application.port.out.PaymentAdmissionMetricsPort
 import com.openbank.domestic.application.port.out.PaymentAdmissionWrites
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
@@ -21,6 +26,8 @@ import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.domestic.application.port.out.SettlementOutcome
 import com.openbank.domestic.application.port.out.SettlementPort
+import com.openbank.domestic.application.port.out.SettlementUnavailableException
+import com.openbank.domestic.application.workflow.AdmissionAction
 import com.openbank.domestic.application.workflow.AdmissionRun
 import com.openbank.domestic.application.workflow.DomesticPaymentActivitiesImpl
 import com.openbank.domestic.application.workflow.DomesticPaymentWorkflowImpl
@@ -36,7 +43,9 @@ import com.openbank.libs.fincrime.FraudVerdict
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
+import com.openbank.libs.fincrime.admission.AdmissionStep
 import com.openbank.libs.fincrime.admission.UnavailableCause
+import com.openbank.libs.observability.DomainMetrics
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -61,13 +70,17 @@ import jakarta.enterprise.inject.Produces
 import jakarta.inject.Inject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.future.await
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.apache.kafka.common.serialization.StringSerializer
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.nullValue
@@ -78,7 +91,10 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -90,6 +106,10 @@ private const val AML_TOPIC = "openbank.aml.events"
 private const val WAIT_SECONDS = 60L
 private const val OPERATOR = "00000000-0000-0000-0000-000000000099"
 private const val EDGE = "service-account-openbank-edge"
+
+/** This bank's code and the IBAN of the fixture's creditor account when it is held here. */
+private const val OWN_BANK = "0000"
+private const val OWN_PAYEE_IBAN = "CZ0300000000009876543211"
 private const val SCOPE = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 /**
@@ -165,6 +185,33 @@ class PaymentAdmissionJourneyIT {
     lateinit var admissionWrites: PaymentAdmissionWrites
 
     @Inject
+    lateinit var eventPublisher: DomesticPaymentEventPublisher
+
+    @Inject
+    lateinit var screening: SanctionsScreeningPort
+
+    @Inject
+    lateinit var fraud: FraudScoringPort
+
+    @Inject
+    lateinit var fraudMetrics: FraudEnforcementMetricsPort
+
+    @Inject
+    lateinit var domainMetrics: DomainMetrics
+
+    @Inject
+    lateinit var admissionMetrics: PaymentAdmissionMetricsPort
+
+    @Inject
+    lateinit var balances: AccountBalancePort
+
+    @Inject
+    lateinit var amlCases: AmlCasePort
+
+    @Inject
+    lateinit var rail: DomesticPaymentActivitiesImpl
+
+    @Inject
     @ConfigProperty(name = "kafka.bootstrap.servers")
     lateinit var bootstrapServers: String
 
@@ -185,6 +232,54 @@ class PaymentAdmissionJourneyIT {
             statusTrail(payment),
         ).containsExactly("RECEIVED>VALIDATED", "VALIDATED>SENT_TO_CLEARING", "SENT_TO_CLEARING>SETTLED")
         assertThat(heldEvents(payment)).isEmpty()
+    }
+
+    @Test
+    fun `an in-house payment to an account that does not exist is rejected before anything is sent`() {
+        val payment = submitAdmissionPayment(creditorBankCode = OWN_BANK)
+
+        awaitStatus(payment, "REJECTED")
+
+        assertThat(rejectReason(payment)).isEqualTo("INVALID_ACCOUNT_NUMBER")
+        assertThat(statusTrail(payment)).containsExactly("RECEIVED>VALIDATED", "VALIDATED>REJECTED")
+        assertThat(world.submissions(payment)).isZero()
+        assertThat(column(payment, "scheme_dispatched_at")).isEqualTo("none")
+        assertThat(column(payment, "booking_first_due_at")).isEqualTo("none")
+        assertThat(HeldPaymentBalanceHttpResource.ibanLookups(OWN_PAYEE_IBAN)).isEqualTo(1)
+    }
+
+    @Test
+    fun `an in-house payment is not rejected while account-service cannot answer, and settles after it recovers`() {
+        HeldPaymentBalanceHttpResource.ibanLookupDown.set(true)
+        world.settlementDown.set(true)
+        val payment = submitAdmissionPayment(creditorBankCode = OWN_BANK)
+
+        awaitStatus(payment, "SENT_TO_CLEARING")
+        assertThat(HeldPaymentBalanceHttpResource.ibanLookups(OWN_PAYEE_IBAN)).isEqualTo(1)
+        assertThat(column(payment, "booking_first_due_at")).isNotEqualTo("none")
+
+        HeldPaymentBalanceHttpResource.ibanLookupDown.set(false)
+        world.settlementDown.set(false)
+
+        awaitStatus(payment, "SETTLED")
+        assertThat(world.submissions(payment)).isEqualTo(1)
+        assertThat(statusTrail(payment))
+            .containsExactly("RECEIVED>VALIDATED", "VALIDATED>SENT_TO_CLEARING", "SENT_TO_CLEARING>SETTLED")
+    }
+
+    /** Settlement is a fake here; in production it asks once more, so the happy path has two lookups. */
+    @Test
+    fun `the payee of an in-house payment is looked up once before submission, that of an external one never`() {
+        val external = submitAdmissionPayment()
+        awaitStatus(external, "SETTLED")
+        assertThat(HeldPaymentBalanceHttpResource.anyIbanLookup()).isFalse()
+
+        HeldPaymentBalanceHttpResource.accountsByIban[OWN_PAYEE_IBAN] = UUID.randomUUID()
+        val inHouse = submitAdmissionPayment(creditorBankCode = OWN_BANK)
+        awaitStatus(inHouse, "SETTLED")
+
+        assertThat(HeldPaymentBalanceHttpResource.ibanLookups(OWN_PAYEE_IBAN)).isEqualTo(1)
+        assertThat(world.submissions(inHouse)).isEqualTo(1)
     }
 
     @Test
@@ -1001,6 +1096,138 @@ class PaymentAdmissionJourneyIT {
         assertThat(scoredFacts(payment)).isEqualTo(before)
     }
 
+    // #18759. The next three call an activity directly, once, on a plain thread. Through the
+    // workflow a first attempt that fails off the Vert.x context is hidden by Temporal's retry.
+    @Test
+    fun `a control that outlives the admission budget holds the payment on the first attempt`() {
+        val payment = paymentWithoutRun("RECEIVED")
+        val unavailable = CopyOnWriteArrayList<Pair<AdmissionStep, UnavailableCause>>()
+
+        val action = onWorkerThread { admissionWithSilentStanding(unavailable).admit(payment, false) }
+
+        assertThat(action).isEqualTo(AdmissionAction.HELD_UNAVAILABLE)
+        assertThat(unavailable).describedAs("the budget really expired")
+            .contains(AdmissionStep.STANDING to UnavailableCause.BUDGET_EXCEEDED)
+        assertThat(status(payment)).isEqualTo("HELD")
+        assertThat(statusTrail(payment)).containsExactly("RECEIVED>HELD")
+        assertThat(heldEvents(payment)).describedAs("an outage opens no case").isEmpty()
+    }
+
+    /** The negative control of the test above: the bridge it replaced loses the hold. */
+    @Test
+    fun `the Unconfined bridge fails the same admission and leaves the payment RECEIVED`() {
+        val payment = paymentWithoutRun("RECEIVED")
+        val unavailable = CopyOnWriteArrayList<Pair<AdmissionStep, UnavailableCause>>()
+
+        assertThatThrownBy {
+            onWorkerThread { admissionWithSilentStanding(unavailable, unconfined = true).admit(payment, false) }
+        }.isInstanceOf(IllegalStateException::class.java).hasMessageContaining("context")
+
+        assertThat(unavailable).describedAs("it failed at the write, after the budget expired")
+            .contains(AdmissionStep.STANDING to UnavailableCause.BUDGET_EXCEEDED)
+        assertThat(status(payment)).isEqualTo("RECEIVED")
+        assertThat(outbox(payment)).isEmpty()
+    }
+
+    @Test
+    fun `a scheme verdict that arrives on a foreign thread is recorded on the first attempt`() {
+        val payment = paymentWithoutRun("VALIDATED")
+        world.schemeAnswersOffContext.set(true)
+
+        val result = onWorkerThread { rail.submitScheme(payment) }
+
+        assertThat(result).isEqualTo(DomesticPaymentStatus.SENT_TO_CLEARING)
+        assertThat(world.submissions(payment)).isEqualTo(1)
+        assertThat(status(payment)).isEqualTo("SENT_TO_CLEARING")
+        assertThat(statusTrail(payment)).containsExactly("VALIDATED>SENT_TO_CLEARING")
+    }
+
+    /**
+     * The real admission activity over the real repository, with a standing control that never
+     * answers and a short budget, so the chain's own `withTimeoutOrNull` expires on its timer thread.
+     */
+    private fun admissionWithSilentStanding(
+        unavailable: MutableList<Pair<AdmissionStep, UnavailableCause>>,
+        unconfined: Boolean = false,
+    ): PaymentAdmissionActivitiesImpl {
+        val silentStanding = object : AccountStandingPort {
+            override suspend fun debtorStanding(accountId: UUID): AccountStandingLookup = awaitCancellation()
+        }
+        val recordingMetrics = object : PaymentAdmissionMetricsPort by admissionMetrics {
+            override fun recordUnavailable(step: AdmissionStep, cause: UnavailableCause) {
+                unavailable += step to cause
+            }
+        }
+        val chain = DomesticAdmissionChain(
+            standingPort = silentStanding,
+            screeningPort = screening,
+            fraudScoringPort = fraud,
+            fraudMetrics = fraudMetrics,
+            metrics = domainMetrics,
+            fraudEnforcementEnabled = true,
+            budget = Duration.ofMillis(300),
+        )
+        return object : PaymentAdmissionActivitiesImpl(
+            payments,
+            admissionWrites,
+            eventPublisher,
+            chain,
+            balances,
+            amlCases,
+            recordingMetrics,
+            Clock.systemUTC(),
+        ) {
+            override fun <T> vtx(block: suspend () -> T): T = if (unconfined) {
+                VertxContextSupport.subscribeAndAwait {
+                    CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
+                }
+            } else {
+                super.vtx(block)
+            }
+        }
+    }
+
+    /** Runs [block] as a Temporal activity thread does: a plain thread with no Vert.x context. */
+    private fun <T> onWorkerThread(block: () -> T): T {
+        val result = CompletableFuture<T>()
+        Thread({
+            runCatching {
+                check(Vertx.currentContext() == null) { "the worker thread must not carry a Vert.x context" }
+                block()
+            }.fold(result::complete, result::completeExceptionally)
+        }, "temporal-activity-like-worker").start()
+        return try {
+            result.get(WAIT_SECONDS, TimeUnit.SECONDS)
+        } catch (failure: ExecutionException) {
+            throw failure.cause ?: failure
+        }
+    }
+
+    /** A committed payment in [status] that no workflow run acts on. */
+    private fun paymentWithoutRun(status: String): UUID {
+        val id = UUID.randomUUID()
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                INSERT INTO domestic_payments
+                  (id, payment_id, idempotency_key, status, debtor_account_id, debtor_account_number,
+                   debtor_bank_code, debtor_name, creditor_account_number, creditor_bank_code,
+                   creditor_name, amount, currency, priority, end_to_end_id, transfer_scope,
+                   created_at, updated_at)
+                VALUES (nextval('domestic_payments_seq'), ?, ?, ?, ?, '1234567899', '0800', 'Alice Example',
+                        '9876543211', '0100', 'Brno Utility', 100.00, 'CZK', 'STANDARD', 'E2E-CONTEXT-IT', 'EXTERNAL', now(), now())
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setObject(1, id)
+                statement.setString(2, "context-it-$id")
+                statement.setString(3, status)
+                statement.setObject(4, UUID.randomUUID())
+                assertThat(statement.executeUpdate()).isEqualTo(1)
+            }
+        }
+        return id
+    }
+
     private fun scoredFacts(paymentId: UUID): List<String> = query(
         """
         SELECT amount::text || '|' || currency || '|' || debtor_account_id::text || '|' || debtor_account_number
@@ -1171,6 +1398,7 @@ class AdmissionWorld {
     val frozen: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
     val standingDown = AtomicBoolean(false)
     val screeningDown = AtomicBoolean(false)
+    val settlementDown = AtomicBoolean(false)
 
     /** When set, the standing answer waits on it: a payment that stays RECEIVED for as long as a test needs. */
     val standingGate = AtomicReference<CompletableDeferred<Unit>?>(null)
@@ -1180,6 +1408,9 @@ class AdmissionWorld {
     val scoreCalls = ConcurrentHashMap<UUID, AtomicInteger>()
     val screenings = AtomicInteger()
     val standingUnanswered = AtomicInteger()
+
+    /** When set, the scheme's verdict is completed by a plain thread, as a JDK HTTP client does it. */
+    val schemeAnswersOffContext = AtomicBoolean(false)
 
     /** Names sanctions screening reports as a potential match from now on: a list that changed. */
     val newlyListed: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -1201,6 +1432,8 @@ class AdmissionWorld {
         frozen.clear()
         standingDown.set(false)
         screeningDown.set(false)
+        settlementDown.set(false)
+        schemeAnswersOffContext.set(false)
         standingGate.getAndSet(null)?.complete(Unit)
         standingWaiters.set(0)
         standingUnanswered.set(0)
@@ -1284,15 +1517,24 @@ class FakeFraud(private val world: AdmissionWorld) : FraudScoringPort {
 class FakeScheme(private val world: AdmissionWorld) : SchemeGatewayPort {
     override suspend fun submit(payment: DomesticPayment): SchemeSubmissionOutcome {
         world.submitted(payment.id)
-        return SchemeSubmissionOutcome(accepted = true, reasonCode = null)
+        val verdict = SchemeSubmissionOutcome(accepted = true, reasonCode = null)
+        if (!world.schemeAnswersOffContext.get()) return verdict
+        val answer = CompletableFuture<SchemeSubmissionOutcome>()
+        Thread({
+            Thread.sleep(100)
+            answer.complete(verdict)
+        }, "foreign-scheme-answer").start()
+        return answer.await()
     }
 }
 
 @Alternative
 @ApplicationScoped
-class FakeSettlement : SettlementPort {
-    override suspend fun settle(payment: DomesticPayment) =
-        SettlementOutcome(settled = true, transactionId = UUID.randomUUID())
+class FakeSettlement(private val world: AdmissionWorld) : SettlementPort {
+    override suspend fun settle(payment: DomesticPayment): SettlementOutcome {
+        if (world.settlementDown.get()) throw SettlementUnavailableException("the payee is not resolved")
+        return SettlementOutcome(settled = true, transactionId = UUID.randomUUID())
+    }
 }
 
 @Alternative

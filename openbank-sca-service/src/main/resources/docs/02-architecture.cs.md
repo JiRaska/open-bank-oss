@@ -125,3 +125,33 @@ U kanonické žádosti V2 odkaz identifikuje konkrétní žádost. Push neobsahu
 předávací token ani podepisovaný kontext. Aplikace načte kontext přes
 autentizovanou trasu vlastníka. Kompatibilní službu Notification nasaďte dříve
 než odesílatele v SCA.
+
+## Odebrání zařízení zákazníkem (step-up)
+
+Zákazník se k sca-service dostane jen přes customer-edge, který volá pod vlastní strojovou identitou.
+Ta o zákazníkovi nic nedokazuje, proto odebrání z edge nese v hlavičce `X-SCA-Challenge-Id` výzvu
+`DEVICE_REVOCATION`, kterou zákazník schválil.
+
+- **Kdo.** Volajícího služba určí z ověřených claimů tokenu. Zaměstnanec (ověřená osoba s rolí
+  operátora nebo admina) odebírá jako dosud; hlavičku služba ignoruje, neověřuje ji ani nespotřebuje.
+  Ověřená identita customer-edge musí výzvu předložit. Všichni ostatní, včetně zákaznických tokenů
+  a jiných služeb, dostanou 403 přímo od služby, i když je vynucování politiky vypnuté.
+- **Důkaz oprávnění.** Party je v cestě. Výzva musí být založená pro tuto party, schválená jejím
+  vlastním credentialem a svázaná s tímto zařízením. Zařízení podepisuje
+  `challengeId|decision|DEVICE_REVOCATION|deviceId`, takže schválení pro jedno zařízení neodebere
+  jiné. Inicializace vyžaduje `dynamicLinkingData.deviceId` a nic dalšího; žádný jiný účel ho nepřijme.
+- **Jedna transakce.** Odebrání zamkne credentialy party v pořadí podle id, potom výzvu, znovu ji
+  ověří, spotřebuje a credential odebere. Když kterákoli část selže, nic se neodebere ani
+  nespotřebuje. Odebírané zařízení může své odebrání samo podepsat.
+- **Minimální stáří zařízení 72 h.** Platí stejné pravidlo jako pro `MCP_CLIENT_CONNECT`: zařízení
+  zapsané před méně než 72 h nemůže odebrání schválit.
+- **Bez schvalovatele z řad zaměstnanců.** Politika vyjímá ověřený edge z four-eyes, a to jen pro
+  tuto akci.
+- **Auditní stopa.** `DEVICE_REVOKED`, zapsaná spolu s odebráním, uvádí výzvu a schvalující credential
+  (u zaměstnance null). audit-service odebírá její topic
+  `openbank.sca.events`, ale že `DEVICE_REVOKED` skutečně uloží, žádný test neověřuje: test odběru
+  tam používá jen `SCA_DEVICE_DECIDED`.
+- **Žádný jiný spotřebitel.** `POST /challenges/{id}/consume` tento účel odmítne (403).
+
+Trasa v edge ani obrazovka v aplikaci zatím neexistují. Až vzniknou, musí edge brát party z ověřeného
+tokenu volajícího, nikdy z požadavku.

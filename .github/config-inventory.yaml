@@ -31,6 +31,7 @@ github:
       - PLATFORM_TOFU_AWS_REGION
       - PLATFORM_TOFU_PLAN_ROLE
       - RULESET_AUDIT_TOKEN
+      - RUNTIME_TRIAGE_HMAC_KEY
       - SYNTHETIC_OPERATOR_PASSWORD
       - SYNTHETIC_OPERATOR_USERNAME
     variables:
@@ -56,6 +57,8 @@ github:
       - MINI_RUNNER_SERVICES
       - PACT_BROKER_URL
       - PACT_BROKER_USERNAME
+      - RUNTIME_DIGEST_RESCAN_ROLE_ARN
+      - VULN_FINDINGS_READER_ROLE_ARN
   environments:
     gradle-cache-writer:
       secrets:
@@ -79,6 +82,11 @@ github:
       names: [AI_EVAL_METRICS_TOKEN]
       reason: "optional credential for the CI metrics gateway; versioned offline evaluation artifacts remain available without live publication"
       issue: 19160
+      review_by: 2027-01-15
+    - kind: variable
+      names: [SANDBOX_EKS_PRIVATE_ENDPOINT_ONLY]
+      reason: "staged EKS endpoint hardening switch; the workflow defaults it to false, so it stays unset until the owner approves the private-endpoint cutover"
+      issue: 19145
       review_by: 2027-01-15
     - kind: variable
       names: [ADR0356_OWNED_TXN_READ_ENABLED]
@@ -177,6 +185,11 @@ github:
       issue: 6432
       review_by: 2027-01-15
     - kind: variable
+      names: [RUNTIME_DIGEST_RESCAN_MAX_IMAGES, RUNTIME_DIGEST_RESCAN_WORKERS]
+      reason: "bounded exact-rescan operational tuning; workflow defaults to eight images and two workers"
+      issue: 19611
+      review_by: 2027-02-15
+    - kind: variable
       names:
         - DEPLOY_DROPPED_PIN_HOURS
       reason: "tuning knob for the dropped-pin watch; the workflow falls back to 6 hours, so unset is the intended default"
@@ -235,7 +248,7 @@ github:
       issue: 1916
       review_by: 2027-01-31
     - kind: variable
-      names: [AUDIT_SERVICE_BASE_URL, AUDIT_ANCHOR_ATTESTATION_ISSUER, AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN, AUDIT_ANCHOR_ATTESTATION_AWS_REGION, AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS]
+      names: [AUDIT_SERVICE_BASE_URL, AUDIT_ANCHOR_ATTESTATION_ISSUER, AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN, AUDIT_ANCHOR_ATTESTATION_AWS_REGION, AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS, AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS, AUDIT_ANCHOR_ATTESTATION_CLASSICAL_KEY_IDS]
       reason: "sandbox audit-service mTLS URL, HTTPS Keycloak issuer and dedicated read-only KMS GetPublicKey OIDC role for the weekly live attestation (PR #18968); the workflow fails closed red until the owner provisions them, never green"
       issue: 12923
       review_by: 2027-03-15

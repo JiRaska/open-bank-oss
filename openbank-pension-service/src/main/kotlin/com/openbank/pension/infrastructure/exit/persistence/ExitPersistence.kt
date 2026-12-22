@@ -114,6 +114,9 @@ class PaymentInstructionEntity : PanacheEntity() {
     @Column(name = "payment_ref")
     var paymentRef: String? = null
 
+    @Column(name = "refusal_reason")
+    var refusalReason: String? = null
+
     @Column(name = "created_at", nullable = false)
     lateinit var createdAt: Instant
 
@@ -386,6 +389,7 @@ class PaymentInstructionRepositoryImpl(private val clock: Clock) :
                             currency = instruction.currency
                             creditorIban = instruction.creditorIban
                             status = instruction.status.name
+                            refusalReason = instruction.refusalReason
                             createdAt = now
                             updatedAt = now
                         },
@@ -422,5 +426,6 @@ class PaymentInstructionRepositoryImpl(private val clock: Clock) :
         creditorIban,
         InstructionStatus.valueOf(status),
         paymentRef,
+        refusalReason,
     )
 }

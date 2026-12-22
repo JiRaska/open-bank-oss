@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+# Behavioural tests for openbank-openbao-tls-alerts (#18710 phase 2). Each must-fire case has a
+# must-NOT-fire control: the healthy 8203 target stays silent next to the expiring 8200 one, a
+# fully renewed pair fires nothing, and the absent rule stays quiet while the metric exists.
+# promtool's clock starts at the unix epoch, so an expiry of N seconds means "N seconds after the
+# test starts" (10 d = 864000, 5 d = 432000, 80 d = 6912000).
+evaluation_interval: 1m
+rule_files:
+- prometheus-rules-openbao-tls.yaml
+tests:
+- input_series:
+  - series: probe_ssl_earliest_cert_expiry{job="openbao-served-cert",instance="https://openbao.vault.svc:8200/v1/sys/health"}
+    values: 864000+0x240
+  - series: probe_ssl_earliest_cert_expiry{job="openbao-served-cert",instance="https://openbao.vault.svc:8203/v1/sys/health"}
+    values: 6912000+0x240
+  - series: probe_success{job="openbao-served-cert",instance="https://openbao.vault.svc:8200/v1/sys/health"}
+    values: 1+0x240
+  - series: certmanager_certificate_expiration_timestamp_seconds{namespace="vault",name="openbao-tls"}
+    values: 6912000+0x240
+  interval: 1m
+  promql_expr_test:
+  - expr: ALERTS{alertname="OpenBaoServedCertExpiring",alertstate="firing"}
+    eval_time: 3h
+    exp_samples:
+    - labels: ALERTS{alertname="OpenBaoServedCertExpiring",alertstate="firing",instance="https://openbao.vault.svc:8200/v1/sys/health",job="openbao-served-cert",severity="warning"}
+      value: 1
+  - expr: ALERTS{alertname="OpenBaoServedCertExpiringCritical"}
+    eval_time: 3h
+    exp_samples: []
+  - expr: ALERTS{alertname="OpenBaoServedCertStale",alertstate="firing"}
+    eval_time: 3h
+    exp_samples:
+    - labels: ALERTS{alertname="OpenBaoServedCertStale",alertstate="firing",severity="warning"}
+      value: 1
+  - expr: ALERTS{alertname="OpenBaoServedCertProbeFailing"}
+    eval_time: 3h
+    exp_samples: []
+  - expr: ALERTS{alertname="OpenBaoServedCertMetricsAbsent"}
+    eval_time: 3h
+    exp_samples: []
+- input_series:
+  - series: probe_ssl_earliest_cert_expiry{job="openbao-served-cert",instance="https://openbao.vault.svc:8200/v1/sys/health"}
+    values: 6912000+0x240
+  - series: certmanager_certificate_expiration_timestamp_seconds{namespace="vault",name="openbao-tls"}
+    values: 6912000+0x240
+  interval: 1m
+  promql_expr_test:
+  - expr: ALERTS{alertname="OpenBaoServedCertExpiring"}
+    eval_time: 3h
+    exp_samples: []
+  - expr: ALERTS{alertname="OpenBaoServedCertStale"}
+    eval_time: 3h
+    exp_samples: []
+- input_series:
+  - series: probe_ssl_earliest_cert_expiry{job="openbao-served-cert",instance="https://openbao.vault.svc:8203/v1/sys/health"}
+    values: 432000+0x60
+  - series: probe_success{job="openbao-served-cert",instance="https://openbao.vault.svc:8203/v1/sys/health"}
+    values: 0+0x60
+  interval: 1m
+  promql_expr_test:
+  - expr: ALERTS{alertname="OpenBaoServedCertExpiringCritical",alertstate="firing"}
+    eval_time: 30m
+    exp_samples:
+    - labels: ALERTS{alertname="OpenBaoServedCertExpiringCritical",alertstate="firing",instance="https://openbao.vault.svc:8203/v1/sys/health",job="openbao-served-cert",severity="critical"}
+      value: 1
+  - expr: ALERTS{alertname="OpenBaoServedCertProbeFailing",alertstate="firing"}
+    eval_time: 30m
+    exp_samples:
+    - labels: ALERTS{alertname="OpenBaoServedCertProbeFailing",alertstate="firing",instance="https://openbao.vault.svc:8203/v1/sys/health",job="openbao-served-cert",severity="warning"}
+      value: 1
+- input_series:
+  - series: certmanager_certificate_expiration_timestamp_seconds{namespace="vault",name="openbao-tls"}
+    values: 6912000+0x60
+  interval: 1m
+  promql_expr_test:
+  - expr: ALERTS{alertname="OpenBaoServedCertMetricsAbsent",alertstate="firing"}
+    eval_time: 45m
+    exp_samples:
+    - labels: ALERTS{alertname="OpenBaoServedCertMetricsAbsent",alertstate="firing",job="openbao-served-cert",severity="warning"}
+      value: 1

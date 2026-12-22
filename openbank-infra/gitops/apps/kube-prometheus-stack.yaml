@@ -53,6 +53,13 @@ spec:
             minAvailable: 1
           alertmanagerSpec:
             replicas: 1
+            # 0.34.2 is the 0.34 security patch: Go 1.26.10 and x/net 0.60.0.
+            # Stay on 0.34; 0.35 changes eventrecorder and --enable-feature.
+            # The UI is same-origin behind the admin gate, so the 0.34.2 CORS
+            # default does not need --web.cors.origin.
+            version: v0.34.2
+            image:
+              tag: "v0.34.2@sha256:39d8bb3966c694a124428a3a88fbcffd40bd069129ecd47c059f8a3f17c55f3b"
             # Served as a sub-path of the console behind the identity-aware edge
             # gate (ADR-0234) — no Ingress of its own, so an unauthenticated
             # request is still rejected at the edge and never reaches this pod.
@@ -281,6 +288,11 @@ spec:
             minAvailable: 1
           prometheusSpec:
             replicas: 1
+            # 3.15.1 is the 3.15 security patch: Go 1.27.3 and x/net 0.60.0.
+            # Do not jump to 3.16/3.17 here; those releases change Kubernetes SD.
+            version: v3.15.1-distroless
+            image:
+              tag: "v3.15.1-distroless@sha256:451a845bae1d51622b41af1780eb2ad911bbb79a9855bc8e9bb67fabbc03f934"
             # Alert DELIVERY must follow alertmanagerSpec.routePrefix above. This
             # list REPLACES the chart's default endpoint rather than amending it,
             # so every field the default carried has to be repeated — it was
@@ -426,7 +438,7 @@ spec:
           image:
             registry: public.ecr.aws/d7v4f3x6
             repository: grafana
-            tag: "13.2.8"
+            tag: "13.2.8@sha256:21cd774902828eb975f41b9364031b109bddd60f497f7372162eb7727aaccbc4"
           defaultDashboardsTimezone: browser
           # STILL NO GRAFANA INGRESS. Grafana is reached at
           # https://admin.open-bank.tech/tools/grafana, and that path is served by
@@ -565,6 +577,8 @@ spec:
           # We define Prometheus + Tempo ourselves (below) to wire the full
           # correlation web, so disable the chart's auto-provisioned default.
           sidecar:
+            image:
+              tag: 2.14.7@sha256:2118cbf17b7d50ee948b66e0f38b3ccb867ea6293fa7142bf654cdf06faddd53
             datasources:
               defaultDatasourceEnabled: false
           # The correlation backbone (ADR-0082). Every datasource cross-links to
@@ -684,6 +698,11 @@ spec:
           image:
             registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
             repository: quay/prometheus/node-exporter
+            # 1.13.1 is built with Go 1.27.4 and x/net 0.62.0. Chart distroless
+            # stays true, so the rendered tag is v1.13.1-distroless. digest, not
+            # sha: this subchart rejects image.sha.
+            tag: v1.13.1
+            digest: sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3
         # EKS managed control plane: AWS runs (and hides) kube-controller-manager,
         # kube-scheduler, etcd and kube-proxy — none expose scrapeable metrics
         # endpoints to the cluster. Leaving these chart defaults enabled created

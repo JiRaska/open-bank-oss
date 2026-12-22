@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.2](https://github.com/JiRaska/open-bank-oss/compare/devops-agent-v0.12.1...devops-agent-v0.12.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **agents:** keep agent activity continuations on the safe Vert.x context ([#19251](https://github.com/JiRaska/open-bank-oss/issues/19251)) ([93f3d4a](https://github.com/JiRaska/open-bank-oss/commit/93f3d4af0b3086d60a62bedaf5f3284951756a41))
+
 ## [0.12.1](https://github.com/JiRaska/open-bank-oss/compare/devops-agent-v0.12.0...devops-agent-v0.12.1) (2026-12-12)
 
 

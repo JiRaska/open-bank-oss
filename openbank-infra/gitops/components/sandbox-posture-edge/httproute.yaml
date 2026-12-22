@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Gateway cutover for posture-sandbox.open-bank.tech (ADR-0324).
+# IN DNS since the cutover (2026-12-20): external-dns publishes
+# posture-sandbox.open-bank.tech from this route. The nginx Ingress now carries
+# `external-dns.kubernetes.io/controller: gateway-api-cutover-pending` and stays
+# as the rollback. Live --resolve against every Envoy NLB address returned 302
+# to Keycloak, matching nginx. The Ingress does not enable ModSecurity.
+# The live Ingress sets only ssl-redirect, so the route uses the nginx default
+# 1Mi body cap and 60s timeout.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: posture-sso-edge-tls
+  namespace: sandbox-posture-poc
+spec:
+  secretName: posture-sso-edge-tls
+  dnsNames:
+    - posture-sandbox.open-bank.tech
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: edge-gateway-tls
+  namespace: sandbox-posture-poc
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      namespace: envoy-gateway-system
+  to:
+    - group: ""
+      kind: Secret
+      name: posture-sso-tls
+    - group: ""
+      kind: Secret
+      name: posture-sso-edge-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: posture-sso
+  namespace: sandbox-posture-poc
+spec:
+  parentRefs:
+    - name: edge
+      namespace: envoy-gateway-system
+      sectionName: https-posture-sandbox
+  hostnames:
+    - posture-sandbox.open-bank.tech
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: posture-sso
+          port: 80
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: posture-sso
+  namespace: sandbox-posture-poc
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: posture-sso
+  requestBuffer:
+    limit: 1Mi
+  timeout:
+    http:
+      requestTimeout: 60s

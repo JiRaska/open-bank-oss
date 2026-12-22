@@ -162,7 +162,7 @@ class AuditRepository : PanacheRepository<AuditEntryEntity> {
 
     // Serialize across replicas, not merely coroutines in one process. The transaction-scoped
     // lock covers deduplication, reading the head, and committing the new link together.
-    suspend fun save(entry: AuditEntry) {
+    suspend fun save(entry: AuditEntry, afterSave: (suspend () -> Unit)? = null) {
         Panache.withTransaction {
             Panache.getSession().flatMap { session ->
                 session.createNativeQuery("SELECT 1 FROM pg_advisory_xact_lock(:key)", Int::class.javaObjectType)
@@ -172,9 +172,9 @@ class AuditRepository : PanacheRepository<AuditEntryEntity> {
                 find("entryId", entry.id).firstResult()
             }.flatMap { existing ->
                 if (existing != null) {
-                    if (entry.eventType in CONTEXT_COMMITMENT_EVENT_TYPES) {
+                    if (entry.eventType in STRICT_REPLAY_EVENT_TYPES) {
                         require(existing.eventType == entry.eventType && existing.payload == entry.payload) {
-                            "Context audit commitment event ID reused with different evidence"
+                            "Strict audit commitment event ID reused with different evidence"
                         }
                     }
                     if (entry.sourceService == "sepa-instant" || existing.sourceService == "sepa-instant") {
@@ -189,6 +189,16 @@ class AuditRepository : PanacheRepository<AuditEntryEntity> {
                 } else {
                     find("ORDER BY id DESC").page(0, 1).firstResult().flatMap { head ->
                         persistNext(entry, head?.recordHash ?: GENESIS_HASH)
+                    }
+                }
+            }.flatMap {
+                if (afterSave == null) {
+                    Uni.createFrom().voidItem()
+                } else {
+                    io.smallrye.mutiny.coroutines.uni(
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+                    ) {
+                        afterSave()
                     }
                 }
             }
@@ -507,7 +517,8 @@ class AuditRepository : PanacheRepository<AuditEntryEntity> {
     )
 
     companion object {
-        private val CONTEXT_COMMITMENT_EVENT_TYPES = setOf(
+        private val STRICT_REPLAY_EVENT_TYPES = setOf(
+            "ADMIN_ELEVATION_AUDIT_COMMITTED",
             "CONTEXT_READ_AUDIT_COMMITTED",
             "CONTEXT_DISCLOSURE_COMMITTED",
         )

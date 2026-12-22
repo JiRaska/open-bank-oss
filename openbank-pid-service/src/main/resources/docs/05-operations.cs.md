@@ -13,7 +13,7 @@
 openbank-infra/scripts/build-push-service.sh pid-service
 ```
 
-Image skládá `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na hostu: kopíruje layout `quarkus-app/` do runtime base `eclipse-temurin:25-jre` (glibc, #3354) a startuje s `-XX:+UseZGC`. `openbank-pid-service/Dockerfile` nic nestaví (#3016) — pipeline z něj čte jedinou věc, řádek `EXPOSE`.
+Image skládá `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na hostu: kopíruje layout `quarkus-app/` do runtime base `openbank-golden-runtime` (Temurin 25 jlink + CDS na distroless/cc, glibc, #3354; ADR-0410) a startuje s `-XX:+UseZGC`. `openbank-pid-service/Dockerfile` nic nestaví (#3016) — pipeline z něj čte jedinou věc, řádek `EXPOSE`.
 
 ## Endpointy / porty
 
@@ -102,7 +102,7 @@ Verze jsou pinovány centrálně v `libs.versions.toml` (Quarkus BOM) a vystaven
 |---|---|
 | Kotlin | dle root toolchainu (Kotlin 2.x) |
 | Quarkus | dle `libs.quarkus.bom` (3.x LTS) |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | PostgreSQL driver | Quarkus reaktivní PG + JDBC |
 | Kafka klient | SmallRye Reactive Messaging |
 

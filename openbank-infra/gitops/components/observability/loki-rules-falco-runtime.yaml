@@ -15,8 +15,8 @@
 # a ConfigMap labelled loki_rule=1, picked up by the chart's k8s-sidecar into the ruler's local
 # rules directory (apps/loki.yaml `ruler` + `sidecar.rules`), evaluated against Loki and delivered
 # to the SAME Alertmanager as every PrometheusRule (`alertmanager_url` is configured and pointed at
-# kube-prometheus-stack-alertmanager). loki-rules-silent-failures.yaml and
-# loki-rules-endpoint-availability.yaml are the precedents. So: no new mechanism, no new plumbing,
+# kube-prometheus-stack-alertmanager). loki-rules-silent-failures.yaml
+# is the precedent. So: no new mechanism, no new plumbing,
 # no new webhook surface — which is what falco.yaml asked for in the first place.
 # The file is NEW rather than a document appended to an existing one on purpose: this repo has a
 # documented history of git calling a merge clean while keeping only ONE of two neighbouring

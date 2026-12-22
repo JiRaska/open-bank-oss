@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Lets the developer-memory HTTPRoute send memory.open-bank.tech to the KEDA
+# HTTP interceptor ClusterIP. The grant lives in the backend namespace.
+# The interceptor Service itself is installed by Helm, not by this component.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: developer-memory-httproute-backend
+  namespace: keda
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: developer-memory
+  to:
+    - group: ""
+      kind: Service
+      name: keda-add-ons-http-interceptor-proxy

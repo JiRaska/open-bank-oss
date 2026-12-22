@@ -15,6 +15,7 @@ import java.time.Duration
  */
 internal object ReactivePoolWarmup {
     private const val POOL_CLASS = "io.vertx.mutiny.sqlclient.Pool"
+    private const val QUERY_CLASS = "io.vertx.mutiny.sqlclient.Query"
 
     fun selectOne(timeout: Duration): String {
         val poolClass = try {
@@ -26,7 +27,7 @@ internal object ReactivePoolWarmup {
         if (!handle.isAvailable) return "no reactive Pool bean"
         val pool = handle.get()
         val query = poolClass.getMethod("query", String::class.java).invoke(pool, "select 1")
-        val uni = query.javaClass.getMethod("execute").invoke(query) as Uni<*>
+        val uni = Class.forName(QUERY_CLASS).getMethod("execute").invoke(query) as Uni<*>
         val rows = uni.await().atMost(timeout)
         return "select 1 -> ${rows?.javaClass?.simpleName}"
     }

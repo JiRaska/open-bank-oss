@@ -11,7 +11,7 @@ Coverage floor (kover): LINE ≥ 40 (money-path baseline; ratchet-only, target 7
 
 ## Image build & deploy
 
-- **fast-jar, host-side build** (CLAUDE.md GitOps rules). The image is assembled by `.github/workflows/Dockerfile.deploy`: it copies `quarkus-app/` into the `eclipse-temurin:25-jre` runtime base (glibc, #3354) and runs as non-root user `openbank` with `-XX:+UseZGC`. `openbank-sca-service/Dockerfile` builds nothing (#3016) — the pipeline reads exactly one thing from it, `EXPOSE 8110`.
+- **fast-jar, host-side build** (CLAUDE.md GitOps rules). The image is assembled by `.github/workflows/Dockerfile.deploy`: it copies `quarkus-app/` into the `openbank-golden-runtime` base (Temurin 25 jlink + CDS on distroless/cc, glibc, #3354; ADR-0410) and runs as non-root user `openbank` (uid 100 / gid 101) with `-XX:+UseZGC`. `openbank-sca-service/Dockerfile` builds nothing (#3016) — the pipeline reads exactly one thing from it, `EXPOSE 8110`.
 - Generic build: `openbank-infra/scripts/build-push-service.sh sca-service`.
 - **Flyway**: `migrate-at-start: true` with 10 connect-retries. If a checksum mismatch ever occurs on a live DB, set `QUARKUS_FLYWAY_REPAIR_AT_START=true` temporarily, then remove once settled (never rewrite an applied migration).
 
@@ -73,7 +73,7 @@ _These are design-target SLOs for a production-shaped deployment — they are no
 ## Runbooks
 
 ### Outbox not draining
-Symptoms: `DEVICE_ENROLLED` events not reaching `openbank.sca.challenge.event`; `sca_outbox` rows stuck non-`SENT`.
+Symptoms: `DEVICE_ENROLLED` events not reaching `openbank.sca.events`; `sca_outbox` rows stuck non-`SENT`.
 1. Check Kafka connectivity and the `sca-events-out` channel; the dispatcher circuit breaker may be open (10 req volume, 0.5 failure ratio).
 2. Inspect `last_error` on stuck rows. Transient errors are retried (max 2, jitter); persistent failures need the downstream fixed.
 3. The dispatcher swallows scheduler errors by design (never crashes the scheduler) — rely on metrics/logs, not pod restarts.
@@ -91,7 +91,7 @@ Since this release `POST /parties/{partyId}/devices` answers `422` for a party t
 Signing payload for an `APPROVAL` challenge is its own canonical form: `id|decision|APPROVAL|approvalRequestId|payloadSha256`, plus `|amount|currency|creditorIban` for a payment (amount plain decimal with two fractional digits, currency upper-case, IBAN upper-case without spaces, hash lower-case).
 
 ### Redis unavailable
-OTP store, idempotency, and decision store fail. Challenges cannot be created/verified reliably; treat as a hard dependency outage and follow the platform Redis runbook. No durable data is lost (Postgres holds the challenge record).
+OTP store and idempotency fail. Challenges cannot be created/verified reliably; treat as a hard dependency outage and follow the platform Redis runbook. No durable data is lost (Postgres holds the challenge records and the signed device decisions).
 
 ### Flyway checksum mismatch on startup
 Set `QUARKUS_FLYWAY_REPAIR_AT_START=true` in the gitops env, let the pod start, then remove it. Never edit an applied migration.

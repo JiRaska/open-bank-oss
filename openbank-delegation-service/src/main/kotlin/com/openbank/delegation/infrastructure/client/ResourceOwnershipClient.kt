@@ -15,7 +15,6 @@ import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.GET
-import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import org.eclipse.microprofile.faulttolerance.CircuitBreaker
@@ -168,11 +167,13 @@ class RestResourceOwnershipClient @Inject constructor(
         lookupOwner: suspend (UUID) -> UUID,
     ): OwnershipVerdict = try {
         if (lookupOwner(resourceId) == grantorPartyId) OwnershipVerdict.OWNED else OwnershipVerdict.NOT_OWNED
-    } catch (e: NotFoundException) {
-        Log.warnf("ownership lookup: resource %s does not exist (%s)", resourceId, e.message)
-        OwnershipVerdict.NOT_OWNED
     } catch (e: Exception) {
-        Log.errorf(e, "ownership lookup for resource %s failed — refusing the offer", resourceId)
-        OwnershipVerdict.UNVERIFIABLE
+        if (e.isDownstreamNotFound()) {
+            Log.warnf("ownership lookup: resource %s does not exist (%s)", resourceId, e.message)
+            OwnershipVerdict.NOT_OWNED
+        } else {
+            Log.errorf(e, "ownership lookup for resource %s failed — refusing the offer", resourceId)
+            OwnershipVerdict.UNVERIFIABLE
+        }
     }
 }

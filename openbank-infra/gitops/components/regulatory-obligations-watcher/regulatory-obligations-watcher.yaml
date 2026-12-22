@@ -60,7 +60,7 @@ spec:
         - name: regulatory-obligations-watcher
           # Not built yet: auto-deploy builds it on the first merge touching the module and re-pins
           # this line to sandbox-<sha>@sha256; until then the pod cannot pull and stays Pending.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-regulatory-obligations-watcher:sandbox-4056ca9c@sha256:b520be1f3e8e03bdc470fb5cd719b16bf65ea43a63b7ca87ee825c9f5c54ab0c
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-regulatory-obligations-watcher:sandbox-d3692f82@sha256:bad34d2a2fa1e2b96ccfeaaa6e8e14558f07db6de9fc7a61cde7206dffd612d0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -155,7 +155,7 @@ spec:
         # draft.ticket decision point (ADR-0031 D9): the agents-only bundle, queried over localhost
         # before every issue. Decision API bound to loopback; probes use the diagnostic listener.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

@@ -14,6 +14,8 @@ docker compose build security-scanner
 docker compose up -d security-scanner
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 ## Endpoints
 
 | Path | Port | Purpose |
@@ -142,7 +144,7 @@ Timeline (DORA Art. 17):
 |---|---|
 | Kotlin | 2.3.20 |
 | Quarkus | 3.33.2 LTS |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | Gradle | 9.5.1 |
 | PostgreSQL driver | 42.7.x |
 | Kafka client | 3.7.x |

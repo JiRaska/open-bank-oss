@@ -13,7 +13,9 @@
 ./gradlew detekt ktlintCheck koverVerify build
 ```
 
-Image build is host-side fast-jar (`-Dquarkus.package.jar.type=fast-jar`); the runtime stage COPYs `quarkus-app/`. Generic build: `openbank-infra/scripts/build-push-service.sh interest-service`.
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
+Image build is host-side fast-jar (`-Dquarkus.package.jar.type=fast-jar`); Dockerfile.deploy COPYs `quarkus-app/` onto the golden runtime. Generic build: `openbank-infra/scripts/build-push-service.sh interest-service`.
 
 ## Endpoints & ports
 
@@ -53,6 +55,24 @@ Scheduled jobs (config keys under `openbank.interest`):
 The placeholder secrets are dev-only; production must inject real values via Vault (ADR-0017).
 
 Outbound service-to-service calls (ledger, transaction-service, account-service, party-service and, since #8481, the product-catalog read) authenticate through the named `ledger` oidc-client: Keycloak client `openbank-interest` with its own secret `OIDC_LEDGER_CLIENT_SECRET`, never the shared `openbank-services` principal. The product-catalog read is granted `catalog.read` (published read only) for `service-account-openbank-interest` by `account_rest_ext.rego`; the shared `OIDC_CLIENT_SECRET` client stays configured as the default but no rest-client selects it.
+
+### Catalog cursor authentication responses
+
+Interest exposes `openbank_interest_catalog_cursor_auth_responses_total` on its management
+`/q/metrics` endpoint (port 8085). The counter records received HTTP `401` and `403` responses
+to `GET /api/v2/events` with the fixed label `status="401"` or `status="403"`.
+Use the Interest scrape target and compare the increase by status over the same interval as
+the catalog snapshot scheduler's failures. The suffix of the request path is matched, so a
+base URL with a path prefix is counted too.
+
+Both series are registered at startup and read `0` on a cold pod. Alert on growth, for example
+`increase(openbank_interest_catalog_cursor_auth_responses_total{status=~"401|403"}[15m]) > 0`,
+never on the series being absent: absence means the scrape target is missing, not that the
+Catalog accepted the token.
+
+Failures before dispatch, such as token acquisition errors, do not increment the counter.
+A received status identifies the response to that request. It does not identify the IAM cause
+or establish that catalog synchronization succeeded.
 
 ## Health checks
 
@@ -192,7 +212,7 @@ Auto-surfaced in `/api/v1/info` (from `libs.versions.toml`):
 |---|---|
 | Kotlin | 2.x (platform pin) |
 | Quarkus | 3.x LTS |
-| JDK runtime | per platform (Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | PostgreSQL | 16 (reactive `pg-client` + JDBC for Flyway) |
 | Kafka client | SmallRye Reactive Messaging |
 
@@ -229,6 +249,10 @@ Before retry logging, completion-uncertain exceptions retain only their controll
 What is compared, bit-exactly and with no tolerance: the scale-6 daily accrual against the IR's accrual `Post`, and the currency-scale GROSS capitalisation against the IR's capitalisation `Post`. Withholding tax (ADR-0033) is not compared, because IR v1 has no construct for it. These are never compared and are counted as `rule_unmapped`: an accrual made at an account-specific operator override rather than the pinned rate, a TIERED IR with more than one band (the legacy path applies one rate to the whole balance), and a loyalty bonus. An account with no pin (an operator-managed rate) is counted as `no_ir`, outcome `NO_PIN`.
 
 Signature verification is set by `openbank.interest.product-shadow.verification.mode`: `disabled` (the default; nothing is compared, and every IR-bearing input counts as `verification_disabled`), `openbao` (Transit `verify` on key `product-ir-publish`, with an interest role that holds `verify` only) or `hmac` (dev and test only; a production launch refuses to boot with it). In `openbao` mode the client logs in with kubernetes-auth role `interest-ir-verify` (ServiceAccount `interest/interest-service`) and reaches OpenBao's TLS listener `https://openbao.vault.svc:8203`, trusting only the private CA in the mounted `ca.crt` (`openbank.interest.product-shadow.verification.openbao.ca-file`). Provisioning: runbook 0027, *Product IR signing*. Every IR `Post` is checked for money conservation before it is compared. Metrics are the shared `openbank_product_shadow_*` series with `consumer="interest"`. The alerts are the shared `ProductShadowStalled`, `ProductShadowComparedNothing` and `ProductShadowDiverged`. The service may switch to the IR only after divergence has been zero across a full monthly cadence at both scales (ADR-0352 §9–§10).
+
+ADR-0403 D5 (#18533): `openbank.interest.product-shadow.verification.accepted-key-ids` lists every classical key id a revision may be signed under (absent: `key-id` only); a signature under any other id fails verification. `dual-required-key-ids` names the key marker (the dual format's fresh `product-ir-publish-v2`): a revision signed under it must carry an ML-DSA-87 half that verifies locally under a key from `ml-dsa-trusted-keys` (`keyId:base64`, the public key of OpenBao Transit key `product-ir-publish-ml-dsa`), otherwise it is `verification_failed`. The only ids that may verify without the half are the ones in `legacy-key-ids` (default `product-ir-publish`); never list the v2 key there. The service refuses to boot, in every mode, when an accepted id (`key-id` included) is neither dual-required nor legacy, when an id is both, when a dual-required id has no trusted key, or when trusted keys are configured and no id is dual-required. Once a dual revision of a product is stored locally, a later revision of it without the half is refused, also after a restart. The half is kept with the local copy (columns `ml_dsa_key_id`, `ml_dsa_signature`). Configure all three in every consumer before product-catalog switches to the `dual` format.
+
+**Do not return product-catalog from `dual` to `classical`.** Every later revision of a product that already has a dual one is then signed without a half and is refused here, permanently and by design. Roll a bad dual revision forward with another dual one. Dropping the V25 columns on a rollback is just as final: the local copy is immutable and is read before the catalog, so a dual-required revision without its stored half is refused and never fetched again.
 
 ## Daily close source evidence
 

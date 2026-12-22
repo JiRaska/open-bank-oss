@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.23.1](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.23.0...product-catalog-v1.23.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **product-catalog:** restore native build and runtime smoke ([#20096](https://github.com/JiRaska/open-bank-oss/issues/20096)) ([d263c85](https://github.com/JiRaska/open-bank-oss/commit/d263c8504cfe141ed2248d258ddd15fe8195bee8))
+
+## [1.23.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.22.0...product-catalog-v1.23.0) (2026-12-19)
+
+
+### Features
+
+* **account:** pin the protected-account offering through the v2 catalog ([#19276](https://github.com/JiRaska/open-bank-oss/issues/19276)) ([d27bab9](https://github.com/JiRaska/open-bank-oss/commit/d27bab90c79bd26bdccc16cd7b458374afc08d14))
+
+## [1.22.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.21.2...product-catalog-v1.22.0) (2026-12-18)
+
+
+### Features
+
+* **product-catalog:** carry product IR in file-defined deposits ([#19282](https://github.com/JiRaska/open-bank-oss/issues/19282)) ([f44e87c](https://github.com/JiRaska/open-bank-oss/commit/f44e87c47887869e9284628864144bb3d45587ba))
+
 ## [1.21.2](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.21.1...product-catalog-v1.21.2) (2026-12-18)
 
 

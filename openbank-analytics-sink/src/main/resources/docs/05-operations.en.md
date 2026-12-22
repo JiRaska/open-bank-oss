@@ -8,11 +8,13 @@
 ./gradlew detekt ktlintCheck koverVerify build     # the local gate before a PR
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 - **Tech:** Kotlin / Quarkus 3 LTS / JDK 25 (`jvmToolchain(25)`). Deps: SmallRye Reactive Messaging (Kafka), SmallRye Health, Micrometer/Prometheus, OpenTelemetry, OIDC, Scheduler, Fault Tolerance, kotlinx-coroutines.
 - The default `test` task is **unit-only and infra-free** (preserves the offline-buildable promise); the `@Tag("integration")` adapter ITs (ClickHouse / Vault / Apicurio / S3) self-skip without Docker and run only with `-PwithDocker`.
 - **SBOM:** CycloneDX (`cyclonedxBom`, schema 1.5, runtime classpath).
 
-> **Dockerfile note:** the current `Dockerfile` builds with `-Dquarkus.package.type=uber-jar` yet the runtime stage COPYs the `quarkus-app/` fast-jar layout. Per the repo's hardened build rule, service images must use **fast-jar** (`-Dquarkus.package.jar.type=fast-jar`); the uber-jar flag leaves `quarkus-app/` empty and crashloops the pod. **This is a known discrepancy to fix** (align the Dockerfile build flag with the COPYed layout, or use `openbank-infra/scripts/build-push-service.sh analytics-sink`). Flagged as a follow-up.
+> **Dockerfile note:** `openbank-analytics-sink/Dockerfile` is a declaration stub. The stub does not build the service; the pipeline reads its `EXPOSE` line.
 
 ## Configuration (env)
 
@@ -27,18 +29,20 @@ All external dependencies are **opt-in** via env, defaulting to offline no-op/lo
 | Erasure | `ANALYTICS_ERASURE_BACKEND` (`vault`), `ANALYTICS_VAULT_*` | NoOpCryptoErasure |
 | Customer MCP ingest | `ANALYTICS_MCP_INGEST_ENABLED` | `false`; startup guard requires Vault + durable ClickHouse bindings when on |
 | WORM | `ANALYTICS_WORM_BACKEND` (`s3`), `ANALYTICS_WORM_S3_*` | mirror/logging |
-| Health / RPO | `ANALYTICS_MAX_LAG_SECONDS` (`900`), `ANALYTICS_MAX_DEAD_LETTERS` (`100`) | — |
 | Residency | `ANALYTICS_RESIDENCY_REGION` (`eu-north-1`), `..._ALLOWED`, `..._ENFORCE` (`true`) | enforced |
 | Auth | `OIDC_CLIENT_SECRET` | dev placeholder (blocked in prod) |
 
 ## Deploy & FinOps tier
 
 - **Off the request path** (asynchronous Kafka consumer + low-traffic operator REST), so this service is a **scale-to-zero candidate** under ADR-0057. The FinOps classifier reads measured signals (Kafka consumer lag + active fraction, HTTP idle ratio, CPU/replica utilisation) and recommends a tier; the lever back to `min>0` is a measured p95 SLO miss. Tier is **unclassified/declared in CI**, not hand-asserted (TBD pending classifier output).
-- **Guardrail:** when scaled to zero, Kafka consumer lag must be drained within the RPO; the readiness probe (below) protects against silent lag.
+- **Guardrail:** when scaled to zero, Kafka consumer lag must be drained within the RPO; the `AnalyticsSinkConsumerBacklog` alert (below) reports a sink that is not draining.
 
 ## Health probes
 
-- **Readiness:** `IngestHealthCheck` (`@Readiness`, name `analytics-ingest-freshness`) reports **DOWN** when ingest lag (`now - occurredAt`) exceeds `max-lag-seconds` (default 900s) or the dead-letter count exceeds `max-dead-letters` (default 100). Before the first event it is **UP** (a fresh sink is not "stale").
+- **Readiness:** there is no ingest-specific readiness check, on purpose (#19268). The previous one read the age of the last event (`now - occurredAt`) and the quarantine count. Event age is the age of *one* event: a replayed or late event made it huge on a fully caught-up sink and took the only replica to `0/1` until a restart, while a sink that had stopped consuming kept its last small value and stayed Ready. The quarantine count never decreases within a process. Readiness answers "can this pod serve and ingest"; staleness and quarantines are alerts (below). The values are the gauges listed under Telemetry. A regression test (`AnalyticsSinkBootSmokeIT`) ingests an old event and a large quarantine count and requires `/q/health/ready` to stay 200.
+- **Stalled or lagging sink (alert, not a probe):** `AnalyticsSinkConsumerBacklog` (`prometheus-rules-analytics-sink.yaml`) fires when the consumer-group lag of `analytics-sink` (and the fallback group `openbank-analytics-sink`) did not reach zero at any point in 30 minutes, or when the `analytics-sink` group as a whole reports no lag series while the Kafka exporter is up (a single missing partition is not detected). It does not fire for a ClickHouse outage, which shows as DLQ growth. A quiet period (lag exactly zero) never fires it. It uses the broker's own `kafka_consumergroup_lag`, not event age or time since last ingest.
+- **Quarantined records (alert):** `AnalyticsSinkQuarantinedRecords` fires when `openbank_analytics_dead_letter_total` increased in the last 30 minutes (per-process gauge; a restart to 0 is silent, a record after a restart is seen) and clears by itself: about 30 minutes after a new record on a running pod, about 10 minutes when the record was already there at the pod's first scrape (the count and `dead_letter_events` keep the history). It exists because quarantined messages are acked and never reach a Kafka DLQ, so neither consumer lag nor the `DeadLetterTopic*` alerts see them. Counted: unparseable payload, unknown schema, party-bearing event with no party. Not counted yet: the two quarantine paths of the optional MCP channel consumer.
+- **Telemetry (reporting only):** `openbank_analytics_ingest_lag_seconds` is the **age of the last ingested event** (`now - occurredAt`, `-1` before the first event). It is not consumer lag and only changes when another event arrives. `openbank_analytics_last_ingest_epoch_ms` is the wall-clock time of the last ingest, and `openbank_analytics_dead_letter_total` counts messages quarantined by this process since start (resets on restart).
 - **Liveness:** standard SmallRye Health.
 - **Startup:** `DataResidencyValidator` aborts boot if `residency.region` is not on the allow-list (when `enforce=true`).
 - **Endpoints:** management port 8086, root-path `/q` (`/q/health`, `/q/metrics`, `/q/openbank/docs`).
@@ -56,8 +60,8 @@ _These are design-target SLOs for a production-shaped deployment — they are no
 
 | Metric | Target |
 |---|---|
-| Ingest freshness (lag) | p95 ≤ 900 s (RPO; readiness gates above this) |
-| Dead-letter rate | < 100 outstanding (readiness gates above this) |
+| Ingest freshness (consumer-group lag) | zero lag reached at least once per 30 min (`AnalyticsSinkConsumerBacklog` alert) |
+| Dead-letter rate | reported by `openbank_analytics_dead_letter_total` and the DLQ topic alerts; readiness does not gate on it |
 | Reconciliation drift | 0 unexplained per-aggregate version mismatches at the daily run |
 | Availability (operator REST) | best-effort — off the money path |
 
@@ -98,8 +102,10 @@ fallback group and changes offset ownership; it is not a substitute for disablin
 
 ## Runbooks
 
-- **Lag / readiness DOWN:** check Kafka consumer-group `analytics-sink` lag and the ClickHouse sink health; if scaled to zero, ensure the workload woke and is draining. Tune `ANALYTICS_MAX_LAG_SECONDS` only with SRE agreement.
-- **Dead-letters climbing:** inspect `dead_letter_events.error`; the usual cause is a producer emitting an unknown/newer schema. Once the producer is fixed, an operator replays `raw_payload` through the normal mapping path. If `ANALYTICS_SCHEMA_STRICT=true`, also reconcile the schema catalogue (config or Apicurio).
+- **`AnalyticsSinkQuarantinedRecords` firing:** read `dead_letter_events.error` (usual cause: a producer emitting an unknown or newer schema, or a party-bearing event without a party), fix the producer, then replay `raw_payload` through the normal mapping path.
+- **`AnalyticsSinkConsumerBacklog` firing:** check Kafka consumer-group `analytics-sink` lag (`kafka_consumergroup_lag`), that the consumer is assigned partitions, and its topic ACLs; if scaled to zero, ensure the workload woke and is draining. A ClickHouse outage is a different signal: a failed write is retried and then NACKED to `openbank.dlq.analytics-sink.analytics-events-in`, the offset advances and lag stays zero, so it shows as `DeadLetterTopicGrowing` (see `docs/runbooks/dlq-undrained.md`). See `docs/runbooks/analytics-sink-alerts.md`. Readiness stays UP on purpose, so a Ready pod does not mean the sink is draining. A high `openbank_analytics_ingest_lag_seconds` alone is not a fault (a replayed event is old by definition).
+- **Dead-letters climbing:** inspect `dead_letter_events.error`; the usual cause is a producer emitting an unknown/newer schema. Once the producer is fixed, an operator replays `raw_payload` through the normal mapping path. For a message that could not be parsed, `raw_payload` holds only its topic, partition, offset and size (`bytes=`): read it from the source topic while that is retained. If `ANALYTICS_SCHEMA_STRICT=true`, also reconcile the schema catalogue (config or Apicurio).
+- **Records parked in `openbank.dlq.analytics-sink.analytics-events-in`:** a persistent sink write failure is NACKed and SmallRye writes the original record there (key and value StringSerializer, explicit in `application.yaml`, proven by `AnalyticsEventsDlqIT`), so the stored value is the producer's bytes. Records parked BEFORE that fix carry a value JSON-encoded a second time: if the stored value starts with a quote, unwrap exactly one JSON string layer before any replay, and read the `eventId` only after unwrapping. See `docs/runbooks/dlq-undrained.md`.
 - **Reconciliation mismatch:** read `GET /api/v1/analytics/reconciliation/last`; raise a **four-eyes backfill** (`POST /backfill/proposals` → approve by a different operator → execute) to refill the gap; the `backfill_audit` row is the evidence.
 - **GDPR erasure request:** `POST /api/v1/analytics/erasure`; expect either a crypto-shred or a documented refusal under statutory hold.
 - **Integrity challenge:** re-derive leaf hashes from `bronze_events` and verify they reproduce each `integrity_anchors.merkle_root` (authoritative copy in WORM/S3 Object Lock).
@@ -128,7 +134,7 @@ intermediate view downgrade. This plan does not delete tables or business rows.
 
 - No checked-in `openapi.yaml` + contract test yet (see [03 — API](./03-api.md)).
 - No `version.txt` — the service is **not yet a released component** (not in `release-please-config.json`); `build.gradle.kts` pins `0.1.0-SNAPSHOT`.
-- Dockerfile fast-jar vs uber-jar discrepancy (above).
+- Per-service `Dockerfile` remains a declaration stub; the runtime image is assembled by `Dockerfile.deploy`.
 
 ## Telemetry export settings
 

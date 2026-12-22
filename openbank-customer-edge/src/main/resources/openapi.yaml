@@ -76,7 +76,10 @@ info:
   # 1.106.0 -> 1.108.0 (#18043): additive assistant-limits (spending mandate) and grant-validity
   # routes for the first-party app (ADR-0400).
   # 1.108.0 -> 1.109.0 (#15682): additive statutory delegation signing routes.
-  version: 1.109.0
+  # 1.109.0 -> 1.110.0 (#15751): additive, POST /credit-applications/{applicationId}/decline-review.
+  # 1.110.0 -> 1.111.0: additive — GET /me/protected-account and
+  # /me/protected-account/accounts/{accountId} (debtor's own §304c protected-account status).
+  version: 1.111.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -3032,6 +3035,62 @@ paths:
         '422':
           description: The caller's party is not a natural person, or is closed
 
+  /me/protected-account:
+    get:
+      tags: [Profile]
+      summary: The caller's own protected account (o.s.ř. §304c), read-only
+      description: >-
+        Whether the HUMAN behind the token has a Czech protected account, its status, the
+        designated account and, when account-service supplies them, the monthly protected amount
+        and what remains of it. Only for the customer's own app session: 403 with X-Acting-For, a
+        delegated token or another client. The party id is the token's party_id claim; any partyId
+        parameter is ignored. A strict subset of account-service's record: no staff
+        identities, no court documents, no request ids. protected=false when none is known.
+      operationId: getMyProtectedAccount
+      security:
+        - customerOidc: [accounts:read]
+      responses:
+        '200':
+          description: Protected-account status of the caller
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountStatus'
+        '403':
+          description: Not the customer's own app session, or the token names no party
+        '502':
+          description: The status is unknown (upstream unavailable, invalid answer, or the party's merge state could not be verified); never reported as NONE
+  /me/protected-account/accounts/{accountId}:
+    get:
+      tags: [Profile]
+      summary: Protected-account status for one of the caller's accounts
+      description: >-
+        200 only when accountId is the caller's own designated protected account. Any other id —
+        not protected, another customer's account, or not a UUID — answers the same 404.
+      operationId: getMyProtectedAccountForAccount
+      security:
+        - customerOidc: [accounts:read]
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The caller's designated protected account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountStatus'
+        '403':
+          description: Not the customer's own app session, or the token names no party
+        '404':
+          description: Not the caller's designated protected account
+        '502':
+          description: The status is unknown (upstream unavailable, invalid answer, or the party's merge state could not be verified)
+
   /payees:
     get:
       tags: [Payees]
@@ -3381,6 +3440,48 @@ paths:
               schema: {$ref: '#/components/schemas/CreditJourney'}
         '404':
           description: No such application for this caller
+
+  /credit-applications/{applicationId}/decline-review:
+    post:
+      tags: [Lending]
+      summary: Request human review of an automated decline of the caller's credit application
+      description: >-
+        The applicant is the token's party, or the company named by a verified X-Acting-For. Lending
+        decides whether the application belongs to that party; an application of another party reads the
+        same as one that does not exist. Upstream error text is not forwarded.
+      operationId: requestLoanDeclineReview
+      security:
+        - customerOidc: []
+      parameters:
+        - name: X-Acting-For
+          in: header
+          required: false
+          description: >-
+            Business partyId to act for (ADR-0284 D4, mandate-checked, 403 without one). The company is
+            then the applicant; the audit event keeps the human as the actor.
+          schema: {type: string, format: uuid}
+        - {name: applicationId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+      responses:
+        '200':
+          description: The existing review
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CustomerDeclineReview'}
+        '201':
+          description: A review was requested
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CustomerDeclineReview'}
+        '400': {description: Missing or too long idempotency key}
+        '403': {description: No active mandate for the company in X-Acting-For}
+        '404': {description: No such application for this caller}
+        '409':
+          description: The decline is ineligible for review or the request conflicts with an earlier submission
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeclineReviewRefusal'}
+        '502': {description: The lending service is unavailable or does not support this request yet}
 
   /loans/{loanId}/schedule:
     get:
@@ -8743,6 +8844,43 @@ components:
                  STATE_COMPANY_BOARD, INTL_ORG, PARTY_LEADERSHIP, FAMILY_MEMBER, CLOSE_ASSOCIATE]
         detail: {type: string, nullable: true, maxLength: 500}
 
+    ProtectedAccountStatus:
+      type: object
+      required: [protected, status]
+      properties:
+        protected:
+          type: boolean
+        status:
+          type: string
+          enum: [ACTIVE, PENDING, ENDING, NONE]
+          description: >-
+            Customer-facing state. ACTIVE = the protected account is established; PENDING = the
+            request is being processed; ENDING = a withdrawal of a
+            request in progress awaits a decision; NONE = no
+            protected account. Internal back-office states are never exposed.
+        designatedAccountId:
+          type: string
+          format: uuid
+        designatedAt:
+          type: string
+        protectedAmount:
+          $ref: '#/components/schemas/ProtectedAccountMoney'
+        remaining:
+          $ref: '#/components/schemas/ProtectedAccountMoney'
+    ProtectedAccountMoney:
+      description: A decimal amount, or an object carrying amount and currency only
+      oneOf:
+        - type: string
+        - type: number
+        - type: object
+          required: [amount]
+          properties:
+            amount:
+              oneOf:
+                - type: string
+                - type: number
+            currency:
+              type: string
     AmlProfileRequest:
       type: object
       required: [purpose, incomeSources, occupation, expectedMonthlyTurnover, cashIntensive, pep,
@@ -9250,6 +9388,27 @@ components:
             as 0% — which reads to a customer as free credit.
         validUntil: {type: string, format: date-time}
         binding: {type: boolean}
+
+    DeclineReviewRefusal:
+      type: object
+      required: [error, reason]
+      properties:
+        error: {type: string}
+        reason:
+          type: string
+          description: >-
+            NOT_ENGINE_DECLINE and REVIEW_WINDOW_ELAPSED are final. IDEMPOTENCY_KEY_REUSED needs a new key;
+            IDEMPOTENCY_REQUEST_IN_PROGRESS can be retried with the same one.
+          enum: [NOT_ENGINE_DECLINE, REVIEW_WINDOW_ELAPSED, IDEMPOTENCY_KEY_REUSED, IDEMPOTENCY_REQUEST_IN_PROGRESS]
+
+    CustomerDeclineReview:
+      type: object
+      required: [id, applicationId, status, requestedAt]
+      properties:
+        id: {type: string, format: uuid}
+        applicationId: {type: string, format: uuid}
+        status: {type: string, enum: [REQUESTED, CONFIRMED, OVERTURNED]}
+        requestedAt: {type: string, format: date-time}
 
     CreditJourney:
       type: object

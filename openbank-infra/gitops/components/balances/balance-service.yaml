@@ -34,7 +34,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-balance-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "9dd7550c368e34f4"
+        openbank.tech/policy-checksum: "f50da0dbf3fb5309"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -46,7 +46,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: balance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-8eb7f69c@sha256:456b06428ac168c967e73821e81eafe4ee6ea8d1abbb8bf14b13478c122e8791
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-d3692f82@sha256:e5fcbf8c95934c0f66d2904e862643d966ca01bca5a7b7cf24d673b65d97b316
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -252,7 +252,7 @@ spec:
         # all @Authorize-annotated endpoints in balance-service (balance.*). Bundle
         # mounted from balance-opa-bundle ConfigMap (gen-balance-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

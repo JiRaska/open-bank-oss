@@ -40,6 +40,8 @@ import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
@@ -413,6 +415,8 @@ class CampaignService @Inject constructor(
         for (partyId in partyIds) {
             try {
                 if (enrolParty(campaign, partyId)) started++
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // Per party, so one bad party is local rather than fatal: the loop used to abort on
                 // the first failure, leaving every party after it unenrolled by a fault that had
@@ -477,6 +481,8 @@ class CampaignService @Inject constructor(
                 record(partyId, if (enrolled) RecipientAdmissionState.ADMITTED else RecipientAdmissionState.SKIPPED)
                 if (enrolled) started++
                 cursor = partyId
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 record(partyId, RecipientAdmissionState.FAILED)
                 metrics.enrolmentRecorded(EnrolmentAttempt.FAILED)
@@ -526,7 +532,8 @@ class CampaignService @Inject constructor(
             // Bulk runs use their durable recipient ledger and cursor. Direct requests persist an
             // independent intent so a process crash can be recovered without another HTTP call.
             val intent = if (source == null) candidate else startIntents.begin(candidate)
-            journeys.startJourney(campaign.id, partyId, intent.journeyType)
+            // A blocking Temporal gRPC call: off the Vert.x context the sweep's continuations run on.
+            withContext(Dispatchers.IO) { journeys.startJourney(campaign.id, partyId, intent.journeyType) }
             enrolments.save(intent.enrolment())
             if (source != null) startIntents.complete(campaign.id, partyId)
             metrics.enrolmentRecorded(EnrolmentAttempt.STARTED)

@@ -4,10 +4,12 @@
 
 // ADR-0408 D3: one live vulnerability count for the whole running estate.
 //
-// Source: the Trivy Operator's per-CVE metric (`trivy_vulnerability_id`) scraped by the
-// cluster Prometheus, i.e. what RUNS, not what was released. A finding is a distinct CVE id
+// Source: the Trivy Operator's reports, folded hourly into a file (vulnFindingsFile.ts), i.e. what RUNS, not what was released. A finding is a distinct CVE id
 // present in at least one running image, counted once at its highest severity, minus CVEs a
 // human VEX verdict (`not_affected` / `fixed`) suppresses for every image it appears in.
+// The findings file keeps every VulnerabilityReport, including ReplicaSets scaled to zero, so
+// counts, the detail list and the zone map drop a non-ReplicaSet report whose controlling pod
+// is gone, and drop a ReplicaSet report only with positive retirement evidence.
 //
 // The badge has three states and the third one is the point of this module (ADR-0253):
 //   ok      counts are backed by a fresh inventory covering every running container;
@@ -45,11 +47,15 @@ export interface Finding {
   images: string[]
   workloads: string[]
   vex: VexStatus | null
+  /** No source has rated this CVE. `severity` is then only the fold placeholder, never a rating. */
+  unrated?: boolean
 }
 
 export interface PostureSummary {
   state: PostureState
   counts: Record<Severity, number> | null
+  /** Open findings no source has rated; NOT part of `counts`. null when counts are not shown. */
+  unrated: number | null
   kev: { state: 'ok' | 'unknown'; count: number | null }
   suppressedByVex: number | null
   observedAt: string | null
@@ -95,6 +101,23 @@ function imageRef(m: Record<string, string>): string {
   const reg = m.image_registry ? `${m.image_registry}/` : ''
   const tag = m.image_tag ? `:${m.image_tag}` : ''
   return `${reg}${repo}${tag}`
+}
+
+/**
+ * Place findings stored without a severity by their CVSS score. The operator writes UNKNOWN when
+ * Trivy names no severity source (aquasecurity/trivy-operator#3022), yet the report holds only
+ * what Trivy itself rated medium or above, so medium is the floor. No score: stays unrated.
+ */
+export function rateByScore(rows: PromSample[]): { rated: PromSample[]; unrated: PromSample[] } {
+  const rated: PromSample[] = []
+  const unrated: PromSample[] = []
+  for (const r of rows) {
+    const score = Number(r.metric.vuln_score)
+    if (!(score > 0)) { unrated.push(r); continue }
+    const severity = score >= 9 ? 'Critical' : score >= 7 ? 'High' : 'Medium'
+    rated.push({ ...r, metric: { ...r.metric, severity } })
+  }
+  return { rated, unrated }
 }
 
 /**
@@ -148,6 +171,17 @@ export function foldFindings(rows: PromSample[], vex: VexIndex, kev: ReadonlySet
   return { findings, suppressed }
 }
 
+/**
+ * Open CVEs without any severity that `open` does not already hold. Compare with the open
+ * findings, never with the raw rows: a CVE that VEX cleared in one image may be open in another.
+ */
+export function openUnrated(unrated: PromSample[], open: Finding[], vex: VexIndex, kev: ReadonlySet<string> | null): Finding[] {
+  const known = new Set(open.map(f => f.vulnId))
+  const rows = unrated.filter(r => !known.has(r.metric.vuln_id)).map(r => ({ ...r, metric: { ...r.metric, severity: 'Medium' } }))
+  // Medium is only the fold key: an unknown severity is dropped by foldFindings. The flag is the rating.
+  return foldFindings(rows, vex, kev).findings.map(f => ({ ...f, unrated: true }))
+}
+
 export interface PostureInputs {
   /** `up{job="trivy-operator"}` samples; null = Prometheus unreachable. */
   operatorUp: PromSample[] | null
@@ -157,21 +191,35 @@ export interface PostureInputs {
   inventorySize: PromSample[] | null
   /** `sum(trivy_image_vulnerabilities{severity=~"Critical|High|Medium"})`: the per-image totals. */
   severityTotal: PromSample[] | null
-  /** `trivy_vulnerability_id` samples. */
+  /** One sample per finding and workload, from the findings file. */
   vulnerabilityRows: PromSample[] | null
-  /** Report keys: `count by (namespace,resource_kind,resource_name,container_name) (trivy_image_vulnerabilities)`. */
+  /** Containers with a report, from the same file as the findings: one scanned later is not covered yet. */
   reportKeys: PromSample[] | null
   /** Running, past-grace containers: `kube_pod_container_info` joined to running pods older than the grace. */
   runningContainers: PromSample[] | null
+  /**
+   * Running containers with no coverage grace. The live-finding filter uses this set so a just-started
+   * Pod that Trivy reports under itself keeps its CVEs. Omitted tests fall back to [runningContainers].
+   */
+  liveContainers?: PromSample[] | null
   /** `kube_pod_owner` samples (pod -> controlling owner). */
   podOwners: PromSample[] | null
+  /** ReplicaSets with zero desired and actual replicas. */
+  retiredReplicaSets?: PromSample[] | null
   /** `kube_job_owner{owner_kind="CronJob"}`: Jobs a CronJob owns (Trivy does not scan these). */
   cronJobJobs: PromSample[] | null
   vex: VexIndex
   /** KEV catalogue ids; null when the catalogue could not be read. */
   kev: ReadonlySet<string> | null
+  /** Findings stored without a severity, as scraped. [rateByScore] places those with a score. */
+  unratedRows: PromSample[] | null
+  /** When the findings file was written. */
+  findingsAt: string | null
   now: number
 }
+
+/** The file is hourly; this leaves room for one missed run. */
+export const FINDINGS_STALE_AFTER_MS = 3 * 60 * 60 * 1000
 
 /** Namespaces the operator is configured not to scan (excludeNamespaces in gitops/apps/trivy-operator.yaml). */
 export const UNSCANNED_NAMESPACES = new Set(['arc-runners', 'kube-node-lease'])
@@ -187,6 +235,13 @@ export function coverageOf(runningContainers: PromSample[], podOwners: PromSampl
   cronJobJobs: PromSample[] = []): {
   running: number; scanned: number; missing: string[]
 } {
+  const { required, missing } = coverageKeys(runningContainers, podOwners, reportKeys, cronJobJobs)
+  return { running: required.length, scanned: required.length - missing.length, missing }
+}
+
+/** The `namespace/kind/name/container` keys behind [coverageOf]. */
+export function coverageKeys(runningContainers: PromSample[], podOwners: PromSample[], reportKeys: PromSample[],
+  cronJobJobs: PromSample[] = []): { required: string[]; missing: string[] } {
   const owner = new Map<string, { kind: string; name: string } | null>()
   const cronOwned = new Set(cronJobJobs.filter(j => j.metric.owner_kind === 'CronJob').map(j => `${j.metric.namespace}/${j.metric.job_name}`))
   for (const o of podOwners) {
@@ -209,12 +264,81 @@ export function coverageOf(runningContainers: PromSample[], podOwners: PromSampl
     required.add(`${m.namespace}/${o.kind}/${o.name}/${m.container}`)
   }
   const missing = [...required].filter(k => !reported.has(k)).sort()
-  return { running: required.size, scanned: required.size - missing.length, missing }
+  return { required: [...required], missing }
+}
+
+/** Remove only ReplicaSets positively observed as retired. Owner-map absence is not evidence. */
+export function findingsExcludingRetiredReplicaSets(
+  rows: PromSample[], podOwners: PromSample[] | null, retiredReplicaSets?: PromSample[] | null,
+): PromSample[] {
+  if (!podOwners || podOwners.length === 0 || !retiredReplicaSets?.length) return rows
+  const retired = new Set(retiredReplicaSets.filter(r => r.value === 0 && r.metric.namespace && r.metric.replicaset)
+    .map(r => `${r.metric.namespace}/${r.metric.replicaset}`))
+  for (const owner of podOwners) {
+    const m = owner.metric
+    // A pod can appear before the next ReplicaSet scrape. Any matching observation vetoes retirement.
+    if (m.owner_kind === 'ReplicaSet' && m.namespace && m.owner_name) retired.delete(`${m.namespace}/${m.owner_name}`)
+  }
+  for (const sample of retiredReplicaSets) {
+    if (sample.value !== 0) retired.delete(`${sample.metric.namespace}/${sample.metric.replicaset}`)
+  }
+  return rows.filter(r => r.metric.resource_kind !== 'ReplicaSet'
+    || !retired.has(`${r.metric.namespace}/${r.metric.resource_name}`))
+}
+
+/**
+ * Workloads that still have a controlling pod. Coverage waits out [COVERAGE_GRACE_S]; this set
+ * must not, or a just-rolled Critical would disappear for an hour. An empty owner map cannot
+ * tell a retired ReplicaSet from a live one, so callers keep every row in that case.
+ * Coverage keys a running pod with no reported-kind controller as the Pod itself; those
+ * pods often have no `kube_pod_owner` series, so the running-container inventory is the
+ * live set for them.
+ */
+export function liveWorkloadKeys(podOwners: PromSample[], runningContainers: PromSample[] = []): Set<string> {
+  const live = new Set<string>()
+  const reportedController = new Set<string>()
+  for (const o of podOwners) {
+    const m = o.metric
+    if (m.owner_is_controller !== 'true' || !m.namespace || !m.pod) continue
+    if (REPORTED_OWNER_KINDS.has(m.owner_kind ?? '') && m.owner_name) {
+      live.add(`${m.namespace}/${m.owner_kind}/${m.owner_name}`)
+      reportedController.add(`${m.namespace}/${m.pod}`)
+    } else live.add(`${m.namespace}/Pod/${m.pod}`)
+  }
+  for (const c of runningContainers) {
+    const m = c.metric
+    if (!m.namespace || !m.pod || UNSCANNED_NAMESPACES.has(m.namespace)) continue
+    if (!reportedController.has(`${m.namespace}/${m.pod}`)) live.add(`${m.namespace}/Pod/${m.pod}`)
+  }
+  return live
+}
+
+/** Findings whose workload still has a pod. With no owner map the rows stay as written. */
+export function findingsOnLiveWorkloads(rows: PromSample[], podOwners: PromSample[] | null,
+  runningContainers: PromSample[] | null = null): PromSample[] {
+  if (!podOwners || podOwners.length === 0) return rows
+  const live = liveWorkloadKeys(podOwners, runningContainers ?? [])
+  return rows.filter(r => live.has(`${r.metric.namespace ?? ''}/${r.metric.resource_kind ?? ''}/${r.metric.resource_name ?? ''}`))
+}
+
+/**
+ * Counted findings: a ReplicaSet leaves only with positive retirement evidence, and any other
+ * workload leaves when it no longer has a live pod. Missing retirement evidence keeps the ReplicaSet.
+ */
+export function findingsForCountedPosture(
+  rows: PromSample[], podOwners: PromSample[] | null, liveContainers: PromSample[] | null = null,
+  retiredReplicaSets?: PromSample[] | null,
+): PromSample[] {
+  const kept = findingsExcludingRetiredReplicaSets(rows, podOwners, retiredReplicaSets)
+  if (!podOwners || podOwners.length === 0) return kept
+  const live = liveWorkloadKeys(podOwners, liveContainers ?? [])
+  return kept.filter(r => r.metric.resource_kind === 'ReplicaSet'
+    || live.has(`${r.metric.namespace ?? ''}/${r.metric.resource_kind ?? ''}/${r.metric.resource_name ?? ''}`))
 }
 
 function unknown(reason: string, kevKnown: boolean, observedAt: string | null = null): PostureSummary {
   return {
-    state: 'unknown', counts: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
+    state: 'unknown', counts: null, unrated: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
     suppressedByVex: null, observedAt, source: 'trivy-operator', reason, coverage: null,
   }
 }
@@ -222,43 +346,50 @@ function unknown(reason: string, kevKnown: boolean, observedAt: string | null = 
 /** Decide the posture. Pure: every input is passed in, so each state is unit-testable. */
 export function summarisePosture(i: PostureInputs): PostureSummary {
   const kevKnown = i.kev !== null
-  if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null || i.vulnerabilityRows === null
-    || i.severityTotal === null || i.reportKeys === null || i.runningContainers === null || i.podOwners === null
-    || i.cronJobJobs === null) {
+  const liveContainers = i.liveContainers === undefined ? i.runningContainers : i.liveContainers
+  if (i.operatorUp === null || i.operatorScrapedAt === null || i.inventorySize === null
+    || i.severityTotal === null || i.runningContainers === null || liveContainers === null
+    || i.podOwners === null || i.cronJobJobs === null) {
     return unknown('prometheus-unreachable', kevKnown)
   }
+  if (i.vulnerabilityRows === null || i.unratedRows === null || i.reportKeys === null || i.findingsAt === null) return unknown('findings-unavailable', kevKnown)
   // One state per input (ADR-0408 D3), first match wins:
   //   1. scrape target absent (scaled to 0, removed)   -> unknown
   //   2. target present, no up == 1 sample (failing)   -> stale, whatever the window holds
   //   3. no successful scrape in the 3h window         -> unknown
   //   4. last successful scrape older than 2h          -> stale
+  //   5. findings file older than 3h                   -> stale
   if (i.operatorUp.length === 0) return unknown('operator-not-scraped', kevKnown)
   const scrapedAtSec = i.operatorScrapedAt.length ? Math.max(...i.operatorScrapedAt.map(s => s.value)) : NaN
-  const observedAt = Number.isFinite(scrapedAtSec) ? new Date(scrapedAtSec * 1000).toISOString() : null
+  // What is shown is as old as its oldest part.
+  const observedAt = Number.isFinite(scrapedAtSec) ? new Date(Math.min(scrapedAtSec * 1000, Date.parse(i.findingsAt))).toISOString() : null
   const stale = (reason: string): PostureSummary => ({
-    state: 'stale', counts: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
+    state: 'stale', counts: null, unrated: null, kev: { state: kevKnown ? 'ok' : 'unknown', count: null },
     suppressedByVex: null, observedAt, source: 'trivy-operator', reason, coverage: null,
   })
   if (!i.operatorUp.some(s => s.value === 1)) return stale('operator-down')
   if (observedAt === null) return unknown('operator-not-scraped', kevKnown)
   if (i.now - scrapedAtSec * 1000 > STALE_AFTER_MS) return stale('scrape-older-than-2h')
+  if (!(i.now - Date.parse(i.findingsAt) <= FINDINGS_STALE_AFTER_MS)) return stale('findings-older-than-3h')
   const scanned = i.inventorySize.reduce((n, s) => n + s.value, 0)
   if (scanned <= 0) return unknown('no-image-scanned-yet', kevKnown, observedAt)
-  // The per-CVE metric is a separate operator switch (metricsVulnIdEnabled). If images report
-  // findings but no per-CVE series exist, counting the rows would read as a clean zero.
+  // If images report findings but the file has none, counting the rows would read as a clean zero.
   const totalFindings = i.severityTotal.reduce((n, s) => n + s.value, 0)
   if (totalFindings > 0 && i.vulnerabilityRows.length === 0) {
-    return unknown('per-cve-metric-missing', kevKnown, observedAt)
+    return unknown('findings-without-rows', kevKnown, observedAt)
   }
   const cov = coverageOf(i.runningContainers, i.podOwners, i.reportKeys, i.cronJobJobs)
   if (cov.running === 0) return unknown('no-running-inventory', kevKnown, observedAt)
-  const { findings, suppressed } = foldFindings(i.vulnerabilityRows, i.vex, i.kev)
+  const { rated, unrated } = rateByScore(findingsForCountedPosture(i.unratedRows, i.podOwners, liveContainers, i.retiredReplicaSets))
+  const counted = [...findingsForCountedPosture(i.vulnerabilityRows, i.podOwners, liveContainers, i.retiredReplicaSets), ...rated]
+  const { findings, suppressed } = foldFindings(counted, i.vex, i.kev)
+  const noSeverity = openUnrated(unrated, findings, i.vex, i.kev)
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0 }
   for (const f of findings) counts[f.severity] += 1
   const complete = cov.scanned === cov.running
   return {
-    state: complete ? 'ok' : 'partial', counts,
-    kev: kevKnown ? { state: 'ok', count: findings.filter(f => f.kev).length } : { state: 'unknown', count: null },
+    state: complete ? 'ok' : 'partial', counts, unrated: noSeverity.length,
+    kev: kevKnown ? { state: 'ok', count: [...findings, ...noSeverity].filter(f => f.kev).length } : { state: 'unknown', count: null },
     suppressedByVex: suppressed, observedAt, source: 'trivy-operator',
     reason: complete ? null : `${cov.running - cov.scanned}-of-${cov.running}-containers-unscanned`,
     coverage: { running: cov.running, scanned: cov.scanned },
