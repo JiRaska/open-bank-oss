@@ -132,7 +132,9 @@ release" — that conflates the two axes ADR-0048 split.
 - **Adding a JVM service to the release train:** in an isolated checkout with its service directory
   and `build.gradle.kts` present, run `python3 .github/scripts/bootstrap-release-component.py
   openbank-<service>`. It creates the initial `version.txt` at `0.1.0` only when absent and refuses
-  an existing marker or drift in the current registries. Review and commit the new marker with the
+  an existing marker or drift in the current registries. Shared libraries (`openbank-libs*`),
+  generated clients (`openbank-client-*`), and `openbank-simulation` stay off the release train
+  (ADR-0029, ADR-0319, ADR-0100) and are refused. Review and commit the new marker with the
   service; `derived-artefact-autoheal` registers it in the two root files after merge. Release Please
   owns subsequent version changes. The `released_unit_marker` in `rules.yaml` remains `version.txt`.
 - **Baseline:** `last-release-sha` pins the point release-please treats as "already released", so the

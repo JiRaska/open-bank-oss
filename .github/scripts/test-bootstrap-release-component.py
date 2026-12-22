@@ -68,6 +68,19 @@ class BootstrapTests(unittest.TestCase):
         (self.root / "openbank-linked-service").symlink_to(self.component, target_is_directory=True)
         self.assertNotEqual(self.run_bootstrap("openbank-linked-service").returncode, 0)
 
+    def test_refuses_deliberately_unenrolled_modules(self):
+        # Real directory names kept off the release train: shared library, generated
+        # client, and the DST harness. Each has build.gradle.kts and no version.txt.
+        for name in ("openbank-libs", "openbank-client-account", "openbank-simulation"):
+            module = self.root / name
+            module.mkdir()
+            (module / "build.gradle.kts").touch()
+            result = self.run_bootstrap(name)
+            self.assertNotEqual(result.returncode, 0, name)
+            self.assertFalse((module / "version.txt").exists(), name)
+            self.assertIn("not enrolled on the release train", result.stderr)
+        self.assertFalse((self.component / "version.txt").exists())
+
 
 
 

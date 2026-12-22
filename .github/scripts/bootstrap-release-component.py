@@ -18,11 +18,26 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 INITIAL_VERSION = "0.1.0\n"
 NAME = re.compile(r"openbank-[a-z][a-z0-9]*(?:-[a-z0-9]+)*\Z")
+# ADR-0029 D2 keeps shared libraries off the release train; ADR-0319 versions generated
+# clients by the provider API contract; ADR-0100 marks openbank-simulation as tooling.
+# Presence of version.txt is what later enrolls a module, so bootstrap must refuse these
+# families even when they currently have no marker.
+UNRELEASED_PREFIXES = ("openbank-libs", "openbank-client-")
+UNRELEASED_NAMES = frozenset({"openbank-simulation"})
+
+
+def is_unenrolled(name: str) -> bool:
+    return name in UNRELEASED_NAMES or name.startswith(UNRELEASED_PREFIXES)
 
 
 def bootstrap(name: str) -> None:
     if not NAME.fullmatch(name):
         raise ValueError("component must be an openbank-* directory name")
+    if is_unenrolled(name):
+        raise ValueError(
+            "component is not enrolled on the release train "
+            "(ADR-0029 / ADR-0100 / ADR-0319 keep libraries, generated clients, and simulation unreleased)"
+        )
     component = ROOT / name
     if component.is_symlink() or not component.is_dir() or not (component / "build.gradle.kts").is_file():
         raise ValueError("component must be an existing, non-symlink JVM service directory")
