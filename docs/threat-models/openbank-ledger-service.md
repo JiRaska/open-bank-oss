@@ -88,6 +88,17 @@ isolation from transport/persistence.
   such a path pass: correct it with a reversal, or — for a one-off data repair — declare it with
   `ledger_declare_repair(reason)` so it is logged. `ledger_repair_audit` is append-only and has no
   override.
+- **Dedicated Factoring posting intents:** the verified Factoring identity may opt into the
+  `/api/v1/journals/factoring` route. The ledger reserves its deterministic transaction identity,
+  exact financial facts and posting date; the journal save transaction holds a shared lock on that
+  reservation before any journal or outbox write. Historical replay through this route requires
+  the original synthetic Factoring origin and matching journal facts. Existing generic routes
+  retain their previous contract; they do not enforce this intent fence. A generic writer can
+  commit the journal while a dedicated writer waits on its intent, then the dedicated request
+  can return a conflict despite a posted journal. Thus the fence is not a global key-ownership or
+  date-movement guarantee; a conflict requires reconciliation and does not prove absence. No date-move operation is enabled. A future
+  move mechanism requires separately reviewed client migration, retirement of unfenced generic
+  Factoring writers, and drainage of all old ledger processes and their in-flight transactions.
 - **Period lock (#869):** once a fiscal year is `ATTESTED`, no posting **or reversal** may land in it
   (`LedgerService.requireOpenPeriod`, checked on `postJournal`/`reverseJournal` by `entryDate.year`,
   derived for a reversal from the original it preserves). A late posting into a sealed year would
@@ -1241,15 +1252,32 @@ added: the four eyes happen in legal-process before the call.
 enrolled LEGAL restriction blocks nothing at the ledger until S2b; the projection exercises the
 path and the revision fence only.
 
+## 2026-12-18 — Admit the factoring namespace on the network path
+
+The `ledger-service` ingress policy admits the `factoring` namespace on both application ports: the
+private-CA mTLS listener (8443) and plain HTTP (8101). The manifest in Git uses 8443; the running sandbox
+pods still use 8101. The caller is the sandbox factoring proof of concept `openbank-factoring-service`,
+which is in this tree and posts journals through that client.
+
+Network access grants no action. The caller must present its own Keycloak identity (`openbank-factoring`), and OPA
+decides. `ledger_rest_ext.rego` already grants that identity `ledger.create` and `ledger.read`
+(`service-factoring-ledger-write`). Other ledger actions stay refused for that identity. This slice
+keeps `openbank-factoring-service` off `rules.yaml: money_path_services`.
+
+Residual risk: the policy admits every pod in that namespace, not only `factoring-service`, and 8101 stays open to it, as
+for the other callers. Rollback is a revert.
+
 ## 2026-12-18 — Factoring and transaction identities (sandbox)
 
 **What changed.** `ledger_rest_ext.rego` gains `service-factoring-ledger-write` (`ledger.create` and
 `ledger.read` for `service-account-openbank-factoring`) and `service-transaction-record-only-ledger-read`
 (`ledger.read` for `service-account-openbank-transaction`). The factoring account joins
-`openbank.synthetic.trusted-principals`, and its pods join the ingress allow-list through
-`gen-network-policies.py: OUT_OF_TREE_CALLERS`. Factoring itself is not in this tree. The realm
+`openbank.synthetic.trusted-principals`. Factoring is in this tree as `openbank-factoring-service`,
+and `gen-network-policies.py` admits the `factoring` namespace from that in-tree workload.
+`OUT_OF_TREE_CALLERS` is empty. The realm
 template declares its client with `ROLE_API` only, and the secret's source is recorded in
-`keycloak-realm-import-secret-sources.yaml`.
+`keycloak-realm-import-secret-sources.yaml`. The workload reads that secret through
+`factoring-service-m2m-oidc` in namespace `factoring`.
 
 **Elevation.** Both rules bind the account name to the verified client (`machine_named`). Rego tests
 deny factoring every other ledger action (reverse, list, trigger, replay, approve, close,
@@ -1267,8 +1295,7 @@ exception with an end date: `check-synthetic-customer-identity.py` admits the na
 name is removed, bound or consciously renewed. The second ledger instance (pension company) sets no
 trusted principals.
 
-**Transport to Temporal.** The factoring namespace may also reach the Temporal frontend, on the same
-terms as every other admitted caller.
+**Transport to Temporal.** The Temporal frontend admits `factoring-service` pods only, on TCP 7233.
 
 **Information disclosure.** `ledger.read` carries no ownership condition, as for settlement and treasury.
 The account binding is the place to narrow it for factoring.

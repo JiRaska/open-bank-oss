@@ -526,7 +526,7 @@ deliberately reports the new template client as absent from that artifact.
 
 | Keycloak client | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
 |---|---|---|---|
-| `openbank-factoring` | `keycloak/factoring-service` | none (workload not in this tree) | `FACTORING_CLIENT_SECRET` |
+| `openbank-factoring` | `keycloak/factoring-service` | `factoring-service-m2m-oidc` (factoring) | `FACTORING_CLIENT_SECRET` |
 
 Seed the KV entry (property `client_secret`) and add the client and its service-account user to the
 OpenBao import artifact by additive merge, with the same secret. Where a realm already has the client,

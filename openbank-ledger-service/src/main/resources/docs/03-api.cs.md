@@ -70,6 +70,22 @@ Tělo (`PostJournalRequest`):
 - **Musí obsahovat ≥ 2 řádky a vyvažovat se v rámci každé bázové měny** — jinak `init` agregátu zápis odmítne (mapováno na chybu třídy `400`).
 - `201 Created` s `Location: /api/v1/journals/{id}` a tělem `JournalEntryResponse`.
 
+### `POST /api/v1/journals/factoring` — rezervace a zaúčtování factoringového zápisu
+
+Tento volitelný endpoint přijímá stejné tělo zápisu od ověřeného service-accountu `openbank-factoring`
+s hlavičkou `x-openbank-synthetic: true` a odpovídající konfigurací účtů factoringu. Klíč musí začínat
+`factoring:` a ID transakce musí být UUID odvozené z UTF-8 bajtů klíče (`UUID.nameUUIDFromBytes`). Klíč a
+popis musí být platný Unicode v UTF-8. Účetní datum a datum valuty se musí shodovat. Kódy měn musí být kanonické ISO 4217 psané velkými písmeny,
+kladné částky i kurz se musí vejít do desetinné přesnosti ledgeru bez zaokrouhlení a popis má limit
+500 znaků. Ledger ověří
+jednoznačně kontrolovatelné účetní údaje před rezervací klíče, ID transakce, údajů a účetního data. Historický zápis lze převzít pouze při shodě původní factoringové
+identity a všech účetních údajů.
+
+Přesné opakování vrací `201` a původní zápis, neshoda údajů nebo uzavřený účetní den vrací `409`.
+Neshoda historického zápisu může znamenat, že původní zápis už byl zaúčtován. Nejprve proveďte
+rekonciliaci transakce, nevytvářejte náhradní klíč. Rezervované účetní datum žádná operace neposouvá. Obecná a syntetická cesta zápisu si zachovávají
+původní kontrakt včetně opakování požadavků.
+
 ### `POST /api/v1/journals/{journalId}/reverse` — storno zaúčtovaného zápisu
 
 Tělo (`ReverseJournalRequest`): `{ "reason": "...", "reversedBy": "…uuid…" }`. Vytvoří nový vyvážený zápis s otočenými stranami, provázaný přes `reversal_of`. Stornovat lze jen `POSTED` zápisy. Vrací `200` se storno `JournalEntryResponse`.

@@ -47,6 +47,10 @@ class AdmissionError(Exception):
     """The source run or current PR is not eligible for privileged arming."""
 
 
+class IneligibleUpdate(AdmissionError):
+    """The trusted classifier explicitly skipped the patch eligibility marker."""
+
+
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise AdmissionError(message)
@@ -102,8 +106,8 @@ def verify(event: Any, repo: str, api: Api = gh_api) -> int:
     attempt = field(run, "run_attempt")
     require(
         isinstance(branch, str)
-        and branch.startswith((NPM_BRANCH, GRADLE_BRANCH))
-        and len(branch.split("/")) >= 3,
+        and any(branch.startswith(prefix) and len(branch) > len(prefix)
+                for prefix in (NPM_BRANCH, GRADLE_BRANCH)),
         "source branch is not a configured Gradle/npm Dependabot branch",
     )
     require(
@@ -131,20 +135,21 @@ def verify(event: Any, repo: str, api: Api = gh_api) -> int:
         for job in job_list
         if isinstance(job, dict)
         and job.get("name") == CLASSIFIER_JOB
-        and job.get("conclusion") == "success"
     ]
-    require(len(matching_jobs) == 1, "successful classifier job was not unique")
+    require(len(matching_jobs) == 1 and matching_jobs[0].get("conclusion") == "success",
+            "successful classifier job was not unique")
     steps = field(matching_jobs[0], "steps")
     require(isinstance(steps, list), "classifier steps response is incomplete")
     for step_name in (METADATA_STEP, ELIGIBLE_STEP):
         matching_steps = [
-            step
-            for step in steps
-            if isinstance(step, dict)
-            and step.get("name") == step_name
-            and step.get("conclusion") == "success"
+            step for step in steps
+            if isinstance(step, dict) and step.get("name") == step_name
         ]
-        require(len(matching_steps) == 1, f"{step_name} did not succeed exactly once")
+        require(len(matching_steps) == 1, f"{step_name} was not unique")
+        conclusion = field(matching_steps[0], "conclusion")
+        if step_name == ELIGIBLE_STEP and conclusion == "skipped":
+            raise IneligibleUpdate("classifier skipped patch eligibility; human review required")
+        require(conclusion == "success", f"{step_name} did not succeed")
 
     # workflow_run.pull_requests is empty for real Dependabot runs in this repo.
     # Resolve a single *open* PR from the exact same-repository head branch.
@@ -217,15 +222,20 @@ def verify(event: Any, repo: str, api: Api = gh_api) -> int:
     return number
 
 
-def main() -> None:
+def main(api: Api = gh_api) -> None:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     try:
-        number = verify(event, os.environ["GH_REPO"])
+        number = verify(event, os.environ["GH_REPO"], api)
+    except IneligibleUpdate as skipped:
+        print(f"::notice::{skipped}")
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+            output.write("eligible=false\n")
+        return
     except AdmissionError as error:
         print(f"::error::{error}")
         raise SystemExit(1) from error
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-        output.write(f"pr_number={number}\n")
+        output.write(f"eligible=true\npr_number={number}\n")
 
 
 if __name__ == "__main__":
