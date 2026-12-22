@@ -6,6 +6,7 @@ import com.openbank.libs.domain.error.AccessDenied
 import com.openbank.libs.domain.error.ValidationFailure
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.governance.StaffIdentity
+import com.openbank.operationalresilience.domain.ResilienceEvent
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.pgclient.PgPool
@@ -105,15 +106,15 @@ class EntityGrantAdministration(private val pool: PgPool, private val mapper: Ob
     ): Uni<Int> {
         val eventId = Ids.newId()
         val payload = mapper.writeValueAsString(
-            mapOf(
-                "schemaVersion" to 1,
-                "eventId" to eventId,
-                "eventType" to type,
-                "aggregateId" to aggregateId,
-                "occurredAt" to clock.instant().toString(),
-                "actor" to actor,
-                "actorPersonId" to personId,
-                "grantId" to aggregateId,
+            ResilienceEvent(
+                schemaVersion = 1,
+                eventId = eventId,
+                eventType = type,
+                aggregateId = aggregateId,
+                occurredAt = clock.instant().toString(),
+                actor = actor,
+                actorPersonId = personId,
+                grantId = aggregateId,
             ),
         )
         return connection.preparedQuery(
