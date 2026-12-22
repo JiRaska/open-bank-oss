@@ -59,8 +59,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PublishedRegimePack'
-  ? /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-packs/{regimeId}/versions/{version}
-  : get:
+  /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-packs/{regimeId}/versions/{version}:
+    get:
       operationId: getRegimePack
       security:
       - bearerAuth: []
@@ -119,8 +119,8 @@ paths:
             state
         '503':
           description: Authorization dependency unavailable
-  ? /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-packs/{regimeId}/activation-proposals
-  : post:
+  /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-packs/{regimeId}/activation-proposals:
+    post:
       operationId: proposeRegimeActivation
       security:
       - bearerAuth: []
@@ -186,8 +186,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ActivationRequest'
-  ? /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-packs/{regimeId}/activation-proposals/{proposalId}/approvals
-  : post:
+  /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-packs/{regimeId}/activation-proposals/{proposalId}/approvals:
+    post:
       operationId: approveRegimeActivation
       security:
       - bearerAuth: []
@@ -252,8 +252,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ActivationTransition'
-  ? /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-packs/{regimeId}/activation-proposals/{proposalId}/activations
-  : post:
+  /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-packs/{regimeId}/activation-proposals/{proposalId}/activations:
+    post:
       operationId: activateRegime
       security:
       - bearerAuth: []
@@ -432,8 +432,8 @@ paths:
             state
         '503':
           description: Authorization dependency unavailable
-  ? /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-evaluations/{evaluationId}
-  : get:
+  /api/v1/entities/{entityId}/establishments/{establishmentId}/arrangements/{arrangementId}/regime-evaluations/{evaluationId}:
+    get:
       operationId: readRegimeEvaluation
       security:
       - bearerAuth: []
