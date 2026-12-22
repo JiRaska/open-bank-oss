@@ -105,12 +105,18 @@ class CountryPackConsumptionMigrationTest {
             assertEquals(true, db.scopeAt(fixture, "CURRENT_TIMESTAMP"), "inside the window")
             assertNotNull(db.consume(fixture.pending, fixture.revision), "control: an effective pack admits")
             val tamper = runCatching {
-                db.execute(
+                db.prepareStatement(
                     "UPDATE country_pack_manifests SET effective_until = NULL WHERE digest = ?",
-                    HASH,
-                )
-            }
-            assertEquals(true, tamper.isFailure, "the validity window is immutable")
+                ).use { statement ->
+                    statement.setObject(1, fixture.pack.digest)
+                    statement.executeUpdate()
+                }
+            }.exceptionOrNull()
+            assertEquals(
+                "23514",
+                generateSequence(tamper) { it.cause }.filterIsInstance<java.sql.SQLException>().firstOrNull()?.sqlState,
+                "the validity window is immutable",
+            )
         }
     }
 
