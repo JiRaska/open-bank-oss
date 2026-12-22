@@ -133,6 +133,8 @@ SETTLED / REJECTED / RETURNED / CANCELLED → (terminální)
 
 `REJECTED` vyžaduje `rejectReason` (např. `SANCTIONS_HIT`, `AML_HOLD`, `INSUFFICIENT_FUNDS`, `AMOUNT_LIMIT_EXCEEDED`, …). `submittedAt` se razítkuje při prvním přechodu mimo `RECEIVED`; `settledAt` při `SETTLED`/`RETURNED`/`CANCELLED`.
 
+Operátorské `REJECTED` nebo `CANCELLED` skončí 409, dokud je nastavené `scheme_dispatched_at`. Platba už mohla odejít do schématu, takže stav zůstane. Kontrola běží pod stejným zámkem řádku jako nárok na odeslání.
+
 ### Koncepty firemních hromadných plateb
 
 `/api/v1/business-payment-batches` uchovává koncepty jedné firmy. Důvěryhodná
