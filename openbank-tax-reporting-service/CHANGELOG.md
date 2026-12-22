@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.1](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v2.0.0...tax-reporting-service-v2.0.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **tax-reporting:** declare the withholding totals as JSON numbers ([#19317](https://github.com/JiRaska/open-bank-oss/issues/19317)) ([1b94a45](https://github.com/JiRaska/open-bank-oss/commit/1b94a4547791a5f7bed01bb224689bc7ecfa818f))
+
 ## [2.0.0](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v1.0.0...tax-reporting-service-v2.0.0) (2026-12-18)
 
 
