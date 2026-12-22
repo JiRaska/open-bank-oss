@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.38.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.37.0...agent-service-v1.38.0) (2026-12-22)
+
+
+### Features
+
+* **agent:** read scoped resilience evaluations ([#20105](https://github.com/JiRaska/open-bank-oss/issues/20105)) ([69c3979](https://github.com/JiRaska/open-bank-oss/commit/69c39791d180651ca99d4ee90fdec41b3480526e))
+
 ## [1.37.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.36.0...agent-service-v1.37.0) (2026-12-16)
 
 

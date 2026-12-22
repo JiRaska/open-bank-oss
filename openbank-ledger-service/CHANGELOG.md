@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.54.0](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.53.2...ledger-service-v1.54.0) (2026-12-22)
+
+
+### Features
+
+* **ledger:** add dedicated factoring posting intents ([#19637](https://github.com/JiRaska/open-bank-oss/issues/19637)) ([a563efa](https://github.com/JiRaska/open-bank-oss/commit/a563efa3029ec0e09cee26c329a8f5bbdb3a46f7))
+
+## [1.53.2](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.53.1...ledger-service-v1.53.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ledger:** scope synthetic taint relay ([#19101](https://github.com/JiRaska/open-bank-oss/issues/19101)) ([80c70ea](https://github.com/JiRaska/open-bank-oss/commit/80c70ea4e32e9db511c5b28947bc10c031b91c5f))
+
 ## [1.53.1](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.53.0...ledger-service-v1.53.1) (2026-12-20)
 
 
