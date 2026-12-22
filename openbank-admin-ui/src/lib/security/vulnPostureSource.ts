@@ -9,7 +9,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import { promQuery } from '@/lib/live-platform-versions'
 import {
-  summarisePosture, foldFindings, openUnrated, rateByScore, COVERAGE_GRACE_S,
+  summarisePosture, foldFindings, findingsOnLiveWorkloads, openUnrated, rateByScore, COVERAGE_GRACE_S,
   type PromSample, type VexIndex, type PostureSummary, type Finding,
 } from './vulnPosture'
 import { parseZoneIndex, publicWorkloads, summariseZones, zonesOfFinding, type ZoneIndex, type ZoneKey, type ZoneSummary, type ProtectionCoverage } from './vulnZones'
@@ -30,6 +30,8 @@ export const QUERIES = {
   inventorySize: 'count(trivy_image_vulnerabilities)',
   severityTotal: 'sum(trivy_image_vulnerabilities{severity=~"Critical|High|Medium"})',
   runningContainers: `kube_pod_container_info and on(namespace, pod) (kube_pod_status_phase{phase="Running"} == 1) and on(namespace, pod) (time() - kube_pod_start_time > ${COVERAGE_GRACE_S})`,
+  // Live findings must not wait out coverage grace, or a just-started ownerless Pod loses its CVEs for an hour.
+  liveContainers: 'kube_pod_container_info and on(namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)',
   podOwners: 'kube_pod_owner{owner_is_controller="true"}',
   cronJobJobs: 'kube_job_owner{owner_kind="CronJob"}',
 } as const
@@ -126,17 +128,19 @@ async function refresh(now: number): Promise<PostureRead> {
 
 async function loadPosture(now: number): Promise<PostureRead> {
   const [operatorUp, operatorScrapedAt, inventorySize, severityTotal, file,
-    runningContainers, podOwners, cronJobJobs, vex, kev] = await Promise.all([
+    runningContainers, liveContainers, podOwners, cronJobJobs, vex, kev] = await Promise.all([
     settle(QUERIES.operatorUp), settle(QUERIES.operatorScrapedAt), settle(QUERIES.inventorySize),
     settle(QUERIES.severityTotal), findingsFile(now),
-    settle(QUERIES.runningContainers), settle(QUERIES.podOwners), settle(QUERIES.cronJobJobs), vexIndex(), kevCatalogue(now),
+    settle(QUERIES.runningContainers), settle(QUERIES.liveContainers), settle(QUERIES.podOwners), settle(QUERIES.cronJobJobs), vexIndex(), kevCatalogue(now),
   ])
   const ratedRows = file?.rated ?? null, noSeverityRows = file?.noSeverity ?? null, reportKeys = file?.reportKeys ?? null
-  const { rated, unrated: unratedRows } = rateByScore(noSeverityRows ?? [])
-  const vulnerabilityRows = ratedRows && [...ratedRows, ...rated]
+  const liveRated = ratedRows && findingsOnLiveWorkloads(ratedRows, podOwners, liveContainers)
+  const liveNoSeverity = noSeverityRows && findingsOnLiveWorkloads(noSeverityRows, podOwners, liveContainers)
+  const { rated, unrated: unratedRows } = rateByScore(liveNoSeverity ?? [])
+  const vulnerabilityRows = liveRated && [...liveRated, ...rated]
   const summary = summarisePosture({
     operatorUp, operatorScrapedAt, inventorySize, severityTotal, vulnerabilityRows: ratedRows, unratedRows: noSeverityRows, reportKeys,
-    runningContainers, podOwners, cronJobJobs, vex, kev, findingsAt: file?.generatedAt ?? null, now,
+    runningContainers, liveContainers, podOwners, cronJobJobs, vex, kev, findingsAt: file?.generatedAt ?? null, now,
   })
   const counted = summary.state === 'ok' || summary.state === 'partial'
   const zix = counted ? await zoneIndex() : null
@@ -152,7 +156,7 @@ async function loadPosture(now: number): Promise<PostureRead> {
   const impact = counted ? await impactIndex() : null
   // The zone map is measured every few hours; the list in the impact index dates from its own run.
   const ix = impact && zix ? { ...impact, exposed: publicWorkloads(zix) } : impact
-  const zones = summariseZones({ vulnerabilityRows, runningContainers, podOwners, reportKeys, cronJobJobs }, vex, kev, zix, ix?.evidence, unratedRows,
+  const zones = summariseZones({ vulnerabilityRows, runningContainers, liveContainers, podOwners, reportKeys, cronJobJobs }, vex, kev, zix, ix?.evidence, unratedRows,
     file?.digestCoverage?.complete === true && file?.exactScanCoverage?.complete === true)
   const placeRows = vulnerabilityRows ? [...vulnerabilityRows, ...unratedRows] : null
   const places = ix && placeRows ? placementsOf(placeRows) : null
