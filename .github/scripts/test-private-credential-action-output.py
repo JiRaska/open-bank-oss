@@ -116,7 +116,7 @@ class PrivateCredentialOutputTest(unittest.TestCase):
         self.assertEqual(len(parts), 3)
         for part in parts[1:]:
             step = part.split("      - name:", 1)[0]
-            self.assertIn("uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e", step)
+            self.assertIn("uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739", step)
             self.assertIn('--require="${{ github.workspace }}/.github/scripts/private-credential-action-output.cjs"', step)
 
 
