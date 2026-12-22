@@ -125,7 +125,7 @@ class FactoringApiTest {
             .then().statusCode(200).body("amount", equalTo("30000.00")).extract().path<String>("id")
         val id = allocate()
         assertEquals(id, allocate())
-        service.completeAccounting(id, UUID.randomUUID().toString(), id)
+        service.completeFixtureAccounting(id)
         assertEquals(Money.czk("30000"), service.receipt(receiptId).allocatedAmount)
     }
 

@@ -2,6 +2,7 @@
 package com.openbank.factoring.infrastructure.rest
 
 import com.openbank.factoring.application.FactoringService
+import com.openbank.factoring.application.completeFixtureAccounting
 import com.openbank.factoring.domain.model.Facility
 import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.domain.model.Receivable
@@ -194,7 +195,7 @@ class FactoringOverviewApiTest {
 
     private fun funded(suffix: String, due: LocalDate): Receivable {
         val invoice = fundingRequested(suffix, due)
-        service.completeAccounting(invoice.id, UUID.randomUUID().toString(), UUID.randomUUID().toString())
+        service.completeFixtureAccounting(invoice.id)
         return invoice
     }
 
