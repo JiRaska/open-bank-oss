@@ -148,7 +148,7 @@ at TB-2, and what does not:
 | Ungated by declaration (ADR-0234) | `open-bank.tech/ungated-machine-callers` on the Ingress, required by Kyverno `require-gated-or-declared-tool-ingress-cel` | the same annotation on the HTTPRoute, required by `require-gated-or-declared-tool-httproute-cel` (ADR-0324 Phase 2) | Every HTTPRoute in `observability` must carry an extAuth SecurityPolicy or this declaration; the OIDC check on the receiver and the per-client rate limit remain this host's controls (S1, D1). See `admin-ui-tools-gate.md`. |
 | Who may attach a route for this host | — | only the `observability` namespace, selected by `kubernetes.io/metadata.name` on the `https-rum` listener | Another namespace cannot claim `rum.open-bank.tech` on the shared Gateway. |
 | Backend reach (E1/E2) | `ingress-nginx` → `:4318` | `envoy-gateway-system` → `:4318` added to `networkpolicy-rum-gateway.yaml` | The nginx peer is removed when the Ingress is. During the migration both edges can reach the receiver. |
-| Repudiation (R1) | nginx access log | Envoy access log + `envoy_http_downstream_rq_xx` | The edge-5xx alerts (#2677) must be retargeted per host at cutover. |
+| Repudiation (R1) | nginx access log | Envoy access log + `envoy_http_downstream_rq_xx` | Edge 5xx alert: `EdgeServerErrors` (`prometheus-rules-edge.yaml`), over all hosts. |
 
 Residual risk added by the migration: two public paths to the same receiver until the Ingress is
 removed (both carrying the same controls), and a second NLB address that answers for the host to

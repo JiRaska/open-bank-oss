@@ -7,11 +7,13 @@
 ./gradlew detekt ktlintCheck koverVerify build   # the local gate before a PR
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 Built via the `openbank.quarkus-service` convention plugin (ADR-0049 D1). Kover line-coverage floor **40%** (money-path baseline, ratchet-only; target 70%).
 
 ## Image & deploy
 
-- **Always fast-jar, never uber-jar** — the Dockerfile COPYs `quarkus-app/`; uber-jar leaves it empty → crashloop (repo gotcha).
+- **Always fast-jar, never uber-jar** — `Dockerfile.deploy` COPYs `quarkus-app/` onto the golden runtime; uber-jar leaves it empty → crashloop (repo gotcha).
 - Host-side build, not in-Docker Gradle: `openbank-infra/scripts/build-push-service.sh openbank-sepa-instant`.
 - Deployed via GitOps/ArgoCD.
 
@@ -41,7 +43,6 @@ SmallRye Health (`quarkus-smallrye-health`) on the management port:
 ## SLO (money-path, indicative)
 
 _These are design-target SLOs for a production-shaped deployment — they are not measured, guaranteed, or met in the single-node sandbox._
-
 
 | Indicator | Target |
 |---|---|

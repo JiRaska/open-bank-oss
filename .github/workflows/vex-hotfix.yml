@@ -7,18 +7,14 @@
 # bot writes the diff, never presses merge. BOM-managed/transitive modules get an
 # issue comment instead (the fix is a platform bump, a human decision).
 #
-# Deliberately narrower than Dependabot: only `kev-listed` issues (actively
-# exploited CVEs), one idempotent PR per CVE. Weekly Tuesday, a day after the
-# triage run that applies the label.
-#
-# Push-on-main note: this workflow never pushes to main (schedule/dispatch only, PR
-# branches only), so main-red-watch does not watch it — its failure mode is a red
-# run visible in the Actions tab, same as vex-triage.yml's SLA escalation.
+# Hourly remediation follows the runtime triage cadence (ADR-0408 amendment).
+# The App opens signed, reviewed PRs; it never arms or merges them. This workflow
+# does not push to main. Opaque runtime-only issues are intentionally excluded.
 name: VEX hotfix
 
 on:
   schedule:
-    - cron: "17 8 * * 2"   # weekly Tuesday 08:17 UTC, after Monday's vex-triage run
+    - cron: "43 * * * *"   # after hourly VEX triage
   workflow_dispatch:
     inputs:
       dry_run:
@@ -29,28 +25,36 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: vex-hotfix
+  cancel-in-progress: false
+
 jobs:
   vex-hotfix:
-    name: KEV hotfix PRs
+    name: Security hotfix PRs
     # Public repo ⇒ hosted runners are free; no cluster access needed (FinOps: hosted-first).
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write        # push the hotfix branch
-      pull-requests: write   # open the PR
-      issues: write          # comment when no direct pin exists
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0   # the script branches from origin/main
+          persist-credentials: false
 
       - name: Script self-test (offline — proves the matching logic can still fail)
         run: python3 .github/scripts/vex-hotfix.py --self-test
 
-      - name: Open KEV hotfix PRs
+      - name: Mint reviewed-PR App token
+        if: inputs.dry_run != true
+        id: app_token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+
+      - name: Open signed security hotfix PRs
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ inputs.dry_run == true && secrets.GITHUB_TOKEN || steps.app_token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail

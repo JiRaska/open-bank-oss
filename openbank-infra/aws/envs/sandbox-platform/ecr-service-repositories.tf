@@ -72,9 +72,6 @@ locals {
   # below prevents an exception from silently becoming permanent after that pin exists.
   bootstrap_service_ecr_repositories = toset([
     "openbank-mcp-harness",
-    "openbank-apicurio",
-    "openbank-presidio-analyzer",
-    "openbank-presidio-anonymizer",
   ])
 
   service_ecr_repositories = setunion(

@@ -60,6 +60,7 @@ service or a cross-service call:
 """
 
 import glob
+import json
 import os
 import pathlib
 import re
@@ -355,6 +356,26 @@ def self_test() -> int:
     fails: list[str] = []
     # Fixture trees do not hold the real callees; the drift gate's own run checks the live entries.
     globals()["OUT_OF_TREE_CALLERS"] = []
+
+    # Deployment directory can move independently of the already-owned NetworkPolicy.
+    with tempfile.TemporaryDirectory() as tmp:
+        previous = COMPONENTS
+        globals()["COMPONENTS"] = tmp
+        try:
+            os.mkdir(os.path.join(tmp, "runtime"))
+            os.mkdir(os.path.join(tmp, "platform"))
+            path = os.path.join(tmp, "runtime", "deployment.yaml")
+            if policy_owner_dir(path, {"runtime": "platform"}) != os.path.join(tmp, "platform"):
+                fails.append("split workload did not preserve the reviewed existing policy owner")
+            if policy_owner_dir(path, {}) != os.path.join(tmp, "runtime"):
+                fails.append("ordinary workload did not retain its component owner")
+            try:
+                policy_owner_dir(path, {"runtime": "missing"})
+                fails.append("invalid policy owner was accepted")
+            except ValueError:
+                pass
+        finally:
+            globals()["COMPONENTS"] = previous
 
     def urls(blob: str):
         return sorted(URL_RE.findall(blob))
@@ -875,11 +896,31 @@ spec:
           "workload and metrics port scoping")
     return 0
 
+def policy_owner_dir(path, owners):
+    """Explicit split-component ownership keeps existing policy resources with their owner App.
+
+    The workload manifest path can change during an image-pin handoff without moving the
+    NetworkPolicy. Resolve only exact component directories, never a path glob or namespace.
+    """
+    directory = os.path.dirname(path)
+    component = os.path.relpath(directory, COMPONENTS)
+    owner = owners.get(component)
+    if owner is None:
+        return directory
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", owner) or owner == component:
+        raise ValueError(f"invalid network-policy owner for {component}")
+    target = os.path.join(COMPONENTS, owner)
+    if not os.path.isdir(target):
+        raise ValueError(f"network-policy owner {owner} for {component} does not exist")
+    return target
+
+
 def main():
     if "--self-test" in sys.argv:
         sys.exit(self_test())
 
     docs = load_docs()
+    owners = json.loads(pathlib.Path(ROOT, "scripts", "network-policy-owners.json").read_text())
 
     # workload key: (ns, app.kubernetes.io/name) -> {"ports": {name: num}}
     workloads = {}
@@ -957,7 +998,7 @@ def main():
             workloads[(ns, name)] = {
                 "ports": ports,
                 "workload_scoped_ports": {ports[port_name] for port_name in scoped_names},
-                "dir": os.path.dirname(path),
+                "dir": policy_owner_dir(path, owners),
                 # Roll out per-caller port scoping service by service. Other multi-port
                 # workloads may have callers hidden in Secrets or runtime discovery.
                 "port_scoped": annotations.get(
@@ -976,7 +1017,7 @@ def main():
                 "metrics_prometheus_only": annotations.get(
                     "open-bank.tech/metrics-ingress-prometheus-only") == "true",
             }
-            ns_dir.setdefault(ns, os.path.dirname(path))
+            ns_dir.setdefault(ns, policy_owner_dir(path, owners))
             blob = "\n".join(blob_parts)
             for svc, callee_ns, port in URL_RE.findall(blob):
                 caller_label = labels.get("app.kubernetes.io/name")
@@ -1175,7 +1216,7 @@ def main():
                     scrape_ports[(tns, app)].add(cp)
 
     # ── emit one file per COMPONENT DIRECTORY that has workloads ────────────
-    # Keyed by the directory the workload manifest lives in, not by namespace: each
+    # Keyed by the reviewed policy owner (normally the workload directory), not by namespace: each
     # components/<dir> is its own ArgoCD Application (`path: .../components/<dir>`,
     # automated + prune), so keying by namespace made one Application own the policy
     # protecting another Application's workload. `platform` is shared by agent, ap2,

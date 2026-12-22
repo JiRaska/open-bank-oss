@@ -13,7 +13,7 @@
 ./gradlew :openbank-consent-service:quarkusBuild -Dquarkus.package.jar.type=fast-jar
 ```
 
-Runtime entrypoint používá ZGC: `java -XX:+UseZGC -jar /app/quarkus-run.jar` na Eclipse Temurin 25 JRE (alpine), jako non-root uživatel.
+Runtime entrypoint používá ZGC: `java -XX:+UseZGC -jar /app/quarkus-run.jar` na `openbank-golden-runtime` (Temurin 25 jlink + CDS na distroless/cc), jako non-root uživatel (uid 100 / gid 101).
 
 ## Endpointy
 
@@ -94,7 +94,7 @@ Příčina: byla editována aplikovaná migrace. Dočasná oprava: nastav `QUARK
 |---|---|
 | Kotlin | 2.3.20 |
 | Quarkus | 3.33.2 LTS |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | PostgreSQL | 16 |
 | Hibernate Reactive (Panache) | přes Quarkus BOM |
 
