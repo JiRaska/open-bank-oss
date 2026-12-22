@@ -251,7 +251,7 @@ def selftest() -> int:
             elif old is None:
                 p.write_text(text + new, encoding="utf-8")
             else:
-                pairs = list(zip(old, new)) if isinstance(old, list) else [(old, new)]
+                pairs = list(zip(old, new, strict=True)) if isinstance(old, list) else [(old, new)]
                 missing = next((a for a, _ in pairs if a not in text), None)
                 if missing is not None:
                     print(f"SELFTEST FAIL: {name}: fixture text is gone from {file}")
