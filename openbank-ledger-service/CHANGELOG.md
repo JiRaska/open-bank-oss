@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.2](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.53.1...ledger-service-v1.53.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ledger:** scope synthetic taint relay ([#19101](https://github.com/JiRaska/open-bank-oss/issues/19101)) ([80c70ea](https://github.com/JiRaska/open-bank-oss/commit/80c70ea4e32e9db511c5b28947bc10c031b91c5f))
+
 ## [1.53.1](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.53.0...ledger-service-v1.53.1) (2026-12-20)
 
 
