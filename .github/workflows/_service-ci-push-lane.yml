@@ -66,6 +66,14 @@ jobs:
       run: bash -e "$SERVICE_CI_HELPERS/remote-build-cache.sh"
     - name: Normalize DOCKER_HOST for Testcontainers (#873)
       run: bash -e "$SERVICE_CI_HELPERS/normalize-docker-host.sh"
+    - name: Pre-warm pinned public images for hosted PR builds
+      if: >-
+        github.event_name == 'pull_request' && runner.environment == 'github-hosted' &&
+        contains(fromJSON('["openbank-statement-service","openbank-lending-service","openbank-customer-edge","openbank-kyb-service"]'), inputs.service)
+      timeout-minutes: 8
+      env:
+        SERVICE: ${{ inputs.service }}
+      run: bash -e "$SERVICE_CI_HELPERS/prewarm-public-images.sh"
     - name: Raise fs.aio-max-nr for Testcontainers (best-effort, Linux)
       continue-on-error: true
       timeout-minutes: 1
@@ -296,7 +304,7 @@ jobs:
     - name: Authenticate to ECR via OIDC
       id: ecr_auth
       continue-on-error: true
-      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
       with:
         role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
         aws-region: eu-north-1

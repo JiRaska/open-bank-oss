@@ -4,6 +4,7 @@
 
 package com.openbank.analytics.infrastructure.clickhouse
 
+import com.openbank.analytics.application.port.out.WarehouseRejectedException
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -83,9 +84,7 @@ open class ClickHouseClient {
             .build()
         val response = http.send(request, HttpResponse.BodyHandlers.ofString())
         if (response.statusCode() !in 200..299) {
-            throw IllegalStateException(
-                "ClickHouse query failed: HTTP ${response.statusCode()} ${response.body().take(500)}",
-            )
+            throw WarehouseRejectedException.of(response)
         }
         response.body()
     }

@@ -6,6 +6,17 @@ package com.openbank.domestic.application.port.out
 
 import java.util.UUID
 
+/** What account-service says about the account behind an IBAN, or that it could not be asked (#19345). */
+sealed interface AccountIdLookup {
+    data class Found(val accountId: UUID) : AccountIdLookup
+
+    /** account-service answered 404 `ACCOUNT_NOT_FOUND`: it holds no account with this IBAN. */
+    data object NotFound : AccountIdLookup
+
+    /** No usable answer (any other 404 or HTTP error, a transport failure, a malformed body): nothing is known. */
+    data object Unavailable : AccountIdLookup
+}
+
 interface AccountLookupPort {
     /** Returns the partyId that owns [iban], or null if not an internal account. */
     suspend fun findPartyByIban(iban: String): UUID?
@@ -21,7 +32,6 @@ interface AccountLookupPort {
      */
     suspend fun findPartyByAccountId(accountId: UUID): UUID?
 
-    /** Returns the accountId for [iban] (the internal creditor account to credit), or null if it
-     *  is not an internal account / cannot be resolved. */
-    suspend fun findAccountIdByIban(iban: String): UUID?
+    /** Resolves [iban] to the id of the account in this bank that carries it. */
+    suspend fun findAccountIdByIban(iban: String): AccountIdLookup
 }

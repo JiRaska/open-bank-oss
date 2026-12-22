@@ -4,6 +4,7 @@
 
 package com.openbank.finrep.domain.model
 
+import com.openbank.libs.approval.SelfApprovalNotAllowedException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -20,16 +21,17 @@ class SupervisorySubmissionTest {
         createdBy = "op",
         createdAt = at,
     )
-    private val packaged = draft.packaged("4.2", "4.2.0.0", "a".repeat(64), "op", at)
+    private val packaged = draft.packaged("4.2", "4.2.0.0", "a".repeat(64), "manifest=x\nr1|c1|CZK=1\n", "op", at)
+    private val approved = packaged.approved("checker", at)
     private val token = UUID.fromString("00000000-0000-0000-0000-0000000000c1")
-    private val claimed = packaged.claimed(at, token)
+    private val claimed = approved.claimed(at, token)
 
     @Test
-    fun `dry run and failure leave the return PACKAGED - nothing sent never reads as sent`() {
+    fun `dry run and failure leave the return APPROVED - nothing sent never reads as sent`() {
         assertThat(
             claimed.afterTransport(TransportOutcome.DRY_RUN, null, at).state,
-        ).isEqualTo(SubmissionState.PACKAGED)
-        assertThat(claimed.afterTransport(TransportOutcome.FAILED, null, at).state).isEqualTo(SubmissionState.PACKAGED)
+        ).isEqualTo(SubmissionState.APPROVED)
+        assertThat(claimed.afterTransport(TransportOutcome.FAILED, null, at).state).isEqualTo(SubmissionState.APPROVED)
         assertThat(claimed.afterTransport(TransportOutcome.DRY_RUN, null, at).submittedAt).isNull()
     }
 
@@ -63,7 +65,7 @@ class SupervisorySubmissionTest {
         assertThat(unknown.reconciled(sent = true, reference = "R", at = at).state).isEqualTo(SubmissionState.SUBMITTED)
         assertThat(
             unknown.reconciled(sent = false, reference = null, at = at).state,
-        ).isEqualTo(SubmissionState.PACKAGED)
+        ).isEqualTo(SubmissionState.APPROVED)
     }
 
     @Test
@@ -81,8 +83,37 @@ class SupervisorySubmissionTest {
             .isInstanceOf(SubmissionStateException::class.java)
         assertThatThrownBy { packaged.acknowledged(SubmissionAcknowledgement(true, "A", null, "op", at)) }
             .isInstanceOf(SubmissionStateException::class.java)
-        assertThatThrownBy { packaged.packaged("4.2", "t", "h", "op", at) }
+        assertThatThrownBy { approved.packaged("4.2", "t", "h", "c", "op", at) }
             .isInstanceOf(SubmissionStateException::class.java)
+    }
+
+    @Test
+    fun `four-eyes - the packager cannot approve, and only an approved package can be claimed`() {
+        assertThatThrownBy { packaged.approved("op", at) }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
+        assertThatThrownBy { packaged.claimed(at, token) }.isInstanceOf(SubmissionStateException::class.java)
+        assertThat(approved.state).isEqualTo(SubmissionState.APPROVED)
+        assertThat(approved.approvedBy).isEqualTo("checker")
+        assertThatThrownBy { approved.approved("other", at) }.isInstanceOf(SubmissionStateException::class.java)
+    }
+
+    @Test
+    fun `a legacy package without frozen content cannot be approved, only packaged again`() {
+        val legacy = packaged.copy(packageContent = null)
+        assertThatThrownBy { legacy.approved("checker", at) }.isInstanceOf(SubmissionStateException::class.java)
+        val repackaged = legacy.packaged("4.2", "4.2.0.0", "b".repeat(64), "manifest=y\n", "op2", at)
+        assertThat(repackaged.packageContent).isEqualTo("manifest=y\n")
+        assertThat(repackaged.packagedBy).isEqualTo("op2")
+    }
+
+    @Test
+    fun `the timeline interleaves lifecycle steps and attempts in time order`() {
+        val attempt = SubmissionAttempt(
+            UUID.randomUUID(), draft.id, 1, "dry-run", TransportOutcome.DRY_RUN, null, "nothing sent", "op",
+            at.plusSeconds(30),
+        )
+        val trail = approved.copy(approvedAt = at.plusSeconds(10)).timeline(listOf(attempt))
+        assertThat(trail.map { it.kind }).containsExactly("OPENED", "PACKAGED", "APPROVED", "ATTEMPT_DRY_RUN")
+        assertThat(trail[2].actor).isEqualTo("checker")
     }
 
     @Test
@@ -91,5 +122,26 @@ class SupervisorySubmissionTest {
         assertThatThrownBy {
             SubmissionKey("F01.01", LocalDate.EPOCH, 0)
         }.isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `a validation failure is recorded, re-packageable, and kept in the timeline after a later package`() {
+        val failures = listOf(ValidationFailure("UNCLASSIFIED_GL_ACCOUNT", "account 999 has no mapping"))
+        val failed = draft.validationFailed(failures, "op", at)
+        assertThat(failed.state).isEqualTo(SubmissionState.VALIDATION_FAILED)
+        assertThat(failed.validationFailure?.failures).isEqualTo(failures)
+        assertThatThrownBy { failed.approved("checker", at) }.isInstanceOf(SubmissionStateException::class.java)
+        // Failing again is allowed (same revision, data still wrong).
+        assertThat(failed.validationFailed(failures, "op2", at).validationFailure?.by).isEqualTo("op2")
+
+        val repackaged = failed.packaged("4.2", "4.2.0.0", "b".repeat(64), "manifest=x\n", "op", at.plusSeconds(60))
+        assertThat(repackaged.state).isEqualTo(SubmissionState.PACKAGED)
+        assertThat(repackaged.timeline(emptyList()).map { it.kind })
+            .containsExactly("OPENED", "VALIDATION_FAILED", "PACKAGED")
+
+        assertThatThrownBy { approved.validationFailed(failures, "op", at) }
+            .isInstanceOf(SubmissionStateException::class.java)
+        assertThatThrownBy { draft.validationFailed(emptyList(), "op", at) }
+            .isInstanceOf(IllegalArgumentException::class.java)
     }
 }

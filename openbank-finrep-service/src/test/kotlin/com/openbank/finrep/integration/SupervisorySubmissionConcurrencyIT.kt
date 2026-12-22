@@ -4,14 +4,10 @@
 
 package com.openbank.finrep.integration
 
-import com.openbank.finrep.application.port.inbound.GetXbrlCsvPreflightQuery
 import com.openbank.finrep.application.port.out.SupervisorySubmissionRepository
 import com.openbank.finrep.application.port.out.TransportResult
 import com.openbank.finrep.application.usecase.SubmissionTransmitter
-import com.openbank.finrep.application.usecase.XbrlCsvPreflightService
 import com.openbank.finrep.domain.model.TransportOutcome
-import com.openbank.finrep.domain.model.XbrlCsvPreflight
-import com.openbank.finrep.domain.model.XbrlCsvPreflightState
 import com.openbank.finrep.infrastructure.transport.DryRunSupervisoryReturnTransport
 import io.mockk.coEvery
 import io.mockk.every
@@ -45,8 +41,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
 /**
- * A live regulator adapter called twice is a double filing. Two parallel submits of one PACKAGED
- * return must reach the transport exactly once (the PACKAGED -> SUBMITTING claim), and two parallel
+ * A live regulator adapter called twice is a double filing. Two parallel submits of one APPROVED
+ * return must reach the transport exactly once (the APPROVED -> SUBMITTING claim), and two parallel
  * opens of one revision must answer 201 + 200 over a single row, never a 500.
  *
  * The transport is slow on purpose (TRANSMIT_MILLIS), so both requests are in flight together.
@@ -64,20 +60,7 @@ class SupervisorySubmissionConcurrencyIT {
 
     @BeforeEach
     fun mocks() {
-        val preflight = mockk<XbrlCsvPreflightService>()
-        coEvery { preflight.getPreflight(any()) } answers {
-            val q = firstArg<GetXbrlCsvPreflightQuery>()
-            XbrlCsvPreflight(
-                q.templateId,
-                q.asOf,
-                "4.2",
-                "4.2.1",
-                "4.2.0.0",
-                XbrlCsvPreflightState.READY_FOR_RENDERING,
-                emptyList(),
-            )
-        }
-        QuarkusMock.installMockForType(preflight, XbrlCsvPreflightService::class.java)
+        SubmissionDoubles.install()
 
         val transport = mockk<DryRunSupervisoryReturnTransport>()
         every { transport.name } returns "slow-test"
@@ -97,6 +80,7 @@ class SupervisorySubmissionConcurrencyIT {
             body("""{"templateId":"F01.01","referencePeriod":"2026-09-30","revision":1}""")
         } When { post(path) } Then { statusCode(201) } Extract { path("id") }
         Given { this } When { post("$path/$id/package") } Then { statusCode(200) }
+        SecondPersonApproval.approve(id)
 
         val statuses = parallel(2) { RestAssured.given().post("$path/$id/submit").statusCode }
 
@@ -108,6 +92,62 @@ class SupervisorySubmissionConcurrencyIT {
         ).isEqualTo(1)
         assertThat(
             count("select count(*) from finrep_submission where id = '$id'::uuid and state = 'SUBMITTED'"),
+        ).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `a stale read cannot overwrite a newer package with a validation failure`() {
+        val id: String = Given {
+            contentType("application/json")
+            body("""{"templateId":"F01.02","referencePeriod":"2026-09-30","revision":5}""")
+        } When { post(path) } Then { statusCode(201) } Extract { path("id") }
+        val stale = requireNotNull(onVertx { repository.findById(java.util.UUID.fromString(id)) })
+        Given { this } When { post("$path/$id/package") } Then { statusCode(200) }
+
+        val lateFailure = stale.validationFailed(
+            listOf(com.openbank.finrep.domain.model.ValidationFailure("LATE", "stale request")),
+            "operator",
+            java.time.Instant.now(),
+        )
+        val written = onVertx { repository.transition(stale, lateFailure) }
+
+        assertThat(written).isFalse()
+        assertThat(
+            count("select count(*) from finrep_submission where id = '$id'::uuid and state = 'PACKAGED'"),
+        ).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `a stale read cannot replace a newer validation failure`() {
+        val id: String = Given {
+            contentType("application/json")
+            body("""{"templateId":"F01.02","referencePeriod":"2026-09-30","revision":6}""")
+        } When { post(path) } Then { statusCode(201) } Extract { path("id") }
+        val uuid = java.util.UUID.fromString(id)
+        fun failure(rule: String, at: String) = Pair(
+            listOf(com.openbank.finrep.domain.model.ValidationFailure(rule, "blocked")),
+            java.time.Instant.parse(at),
+        )
+        val draft = requireNotNull(onVertx { repository.findById(uuid) })
+        val (first, firstAt) = failure("FIRST", "2026-10-01T08:00:00Z")
+        val firstFailure = draft.validationFailed(first, "operator", firstAt)
+        assertThat(onVertx { repository.transition(draft, firstFailure) }).isTrue()
+
+        val stale = requireNotNull(onVertx { repository.findById(uuid) })
+        val (second, secondAt) = failure("SECOND", "2026-10-01T08:05:00Z")
+        val newer = stale.validationFailed(second, "operator", secondAt)
+        assertThat(onVertx { repository.transition(stale, newer) }).isTrue()
+        val (late, lateAt) = failure("LATE", "2026-10-01T08:06:00Z")
+        val lateFailure = stale.validationFailed(late, "operator", lateAt)
+        assertThat(onVertx { repository.transition(stale, lateFailure) }).isFalse()
+
+        assertThat(
+            count(
+                "select count(*) from finrep_submission where id = '$id'::uuid " +
+                    "and validation_failures like '%SECOND%'",
+            ),
         ).isEqualTo(1)
     }
 
@@ -196,6 +236,7 @@ class SupervisorySubmissionConcurrencyIT {
             body("""{"templateId":"$templateId","referencePeriod":"2026-09-30","revision":1}""")
         } When { post(path) } Then { statusCode(201) } Extract { path("id") }
         Given { this } When { post("$path/$id/package") } Then { statusCode(200) }
+        SecondPersonApproval.approve(id)
         Given { this } When { post("$path/$id/submit") } Then { statusCode(200) }
         return id
     }

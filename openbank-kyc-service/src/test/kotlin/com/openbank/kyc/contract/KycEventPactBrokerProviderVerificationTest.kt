@@ -16,6 +16,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.kyc.domain.model.KycCase
 import com.openbank.kyc.domain.model.KycCaseStatus
+import com.openbank.kyc.domain.model.KycDecisionOrigin
 import com.openbank.kyc.domain.model.KycEvents
 import com.openbank.kyc.domain.model.RiskLevel
 import org.junit.jupiter.api.BeforeEach
@@ -89,8 +90,8 @@ class KycEventPactBrokerProviderVerificationTest {
         val built = when (eventType) {
             "KYC_CASE_OPENED" -> KycEvents.caseOpened(case, now)
             "KYC_CASE_STATUS_CHANGED" -> KycEvents.caseStatusChanged(case, now)
-            "KYC_CASE_APPROVED" -> KycEvents.caseApproved(case, now)
-            "KYC_CASE_REJECTED" -> KycEvents.caseRejected(case, now)
+            "KYC_CASE_APPROVED" -> KycEvents.caseApproved(case, now, KycDecisionOrigin.AUTHENTICATED_REVIEWER)
+            "KYC_CASE_REJECTED" -> KycEvents.caseRejected(case, now, KycDecisionOrigin.AUTHENTICATED_REVIEWER)
             else -> error("no KycEvents builder for $eventType")
         }
         return objectMapper.writeValueAsString(built.envelope)

@@ -54,7 +54,7 @@ to a beneficiary — a primary fraud target.
 | **T**ampering | An older rail ignores new release metadata and executes an approval without the original-key guard | Mode-bound Edge releases use a dedicated route with a mandatory digest and verified workload identity. Older provider versions lack this writer. The route shares the existing atomic payment and outbox transaction. |
 | **T**ampering / **I**nfo disclosure | An ordinary payment uses an approval UUID as its rail key and is mistaken for a released approval | Named customer-edge supplies the rail key, debit account, customer scope and original submission digest. PostgreSQL matches all four. FOUND echoes the stored digest so an older provider's response without proof remains inconclusive. Ordinary direct lookup requires a null digest. |
 | **T**ampering / **E**oP | Forged, replayed or reordered delegated reservation snapshot authorizes a payment | The default-OFF Kafka consumer accepts the exact version-1 envelope and complete immutable tuple only. A domain-separated SHA-256 binds the raw Idempotency-Key without retaining it. PostgreSQL stores the monotonic reservation revision; same/stale revisions are idempotent, contradictory tuples fail to DLQ, and cross-pod timestamps never override the version. Source timestamps are truncated to PostgreSQL's microsecond precision before both persistence and comparison, so a nanosecond-bearing first delivery/redelivery cannot become a false contradiction. The create transaction locks PENDING and revalidates grantee, grantor/debit owner, account, amount, currency, operation, delegation and key hash before atomically inserting payment+created outbox and moving to BOUND. |
-| **T**ampering / **E**oP | A delegated request names the reserved account id but supplies another debtor account number/bank code, or the account has moved to another owner | Before any payment/outbox/workflow side effect, the default-OFF use-case rebuilds the canonical Czech IBAN from the normalized debtor coordinates, requires account-service to resolve it to the exact reserved resource id, and independently requires that id's owner to equal the reservation grantor. A different resolved id/owner is a permanent tuple mismatch; a null result (404 and outage are intentionally indistinguishable in the existing narrow port) is retryable `AccountAuthorityUnavailable`, never authorization. The repository still locks and revalidates the tuple in the create transaction. |
+| **T**ampering / **E**oP | A delegated request names the reserved account id but supplies another debtor account number/bank code, or the account has moved to another owner | Before any payment/outbox/workflow side effect, the default-OFF use-case rebuilds the canonical Czech IBAN from the normalized debtor coordinates, requires account-service to resolve it to the exact reserved resource id, and independently requires that id's owner to equal the reservation grantor. A different resolved id/owner is a permanent tuple mismatch; an unresolved result (404 and outage are deliberately treated alike here) is retryable `AccountAuthorityUnavailable`, never authorization. The repository still locks and revalidates the tuple in the create transaction. |
 | **T**ampering / **R**epudiation | Create races an absence finalizer, or a future code path inserts a standalone payment against PENDING and later releases its reservation | Pessimistic row lock plus deferred two-way FKs serialize the race. The inverse link is composite `(reservation_id,payment_id)`, backed by a non-partial unique target, so PENDING+NULL cannot authorize any delegated payment and only the exact BOUND pair can commit; owner rows pass via `MATCH SIMPLE` NULL reservation. Exactly BOUND+payment+created outbox or permanent FINALIZED_ABSENT+absence outbox can commit; failures roll back the entire transaction. Tombstones are retained and delayed RESERVED cannot reopen them. No HTTP callback and no blind delegation TTL release exists. |
 | **I**nfo disclosure | Indefinitely compacted state retains caller-controlled Idempotency-Key text | Only lowercase domain-separated SHA-256 is published and persisted (`openbank.delegation.spend-reservation.idempotency-key.v1`, NUL delimiter, raw UTF-8 key). The callback also carries only this digest. |
 | **R**epudiation | Customer/operator denies initiating | AuditEvent + SCA evidence + correlation id |
@@ -68,24 +68,66 @@ to a beneficiary — a primary fraud target.
 `PATCH /status` (`domestic-payment.transitionStatus`) is a money-path action OPA (`rest.rego`)
 flags `four_eyes_required`. New endpoint `PATCH /api/v1/domestic-payments/approvals/{id}` lets a
 DIFFERENT operator decide the resulting `PendingApproval`; the maker retries `PATCH /status` with
-an `X-Approval-Id` header. **`authz.four-eyes.enforce` stays `false` in this PR** — the
-`ApprovalStore`/endpoint are wired and tested, but blocking is a deliberate follow-up flip,
-not bundled here (see ADR-0155).
+an `X-Approval-Id` header. It is the only action of this service that the policy flags; payment
+creation is not gated by this mechanism.
+
+**State today.** `authz.four-eyes.enforce` is `false`: the code default, and the deployed manifest
+sets `AUTHZ_ENFORCE=true` but no `AUTHZ_FOUR_EYES_ENFORCE` (a dated exception in `rules.yaml:
+four_eyes_enforcement`). A flagged request is therefore counted and executed without a second
+approver, and no approval record is created. Everything below describes what applies once
+enforcement is switched on (see ADR-0155).
+
+**Two stores, one selected when the image is built** (`openbank.approval.store`):
+
+| | `redis` (default, every deployed image) | `postgres` (dormant pilot, #16917) |
+|---|---|---|
+| Record | Redis hash, shared libs-runtime store | Row in `domestic_operator_approvals` (V26, created with either store and empty under `redis`) |
+| Expiry | 24 h pending; a decision starts a new 24 h | 24 h from creation, kept through the decision; checked on every read, decision and claim |
+| Removal | Redis TTL | Scheduled purge one day after expiry: each replica deletes at most 500 rows a minute |
+| Transitions | Lua scripts | Row lock (`PESSIMISTIC_WRITE`) in one transaction |
+| Restart or failover | As durable as the Redis instance | As durable as the payments database |
+
+Neither store is a permanent audit trail.
 
 | STRIDE | Threat | Mitigation |
 |---|---|---|
 | **S**poofing | A caller other than an operator decides an approval | `@RolesAllowed("ROLE_OPERATOR","ROLE_ADMIN","ROLE_PAYMENTS")` + OPA `@Authorize(action="domestic-payment.approval.decide")` on the decide endpoint |
-| **E**oP | The maker approves their own request (self-approval defeats maker-checker) | `ApprovalStore.decide` throws `SelfApprovalNotAllowedException` (mapped to 403) when `decidedBy == makerId` — enforced in the domain port itself, not just the REST layer, and `makerId`/`decidedBy` both resolve via the same `.principal.name` extraction (interceptor vs. `SecurityIdentity`) so the comparison can't silently mismatch for the same real person |
-| **T**ampering | A stale, mismatched, or already-consumed `X-Approval-Id` is replayed to unlock a different request | `AuthorizeInterceptor` requires the approval's `action` + `resourceId` + `makerId` to match the CURRENT request exactly, `status == APPROVED`, and marks it `EXECUTED` (one-time use) on success; any mismatch re-issues a fresh pending approval instead of proceeding |
-| **R**epudiation | No record of who approved a gated transition | `PendingApproval.decidedBy` + `decidedAt` recorded in the approval record itself (Redis, TTL-bounded — see ADR-0155 Negative consequences: not yet a permanent audit trail) |
-| **I**nfo disclosure | Approval id enumeration reveals payment/action metadata to an unauthorized caller | `find`/`decide` require the caller to already hold a valid, role-gated session; the id itself is a random UUID (`RedisApprovalStore`, not sequential) |
-| **I**nfo disclosure | (issue #5679) `GET /api/v1/domestic-payments/approvals` lists every pending four-eyes request with its `makerId` and age | Role-gated `ROLE_OPERATOR`/`ROLE_ADMIN`/`ROLE_PAYMENTS` + `@Authorize(action = "domestic-payment.approval.read")`; the payload carries approval metadata only — the action name, the resource id and who asked — never payment/account details, which stay behind the existing read-role gate (I1 above). Limit clamped to 200 — an unbounded query parameter over a Redis scan is a trivially reachable amplification. Deliberately NOT filtered to exclude the caller's own requests: hiding a maker's request from them would not stop them attempting it (the guard is in `RedisApprovalStore.decide`, server-side) and would only make the queue lie about its own depth |
-| **D**oS | Flooding `PATCH /status` to exhaust Redis with pending approvals | Bounded by the same rate-limit/idempotency controls as the gated endpoint itself; each `PendingApproval` is TTL-bounded (86400s) so abandoned records expire |
+| **E**oP | The maker approves their own request (self-approval defeats maker-checker) | `ApprovalStore.decide` throws `SelfApprovalNotAllowedException` (mapped to 403) when `decidedBy == makerId` — enforced in the domain port itself, not just the REST layer, and `makerId`/`decidedBy` both resolve via the same `.principal.name` extraction (interceptor vs. `SecurityIdentity`) so the comparison can't silently mismatch for the same real person. With the `postgres` store a table CHECK also refuses any decided row whose `decided_by` equals `maker_id`, so a write that bypasses the store cannot record one |
+| **T**ampering | A stale, mismatched, or already-consumed `X-Approval-Id` is replayed to unlock a different request | `AuthorizeInterceptor` requires the approval's `action` + `resourceId` + `makerId` + request fingerprint to match the CURRENT request exactly, `status == APPROVED`, and marks it `EXECUTED` (one-time use) before the handler runs; any mismatch leaves the approval unconsumed and re-issues a fresh pending approval instead of proceeding. The fingerprint is a SHA-256 over the intercepted method and the canonical JSON of every business argument (`ApprovalRequestBindings`), here the payment id, target status, reject reason and reject detail, so an approval to cancel cannot be spent on another transition. An approval without a fingerprint never satisfies a request |
+| **T**ampering | Two operators decide the same request at once, or the maker sends the approved request twice in parallel | Decision and claim are each one atomic transition: exactly one caller succeeds, the other gets 409 or, if it arrives after the claim, is paused again. In the `postgres` store the status check and the write happen under the row lock |
+| **T**ampering / **A**vailability | The process dies after the approval is marked `EXECUTED` and before the status change commits: the approval is spent and nothing happened | Accepted window, see *Claim before effect* below |
+| **R**epudiation | No record of who approved a gated transition | `PendingApproval.decidedBy` + `decidedAt` recorded in the approval record itself. Bounded in both stores and not a permanent audit trail (ADR-0155 Negative consequences): `redis` drops it by TTL, `postgres` deletes it one day after expiry, about two days after creation. The `domestic.payment.status-changed` event names neither the approval nor the checker, so once the record is gone the checker cannot be recovered from this service. The outbox row keeps the approval id in a column that is never published, until outbox retention deletes it |
+| **I**nfo disclosure | Approval id enumeration reveals payment/action metadata to an unauthorized caller | `find`/`decide` require the caller to already hold a valid, role-gated session; the id itself is a UUID, random in `RedisApprovalStore` and time-ordered in the `postgres` store. The latter is easier to narrow down, so the role gate and the OPA check on every call are the control, not the id |
+| **I**nfo disclosure | The `postgres` store puts operator ids and the request summary at rest in the payments database, its replicas and backups | The summary is capped at 1024 characters and redacts credential-like fields only, so a free-text reject detail is stored as typed. Live rows go with the purge; copies in backups last as long as the backup |
+| **I**nfo disclosure | (issue #5679) `GET /api/v1/domestic-payments/approvals` lists every pending four-eyes request with its `makerId` and age | Role-gated `ROLE_OPERATOR`/`ROLE_ADMIN`/`ROLE_PAYMENTS` + `@Authorize(action = "domestic-payment.approval.read")`; the payload carries approval metadata only — the action name, the resource id and who asked — never payment/account details, which stay behind the existing read-role gate (I1 above). Limit clamped to 200 — an unbounded query parameter over a Redis scan is a trivially reachable amplification. Deliberately NOT filtered to exclude the caller's own requests: hiding a maker's request from them would not stop them attempting it (the guard is in the store's `decide`, server-side) and would only make the queue lie about its own depth |
+| **D**oS | Flooding `PATCH /status` to exhaust the store with pending approvals | One maker may hold 20 unexpired pending approvals per action (`openbank.approval.max-pending-per-maker-action`); further requests are refused. The `postgres` store counts under a per-maker advisory lock, so parallel requests cannot exceed it. The rate limit of the gated endpoint also applies, and each `PendingApproval` is bounded to 86400s so abandoned records expire |
 
-**DFD update:** adds `Operator (checker) → GET /api/v1/domestic-payments/approvals → Redis
-(approval:*)` and `Operator (checker) → PATCH /api/v1/domestic-payments/approvals/{id} → Redis
-(approval:*)` alongside the existing `PATCH /status` edge; the maker's retry reuses the existing
-DFD edge.
+**Claim before effect.** The interceptor commits `EXECUTED` in its own transaction, then the handler
+writes the payment and its outbox row in a second one. The order is deliberate: the reverse could
+execute a request twice, this one can only lose it. A crash in between, or a refusal by the handler
+after the claim (unknown payment, transition not allowed), leaves a spent approval with no status
+change. Both stores have this window.
+
+- **Effect on the maker.** A retry with the spent id does not execute. It is paused again and returns a
+  new pending approval, which a checker has to approve. That is the whole remedy; a spent approval
+  must never be set back to `APPROVED`.
+- **Detection, `postgres` only.** The read-only query
+  `openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql`
+  lists claims older than five minutes that no status change names. The transaction that changes the
+  status also writes the spent approval's id to `domestic_payment_outbox.consumed_approval_id`, so the
+  match is exact: neither the maker's replacement nor a transition by the payment workflow hides a
+  lost claim. The column is null for a change made without an approval and is not in the event.
+- **Residual risk.** Detection is manual and time-limited. No schedule or alert runs the query, and
+  the purge deletes a claim about two days after the approval was created; a loss nobody looked for
+  by then leaves no trace. **This limit must be resolved, with a scheduled check that raises an alert,
+  before the `postgres` store becomes the default.** With `redis` there is no query: the maker's
+  failed or unanswered request is the only signal.
+
+**DFD update:** adds `Operator (checker) → GET /api/v1/domestic-payments/approvals → approval store`
+and `Operator (checker) → PATCH /api/v1/domestic-payments/approvals/{id} → approval store`
+alongside the existing `PATCH /status` edge; the maker's retry reuses the existing DFD edge. The
+approval store is Redis (`approval-v2:*`) or, in a `postgres` build, the `domestic_operator_approvals`
+table of the existing payments database: no new network edge or credential.
 **Risk class:** integrity (segregation of duties) + confidentiality (approval record scope).
 **Rollback:** `authz.four-eyes.enforce=false` (default) — the endpoint and store exist but do
 not change any existing request's outcome until explicitly flipped.
@@ -157,12 +199,26 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
   `openbank_domestic_payments_non_terminal{status="HELD"}` at 0: the previous image has no HELD status
   and does not poll the admission queue.
 - SCA (sca-service) must gate customer-initiated transfers.
-- **Four-eyes `PendingApproval` records are TTL-bounded (Redis), not a permanent audit
-  trail** (ADR-0155) — a durable-audit requirement for "who approved what, forever" would
-  need an additional store; not implemented in this PR.
+- **Four-eyes `PendingApproval` records are bounded, not a permanent audit trail** (ADR-0155):
+  by TTL in Redis, by a purge one day after expiry in the `postgres` store. A requirement for
+  "who approved what, forever" needs an additional store; none is implemented.
+- **A four-eyes approval can be spent without effect** by a crash between claim and status change
+  (§4a, *Claim before effect*). Accepted while the `postgres` store is a dormant pilot: it fails safe
+  and the remedy is a new approval. A scheduled check with an alert is a precondition for making that
+  store the default, because the evidence is purged after about two days.
+- **Restart and failover of the `postgres` approval store are not proven in CI.** The harness
+  `approval_restart_e2e.py` is run by hand; CI covers the store's transitions on real PostgreSQL only.
 
 ## 6. Change log
 
+- **2026-12-18** — **PostgreSQL four-eyes approval store, dormant (#16917, #19204).** Adds the
+  `domestic_operator_approvals` table (V26) and a store selected when the image is built with
+  `openbank.approval.store=postgres`; the default stays `redis` and enforcement stays off, so no
+  deployed behavior changes. §4a now covers both stores: expiry, retention, request binding,
+  self-approval refused in code and by a table CHECK, and the accepted window between claim and
+  effect with its reconciliation query. The outbox gains a nullable, unpublished column naming the
+  approval a status change spent. New data at rest: operator ids and request summaries, for
+  about two days. Rollback: build with `redis` after draining approvals; keep the table.
 - **2026-12-03** — **Agent-origin reference on payments (ADR-0400 D7).** `initiationOrigin`
   (channel `MCP_PROPOSAL`, proposal id, MCP client id, mandate id + revision) is accepted on create
   only from the verified customer-edge workload (anyone else: 403, nothing written), stored in five
@@ -1186,7 +1242,7 @@ not prove the account is issuable.
   and its audit detail reads "rejected before transmission". The scheme-dispatch marker the
   activity claims before calling the adapter is cleared again, so `scheme_dispatched_at` never
   claims a dispatch that did not happen. It is neither held as an ambiguous
-  dispatch nor re-driven forever. The settlement lookup skips such a creditor (booking debit-only).
+  dispatch nor re-driven forever. The settlement lookup skips such a creditor (since 2026-12-19 it books nothing; see #19345 below).
   The confirmation shows `number/bankCode` as entered instead of making up an IBAN.
 - **Spoofing / input validation:** an invalid account gets a 400 `VALIDATION_ERROR` naming the field
   at the REST edge, before the Idempotency-Key is bound or anything persists.
@@ -1256,3 +1312,76 @@ response fields the check relies on.
 **Residual risk.** The balance is a point-in-time read. Another debit can consume funds between
 this read and scheme submission. Binding funds across that interval requires the reservation
 step in ADR-0374.
+
+## 2026-12-17 — Retire the redundant NGINX public API ingress path
+
+The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `domestic-payment`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
+
+Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
+
+- **Denial of service / tampering:** after a timeout or a late answer from another service, an
+  admission or payment activity could resume off its Vert.x context, and the write that followed was
+  refused. A control that outlived the admission budget then left the payment `RECEIVED` instead of
+  `HELD`. Continuations now return to the context, so the fail-closed hold is written by that attempt.
+- **Tampering:** a cancelled creditor-account lookup during settlement is rethrown. It was read as an
+  unresolved account, which books the debit without crediting an in-house payee.
+- Unchanged: a cancellation after the scheme call was made is still an ambiguous dispatch. The
+  dispatch marker stays and the payment is not submitted again. No new caller, endpoint or privilege.
+
+## 2026-12-19 — An in-house transfer is never booked without its payee (#19345)
+
+- **Tampering / repudiation:** settlement read every failed payee lookup as "unresolved" and booked the
+  debit alone. The payer was debited, the payee was not credited, and the payment read `SETTLED`. The
+  idempotency key `domestic-settlement-<paymentId>` made that booking permanent. The lookup now answers
+  found, not found (only a 404 with account-service's code `ACCOUNT_NOT_FOUND`) or unavailable (everything else). For `OWN_ACCOUNTS`
+  and `INTERNAL_CLIENT`, only *found* leads to a booking request. The other answers, and coordinates that
+  denote no issuable account, throw `SettlementUnavailableException` before transaction-service is called.
+- **Decision:** debit-only for an unresolved payee came with #2682 as a fallback that "never blocks
+  settlement". No ADR requires it. A delayed payment is visible and recoverable; a one-sided booking that
+  reads `SETTLED` is neither.
+- **Denial of service:** an account-service outage now delays in-house settlement. The settlement activity
+  retries for 7 days, at most 5 minutes apart. `openbank_payment_unsettled_total` counts the refusals as
+  `payee-lookup-unavailable` and `payee-unresolved`, and `DomesticPaymentBookingUnsettled` pages after 1h.
+- **Tampering / denial of service:** a customer can enter an unknown own-bank account with a valid checksum.
+  Found only at settlement, it would leave a booking clock that nothing closes and a critical alert that
+  fires or is silenced, hiding later unbooked debits. `submitScheme` therefore asks for the payee first. If
+  account-service does not hold the account, or on coordinates that denote no issuable account, it rejects the payment with
+  `INVALID_ACCOUNT_NUMBER`: nothing is submitted, no dispatch marker is claimed, no clock opens, and the
+  customer is told as for any invalid account number. A payment that already carries the marker may have
+  been sent and is never rejected by this check.
+- **Tampering (race):** a reset or second run can work on the same payment. The rejection commits only while
+  the dispatch marker is null, decided under the row lock, and the dispatch claim requires `VALIDATED`. So a
+  claimed payment is not rejected as unsent, and a rejected one is not sent.
+- **Outage:** no answer is never a rejection. The payment goes on to the scheme and settlement refuses to
+  book until the payee is known. Failing the activity instead would strand it: `submitScheme` gets three
+  attempts within seconds and nothing re-drives a `VALIDATED` payment.
+- **Information disclosure:** the rejection tells the payer that the account number was not accepted, so a
+  payment can probe whether an own-bank number exists. It takes an authenticated, screened payment each
+  time, and the reason and detail are those already used for an invalid account number.
+- **Residual risk:** an account that disappears between the two lookups, or that could not be looked up the
+  first time and turns out not to exist, is refused at settlement. The payment stays `SENT_TO_CLEARING` until
+  an operator rejects it, and its booking clock stays open after that, because this rail has no waiver.
+  Nothing is held for it meanwhile, so the payer can spend the money and a later booking can fail on cover.
+  After 7 days the workflow fails and needs the reset in runbook 0032.
+- **Spoofing / denial of service:** a 404 from a wrong route, a gateway or an ownership refusal must not reject
+  valid payments. Without the code `ACCOUNT_NOT_FOUND` it counts as no answer.
+- **Residual risk:** this client has no consumer contract of its own for the IBAN lookup, so no contract test
+  guards that route or the code. If account-service changed the code, nothing would be rejected before
+  submission, and an unknown payee would be held at settlement as `payee-lookup-unavailable`.
+- **Residual risk:** the lookup says that an account exists, not that it may be credited. A closed or frozen
+  payee account counts as found, and neither transaction-service nor the ledger refuses the credit.
+- **Residual risk:** an operator's rejection does not cancel a booking in flight, so money can move on a
+  `REJECTED` payment. Pods of the older version book debit-only until the rollout is complete. Runbook 0032
+  has the second check for the first case and a read-only query for the second.
+- A payment already booked one-sided under its key is not repaired: if it is presented again, the replayed
+  transaction no longer matches the request and is refused as a mismatch.
+- Unchanged: external transfers, the classification lookups, and the debtor checks that use the same lookup.
+  No new caller, endpoint, credential or privilege.
+
+Tests: `DomesticTransactionClientWorkerThreadIT` drives the real account-service and transaction-service
+clients through 401, 429, 500, 503, malformed answers, a dropped connection, a timeout, 404 and recovery.
+`SettlementAdapterTest` covers both in-house scopes and the counted outcomes. `SubmitSchemePayeeCheckTest`
+covers the check before submission, and `PaymentAdmissionJourneyIT` reads its columns from the real database.
+`DomesticBookingClockIT` runs the claim and the rejection in both orders against the real database.

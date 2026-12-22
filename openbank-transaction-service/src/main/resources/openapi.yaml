@@ -25,7 +25,13 @@ info:
   # Also additive: TransactionPage.pagination now declares the fields the server actually sends
   # (limit, hasNextPage, previousCursor, totalCount - libs `PageInfo`); `hasMore`, which the server
   # never sent, is kept and labelled. No path, parameter or status code changes.
-  version: 1.25.0
+  # 1.26.1 -> 1.27.0: the response field `producer` of the record-only operation and the field `code` of
+  # its error body are deliberately opened: `enum` becomes a plain string with `x-extensible-enum`. No
+  # served value changes, but oasdiff and generated clients do see the change (an enum becomes a string).
+  # 1.27.0 -> 1.28.0: additive: `factoring` joins the record-only producers, and the CREDIT and DEBIT
+  # types it alone may record join the request enum. Factoring may also get a 503 `SERVICE_UNAVAILABLE`. No
+  # existing value or route changes.
+  version: 1.28.0
   description: BIAN-aligned transaction history, search and retrieval.
   license:
     name: Apache-2.0
@@ -103,9 +109,10 @@ paths:
       operationId: initiateSyntheticTransfer
       summary: Initiate the customer-edge synthetic own-account transfer
       description: >-
-        Requires the verified customer-edge workload and a trusted synthetic origin. The service
-        derives the transfer direction and a fixed CZK 0.01 amount. The required Idempotency-Key
-        must match the verified fixture party, bank date and direction.
+        Requires the verified customer-edge workload and a trusted synthetic origin. The
+        method-scoped origin relay is disabled unless openbank.synthetic-transfer.relay-enabled is
+        true. The service derives the transfer direction and a fixed CZK 0.01 amount. The required
+        Idempotency-Key must match the verified fixture party, bank date and direction.
       parameters:
         - name: Idempotency-Key
           in: header
@@ -374,11 +381,15 @@ paths:
       description: >-
         Record-only: creates a COMPLETED transaction for a customer-pocket journal the caller
         already posted, and posts nothing. Reserved for the named producer machine identities
-        (interest, billing; OPA action `transaction.record`; settlement is deferred to #17837); the producer is derived from the
+        (interest, billing, factoring; OPA action `transaction.record`; settlement is deferred to #17837); the producer is derived from the
         verified client id, never from the body. The journal is read back from ledger-service
         (`GET /api/v1/journals/{journalId}`) and must be POSTED, posted by this producer (ledger
         `origin.submitter`; a journal with no origin is accepted and counted until
-        `openbank.transaction.record-only.require-journal-origin` is true), carry the same `transactionId`,
+        `openbank.transaction.record-only.require-journal-origin` is true; factoring is synthetic-only, so
+        its journal must always have an origin, else 422 `RECORD_ONLY_JOURNAL_NOT_OWNED`, and be marked
+        synthetic by the ledger, else 422 `RECORD_ONLY_LEDGER_MISMATCH`, its `accountId` and `type` must be a
+        configured pair and `type` must equal `side`, else 422 `RECORD_ONLY_TYPE_NOT_ALLOWED`; while no valid
+        pair is configured, a new factoring record is 503 `SERVICE_UNAVAILABLE`), carry the same `transactionId`,
         and have a line whose `subAccountId`, `side`, `amount` and `currencyCode` equal the
         request. Booking and value date are taken from the journal. Idempotent on the composite
         (producer, `transactionId`), the producer being the authenticated machine identity (a
@@ -426,7 +437,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/RecordOnlyRefusal'
         '503':
-          description: Journal not found or not yet posted, or ledger unavailable (retryable)
+          description: Journal not found or not yet posted, ledger unavailable, or the producer is not configured (retryable)
           headers:
             Retry-After:
               schema:
@@ -1107,8 +1118,8 @@ components:
           type: string
         type:
           type: string
-          enum: [INTEREST, FEE, REVERSAL]
-          description: Bound per producer (interest INTEREST; billing FEE, REVERSAL); any other is 422 RECORD_ONLY_TYPE_NOT_ALLOWED.
+          enum: [INTEREST, FEE, REVERSAL, CREDIT, DEBIT]
+          description: Bound per producer (interest INTEREST; billing FEE, REVERSAL; factoring CREDIT, DEBIT); any other is 422 RECORD_ONLY_TYPE_NOT_ALLOWED.
         description:
           type: string
           description: Customer-facing description, supplied by the producer.
@@ -1147,7 +1158,11 @@ components:
           format: date
         producer:
           type: string
-          enum: [interest, billing]
+          description: >-
+            The producer that recorded the transaction, always the authenticated caller itself. Open
+            vocabulary: new producers may be added without a new API major, so a client must accept a
+            value that is not listed here.
+          x-extensible-enum: [interest, billing, factoring]
         journalId:
           type: string
           format: uuid
@@ -1157,7 +1172,11 @@ components:
       properties:
         code:
           type: string
-          enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH, RECORD_ONLY_TYPE_NOT_ALLOWED, RECORD_ONLY_JOURNAL_NOT_OWNED]
+          description: >-
+            Open vocabulary: new codes may be added without a new API major. For a code that is not listed
+            here, a client must decide by the HTTP status and `retryable`. The list holds this operation's own
+            codes; a factoring record without a valid configured pair gets the shared `SERVICE_UNAVAILABLE`.
+          x-extensible-enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH, RECORD_ONLY_TYPE_NOT_ALLOWED, RECORD_ONLY_JOURNAL_NOT_OWNED]
         status:
           type: integer
         retryable:
@@ -1220,6 +1239,16 @@ components:
       properties:
         sourceBookingContext: { $ref: '#/components/schemas/BookingContext' }
         targetBookingContext: { $ref: '#/components/schemas/BookingContext' }
+        exchangeLegs:
+          type: array
+          description: The two customer-pocket postings for a same-account currency exchange.
+          items:
+            type: object
+            required: [currencyCode, amount, direction]
+            properties:
+              currencyCode: { type: string }
+              amount: { type: number }
+              direction: { type: string, enum: [DBIT, CRDT] }
         id:
           type: string
           format: uuid

@@ -92,9 +92,11 @@ data class DeviceApprovalDecision(
  *
  * An [ScaPurpose.APPROVAL] or [ScaPurpose.MCP_CLIENT_CONNECT] challenge signs its own canonical
  * form instead — see [approvalLinkingPayload]. No challenge of any other purpose ever carries
- * approval fields, so every payload that existed before keeps its bytes.
+ * approval fields, so every payload that existed before keeps its bytes. An
+ * [ScaPurpose.DEVICE_REVOCATION] challenge likewise has its own form, [deviceRevocationPayload].
  */
 fun ScaChallenge.dynamicLinkingPayload(decision: DeviceDecisionType): ByteArray {
+    if (purpose == ScaPurpose.DEVICE_REVOCATION) return deviceRevocationPayload(decision)
     if (purpose in REQUEST_LINKED_PURPOSES) return approvalLinkingPayload(decision)
     val dl = dynamicLinkingData
     val segments = listOf(
@@ -152,6 +154,20 @@ fun ScaChallenge.approvalLinkingPayload(decision: DeviceDecisionType): ByteArray
     }
     return segments.joinToString("|").toByteArray(Charsets.UTF_8)
 }
+
+/**
+ * The bytes a device signs to approve revoking one enrolled device (#19204):
+ *
+ * ```
+ * <challengeId>|<decision>|DEVICE_REVOCATION|<deviceId>
+ * ```
+ *
+ * `deviceId` is the id of the device being REVOKED (the `id` of the device listing, not a credential
+ * id) as a lower-case UUID, the only form [UUID.toString] produces.
+ */
+fun ScaChallenge.deviceRevocationPayload(decision: DeviceDecisionType): ByteArray =
+    listOf(id.toString(), decision.name, purpose.name, dynamicLinkingData?.deviceId?.toString().orEmpty())
+        .joinToString("|").toByteArray(Charsets.UTF_8)
 
 /** Purposes whose device signature is the request-linked canonical form of [approvalLinkingPayload]. */
 val REQUEST_LINKED_PURPOSES: Set<ScaPurpose> = setOf(ScaPurpose.APPROVAL, ScaPurpose.MCP_CLIENT_CONNECT)

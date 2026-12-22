@@ -13,7 +13,9 @@
 ./gradlew detekt ktlintCheck koverVerify build
 ```
 
-Build image je host-side fast-jar (`-Dquarkus.package.jar.type=fast-jar`); runtime stage COPYuje `quarkus-app/`. Generický build: `openbank-infra/scripts/build-push-service.sh interest-service`.
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
+Build image je host-side fast-jar (`-Dquarkus.package.jar.type=fast-jar`); Dockerfile.deploy COPYuje `quarkus-app/` na golden runtime. Generický build: `openbank-infra/scripts/build-push-service.sh interest-service`.
 
 ## Endpointy & porty
 
@@ -53,6 +55,24 @@ Naplánované úlohy (konfigurační klíče pod `openbank.interest`):
 Placeholder tajemství jsou jen pro dev; produkce musí injektovat reálné hodnoty přes Vault (ADR-0017).
 
 Všechna odchozí volání mezi službami (ledger, transaction-service, account-service, party-service a od #8481 i čtení produktového katalogu) se autentizují pojmenovaným oidc-clientem `ledger`: Keycloak klient `openbank-interest` s vlastním secretem `OIDC_LEDGER_CLIENT_SECRET`, nikdy sdílený principal `openbank-services`. Čtení produktového katalogu má pro `service-account-openbank-interest` v `account_rest_ext.rego` oprávnění `catalog.read` (pouze publikovaná verze); sdílený klient s `OIDC_CLIENT_SECRET` zůstává nakonfigurovaný jako výchozí, ale žádný rest-client jej nevybírá.
+
+### Odpovědi autentizace při čtení událostí katalogu
+
+Interest vystavuje metriku `openbank_interest_catalog_cursor_auth_responses_total` na
+provozním endpointu `/q/metrics` (port 8085). Čítač zaznamenává přijaté odpovědi HTTP
+`401` a `403` na `GET /api/v2/events` s pevným štítkem `status="401"` nebo `status="403"`.
+Použijte sběr metrik služby Interest a porovnejte přírůstek podle stavu za stejné
+období jako selhání plánovače snímků katalogu. Porovnává se konec cesty požadavku, takže
+se započítá i základní URL s předponou cesty.
+
+Obě řady se registrují při startu a na čerstvém podu mají hodnotu `0`. Alertujte na jejich
+růst, například
+`increase(openbank_interest_catalog_cursor_auth_responses_total{status=~"401|403"}[15m]) > 0`,
+nikdy na chybějící řadu: chybějící řada znamená nedostupný sběr metrik, ne přijatý token.
+
+Chyby před odesláním požadavku, například při získávání tokenu, se nezapočítávají.
+Přijatý stav dokládá odpověď na tento požadavek. Příčinu v IAM ani úspěšnou
+synchronizaci katalogu z něj nelze určit.
 
 ## Health checky
 
@@ -169,7 +189,7 @@ Automaticky vystaveno v `/api/v1/info` (z `libs.versions.toml`):
 |---|---|
 | Kotlin | 2.x (platformový pin) |
 | Quarkus | 3.x LTS |
-| JDK runtime | dle platformy (Temurin) |
+| JDK runtime | 25 (Temurin jlink na openbank-golden-runtime) |
 | PostgreSQL | 16 (reaktivní `pg-client` + JDBC pro Flyway) |
 | Kafka client | SmallRye Reactive Messaging |
 
@@ -232,6 +252,10 @@ Před logováním opakovaných pokusů se u výjimek nejistého dokončení zach
 Porovnává se bit po bitu a bez tolerance: denní časové rozlišení ve scale 6 proti `Post` časového rozlišení z IR a HRUBÁ kapitalizace ve scale měny proti `Post` kapitalizace z IR. Srážková daň (ADR-0033) se neporovnává, protože IR v1 pro ni nemá konstrukci. Tyto případy se nikdy neporovnávají a počítají se jako `rule_unmapped`: časové rozlišení podle individuální sazby operátora místo připnuté sazby, TIERED IR s více než jedním pásmem (původní cesta uplatní jednu sazbu na celý zůstatek) a věrnostní bonus. Účet bez připnutí (sazba spravovaná operátorem) se počítá jako `no_ir` s výsledkem `NO_PIN`.
 
 Ověření podpisu nastavuje `openbank.interest.product-shadow.verification.mode`: `disabled` (výchozí; nic se neporovná a každý vstup s IR se počítá jako `verification_disabled`), `openbao` (Transit `verify` na klíči `product-ir-publish` s rolí služby, která má jen `verify`) nebo `hmac` (pouze dev a test; produkční spuštění s ním odmítne nastartovat). V režimu `openbao` se klient přihlašuje kubernetes-auth rolí `interest-ir-verify` (ServiceAccount `interest/interest-service`) a volá TLS listener OpenBao `https://openbao.vault.svc:8203`, přičemž důvěřuje jen privátní CA v připojeném `ca.crt` (`openbank.interest.product-shadow.verification.openbao.ca-file`). Zřízení: runbook 0027, *Product IR signing*. Každý `Post` z IR se před porovnáním kontroluje na zachování peněz. Metriky jsou sdílené řady `openbank_product_shadow_*` s `consumer="interest"`. Alerty jsou sdílené `ProductShadowStalled`, `ProductShadowComparedNothing` a `ProductShadowDiverged`. Služba smí přejít na IR až poté, co je rozdíl nulový po celou měsíční periodu v obou scale (ADR-0352 §9–§10).
+
+ADR-0403 D5 (#18533): `openbank.interest.product-shadow.verification.accepted-key-ids` vyjmenuje všechny klasické klíče, kterými smí být revize podepsána (bez nastavení jen `key-id`); podpis jiným klíčem ověřením neprojde. `dual-required-key-ids` určuje značkový klíč (nový `product-ir-publish-v2` duálního formátu): revize podepsaná tímto klíčem musí nést ML-DSA-87 polovinu, která se lokálně ověří klíčem z `ml-dsa-trusted-keys` (`keyId:base64`, veřejný klíč Transit klíče OpenBao `product-ir-publish-ml-dsa`), jinak je výsledkem `verification_failed`. Bez poloviny smí projít jen klíče z `legacy-key-ids` (výchozí `product-ir-publish`); klíč v2 tam nikdy neuvádějte. Služba odmítne start v každém režimu, když přijímaný klíč (včetně `key-id`) není ani značkový, ani legacy, když je obojí, když značkový klíč nemá důvěryhodný klíč, nebo když jsou nastavené důvěryhodné klíče a žádný klíč není značkový. Jakmile je lokálně uložena duální revize produktu, pozdější revize bez poloviny je odmítnuta, i po restartu. Polovina se ukládá s lokální kopií (sloupce `ml_dsa_key_id`, `ml_dsa_signature`). Všechny tři hodnoty nastavte u každého konzumenta dřív, než product-catalog přepne na formát `dual`.
+
+**Nevracejte product-catalog z `dual` na `classical`.** Každá další revize produktu, který už duální revizi má, je pak podepsána bez poloviny a služba ji trvale a záměrně odmítá. Chybnou duální revizi nahraďte další duální. Stejně nevratné je zahození sloupců z V25 při rollbacku: lokální kopie je neměnná a čte se před katalogem, takže revize se značkovým klíčem bez uložené poloviny je odmítnuta a už se znovu nenačte.
 
 ## Zdrojové důkazy denní uzávěrky
 

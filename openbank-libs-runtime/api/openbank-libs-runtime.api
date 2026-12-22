@@ -537,6 +537,10 @@ public final class com/openbank/libs/authz/AuthorizeInterceptor {
 	public final fun setSummaryRenderer (Ljakarta/enterprise/inject/Instance;)V
 }
 
+public final class com/openbank/libs/authz/AuthorizeInterceptorKt {
+	public static final field ADMIN_ELEVATION_IDENTITY_ATTRIBUTE Ljava/lang/String;
+}
+
 public final class com/openbank/libs/authz/CustomerContext {
 	public static final field ABSENT_AZP_CONFIG_KEY Ljava/lang/String;
 	public static final field CLIENTS_CONFIG_KEY Ljava/lang/String;
@@ -1317,6 +1321,7 @@ public final class com/openbank/libs/observability/DomainMetrics {
 	public final fun kycVerdict (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun ledgerPosting (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun ledgerPostingAmount (Ljava/lang/String;Ljava/lang/String;Ljava/math/BigDecimal;)V
+	public final fun malwareScan (Ljava/lang/String;Ljava/lang/String;Ljava/time/Duration;)V
 	public final fun outboxClaimLatency (Ljava/lang/String;)Lio/micrometer/core/instrument/Timer;
 	public final fun outboxDead (Ljava/lang/String;)V
 	public final fun outboxDispatched (Ljava/lang/String;Ljava/lang/String;)V
@@ -1680,6 +1685,23 @@ public final class com/openbank/libs/persistence/outbox/TraceparentCapture {
 	public final fun parentContext (Ljava/lang/String;)Lio/opentelemetry/context/Context;
 }
 
+public final class com/openbank/libs/productrevision/ConsumerIrSignatureVerifier : com/openbank/libs/productrevision/IrSignatureVerifierPort {
+	public static final field Companion Lcom/openbank/libs/productrevision/ConsumerIrSignatureVerifier$Companion;
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Set;)V
+	public synthetic fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Set;Ljava/util/Set;)V
+	public final fun getAcceptedKeyIds ()Ljava/util/Set;
+	public final fun seedCutover (Ljava/lang/String;J)V
+	public final fun verdict (Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/IrSignature;Lcom/openbank/libs/productrevision/MlDsaIrSignature;)Lcom/openbank/libs/productrevision/DualIrVerdict;
+	public fun verify (Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/IrSignature;)Z
+}
+
+public final class com/openbank/libs/productrevision/ConsumerIrSignatureVerifier$Companion {
+	public final fun mlDsaHalf (Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/productrevision/MlDsaIrSignature;
+	public final fun parseKeyIds (Ljava/lang/String;)Ljava/util/Set;
+	public final fun parseTrustedMlDsaKeys (Ljava/lang/String;)Ljava/util/Map;
+}
+
 public final class com/openbank/libs/productrevision/DualIrSignatureVerifier {
 	public fun <init> (Lcom/openbank/libs/productrevision/IrSignatureVerifierPort;Ljava/util/Map;Ljava/util/Set;Lcom/openbank/libs/productrevision/IrMlDsaCutover;)V
 	public synthetic fun <init> (Lcom/openbank/libs/productrevision/IrSignatureVerifierPort;Ljava/util/Map;Ljava/util/Set;Lcom/openbank/libs/productrevision/IrMlDsaCutover;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1789,6 +1811,7 @@ public final class com/openbank/libs/productrevision/ObservedIrMlDsaCutover : co
 	public fun <init> ()V
 	public fun firstDualRevisionNumber (Ljava/lang/String;)Ljava/lang/Long;
 	public final fun observeDual (Lcom/openbank/libs/productrevision/RevisionIdentity;)V
+	public final fun observeDual (Ljava/lang/String;J)V
 }
 
 public final class com/openbank/libs/productrevision/OpenBaoTransitIrSigner : com/openbank/libs/productrevision/IrSignatureVerifierPort, com/openbank/libs/productrevision/IrSignerPort {
@@ -1817,6 +1840,7 @@ public final class com/openbank/libs/productrevision/PinnedRevisionLoader {
 	public synthetic fun <init> (Lcom/openbank/libs/productrevision/SignedRevisionSource;Lcom/openbank/libs/productrevision/IrSignatureVerifierPort;Lio/micrometer/core/instrument/MeterRegistry;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun cachedPins ()Ljava/util/Set;
 	public final fun load (Lcom/openbank/libs/productrevision/RevisionIdentity;)Lcom/openbank/libs/product/ir/ProductRevisionIr;
+	public final fun load (Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/SignedRevisionCopy;)Lcom/openbank/libs/product/ir/ProductRevisionIr;
 }
 
 public final class com/openbank/libs/productrevision/PinnedRevisionLoader$Companion {
@@ -1872,6 +1896,7 @@ public final class com/openbank/libs/productrevision/RevisionLoadOutcome : java/
 
 public final class com/openbank/libs/productrevision/SignedRevisionCopy {
 	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/IrSignature;)V
+	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/productrevision/RevisionIdentity;Lcom/openbank/libs/productrevision/IrSignature;Lcom/openbank/libs/productrevision/MlDsaIrSignature;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Lcom/openbank/libs/productrevision/RevisionIdentity;
 	public final fun component3 ()Lcom/openbank/libs/productrevision/IrSignature;
@@ -1880,6 +1905,7 @@ public final class com/openbank/libs/productrevision/SignedRevisionCopy {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getIdentity ()Lcom/openbank/libs/productrevision/RevisionIdentity;
 	public final fun getIrJson ()Ljava/lang/String;
+	public final fun getMlDsa ()Lcom/openbank/libs/productrevision/MlDsaIrSignature;
 	public final fun getSignature ()Lcom/openbank/libs/productrevision/IrSignature;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -2042,6 +2068,11 @@ public final class com/openbank/libs/security/CachingOpenBaoTokenSource : com/op
 }
 
 public final class com/openbank/libs/security/CachingOpenBaoTokenSource$Companion {
+}
+
+public final class com/openbank/libs/security/ClamAvMalwareScanner : com/openbank/libs/security/MalwareScanner {
+	public fun <init> (Ljava/lang/String;ILjava/time/Duration;Ljava/time/Duration;Ljava/time/Duration;IILjava/time/Duration;)V
+	public fun scan ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface class com/openbank/libs/security/EgressConnector {

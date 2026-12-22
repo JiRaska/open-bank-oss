@@ -9,13 +9,15 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 25)
 ./gradlew detekt ktlintCheck koverVerify build              # lokální gate před PR
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 - Runtime stack je reaktivní (`io.smallrye.mutiny.Uni`), ne Kotlin suspend.
 - Testy používají izolovaný PostgreSQL per testovací JVM přes Testcontainers (CI infra sweep #578); Kafka je in-memory (`smallrye-reactive-messaging-in-memory`). Lokální profil `*ApiIT`/`%test` cílí na `localhost:5432` databázi `openbank_statement_it`.
 - Profil `%test` vypíná scheduler (`quarkus.scheduler.enabled=false`), aby integrační test explicitně řídil `dispatchScheduledBatch()` a nikdy nezávodil s aserce­mi (ADR-0050).
 
 ## Image a deploy
 
-- **Vždy fast-jar, nikdy uber-jar** — Dockerfile používá `-Dquarkus.package.jar.type=fast-jar` a runtime stage COPYuje `quarkus-app/`. Generický build: `openbank-infra/scripts/build-push-service.sh openbank-statement-service` (nejdřív host-side `quarkusBuild`, nikdy in-Docker Gradle).
+- **Vždy fast-jar, nikdy uber-jar** — build na hostu používá `-Dquarkus.package.jar.type=fast-jar` a `Dockerfile.deploy` COPYuje `quarkus-app/` na golden runtime. Generický build: `openbank-infra/scripts/build-push-service.sh openbank-statement-service` (nejdřív host-side `quarkusBuild`, nikdy in-Docker Gradle).
 - Nasazováno přes GitOps (ArgoCD). Deployment je připnut na **`replicas: 1`** — to je nosné pro single-writer garanci outboxu (ADR-0050 N4).
 - **Serverless tier (ADR-0057):** statement-service je batch/on-demand workload (měsíční cron + interaktivní rendery), přirozený kandidát na scale-to-zero / scale-down tier místo always-hot. Přesný tier potvrď ve FinOps klasifikátoru; není to latency-kritická money-path služba.
 
@@ -100,3 +102,9 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Rekonsiliace měnových směn
+
+Při směně v rámci jednoho účtu výpis použije zaúčtovanou částku a směr strany odpovídající měně kapsy. Nejdřív nasaďte transaction-service s volitelným polem `exchangeLegs` a potom statement-service. Při ověření opravné uzávěrky porovnejte výpisy obou kapes s nezávisle hlášenými účetními zůstatky.
+
+Denní kontrola zápisů bez klientské transakce také hledá transakci podle strany směny odpovídající měně účetního zápisu.

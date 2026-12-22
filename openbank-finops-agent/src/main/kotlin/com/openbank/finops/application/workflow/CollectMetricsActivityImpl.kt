@@ -6,12 +6,8 @@
 package com.openbank.finops.application.workflow
 
 import com.openbank.finops.application.port.out.PrometheusQueryPort
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 
 @ApplicationScoped
@@ -71,8 +67,5 @@ open class CollectMetricsActivityImpl(private val prometheusQuery: PrometheusQue
         mapOf("holmesgpt_tokens_used_today" to tokensUsed)
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }

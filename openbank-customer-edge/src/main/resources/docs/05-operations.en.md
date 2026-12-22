@@ -13,7 +13,7 @@
 openbank-infra/scripts/build-push-service.sh customer-edge
 ```
 
-The image is built by `.github/workflows/Dockerfile.deploy` from a host-side fast-jar — runtime base `eclipse-temurin:25-jre` (glibc, #3354), non-root `openbank` user, `-XX:+UseZGC`, port 8128. `openbank-customer-edge/Dockerfile` builds nothing (#3016); the pipeline reads exactly one thing from it, the `EXPOSE` line.
+The image is built by `.github/workflows/Dockerfile.deploy` from a host-side fast-jar — runtime base `openbank-golden-runtime` (Temurin 25 jlink + CDS on distroless/cc, glibc, #3354; ADR-0410), non-root `openbank` user (uid 100 / gid 101), `-XX:+UseZGC`, port 8128. `openbank-customer-edge/Dockerfile` builds nothing (#3016); the pipeline reads exactly one thing from it, the `EXPOSE` line.
 
 ## Endpoints
 
@@ -109,7 +109,7 @@ Every custom Micrometer counter is registered with the `openbank.` prefix (the `
 
 ## Analytics event ids
 
-The onboarding funnel, feedback and credit funnel events now carry a producer-minted UUIDv7 `eventId`. It is minted once per event and serialised into the single body that is sent, so a broker-level resend carries the same id. It is the analytics-sink dedup key: bronze deduplicates on `(aggregate_type, aggregate_id, event_id)`, so a redelivery no longer writes a second row. The field is optional and additive in the events AsyncAPI contract (version 1.1.0). A client-side HTTP retry is a new event and gets a new id. The audit event does not carry one yet.
+The onboarding funnel, feedback and credit funnel events now carry a producer-minted UUIDv7 `eventId`. It is minted once per event and serialised into the single body that is sent, so a broker-level resend carries the same id. It is the analytics-sink dedup key: bronze deduplicates on `(aggregate_type, aggregate_id, event_id)`, so a redelivery no longer writes a second row. The field is optional and additive in the events AsyncAPI contract (version 1.1.0). A client-side HTTP retry is a new event and gets a new id. The customer audit event carries a producer-minted `eventId` as well (audit-service uses it as the entry id); it is a flat body described by the `AuditEvent` schema (contract version 1.3.0).
 
 ## Deploy / release
 
@@ -127,7 +127,7 @@ The delegated-payment Pact test checks the authorization request sent to account
 |---|---|
 | Kotlin | per `libs.versions.toml` (fleet-wide) |
 | Quarkus | 3.x (RESTEasy Reactive, OIDC, SmallRye Health/OpenAPI, config-yaml) |
-| JDK runtime | 25 (Eclipse Temurin, ZGC) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime, ZGC) |
 | HTTP client (outbound) | JDK `java.net.http.HttpClient` (HTTP/1.1) |
 
 The exact pinned versions are emitted in the `/api/v1/info` payload at runtime.

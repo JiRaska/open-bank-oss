@@ -19,6 +19,7 @@ import jakarta.ws.rs.container.ContainerResponseContext
 import jakarta.ws.rs.core.MultivaluedHashMap
 import jakarta.ws.rs.core.SecurityContext
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.config.Config
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.jboss.logging.MDC
 import org.junit.jupiter.api.AfterEach
@@ -87,12 +88,60 @@ class SyntheticTaintFilterTest {
         taintContext = SyntheticTaintContext()
     }
 
-    private fun filterWithRelay(method: java.lang.reflect.Method, holder: SyntheticTaintContext) =
-        SyntheticTaintRequestFilter().apply {
-            trustedPrincipals = Optional.empty()
-            taintContext = holder
-            resourceInfo = mockk { every { resourceMethod } returns method }
+    private class RelayFixture {
+        @SyntheticTaintRelay("openbank-edge", enabledProperty = "fixture.synthetic-relay-enabled")
+        fun synthetic() = Unit
+
+        fun ordinary() = Unit
+    }
+
+    private fun relayFilter(route: String, enabled: Boolean?) = filterWith(null).apply {
+        resourceInfo = mockk {
+            every { resourceMethod } returns RelayFixture::class.java.getDeclaredMethod(route)
         }
+        setConfig(
+            mockk {
+                every { getOptionalValue("fixture.synthetic-relay-enabled", Boolean::class.javaObjectType) } returns
+                    Optional.ofNullable(enabled)
+            },
+        )
+    }
+
+    private fun SyntheticTaintRequestFilter.setConfig(config: Config) {
+        SyntheticTaintRequestFilter::class.java.getDeclaredField("config").apply {
+            isAccessible = true
+            set(this@setConfig, config)
+        }
+    }
+
+    @Test
+    fun `method relay requires its explicit feature flag`() {
+        for (enabled in listOf(null, false)) {
+            val req = request(header = "true", principal = "service-account-openbank-edge")
+            val filter = relayFilter("synthetic", enabled)
+            filter.filter(req)
+            verify(exactly = 1) { req.setProperty(SYNTHETIC_TAINT_PROPERTY, false) }
+            assertThat(filter.taintContext.tainted).isFalse()
+        }
+
+        val req = request(header = "true", principal = "service-account-openbank-edge")
+        val filter = relayFilter("synthetic", true)
+        filter.filter(req)
+        verify(exactly = 1) { req.setProperty(SYNTHETIC_TAINT_PROPERTY, true) }
+        assertThat(filter.taintContext.tainted).isTrue()
+    }
+
+    @Test
+    fun `enabled relay trusts only the named method and verified client`() {
+        val ordinary = request(header = "true", principal = "service-account-openbank-edge")
+        val foreign = request(header = "true", principal = "service-account-openbank-interest")
+        val filter = relayFilter("synthetic", true)
+        relayFilter("ordinary", true).filter(ordinary)
+        filter.filter(foreign)
+        verify(exactly = 1) { ordinary.setProperty(SYNTHETIC_TAINT_PROPERTY, false) }
+        verify(exactly = 1) { foreign.setProperty(SYNTHETIC_TAINT_PROPERTY, false) }
+        assertThat(filter.taintContext.tainted).isFalse()
+    }
 
     @Test
     fun `a trusted principal asserting the header taints the request`() {
@@ -219,30 +268,6 @@ class SyntheticTaintFilterTest {
     }
 
     @Test
-    fun `method relay can be guarded by an opt-in config property`() {
-        val property = "openbank.test.synthetic-relay-enabled"
-        val method = RelayFixture::class.java.getDeclaredMethod("transactionRelay")
-        val oldValue = System.getProperty(property)
-        try {
-            System.clearProperty(property)
-            val disabledHolder = SyntheticTaintContext()
-            filterWithRelay(method, disabledHolder).filter(
-                request("true", "service-account-openbank-transaction"),
-            )
-            assertThat(disabledHolder.tainted).isFalse()
-
-            System.setProperty(property, "true")
-            val enabledHolder = SyntheticTaintContext()
-            filterWithRelay(method, enabledHolder).filter(
-                request("true", "service-account-openbank-transaction"),
-            )
-            assertThat(enabledHolder.tainted).isTrue()
-        } finally {
-            if (oldValue == null) System.clearProperty(property) else System.setProperty(property, oldValue)
-        }
-    }
-
-    @Test
     fun `no header means real, and does not consult the principal at all`() {
         val req = request(header = null, principal = "service-account-openbank-canary")
 
@@ -336,9 +361,4 @@ class SyntheticTaintFilterTest {
             scope.captured.close()
         }
     }
-}
-
-private class RelayFixture {
-    @SyntheticTaintRelay("openbank-transaction", enabledProperty = "openbank.test.synthetic-relay-enabled")
-    fun transactionRelay() = Unit
 }

@@ -13,6 +13,7 @@ import com.openbank.party.application.port.`in`.UpdatePartyCommand
 import com.openbank.party.application.port.`in`.UploadDocumentCommand
 import com.openbank.party.domain.model.Address
 import com.openbank.party.domain.model.AmlStatus
+import com.openbank.party.domain.model.DocumentScanStatus
 import com.openbank.party.domain.model.DocumentType
 import com.openbank.party.domain.model.KycStatus
 import com.openbank.party.domain.model.Party
@@ -485,7 +486,7 @@ class PartyServiceTest {
     @Test
     fun `uploadDocument saves file and returns it`(): Unit = runBlocking {
         val service = newService()
-        val content = byteArrayOf(1, 2, 3)
+        val content = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 0xFF.toByte(), 0xD9.toByte())
         val fileSlot = slot<PartyDocumentFile>()
         coEvery { service.partyRepo.findById(partyId) } returns sampleParty(id = partyId)
         coEvery { service.documentFileRepo.save(capture(fileSlot)) } answers { fileSlot.captured }
@@ -570,6 +571,7 @@ class PartyServiceTest {
             mimeType = "image/jpeg",
             content = byteArrayOf(1, 2, 3),
             uploadedAt = now,
+            scanStatus = DocumentScanStatus.CLEAN,
         )
         coEvery { service.documentFileRepo.findByIdAndPartyId(fileId, partyId) } returns file
 
@@ -713,6 +715,11 @@ class PartyServiceTest {
         partyRepo = mockk()
         documentRepo = mockk()
         documentFileRepo = mockk()
+        malwareScanner = mockk()
+        coEvery { malwareScanner.scan(any()) } returns com.openbank.libs.security.MalwareScanResult(
+            com.openbank.libs.security.MalwareScanStatus.CLEAN,
+            "OK",
+        )
         metrics = mockk(relaxed = true)
         changeMetrics = mockk(relaxed = true)
         gdprAggregation = mockk(relaxed = true)

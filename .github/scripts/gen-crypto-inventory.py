@@ -20,7 +20,8 @@ Rows (every one read from the artefact that configures it):
       policy REPLACES the Gateway-wide one, so it is a real gap, not a formality.
     * cert-manager-certificate — `spec.privateKey.algorithm/size` (absent = cert-manager's
       RSA-2048 default). The certificate key AUTHENTICATES the handshake; CNSA 2.0 wants ML-DSA-87.
-    * jvm-default-named-groups — every Dockerfile `FROM eclipse-temurin:<major>`: services pin no
+    * jvm-default-named-groups — every Dockerfile `FROM eclipse-temurin:<major>` and every
+      `FROM openbank-golden-runtime` (Temurin 25 jlink, ADR-0410): services pin no
       jdk.tls.namedGroups, so the JDK default decides. Measured, not assumed: Temurin 25.0.5's
       SSLContext default named groups start with X25519MLKEM768 (hybrid); JDK 20 offers none.
     * jvm-tls-override — any explicit `jdk.tls.namedGroups`, `quarkus.tls.*protocols|cipher-suites`
@@ -219,18 +220,33 @@ def _openbao_rows(rel: str, text: str) -> list[dict]:
                              "tls_disable — no key exchange on this listener"))
         else:
             mv = re.search(r'tls_min_version\s*=\s*"([^"]+)"', body)
-            rows.append(_row("key-exchange", "openbao-listener", rel, subj,
-                             f"TLS (min {mv.group(1) if mv else 'default'})", "unknown-default",
-                             "groups come from the OpenBao binary's Go crypto/tls defaults; version not pinned here"))
+            ver = f"TLS (min {mv.group(1) if mv else 'default'})"
+            pref = re.search(r'tls_key_exchange_preferences\s*=\s*\[([^\]]*)\]', body)
+            groups = re.findall(r'"([^"]+)"', pref.group(1)) if pref else []
+            if groups and MLKEM_RE.search(groups[0]):
+                rows.append(_row("key-exchange", "openbao-listener", rel, subj,
+                                 f"{ver}, {', '.join(groups)}", "interim-ok",
+                                 "tls_key_exchange_preferences: hybrid ML-KEM group first; classical fallbacks"))
+            elif groups:
+                rows.append(_row("key-exchange", "openbao-listener", rel, subj,
+                                 f"{ver}, {', '.join(groups)}", "gap",
+                                 "tls_key_exchange_preferences pins no ML-KEM group first"))
+            else:
+                rows.append(_row("key-exchange", "openbao-listener", rel, subj, ver, "unknown-default",
+                                 "groups come from the OpenBao binary's Go crypto/tls defaults; version not pinned here"))
     return rows
 
 
 _FROM_TEMURIN = re.compile(r"^FROM\s+(?:--platform=\S+\s+)?eclipse-temurin:(\d+)[^\s@]*", re.M)
+_FROM_GOLDEN = re.compile(r"^FROM\s+(?:--platform=\S+\s+)?openbank-golden-runtime(?::\S+)?\s*$", re.M)
 
 
 def _dockerfile_rows(rel: str, text: str) -> list[dict]:
     rows = []
-    for major in sorted({int(m) for m in _FROM_TEMURIN.findall(text)}):
+    majors = {int(m) for m in _FROM_TEMURIN.findall(text)}
+    if _FROM_GOLDEN.search(text):
+        majors.add(25)
+    for major in sorted(majors):
         if major >= JDK_HYBRID_MIN_MAJOR:
             rows.append(_row("key-exchange", "jvm-default-named-groups", rel, f"temurin-{major}",
                              "X25519MLKEM768 first, then x25519/secp256r1/...", "interim-ok",
@@ -536,6 +552,10 @@ metadata: {{name: svc-tls, namespace: svc}}
 spec:
   privateKey: {pk}
 """)
+    if compliant:
+        _w(g / "openbao/openbao.yaml", 'config: |\n  listener "tcp" {\n    address = "[::]:8200"\n'
+                                       '    tls_min_version = "tls13"\n'
+                                       '    tls_key_exchange_preferences = ["X25519MLKEM768", "X25519"]\n  }\n')
     if not compliant:
         _w(g / "svc/cert-default.yaml", "apiVersion: cert-manager.io/v1\nkind: Certificate\n"
                                         "metadata: {name: legacy}\nspec: {}\n")
@@ -624,6 +644,8 @@ def self_test() -> int:
                 expect(by[("app-cipher", "line 4")]["cnsaStatus"] == "compliant", "AES-256 cipher must be compliant")
                 expect(by[("hash-usage", "SHA-384")]["cnsaStatus"] == "compliant", "SHA-384 must be compliant")
                 expect(by[("aws-kms-key", "data")]["cnsaStatus"] == "compliant", "symmetric KMS key must be compliant")
+                expect(by[("openbao-listener", "[::]:8200")]["cnsaStatus"] == "interim-ok",
+                       "OpenBao listener preferring X25519MLKEM768 must be interim-ok")
             else:
                 # known-POSITIVE: every planted gap must be flagged
                 want = {("envoy-client-traffic-policy", "gw/edge"), ("cert-manager-certificate", "svc/svc-tls"),

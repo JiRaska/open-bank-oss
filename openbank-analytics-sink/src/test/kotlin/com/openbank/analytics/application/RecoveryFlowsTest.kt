@@ -77,7 +77,7 @@ class RecoveryFlowsTest {
         assertThat(sink.written).isEmpty()
         assertThat(dlq.records).hasSize(1)
         assertThat(dlq.records.single().contentHash).isNotBlank()
-        assertThat(dlq.records.single().rawPayload).contains("not valid json")
+        assertThat(dlq.records.single().rawPayload).contains("bytes=24").doesNotContain("not valid json")
     }
 
     @Test

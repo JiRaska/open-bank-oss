@@ -112,334 +112,68 @@ the cheap checks (`ktlintCheck detekt`, seconds) on their own after fixing a tes
 
 These are real, repeatable gotchas — worth knowing before they cost you a debugging session.
 
+A bullet tagged `[XX-nn]` is the rule; the incident, measurements and reasoning behind it are under the
+same tag in `docs/pitfalls/`. Read that entry before you dispute, change or work around a rule, or when
+you are debugging its symptom. New lessons follow the same split: short rule here, evidence there.
+Files: `KQ` [kotlin-quarkus](docs/pitfalls/kotlin-quarkus.md), `DK` [detekt](docs/pitfalls/detekt.md), `FW` [flyway](docs/pitfalls/flyway.md), `PT` [pact](docs/pitfalls/pact.md), `AZ` [authorization-and-ops](docs/pitfalls/authorization-and-ops.md), `GO` [gitops](docs/pitfalls/gitops.md), `UI` [admin-ui](docs/pitfalls/admin-ui.md), `MA` [parallel-work](docs/pitfalls/parallel-work.md), `SP` [shell-probes](docs/pitfalls/shell-probes.md), `AR` [adr-registry](docs/pitfalls/adr-registry.md), `GH` [gh-cli](docs/pitfalls/gh-cli.md), `AC` [api-contract](docs/pitfalls/api-contract.md).
+
 ### Kotlin / Quarkus
+
 - **Always fast-jar, never uber-jar.** Service Dockerfiles use `-Dquarkus.package.jar.type=fast-jar`
   and COPY `quarkus-app/`; an uber-jar leaves `quarkus-app/` empty → crashlooping pod.
-- **`@ConfigProperty` optional fields must be `Optional<String>`,** not plain `String`, or a missing
-  value throws `SRCFG00040` at boot. Use `Optional<String>` + `defaultValue`. **`defaultValue = ""`
-  is NOT a way to make one optional** — measured 2026-08-21, SmallRye answers `SRCFG00014: required
-  but it could not be found in any config source`, so an empty default leaves the property exactly
-  as required as no default at all. Nor does bean scope help: validation happens once at STARTUP in
-  `ConfigRecorder.validateConfigProperties`, over every injection point, so an `@ApplicationScoped`
-  bean's laziness defers nothing and the service simply does not boot. This bullet had existed for
-  months and audit-service shipped the shape anyway (#5844) — prose is not a control, so
-  `check-configproperty-supplied.py` now enforces both halves, plus the sibling case where
-  `application.yaml` DEFINES the value as empty (`key: ${VAR:}`), which no `defaultValue` rescues.
-  Two things made #5844 cost days rather than minutes, and both generalise: a module CI never
-  rebuilt stays red on `main` unseen, and **a service that cannot boot reports its tests as
-  SKIPPED** — that module read `1 failed, 15 skipped` instead of 143 failures, and a skip count
-  scans as a pass. Read the SKIPPED number, not just the failure count.
+- **`@ConfigProperty` optional fields must be `Optional<String>`,** not `String`: a missing value fails boot with `SRCFG00040`. `defaultValue = ""` does NOT make it optional (`SRCFG00014`), nor does `key: ${VAR:}` in `application.yaml`, nor a lazy bean scope: every injection point is validated at STARTUP. A service that cannot boot reports its tests as SKIPPED, so read the skipped count, not only failures. Gate: `check-configproperty-supplied.py` (#5844). [KQ-02]
 - **Kotlin JUnit5 + `runBlocking` silent drop.** `fun foo() = runBlocking { }` infers a non-`Unit`
   return type and JUnit5 ignores the method. Write `fun foo(): Unit = runBlocking { }` or use a
   coroutine test runner.
 - **`openbank.outbox.dispatch-enabled` defaults to `false`.** Any service with an outbox entity must
   set it `true` in `application.yaml`, or events never dispatch (no error, `attempt_count` stays 0).
-- **After changing an INTERFACE, an incremental `:test` is not evidence — Gradle will not recompile
-  the anonymous implementations that no longer satisfy it.** Adding one member to
-  `CapitalizeInterestUseCase` broke both `object : CapitalizeInterestUseCase` stubs in
-  `InterestWorkflowLivenessTest`, and **every local run stayed green**: the test file had not
-  changed, so the incremental compiler left it alone and `:test` passed against a stale class file
-  while the interface beneath it had grown an abstract member. CI builds clean and failed
-  `compileTestKotlin` on the first try. Re-run `:<svc>:build --rerun-tasks` after any interface
-  change — it is the only local invocation that reproduces what CI does, and it costs ~90 s. Same
-  hazard as the constructor/`lateinit` note under Flyway ("the constructor or field shape of any
-  class a test instantiates by hand"), reached from the other side: there the test changes and the
-  class does not, here the interface changes and the test does not. Both are invisible until
-  something compiles from scratch.
+- **After changing an INTERFACE, an incremental `:test` is not evidence.** Gradle does not recompile the anonymous `object : X` stubs that no longer satisfy it, so local runs stay green and CI fails `compileTestKotlin`. Run `:<svc>:build --rerun-tasks` after any interface change. [KQ-05]
 - **CDI wiring isn't validated by `ktlintCheck` + unit tests.** Add `:svc:quarkusBuild` to your
   pre-push gate; ArC/CDI failures only surface there.
-- **Panache reactive `persist()` on an application-assigned `@Id` is INSERT-only — use `merge` for
-  updates.** An aggregate whose `@Id` is set by the app (not `@GeneratedValue`) fails *every*
-  lifecycle transition with `duplicate key value violates ... _pkey` at flush if the repo `save`
-  calls `persist`/`persistAndFlush`: Hibernate schedules an INSERT and never an UPDATE, because a
-  non-null assigned id can't distinguish transient from detached. Use
-  `Panache.getSession().flatMap { it.merge(entity) }` (the upsert SDD's `SddMandateRepositoryImpl`
-  already documents). Invisible to unit tests that mock the repository — consent-service shipped this
-  way and every revoke/reject/activate 500'd, caught only by a real-DB IT (ADR-0126 D3, #1521).
-- **A missing row is TWO different defects, and the POOLED SEQUENCE tells them apart without any
-  logging.** "The log says it happened and there is no row" is either an INSERT that was never
-  attempted (an upstream branch returned early) or one that was attempted and lost (rolled back,
-  or never reached the WAL) — opposite fixes, and no error line distinguishes them because neither
-  path logs. Every table here carries a Hibernate `<table>_seq` with `increment_by 50`, and a JVM
-  draws a block **only** when allocating an id for a `persist`, so the gaps in the surviving ids are
-  a free record of how many inserts were attempted. On #4512 the ids either side of the missing
-  window were 1351 and 1601 with exactly four blocks burned between them (1401/1451/1501/1551) —
-  one per fan-out — which converts "no row" into "four inserts were attempted and lost" in a single
-  `select last_value from pg_sequences` plus a `min/max(id)`. Read it *before* enabling SQL logging;
-  it is retrospective (the sequence state survives long after logs and metrics age out) whereas
-  `log_statement` only ever answers about the future. The companion query for the same class of
-  defect is the orphan join — an outbox row whose aggregate id has no row in the entity table.
+- **Panache reactive `persist()` on an application-assigned `@Id` is INSERT-only; use `merge` for updates.** Otherwise every lifecycle transition fails with `duplicate key ... _pkey` at flush. Use `Panache.getSession().flatMap { it.merge(entity) }` (example: `SddMandateRepositoryImpl`). Unit tests that mock the repository cannot see it; only a real-DB IT can (ADR-0126 D3, #1521). [KQ-07]
+- **"The log says it happened, but there is no row" is two different defects: an INSERT never attempted, or one attempted and lost.** Tell them apart from the pooled `<table>_seq` (`increment_by 50`), before enabling SQL logging: a JVM draws a block only for a `persist`, so compare `last_value` from `pg_sequences` with `min/max(id)`; burned blocks mean inserts were attempted and lost. Companion query: outbox rows whose aggregate id has no entity row (#4512). [KQ-08]
 - **A `Panache.withTransaction`/`withSession` reactive repo can't be called from a bare
   `@QuarkusTest` thread** — `runBlocking { repo.save(...) }` throws `No current Vertx context found`.
   Only a real HTTP request carries a Vert.x context: drive the flow through the REST endpoint
   (RestAssured + `@TestSecurity`) and assert the row with a plain JDBC read. This is also the only
   way to prove transactional-outbox atomicity (status change + outbox row commit together) — a mocked
   repo can't. Pattern: `LendingOutboxWriteIT`, `ConsentRevocationOutboxIT`.
-- **A non-nullable `@QueryParam`/`@HeaderParam` is a 500, and `requireNotNull` in the body is DEAD
-  CODE — the parameter must be declared nullable.** JAX-RS injects `null` for an absent parameter;
-  Kotlin's null-safety is compile-time only, so the declared type only decides *where* the failure
-  lands, and every landing is a 500 (`GenericExceptionMapper`). Measured with `javap`: a plain `fun`
-  emits `Intrinsics.checkNotNullParameter` at **offset 0**, so a guard written in the body compiles
-  to nothing — the NPE already threw. A **`suspend fun` emits no intrinsic at all**, so the null
-  flows into the body and fails at the first dereference; where nothing dereferences it, the request
-  proceeds with a null the signature promised could not exist, which is worse than the 500 and
-  invisible. That is how three services shipped
-  `require(idempotencyKey.isNotBlank()) { "Idempotency-Key header is required" }` that answered
-  **500 for the absent header** — the exact case it was written for — and 400 only for a blank one.
-  Write `@QueryParam("x") x: String?` + `requireNotNull(x) { "query parameter 'x' is required" }`;
-  libs-runtime maps `IllegalArgumentException` to 400 (never add a service-local mapper, #526). The
-  primitive case differs and is out of scope: JAX-RS supplies `0`, not null. `@DefaultValue` is the
-  other correct answer where one exists. Enforced by `check-nonnull-jaxrs-params.py` (gate
-  `nonnull-jaxrs-param-ratchet`) — money-path fixed, the tail baselined (#3104, #3624). Counting
-  trap: an outbound REST-client **`interface`** carries the identical annotation and is NOT a defect
-  (the caller supplies the argument, compile-time checked), which is half of every naive grep.
-- **An entity property with no explicit `@Column(name = ...)` asks for a column no migration here
-  ever creates — and it is wrong for every MULTI-WORD property while right for every single-word
-  one, so the class reads as internally consistent.** Hibernate's implicit name is the property
-  name verbatim and Postgres folds an unquoted identifier to lower case, so `createdAt` resolves to
-  `createdat` while the migration wrote `created_at`. Only six services set
-  `physical-naming-strategy: CamelCaseToUnderscoresNamingStrategy`; in the other ~46 the name must
-  be spelled out. consent-service's `SuppressionEntity` had six of ten columns wrong, and
-  `GET /api/v1/suppressions/party/{partyId}` answered **500 on every call from the day it shipped**
-  (`SQLGrammarException: column se1_0.createdat does not exist (42703)`). Nothing could see it: the
-  unit tests mock the repository so no SQL is issued, health probes never touch the table so the pod
-  stays Ready, and the two sibling entities in the same package DO name their columns — so the file
-  next door looked like the convention was being followed. It took schemathesis fuzzing the running
-  service to find it. `check-entity-column-names.py` enforces it (gate `entity-column-names`).
-  Note what that gate must NOT do: deriving "does this column exist" from the DDL needs real parsing
-  (partitioned tables, custom enum types, ALTER/RENAME chains) and two attempts produced 12 and then
-  ~40 false findings against correct code — including all of sanctions-service, whose columns are
-  named explicitly in the Kotlin use-site form `@field:Column(name = ...)` that a `@Column`-only
-  regex cannot match. A gate that cries wolf about correct code is worth less than nothing, so it
-  checks the convention, which is fully decidable.
-- **A NUL byte (U+0000) reaching Postgres is a 500, and it arrives ESCAPED — so a raw-byte scan of
-  the request finds nothing and reports clean.** Postgres cannot store U+0000 in any `text`/`varchar`
-  column (`invalid byte sequence for encoding "UTF8": 0x00`, SQLState 22021); Hibernate raises it at
-  flush, far past every handler, so `GenericExceptionMapper` renders a well-formed `INTERNAL_ERROR`
-  body — which is why "it did not crash" and "the response parsed" both pass against it. Rejected
-  fleet-wide now by `libs-runtime`'s `NulByteGuards` (#5913), and two things about it generalise.
-  First, the carrier: five services, **six** operations, and two of them carried the NUL in a QUERY
-  PARAMETER, not a body — those requests have no entity at all, so a Jackson-only guard is
-  structurally green about them. Enumerate the carriers from the fuzz artifacts before choosing where
-  a guard goes. Second, the wire form: inside JSON the character is the six ASCII characters of a
-  `\u0000` escape, legal JSON that Jackson decodes happily, so only the DECODED value answers the
-  question — scanning the stream for byte `0x00` sees nothing, and scanning for the escape as text
-  false-positives on a doubly-escaped backslash. Sibling of the `value too long` / duplicate-key
-  cases in the same issue, which are deliberately NOT this: a length limit is per-column and a
-  `ConstraintViolationException` is 409-or-400 depending on which constraint, so neither is decidable
-  fleet-wide. U+0000 is, because no valid request can carry it and no column can accept it.
-- **A Kotlin annotation binds to the NEXT declaration — a top-level function between `@Path` and its
-  class silently steals it.** `McpEndpoint` had `@Path("/mcp")`, then a top-level
-  `private fun String?.sanitizeForLog()`, then `class McpEndpoint`. The `@Path` bound to the
-  *function*; the class carried none, RESTEasy never registered the resource, and **every POST /mcp
-  answered 404 on a running pod** for the whole life of the endpoint. Nothing else changed shape: it
-  compiled, it was still a CDI bean, `McpEndpointIdentityTest` (which calls the class directly) stayed
-  green, and its siblings `/agent/chat` and `/api/v1/proposals` served normally. Downstream, admin-ui
-  maps any error to "not deployed", so a healthy service rendered as *"Agent-service (MCP) is not
-  deployed in this environment"*. **Ask the running app what it serves** — `/q/openapi` on the
-  management port lists the registered paths, and 404-vs-405-vs-401 discriminates "unregistered" from
-  "wrong method" / "needs a token". A unit test that calls a resource class cannot tell a served route
-  from an unserved one; only a `@QuarkusTest` driving real HTTP can (`McpEndpointRoutingIT`, #3371).
-- **An `Error` thrown in a FIELD INITIALIZER fails bean construction, and CDI then fails every
-  injection point of that bean — including endpoints that never use it.** `OnnxFraudModel` documented
-  "a load failure leaves `session` null, so `scoreShadow` returns null", and could not do it: the
-  native library surfaces as `ExceptionInInitializerError` wrapping `UnsatisfiedLinkError` — both
-  `Error`s, not `Exception` — thrown by `OrtEnvironment.getEnvironment()` in a field initializer,
-  outside the `try` that catches `Exception`. So `GET /api/v1/fraud/review-queue`, a read-only analyst
-  query that never touches a model, answered **500 on every call** because the bean is in its graph
-  (#3376). Two rules: anything crossing into native code (`System.load`, JNI, `OrtEnvironment`) must be
-  caught as `Throwable`, and a bean whose construction can fail belongs behind a nullable field, never
-  a direct initializer. Grep for the shape: `private val x: T = SomethingNative...()` in an
-  `@ApplicationScoped` class.
-- **`@ApplicationScoped` is LAZY — an `init {}` guard or warning does not run at boot.** Quarkus
-  creates the bean via a client proxy on first use, so a constructor that logs "this config is
-  DEV-ONLY" or `check()`s a go-live flag stays silent until the first request that touches it — which
-  for a rarely-called path can be never, or worse, the exact moment it's too late. Found live in
-  `PdfBoxPadesSealAdapter` (#1299): it warns that every PAdES seal is "worthless as evidence" without
-  a real keystore, and that warning had never once appeared in a pod log, while
-  `require-trusted-issuer` — documented as "refuses to **start**" — would have thrown on a *request*,
-  long after the deploy went green. Add `@Startup` (`io.quarkus.runtime.Startup`) to any bean whose
-  `init` is a boot-time gate or a config-sanity warning.
-- **A plain (non-`suspend`) `@Scheduled` method carries NO Vert.x context** — Quarkus invokes it on a
-  bare `executor-thread`, so a body of `runBlocking { … }` around a reactive Panache call throws
-  `HR000068` and the job aborts having done nothing, silently (the throw lands before the per-item
-  try/catch). Make it a `suspend fun` — the unanimous fleet convention.
-  `VertxContextSupport.subscribeAndAwait` is not the fix: it swaps one blocking bridge for another
-  and *throws* if ever called from an event loop, so it breaks the day the method gains
-  `@NonBlocking` or a virtual thread. Five schedulers, three of them money-path, had **never** run
-  (#2148, #2187). Now a hard rule:
-  `rules.yaml: scheduled_methods` + `.github/scripts/check-no-runblocking-in-scheduled.py`.
-- **A test that calls a `@Scheduled` method directly cannot see that bug** — the direct call supplies
-  the very Vert.x context the scheduler does not, so it passes against broken code (and where
-  `%test.quarkus.scheduler.enabled` is `false`, as in ledger and billing, the scheduler class is
-  structurally invisible to every test). Drive the REAL cron from a `@TestProfile` that re-enables
-  the scheduler and shrinks the cron expression: `StandingOrderExecutionSweepIT`,
-  `LedgerSchedulerVertxContextIT`, `CnbIngestionSchedulerVertxContextIT`. Footgun inside that
-  profile: a `QuarkusTestProfile` loads in a **different classloader** from the test class, so a
-  companion object initializes twice — a randomized id in `getConfigOverrides()` hands the scheduler
-  one value and the assertion another. Use literals.
+- **A non-nullable `@QueryParam`/`@HeaderParam` is a 500 when absent, and `requireNotNull` in the body is DEAD CODE.** Declare it nullable, then check: `@QueryParam("x") x: String?` + `requireNotNull(x) { "query parameter 'x' is required" }`, or use `@DefaultValue`. libs-runtime maps `IllegalArgumentException` to 400; never add a service-local mapper (#526). In a `suspend fun` the null flows into the body silently. Primitives get `0`, not null. An outbound REST-client `interface` is not affected. Gate: `check-nonnull-jaxrs-params.py` (`nonnull-jaxrs-param-ratchet`, #3104, #3624). [KQ-10]
+- **Every multi-word entity property needs an explicit `@Column(name = "snake_case")`.** Without it `createdAt` resolves to `createdat` while the migration wrote `created_at`, and every query answers 500 (42703); single-word properties happen to work, which hides it. Only six services set `CamelCaseToUnderscoresNamingStrategy`. Mocked-repository tests and health probes cannot see it. Gate: `check-entity-column-names.py` (gate `entity-column-names`); it checks the convention on purpose, do not extend it to parse DDL. [KQ-11]
+- **A NUL (U+0000) reaching a Postgres text column is a 500 (SQLState 22021), and in JSON it arrives ESCAPED as `\u0000`.** Check the DECODED value: scanning raw bytes finds nothing, and matching the escape as text false-positives on a doubly-escaped backslash. It also arrives in QUERY PARAMETERS, which a Jackson-only guard never sees. `NulByteGuards` in libs-runtime rejects it fleet-wide (#5913). `value too long` and constraint violations are different: not decidable fleet-wide. [KQ-12]
+- **A Kotlin annotation binds to the NEXT declaration: a top-level function between `@Path` and its class steals the `@Path`.** It compiles, the bean exists, and every request answers 404. Put nothing between the annotation and its class. Ask the running app what it serves (`/q/openapi` on the management port); 404 = unregistered, 405 = wrong method, 401 = needs a token. Only a `@QuarkusTest` over real HTTP catches it, not a test that calls the resource class (`McpEndpointRoutingIT`, #3371). [KQ-13]
+- **An `Error` thrown in a FIELD INITIALIZER fails bean construction, and then every injection point of that bean, including endpoints that never use it.** Native loading (`System.load`, JNI, `OrtEnvironment`) throws `Error`, not `Exception`: catch `Throwable`, and keep it behind a nullable field, never a direct `private val x = Native...()` initializer in an `@ApplicationScoped` class. The same holds for any bean whose construction can fail, native or not (#3376). [KQ-14]
+- **`@ApplicationScoped` is LAZY: an `init {}` guard or warning does not run at boot,** only on first use, which may be never. Add `@Startup` (`io.quarkus.runtime.Startup`) to any bean whose `init` is a boot-time gate or a config-sanity warning (#1299). [KQ-15]
+- **A plain (non-`suspend`) `@Scheduled` method carries NO Vert.x context.** `runBlocking { … }` around a reactive Panache call throws `HR000068` and the job silently does nothing. Make it a `suspend fun`; `VertxContextSupport.subscribeAndAwait` is not the fix (it throws on an event loop). Hard rule: `rules.yaml: scheduled_methods`, gate `check-no-runblocking-in-scheduled.py` (#2148, #2187). [KQ-16]
+- **A test that calls a `@Scheduled` method directly cannot see that bug:** the call supplies the context the scheduler does not. Drive the REAL cron from a `@TestProfile` that re-enables the scheduler (often off in `%test`) and shrinks the cron expression; examples: `StandingOrderExecutionSweepIT`, `LedgerSchedulerVertxContextIT`, `CnbIngestionSchedulerVertxContextIT`. In that profile use literals: it loads in a different classloader, so a randomized companion value differs between scheduler and assertion. [KQ-17]
 - **Reference data is not an `enum class` — no numbers in value names, no second copy in another
   module.** `UP_TO_30K`/`DAYS_7` turn a business threshold into a compiled identifier (party-service
   derives `HIGH_TURNOVER` from `OVER_500K`), and a vocabulary copied per service drifts: the AML risk
   scale exists as seven enums on three scales. Model it as data or reuse the owning type.
   `check-enum-reference-data.py` (gate `enum-reference-data-ratchet`) ratchets both shapes; today's
   estate is baselined against #13434–#13441.
-- **A Kafka `group.id` / `auto.offset.reset` written as a YAML key never reaches the connector.**
-  SmallRye Config's YAML source quotes any leaf map key containing a literal dot, so
-  `group.id: foo` under `mp.messaging.incoming.<channel>:` registers as the property
-  `…<channel>."group.id"` — quotes included — and `KafkaConnectorIncomingConfiguration`'s plain
-  `getOptionalValue("group.id", …)` never finds it. **Nothing errors**; the connector silently uses
-  its own default. Set it from a real config source instead: a `<svc>-msg-override.yaml` ConfigMap
-  with `override.properties` + `config_ordinal=500` (`openbank-transaction-service` is the worked
-  example, and documents it in place). Do NOT just delete the YAML key — local dev and tests read it
-  fine, and it is only the deployed path that breaks. **The trap is that six services look correct
-  and are not the same kind of correct:** their `group.id` happens to equal
-  `quarkus.application.name`, which is what the fallback produces, so the broken key is a no-op —
-  until someone renames a service or gives a channel its own group. Those same six declare
-  `auto.offset.reset: earliest`, where **no such coincidence is available**, so the effective value
-  is the connector default and not the one in the file. Fixing that is not a config tidy-up: forcing
-  `earliest` onto a consumer group running as the default re-reads the topic from the beginning, a
-  mass replay on money-path channels. `check-kafka-dotted-keys.py` ratchets it (enforced in
-  `Validate manifests`) — new occurrences fail, today's six are baselined against #2945, and a
-  baseline entry that becomes covered is reported too (#686, #2945).
-- **A "successful no-op" result and a real success must not share a boolean — an off-by-default
-  adapter then reports as a working one, and no signal anywhere disagrees.** `PushResult.skipped()`
-  (returned when `openbank.notification.push.apns.enabled=false`) carries `success = true`, and the
-  fan-out asked `count { success }`. So every push in an environment with no APNs credentials was
-  counted as delivered, the row committed `SENT` with `sentAt` set, and the outcome event announced
-  a delivery that never left the process. Three things made it unrecoverable from telemetry: the
-  channel emitted **no metric at all** (one class in that whole service touched `MeterRegistry`), a
-  200 from APNs means *accepted*, not delivered — APNs issues no receipt, so delivery is not
-  observable server-side at any effort — and the disabled path is the *quiet* one, so there was no
-  error to find. It shipped that way and a customer reported it. Two rules: give a
-  skipped/disabled/no-op outcome its **own enum value**, never a flag shared with success (`PushResult.outcome`
-  is now `ACCEPTED | SKIPPED | FAILED`); and name the metric for what you can actually establish —
-  `accepted`, never `delivered`. Then alert on the success state: "adapter skipping and accepting
-  nothing" is the alert that was missing, not an error rate. The same shape is anywhere a stub, a
-  dry-run or a feature-flagged-off adapter returns success — grep for `enabled` defaults of `false`
-  next to a `success = true` return (ADR-0252 phase 0, #4348).
-- **`Instant.EPOCH` as a data-class default is a lie every test agrees with, and a non-null
-  assertion is not a check.** `AuditEvent.timestamp` and `FlagExposure.timestamp` both defaulted to
-  it; 23 of the 25 fleet `AuditEvent(` sites take the default, and `FlagExposure.of` — the KDoc's
-  "typical call site" — never passed one. Nothing caught it because `isNotNull()` passes against
-  1970-01-01, and `FlagExposureTest` already asserted *every other* field of `of()`. Assert
-  **recency** (`isBetween(before, now)`), never non-nullity, for any field meaning "when did this
-  happen" (#3882). Grep the shape: `: Instant = Instant.EPOCH`.
-- **A sentinel default that is right for a REPORT becomes a defect the day something ALERTS on it,
-  and the alert's own comments will describe the value it wishes it had.**
-  `DomainMetrics.registerWorkflowLiveness` seeded its age gauge from `Instant.EPOCH`, so
-  `openbank_workflow_last_success_age_seconds` read ~1.8e9 seconds — decades — for any workflow not
-  yet successful, including every workflow on a freshly started pod. Fine while the only consumer
-  was the control-liveness-sentinel filing a daily finding ("never ran" is trivially over any
-  threshold, no special-casing needed — the KDoc said exactly that). Then ADR-0237 added
-  `WorkflowLivenessStale` (`age > 2 * expected_interval`, `for: 15m`) over the same gauge: for a
-  daily job the threshold is 2 days and a fresh pod reported decades, so it fired **15 minutes after
-  every deploy or restart, for every daily workflow**, until that workflow's next success — up to
-  24h, across ~28 call sites, and no `for:` helps because the condition genuinely persists. Noise on
-  the control that exists to make a dead scheduler visible is the one thing that hides a dead
-  scheduler. Both the rule's comments and the ADR asserted the gauge was "seeded at registration —
-  never as decades"; it was not, and the KDoc next to the code said so the whole time (#2239 Gap 2,
-  fixed by #4208). **When you point an alert at an existing metric, re-derive its value at t=0 on a
-  cold pod** — a boot-time reading is a fourth state next to healthy/degraded/absent, and prose in
-  the rule is not evidence anyone did.
-- **Fixing a magnitude-based defect makes every test that discriminated BY that magnitude vacuous —
-  silently, and they stay green.** The fleet's liveness tests asserted `age > FIFTY_YEARS_SECONDS`,
-  and that one assertion was doing two unrelated jobs: at a startup site it meant "registered, not
-  yet succeeded", and in the `a failed X run records no success` tests it was the *only* thing
-  separating a failed run from a successful one. Seeding the gauge at registration makes both read
-  ~0, so 18 services' failure-path tests would have kept passing while testing nothing. Before
-  changing a sentinel value, grep every assertion that mentions it and ask what each one is really
-  discriminating; where the answer is "the defect's magnitude", the test needs a different
-  observable, not a retuned bound (here `openbank_workflow_success_recorded`, 0/1). Same family as
-  the `isNotNull()` trap above, one step later: there the assertion never could fail, here it stops
-  being able to.
-- **Before calling a wrong-looking value a live defect, find out whether anything READS it — a
-  field no code path consumes is a latent trap, not corruption, and the two need different fixes.**
-  The audit envelope above looked like the worst case (evidentiary record, append-only store), and
-  was not stored at all: the only `AuditEventPublisher` implementation is the logging fallback,
-  which did not reference `timestamp`; there is no entity, mapper or outbox for the type; and
-  `FlagExposure` has zero production consumers. Cheap to establish — enumerate the interface's
-  implementations, then grep the field name across `src/main` — and it changes the whole PR:
-  urgency, blast radius, and whether the honest fix is the value or the wiring. It also surfaces
-  the real bug next door — here, that `AuditConsumer` substitutes ingest time whenever a producer
-  sends no event time, which 7 of its 21 topics do, so the row asserts business time it never
-  measured (#3883, fixed by #3907). Note what the same rule then did to my own framing: I filed
-  that as "the consumer reads `occurredAt`, the canonical envelope says `timestamp`", and the
-  envelope reaches that topic never — `DomainEvent` declares `occurredAt`, so the consumer was
-  right and only the missing-time case was real.
-- **Event payloads are built two ways here, and grepping for the JSON key finds only one of
-  them.** Hand-built maps spell the key literally (`"settledAt" to batch.settledAt` in
-  `ClearingEventPublisherImpl`) and a string grep sees them; a serialised data class
-  (`objectMapper.writeValueAsString(DocumentGenerated(..., at = now))`) has no literal anywhere,
-  the key existing only at runtime as a Kotlin property name. So `grep '"at"'` over
-  `openbank-document-service` returns **nothing** while all three of its event types put `at` on
-  the wire — a clean-looking no-hits answer about producers the probe structurally cannot observe
-  (#3883). Enumerate event-time keys by reading the serialised TYPE, or a real message's payload,
-  never by grepping quoted field names; and treat "no hits" over a codebase with two idioms as a
-  fact about the probe. Same shape as the Pact bullet below on grepping `src/test` for the word
-  "contract".
-- **A consumer that rethrows does NOT dead-letter unless that channel configures it — SmallRye's
-  default `failure-strategy` is `fail`, which STOPS the channel.** Measured 2026-08-19: 44 incoming
-  channels fleet-wide, **4** had a DLQ. So the #5698 sweep, which converted ~30 consumers from
-  catch-and-ack to retry-then-rethrow across a dozen services, was on its way to trading silent data
-  loss for a halted consumer — the exact outcome the original swallow comments were written to avoid
-  — while every KDoc in it said "the connector dead-letters". Wire the DLQ in the same change that
-  introduces the rethrow: `failure-strategy`, an **explicit per-service topic**, the `KafkaTopic` CR
-  (topics are not auto-created) and the KafkaUser Write ACL. All four, or the rethrow wedges on the
-  DLQ send instead (#5745, #5751).
-  Two traps inside that. **The topic key is dotted, and the sibling bullet above applies** — but the
-  conclusion the fleet drew from it was wrong. Several services carried a comment asserting an
-  explicit DLQ topic was impossible *because* SmallRye quotes dotted leaf keys; true premise, wrong
-  conclusion. Measured through the real `YamlConfigSource`: the dotted one-liner
-  (`dead-letter-queue.topic: x`) is inert, the **nested** form resolves fine —
+- **A Kafka `group.id` / `auto.offset.reset` written as a YAML key never reaches the connector in the deployed path.** The dotted leaf key is registered with quotes, nothing errors, and the connector uses its default. Set it in a `<svc>-msg-override.yaml` ConfigMap (`override.properties` + `config_ordinal=500`; worked example: `openbank-transaction-service`). Do NOT just delete the YAML key: local dev and tests read it. Do NOT force `earliest` on an existing group as a tidy-up: it re-reads the topic, a mass replay on money-path channels. A `group.id` equal to `quarkus.application.name` only looks correct. Gate: `check-kafka-dotted-keys.py` (#686, #2945). [KQ-19]
+- **A skipped/disabled/no-op outcome must not share a boolean with success; give it its own enum value** (`ACCEPTED | SKIPPED | FAILED`). Otherwise an off-by-default adapter reports as a working one: pushes were recorded `SENT` with no APNs credentials. Name the metric for what you can establish (`accepted`, never `delivered`), and alert on "skipping and accepting nothing", not only on an error rate. Grep: `enabled` defaulting to `false` next to `success = true` (ADR-0252 phase 0, #4348). [KQ-20]
+- **Never default a "when did this happen" field to `Instant.EPOCH`, and never test it with `isNotNull()`,** which passes against 1970. Assert recency: `isBetween(before, now)`. Grep: `: Instant = Instant.EPOCH` (#3882). [KQ-21]
+- **When you point an alert at an existing metric, re-derive its value at t=0 on a cold pod.** A sentinel default that suits a report becomes a defect once something ALERTS on it: a liveness age seeded from `Instant.EPOCH` read as decades and fired after every restart, and no `for:` helps because the condition persists. A comment in the rule saying how the gauge is seeded is not evidence (ADR-0237, #2239, #4208). [KQ-22]
+- **Before changing a sentinel or default value, grep every assertion that mentions it and ask what each one discriminates.** A test that told failure from success only by the old magnitude (`age > FIFTY_YEARS_SECONDS`) stays green and tests nothing after the fix. It needs a different observable (here `openbank_workflow_success_recorded`, 0/1), not a retuned bound. [KQ-23]
+- **Before calling a wrong-looking value a live defect, find out whether anything READS it.** Enumerate the interface's implementations, then grep the field name across `src/main`. A field nobody consumes is a latent trap, not corruption; that changes urgency, blast radius, and whether to fix the value or the wiring (#3883, #3907). [KQ-24]
+- **Do not enumerate event payload keys by grepping quoted names: payloads are built two ways.** Hand-built maps spell the key (`"settledAt" to …`); a serialised data class (`writeValueAsString(DocumentGenerated(…))`) has no literal anywhere. Read the serialised TYPE or a real message; "no hits" is a fact about the probe (#3883). [KQ-25]
+- **A consumer that rethrows does NOT dead-letter unless its channel configures it: SmallRye's default `failure-strategy` is `fail`, which STOPS the channel.** In the same change as the rethrow add all four: `failure-strategy`, an explicit per-service topic, the `KafkaTopic` CR (topics are not auto-created) and the KafkaUser Write ACL. Write the topic key NESTED; the dotted one-liner `dead-letter-queue.topic: x` is inert:
   ```yaml
   dead-letter-queue:
     topic: openbank.dlq.<service>.<channel>
   ```
-  the same idiom already used for `value: deserializer:`. That false constraint suppressed the correct
-  fix fleet-wide, and left transaction-service's money-path `payment-scheme-accepted` carrying the
-  inert form — correct in the deployed pod only because its msg-override ConfigMap supplied the value,
-  wrong locally and in every test. And **the implicit topic name is derived from the CHANNEL name,
-  which repeats across services**: account-service and card-issuance-service both consume
-  `delegation-events-in` with no override, so they already dead-letter into one shared topic and any
-  alert scoped to one counts the other's records (#5752).
-- **A comment asserting current CONFIGURATION goes stale exactly like a report asserting current
-  remote state.** Two agents in one session measured "this channel has no DLQ", wrote it into a KDoc,
-  and were falsified within the hour by the PR that wired it — the same shape as the `NotificationOutcomeConsumer`
-  KDoc they had just corrected for claiming a failure was "bounded and visible" when `PENDING` is also
-  what an in-flight outcome shows. Write the **mechanism the code controls** ("the record is nacked;
-  the connector's configured `failure-strategy` decides what follows") and let `application.yaml` answer
-  what the value is today. A comment that names a config value is a claim with a shelf life, and nothing
-  re-checks it.
-
-- **A fuzz/DAST job list showing a service is NOT evidence the service was tested — read what each
-  job actually did.** The 2026-08-18 API-fuzz run reported 7 failures of 23 and exactly ONE was a
-  finding about an HTTP surface; the other six never sent a request, and both failure kinds render
-  identically in the job list. Two harness causes, both worth knowing: the datasource `username:`
-  in `application.yaml` is often a config EXPRESSION (`${POSTGRES_USER:openbank}`), and taken
-  verbatim into `docker run -e POSTGRES_USER=` / `pg_isready -U` it can never succeed — vop and
-  settlement had therefore NEVER been fuzzed; and six services register a Temporal worker at
-  `StartupEvent`, so with no Temporal present transaction-service failed to boot outright while
-  lending, sepa-payment and domestic-payment retried past the deadline. Every registrar carries a
-  disable switch, and since the `temporal-worker-switch-naming` gate (2026-09) all of them follow
-  one convention — `openbank.<service>.worker.enabled` — so the harness derives the property from
-  each registrar's own `@ConfigProperty` rather than listing names. This matters beyond the lane: the `pentest`
-  attestation is earned by this workflow with its run URL as `ref`, so while a service could not be
-  fuzzed, C7=Bank-grade was blocked on an event that could not happen for it.
-
+  Never rely on the implicit topic name: it derives from the CHANNEL name, which repeats across services, so they share one DLQ (#5698, #5745, #5751, #5752). [KQ-26]
+- **A comment must not assert current CONFIGURATION ("this channel has no DLQ"): it goes stale and nothing re-checks it.** Describe the mechanism the code controls ("the record is nacked; the configured `failure-strategy` decides what follows") and let `application.yaml` answer the value. [KQ-27]
+- **A fuzz/DAST job list showing a service is NOT evidence the service was tested; read what each job did.** Harness failures and real findings look identical there: in one run, six of seven failures never sent a request. Known harness causes: a datasource `username:` that is a config EXPRESSION (`${POSTGRES_USER:openbank}`) taken verbatim, and a Temporal worker registered at `StartupEvent` (switch it off with `openbank.<service>.worker.enabled`; every registrar must have exactly that switch, gate `temporal-worker-switch-naming`). The `pentest` attestation (C7) is earned by this workflow, so an unfuzzable service blocks it. [KQ-28]
 - **MicroProfile `ResponseExceptionMapper` never sees the outgoing request's headers, and a
   connect/timeout failure produces no response for it to map at all.** It only gets a chance once a
   response comes back, so conditioning a retry decision on a request property (e.g. an
   idempotency/retry header) has to happen earlier in the pipeline — pair a `ClientRequestFilter`
   (to stash the property) with a `ClientResponseFilter` (to read it back), and handle
   `ProcessingException` separately for the no-response case (ADR-0321, #11014).
-- **Idempotency lookup-then-save is a race, not a guard.** Two concurrent requests carrying the
-  same `Idempotency-Key` can both pass a `find`-then-`persist` check and both proceed. Reserve the
-  key atomically first (Redis `SET NX`, or a Lua script) and save with a compare-and-set that never
-  overwrites a *different* request fingerprint stored under the same key; release the reservation
-  only on failure — never after a committed success and never on a replay. A durable DB-level dedupe
-  table must also compare the fingerprint, not just the key's presence, or eviction from Redis lets
-  the first payment's key replay against a different payload (#10922, #10948, #10958).
+- **Idempotency lookup-then-save is a race, not a guard.** Reserve the key atomically first (Redis `SET NX` or a Lua script), then save with a compare-and-set that never overwrites a DIFFERENT request fingerprint. Release the reservation only on failure, never after a committed success and never on a replay. A durable DB dedupe table must compare the fingerprint too, not just the key (#10922, #10948, #10958). [KQ-30]
 - **A canonical form used for hashing/fingerprinting must be injective, or two different requests
   hash the same.** `key=value` pairs joined by `\n` collide whenever a value itself contains `\n` or
   `=` — the delimiter is ambiguous. Use a length-prefixed encoding, or RFC 8785 (JSON Canonicalization
@@ -468,15 +202,7 @@ These are real, repeatable gotchas — worth knowing before they cost you a debu
   collapse multi-line signatures; expand wildcard imports rather than hand-wrapping.
 
 ### detekt
-- **`MagicNumber` fires on the fleet-standard percentile triple — use the shared helper, don't
-  redeclare constants.** `publishPercentiles(0.5, 0.95, 0.99)` is 3 violations per call site.
-  `com.openbank.libs.observability.Percentiles` (openbank-libs-runtime) plus the
-  `Timer.Builder`/`DistributionSummary.Builder` extension `standardPercentiles()` (#10932) replaced
-  the ten fleet-wide copies of `private const val P50/P95/P99` — call `.standardPercentiles()`
-  instead of declaring your own constants. Only `DomainMetrics` had ever accumulated an explicit
-  `openbank-libs-runtime/detekt-baseline.xml` waiver for this; the rest avoided the rule via
-  `ignoreConstantDeclaration` on their own now-redundant `private const val` fields, which the
-  helper lets you delete outright rather than baseline.
+- **`MagicNumber` fires on the percentile triple `publishPercentiles(0.5, 0.95, 0.99)`: call the shared `standardPercentiles()` instead.** It is an extension on `Timer.Builder`/`DistributionSummary.Builder` in `com.openbank.libs.observability.Percentiles` (openbank-libs-runtime, #10932). Do not redeclare `private const val P50/P95/P99` and do not add a baseline waiver; delete such constants where you find them. [DK-01]
 - **`LongParameterList` fires AT the threshold, not above it.** `config/detekt/detekt.yml` sets
   `constructorThreshold: 9`, so a 9-parameter constructor is reported — adding a metrics port to an
   8-param endpoint fails the gate. Use field injection
@@ -484,83 +210,15 @@ These are real, repeatable gotchas — worth knowing before they cost you a debu
   and `McpEndpoint` do.
 
 ### Flyway
-- **An UNTRUSTED extension cannot be created by the role Flyway connects as — the migration is green
-  on every laptop and crashloops in the cluster.** Postgres splits extensions into trusted
-  (`uuid-ossp`, `pgcrypto`, `pg_trgm`, `unaccent` — a database OWNER may create them) and untrusted
-  (`vector`, `postgis`, `postgres_fdw`, `plpython3u` — SUPERUSER only). Every local path connects as
-  superuser (Dev Services, `PostgreSQLContainer`, compose); CNPG hands the deployed app a
-  non-superuser role. Measured against the fleet's own image
-  (`ghcr.io/cloudnative-pg/postgresql:18.1`, pgvector 0.8.1 already bundled): as owner
-  `ERROR: permission denied to create extension "vector"`, as superuser `CREATE EXTENSION`, and as
-  owner against an already-installed one `NOTICE: … already exists, skipping`. That last line is why
-  the two halves compose — a CNPG `Database` resource (`spec.extensions[]`, applied by the operator
-  over its superuser connection) creates it, and `CREATE EXTENSION IF NOT EXISTS` in the migration
-  short-circuits before the permission check, which is what keeps local dev working. Both are
-  load-bearing: drop the resource and the deployed migration dies at line 1; drop the migration line
-  and every developer's database breaks. Enforced by `check-untrusted-pg-extension.py`
-  (`rules.yaml: postgres_extensions`).
+- **An UNTRUSTED Postgres extension (`vector`, `postgis`, `postgres_fdw`, `plpython3u`) cannot be created by the role Flyway connects as: green on every laptop (superuser), crashloop in the cluster (CNPG role is not).** You need BOTH halves: a CNPG `Database` resource (`spec.extensions[]`) that creates it in the cluster, and `CREATE EXTENSION IF NOT EXISTS` in the migration for local dev. Trusted ones (`uuid-ossp`, `pgcrypto`, `pg_trgm`, `unaccent`) need only the migration. Gate: `check-untrusted-pg-extension.py` (`rules.yaml: postgres_extensions`). [FW-01]
 - **Never change a migration after it has been applied to a live DB** — Flyway checksums the whole
   file (comments included), so any edit triggers a `checksum mismatch` startup failure.
-- **Committing migrations does not run them: `migrate-at-start` defaults to FALSE.**
-  security-scanner shipped `db/migration/V2`+`V3` with `quarkus-flyway` on the classpath and the
-  switch set nowhere — not in `application.yaml`, not in its gitops env — so the deployed database
-  held **zero tables and no `flyway_schema_history` at all**, and every write answered
-  `relation "security_outbox" does not exist (42P01)` as a 500. Invisible from every angle you would
-  normally check: the pod is Ready (health probes never touch the schema) and the migrations *are*
-  present in the repo (#3350). `check-flyway-default-datasource.py` now enforces both directions —
-  migrations ⇒ something runs them (the config key, or `QUARKUS_FLYWAY_MIGRATE_AT_START` in that
-  service's own gitops manifest, which is psd2's deliberate shape), and `migrate-at-start` ⇒ a
-  literal `quarkus.datasource.jdbc.url` in the file, since Flyway migrates the DEFAULT (Agroal/JDBC)
-  datasource and a service that only boots because the env supplied one cannot start from this repo
-  alone (#3080).
-- **Two branches can claim the SAME migration version and git will never say so.** The version is
-  the *filename prefix*, so `V10__delegated_action_index.sql` on a branch and `V10__hash_version.sql`
-  on main are different files: the merge is textually clean, nothing conflicts, and the service then
-  refuses to boot with `FlywayException: Found more than one migration with version 10`. Renumber to
-  the next free version — safe only while the migration has never been applied, since after that the
-  checksum rule above forbids touching it. The trap is what the failure HIDES: Quarkus cannot start,
-  so every `@QuarkusTest` integration test in the module reports as **SKIPPED**, and the module reads
-  `73 tests / 10 skipped / 0 failures` — which scans as a pass, because the number anyone looks at is
-  the failure count. After the fix it was `73 / 0 / 0`: ten integration tests had silently stopped
-  running. Generalize past Flyway: **after merging main into a branch, build and test the merged
-  result and read the SKIPPED count, not just failures.** The collisions to expect are shared
-  *namespaces* rather than shared lines — migration versions, enum and `@Id` values, JSON/YAML map
-  keys, and the constructor or field shape of any class a test instantiates by hand (a `lateinit`
-  added upstream fails every such test at once). Sibling of the multi-agent note that a clean merge
-  can silently DELETE a list entry: same cause, git merges text and not meaning, opposite direction.
+- **Committing migrations does not run them: `migrate-at-start` defaults to FALSE.** The deployed database then has zero tables and no `flyway_schema_history`, writes answer 500 (42P01), and the pod is still Ready. Set the config key, or `QUARKUS_FLYWAY_MIGRATE_AT_START` in the service's own gitops manifest (psd2's deliberate shape). `migrate-at-start` also requires a literal `quarkus.datasource.jdbc.url` in the file, because Flyway migrates the DEFAULT (JDBC) datasource. Gate: `check-flyway-default-datasource.py`, both directions (#3080, #3350). [FW-03]
+- **Two branches can claim the SAME migration version and git will never say so:** `V10__a.sql` and `V10__b.sql` are different files, the merge is clean, and the service refuses to boot (`Found more than one migration with version 10`). Renumber to the next free version, only while the migration has never been applied. The failure hides as SKIPPED `@QuarkusTest`s with 0 failures, so **after merging main into a branch, build and test the merged result and read the SKIPPED count, not just failures.** Expect the same collision in every shared namespace: enum and `@Id` values, JSON/YAML map keys, and constructor/`lateinit` shapes of classes that tests instantiate by hand. [FW-04]
 
 ### Contract tests (Pact)
-- **One BROKER-sourced `@Provider` test per provider.** Two verification classes with the same
-  `@Provider` that both pull from the broker collide — each fetches every pact the broker holds; use
-  a single test that picks the target per interaction in `@BeforeEach`. This does NOT forbid a second
-  class with a different *source*: the sanctioned pair is a `@PactFolder` class (always runs, no
-  infra) plus a `@PactBroker` + `@EnabledIfSystemProperty(pactbroker.url)` one (main-push only), as
-  `openbank-ledger-service` carries. Do not read the older, shorter form of this rule ("one test per
-  provider, gated on `pactbroker.url`") as licence to have only the broker class — see the next
-  bullet for what that costs.
-- **A consumer pact alone CANNOT catch a wrong request path — only the provider replay can.** The
-  Pact mock server answers whatever path the client asks for, so pointing a client at a route that
-  does not exist leaves the consumer test green; the real provider has no such route, so only
-  verification goes red. Both halves were measured on #2283: renaming a response field in the client
-  DTO reddens the *consumer*, changing the path reddens only the *provider*. A committed pact nobody
-  replays is therefore worthless against the likeliest defect — and that is exactly how
-  finrep-service shipped a call to `/api/v1/ledger/trial-balance`, a ledger path that has never
-  existed, breaking every FINREP/COREP render while its unit tests passed against a mocked port
-  (#2269). Never add a consumer pact without wiring (or confirming) the provider's `@PactFolder`
-  replay. **`@PactFolder` specifically, and confirm it runs on a PR** — a `@PactBroker` class does
-  not count: `_service-ci.yml` puts the PR lane on `ubuntu-latest` and blanks `PACT_BROKER_URL` off
-  main-push (the broker has no public ingress, ADR-0056), so its
-  `@EnabledIfSystemProperty(pactbroker.url)` gate skips it and the contract is replayed only *after*
-  the merge. Measured 2026-07-25: **16 of 27 committed pacts** were in that state, across eight
-  providers, several money-path (#2327) — and the estate reached 33 pacts the same day, so an audit
-  was never going to hold it. `check-pact-provider-replay.py` now enforces it (`Validate manifests`,
-  #2338): it derives the covered set from `pacts/*.json` and the `@Provider`/`@PactFolder`
-  annotations, and a class that exists but cannot run — broker-sourced, gated, or excluded by its
-  `build.gradle.kts` — does not count. `KNOWN_UNCOVERED` in that script is now **empty** (#2327
-  closed): every committed pact is replayed on a PR. An entry added there needs a reason, and the
-  check fails on a stale declaration in either direction, so a new debt cannot quietly become
-  permanent. What this buys you: a NEW pact for a provider with no `@PactFolder` replay is red at PR
-  time, instead of being discovered by a later audit.
+- **One BROKER-sourced `@Provider` test per provider.** Two `@PactBroker` classes for the same `@Provider` collide, since each fetches every pact; use one that picks the target per interaction in `@BeforeEach`. The sanctioned pair is a `@PactFolder` class (always runs) plus one `@PactBroker` + `@EnabledIfSystemProperty(pactbroker.url)` class (main-push only), as in `openbank-ledger-service`. Never have only the broker class; the next bullet says why. [PT-01]
+- **A consumer pact alone CANNOT catch a wrong request path; only the provider replay can,** because the Pact mock server answers whatever path the client asks for. Never add a consumer pact without wiring or confirming the provider's `@PactFolder` replay, and confirm it runs on a PR. A `@PactBroker` class does not count: `PACT_BROKER_URL` is blank off main-push (ADR-0056), so it replays only after the merge. Gate: `check-pact-provider-replay.py`; a class that is broker-sourced, gated or excluded by its `build.gradle.kts` is not coverage. `KNOWN_UNCOVERED` there is empty; an entry needs a reason (#2269, #2283, #2327, #2338). [PT-02]
 - **A deployed provider can be verified with LATER test code only when its production inputs are
   provably identical.** `verify-provider.yml` with `provider_version=P ref=F` checks out P and
   replaces `<svc>/src/test` (only) with F's, and only if `pact-version-tree-equivalent.sh
@@ -568,26 +226,8 @@ These are real, repeatable gotchas — worth knowing before they cost you a debu
   the rest of `<svc>/` including `version.txt`, every `openbank-libs*` `src/main`, `build-logic`,
   `gradle/` and the root build files. Anything else refuses; widening that set needs its own
   argument, not a convenient exception (#11597).
-- **A test excluded from CI is a place where two artefacts drift with nothing to notice.** The last
-  ungated pact was swift's, and it stayed ungated because the module excluded its own consumer tests
-  when `CI=true` — so the pact was never regenerated, and the drift gate declared it out of scope for
-  exactly that reason. Under those two facts the test and its committed pact were free to disagree,
-  and did: the test asked for a `SETTLED` status `SwiftStatus` has never contained, while the pact and
-  the provider's `@PactVerifyProvider` both said `COMPLETED` (#2319). **The stated reason for the
-  exclusion was also false** — "PactConsumerTestExt auto-publishes and the broker hangs" does not
-  reproduce (17 s with a broker URL set, no publish attempt in the log), and 26 other modules forward
-  the same `pactbroker.*` properties while running their consumer tests in CI. Before honouring any
-  "this test can't run in CI" comment, reproduce it; the exclusion costs a gate, and the comment is
-  the only thing asserting it was ever needed.
-- **In a consumer test the expected path must be a LITERAL; only the outgoing request may be
-  reflected off the client's `@Path`.** Deriving *both* sides from the annotation feels DRY and is
-  vacuous — expectation and request move together, so the test stays green when the client points
-  at a route that does not exist. Measured on #2290: with the assertion removed, a pact whose path
-  came from the annotation passed against the broken `/api/v1/ledger/trial-balance`; with the path
-  written as a literal, both interactions went red. The asymmetry IS the test.
-  (`ProductCatalogPactConsumerTest` from #2283 still has the symmetric shape, and its KDoc promises
-  a redness it cannot deliver at the consumer layer — the provider replay is what backstops it;
-  tracked as #2328. A 2026-07-25 audit of all 27 consumer tests found it is the only one.)
+- **A test excluded from CI is a place where two artefacts drift with nothing to notice.** Swift's consumer test and its committed pact disagreed for exactly that reason, and the stated reason for the exclusion was false (#2319). Before honouring any "this test can't run in CI" comment, reproduce it. [PT-04]
+- **In a consumer test the expected path must be a LITERAL; only the outgoing request may be reflected off the client's `@Path`.** Deriving both sides from the annotation is vacuous: they move together, so the test stays green when the client points at a route that does not exist (#2290). Do not copy `ProductCatalogPactConsumerTest`, which still has the symmetric shape (#2283, #2328). [PT-05]
 - **Read the pact verdict from the JUnit XML, not the console.** pact-jvm prints
   `Not all of the N were verified` even on a fully green run — it is an artifact, not a failure.
   (`./gradlew … | tail` also masks the exit code; see the Kotlin block-comment note.)
@@ -596,54 +236,12 @@ These are real, repeatable gotchas — worth knowing before they cost you a debu
   `// the mark-and-sweep reconciliation contract`, while ap2 flipped Declared→Verified the moment an
   unrelated PR added a comment containing the word. Detect the artifact — an `au.com.dius.pact`
   import, or the `*Pact*Test.kt` / `*ContractTest.kt` naming — never the prose (#2291).
-- **A gate whose SCOPE is a hand-kept list of the thing it checks reads as *passing* when the list
-  is short, never as *unchecked*.** `pact-drift-check.yml` regenerates consumer pacts and asserts
-  `git diff --exit-code -- pacts/`; that diff can only see files the regeneration step rewrote, so
-  a module missing from the list leaves its committed pact untouched, the diff finds nothing, and
-  the gate is green about work it never did. `:openbank-interest-service` sat that way from the day
-  its pact was committed, and `:openbank-fx-service` needed a hand-edit in #2284. The scope is now
-  DERIVED from the `@Pact(consumer = .., provider = ..)` annotations by
-  `.github/scripts/derive-pact-drift-scope.sh`, which also fails on an orphan pact, an uncommitted
-  pact, and a module dropped out of scope without declaring what that strands. Generalize: never
-  let a gate's coverage set be maintained separately from the artifacts it covers — enumerate the
-  artifacts, and make the exclusions the thing a human has to justify.
+- **Never keep a gate's SCOPE as a hand-kept list of the things it checks: a short list reads as *passing*, never as *unchecked*.** Enumerate the artifacts, and make the exclusions the thing a human has to justify. Worked example: `pact-drift-check.yml` missed modules absent from its list, so the scope is now derived from the `@Pact(consumer = .., provider = ..)` annotations by `.github/scripts/derive-pact-drift-scope.sh`, which also fails on orphan pacts, uncommitted pacts and undeclared exclusions (#2284). [PT-08]
 
 ### OPA / authorization
-- **`@DefaultBean` on a security producer (e.g. a `PolicyDecisionPoint`) turns a build-time
-  ambiguity into silent fail-open displacement.** `@DefaultBean` exists specifically to let a
-  second, more specific producer for the same type quietly WIN over it with no error — the opposite
-  of what a security-critical bean needs. A second `PolicyDecisionPoint` producer surviving in a
-  service's own `src/main` should fail `quarkusBuild` as an ambiguous CDI dependency, forcing a
-  human to resolve which decision point is authoritative, not have one silently displace the other.
-  Use plain `@Produces` behind an opt-in `@IfBuildProperty` instead (#10952).
-- **`input.principal.type == "SERVICE"` can never fire — don't write it.** `AuthorizeInterceptor`
-  only ever emits `ANONYMOUS`/`AI_AGENT`/`HUMAN`; M2M callers authenticate with a Keycloak
-  client_credentials JWT, which the interceptor classifies as `HUMAN`, and no realm client is ever
-  granted `ROLE_SERVICE`. A rego rule gated on a `SERVICE` principal type is structurally
-  unreachable dead code that silently denies its intended M2M caller once `AUTHZ_ENFORCE` flips to
-  `true` (found live in the shared `rest.rego` `edge-service-notification` rule, ADR-0034 Phase 5,
-  issue #266). Identify a specific M2M caller by `input.principal.id` (Keycloak's
-  `service-account-<clientId>` convention) instead — gating on `HUMAN` + `ROLE_OPERATOR` alone is
-  NOT equivalent, since real staff also carry `ROLE_OPERATOR` and would over-grant. Enforced by
-  `.github/scripts/check-no-service-principal-type.sh` (`rules.yaml: authz_policy`).
-- **A line added to `rules.yaml: authz.role_action_matrix` is a grant to a MACHINE, and no policy
-  can veto it.** `rest.rego`'s `matrix-allows` turns every entry into a permit for any HUMAN holding
-  that role, and the Keycloak service-accounts the platform authenticates as are classified HUMAN
-  and hold `ROLE_OPERATOR` in at least one realm. `shared_m2m_write_prohibition` cannot help: it is
-  keyed by REASON NAME, and listing `matrix-allows` there would veto every legitimate matrix call;
-  a per-service `*_rest_ext.rego` cannot help either, because `matrix-allows` lives in base
-  `rest.rego` and consults no per-service exclusion. So the only gate is at build time — a write
-  action must be declared in `rules.yaml: shared_m2m_matrix_write_grants.declared`
-  (`check-matrix-write-grants.py`, enforced). Two things this cost: the "graduated ⇒ denied" column
-  of the audits was untrue until 2026-08-07, because `data.rules.shared_m2m_write_prohibition` was
-  nested under `change_requirements:`, so `gen-rules-opa-data.py` could not select it and the veto
-  never fired (it is now a top-level key, emitted into `rules-opa-data.yaml` and every bundle that
-  embeds it — the lesson is to check the derived subset, not `rules.yaml`); and `ledger.approve`, documented as
-  "NEVER reachable by any SERVICE principal", resolved `allow=true` for both service-accounts on the
-  live bundle. **Measure a policy claim with `opa eval` against the bundle ConfigMap** — materialise
-  it to the sidecar's own directory layout (`rules-data.yaml` → `rules/data.yaml`) and probe
-  `data.openbank.rest.allow` per (principal, action), with a must-DENY and a must-ALLOW control in
-  every run. Reading the rego cannot tell you which of several reasons actually fires (#3765/#3734).
+- **Never put `@DefaultBean` on a security producer (e.g. a `PolicyDecisionPoint`):** a second producer in a service's `src/main` then silently WINS over it, which is a fail-open displacement. Two producers must fail `quarkusBuild` as an ambiguous dependency so a human decides. Use plain `@Produces` behind an opt-in `@IfBuildProperty` (#10952). [AZ-01]
+- **`input.principal.type == "SERVICE"` can never fire; don't write it.** `AuthorizeInterceptor` emits only `ANONYMOUS`/`AI_AGENT`/`HUMAN`; M2M callers (Keycloak client_credentials) arrive as `HUMAN`, and no realm client is ever granted `ROLE_SERVICE`. Such a rule silently denies its intended caller once `AUTHZ_ENFORCE` is `true`. Identify an M2M caller by `input.principal.id` (`service-account-<clientId>`). `HUMAN` + `ROLE_OPERATOR` is NOT equivalent: real staff carry it too, so it over-grants. Gate: `check-no-service-principal-type.sh` (`rules.yaml: authz_policy`, ADR-0034, #266). [AZ-02]
+- **A line added to `rules.yaml: authz.role_action_matrix` is a grant to a MACHINE, and no policy can veto it.** `rest.rego`'s `matrix-allows` permits any HUMAN with that role, and service-accounts are classified HUMAN and hold `ROLE_OPERATOR` in at least one realm. Neither `shared_m2m_write_prohibition` (keyed by reason name; never list `matrix-allows` there) nor a per-service `*_rest_ext.rego` can stop it. Declare every write action in `rules.yaml: shared_m2m_matrix_write_grants.declared`; gate `check-matrix-write-grants.py`. **Measure a policy claim with `opa eval` against the bundle ConfigMap**, not by reading rego: materialise it to the sidecar's layout (`rules-data.yaml` as `rules/data.yaml`), probe `data.openbank.rest.allow` per (principal, action), with a must-DENY and a must-ALLOW control in every run. A key OPA reads must be top-level in `rules.yaml`; check that it reached the derived `rules-opa-data.yaml` (#3734, #3765). [AZ-03]
 - **The three realm JSONs in this tree disagree about which roles the M2M accounts hold** — the
   deployed gitops template and the docker realm give `service-account-openbank-services` only
   `ROLE_API`, while the CI realm gives it `ROLE_OPERATOR` and `ROLE_COMPLIANCE` and no `ROLE_API`.
@@ -651,62 +249,27 @@ These are real, repeatable gotchas — worth knowing before they cost you a debu
   the union when reasoning about exposure, and say which realm you read. Read the roles with `jq`
   rather than from this bullet: an earlier wording put the docker realm on the wrong side.
 
-- **A backup that has never been configured reports the same "success" as one that works — CNPG's
-  archiver is a NO-OP with a success exit code when no `barmanObjectStore` exists, and both
-  `ContinuousArchiving=True ContinuousArchivingSuccess` and `pg_stat_archiver` agree with it.**
-  Measured on engagement-db 2026-08-19, before its backup landed: `archived_count=12`,
-  `failed_count=0`, last success two days earlier — and **zero objects in the bucket**, because
-  there was no bucket to write to. Every WAL sat `.done` in `archive_status/`. Nothing in
-  Kubernetes, in Postgres or in the alert set could distinguish "archived to S3" from "archived
-  to nowhere"; the only probe that separates them is `aws s3 ls <destinationPath>`. Same family as
-  the push adapter whose `PushResult.skipped()` carried `success = true` — a silent no-op sharing
-  a flag with real success — and the reason `cnpg-backup-declared-gate` exists at all: the enforced
-  sibling only inspects clusters that ALREADY declare a destination, so a database that never asked
-  is invisible to it. **Verify a backup by listing the objects, never by reading a condition.**
+- **Verify a backup by listing the objects (`aws s3 ls <destinationPath>`), never by reading a condition.** With no `barmanObjectStore` configured, CNPG's archiver is a no-op that reports success: `ContinuousArchiving=True` and `pg_stat_archiver` both look healthy with zero objects stored. `cnpg-backup-declared-gate` covers databases that never declared a destination; its enforced sibling cannot see them. [AZ-05]
 - **WAL archiving is not a backup, and the cluster looks green in between.** A recovery point needs
   a BASE backup plus WAL; with archiving freshly working and no base backup,
   `ContinuousArchiving=True` while `firstRecoverabilityPoint` is empty — restoring is impossible and
   the only field that says so is one nobody alerts on. After enabling backup on a cluster, force the
   first base backup (an unmanaged `kind: Backup`) instead of waiting for the ScheduledBackup, and
   assert `status.firstRecoverabilityPoint` is set.
-- **EKS Pod Identity credentials are injected at ADMISSION, so adding an association does nothing
-  for a pod that is already running — and CNPG's 30-minute grace period makes the fix cost minutes,
-  not seconds.** engagement-db-1 had been up 7 days when its association was created; WAL archiving
-  kept failing `barman-cloud-wal-archive: Unable to locate credentials, exit status 4` until the pod
-  was deleted and re-admitted (failures stopped at 17:14:30, first success from the new pod at
-  17:14:45). `terminationGracePeriodSeconds` is 1800 and the smart shutdown waits, so budget ~4
-  minutes of downtime for that single-instance restart, not 30 seconds. Distinct from #1759, where
-  the association existed and the agent merely missed injecting during a node roll.
+- **EKS Pod Identity credentials are injected at ADMISSION: a new association does nothing for a pod that is already running.** WAL archiving keeps failing with `Unable to locate credentials` until the pod is deleted and re-admitted. For a single-instance CNPG cluster budget about 4 minutes of downtime for that restart, not 30 seconds (`terminationGracePeriodSeconds` is 1800 and the smart shutdown waits). Different case: an existing association missed during a node roll (#1759). [AZ-07]
 
 ### GitOps / Kubernetes / OPA policy bundles
 Full pitfalls — node livelock, `optional: true` secret refs, Argo Rollout dead-`stable` deadlock,
 Kyverno admission-vs-runtime, `cosign attest` being additive — live in
 [`openbank-infra/CLAUDE.md`](openbank-infra/CLAUDE.md); they load when you touch that tree. Two
 fire from *outside* it, so they stay here:
-- **Editing any `.rego`, or a `rules.yaml` key the policy READS, restamps every service's OPA
-  bundle + pod-roll annotation.** The bundles no longer embed `rules.yaml` itself (#3357) — they
-  embed `openbank-libs/governance/rules-opa-data.yaml`, the derived subset of top-level keys some
-  `.rego` reads as `data.rules.<key>`, and hash that. So an edit to one of the ~30 keys OPA never
-  reads now changes **nothing** under `gitops/` (16 of the last 80 `rules.yaml` revisions touched
-  the read set; the other 64 used to restamp ~78 files for nothing). When you DO touch the read
-  set, or any `.rego`, regenerate — the derived files FIRST, then every bundle:
+- **Editing any `.rego`, or a `rules.yaml` key the policy READS (`data.rules.<key>`), restamps every service's OPA bundle + pod-roll annotation.** Regenerate the derived files FIRST, then every bundle, and commit the lot:
   ```
   python3 .github/scripts/gen-rules-opa-data.py
   python3 .github/scripts/gen-agents-opa-data.py     # needs `opa` on PATH
   find openbank-infra/gitops/components -name 'gen-*opa-bundle*.sh' | sort | xargs -n1 bash
   ```
-  **`agents.yaml` gets the same treatment (#3927), one level deeper.** The bundles embed
-  `agents-opa-data.yaml`, and because `agents.rego` reads only `a.id`, `a.skills`,
-  `a.tools.allow` and `a.tools.deny` off each charter, the subset projects *inside* each entry —
-  50390 B becomes 5578 B. So editing a charter's `description`, `model`, `limits`, `schedule`,
-  `compliance` or `audit` block now restamps **nothing**. A field projection cannot be argued from
-  verbatim extraction, so `gen-agents-opa-data.py` proves it: it evaluates the real policy over an
-  input matrix derived from the charters under both the full document and the subset and requires
-  every MCP and REST decision to be identical before writing. That is why it needs `opa`.
-  Commit the lot; never hand-edit a bundle or an annotation to dodge the diff. Such a PR has a
-  short shelf life — merge with `--auto` (not `--admin`), or a competing governance PR conflicts it.
-  Adding `data.rules.<newkey>` to a policy needs no list edit anywhere: the key set is derived from
-  the `.rego` sources, and the gate fails until the subset is regenerated.
+  Never hand-edit a bundle or an annotation. Bundles embed only the derived subsets `rules-opa-data.yaml` and `agents-opa-data.yaml`, so other `rules.yaml` keys, and charter fields other than `id`, `skills`, `tools.allow` and `tools.deny`, restamp nothing (`agents.yaml: tool_tiers` IS read: regenerate after editing it). A policy that reads a new `data.rules.<newkey>` needs no list edit, only regeneration. Such a PR has a short shelf life: merge with `--auto` (not `--admin`), or a competing governance PR conflicts it (#3357, #3927). [GO-01]
 - **Never hand-roll `trivy` + `cosign attest`/`verify` in a workflow** — source
   `openbank-infra/scripts/lib/cosign-attest.sh`. It passes `--platform` (remote scans default to
   amd64 and silently miss an arm64-only image) and checks the SBOM *before* attesting; `cosign
@@ -729,28 +292,10 @@ fire from *outside* it, so they stay here:
   taxonomy and registry-guard suites fail on an "empty manifest" that reads exactly like a
   main-branch regression but is only a missing artifact. Full green = pretest + suite, not the
   suite alone.
-- **A bare `@` in an unquoted mermaid node label is a syntax error, and the error points at the
-  wrong text.** Mermaid 11 lexes `@` as the node-metadata shorthand (`id@{...}`), so
-  `outbox[Outbox<br/>Dispatcher<br/>@Scheduled every 5s]` fails to parse — while the caret in the
-  message lands on unrelated earlier text on the same line (`Hibernate Reactive / Panache`, which
-  is valid), sending you after the wrong token. Quote the label. Sibling: a literal `;` in a
-  `sequenceDiagram` message or `Note` is a statement separator — write `#59;`. Both render as a red
-  "Mermaid render failed" box in the Service Docs page, which nothing in CI loads: 40 of 248 blocks
-  across 21 services were broken that way, found only when someone opened one. Now enforced by the
-  `mermaid-parses` gate, which parses every block with admin-ui's own mermaid. **Mermaid 12.3
-  accepts a bare `@` inside a bracketed label**, so the trap is version-bound. Keep quoting labels,
-  but never use the bare-`@` form as a negative fixture: bumping the renderer made two such fixtures
-  vacuous at once and turned `main` red on `mermaid-parses` UNFALSIFIED (#15330). Hold self-tests to
-  forms the installed parser still rejects (`a@{ shape: nope }`, a literal `;`), and when you bump
-  mermaid, run every mermaid self-test, not only the one that failed.
+- **Quote mermaid node labels that contain `@`, and write a literal `;` in a `sequenceDiagram` message or `Note` as `#59;`.** Both are syntax errors that render as a red "Mermaid render failed" box in Service Docs, and the caret points at unrelated earlier text. Gate: `mermaid-parses`. The `@` trap is version-bound (Mermaid 11 rejects it, 12.3 accepts it inside a bracketed label), so never use it as a negative fixture: use forms the installed parser still rejects (`a@{ shape: nope }`, a literal `;`). When you bump mermaid, run every mermaid self-test (#15330). [UI-02]
 
 ### Multi-agent / parallel work
-- **A review fix pushed to a PR branch AFTER auto-merge fires is silently lost — the squash already
-  happened.** `gh pr merge --auto` squash-merges the moment checks go green, which can be before a
-  requested review fix lands; a push after that point updates a branch whose PR is already closed,
-  and nothing errors on the push. Check `gh pr view --json state` before pushing a fix, and if the
-  PR already merged, cherry-pick the lost commit into a new PR instead of assuming the push landed
-  (#10927, recovered as #10990).
+- **A review fix pushed to a PR branch AFTER auto-merge fires is silently lost: the squash already happened and the push does not error.** Check `gh pr view --json state` before pushing a fix; if the PR already merged, cherry-pick the lost commit into a new PR (#10927, #10990). [MA-01]
 - **Commit and push early — a `/private/tmp` worktree can vanish mid-edit.** Several agent
   sessions share this machine and a worktree directory is one `worktree remove`/cleanup away from
   gone; the branch ref survives, your uncommitted diff does not. Stage in small commits and push
@@ -763,128 +308,26 @@ fire from *outside* it, so they stay here:
   train serves a labelled, armed PR first in its lane (after a fix for a red main). Agents run under the
   owner's token, so nothing technical stops an agent labelling its own PR; that is exactly why the rule
   is absolute. To get a PR expedited, say so in the report and let the owner label it.
-- **A PR-queue drain has a CEILING, and "queue empty" is the wrong success measure.** Measured
-  2026-08-01: 21 PRs merged in one session and the queue still went 2 -> 8, because parallel
-  agents open roughly one PR every two minutes. What survives a drain is structural, not
-  incidental — money-path scopes, `governance(...)`/`security(...)` types, auth changes and whole
-  new services all need a human by rule, and the rest is usually someone else's live worktree.
-  Stop when nothing SAFELY mergeable remains and say what is left and why; a drain that keeps
-  going until the list is empty is one that started merging things it should not have.
+- **A PR-queue drain has a CEILING, and "queue empty" is the wrong success measure.** Parallel agents open PRs faster than you merge them, and what remains (money-path scopes, `governance(...)`/`security(...)` types, auth changes, new services) needs a human by rule, or is someone's live worktree. Stop when nothing SAFELY mergeable remains, and say what is left and why. [MA-05]
 - **A green PR can still be the wrong one to merge — classify by category before reading checks.**
   #3009 had all five required contexts green and duplicated a guard merged an hour earlier
   (#2984): same inputs, same comparison, same cited defect. Merging it would have put two copies
   of one rule in `Validate manifests`, on every PR, to drift apart later. CI cannot see that;
   only looking at what else landed recently can.
-- **Parallel agents land on the SAME artifact routinely — "what else touched this file today" is
-  as load-bearing a question as "are the checks green".** Three instances on 2026-08-01 alone:
-  `check-probe-port-listener.py` vs `check-probe-port-has-listener.py` (#2984/#3009),
-  `security.yml` (#3103/#3079), `api-fuzz-authenticated.yml` (#3024/#3079). None was visible to
-  CI — #3009 was fully green — and each was found only by comparing CONTENT:
-  `git diff origin/main origin/<branch> -- <file>`, or a shasum of the file on both sides.
-  The three outcomes differ, so measure before deciding: identical content (#3103's `security.yml`
-  matched `main` byte for byte, so merging was a no-op), a true duplicate (#3009, close one),
-  or genuine divergence (#3024 differed by 101 lines — an authoring decision, not a merge).
-  Note the file list `gh pr view --json files` shows is computed against the MERGE-BASE, so after
-  a competing PR squash-merges it still lists the overlap as a diff even when the content already
-  agrees. Read the content, not the diff.
-- **`git checkout <ref> -- <file>` is a WHOLE-FILE take, and it reads in the diff exactly like an
-  ordinary conflict resolution.** Resolving a conflict that way took `main`'s version of one page
-  entire and dropped 112 lines — including the feature the branch existed for. The PR stayed titled
-  "protect document template drafts" while protecting nothing, and nothing in the diff said so: the
-  file simply equalled main's. Same class three times in one queue (#9685); the other two were
-  smaller but identical in shape — one side's implementation taken wholesale, the other side's
-  tests left asserting behaviour that no longer exists.
-  **Two rules, and the second is the one that actually caught them.** Prefer a union merge to a
-  whole-file take when both sides changed the file; where the whole-file take really is right
-  (main carries an equivalent implementation), *say so in the commit message*, because that
-  sentence is the only thing distinguishing a considered decision from an accident. Then, after
-  resolving ANY merge, run the WHOLE module suite — not the tests you touched. In the worst of the
-  three, the single edited test was green while the suite was already red on a file never opened;
-  in another the assertion was e2e, so a local green proved nothing at all.
-  **Deliberately NOT a gate, and the measurement is why.** The mechanical signature is exact (a
-  file where the merge's blob equals main's while the branch had changed it), but across 69 open
-  PRs it fired 577 times over 21 PRs — mostly lockfiles and migrations legitimately superseded.
-  Narrowed to "a symbol the branch declared that exists nowhere in the merged tree" it gives 3 rows,
-  of which **1 is real**: symbol-level detection cannot tell a deletion from a rename, which is
-  inherent rather than a tuning problem. Same conclusion as `entity-column-names`: a gate that
-  cries wolf about correct code is worth less than nothing. Run it as a one-off audit after a bulk
-  conflict-resolution session instead.
-- **A merge git calls CLEAN can still DELETE content — it reports no conflict when two sides add
-  neighbouring entries to the same list, and keeps only one.** Not a conflict resolved badly:
-  nothing to resolve, nothing printed, exit 0. Twice on 2026-08-02, both while merging `main` into
-  a branch. `.release-please-manifest.json` went **56 entries -> 55** because #3007 added
-  `openbank-tax-reporting-service` next to the branch's `openbank-delegation-service` and git kept
-  one; that would have put a service with a `version.txt` on `main` that release-please does not
-  know, breaking its first release. Caught only by the `release-registration consistency` gate
-  (rule 3, ADR-0029: `version.txt`, `release-please-config.json` and the manifest must stay in
-  lockstep) — no test and no review would have seen a line quietly not being there. The same day
-  #3241's two files differed by 77 and 81 lines yet were **identical once comments were stripped**
-  (40/40 and 44/44 code lines), the harmless end of the same phenomenon. **After any merge, diff the
-  RESULT against what you merged into and check the scope is what you expected** —
-  `git diff --name-only origin/main` and, for a structured file, count the entries before and
-  after. One command; it is knowing to run it that costs. Most exposed: JSON/YAML maps every
-  service registers itself in — the release manifest, `gates.yaml`, `rules.yaml` lists,
-  `event-contract-baseline.txt`.
-- **The UNION resolution has the opposite failure to a whole-file take, and it compiles or parses
-  often enough to reach CI.** Resolving an append-only conflict by keeping both sides is right for
-  a change log and wrong the moment the other side EDITED your text rather than appending next to
-  it. Three in one merge on 2026-09-20, all from the same mechanical resolver: a threat-model
-  paragraph `main` had rewritten came back as both versions spliced into one garbled sentence; an
-  add/add on a test file emitted **two** `companion object` blocks, which at least failed to
-  compile; and an `application.yaml` gained a second `rest-client:` key under the same mapping —
-  which parses, is legal YAML, and silently drops everything but the last of the duplicated key
-  (the SmallRye/SnakeYAML trap above), so the union deleted the very TLS bucket the PR existed to
-  add. Union REMOVALS freely (a line either side deleted stays deleted, which is what a shrinking
-  baseline wants); union ADDITIONS only after checking the other side did not edit the same lines.
-  Then diff the merged result against what you merged into — `git diff origin/main --name-only` —
-  and open every file whose presence you cannot explain: the domestic-payment file was in that list
-  for no reason this PR could account for, and that is what exposed all three.
-- **A diff-scoped gate must be re-run AFTER the commit, because its subject is the commit.** Same
-  merge: `check-threat-model-diff.py --base origin/main` was run against a working tree, read exit
-  0, and was believed — then the commit landed and CI failed it. Nothing had regressed; the tree
-  the green described no longer existed, because the fix that ran between them (reverting a
-  threat-model file to `main`'s content) is exactly what removed it from the diff the gate reads.
-  A file that becomes IDENTICAL to main leaves the changed set, so its paired change — here a
-  shared `payments-services.yaml` hunk — is suddenly unaccompanied. Generalises to every gate
-  keyed on "changed files": the working tree is not the diff.
-- **An advisory gate prints its finding and exits 0, so `echo $?` reads clean on a real defect.**
-  `check-duplicate-yaml-keys.sh` DID report the duplicated `rest-client:` key above, on stdout,
-  while returning 0 and a trailing `ADVISORY mode — not failing the build`. Checking the status
-  instead of the output turned a caught defect into an uncaught one. For any advisory gate, grep
-  the OUTPUT for findings; the exit code answers a different question.
-- **A finding from a CI run goes stale in MINUTES while a parallel agent is active — re-check
-  before acting on it.** Three times in one session a ktlint/test failure was already fixed by the
-  time the fix was written: the branch had moved (`db25c9ac8` -> `629aff176`,
-  `a9381b256` -> `13335a859`) and the reported line no longer existed. Reporting a defect that is
-  already gone sends the reader hunting for nothing. Diff the file at the CURRENT head, not the
-  head the run used.
-- **A version bump computed against a STALE base can collide with a release-please version that
-  already shipped — read the version on fresh `origin/main`, never on the local base.** A branch in
-  a shallow worktree saw the release manifest at admin-ui `0.91.3`, so the manual bump went to
-  `0.91.4` — a version #3721 had already released the day before (tag `admin-ui-v0.91.4` existed).
-  It survived only because the numbers happened to agree on merge; release-please then correctly
-  proposed `0.91.5` (#3753) for the unreleased fixes, and a slightly different timeline yields a
-  skipped number or a released version with no tag. The version-sync gate checks
-  `version.txt == package.json`, not "is this number still free". Before `/bump`: `git fetch` (a
-  shallow worktree's `origin/main` ref does not move on its own), then read `version.txt` and the
-  manifest AS OF `origin/main` — same rule as acting on CI findings: the current head, not the
-  base you branched from.
+- **Parallel agents land on the SAME artifact routinely: ask "what else touched this file today" as well as "are the checks green".** CI cannot see it. Compare CONTENT: `git diff origin/main origin/<branch> -- <file>`, or a shasum of both sides. Then decide: identical (the merge is a no-op), a true duplicate (close one), or genuine divergence (an authoring decision). `gh pr view --json files` is computed against the MERGE-BASE, so it still lists an overlap whose content already agrees (#2984, #3009, #3024, #3079, #3103). [MA-07]
+- **`git checkout <ref> -- <file>` is a WHOLE-FILE take, and it reads in the diff like an ordinary conflict resolution.** It has silently dropped the very feature a branch existed for. Prefer a union merge when both sides changed the file; where a whole-file take is right (`main` carries an equivalent implementation), say so in the commit message. After resolving ANY merge, run the WHOLE module suite, not the tests you touched. Deliberately NOT a gate (it fired 577 times on correct PRs); after bulk conflict resolution run it as a one-off audit: list files whose merged blob equals `main`'s although the branch had changed them (#9685). [MA-08]
+- **A merge git calls CLEAN can still DELETE content:** when two sides add neighbouring entries to the same list, git may keep only one, with no conflict and exit 0. After any merge, diff the RESULT against what you merged into (`git diff --name-only origin/main`), and for a structured file count the entries before and after. Most exposed: `.release-please-manifest.json` (must stay in lockstep with `version.txt` and `release-please-config.json`, ADR-0029), `gates.yaml`, `rules.yaml` lists, `event-contract-baseline.txt` (#3007, #3241). [MA-09]
+- **A UNION conflict resolution is wrong the moment the other side EDITED your text rather than appending next to it.** It yields spliced paragraphs, two `companion object` blocks, or a duplicated YAML key that parses and silently drops everything but the last. Union REMOVALS freely; union ADDITIONS only after checking that the other side did not edit the same lines. Then run `git diff origin/main --name-only` and open every file whose presence you cannot explain. [MA-10]
+- **Re-run a diff-scoped gate AFTER the commit: its subject is the commit, not the working tree.** A file reverted to `main`'s content leaves the changed set, so its paired change is suddenly unaccompanied and CI fails what passed locally. Applies to every gate keyed on "changed files" (e.g. `check-threat-model-diff.py --base origin/main`). [MA-11]
+- **An advisory gate prints its finding and exits 0, so `echo $?` reads clean on a real defect.** For any advisory gate (e.g. `check-duplicate-yaml-keys.sh`, `ADVISORY mode`), grep the OUTPUT for findings. [MA-12]
+- **A finding from a CI run goes stale in MINUTES while a parallel agent is active.** Diff the file at the CURRENT head, not the head the run used, before you report or fix it. [MA-13]
+- **Before `/bump`, `git fetch` and read `version.txt` and the release manifest AS OF `origin/main`, never from your branch's base.** A bump computed on a stale base can claim a version release-please already shipped, and the version-sync gate does not notice: it checks `version.txt == package.json`, not "is this number still free". A shallow worktree's `origin/main` does not move on its own (#3721, #3753). [MA-14]
 - **Omitting `--delete-branch` does NOT protect someone else's worktree — the repo sets
   `delete_branch_on_merge: true`.** That setting deletes the remote ref regardless of the merge
   flag, so the precaution is theatre. The local branch and working tree survive (verified on
   #2960), so nothing is lost, but if the branch had unpushed commits their only off-machine copy
   would be gone. Check the repo setting before promising the protection, not after.
-- **A GitHub-hosted job wedged at RUN level reads as "queued" forever — patience fixes nothing;
-  cancel the run and retrigger.** A PR sat with 16 checks pending for 2.5 h: every queued job on
-  `ubuntu-latest`, GitHub status "operational", the self-hosted fleet verifiably healthy (27 runs
-  in_progress on main). Diagnostic order that avoids the wrong rabbit hole: `gh run list --branch
-  <b>` (RUN queued ≠ any job started), the jobs' `labels` (ubuntu-latest ⇒ the self-hosted pool
-  is irrelevant — do not debug runners), then repo-wide `actions/runs?status=in_progress` to see
-  whether anything moves at all. The three wedged runs were cancelled and an empty commit pushed;
-  the fresh runs started in seconds and finished green in two minutes. Related, and silent: **a
-  push whose delivery GitHub dropped never acquires runs retroactively** — `head_sha` stays at
-  `total_count: 0` forever, so if a merge "should have" triggered CI and did not, it never will
-  on its own; retrigger or push again instead of waiting.
+- **A GitHub-hosted job wedged at RUN level reads as "queued" forever: cancel the run and retrigger.** Diagnose in this order: `gh run list --branch <b>` (RUN queued means no job started), the jobs' `labels` (`ubuntu-latest` means the self-hosted pool is irrelevant), then repo-wide `actions/runs?status=in_progress`. **A push whose delivery GitHub dropped never acquires runs retroactively** (`total_count: 0` for that `head_sha`): retrigger or push again instead of waiting. [MA-16]
 
 **The tree-scoped detail lives in [`.github/CLAUDE.md`](.github/CLAUDE.md)** — workflow
 mechanics, gate declaration, log-reading, bot signing, runner isolation. It loads when you
@@ -892,38 +335,9 @@ touch `.github/`. What stays here is what fires from OUTSIDE that tree: editing
 `rules.yaml`, an `application.yaml`, or merging a PR from anywhere.
 
 ### Shell probes
-- **A probe fails by reporting CLEAN — source `.github/scripts/lib/probe.sh` instead of
-  re-deriving one.** BSD tools take GNU-ish input, do not error, and return a plausible nothing, so
-  a broken probe is indistinguishable from a clean subject. The library carries the ones this repo
-  has actually got wrong — `probe_utc_epoch` (BSD `date -j -f` ignores the trailing `Z` and parses
-  as LOCAL time: 53 branches falsely flagged), `probe_files_modified_since` (`-newermt "-60 minutes"`
-  is *always* empty on BSD, so a busy worktree reads as idle), `probe_remote_branch_exists`
-  (`git rev-parse origin/<b>` reads the LOCAL tracking ref and a plain fetch never prunes),
-  `probe_pr_failing_checks` (job names contain spaces, so an `awk` column is a word of the NAME),
-  `probe_lint_findings` (a newline-joined file list arrives as ONE argument; post-filtering a
-  linter's output hides the failures that are not findings), `probe_commit_touches_path` (below),
-  and `probe_zombie_runs`.
-  Each is held to a known-positive **and** a known-negative by the enforced
-  `probe-lib-known-positive` gate — `bash .github/scripts/lib/probe.sh --selftest`.
-- **`git show <sha> -- <path>` exits 0 and prints NOTHING in three different situations, and in a
-  monorepo the likeliest one is that you were standing in the wrong directory.** Pathspec arguments
-  resolve against `$PWD`, while `git status` / `--name-only` PRINT repo-root-relative paths — so
-  copying a path out of one command's output into another's argument is wrong exactly when you are
-  not at the root. Measured from inside `openbank-admin-ui/`: the root-relative path answered
-  `exit=0, 0 bytes`, the same as a path that has never existed, and the same as a genuine
-  "unchanged" — three states, one indistinguishable answer, and the two failures read as the
-  negative finding you were testing for. Use `probe_commit_touches_path <sha> <repo-root-path>`,
-  which anchors the pathspec with git's `:/` magic prefix (CWD-independent) and separates exit 1
-  ("looked; it does not") from exit 2 ("that path names no file — could not look"). The `:/` prefix
-  alone is NOT the whole fix: it cures the CWD dependence and still answers `exit 0`, empty, for a
-  misspelled path. Same family as the `--before=<bare date>` and `date -j -f` traps above; caught
-  twice within one session on #9736, the second time by `git add` erroring loudly where `git show`
-  had not.
-- **`status=in_progress` is not a measure of CI load: 189 of those runs are wedged** — the run
-  record never transitioned while every one of its jobs is `completed`, the oldest from
-  2026-08-09. They are **not reapable**: both `POST /actions/runs/{id}/cancel` and `.../force-cancel`
-  answer HTTP 500 on every one. Subtract them with `probe_zombie_runs` before any statement about
-  saturation. Three automation workflows account for 163 of the 189.
+- **A probe fails by reporting CLEAN: source `.github/scripts/lib/probe.sh` instead of re-deriving one.** BSD tools take GNU-ish input, do not error, and return a plausible nothing. Use `probe_utc_epoch` (BSD `date -j -f` ignores the trailing `Z`), `probe_files_modified_since` (`-newermt "-60 minutes"` is always empty on BSD), `probe_remote_branch_exists` (`git rev-parse origin/<b>` reads the local tracking ref), `probe_pr_failing_checks` (job names contain spaces, so `awk` columns shift), `probe_lint_findings` (a newline-joined file list arrives as ONE argument; never post-filter a linter's output, it hides failures that are not findings), `probe_commit_touches_path`, `probe_zombie_runs`. Each is held to a known-positive and a known-negative by the gate `probe-lib-known-positive`: `bash .github/scripts/lib/probe.sh --selftest`. [SP-01]
+- **`git show <sha> -- <path>` exits 0 and prints NOTHING for "unchanged", for a misspelled path, and for a root-relative path used from a subdirectory.** Pathspecs resolve against `$PWD`, while `git status` / `--name-only` print root-relative paths. Use `probe_commit_touches_path <sha> <repo-root-path>`: exit 1 = it does not touch it, exit 2 = no such file. The `:/` prefix alone fixes only the directory problem, not a misspelling (#9736). [SP-02]
+- **`status=in_progress` is not a measure of CI load: 189 of those runs are wedged** (all jobs `completed`, run never transitioned) and not reapable: `cancel` and `force-cancel` both answer HTTP 500. Subtract them with `probe_zombie_runs` before any statement about saturation. [SP-03]
 
 ### Reviewing a diff
 - **Use 3-dot diff for pre-merge review:** `git diff origin/main...origin/<branch>` is the actual
@@ -931,130 +345,29 @@ touch `.github/`. What stays here is what fires from OUTSIDE that tree: editing
   regressions.
 
 ### ADR registry
-- **A stale derived ADR file reddens EVERY open PR, and each one reads as its own failure.**
-  `check-adr-registry.sh` is enforced, so when `CURRENT.md` drifted on `main` (2026-09-11: ADR-0300
-  absent from its tag listings, ADR-0285 still `planned`, the standing count 279 vs 280) the
-  `gates (registry-kotlin-data)` shard was red on every open PR — and `Validate manifests` was red
-  too, with the single message *"One or more gate shards failed"*, i.e. one cause reported twice.
-  It was found only because a test-only PR touching no ADR failed that gate. **When a gate fails on
-  a PR whose diff cannot plausibly reach it, run that gate against bare `origin/main` first** — one
-  worktree and one command, and it distinguishes "my branch is broken" from "main is broken" before
-  any branch is touched (#9711 innocent, fixed by #9720).
-- **Order is `gen-index.sh` → COMMIT → `check-adr-registry.sh`, never regen → check → commit.** A
-  failing check restores the four derived files (`README.md`, `DIGEST.md`, `CURRENT.md`, `index.json`) to HEAD
-  on exit, so committing after a failed check commits the *restored* content — and the next regen
-  then disagrees with what you committed, failing the gate on content you never wrote (#3983).
-  **Same trap in the sibling derived-file checks:** `check-eu-ai-act.sh` restores
-  `docs/compliance/eu-ai-act.md` to HEAD on a failing run (its line 25 `git checkout -- "$DOC"`),
-  so a regen you ran *before* the check is silently reverted and your later `git add` stages the
-  old version (#4002). Universal order for every derived file: regenerate → stage+commit → run
-  the check.
+- **When a gate fails on a PR whose diff cannot plausibly reach it, run that gate against bare `origin/main` first.** A stale derived ADR file on `main` reddens EVERY open PR through the enforced `check-adr-registry.sh`, and shows up twice: in the `gates (registry-kotlin-data)` shard and in `Validate manifests` (#9711, #9720). [AR-01]
+- **For every derived file: regenerate, then stage and COMMIT, then run the check; never regen, check, commit.** A failing check restores the derived files to HEAD on exit, so you would commit the restored content. Applies to `gen-index.sh` / `check-adr-registry.sh` (`README.md`, `DIGEST.md`, `CURRENT.md`, `index.json`; #3983) and to `check-eu-ai-act.sh` (`docs/compliance/eu-ai-act.md`; #4002). [AR-02]
 - **`git mv` + a follow-up edit = a PURE RENAME commit — the edit stays unstaged.** When
   renumbering an ADR after a number collision with main, `git mv` the file, edit the H1, `git add`
   the file AGAIN, then commit — or the registry gate fails with "H1 says number N but filename is
   M" on a file that looks correct in your working tree (#3983).
-- **An `agents.yaml` change has THREE derived tails, not one.** Regenerate all of them or the
-  enforced gates fail on main: `docs/compliance/eu-ai-act.md` (`gen-eu-ai-act.py`), the 40 OPA
-  bundle ConfigMaps + pod-roll `policy-checksum` annotations (every
-  `gen-*opa-bundle*.sh` under `openbank-infra/gitops/components`), and
-  `openbank-admin-ui/ai-governance-snapshot.json` (`gen-ai-governance-snapshot.py`; also stale
-  after a `prompts/registry.yaml` change). #3771 regenerated none and red-gated main; #4002 is the
-  regeneration template.
-- **Don't regenerate by hand — `bash .github/scripts/regen-derived.sh`** runs every generator, in
-  dependency order (derived data before the bundles that embed it), for the sources your branch
-  actually changed; `--all` does the lot unconditionally. It deliberately runs **no checker**, so
-  the regenerate → commit → check order above is structural rather than something you have to
-  remember. Its inventory is held to the generators that exist by the `regen-derived-inventory`
-  gate, in both directions, so a generator added later cannot be silently left out of it.
+- **An `agents.yaml` change has THREE derived tails; regenerate all of them or enforced gates fail on main:** `docs/compliance/eu-ai-act.md` (`gen-eu-ai-act.py`), the OPA bundle ConfigMaps + pod-roll `policy-checksum` annotations (every `gen-*opa-bundle*.sh` under `openbank-infra/gitops/components`), and `openbank-admin-ui/ai-governance-snapshot.json` (`gen-ai-governance-snapshot.py`; also stale after a `prompts/registry.yaml` change). Template: #4002 (#3771). [AR-04]
+- **Don't regenerate by hand: run `bash .github/scripts/regen-derived.sh`.** It runs every generator in dependency order for the sources your branch changed; `--all` runs the lot. It deliberately runs no checker, so commit first, then check. The `regen-derived-inventory` gate keeps its generator list complete. [AR-05]
 
 ### gh CLI
-- **Always write a PR/issue body to a file and pass `--body-file`. Never `--body` with an
-  inline string.** Not "when it contains backticks" — *always*, because you decide the flag
-  before you know what the final text will contain. Backticks in a double-quoted string are
-  command substitution, so zsh *executes* them and silently drops them from the text: on #2890
-  `` `steps.deps.outputs.changed == 'true'` `` was run as a command and the published body read
-  "PRs ()" — valid markdown, no error, nothing in `gh`'s output to notice. The failure is
-  invisible unless you re-read the *published* body, which nobody does.
-  This bullet was written after the first occurrence and the same mistake happened **twice more
-  the same day** (#2919's correction comment lost a clause to `command not found:
-  auto-deploy.yml`). Knowing the rule does not help, because the moment of choice is when the
-  text is still an idea. Only the unconditional habit does. Same trap for `--comment`,
-  `gh release create --notes` and `-f body=`; for an edit, `-F body=@file`.
-  If you did use `--body`, re-read what was published (`gh pr view <n> --json body`) — grep it
-  for `()` and for the phrases you meant to include.
-  **And `--body-file` has its own consequence: GitHub applies `.github/PULL_REQUEST_TEMPLATE.md`
-  only when no body is supplied, so a PR opened this way never carries the `## Security checklist`
-  section — which the enforced `security-checklist-money-path` gate requires on any PR touching a
-  money-path service.** The two rules are both right and cannot both be followed without a third
-  step: append that block to the body file yourself. Measured 2026-09-05: 50 of 67 open PRs had no
-  such section at all (#8757). The remediation is now cheap — the gate reads the LIVE body since
-  #8940, so editing the description and re-running is enough, where it previously needed an
-  otherwise-pointless empty commit to re-emit the event.
+- **ALWAYS write a PR/issue body to a file and pass `--body-file`; never `--body` with an inline string,** even when you think it has no backticks: zsh executes backticks in a double-quoted string and silently drops the text (#2890, #2919). Same for `--comment` and `gh release create --notes`; with `gh api`, never `-f body=` but `-F body=@file`. If you did use `--body`, re-read the published text (`gh pr view <n> --json body`) and grep it for `()` and for the phrases you meant to include.
+  **With `--body-file` GitHub does NOT apply `.github/PULL_REQUEST_TEMPLATE.md`, so append its `## Security checklist` section to the body yourself:** the enforced `security-checklist-money-path` gate requires it on any PR touching a money-path service. If it is missing, edit the description and re-run the gate; it reads the LIVE body, no empty commit needed (#8757, #8940). [GH-01]
 - **`gh` needs a repo context: outside a checkout it fails with `failed to run git: fatal: not
   a git repository`,** which reads like a content or permissions problem rather than a cwd one.
   Pass `-R <owner>/<repo>` explicitly in any script whose working directory is not guaranteed —
   and note a verification command failing this way returns *nothing*, which is easy to misread
   as "the thing I was checking is absent".
-- **`--delete-branch` on a stacked parent CLOSES the child PR, and that is not reversible.**
-  Deleting the base branch makes GitHub close every PR targeting it; a closed PR whose base is gone
-  can be neither reopened nor retargeted — `reopenPullRequest` answers `Could not open the pull
-  request` and `updatePullRequest` answers `Cannot change the base branch of a closed pull request`.
-  The only way back is a rebase onto the new `main` and a **new** PR, losing the number, the review
-  history and the comment thread. The failure is silent at merge time: `gh pr merge` prints nothing
-  about the child and the merge itself succeeds, so it reads as clean from every angle you would
-  normally check. Either retarget each child to `main` *before* merging the parent, or merge without
-  `--delete-branch` and clean up once the whole stack has landed. `--delete-branch` is only safe on a
-  leaf — check `gh pr list --base <branch>` first (#3055 closed #3063, reopened as #3111).
+- **`--delete-branch` on a stacked parent CLOSES the child PR, and that is not reversible:** the child can be neither reopened nor retargeted, only rebuilt as a new PR, and the merge prints nothing about it. Check `gh pr list --base <branch>` first. Retarget each child to `main` BEFORE merging the parent, or merge without `--delete-branch` and clean up once the whole stack has landed (#3055, #3063, #3111). [GH-03]
 
 ### API contract (ADR-0048)
-- **Two racing spec PRs can both claim the same `info.version`.** After any competing
-  `openapi.yaml` change merges — including when you resolve a merge conflict against `main` —
-  re-check `info.version` against the *current* `main` and re-bump; whoever lands second takes
-  the next version. A matching version line merging "cleanly" is the trap: git sees identical
-  text, not a taken version.
-  **Guard against the right mechanism — this bullet named a stale one until 2026-08-13.** The
-  original cause was the gate classifying against the PR's *creation-time* base
-  (`github.event.pull_request.base.sha`), which froze at PR creation and could not see a
-  competing bump (#481 vs #524 on the ledger spec). That was **fixed by #534**: `ci.yml`'s
-  `resolve PR diff base` step now resolves the merge-base as it is right now, and says so in
-  its own comment. What remains is a *different* and narrower race — a PR whose last CI run
-  predates a competing spec merge, and which then merges with no later run, is invisible to any
-  run-time base, because the classification is only as fresh as the run. No base resolution can
-  close that; only a merge queue or up-to-date-branch enforcement would, and the repo has
-  deliberately chosen detection over prevention. So the re-check above is still required — but
-  a branch that has been sitting is the risk, not a branch that was created early.
-- **`oasdiff` compares a spec to its own PREVIOUS version, never to the implementation — so a spec
-  enum that was wrong from the first commit is wrong forever, and every gate stays green.** The
-  version axis is watched from both ends and the *truth* axis from neither.
-  `openbank-kyc-service` published `checkType` as
-  `[IDENTITY, SANCTIONS, PEP, ADVERSE_MEDIA, SOURCE_OF_FUNDS]` against a domain
-  `CheckType { IDENTITY, ADDRESS, PEP_SCREENING, SANCTIONS_SCREENING, ADVERSE_MEDIA }`: three
-  names misspelled, `ADDRESS` (a check `createCase` creates on every case) unpublished, and
-  `SOURCE_OF_FUNDS` a value that has never existed in the code. Its `UpdateCheckRequest` was
-  fiction in the same way — `required: [result]` with `result` carrying the status enum, against a
-  DTO of `(status: String, result: String?)`. So no client generated from that document could call
-  the endpoint at all, and nothing anywhere said so (#5895). It is not one service:
-  `check-openapi-enum-vs-domain.py` (gate `openapi-enum-domain-drift`, pairs a spec enum with the
-  Kotlin enum it serves by value overlap) found **27 more across 16 services** (#5962), several
-  advertising values the code lacks — which a generated client will send and the service will 400.
-  **Two consequences worth carrying.** Correcting one is *breaking* to `oasdiff` (removed enum
-  values) while being unbreakable in fact — the server is byte-identical — so it takes the
-  `correction` class in `check-api-contract.py`: MINOR, no URL major. That reclassification is
-  **mechanical, not declared**, and it only applies while the PR touches *nothing else* in that
-  service, so **put the drift test outside the service directory** or the gate demands a MAJOR it
-  also forbids. And when a downstream spec republishes the same vocabulary, it is evidence about
-  which side is canonical: `openbank-customer-edge` already carried the domain spelling verbatim,
-  which settled all five kyc names before any judgement call was needed.
-- **The same trap fires from an ALREADY-MERGED PR, which is the direction that gets missed.**
-  Anticipating it is not the same as checking for it: the instinct is "am I racing anyone?", and that
-  scans *open* PRs — but the number is just as easily consumed by something that landed while your
-  branch was open and is now invisible in the PR list. Measured on #3055, where the numbering had
-  been guarded carefully between two stacked PRs and the gate still went
-  `1.2.0 -> 1.2.0` because #3037 had merged. Read the version off live `main`, never off your
-  branch's base, and re-read it after every rebase:
-  `git fetch origin main && git show origin/main:<svc>/src/main/resources/openapi.yaml | grep -m1 '^  version:'`.
-  In a stack each PR takes the next number in order — and a child's diff against `main` spans the
-  whole stack, so point its PR base at the parent branch or the gate sees a multi-minor jump.
+- **Two racing spec PRs can both claim the same `info.version`; whoever lands second takes the next one.** After any competing `openapi.yaml` change merges, and after resolving a conflict against `main`, re-check `info.version` against the CURRENT `main` and re-bump. A version line that merges "cleanly" is the trap. The gate resolves the merge-base at run time (#534), so what it cannot see is a competing merge after your last CI run: a branch that has been sitting is the risk (#481, #524). [AC-01]
+- **`oasdiff` compares a spec to its own PREVIOUS version, never to the implementation, so a spec enum that was wrong from the first commit stays wrong with every gate green.** Compare spec enums and DTOs with the Kotlin domain; gate `check-openapi-enum-vs-domain.py` (gate `openapi-enum-domain-drift`). Correcting one is *breaking* to `oasdiff` but takes the `correction` class in `check-api-contract.py`: MINOR, no URL major. That applies only while the PR touches nothing else in that service, so **put the drift test outside the service directory**. A downstream spec that republishes the vocabulary is evidence of which side is canonical (#5895, #5962). [AC-02]
+- **The number can also be taken by an ALREADY-MERGED PR, which a scan of open PRs does not show.** Read the version off live `main`, and again after every rebase: `git fetch origin main && git show origin/main:<svc>/src/main/resources/openapi.yaml | grep -m1 '^  version:'`. In a stack each PR takes the next number in order; point a child's PR base at the parent branch, or the gate sees a multi-minor jump (#3037, #3055). [AC-03]
 
 ## Capturing what we learn
 

@@ -54,6 +54,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import yaml
@@ -68,6 +69,10 @@ PIN_KEYS = {"component", "manifest_sha", "image_source_sha", "image", "tag", "di
 # Component -> the image it is allowed to pin, where declared rather than derived.
 PINNABLE = {"admin-ui": "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-admin-ui"}
 REGISTRY = PINNABLE["admin-ui"].rsplit("/", 1)[0]
+_platform_spec = importlib.util.spec_from_file_location("platform_direct_pin", Path(__file__).with_name("platform-direct-pin.py"))
+platform = importlib.util.module_from_spec(_platform_spec)
+_platform_spec.loader.exec_module(platform)
+
 # Image references are attributed by PARSING the manifests (YAML documents, JSON), never by
 # matching `image:` lines: a flow-style mapping, a JSON file or an initContainer would hide a
 # second image from a line regex. Fail closed: if the raw bytes mention the registry more often
@@ -82,11 +87,90 @@ class PinError(Exception):
     pass
 
 
+class FetchError(PinError):
+    """git could not FETCH an object (partial clone, promisor remote). Not a contract finding: it
+    says nothing about the pins, so it is reported as "could not look" and stays red."""
+
+
+# Bounded network behaviour. The checkout is a partial clone, so a `git show` of an old blob is a
+# lazy fetch from GitHub. One attempt with no timeout hung the whole 420 s gate budget (#19350).
+# Each attempt is cut by a low-speed abort (a stalled transfer) and a hard per-attempt timeout (a
+# connect that never completes, which the low-speed settings do not cover); one retry follows.
+# FETCH_BUDGET caps the seconds spent on FAILED attempts across the run, so the worst case is
+# ~FETCH_BUDGET + FETCH_TIMEOUT, far below the gate's hard timeout.
+FETCH_ATTEMPTS = 2
+FETCH_TIMEOUT = 40
+FETCH_BUDGET = 100
+FETCH_RETRY_DELAY = 3
+LOW_SPEED = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=15")
+TRANSIENT = re.compile(
+    r"could not fetch|promisor|unable to access|timed out|timeout|RPC failed|early EOF|"
+    r"Could not resolve|Connection (?:reset|refused|closed)|unexpected disconnect|"
+    r"TLS|SSL|returned error: (?:429|5\d\d)|fetch-pack|remote end hung up|"
+    r"transfer closed|Operation too slow|Failed to connect", re.I)
+_failed_fetch_seconds = 0.0
+_run = subprocess.run  # replaced by the self-test to simulate network failures
+_sleep = time.sleep
+
+
+def _git_run(root, args, input=None):
+    """Run git with bounded, retried network behaviour. Returns the CompletedProcess of the first
+    attempt that is not a transient fetch failure. Raises FetchError when every attempt was one."""
+    global _failed_fetch_seconds
+    last = ""
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        if _failed_fetch_seconds >= FETCH_BUDGET:
+            break
+        started = time.monotonic()
+        try:
+            result = _run(["git", *LOW_SPEED, "-C", str(root), *args], capture_output=True,
+                          check=False, input=input, timeout=FETCH_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            last = f"no answer within {FETCH_TIMEOUT}s"
+        else:
+            err = result.stderr.decode(errors="replace").strip()
+            if not result.returncode or not TRANSIENT.search(err):
+                return result
+            last = err
+        _failed_fetch_seconds += time.monotonic() - started
+        print(f"::warning::git {' '.join(args[:3])} could not fetch (attempt {attempt}/"
+              f"{FETCH_ATTEMPTS}): {last[:200]}", file=sys.stderr)
+        if attempt < FETCH_ATTEMPTS:
+            _sleep(FETCH_RETRY_DELAY)
+    raise FetchError(f"COULD NOT FETCH, so the pins were NOT checked (this is a network failure, "
+                     f"not a contract finding): git {' '.join(args[:4])}: {last[:300]}")
+
+
 def git(root, *args, text=True):
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
+    result = _git_run(root, args)
     if result.returncode:
         raise PinError(f"git {' '.join(args)} failed: {result.stderr.decode(errors='replace').strip()}")
     return result.stdout.decode() if text else result.stdout
+
+
+def prefetch(root, head, main_rev):
+    """Fetch the blobs the check will read in one `cat-file --batch` call (git still fetches the
+    missing objects one by one inside it), so a slow connection costs one bounded, retried call
+    here and the later `git show`s read them locally."""
+    wanted = []
+    for rev, paths in ((head, [PINS_DIR]), (f"{head}^", [PINS_DIR]),
+                       (main_rev, [COMPONENTS_DIR, "openbank-libs/governance/rules.yaml"])):
+        # A root commit has no parent: that listing fails and is skipped.
+        result = _git_run(root, ("ls-tree", "-r", rev, "--", *paths))
+        if result.returncode:
+            continue
+        for line in result.stdout.decode().splitlines():
+            meta, _, name = line.partition("\t")
+            parts = meta.split()
+            if len(parts) == 3 and parts[1] == "blob" and (
+                    rev != main_rev or name.endswith((".yaml", ".yml", ".json"))):
+                wanted.append(parts[2])
+    if wanted:
+        result = _git_run(root, ("cat-file", "--batch"),
+                          input="".join(f"{oid}\n" for oid in sorted(set(wanted))).encode())
+        if result.returncode:
+            raise PinError(f"git cat-file --batch (prefetch) failed: "
+                           f"{result.stderr.decode(errors='replace').strip()}")
 
 
 def tree_files(root, rev, path):
@@ -126,6 +210,8 @@ def directory_manifests(root, rev, path):
     files = {}
     try:
         listing = git(root, "ls-tree", f"{rev}:{path}").splitlines()
+    except FetchError:
+        raise
     except PinError as error:
         raise PinError(f"{path} does not exist at {rev[:12]}") from error
     for line in listing:
@@ -178,6 +264,8 @@ def assert_component_tree(root, rev, component):
             raise PinError(f"{component}: {name} is a symlink at {rev[:12]}; fail closed")
     try:
         listing = git(root, "ls-tree", "-r", "-t", "-z", f"{rev}:{path}").split("\0")
+    except FetchError:
+        raise
     except PinError as error:
         raise PinError(f"{path} does not exist at {rev[:12]}") from error
     for line in listing:
@@ -373,6 +461,26 @@ def pinnable_image(component, files):
     if component in PINNABLE:
         return PINNABLE[component]
     image = derived_image(files)
+    if component in platform.COMPONENTS:
+        config = platform.COMPONENTS[component]
+        if image != f"{REGISTRY}/{config['image']}":
+            raise PinError(f"{component}: reviewed platform policy allows exactly {config['image']}")
+        identities = []
+        for entry in files.values():
+            for doc in yaml.load_all(entry.decode(), Loader=StrictLoader):
+                if doc is None:
+                    continue
+                if not isinstance(doc, dict):
+                    raise PinError(f"{component}: platform component contains a non-object manifest")
+                identity = doc.get("metadata", {})
+                if doc.get("kind") != "Deployment" or identity.get("namespace") != config["namespace"]:
+                    raise PinError(f"{component}: platform component contains an unapproved resource")
+                if not any(FLEET_REF.fullmatch(ref) and FLEET_REF.fullmatch(ref).group(1) == image
+                           for _, ref in _doc_images(doc)):
+                    raise PinError(f"{component}: reviewed Deployment has no target image")
+                identities.append(identity.get("name"))
+        if sorted(identities) != sorted(config["workloads"]):
+            raise PinError(f"{component}: platform workloads differ from reviewed policy")
     if image is None:
         raise PinError(f"{component} is not a pinnable component: its manifests on main do not "
                        f"reference exactly one {REGISTRY}/openbank-* image (declared: {sorted(PINNABLE)})")
@@ -384,17 +492,21 @@ def service_of(image):
     return image.rsplit("/", 1)[1]
 
 
-def render(root, component, manifest_sha, image_source_sha, tag, digest, rollback=False):
+def render(root, component, manifest_sha, image_source_sha, tag, digest, rollback=False, platform_metadata=None):
     """{relative path under pins/<component>/: bytes} for one pin."""
     if not COMPONENT.fullmatch(component):
         raise PinError(f"{component!r} is not a valid component name")
     try:
         files = component_files(root, manifest_sha, component)
+    except FetchError:
+        raise
     except PinError as error:
         raise PinError(f"{component} is not a pinnable component: {error}") from error
     image = pinnable_image(component, files)
     pin = {"component": component, "manifest_sha": manifest_sha, "image_source_sha": image_source_sha,
            "image": image, "tag": tag, "digest": digest, "rollback": bool(rollback)}
+    if component in platform.COMPONENTS:
+        pin["platform"] = platform_metadata
     validate_pin(pin, component, image)
     out = {f"manifests/{n}": data for n, data in files.items()}
     out["kustomization.yaml"] = kustomization(files, image, tag, digest).encode()
@@ -406,8 +518,9 @@ def validate_pin(pin, component, image=None):
     """Shape check. `image` is the image the component may pin at pin["manifest_sha"]; render()
     passes it, and a full check re-derives it there (an image naming no manifest is rejected
     by the byte comparison against render())."""
-    if not isinstance(pin, dict) or set(pin) != PIN_KEYS:
-        raise PinError(f"{component}: pin.json must have exactly {sorted(PIN_KEYS)}")
+    keys = PIN_KEYS | ({"platform"} if component in platform.COMPONENTS else set())
+    if not isinstance(pin, dict) or set(pin) != keys:
+        raise PinError(f"{component}: pin.json must have exactly {sorted(keys)}")
     if pin["component"] != component:
         raise PinError(f"{component}: pin.json names component {pin['component']!r}")
     for key in ("manifest_sha", "image_source_sha"):
@@ -423,12 +536,19 @@ def validate_pin(pin, component, image=None):
         raise PinError(f"{component}: digest missing or not sha256:<64 hex> ({pin['digest']!r})")
     if not isinstance(pin["rollback"], bool):
         raise PinError(f"{component}: rollback must be a boolean")
+    if component in platform.COMPONENTS:
+        try:
+            platform.validate(pin["platform"], pin["tag"], pin["image_source_sha"])
+        except ValueError as error:
+            raise PinError(str(error)) from error
 
 
 def read_pin(root, rev, component):
     """pin.json of `component` at deploy-branch `rev`, or None when the pin does not exist."""
     try:
         raw = git(root, "show", f"{rev}:{PINS_DIR}/{component}/pin.json")
+    except FetchError:
+        raise
     except PinError:
         return None
     try:
@@ -544,9 +664,10 @@ def application_docs(root, rev):
             blobs.append((name, parts[2]))
     if not blobs:
         return out
-    batch = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], check=True,
-                           input="".join(f"{sha}\n" for _, sha in blobs).encode(),
-                           capture_output=True).stdout
+    done = _git_run(root, ("cat-file", "--batch"), input="".join(f"{sha}\n" for _, sha in blobs).encode())
+    if done.returncode:
+        raise PinError(f"git cat-file --batch failed: {done.stderr.decode(errors='replace').strip()}")
+    batch = done.stdout
     offset = 0
     for name, _sha in blobs:
         header_end = batch.index(b"\n", offset)
@@ -746,7 +867,81 @@ def is_ancestor(root, older, newer):
     return result.returncode == 0
 
 
-def check_commit(root, commit, parent, main_rev):
+def platform_seed_identity(root, rev, component):
+    """The seed may only retain the single exact image pair in reviewed main."""
+    files = component_files(root, rev, component)
+    image = pinnable_image(component, files)
+    ref = re.compile(re.escape(image) + r":([A-Za-z0-9._-]+)@(sha256:[0-9a-f]{64})")
+    matches = set()
+    for name, data in files.items():
+        for declared in parse_images(name, data):
+            if not _mentions_registry(declared):
+                continue
+            match = ref.fullmatch(declared)
+            if match is None:
+                raise PinError(f"{component}: platform seed requires every target image to be digest pinned")
+            matches.add(match.groups())
+    if len(matches) != 1:
+        raise PinError(f"{component}: platform seed requires one exact digest pin on main")
+    tag, digest = next(iter(matches))
+    match = platform.TAG.fullmatch(tag)
+    if match is None:
+        raise PinError(f"{component}: platform seed tag has no verified source identity")
+    source = git(root, "rev-parse", "--verify", f"{match['source']}^{{commit}}").strip()
+    if not SHA.fullmatch(source) or not is_ancestor(root, source, rev):
+        raise PinError(f"{component}: seed image source is not on reviewed main")
+    return source, tag, digest
+
+
+def platform_active(root, rev, component):
+    """The reviewed dedicated App must explicitly render the active deploy lane."""
+    targets = {f"{PINS_DIR}/{component}", f"{COMPONENTS_DIR}/{component}"}
+    docs = application_docs(root, rev)
+    apps = [doc for _, doc in docs if doc.get("kind") == "Application"
+            and normalise_path((doc.get("spec", {}).get("source") or {}).get("path")) in targets]
+    sources = [src for _, doc in docs for src, _ in _source_dicts(doc.get("spec") or {})
+               if normalise_path(src.get("path")) in targets]
+    if len(apps) != 1 or len(sources) != 1:
+        return False
+    app = apps[0]
+    config = platform.COMPONENTS[component]
+    source = app["spec"]["source"]
+    return (app.get("metadata", {}).get("name") == config["application"]
+            and app["spec"].get("destination", {}).get("namespace") == config["namespace"]
+            and app["spec"].get("destination", {}).get("server") == "https://kubernetes.default.svc"
+            and normalise_path(source.get("path")) == f"{PINS_DIR}/{component}"
+            and source.get("targetRevision") == "deploy/sandbox"
+            and normalise_repo(source.get("repoURL")) == THIS_REPO
+            and isinstance(app["spec"].get("syncPolicy", {}).get("automated"), dict)
+            and app["spec"]["syncPolicy"]["automated"].get("enabled", True) is True)
+
+
+def check_platform_transition(root, component, pin, old, parent, main_rev, enforce_current):
+    if component not in platform.COMPONENTS:
+        return
+    try:
+        if enforce_current and (old is None or pin["digest"] != old["digest"]):
+            if pin["manifest_sha"] != git(root, "rev-parse", main_rev).strip():
+                raise PinError(f"{component}: a new platform image must use exact current reviewed main")
+        seed = platform_seed_identity(root, pin["manifest_sha"], component) if old is None else None
+        historical = bool(old and pin["rollback"] and was_pinned_before(root, parent, component, pin))
+        policy = json.loads(git(root, "show", f"{pin['manifest_sha']}:{platform.POLICY_PATH}"))[component]
+        active = bool(old and old["digest"] != pin["digest"] and policy.get("enabled") is True
+                      and platform_active(root, pin["manifest_sha"], component))
+        platform.transition(old, pin, seed, historical, active, policy["approved_version"])
+        if old is not None and not pin["rollback"] and pin["digest"] != old["digest"]:
+            context = policy["context"]
+            if git(root, "diff", "--name-only", pin["image_source_sha"], pin["manifest_sha"], "--", context).strip():
+                raise PinError(f"{component}: current Docker context differs from candidate source")
+            recipe = git(root, "show", f"{pin['manifest_sha']}:{context}/Dockerfile")
+            if not re.search(r"^ARG " + re.escape(policy["version_arg"]) + "="
+                             + re.escape(policy["approved_version"]) + r"$", recipe, re.M):
+                raise PinError(f"{component}: approved runtime version differs from reviewed Dockerfile")
+    except ValueError as error:
+        raise PinError(f"{component}: {error}") from error
+
+
+def check_commit(root, commit, parent, main_rev, enforce_current=True):
     """Raise PinError unless deploy-branch `commit` (child of `parent`, or None for the root
     commit) satisfies the ADR-0358 contract. Returns the components it changed."""
     if parent:
@@ -771,7 +966,7 @@ def check_commit(root, commit, parent, main_rev):
                            f"the component and is not a bot action")
         validate_pin(pin, component)
         expected = render(root, component, pin["manifest_sha"], pin["image_source_sha"],
-                          pin["tag"], pin["digest"], pin["rollback"])
+                          pin["tag"], pin["digest"], pin["rollback"], pin.get("platform"))
         actual = {}
         for line in git(root, "ls-tree", "-r", commit, f"{PINS_DIR}/{component}/").splitlines():
             path = line.split("\t", 1)[1]
@@ -801,6 +996,7 @@ def check_commit(root, commit, parent, main_rev):
                                f"({old['image_source_sha'][:12]} -> {pin['image_source_sha'][:12]}); "
                                f"an older build may not overwrite a newer pin")
         tip_contract(root, component, pin, old, main_rev)
+        check_platform_transition(root, component, pin, old, parent, main_rev, enforce_current)
         image_changed = old is None or (old["tag"], old["digest"]) != (pin["tag"], pin["digest"])
         check_hold(component, pin, holds, image_changed)
     return components
@@ -813,6 +1009,10 @@ def was_pinned_before(root, rev, component, pin):
     for old_rev in git(root, "rev-list", "--first-parent", rev, "--", path).split():
         old = read_pin(root, old_rev, component)
         if old and (old.get("image_source_sha"), old.get("tag"), old.get("digest")) == want:
+            if component in platform.COMPONENTS:
+                before, target = old.get("platform", {}), pin.get("platform", {})
+                if any(before.get(key) != target.get(key) for key in ("generation", "scan_receipt_sha256")):
+                    continue
             return True
     return False
 
@@ -834,7 +1034,7 @@ def check_state(root, rev, main_rev):
             raise PinError(f"{component}: pin.json missing at {rev[:12]}")
         validate_pin(pin, component)
         expected = render(root, component, pin["manifest_sha"], pin["image_source_sha"],
-                          pin["tag"], pin["digest"], pin["rollback"])
+                          pin["tag"], pin["digest"], pin["rollback"], pin.get("platform"))
         prefix = f"{PINS_DIR}/{component}/"
         actual = {line.split("\t", 1)[1][len(prefix):]: git(root, "show", f"{rev}:{line.split(chr(9), 1)[1]}", text=False)
                   for line in git(root, "ls-tree", "-r", rev, prefix).splitlines()}
@@ -866,12 +1066,148 @@ def check_range(root, base, head, main_rev):
         parents = git(root, "rev-list", "--parents", "-n", "1", rev).split()[1:]
         if len(parents) > 1:
             raise PinError(f"{rev[:12]} is a merge commit; deploy/sandbox is linear")
-        components = check_commit(root, rev, parents[0] if parents else None, main_rev)
+        components = check_commit(root, rev, parents[0] if parents else None, main_rev, enforce_current=False)
         print(f"OK {rev[:12]} pins {', '.join(components) or '(nothing)'}")
     return len(revs)
 
 
 # ---------------------------------------------------------------- self-test
+
+def network_cases():
+    """#19350: a fetch that cannot complete is "could not look" (red, FetchError, its own message),
+    one failure followed by success passes, and nothing else is reclassified as a fetch failure."""
+    global _run, _sleep, _failed_fetch_seconds
+    import contextlib
+    import io
+    failures = []
+    real_run, real_sleep = _run, _sleep
+    calls = []
+
+    def done(rc, err=b"", out=b""):
+        return subprocess.CompletedProcess([], rc, out, err)
+
+    def scripted(outcomes):
+        queue = list(outcomes)
+
+        def fake(cmd, **kwargs):
+            calls.append((cmd, kwargs.get("timeout")))
+            outcome = queue.pop(0) if len(queue) > 1 else queue[0]
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        return fake
+
+    promisor = done(128, b"fatal: could not fetch ee616f67 from promisor remote\n")
+    try:
+        _sleep = lambda _s: None
+        for label, outcomes, want in (
+                ("persistent promisor failure", [promisor], FetchError),
+                ("persistent hang", [subprocess.TimeoutExpired("git", FETCH_TIMEOUT)], FetchError),
+                ("failure then success", [promisor, done(0, out=b"abc\n")], "ok"),
+                ("hang then success", [subprocess.TimeoutExpired("git", FETCH_TIMEOUT),
+                                       done(0, out=b"abc\n")], "ok"),
+                ("non-network git error", [done(128, b"fatal: bad revision 'x'\n")], PinError)):
+            calls.clear()
+            _failed_fetch_seconds = 0.0
+            _run = scripted(outcomes)
+            try:
+                got = git(".", "rev-parse", "HEAD").strip()
+                outcome = "ok" if got == "abc" else f"wrong output {got!r}"
+            except FetchError:
+                outcome = FetchError
+            except PinError:
+                outcome = PinError
+            if outcome != want:
+                failures.append(f"network case {label!r}: got {outcome!r}, want {want!r}")
+            max_calls = 1 if want is PinError else FETCH_ATTEMPTS
+            if len(calls) > max_calls or any(t != FETCH_TIMEOUT for _c, t in calls) or \
+                    any("http.lowSpeedLimit=1000" not in c for c, _t in calls):
+                failures.append(f"network case {label!r}: unbounded call(s) {calls!r}")
+        # Once the failed-fetch budget is spent no further attempt is started at all.
+        calls.clear()
+        _failed_fetch_seconds = FETCH_BUDGET
+        _run = scripted([promisor])
+        try:
+            git(".", "rev-parse", "HEAD")
+            failures.append("network case 'budget spent': PASSED")
+        except FetchError:
+            if calls:
+                failures.append("network case 'budget spent': still ran git")
+        # End to end through main(): a fetch failure is red + "could not look" + NOT_EVALUATED, and
+        # a genuine violation on the same repo is still an ordinary finding (and still red).
+        with tempfile.TemporaryDirectory() as tmp:
+            # run-gates.py points GIT_INDEX_FILE at a scratch index; a throwaway repo must not see it.
+            clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            for cmd in (["init", "-q", "-b", "main"], ["config", "user.email", "t@example.invalid"],
+                        ["config", "user.name", "t"], ["config", "commit.gpgsign", "false"],
+                        ["config", "core.hooksPath", os.devnull]):
+                subprocess.run(["git", "-C", tmp, *cmd], check=True, env=clean)
+            (Path(tmp) / "evil.yaml").write_text("x: 1\n")
+            subprocess.run(["git", "-C", tmp, "add", "evil.yaml"], check=True, env=clean)
+            subprocess.run(["git", "-C", tmp, "commit", "-qm", "outside pins"], check=True, env=clean)
+            argv = ["check", "--root", tmp, "--head", "main", "--main", "main"]
+
+            def flaky(cmd, **kwargs):
+                if "cat-file" in cmd or "ls-tree" in cmd:
+                    return promisor
+                return real_run(cmd, **kwargs)
+            for label, runner, want_text, banned in (
+                    ("fetch failure", flaky, ("could not look", "COULD NOT FETCH",
+                                              "GATE_VERDICT=NOT_EVALUATED"), ()),
+                    ("genuine violation", real_run, ("outside pins/",),
+                     ("could not look", "NOT_EVALUATED"))):
+                _run, _failed_fetch_seconds = runner, 0.0
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    rc = main(argv)
+                text = buf.getvalue()
+                if rc != 1 or any(w not in text for w in want_text) or any(b in text for b in banned):
+                    failures.append(f"main() {label}: rc={rc}, output {text!r}")
+        # A fetch failure inside read_pin must PROPAGATE, not read as "pin absent": absent skips
+        # the "moves backwards" checks in check_commit and the commit would pass unexamined.
+        with tempfile.TemporaryDirectory() as tmp:
+            clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+            def g(*a):
+                subprocess.run(["git", "-C", tmp, "-c", "commit.gpgsign=false", *a], check=True,
+                               capture_output=True, env=clean)
+            g("init", "-q", "-b", "main")
+            g("config", "user.email", "t@example.invalid")
+            g("config", "user.name", "t")
+            rules = Path(tmp) / "openbank-libs/governance/rules.yaml"
+            rules.parent.mkdir(parents=True)
+            rules.write_text((Path(__file__).resolve().parents[2] / "openbank-libs/governance/rules.yaml").read_text())
+            g("add", "."); g("commit", "-qm", "main")
+            g("checkout", "-q", "-b", "deploy")
+            pin = Path(tmp) / "pins/admin-ui/pin.json"
+            pin.parent.mkdir(parents=True)
+            pin.write_text("{}\n"); g("add", "."); g("commit", "-qm", "b")
+            base = subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"], capture_output=True,
+                                  text=True, env=clean).stdout.strip()
+            pin.write_text("{ }\n"); g("add", "."); g("commit", "-qm", "c")
+
+            def show_fails(cmd, **kwargs):
+                if "show" in cmd and any(str(a).endswith("pin.json") for a in cmd):
+                    return promisor
+                return real_run(cmd, **kwargs)
+            argv = ["check", "--root", tmp, "--head", "deploy", "--base", base, "--main", "main"]
+            for label, runner, want_text, banned in (
+                    ("read_pin fetch failure", show_fails, ("could not look", "GATE_VERDICT=NOT_EVALUATED"),
+                     ("pin removed",)),
+                    ("read_pin genuine absence", real_run, ("pin.json",), ("could not look", "NOT_EVALUATED"))):
+                _run, _failed_fetch_seconds = runner, 0.0
+                if label.endswith("absence"):
+                    pin.unlink(); g("add", "."); g("commit", "-qm", "d")
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    rc = main(argv)
+                text = buf.getvalue()
+                if rc != 1 or any(w not in text for w in want_text) or any(b in text for b in banned):
+                    failures.append(f"main() {label}: rc={rc}, output {text!r}")
+    finally:
+        _run, _sleep, _failed_fetch_seconds = real_run, real_sleep, 0.0
+    return failures
+
 
 def self_test():
     failures = []
@@ -1353,6 +1689,7 @@ def self_test():
             failures.append(f"absent branch: rc={rc}, output {buf.getvalue().strip()!r} must end "
                             f"GATE_VERDICT=NOT_EVALUATED with a non-zero exit")
 
+    failures.extend(network_cases())
     failures.extend(render_real_component())
     for failure in failures:
         print(f"SELF-TEST FAIL: {failure}")
@@ -1433,6 +1770,7 @@ def main(argv=None):
     r.add_argument("--tag", required=True)
     r.add_argument("--digest", required=True)
     r.add_argument("--rollback", action="store_true")
+    r.add_argument("--platform-metadata", type=Path, help="platform pin metadata JSON, where applicable")
     r.add_argument("--out", required=True, help="directory that becomes pins/<component>/")
     r.add_argument("--json", help="also write {path: base64} for the GraphQL commit here")
     c = sub.add_parser("check", help="verify deploy-branch commits in BASE..HEAD")
@@ -1453,7 +1791,8 @@ def main(argv=None):
     try:
         if args.cmd == "render":
             files = render(args.root, args.component, args.manifest_sha, args.image_source_sha,
-                           args.tag, args.digest, args.rollback)
+                           args.tag, args.digest, args.rollback,
+                           json.loads(args.platform_metadata.read_text()) if args.platform_metadata else None)
             out = Path(args.out)
             for path, data in files.items():
                 (out / path).parent.mkdir(parents=True, exist_ok=True)
@@ -1476,6 +1815,7 @@ def main(argv=None):
                     print("GATE_VERDICT=NOT_EVALUATED")
                     return 1
                 raise PinError(f"{args.head} does not resolve")
+            prefetch(args.root, args.head, args.main)
             base = args.base
             if args.tip_only:
                 parents = git(args.root, "rev-list", "--parents", "-n", "1", args.head).split()[1:]
@@ -1485,6 +1825,10 @@ def main(argv=None):
                 check_state(args.root, args.head, args.main)
             print(f"SUBJECTS={n}  # deploy-branch commits verified")
             return 0
+    except FetchError as error:
+        print(f"::error::deploy-pin-branch-contract: could not look: {error}")
+        print("GATE_VERDICT=NOT_EVALUATED")
+        return 1
     except PinError as error:
         print(f"::error::deploy-pin-branch-contract: {error}")
         return 1

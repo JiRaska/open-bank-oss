@@ -7,7 +7,7 @@
 | Regulace | Vztah k této službě | Implementace |
 |---|---|---|
 | **GDPR** | 10letý PII-maskovaný pseudonymní sklad plus 90denní MCP access fakta; právo na výmaz | `PayloadMasker` (maskování v sinku, Art. 25); striktní MCP projekce + per-party Vault HMAC; `ErasureService` + crypto-shred (Art. 17); residency guard (Art. 44) |
-| **DORA** (Reg. (EU) 2022/2554) | ICT odolnost, monitoring, RPO | readiness probe na ingest freshness/DLQ, metriky/alerting, rekonciliační evidence, runbooky |
+| **DORA** (Reg. (EU) 2022/2554) | ICT odolnost, monitoring, RPO | freshness telemetrie, alert na consumer-group lag (`AnalyticsSinkConsumerBacklog`), metriky/alerting, rekonciliační evidence, runbooky |
 | **AMLD** | Analytika uchovává AML-relevantní záznamy pod zákonným hold | `RetentionPolicies` odmítnou výmaz pro AML-held kategorie (Art. 17(3)(b)); 10letá bronze podlaha |
 | **PSD2** | Žádný přímý PSD2/Open-Banking povrch | analytika je interní; žádný TPP přístup |
 | **NIS2** | Síťová & informační bezpečnost | mTLS v clusteru, bezpečnostní hlavičky (CSP/HSTS/X-Frame-Options), role-gated REST, JSON audit logy |
@@ -22,7 +22,7 @@
 | F3 | Recovery loady na čtyři oči | `SensitiveReloadService` + stavový automat `Proposal`; samoschválení ⇒ 409; stopa `reload_proposals` |
 | F6 | GDPR výmaz | `ErasureService` + `VaultCryptoErasure` (crypto-shred) / odmítnutí pod hold |
 | F7 | Schema governance | `SchemaGovernance` karantenuje neznámé/novější schéma do DLQ při `strict` |
-| F8 | Ingest freshness / RPO | `IngestFreshness` + `IngestHealthCheck` readiness na lag & DLQ |
+| F8 | Ingest freshness / RPO | telemetrie `IngestFreshness` + alert `AnalyticsSinkConsumerBacklog` na consumer-group lag (readiness nezávisí na stáří události) |
 | F9 | Datová rezidence | `DataResidencyValidator` startup guard (GDPR Art. 44) |
 | — | Úplnost | dead-letter karanténa + rekonciliace proti zdroji pravdy |
 
@@ -32,13 +32,13 @@
 - **Oprávněný zájem / právní povinnost** — interní analytika, regulatorní reporting a agregace rizikových dat odvozené z událostí, které banka už zákonně zpracovává. Žádný nový sběr zde neprobíhá.
 
 ### Minimalizace dat & by-design (Art. 5, Art. 25)
-Přímo identifikující PII se na obecné hranici příjmu maskují (`PayloadMasker`) ještě před trvalým zápisem; uchovává se jen **pseudonymní `aggregateId`**. Sklad je primárně odvozený a maskovaný — ne druhá kopie surových zákaznických dat. Zákaznické MCP záznamy mají užší hranici: surové party UUID je na autentizovaném interním Kafka hopu a jde do Vault Transit pro keyed HMAC derivaci, ale `McpChannelConsumer` odmítne warehouse řádek, který jej po projekci stále obsahuje. Zůstávají dvě záměrné výjimky se surovým UUID: interní `erased_subjects` compliance tombstone bez TTL a původní záznam v DLQ trvalého výpadku závislosti (30 dní). Ani jeden není veřejný report. Pseudonymní `party_ref` zůstává osobním údajem a není označován jako anonymní.
+Maskovací pravidla (`PayloadMasker`, viz Data) se používají na události ukládané do bronze, ještě před zápisem řádku; jejich `aggregateId` je **pseudonym**. Sklad je primárně odvozený a maskovaný — ne druhá kopie surových zákaznických dat. Zákaznické MCP záznamy mají užší hranici: surové party UUID je na autentizovaném interním Kafka hopu a jde do Vault Transit pro keyed HMAC derivaci, ale `McpChannelConsumer` odmítne warehouse řádek, který jej po projekci stále obsahuje. U těchto záznamů zůstávají dvě záměrné výjimky se surovým UUID: interní `erased_subjects` compliance tombstone bez TTL a původní záznam v DLQ trvalého výpadku závislosti (30 dní). Ani jeden není veřejný report. Pseudonymní `party_ref` zůstává osobním údajem a není označován jako anonymní.
 
 ### Práva subjektu údajů
 
 | Právo | Aplikace |
 |---|---|
-| Přístup (Art. 15) | Servíruje se z provozních zdrojových služeb, ne z analytiky (analytika drží jen maskované pseudonymy). |
+| Přístup (Art. 15) | Žádosti se vyřizují z provozních zdrojových služeb, které jsou systémy záznamu. |
 | Výmaz (Art. 17) | `POST /api/v1/analytics/erasure` → crypto-shred, pokud mazatelné; **odmítnuto** s doloženým právním základem pod AML/účetním zákonným hold (Art. 17(3)(b)). U MCP shredne ověřený zdrojový `PARTY_ERASED` na `openbank.party.events` po zápisu tombstone Transit klíč behaviorálního `MCP_PARTY`; KYC hold subjektu `PARTY` zůstává beze změny. |
 | Omezení (Art. 18) | Dosaženo upstream; analytika je read-derived. |
 | Přenositelnost (Art. 20) | N/A — analytika není systémem záznamu osobních údajů. |
@@ -56,6 +56,7 @@ Přímo identifikující PII se na obecné hranici příjmu maskují (`PayloadMa
 | `dead_letter_events` | 1 rok (provozní, ne log of record). |
 | `silver_mcp_tool_calls`, `gold_mcp_abuse_indicators` | 90 dní (MCP access/per-party behaviorální fakta). |
 | `erased_subjects` | bez TTL (interní evidence bránící obnovení vymazaného pseudonymu; surové subject UUID, nikdy veřejný report). |
+| `openbank.dlq.analytics-sink.analytics-events-in` | 30 dní; obsahuje původní záznam tak, jak ho producent odeslal, může obsahovat identifikátory stran a vyžaduje omezené operátorské zacházení. |
 | `openbank.dlq.analytics-sink.mcp-channel-in` | 30 dní; původní záznam trvalého selhání může obsahovat surové party UUID a vyžaduje omezené operátorské zacházení. |
 
 ## DORA mapování (Reg. (EU) 2022/2554)
@@ -63,8 +64,8 @@ Přímo identifikující PII se na obecné hranici příjmu maskují (`PayloadMa
 | Článek | Téma | Implementace |
 |---|---|---|
 | Art. 9 | Identifikace | `BuildInfo` (gitCommit/buildTime/version) přes `/api/v1/info` (openbank-libs). |
-| Art. 10 | Detekce | readiness probe na ingest lag/DLQ; Prometheus metriky + alerting. |
-| Art. 11 | Reakce & obnova | runbook backfill na čtyři oči; rekonciliační evidence; RPO vázané na `max-lag-seconds`. |
+| Art. 10 | Detekce | alert na consumer-group lag pro zastavený sink; gauge ingest freshness a dead-letterů; Prometheus metriky + alerting. |
+| Art. 11 | Reakce & obnova | runbook backfill na čtyři oči; rekonciliační evidence; RPO vázané na alert na consumer-group lag. |
 | Art. 16/17 | Řízení & reporting incidentů | viditelnost dead-letterů + audit/evidenční tabulky. |
 | Art. 28 | Riziko třetích stran | všechny závislosti self-hosted (ClickHouse, Kafka, Vault, Apicurio); S3 Object Lock je jediná managed primitiva, S3-standard (cloud-agnostic, ADR-0027). |
 
@@ -85,7 +86,7 @@ operátorů stále vyžadují ověření v konkrétním prostředí.
 
 - ✅ AuthN: Keycloak OIDC (RS256 bearer).
 - ✅ AuthZ: `@RolesAllowed` na každém slovesu (`ROLE_ADMIN`/`ROLE_AUDITOR`/`ROLE_COMPLIANCE`); žádné `@PermitAll` mutace.
-- ✅ Maskování PII na hranici příjmu (nevratné).
+- ✅ Maskovací pravidla na události ukládané do bronze.
 - ✅ Oddělení povinností: maker-checker na čtyři oči u recovery loadů.
 - ✅ Tamper-evidence: per-řádek hash + Merkle kotvy ve WORM.
 - ✅ Datová rezidence: startup guard.

@@ -22,7 +22,7 @@ data:
         "compliance"
       ],
       "schemaVersion": 39,
-      "version": 1,
+      "version": 2,
       "refresh": "30s",
       "time": {
         "from": "now-6h",
@@ -711,7 +711,7 @@ data:
         {
           "type": "stat",
           "title": "Chain verdict",
-          "description": "1 = every link recomputed correctly on the last run. NO DATA here is not 'healthy' — it means the verification has never reported, and AuditChainBroken cannot fire.",
+          "description": "Verdict from the last run. Read it alongside Last verified and Verifiable share. No current sample means the verifier state is unknown.",
           "gridPos": {
             "x": 0,
             "y": 32,
@@ -723,6 +723,8 @@ data:
             {
               "datasource": "${datasource}",
               "expr": "openbank_audit_chain_intact{job=\"observability/openbank-services\"}",
+              "instant": true,
+              "range": false,
               "refId": "A"
             }
           ],
@@ -778,7 +780,7 @@ data:
         {
           "type": "stat",
           "title": "Last verified",
-          "description": "Age of the verdict above. The scheduler runs hourly; over ~3h the verdict on the left is stale rather than current, and AuditChainVerificationStale fires.",
+          "description": "Elapsed time since the last verification. The scheduler runs hourly. At three hours, investigate the verifier before relying on its verdict.",
           "gridPos": {
             "x": 5,
             "y": 32,
@@ -789,13 +791,16 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "time() - openbank_audit_chain_last_verified_timestamp_seconds{job=\"observability/openbank-services\"}",
+              "expr": "time() - (openbank_audit_chain_last_verified_timestamp_seconds{job=\"observability/openbank-services\"} > 0)",
+              "instant": true,
+              "range": false,
               "refId": "A"
             }
           ],
           "fieldConfig": {
             "defaults": {
               "unit": "s",
+              "noValue": "No current sample",
               "decimals": 0,
               "color": {
                 "mode": "thresholds"
@@ -804,8 +809,12 @@ data:
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "text",
+                    "color": "green",
                     "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 10800
                   }
                 ]
               }
@@ -840,6 +849,8 @@ data:
             {
               "datasource": "${datasource}",
               "expr": "openbank_audit_chain_entries_checked{job=\"observability/openbank-services\"}",
+              "instant": true,
+              "range": false,
               "refId": "A"
             }
           ],
@@ -890,6 +901,8 @@ data:
             {
               "datasource": "${datasource}",
               "expr": "openbank_audit_chain_entries_unchained{job=\"observability/openbank-services\"}",
+              "instant": true,
+              "range": false,
               "refId": "A"
             }
           ],
@@ -940,6 +953,8 @@ data:
             {
               "datasource": "${datasource}",
               "expr": "100 * openbank:audit_chain_verifiable_ratio",
+              "instant": true,
+              "range": false,
               "refId": "A"
             }
           ],

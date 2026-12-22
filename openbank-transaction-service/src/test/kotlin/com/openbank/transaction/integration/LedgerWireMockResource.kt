@@ -6,15 +6,19 @@ package com.openbank.transaction.integration
 
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
+import com.github.tomakehurst.wiremock.client.WireMock.absent
 import com.github.tomakehurst.wiremock.client.WireMock.delete
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo
+import com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath
 import com.github.tomakehurst.wiremock.client.WireMock.okJson
 import com.github.tomakehurst.wiremock.client.WireMock.post
+import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import com.openbank.libs.synthetic.SyntheticTaint
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
+import java.util.UUID
 
 // Stands in for every synchronous downstream the PaymentSaga touches over HTTP — the ledger
 // service (POST /api/v1/journals), the balance-service cover legs (hold/debit/credit on the
@@ -50,6 +54,7 @@ class LedgerWireMockResource : QuarkusTestResourceLifecycleManager {
             "quarkus.rest-client.ledger-service.url" to base,
             "quarkus.rest-client.account-service.url" to base,
             "quarkus.rest-client.balance-service.url" to base,
+            "openbank.transaction.record-only.factoring-bindings" to "CREDIT:$FACTORING_POCKET",
             "quarkus.oidc-client.auth-server-url" to base,
             "quarkus.oidc-client.discovery-enabled" to "false",
             "quarkus.oidc-client.token-path" to "/token",
@@ -75,6 +80,9 @@ class LedgerWireMockResource : QuarkusTestResourceLifecycleManager {
         lateinit var server: WireMockServer
 
         fun isStarted() = ::server.isInitialized
+
+        /** The one pocket the test configuration lets factoring record a CREDIT against. */
+        const val FACTORING_POCKET = "f0000000-0000-4000-8000-000000000001"
 
         const val JOURNALS_PATH = "/api/v1/journals"
         const val SYNTHETIC_JOURNALS_PATH = "/api/v1/journals/synthetic"
@@ -107,6 +115,33 @@ class LedgerWireMockResource : QuarkusTestResourceLifecycleManager {
                 post(urlEqualTo(JOURNALS_PATH)).willReturn(
                     aResponse().withStatus(500).withHeader("Content-Type", "application/json").withBody("{}"),
                 ),
+            )
+        }
+
+        fun stubSyntheticCoverSuccess(accountId: UUID, referenceId: UUID) {
+            val reference = referenceId.toString()
+            server.stubFor(
+                post(urlEqualTo("/api/v1/balances/$accountId/holds/synthetic"))
+                    .withHeader("Idempotency-Key", equalTo(reference))
+                    .withRequestBody(matchingJsonPath("$.referenceId", equalTo(reference)))
+                    .willReturn(okJson("""{"id":"${UUID.randomUUID()}","synthetic":true}""").withStatus(201)),
+            )
+        }
+
+        fun verifyScopedCoverRequest(accountId: UUID, referenceId: UUID, synthetic: Boolean) {
+            val ordinary = "/api/v1/balances/$accountId/holds"
+            val scoped = "$ordinary/synthetic"
+            val reference = referenceId.toString()
+            val body = matchingJsonPath("$.referenceId", equalTo(reference))
+            server.verify(
+                1,
+                postRequestedFor(urlEqualTo(if (synthetic) scoped else ordinary))
+                    .withHeader("Idempotency-Key", if (synthetic) equalTo(reference) else absent())
+                    .withRequestBody(body),
+            )
+            server.verify(
+                0,
+                postRequestedFor(urlEqualTo(if (synthetic) ordinary else scoped)).withRequestBody(body),
             )
         }
 

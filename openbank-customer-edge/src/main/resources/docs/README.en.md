@@ -17,7 +17,7 @@ This documentation is published directly by the service at the management endpoi
 
 ## TL;DR
 
-- **Tech stack:** Kotlin / Quarkus 3.x / JDK 25 (Eclipse Temurin) / RESTEasy Reactive — **no database**, Redis only
+- **Tech stack:** Kotlin / Quarkus 3.x / JDK 25 (Temurin jlink on `openbank-golden-runtime`) / RESTEasy Reactive — **no database**, Redis only
 - **Port:** 8128 (app), 8085 (management)
 - **Persistence:** owns no database — stateless proxy in that sense (`primaryDatastore: Redis`, `ownsNoDatabase: true`, no `databaseName`, ADR-0071 governance.yaml). It does keep two Redis stores: pending onboardings keyed by `caseId` with a 30-day TTL (ADR-0072) and WebAuthn passkeys keyed by credential id, which are durable (no TTL, ADR-0066 F2)
 - **Outbox:** none — the edge emits no domain events; downstream services own their own outboxes

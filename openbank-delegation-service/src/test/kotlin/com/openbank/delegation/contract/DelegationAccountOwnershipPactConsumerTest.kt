@@ -26,7 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith
  * ## What the contract is actually protecting
  *
  * `verdictFor` compares `getAccount(resourceId).partyId` to the grantor and returns OWNED /
- * NOT_OWNED, and a `NotFoundException` is treated as NOT_OWNED. So the whole gate rests on one
+ * NOT_OWNED, and a 404 is treated as NOT_OWNED. So the whole gate rests on one
  * field name — `partyId` — on one route. Rename it provider-side and Jackson throws (the DTO's
  * `partyId` is non-null), the `catch (Exception)` lands on UNVERIFIABLE, and every offer is
  * refused: fail-closed, but a total outage of the feature that nothing else would notice.

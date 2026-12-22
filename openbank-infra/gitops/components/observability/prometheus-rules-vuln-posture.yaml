@@ -1,0 +1,38 @@
+# ADR-0408 D3: the live vulnerability posture must never read as "nothing found" when
+# nothing was looked at. The admin-ui badge turns stale/unknown on the same conditions;
+# these alerts make that state reach a human instead of waiting to be noticed in the UI.
+#
+#   VulnPostureStale           the Trivy Operator is not being scraped, or reports down.
+#   VulnPostureInventoryEmpty  the operator is up but no image has a vulnerability report:
+#                              scan jobs are failing (e.g. ErrImageNeverPull), so every
+#                              count would be an undercount, the exact silent-zero case.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-vuln-posture-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.vuln-posture
+      rules:
+        - alert: VulnPostureStale
+          expr: (absent(up{job="trivy-operator"}) or max(up{job="trivy-operator"}) == 0)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/adr/0408-live-vulnerability-posture.md
+            summary: "Vulnerability posture is stale: Trivy Operator not scraped for 30m"
+            description: "The admin-ui badge shows 'CVE data stale' or 'CVEs unknown' instead of counts. Check the trivy-operator Argo application and `kubectl -n trivy-system get pods`. New CVEs in running images are not being detected while this fires."
+        - alert: VulnPostureInventoryEmpty
+          expr: (max(up{job="trivy-operator"}) == 1) unless on() (count(trivy_image_vulnerabilities) > 0)
+          for: 2h
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/adr/0408-live-vulnerability-posture.md
+            absence: "covered-by:VulnPostureStale"
+            summary: "Trivy Operator is up but has produced no vulnerability report for 2h"
+            description: "Scan jobs are failing. Check `kubectl -n trivy-system get pods` for ErrImageNeverPull or OOMKilled scan jobs. A Kyverno mutation that rewrites a scan pod's image ref can make it scan another image than the one that runs."

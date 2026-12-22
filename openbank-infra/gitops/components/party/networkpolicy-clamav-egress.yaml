@@ -1,0 +1,78 @@
+# ADR-0407 egress split. The scanner pod parses untrusted KYC uploads, so it may reach
+# only DNS and the in-cluster signature mirror: no internet, no other cluster service.
+# The mirror pod never receives documents; it alone reaches the ClamAV CDN, and even
+# then not private, link-local or carrier-grade NAT ranges (cluster, VPC, metadata).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clamav-egress
+  namespace: party
+  labels:
+    app.kubernetes.io/part-of: party
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clamav
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: clamav-mirror
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clamav-mirror-signature-updates-egress
+  namespace: party
+  labels:
+    app.kubernetes.io/part-of: party
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clamav-mirror
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # The ClamAV CDN has no stable IPs, so the public internet stays open on 443 only.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 443

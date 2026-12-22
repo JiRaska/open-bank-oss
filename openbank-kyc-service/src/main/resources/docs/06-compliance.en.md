@@ -61,6 +61,8 @@ screening outage all leave the case open.
 
 Approval and rejection are **dual-control** actions: `POST /cases/{id}/approve` and `/reject` require `ROLE_ADMIN`/`ROLE_KYC` **and** pass through `@Authorize` (OPA, ADR-0034). The operator who opened/worked a case must not be the one approving it — enforced via the onboarding cockpit four-eyes policy. The sandbox straight-through path (`openbank.kyc.auto-approve`) bypasses this and **must be false in production**; an approval attributed to `sandbox-auto-approval` outside sandbox is a compliance incident.
 
+New terminal events can include the decision path as `decisionOrigin`. The values `AUTHENTICATED_REVIEWER` and `SANDBOX_AUTOMATION` describe the producing path. When absent, the origin is unknown. This field does not establish clearance for a lending application.
+
 ## GDPR mapping
 
 ### Lawful basis (Art. 6)

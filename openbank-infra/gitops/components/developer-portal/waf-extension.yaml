@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Route-scoped Coraza WAF for developer.open-bank.tech (ADR-0324, ADR-0093).
+# The Composer module is loaded on the shared edge proxy first. This policy
+# attaches the blocking filter to THIS HTTPRoute only. Other hosts on the
+# Gateway stay unchanged.
+#
+# IN DNS since the cutover (2026-12-20). Live --resolve against every Envoy NLB
+# address returned GET 200 and SQLi/XSS 403 before the pending annotation moved
+# from the HTTPRoute to the Ingress. The Ingress remains the rollback.
+#
+# Local proof on the live proxy image (distroless Envoy 1.39.1) with Composer
+# 0.17.0, GODEBUG=cgocheck=0 and this CRS 4.25 directive set
+# (`tx.blocking_paranoia_level=1`): normal GET 200, SQLi 403, XSS 403.
+# POST SQLi is 403.
+#
+# INSPECTION COST IS BOUNDED. Rules run on the worker threads of the proxy every public
+# host shares, and their cost grows with input size, so each input has a cap: body 8KiB,
+# 100 arguments, URL 2KiB, one header 8KiB. The portal is a static site that needs none
+# of them larger; anything over a cap is refused. openbank-infra/tests/edge-waf/run.py
+# measures this on the pinned images and runs in CI.
+# Do not point SecAuditLog at /dev/stdout: Composer writes Coraza audit records
+# to the pipe itself, and Envoy access logs share that stream, so the two can
+# split each other's lines. Matched rules already go through the WAF logger.
+# Bodies above SecRequestBodyInMemoryLimit spill to /tmp, so it equals the body limit.
+# Without cgocheck=0 the same filter aborted the proxy. The Composer module is
+# loaded on the live edge; this policy is the route-scoped blocking filter.
+# The live filter is Accepted and --resolve SQLi/XSS return 403.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: developer-portal-waf
+  namespace: developer-portal
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: developer-portal
+  dynamicModule:
+    - name: composer
+      filterName: coraza-waf
+      config:
+        crs_version: lts
+        # route_name, not the default :authority: a client chooses :authority, so that label
+        # is unbounded. Rule IDs only; no request value reaches a metric or the access log.
+        metrics:
+          authority_label: route_name
+          rule_matches: true
+        metadata:
+          matched_rules: true
+        directives:
+          - Include @coraza.conf
+          - SecRuleEngine On
+          - SecRequestBodyAccess On
+          - SecRequestBodyLimit 8192
+          - SecRequestBodyInMemoryLimit 8192
+          - SecArgumentsLimit 100
+          - SecResponseBodyAccess Off
+          # Local rules use IDs below 100000. CRS owns 900000-999999, and a duplicate ID makes
+          # Envoy reject the whole config.
+          - 'SecRule REQUEST_URI_RAW "@gt 2048" "id:10010,phase:1,t:none,t:length,log,deny,status:414,msg:''URL over the inspection limit''"'
+          - 'SecRule REQUEST_HEADERS "@gt 8192" "id:10011,phase:1,t:none,t:length,log,deny,status:431,msg:''Header over the inspection limit''"'
+          # The portal reads no cookie, and cookies are expensive to match and private.
+          - 'SecAction "id:10012,phase:1,t:none,nolog,pass,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES_NAMES"'
+          # Leave SecAuditEngine Off. Composer forbids SecAuditLog /dev/stdout
+          # on the same pipe as Envoy access logs.
+          - SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.blocking_paranoia_level=1"
+          - Include @crs-setup.conf
+          - Include @owasp_crs/*.conf

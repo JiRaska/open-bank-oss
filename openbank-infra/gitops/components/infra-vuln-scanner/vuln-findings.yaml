@@ -1,0 +1,493 @@
+# Vulnerability findings for the admin UI (ADR-0408 D3).
+#
+# Every 15 minutes this job folds the Trivy Operator's VulnerabilityReports into one small file,
+# key `vuln-findings.json.gz` of ConfigMap `infra-vulns`, which admin-ui already mounts.
+# The findings do not go through Prometheus: one series per CVE and workload is ~140k series,
+# which doubles what one scrape may hold, while most workloads share an image.
+#
+# RBAC: read VulnerabilityReports in every namespace (a new namespace must not be missing from
+# the count), list Pods for exact running digest coverage, and patch that one ConfigMap.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vuln-findings
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-findings
+    app.kubernetes.io/part-of: admin-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vuln-findings-report-reader
+  labels:
+    app.kubernetes.io/name: vuln-findings
+rules:
+  - apiGroups: ["aquasecurity.github.io"]
+    resources: ["vulnerabilityreports"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods", "nodes"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vuln-findings-report-reader
+  labels:
+    app.kubernetes.io/name: vuln-findings
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: vuln-findings-report-reader
+subjects:
+  - kind: ServiceAccount
+    name: vuln-findings
+    namespace: admin-ui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vuln-findings-configmap
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-findings
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["infra-vulns"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vuln-findings-configmap
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-findings
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vuln-findings-configmap
+subjects:
+  - kind: ServiceAccount
+    name: vuln-findings
+    namespace: admin-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vuln-findings-script
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-findings
+data:
+  # Read by openbank-admin-ui/src/lib/security/vulnFindingsFile.ts; its tests run this script.
+  build.py: |
+    import base64, gzip, json, re, subprocess, sys
+    from collections import Counter
+    from itertools import chain
+    from pathlib import Path
+    from datetime import datetime, timezone, timedelta
+    from urllib.parse import quote
+
+    API = "/apis/aquasecurity.github.io/v1alpha1/vulnerabilityreports?limit=25"
+    SEVERITY = {"CRITICAL": "Critical", "HIGH": "High", "MEDIUM": "Medium", "UNKNOWN": "Unknown"}
+    MAX_BYTES = 600_000  # a ConfigMap holds 1 MiB and this one has other keys
+
+
+    def pages(api):
+        """Page by page: the whole list is over 100 MB. A failed page fails the run."""
+        token = ""
+        while True:
+            url = api + (f"&continue={quote(token)}" if token else "")
+            page = json.loads(subprocess.run(["kubectl", "get", "--raw", url], check=True, capture_output=True).stdout)
+            yield from page["items"]
+            token = page["metadata"].get("continue")
+            if not token:
+                return
+
+
+    def reports():
+        return pages(API)
+
+
+    def digest(value):
+        match = re.search(r"(?:^|[@/])(?:sha256:)([0-9a-f]{64})$", value or "")
+        return match.group(1) if match else None
+
+
+    def scan_time(value):
+        try:
+            time = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return time.astimezone(timezone.utc) if time.tzinfo else None
+        except (AttributeError, ValueError):
+            return None
+
+
+    def digest_coverage(pods, images):
+        """Strict aggregate evidence: no tag equality and no missing runtime identity.
+
+        Include all running application containers (including init sidecars and ephemeral containers).
+        Ignore only the namespaces explicitly excluded by Trivy Operator. Missing image IDs
+        and missing report digests both prevent a verified-closure claim.
+        """
+        scanned = {digest(item["image"][3]) for item in images}
+        scanned.discard(None)
+        report_times = {}
+        for item in images:
+            identifier = digest(item["image"][3])
+            timestamp = scan_time(item.get("reportUpdatedAt"))
+            if identifier and timestamp and (identifier not in report_times or timestamp > report_times[identifier]):
+                report_times[identifier] = timestamp
+        running = covered = unknown = 0
+        times = []
+        for pod in pods:
+            if pod["metadata"].get("namespace") in {"arc-runners", "kube-node-lease"}:
+                continue
+            status = pod.get("status") or {}
+            for key in ("containerStatuses", "initContainerStatuses", "ephemeralContainerStatuses"):
+                for container in status.get(key) or []:
+                    if "running" not in (container.get("state") or {}):
+                        continue
+                    running += 1
+                    identifier = digest(container.get("imageID"))
+                    if identifier is None:
+                        unknown += 1
+                    elif identifier in scanned:
+                        covered += 1
+                        if identifier in report_times:
+                            times.append(report_times[identifier])
+        complete = running > 0 and running == covered == len(times)
+        oldest = min(times).strftime("%Y-%m-%dT%H:%M:%SZ") if complete else None
+        return {"running": running, "scanned": covered, "unknownDigest": unknown,
+                "complete": complete, "oldestReportAt": oldest}
+
+
+    def workload_key(item):
+        meta = item["metadata"]
+        labels = meta.get("labels") or {}
+        return (meta["namespace"], labels.get("trivy-operator.resource.kind"),
+                labels.get("trivy-operator.resource.name") or (meta.get("annotations") or {}).get("trivy-operator.resource.name"),
+                labels.get("trivy-operator.container.name"))
+
+
+    def live_instances(pods, nodes):
+        platforms = {n["metadata"]["name"]: (n["status"]["nodeInfo"]["operatingSystem"], n["status"]["nodeInfo"]["architecture"]) for n in nodes}
+        for pod in pods:
+            meta = pod["metadata"]
+            if meta.get("namespace") in {"arc-runners", "kube-node-lease"}:
+                continue
+            owner = next((o for o in meta.get("ownerReferences", []) if o.get("controller")), {})
+            kind, name = (owner["kind"], owner["name"]) if owner.get("kind") in {"ReplicaSet", "ReplicationController", "DaemonSet", "StatefulSet", "Job"} else ("Pod", meta["name"])
+            platform = platforms.get(pod.get("spec", {}).get("nodeName"))
+            for key in ("containerStatuses", "initContainerStatuses", "ephemeralContainerStatuses"):
+                for container in pod.get("status", {}).get(key) or []:
+                    if "running" not in (container.get("state") or {}):
+                        continue
+                    ref = (container.get("imageID") or "").split("://")[-1]
+                    if not re.fullmatch(r"[^\s@]+/[^\s@]+@sha256:[0-9a-f]{64}", ref):
+                        ref = None
+                    plat = "/".join(platform) if platform and platform[0] == "linux" and platform[1] in {"arm64", "amd64"} else None
+                    yield ref, plat, (meta["namespace"], kind, name, container["name"])
+
+
+    def cache_vulnerabilities(report):
+        results = report.get("Results") if isinstance(report, dict) else None
+        if not isinstance(results, list):
+            raise ValueError("malformed exact scan results")
+        vulnerabilities = []
+        for result in results:
+            if not isinstance(result, dict) or not isinstance(result.get("Vulnerabilities"), list):
+                raise ValueError("malformed exact scan component")
+            for vuln in result["Vulnerabilities"]:
+                cve = vuln.get("VulnerabilityID") if isinstance(vuln, dict) else None
+                if not isinstance(cve, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{1,127}", cve):
+                    raise ValueError("malformed exact scan advisory identity")
+                severity = vuln.get("Severity", "UNKNOWN")
+                if severity not in {"CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"}:
+                    raise ValueError("malformed exact scan severity")
+                if any(vuln.get(field) is not None and not isinstance(vuln[field], str) for field in ("PkgName", "FixedVersion", "Title")):
+                    raise ValueError("malformed exact scan package fields")
+                cvss = vuln.get("CVSS") or {}
+                if not isinstance(cvss, dict) or any(not isinstance(value, dict) for value in cvss.values()):
+                    raise ValueError("malformed exact scan scores")
+                scores = [value.get("V3Score") or 0 for value in cvss.values()]
+                if any(type(score) not in {int, float} or not 0 <= score <= 10 for score in scores):
+                    raise ValueError("malformed exact scan scores")
+                vulnerabilities.append({"vulnerabilityID": cve, "severity": severity,
+                                        "resource": vuln.get("PkgName"), "score": max(scores, default=0) or None,
+                                        "fixedVersion": vuln.get("FixedVersion"), "title": vuln.get("Title")})
+        return vulnerabilities
+
+
+    def read_exact_cache(path, now):
+        """The workflow may only write the private cache; the collector validates it again."""
+        if not path or not Path(path).is_file() or Path(path).stat().st_size > 10_000_000:
+            return {}, False
+        try:
+            with gzip.open(path, "rb") as source:
+                raw = source.read(50_000_001)
+            if len(raw) > 50_000_000:
+                return {}, False
+            doc = json.loads(raw)
+            if doc.get("version") != 1 or not isinstance(doc.get("scans"), list):
+                return {}, False
+            found = {}
+            for scan in doc["scans"]:
+                if not isinstance(scan, dict) or not isinstance(scan.get("report"), dict):
+                    continue
+                ref, selected, platform = (scan.get("runtimeRef"), scan.get("scannedRef"), scan.get("platform"))
+                seen, database = scan_time(scan.get("scannedAt")), scan_time(scan.get("databaseUpdatedAt"))
+                if (not isinstance(ref, str) or not re.fullmatch(r"[^\s@]+/[^\s@]+@sha256:[0-9a-f]{64}", ref)
+                        or not isinstance(selected, str) or not re.fullmatch(r"[^\s@]+/[^\s@]+@sha256:[0-9a-f]{64}", selected)
+                        or selected.rsplit("@", 1)[0] != ref.rsplit("@", 1)[0] or platform not in {"linux/arm64", "linux/amd64"}
+                        or not isinstance(scan.get("configDigest"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", scan["configDigest"])
+                        or not seen or not database or not timedelta(0) <= now - seen <= timedelta(hours=24)
+                        or not timedelta(0) <= seen - database <= timedelta(hours=24)
+                        or not timedelta(0) <= now - database <= timedelta(hours=24)
+                        or not isinstance((scan.get("report") or {}).get("Results"), list)):
+                    continue
+                try:
+                    vulnerabilities = cache_vulnerabilities(scan["report"])
+                except ValueError:
+                    continue
+                current = found.get((ref, platform))
+                if current is None or scan_time(current["scannedAt"]) < seen:
+                    found[(ref, platform)] = {**scan, "validatedVulnerabilities": vulnerabilities}
+            return found, True
+        except (OSError, EOFError, ValueError, TypeError, AttributeError):
+            return {}, False
+
+
+    def exact_report(scan, key):
+        """In-process projection only, never a Kubernetes VulnerabilityReport write."""
+        namespace, kind, name, container = key
+        repository, digest_value = scan["runtimeRef"].rsplit("@", 1)
+        registry, repository = repository.split("/", 1)
+        return {"metadata": {"namespace": namespace, "name": name, "labels": {
+                    "trivy-operator.resource.kind": kind, "trivy-operator.resource.name": name, "trivy-operator.container.name": container}},
+                "report": {"registry": {"server": registry}, "artifact": {"repository": repository, "digest": digest_value},
+                           "vulnerabilities": scan["validatedVulnerabilities"], "updateTimestamp": scan["scannedAt"]}}
+
+
+    def merge_inputs(base_reports, instances, cache):
+        """Use exact full scans for a workload only if all its live instances match."""
+        keys = Counter(key for _, _, key in instances)
+        covered = Counter(key for ref, platform, key in instances if (ref, platform) in cache)
+        replace = {key for key, count in keys.items() if covered[key] == count}
+        exact = {(ref, platform, key) for ref, platform, key in instances if (ref, platform) in cache}
+        return chain((report for report in base_reports if workload_key(report) in keys and workload_key(report) not in replace),
+                     (exact_report(cache[(ref, platform)], key) for ref, platform, key in sorted(exact))), exact
+
+
+    def exact_coverage(instances, exact, cache, available, now):
+        observations = [(scan_time(cache[(ref, platform)]["scannedAt"]), scan_time(cache[(ref, platform)]["databaseUpdatedAt"]))
+                        for ref, platform, key in instances if (ref, platform, key) in exact]
+        fresh = [(seen, database) for seen, database in observations if all(timedelta(0) <= now - item <= timedelta(hours=24) for item in (seen, database))]
+        running = len(instances)
+        complete = running > 0 and len(fresh) == running
+        return {"running": running, "scanned": len(fresh), "unknownIdentity": sum(not ref or not platform for ref, platform, _ in instances),
+                "complete": complete, "cacheAvailable": available,
+                "oldestReportAt": min(seen for seen, _ in fresh).strftime("%Y-%m-%dT%H:%M:%SZ") if complete else None,
+                "oldestDatabaseUpdatedAt": min(database for _, database in fresh).strftime("%Y-%m-%dT%H:%M:%SZ") if complete else None}
+
+
+    def zone_index(path, now):
+        try:
+            doc = json.loads(Path(path).read_text())
+            observed = scan_time(doc.get("generatedAt"))
+            return doc["zones"] if observed and timedelta(0) <= now - observed <= timedelta(days=7) and isinstance(doc.get("zones"), dict) else {}
+        except (OSError, ValueError, TypeError, AttributeError):
+            return {}
+
+
+    def runtime_inventory(instances, data, zones):
+        # Prioritize the public perimeter, then findings of unknown placement and critical severity.
+        workload_findings = {}
+        for namespace, kind, name, index, container in data["workloads"]:
+            key = namespace, kind, name, container
+            ids, critical = workload_findings.setdefault(key, (set(), False))
+            cursor = 0
+            for delta in data["images"][index]["findings"]:
+                cursor += delta
+                _, _, severity, _, _ = data["rows"][cursor]
+                ids.add(cursor)
+                critical = critical or severity == "Critical"
+            workload_findings[key] = ids, critical
+        inventory = {}
+        for ref, platform, key in instances:
+            if not ref or not platform:
+                continue
+            namespace, kind, name, _ = key
+            stem = re.sub(r"-[a-z0-9]{6,10}$", "", name) if kind == "ReplicaSet" else re.sub(r"-\d+$", "", name) if kind == "Pod" else name
+            zone = zones.get(f"{namespace}/{kind}/{stem}")
+            priority = 0 if zone == "internet" else 2 if zone in {"inside", "vault"} else 1
+            item = inventory.setdefault((ref, platform), {"ref": ref, "platform": platform, "instances": 0, "priority": priority, "critical": False, "findingRows": set()})
+            ids, critical = workload_findings.get(key, (set(), False))
+            item["instances"] += 1
+            item["priority"] = min(item["priority"], priority)
+            item["critical"] = item["critical"] or critical
+            item["findingRows"].update(ids)
+        return [{**item, "findingRows": sorted(item["findingRows"])} for item in inventory.values()]
+
+
+    def build(items, now):
+        rows, images, titles, workloads, report_times = {}, {}, {}, [], {}
+        all_ids = set()
+        for item in items:
+            meta, report = item["metadata"], item["report"]
+            labels, artifact = meta.get("labels") or {}, report.get("artifact") or {}
+            ids = set()
+            for v in report.get("vulnerabilities") or []:
+                all_ids.add(v["vulnerabilityID"])
+                severity = SEVERITY.get(v["severity"])
+                if not severity:
+                    continue
+                row = (v["vulnerabilityID"], v.get("resource") or "", severity, v.get("score"), v.get("fixedVersion") or "")
+                ids.add(rows.setdefault(row, len(rows)))
+                if v.get("title"):
+                    titles.setdefault(row[0], v["title"])
+            ordered = sorted(ids)
+            # Differences between neighbours compress far better than the indexes themselves.
+            steps = tuple(n - p for p, n in zip([0] + ordered, ordered))
+            image = ((report.get("registry") or {}).get("server") or "", artifact.get("repository") or "",
+                     artifact.get("tag") or "", artifact.get("digest") or "")
+            # Findings are part of the key: two reports on one image may come from different databases.
+            index = images.setdefault((image, steps), len(images))
+            timestamp = scan_time(report.get("updateTimestamp"))
+            if timestamp and (index not in report_times or timestamp > report_times[index]):
+                report_times[index] = timestamp
+            name = labels.get("trivy-operator.resource.name") or (meta.get("annotations") or {}).get("trivy-operator.resource.name")
+            kind = labels.get("trivy-operator.resource.kind")
+            container = labels.get("trivy-operator.container.name")
+            for field, value in (("kind", kind), ("name", name), ("container", container)):
+                if not value:
+                    raise SystemExit(f"report {meta['namespace']}/{meta['name']} does not say which workload it is for: no {field}")
+            workloads.append([meta["namespace"], kind, name, index, container])
+        if not workloads:
+            raise SystemExit("no vulnerability reports: refusing to publish an empty posture")
+        return {"version": 1, "generatedAt": now, "workloads": workloads, "rows": list(rows),
+                "images": [{"image": i, "findings": s, "reportUpdatedAt": report_times[index].strftime("%Y-%m-%dT%H:%M:%SZ") if index in report_times else None}
+                           for (i, s), index in images.items()], "titles": titles, "allFindingIds": sorted(all_ids)}
+
+
+    if __name__ == "__main__":
+        now = datetime.now(timezone.utc)
+        cache, available = read_exact_cache(sys.argv[2] if len(sys.argv) > 2 else None, now)
+        zones = zone_index(sys.argv[3] if len(sys.argv) > 3 else None, now)
+        nodes = list(pages("/api/v1/nodes?limit=100"))
+        pods = list(pages("/api/v1/pods?limit=100"))
+        instances = list(live_instances(pods, nodes))
+        inputs, exact = merge_inputs(reports(), instances, cache)
+        data = build(inputs, now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        # Re-observe current digests after assembly. A newly started identity
+        # does not inherit evidence collected for an earlier Pod or platform.
+        nodes = list(pages("/api/v1/nodes?limit=100"))
+        pods = list(pages("/api/v1/pods?limit=100"))
+        instances = list(live_instances(pods, nodes))
+        data["digestCoverage"] = digest_coverage(pods, data["images"])
+        data["exactScanCoverage"] = exact_coverage(instances, exact, cache, available, datetime.now(timezone.utc))
+        data["runningImageInventory"] = runtime_inventory(instances, data, zones)
+        data["generatedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # One observation, two projections. The full digest/advisory inventory
+        # stays in the restricted S3 export; the UI has no need for its private
+        # rescan candidate list or all-severity identity index.
+        full = gzip.compress(json.dumps(data, separators=(",", ":")).encode(), 9)
+        if len(full) > 10_000_000:
+            raise SystemExit("restricted findings export exceeds its bounded size")
+        Path(sys.argv[4]).write_bytes(full)
+        ui = {key: value for key, value in data.items() if key not in {"runningImageInventory", "allFindingIds"}}
+        blob = gzip.compress(json.dumps(ui, separators=(",", ":")).encode(), 9)
+        if len(blob) > MAX_BYTES:
+            raise SystemExit(f"{len(blob)} bytes do not fit the ConfigMap")
+        with open(sys.argv[1], "w") as out:
+            json.dump({"binaryData": {"vuln-findings.json.gz": base64.b64encode(blob).decode()}}, out)
+        print(f"{len(data['workloads'])} reports, {len(data['rows'])} distinct findings, {len(blob)} bytes")
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vuln-findings
+  namespace: admin-ui
+  labels:
+    app.kubernetes.io/name: vuln-findings
+    app.kubernetes.io/part-of: admin-ui
+  annotations:
+    # Budget for CronJobSuccessStale (prometheus-rules-jobs.yaml): two 15-minute runs.
+    openbank.tech/max-success-age-seconds: "1800"
+spec:
+  schedule: "10,25,40,55 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 172800
+      activeDeadlineSeconds: 600
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: vuln-findings
+        spec:
+          serviceAccountName: vuln-findings
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: publish
+              image: docker.io/alpine/k8s:1.34.13@sha256:4011c68d73de6803987509ad1ab9520124a27e31484e3f0e45f95a74ecac7a45
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  umask 077
+                  # Restricted cache absence or failure remains visible as partial exact coverage.
+                  aws s3api get-object --range bytes=0-10000000 --bucket "$VULN_FINDINGS_BUCKET" --key runtime/exact-scans.json.gz /tmp/exact-scans.json.gz >/dev/null 2>&1 || true
+                  kubectl -n admin-ui get configmap infra-vulns -o 'jsonpath={.data.vuln-zones\.json}' > /tmp/zones.json 2>/dev/null || true
+                  build_status=0
+                  patch_status=0
+                  python3 /script/build.py /tmp/patch.json /tmp/exact-scans.json.gz /tmp/zones.json /tmp/vuln-findings.json.gz || build_status=$?
+                  if [ "$build_status" -eq 0 ]; then
+                    kubectl -n admin-ui patch configmap infra-vulns --type merge --patch-file /tmp/patch.json || patch_status=$?
+                  fi
+                  # Preserve the last good UI if its bounded projection cannot fit.
+                  # Full private evidence is still published for triage where available,
+                  # then the failed projection remains a failed job (never silent zero).
+                  test -s /tmp/vuln-findings.json.gz
+                  aws s3api put-object --bucket "$VULN_FINDINGS_BUCKET" --key runtime/vuln-findings.json.gz --body /tmp/vuln-findings.json.gz --server-side-encryption AES256 --region "$AWS_REGION" >/dev/null
+                  test "$build_status" -eq 0 && test "$patch_status" -eq 0
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: AWS_REGION
+                  value: eu-north-1
+                - name: VULN_FINDINGS_BUCKET
+                  value: openbank-sandbox-vuln-findings
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { cpu: 500m, memory: 512Mi }
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: script
+              configMap:
+                name: vuln-findings-script
+            - name: tmp
+              emptyDir: {}

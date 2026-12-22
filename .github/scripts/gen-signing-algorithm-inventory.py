@@ -70,6 +70,10 @@ from urllib.parse import quote
 
 import yaml
 
+# The merge train runs the generators with PYTHONSAFEPATH=1, so name this directory explicitly.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from gatelib import loads_all  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT_REL = "openbank-admin-ui/signing-algorithm-inventory.json"
 GITOPS_REL = "openbank-infra/gitops"
@@ -240,7 +244,7 @@ def _containers(node):
 
 
 def _load_docs(text: str) -> list:
-    return list(yaml.safe_load_all(text))
+    return loads_all(text, pure_python=True)
 
 
 def _configmaps(directory: pathlib.Path, cache: dict) -> dict:

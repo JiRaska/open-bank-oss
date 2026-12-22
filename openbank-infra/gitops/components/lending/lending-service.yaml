@@ -39,7 +39,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-lending-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "f665ef0c947a3d67"
+        openbank.tech/policy-checksum: "ad63c6fa46e5b81b"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -348,7 +348,7 @@ spec:
         # all @Authorize-annotated endpoints in lending-service (lending.*).
         # Bundle mounted from lending-opa-bundle ConfigMap (gen-lending-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

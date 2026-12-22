@@ -10,6 +10,8 @@ docker compose -f openbank-infra/docker-compose.yml build balance-service
 docker compose -f openbank-infra/docker-compose.yml up -d balance-service
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 ## Endpoints
 
 | Path | Port | Purpose |
@@ -62,6 +64,21 @@ _These are design-target SLOs for a production-shaped deployment — they are no
    - two card terminals at once → expected, client retries
    - bot fraud testing → contact fraud-detection
 3. Mitigation: widen retry with exponential backoff in the transaction-service consumer
+
+### Concurrent hold placement
+
+New holds for the same account and currency wait for the same PostgreSQL balance
+row lock. Once the lock is acquired, Balance rechecks the hold's reference and
+evaluates cover against the current value-date balance. A repeated request with
+the same account, currency and reference returns the original hold ID without
+reserving funds again. A new reservation and its `HOLD_PLACED` outbox event commit
+together. Requests with distinct references still require sufficient cover.
+
+If latency rises on hold placement, compare PostgreSQL lock waits with hold
+latency for that interval. When a client times out before receiving a hold ID,
+reuse the original reference to recover the outcome. A rollback to the previous
+Balance image requires no schema migration. Existing holds and outbox records
+remain in place.
 
 ### Booked vs ledger divergence
 

@@ -47,13 +47,13 @@ annotation on the matched method. A missing annotation, unavailable method
 metadata or different client ID contributes no relay grant. The method still
 runs its normal application authorization checks.
 
-The optional `enabledProperty` annotation member adds a configuration gate for
-relays that must remain off until a dedicated fixture is configured. The
-property must resolve to `true`; missing, false or unreadable values grant no
-relay. Leaving `enabledProperty` empty preserves the original annotation
-behavior for existing callers. The gate only controls taint classification
-for the matched method: it does not bypass route roles, OPA, workload identity
-checks or any request-specific fixture validation.
+The optional `enabledProperty` annotation member preserves the original
+`@SyntheticTaintRelay(clientId)` behavior when omitted. When a method names a
+property, the relay is enabled only when that MicroProfile Config property is
+explicitly `true`; an absent, invalid or false value grants no relay. This lets
+an endpoint keep the service-wide trust list empty and fail closed until its
+operator explicitly opts in. The property does not change any other method's
+taint decision.
 
 Ledger uses this scope for Transaction on the dedicated synthetic branch
 payment method. The handler requires a positive decision from either request

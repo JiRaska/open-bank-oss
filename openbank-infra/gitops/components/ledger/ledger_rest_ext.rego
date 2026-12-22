@@ -225,6 +225,24 @@ allowed_reasons contains "service-lending-ledger-post" if {
 	input.action == "ledger.create"
 }
 
+# Dedicated fee posting never grants the generic journal actions.
+billing_fee_machine if {
+	input.principal.type == "HUMAN"
+	input.principal.service_account == true
+	machine_named("service-account-openbank-billing")
+	"ROLE_API" in input.principal.roles
+}
+
+allowed_reasons contains "service-ledger-billing-fee" if {
+	input.action == "ledger.billing.fee"
+	billing_fee_machine
+}
+
+prohibited if {
+	input.action == "ledger.billing.fee"
+	not billing_fee_machine
+}
+
 # ── ledger.close.participate: day-close participation reports (ADR-0342 D2, #13167) ─────────
 # PUT /api/v1/ledger/accounting-days/{date}/participants/{participant} authorizes as its OWN
 # action, never ledger.create, so reporting a day does not need (or grant) a journal-create grant.
@@ -235,8 +253,8 @@ allowed_reasons contains "service-lending-ledger-post" if {
 close_participant_accounts := {
 	"service-account-openbank-interest": "interest",
 	"service-account-openbank-lending": "lending",
-	# billing holds NO ledger.create on its own identity: its journals ride the shared
-	# openbank-services principal. This is its only ledger grant (#13709 review).
+	# Billing's close report remains separate from its dedicated fee action. It holds
+	# no generic ledger.create on its own identity (#13709 review).
 	"service-account-openbank-billing": "billing",
 	# treasury reports on the same identity it posts journals with (service-treasury-ledger-post);
 	# this entry adds only the report for its own participant (#13167).
@@ -281,6 +299,16 @@ allowed_reasons contains "service-balance-restriction-permit" if {
 	input.action in {"ledger.restriction.inspect", "ledger.restriction.permit", "ledger.restriction.revoke"}
 }
 
+# Factoring (sandbox) posts balanced funding and collection journals on its own Keycloak client
+# `openbank-factoring` and reads a journal back -> ledger.create + ledger.read. Never reverse, list,
+# trigger, replay, approve or close.
+# Synthetic data only: account binding follows in ledger-service and must be in place before real use.
+allowed_reasons contains "service-factoring-ledger-write" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-factoring")
+	input.action in {"ledger.create", "ledger.read"}
+}
+
 allowed_reasons contains "service-clearing-ledger-post" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-clearing")
@@ -299,6 +327,14 @@ allowed_reasons contains "service-transaction-ledger-write" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-transaction")
 	input.action in {"ledger.create", "ledger.reverse"}
+}
+
+# Record-only producers delegate the already-posted journal check to transaction-service.
+# Its own M2M identity therefore needs exactly ledger.read, never ledger.list or another write.
+allowed_reasons contains "service-transaction-record-only-ledger-read" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-transaction")
+	input.action == "ledger.read"
 }
 
 allowed_reasons contains "service-settlement-ledger-post" if {

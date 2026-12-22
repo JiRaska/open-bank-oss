@@ -61,6 +61,7 @@ env:
   AWS_REGION: eu-north-1
   TOFU_VERSION: "1.12.1"
   ENV_DIR: openbank-infra/aws/envs/sandbox-substrate
+  TF_VAR_eks_private_endpoint_only: ${{ vars.SANDBOX_EKS_PRIVATE_ENDPOINT_ONLY || 'false' }}
   PLAN_ROLE: arn:aws:iam::265175468565:role/openbank-ci-tofu-plan-substrate
   APPLY_ROLE: arn:aws:iam::265175468565:role/openbank-ci-tofu-apply-substrate
 
@@ -77,7 +78,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure AWS credentials (OIDC, read-only plan role)
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ env.PLAN_ROLE }}
           aws-region: ${{ env.AWS_REGION }}
@@ -221,7 +222,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure AWS credentials (OIDC, admin apply role)
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ env.APPLY_ROLE }}
           aws-region: ${{ env.AWS_REGION }}

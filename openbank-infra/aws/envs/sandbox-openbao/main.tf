@@ -17,13 +17,14 @@
 
 provider "vault" {
   address          = var.openbao_addr
+  ca_cert_file     = var.openbao_ca_cert_file != "" ? var.openbao_ca_cert_file : null
   skip_child_token = true
 }
 
 locals {
   oidc_redirect_uris = [
     "http://localhost:8250/oidc/callback",
-    "http://localhost:8200/ui/vault/auth/oidc/oidc/callback",
+    "https://localhost:8200/ui/vault/auth/oidc/oidc/callback",
   ]
 }
 

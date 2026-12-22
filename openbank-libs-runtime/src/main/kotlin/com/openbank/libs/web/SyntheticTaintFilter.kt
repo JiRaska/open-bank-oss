@@ -16,7 +16,7 @@ import jakarta.ws.rs.container.ContainerResponseContext
 import jakarta.ws.rs.container.ContainerResponseFilter
 import jakarta.ws.rs.container.ResourceInfo
 import jakarta.ws.rs.ext.Provider
-import org.eclipse.microprofile.config.ConfigProvider
+import org.eclipse.microprofile.config.Config
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import org.jboss.logging.MDC
@@ -32,7 +32,7 @@ const val MDC_SYNTHETIC: String = "synthetic"
 /** Request-scoped OTel context handle; closed by [SyntheticTaintResponseFilter]. */
 private const val SYNTHETIC_TAINT_BAGGAGE_SCOPE_PROPERTY: String = "openbank.synthetic.baggage-scope"
 
-/** Allows one verified service-account client to relay synthetic origin on this resource method. */
+/** Allows one verified service-account client to relay synthetic origin on this method. */
 @Target(AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.RUNTIME)
 annotation class SyntheticTaintRelay(val clientId: String, val enabledProperty: String = "")
@@ -100,6 +100,9 @@ class SyntheticTaintRequestFilter : ContainerRequestFilter {
     @Inject
     lateinit var taintContext: SyntheticTaintContext
 
+    @Inject
+    private lateinit var config: Config
+
     @RestContext
     lateinit var resourceInfo: ResourceInfo
 
@@ -161,16 +164,19 @@ class SyntheticTaintRequestFilter : ContainerRequestFilter {
         )
     }
 
-    private fun matchedRelayClient(): String? {
-        if (!::resourceInfo.isInitialized) return null
-        val relay = runCatching { resourceInfo.resourceMethod }
-            .getOrNull()?.getAnnotation(SyntheticTaintRelay::class.java) ?: return null
-        if (relay.enabledProperty.isBlank()) return relay.clientId
-        val enabled = runCatching {
-            ConfigProvider.getConfig().getOptionalValue(relay.enabledProperty, Boolean::class.java)
-                .orElse(false)
-        }.getOrDefault(false)
-        return relay.clientId.takeIf { enabled }
+    private fun matchedRelayClient(): String? = if (::resourceInfo.isInitialized) {
+        runCatching { resourceInfo.resourceMethod }.getOrNull()
+            ?.getAnnotation(SyntheticTaintRelay::class.java)
+            ?.takeIf { relayEnabled(it.enabledProperty) }
+            ?.clientId
+    } else {
+        null
+    }
+
+    private fun relayEnabled(property: String): Boolean {
+        if (property.isEmpty()) return true
+        return runCatching { config.getOptionalValue(property, Boolean::class.javaObjectType).orElse(false) }
+            .getOrDefault(false)
     }
 
     // `isInitialized` rather than a Kotlin default on the field. A Kotlin default on a

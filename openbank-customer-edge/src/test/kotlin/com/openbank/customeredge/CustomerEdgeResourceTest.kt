@@ -5,6 +5,7 @@
 package com.openbank.customeredge
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.PaymentSessionStore
@@ -36,9 +37,13 @@ class CustomerEdgeResourceTest {
     // verify the account belongs to the JWT party before proxying. Mirrors the guard
     // already applied to transactions/statements/payments.
 
-    private fun resourceFor(upstream: UpstreamClient, callerParty: UUID): CustomerEdgeResource = CustomerEdgeResource(
+    private fun resourceFor(
+        upstream: UpstreamClient,
+        callerParty: UUID,
+        audit: EdgeAuditPublisher = mockk(relaxed = true),
+    ): CustomerEdgeResource = CustomerEdgeResource(
         upstream,
-        mockk(relaxed = true),
+        audit,
         inMemoryPaymentSessionStore(),
         mockk(relaxed = true),
         mockk(relaxed = true),
@@ -87,6 +92,66 @@ class CustomerEdgeResourceTest {
         "accountType":"TERM_DEPOSIT","status":"ACTIVE","openedAt":"$openedAt"
     }
     """.trimIndent()
+
+    @Test
+    fun `decline review forwards the customer identity and request key and answers the refusal code`() {
+        val party = UUID.randomUUID()
+        val application = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        val path = "http://lending/api/v1/lending/intake/applications/$application/decline-review"
+        val body = """{"error":"REVIEW_WINDOW_ELAPSED","message":"the review window has elapsed"}"""
+        every { upstream.post(path, party.toString(), "{}", "review-request") } returns
+            Response.status(409).entity(body).build()
+
+        val response = resourceFor(upstream, party).apply { lendingServiceUrl = "http://lending" }
+            .requestLoanDeclineReview(application, "review-request")
+
+        assertThat(response.status).isEqualTo(409)
+        assertThat(response.entity)
+            .isEqualTo("""{"error":"review could not be requested","reason":"REVIEW_WINDOW_ELAPSED"}""")
+        assertThat(response.getHeaderString("Cache-Control")).isEqualTo("no-store")
+        verify(exactly = 1) { upstream.post(path, party.toString(), "{}", "review-request") }
+    }
+
+    @Test
+    fun `decline review audits the human actor separately from the represented party`() {
+        val human = UUID.randomUUID()
+        val company = UUID.randomUUID()
+        val application = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        val audit = mockk<EdgeAuditPublisher>(relaxed = true)
+        val path = "http://lending/api/v1/lending/intake/applications/$application/decline-review"
+        val review = """{"id":"${UUID.randomUUID()}","applicationId":"$application","status":"REQUESTED",""" +
+            """"requestedAt":"2026-12-01T10:00:00Z"}"""
+        every { upstream.post(path, company.toString(), "{}", "review-request") } returns
+            Response.status(201).entity(review).build()
+
+        val response = businessResourceFor(upstream, human, company, audit = audit)
+            .apply { lendingServiceUrl = "http://lending" }
+            .requestLoanDeclineReview(application, "review-request")
+
+        assertThat(response.status).isEqualTo(201)
+        verify(exactly = 1) {
+            audit.emit(
+                eventType = "LOAN_DECLINE_REVIEW_REQUESTED",
+                partyId = human.toString(),
+                operation = "creditApplications.declineReview",
+                result = "SUCCESS",
+                resourceId = application.toString(),
+                details = mapOf("upstreamStatus" to "201", "actingForPartyId" to company.toString()),
+            )
+        }
+    }
+
+    @Test
+    fun `decline review rejects an absent key before forwarding`() {
+        val upstream = mockk<UpstreamClient>()
+
+        assertThatThrownBy {
+            resourceFor(upstream, UUID.randomUUID()).requestLoanDeclineReview(UUID.randomUUID(), null)
+        }.isInstanceOf(IllegalArgumentException::class.java)
+        verify { upstream wasNot Called }
+    }
 
     @Test
     fun `claimIncentive derives party and offer from trusted sources and forwards exact idempotency`() {
@@ -2041,7 +2106,8 @@ class CustomerEdgeResourceTest {
         human: UUID,
         company: UUID,
         mandate: Boolean = true,
-    ): CustomerEdgeResource = resourceFor(upstream, human).apply {
+        audit: EdgeAuditPublisher = mockk(relaxed = true),
+    ): CustomerEdgeResource = resourceFor(upstream, human, audit).apply {
         actingForResolver = ActingForResolver(upstream, ObjectMapper(), Clock.systemUTC(), "http://party", true)
         requestHeaders = mockk { every { getHeaderString("X-Acting-For") } returns company.toString() }
         every {
