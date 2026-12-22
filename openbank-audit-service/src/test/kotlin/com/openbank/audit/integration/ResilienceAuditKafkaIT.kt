@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.audit.integration
 
-import com.openbank.audit.it.ResilienceKafkaTestResource
+import com.openbank.audit.it.AuditKafkaTestResource
 import io.quarkus.test.junit.QuarkusTest
-import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
@@ -17,14 +16,8 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 @QuarkusTest
-@TestProfile(ResilienceAuditKafkaIT.Profile::class)
+@TestProfile(AuditDlqIT.RealKafkaProfile::class)
 class ResilienceAuditKafkaIT {
-    class Profile : QuarkusTestProfile {
-        override fun disableGlobalTestResources() = true
-        override fun testResources() =
-            listOf(QuarkusTestProfile.TestResourceEntry(ResilienceKafkaTestResource::class.java))
-    }
-
     @Test
     @Suppress("LongMethod", "NestedBlockDepth")
     fun `poison goes to DLQ and transient database failure is retried and persisted`() {
@@ -61,21 +54,24 @@ class ResilienceAuditKafkaIT {
                     ),
                 ).use { probe ->
                     probe.subscribe(
-                        listOf(ResilienceKafkaTestResource.DLQ, ResilienceKafkaTestResource.RETRIES.first()),
+                        listOf(
+                            AuditKafkaTestResource.RESILIENCE_DLQ_TOPIC,
+                            AuditKafkaTestResource.RESILIENCE_RETRY_TOPICS.first(),
+                        ),
                     )
                     producer.send(
-                        ProducerRecord(ResilienceKafkaTestResource.INPUT, "key", poison),
+                        ProducerRecord(AuditKafkaTestResource.RESILIENCE_INPUT_TOPIC, "key", poison),
                     ).get(15, TimeUnit.SECONDS)
                     producer.send(
-                        ProducerRecord(ResilienceKafkaTestResource.INPUT, "key", payload),
+                        ProducerRecord(AuditKafkaTestResource.RESILIENCE_INPUT_TOPIC, "key", payload),
                     ).get(15, TimeUnit.SECONDS)
                     val found = mutableMapOf<String, String>()
                     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
                     while (found.size < 2 && System.nanoTime() < deadline) {
                         probe.poll(Duration.ofMillis(200)).forEach { found[it.topic()] = it.value() }
                     }
-                    assertThat(found[ResilienceKafkaTestResource.DLQ]).isEqualTo(poison)
-                    assertThat(found[ResilienceKafkaTestResource.RETRIES.first()]).isEqualTo(payload)
+                    assertThat(found[AuditKafkaTestResource.RESILIENCE_DLQ_TOPIC]).isEqualTo(poison)
+                    assertThat(found[AuditKafkaTestResource.RESILIENCE_RETRY_TOPICS.first()]).isEqualTo(payload)
                     assertThat(count(eventId)).isZero()
                     sql("DROP TRIGGER test_resilience_failure ON audit_entries")
                     val retryDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
