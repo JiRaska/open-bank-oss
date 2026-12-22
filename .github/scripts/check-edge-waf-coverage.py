@@ -5,6 +5,9 @@
 Until 2026-12 one of sixteen public hosts had a WAF and nothing said so: a listener without a
 policy looks exactly like one that was considered and exempted. This compares the listeners in
 envoy-gateway/gateway.yaml with the targets and the exemption annotation in waf-baseline.yaml.
+A policy on a route replaces the baseline there, so those are read too: an exemption that names a
+policy needs that policy to exist, be applied, cover every route of the listener and run in the
+stated mode. The baseline itself must stay detection-only, because it reaches every host at once.
 Whether the policies WORK is a different question, answered by openbank-infra/tests/edge-waf.
 
 Usage:
@@ -14,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sys
 import tempfile
@@ -22,12 +26,68 @@ from pathlib import Path
 import gatelib
 
 REPO = Path(__file__).resolve().parents[2]
-EDGE = "openbank-infra/gitops/components/envoy-gateway"
+COMPONENTS = "openbank-infra/gitops/components"
+EDGE = COMPONENTS + "/envoy-gateway"
 EXEMPT = "open-bank.tech/waf-exempt-listeners"
 
 
 def docs(path: Path) -> list[dict]:
     return [d for d in gatelib.loads_all(path.read_text(encoding="utf-8"), pure_python=True) if d]
+
+
+def inputs(root: Path) -> list[Path]:
+    """The edge folder plus every manifest that declares a route or an extension policy."""
+    out = [root / EDGE / f for f in ("gateway.yaml", "waf-baseline.yaml", "kustomization.yaml")]
+    for p in sorted((root / COMPONENTS).rglob("*.yaml")):
+        if p not in out and re.search(r"^kind: (HTTPRoute|GRPCRoute|EnvoyExtensionPolicy)\s*$", p.read_text(encoding="utf-8"), re.M):
+            out += [p] + [k for k in [p.parent / "kustomization.yaml"] if k.exists() and k not in out]
+    return out
+
+
+def modes(policy: dict) -> list[str]:
+    """SecRuleEngine values of the policy's Coraza modules; empty when it has none."""
+    return [d.split()[1] for m in policy["spec"].get("dynamicModule") or [] if m.get("filterName") == "coraza-waf"
+            for d in m["config"]["directives"] if d.startswith("SecRuleEngine")]
+
+
+def applied(path: Path) -> bool:
+    k = path.parent / "kustomization.yaml"
+    return not k.exists() or path.name in (docs(k)[0].get("resources") or [])
+
+
+def scan_routes(root: Path, gateway: dict, exempt: dict[str, str]) -> list[str]:
+    bad, policies, routes = [], {}, {}
+    for p in inputs(root):
+        if p.name == "kustomization.yaml" or p.parent == root / EDGE and p.name in ("gateway.yaml", "waf-baseline.yaml"):
+            continue
+        for d in docs(p):
+            key = f"{d['metadata'].get('namespace')}/{d['metadata']['name']}"
+            if d["kind"] == "EnvoyExtensionPolicy":
+                policies[key] = (d, p)
+            elif d["kind"] in ("HTTPRoute", "GRPCRoute"):
+                for r in d["spec"].get("parentRefs") or []:
+                    if r["name"] == gateway["metadata"]["name"]:
+                        routes.setdefault(r.get("sectionName"), set()).add(key)
+    for key, (d, p) in sorted(policies.items()):
+        if modes(d) not in (["On"], ["DetectionOnly"]):
+            bad.append(f"policy {key} replaces the WAF baseline on its target, and its SecRuleEngine is {modes(d)}; it must be On or DetectionOnly, once")
+        if not applied(p):
+            bad.append(f"policy {key} is not in its kustomization.yaml, so it is never applied")
+    for listener, reason in sorted(exempt.items()):
+        m = re.match(r"(blocking|detection) policy (\S+/\S+)", reason)
+        if not m:
+            continue
+        if m[2] not in policies:
+            bad.append(f"exemption of {listener} names policy {m[2]}, which does not exist")
+            continue
+        d = policies[m[2]][0]
+        want = "On" if m[1] == "blocking" else "DetectionOnly"
+        if modes(d) != [want]:
+            bad.append(f"exemption of {listener} calls {m[2]} a {m[1]} policy, but its SecRuleEngine is {modes(d)}")
+        covered = {f"{d['metadata']['namespace']}/{t['name']}" for t in d["spec"].get("targetRefs") or []}
+        for r in sorted(routes.get(listener, set()) - covered):
+            bad.append(f"route {r} on exempt listener {listener} is not covered by {m[2]}")
+    return bad
 
 
 def scan(root: Path) -> tuple[list[str], int]:
@@ -48,10 +108,9 @@ def scan(root: Path) -> tuple[list[str], int]:
     for n in sorted(targets & exempt.keys()):
         bad.append(f"listener {n} is both targeted and exempt")
     bad += [f"exemption of {n} has no reason" for n, r in sorted(exempt.items()) if len(r) < 20]
-    for m in policy["spec"]["dynamicModule"]:
-        modes = [d.split()[1] for d in m["config"]["directives"] if d.startswith("SecRuleEngine")]
-        if modes not in (["On"], ["DetectionOnly"]):
-            bad.append(f"waf-baseline.yaml sets SecRuleEngine to {modes}; it must be On or DetectionOnly, once")
+    if modes(policy) != ["DetectionOnly"]:
+        bad.append(f"waf-baseline.yaml sets SecRuleEngine to {modes(policy)}; it must be DetectionOnly, once. Block per host (ADR-0412)")
+    bad += scan_routes(root, gateway, exempt)
     if "waf-baseline.yaml" not in docs(edge / "kustomization.yaml")[0]["resources"]:
         bad.append("waf-baseline.yaml is not in kustomization.yaml, so it is never applied")
     return bad, len(listeners)
@@ -61,24 +120,37 @@ def selftest() -> int:
     if scan(REPO)[0]:
         print("SELFTEST FAIL: the committed tree is not clean, so a negative control proves nothing")
         return 1
+    e, dp = "envoy-gateway/", "developer-portal/"
     cases = [
-        ("new listener", "gateway.yaml", "- name: https-api\n", "- name: https-new\n", "https-new has no WAF policy"),
-        ("dropped exemption", "waf-baseline.yaml", "      https-glitchtip:", "      # gone:", "https-glitchtip has no WAF policy"),
-        ("empty reason", "waf-baseline.yaml", "https-glitchtip: machine", "https-glitchtip:\n      # machine", "has no reason"),
-        ("engine off", "waf-baseline.yaml", "SecRuleEngine DetectionOnly", "SecRuleEngine Off", "must be On or DetectionOnly"),
-        ("not applied", "kustomization.yaml", "  - waf-baseline.yaml\n", "", "never applied"),
+        ("new listener", e + "gateway.yaml", "- name: https-api\n", "- name: https-new\n", "https-new has no WAF policy"),
+        ("dropped exemption", e + "waf-baseline.yaml", "      https-glitchtip:", "      # gone:", "https-glitchtip has no WAF policy"),
+        ("empty reason", e + "waf-baseline.yaml", "https-glitchtip: machine", "https-glitchtip:\n      # machine", "has no reason"),
+        ("engine off", e + "waf-baseline.yaml", "SecRuleEngine DetectionOnly", "SecRuleEngine Off", "must be DetectionOnly"),
+        ("baseline blocks", e + "waf-baseline.yaml", "SecRuleEngine DetectionOnly", "SecRuleEngine On", "must be DetectionOnly"),
+        ("not applied", e + "kustomization.yaml", "  - waf-baseline.yaml\n", "", "never applied"),
+        ("route policy gone", dp + "waf-extension.yaml", None, None, "which does not exist"),
+        ("route policy off", dp + "waf-extension.yaml", "SecRuleEngine On", "SecRuleEngine Off", "replaces the WAF baseline"),
+        ("route policy only detects", dp + "waf-extension.yaml", "SecRuleEngine On", "SecRuleEngine DetectionOnly", "calls developer-portal/developer-portal-waf a blocking"),
+        ("route policy without a WAF", dp + "waf-extension.yaml", "filterName: coraza-waf", "filterName: other", "replaces the WAF baseline"),
+        ("uncovered route", dp + "waf-extension.yaml", "kind: HTTPRoute\n      name: ", "kind: HTTPRoute\n      name: x", "is not covered by"),
     ]
+    files = [p.relative_to(REPO) for p in inputs(REPO)]
     failed = 0
     for name, file, old, new, want in cases:
         with tempfile.TemporaryDirectory() as tmp:
-            shutil.copytree(REPO / EDGE, Path(tmp) / EDGE)
-            p = Path(tmp) / EDGE / file
+            for f in files:
+                (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(REPO / f, Path(tmp) / f)
+            p = Path(tmp) / COMPONENTS / file
             text = p.read_text(encoding="utf-8")
-            if old not in text:
+            if old is None:
+                p.unlink()
+            elif old not in text:
                 print(f"SELFTEST FAIL: {name}: fixture text is gone from {file}")
                 failed += 1
                 continue
-            p.write_text(text.replace(old, new, 1), encoding="utf-8")
+            else:
+                p.write_text(text.replace(old, new, 1), encoding="utf-8")
             if not any(want in b for b in scan(Path(tmp))[0]):
                 print(f"SELFTEST FAIL: {name} was not reported")
                 failed += 1

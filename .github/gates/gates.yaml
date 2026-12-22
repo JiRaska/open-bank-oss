@@ -1951,17 +1951,18 @@ gates:
     name: "every HTTPS edge listener has a WAF policy or a written exemption (ADR-0324, enforced)"
     group: gitops
     mode: enforced
-    budget_seconds: 20  # parses three YAML files
+    budget_seconds: 20  # parses the edge manifests, routes and extension policies
     rationale: >-
       Measured 2026-12-22: one of sixteen public hosts had a WAF policy and no check, alert or
       document said so. The listeners in gateway.yaml and the targets plus exemptions in
       waf-baseline.yaml are compared both ways, so a new host cannot be added unprotected and
-      a removed one cannot leave a stale entry.
+      a removed one cannot leave a stale entry. Route policies replace the baseline, so their
+      existence and mode are checked too, and the baseline may not block (ADR-0412).
     review_after: "2027-06-22"
     min_subjects: 16   # listeners at authoring time
     selftest_inputs:
       - ".github/scripts/check-edge-waf-coverage.py"
-      - "openbank-infra/gitops/components/envoy-gateway/"
+      - "openbank-infra/gitops/components/"
     selftest: |
       python3 .github/scripts/check-edge-waf-coverage.py --selftest
     run: |

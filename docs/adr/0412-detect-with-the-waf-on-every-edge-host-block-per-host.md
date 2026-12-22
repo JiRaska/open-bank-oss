@@ -30,9 +30,10 @@ We will attach one detection-only Coraza policy to every HTTPS listener of the e
 - **Exemptions are written down.** A listener is targeted, or it is listed with a reason. The gate
   `edge-waf-coverage` compares both lists with the Gateway.
 - **Inspection is bounded.** The baseline reads the URL and headers, not bodies or cookies, and skips
-  oversized input after recording it. Rate limiting runs before the WAF.
-- **Request values stay out of storage.** The access log carries rule IDs. The module's log of matched
-  text is dropped before Loki.
+  oversized input after recording it. A route's rate limit, where it has one, runs before the WAF.
+- **Request values stay out of Loki.** The access log carries rule IDs, and log collection drops the
+  module's lines with matched text. Those lines remain in the proxy's container log on the node until
+  it rotates, readable by whoever may read pod logs in that namespace.
 - **Blocking is a decision per host.** It needs at least 7 days of normal use without a false positive,
   and a route-scoped policy (`docs/runbooks/edge-waf.md`).
 - **Policies are tested in the real proxy.** Kubernetes accepts rules that do not compile, so CI loads
@@ -62,6 +63,11 @@ route and matched rule. The added log volume is one field per access-log line.
 **Negative**
 - Detection stops nothing. Until a host is promoted, its protection is what its service does itself.
 - Attacks in request bodies are not seen on detection-only hosts.
+- Detection can be evaded: input over the caps is recorded as such and not inspected further.
+- Not every route has a rate limit. Without one, the input caps bound the cost of a request but not
+  their number; `EdgeProxyCpuSaturated` reports it. Per-client limits are tracked in #20146.
+- The module holds a request's headers until its first body byte. A client that waits for a response
+  before it sends any body, such as a bidirectional stream, would stall. No current route does this.
 - A fault in the module now affects more hosts, because they share the proxy.
 
 **Neutral**
@@ -71,7 +77,7 @@ route and matched rule. The added log volume is one field per access-log line.
 
 - PCI DSS: not applicable — no cardholder data path is changed, and no claim of WAF compliance is made
 - DORA:    supports the detection of anomalous activity on public endpoints; no article is claimed
-- GDPR:    supports data minimisation: matched request text is not stored; no article is claimed
+- GDPR:    supports data minimisation: matched request text is not sent to log storage; no article is claimed
 - PSD2:    not applicable — authentication and API contracts are unchanged
 - CNB:     not applicable — no reporting or outsourcing arrangement changes
 
