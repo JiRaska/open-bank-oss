@@ -523,6 +523,18 @@ class DomesticPaymentService(
             )
         }
 
+        val statusChanged = OutboxMessage(
+            aggregateId = updated.id,
+            eventType = PAYMENT_STATUS_CHANGED_EVENT,
+            payload = eventPublisher.statusChangedPayload(payment, updated),
+        )
+        // #19365: an operator reject or cancel uses the same dispatch-marker check as the
+        // automatic rejection. The plain update ignores the marker, so a payment already
+        // handed to the scheme could be recorded as refused while the scheme still holds it.
+        val endsPayment = command.targetStatus == DomesticPaymentStatus.REJECTED ||
+            command.targetStatus == DomesticPaymentStatus.CANCELLED
+        val saved = persistTransition(payment.id, updated, statusChanged, command, endsPayment)
+
         // Only paymentSubmitted() was ever called for this rail (createPayment, above) --
         // paymentCompleted()/paymentProcessingDuration() had no call site anywhere in this file, so
         // openbank_payments_completed_total{type="domestic",...} and
@@ -530,28 +542,44 @@ class DomesticPaymentService(
         // sample regardless of how much domestic-payment traffic occurred (issue #5049). "settled"
         // matches sepa-instant's existing convention for the same terminal concept -- both are
         // covered by openbank-payment-sla's outcome=~"completed|settled" already, so no dashboard
-        // change is needed to read it.
-        if (updated.status in TERMINAL_STATUSES) {
-            val outcome = when (updated.status) {
+        // change is needed to read it. Recorded only after the write commits, so a refused
+        // reject of a dispatched payment is not counted as completed.
+        if (saved.status in TERMINAL_STATUSES) {
+            val outcome = when (saved.status) {
                 DomesticPaymentStatus.SETTLED -> "settled"
-                else -> updated.status.name.lowercase()
+                else -> saved.status.name.lowercase()
             }
-            metrics.paymentCompleted("domestic", updated.currency, outcome)
+            metrics.paymentCompleted("domestic", saved.currency, outcome)
             metrics.paymentProcessingDuration(
                 "domestic",
                 outcome,
-                Duration.between(updated.createdAt, Instant.now(clock)),
+                Duration.between(saved.createdAt, Instant.now(clock)),
             )
         }
+        return saved
+    }
 
-        val statusChanged = OutboxMessage(
-            aggregateId = updated.id,
-            eventType = PAYMENT_STATUS_CHANGED_EVENT,
-            payload = eventPublisher.statusChangedPayload(payment, updated),
-        )
-        return command.consumedApprovalId
-            ?.let { paymentRepository.updateUnderApproval(updated, statusChanged, it) }
-            ?: paymentRepository.update(updated, statusChanged)
+    private suspend fun persistTransition(
+        paymentId: UUID,
+        updated: DomesticPayment,
+        statusChanged: OutboxMessage,
+        command: TransitionDomesticPaymentStatusCommand,
+        endsPayment: Boolean,
+    ): DomesticPayment = try {
+        if (endsPayment) {
+            paymentRepository.endIfUndispatched(updated, statusChanged, command.consumedApprovalId)
+        } else {
+            command.consumedApprovalId
+                ?.let { paymentRepository.updateUnderApproval(updated, statusChanged, it) }
+                ?: paymentRepository.update(updated, statusChanged)
+        }
+    } catch (ex: IllegalStateException) {
+        if (ex.message.orEmpty().contains("was claimed")) {
+            throw InvalidDomesticPaymentStateTransitionException(
+                "Domestic payment $paymentId may already have been sent to the scheme",
+            )
+        }
+        throw ex
     }
 
     /**
